@@ -1,0 +1,8 @@
+# FORMAT TEST DATA ONLY: fictional jurisdictions and domains. NOT LAW.
+jurisdiction: XX
+version: 2026-12-01.3
+status: draft
+answers:
+  - question: Q02
+    value: "0.23"
+    citations: []

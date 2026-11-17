@@ -35,5 +35,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm scenarios:check
+      - run: pnpm knowledge:validate
       - name: COVERAGE.md is up to date
         run: git diff --exit-code -- scenarios/COVERAGE.md || (echo "Run pnpm scenarios:check and commit scenarios/COVERAGE.md" && exit 1)

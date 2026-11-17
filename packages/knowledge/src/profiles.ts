@@ -1,0 +1,170 @@
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { parseDecimal } from "@levyrail/money";
+import { z } from "zod";
+import type { Catalog } from "./catalog.js";
+import { type Issue, readYaml } from "./issues.js";
+import { type Question, applicableQuestions } from "./questions.js";
+
+export const MAX_QUOTE_LENGTH = 300;
+
+const citationSchema = z.strictObject({
+  source: z.string().min(1),
+  snapshot: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/, "snapshot must be the sha256 (64 hex chars) of the text snapshot"),
+  location: z.string().min(1),
+  quote: z
+    .string()
+    .min(1)
+    .max(
+      MAX_QUOTE_LENGTH,
+      `quote must be at most ${String(MAX_QUOTE_LENGTH)} characters (verbatim excerpt)`,
+    ),
+});
+
+const answerSchema = z.strictObject({
+  question: z.string().regex(/^Q\d{2}$/),
+  value: z.unknown(),
+  citations: z.array(citationSchema).min(1, "every answer needs at least one citation"),
+  extracted_by: z.array(z.string().min(1)).default([]),
+});
+
+const profileSchema = z.strictObject({
+  jurisdiction: z.string().regex(/^[A-Z]{2}(-[A-Z0-9]+)*$/),
+  version: z.string().regex(/^\d{4}-\d{2}-\d{2}\.\d+$/, "version must look like 2026-12-01.1"),
+  status: z.enum(["draft", "active", "retired"]),
+  answers: z.array(answerSchema),
+});
+
+export type Profile = z.output<typeof profileSchema>;
+
+/** Checks an answer value against the question's answer_type (decimals must be strings). */
+function valueProblem(q: Question, value: unknown): string | undefined {
+  switch (q.answer_type) {
+    case "decimal":
+      if (typeof value !== "string") return 'decimal answers must be quoted strings, e.g. "0.23"';
+      try {
+        parseDecimal(value);
+        return undefined;
+      } catch {
+        return `"${value}" is not a valid decimal`;
+      }
+    case "boolean":
+      return typeof value === "boolean" ? undefined : "must be true or false";
+    case "date":
+      return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? undefined
+        : "must be a date like 2027-01-01";
+    case "list":
+      return Array.isArray(value) && value.every((v) => typeof v === "string")
+        ? undefined
+        : "must be a list of strings";
+    default:
+      return typeof value === "string" && value.length > 0
+        ? undefined
+        : "must be a non-empty string";
+  }
+}
+
+export function validateProfile(
+  file: string,
+  catalog: Catalog,
+  questions: readonly Question[],
+): { profile?: Profile; issues: Issue[] } {
+  const { data: p, issues } = readYaml(file, profileSchema);
+  if (p === undefined) return { issues };
+  const folder = basename(join(file, ".."));
+  if (p.jurisdiction !== folder) {
+    issues.push({
+      file,
+      field: "jurisdiction",
+      message: `"${p.jurisdiction}" must match its folder "${folder}"`,
+    });
+  }
+  if (basename(file, ".yaml") !== p.version) {
+    issues.push({ file, field: "version", message: `"${p.version}" must match the file name` });
+  }
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const answered = new Set<string>();
+  const active = p.status === "active";
+
+  p.answers.forEach((a, i) => {
+    const at = `answers.${String(i)}`;
+    const q = byId.get(a.question);
+    if (q === undefined) {
+      issues.push({ file, field: `${at}.question`, message: `unknown question ${a.question}` });
+    } else {
+      const problem = valueProblem(q, a.value);
+      if (problem !== undefined) issues.push({ file, field: `${at}.value`, message: problem });
+    }
+    if (answered.has(a.question)) {
+      issues.push({ file, field: `${at}.question`, message: `${a.question} is answered twice` });
+    }
+    answered.add(a.question);
+
+    const tiers: number[] = [];
+    a.citations.forEach((c, j) => {
+      const source = catalog.sources.get(c.source);
+      if (source === undefined) {
+        issues.push({
+          file,
+          field: `${at}.citations.${String(j)}.source`,
+          message: `unknown source "${c.source}" (not in knowledge/sources)`,
+        });
+      } else {
+        tiers.push(source.tier);
+      }
+    });
+    if (active && tiers.length > 0 && tiers.every((t) => t === 4)) {
+      issues.push({
+        file,
+        field: `${at}.citations`,
+        message: "an active profile cannot rest on tier 4 (secondary) sources only",
+      });
+    }
+    if (active && new Set(a.extracted_by).size < 2) {
+      issues.push({
+        file,
+        field: `${at}.extracted_by`,
+        message: "an active profile needs two independent matching extractions",
+      });
+    }
+  });
+
+  if (active) {
+    const taxType = catalog.taxTypes.get(p.jurisdiction);
+    if (taxType === undefined) {
+      issues.push({
+        file,
+        field: "jurisdiction",
+        message: `no knowledge/sources/${p.jurisdiction}.yaml, so its tax type is unknown`,
+      });
+    } else {
+      const missing = applicableQuestions(questions, taxType).filter((q) => !answered.has(q.id));
+      if (missing.length > 0) {
+        issues.push({
+          file,
+          field: "answers",
+          message: `active profile is missing ${missing.map((q) => q.id).join(", ")}`,
+        });
+      }
+    }
+  }
+  return { profile: p, issues };
+}
+
+/** knowledge/profiles/<JUR>/<version>.yaml */
+export function profileFiles(profilesDir: string): string[] {
+  if (!existsSync(profilesDir)) return [];
+  return readdirSync(profilesDir)
+    .sort()
+    .map((d) => join(profilesDir, d))
+    .filter((d) => statSync(d).isDirectory())
+    .flatMap((d) =>
+      readdirSync(d)
+        .filter((f) => f.endsWith(".yaml"))
+        .sort()
+        .map((f) => join(d, f)),
+    );
+}

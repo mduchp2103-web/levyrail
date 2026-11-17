@@ -1,0 +1,4 @@
+# Official domains per jurisdiction. Tier 1-2 sources must live on one of these
+# (suffix match: "gov.pl" accepts www.podatki.gov.pl). Do not add domains without approval.
+EU: [europa.eu]
+PL: [gov.pl, sejm.gov.pl]
