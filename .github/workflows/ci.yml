@@ -24,9 +24,9 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -35,3 +35,5 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm scenarios:check
+      - name: COVERAGE.md is up to date
+        run: git diff --exit-code -- scenarios/COVERAGE.md || (echo "Run pnpm scenarios:check and commit scenarios/COVERAGE.md" && exit 1)

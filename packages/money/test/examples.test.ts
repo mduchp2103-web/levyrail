@@ -91,6 +91,10 @@ describe("toDecimalString", () => {
 });
 
 describe("roundToScale", () => {
+  it("rejects an unknown mode instead of defaulting", () => {
+    expect(() => roundToScale(d("2.5"), 0, "bankers" as never)).toThrow(RangeError);
+  });
+
   it("brief examples", () => {
     expect(roundToScale(d("2.5"), 0, "half_even")).toEqual(d("2"));
     expect(roundToScale(d("-2.5"), 0, "half_up")).toEqual(d("-3"));

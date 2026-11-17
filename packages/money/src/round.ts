@@ -8,7 +8,11 @@ export type RoundingMode = "half_up" | "half_even" | "down" | "up" | "half_down"
  *  - down: toward zero; up: away from zero
  *  - half_up: ties away from zero; half_down: ties toward zero; half_even: ties to even
  */
+const MODES: readonly string[] = ["half_up", "half_even", "down", "up", "half_down"];
+
 export function roundToScale(r: Rational, scale: number, mode: RoundingMode): Rational {
+  // Modes will come from rule files at runtime: never fall back silently to a default.
+  if (!MODES.includes(mode)) throw new RangeError(`Unknown rounding mode: ${mode}`);
   const factor = pow10(scale);
   const n = r.num * factor;
   const d = r.den;
