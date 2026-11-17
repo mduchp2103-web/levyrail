@@ -159,6 +159,19 @@ describe("normalisation", () => {
     expect(text).not.toMatch(/SHOULD_GO|alsoGone|color:red/);
   });
 
+  it("HTML: a <main> holding only a breadcrumb does not hide the real content", () => {
+    const law = "Article 1. ".repeat(50);
+    const html = `<body><main><a href="/">Home</a> › Search</main><div id="law"><p>${law}</p></div><footer>F</footer></body>`;
+    const text = htmlToText(html);
+    expect(text).toContain("Article 1.");
+    expect(text).not.toContain("F\n");
+  });
+
+  it("HTML: picks the largest main-content candidate", () => {
+    const html = `<body><article>Short teaser</article><article>${"Real body text. ".repeat(40)}</article></body>`;
+    expect(htmlToText(html)).toMatch(/^Real body text\./);
+  });
+
   it("PDF: extracts the text", async () => {
     expect(await pdfToText(new Uint8Array(doc("sample.pdf")))).toContain(
       "Fictional VAT Act Art. 1",

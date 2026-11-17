@@ -1,0 +1,20 @@
+# Latvia. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+jurisdiction: LV
+tax_type: vat
+sources:
+  - id: lv-vat-act
+    tier: 1
+    kind: law
+    title: "Pievienotās vērtības nodokļa likums (likumi.lv, consolidated)"
+    url: "https://likumi.lv/ta/id/253451-pievienotas-vertibas-nodokla-likums"
+    language: lv
+    format: html
+    frequency: weekly
+  - id: lv-vid-pvn
+    tier: 2
+    kind: guidance
+    title: "Pievienotās vērtības nodoklis – Valsts ieņēmumu dienests"
+    url: "https://www.vid.gov.lv/lv/pievienotas-vertibas-nodoklis"
+    language: lv
+    format: html
+    frequency: daily

@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -104,15 +105,18 @@ describe("profiles", () => {
 });
 
 describe("knowledge:validate", () => {
-  it("passes on the repository's PL and EU catalog", () => {
+  it("passes on the repository's catalog (PL, EU and every other jurisdiction)", () => {
     const result = validateKnowledge(knowledgePaths(REPO_KNOWLEDGE));
     expect(formatValidation(result)).toMatch(/^✓ knowledge valid/);
-    expect(result).toMatchObject({ issues: [], jurisdictions: 2, questions: 42 });
+    const files = readdirSync(join(REPO_KNOWLEDGE, "sources")).filter((f) => f.endsWith(".yaml"));
+    expect(result).toMatchObject({ issues: [], jurisdictions: files.length, questions: 42 });
     const { catalog } = loadCatalog(
       join(REPO_KNOWLEDGE, "sources"),
       join(REPO_KNOWLEDGE, "official-domains.yaml"),
     );
-    for (const jur of ["PL", "EU"]) {
+    const jurisdictions = files.map((f) => f.replace(/\.yaml$/, ""));
+    expect(jurisdictions).toEqual(expect.arrayContaining(["PL", "EU"]));
+    for (const jur of jurisdictions) {
       const tiers = [...catalog.sources.values()]
         .filter((s) => s.jurisdiction === jur)
         .map((s) => s.tier);
