@@ -1,27 +1,33 @@
-# EU-level sources. URLs checked live on 2026-11-17.
+# EU-level sources. URLs checked live on 2026-11-17 (replacements checked the same day).
 jurisdiction: EU
 tax_type: vat
 sources:
   - id: eu-vat-directive
     tier: 1
     kind: law
-    title: "Council Directive 2006/112/EC on the common system of value added tax (VAT Directive)"
-    url: "https://eur-lex.europa.eu/eli/dir/2006/112/oj/eng"
+    title: "Council Directive 2006/112/EC on the common system of VAT – consolidated text 14.04.2025"
+    url: "https://publications.europa.eu/resource/cellar/03c42d77-512a-11f0-a9d0-01aa75ed71a1.0007.02/DOC_1"
     language: en
     format: html
     frequency: weekly
     notes: >-
-      Official EUR-Lex ELI page. On 2026-11-17 EUR-Lex answered automated requests with a
-      JavaScript bot challenge (HTTP 202, empty page), so this source cannot be fetched yet.
+      Latest consolidated text found (14.04.2025, after the ViDA package), via the EU Publications Office
+      Cellar, because EUR-Lex blocks bots with a JavaScript challenge. Consolidated texts are a documentation
+      tool without legal effect; the authentic text is the Official Journal. A newer consolidation gets a
+      new URL: resolve https://publications.europa.eu/resource/celex/02006L0112-<YYYYMMDD>.
   - id: eu-vat-implementing-regulation
     tier: 1
     kind: law
-    title: "Council Implementing Regulation (EU) No 282/2011 laying down implementing measures for the VAT Directive"
-    url: "https://eur-lex.europa.eu/eli/reg_impl/2011/282/oj/eng"
+    title: "Council Implementing Regulation (EU) No 282/2011 – consolidated text 14.04.2025"
+    url: "https://publications.europa.eu/resource/cellar/5bc93f0b-2a93-11f0-8a44-01aa75ed71a1.0006.02/DOC_1"
     language: en
     format: html
     frequency: weekly
-    notes: "Same EUR-Lex bot challenge as eu-vat-directive."
+    notes: >-
+      Latest consolidated text found (14.04.2025, after the ViDA package), via the EU Publications Office
+      Cellar, because EUR-Lex blocks bots with a JavaScript challenge. Consolidated texts are a documentation
+      tool without legal effect; the authentic text is the Official Journal. A newer consolidation gets a
+      new URL: resolve https://publications.europa.eu/resource/celex/02011R0282-<YYYYMMDD>.
   - id: eu-oss-guides
     tier: 2
     kind: guidance
@@ -31,21 +37,26 @@ sources:
     format: html
     frequency: daily
     notes: "Lists the OSS explanatory notes (revised version applicable from 1 January 2027) and guides."
-  - id: eu-tedb
+  - id: eu-vat-rates
     tier: 2
     kind: rates_page
-    title: "Taxes in Europe Database (TEDB): VAT rates by Member State"
-    url: "https://ec.europa.eu/taxation_customs/tedb/"
+    title: "VAT rates (European Commission, Taxation and Customs Union)"
+    url: "https://taxation-customs.ec.europa.eu/taxation/vat/vat-directive/vat-rates_en"
     language: en
     format: html
     frequency: weekly
-    notes: "JavaScript application: the HTML shell has almost no text, so change detection here is weak."
-  - id: eu-vies
-    tier: 2
-    kind: guidance
-    title: "VIES on-the-Web: VAT number validation (European Commission)"
-    url: "https://ec.europa.eu/taxation_customs/vies/"
+    notes: "Replaces the TEDB database, which is a JavaScript-only application."
+  - id: eu-admin-cooperation-regulation
+    tier: 1
+    kind: law
+    title: "Council Regulation (EU) No 904/2010 on administrative cooperation in VAT (legal basis of VIES) – consolidated text 14.04.2025"
+    url: "https://publications.europa.eu/resource/cellar/5c9e0d6d-4b89-11f0-85ba-01aa75ed71a1.0007.02/DOC_1"
     language: en
     format: html
     frequency: weekly
-    notes: "JavaScript application (validation service front page); used for availability and notices."
+    notes: >-
+      Replaces the VIES front page (JavaScript-only). VAT number validation rules: Articles 17 and 31.
+      Latest consolidated text found (14.04.2025, after the ViDA package), via the EU Publications Office
+      Cellar, because EUR-Lex blocks bots with a JavaScript challenge. Consolidated texts are a documentation
+      tool without legal effect; the authentic text is the Official Journal. A newer consolidation gets a
+      new URL: resolve https://publications.europa.eu/resource/celex/02010R0904-<YYYYMMDD>.

@@ -1,4 +1,4 @@
-# Poland. URLs checked live on 2026-11-17.
+# Poland. URLs checked live on 2026-11-17 (replacements checked the same day).
 jurisdiction: PL
 tax_type: vat
 sources:
@@ -14,11 +14,20 @@ sources:
       Latest consolidated text (obwieszczenie Marszałka Sejmu of 2026-09-01), via the official Sejm
       ELI API. ISAP web pages return HTTP 403 to bots. A newer consolidated text gets a new URL:
       the list is at https://api.sejm.gov.pl/eli/acts/DU/2004/535 (JSON).
-  - id: pl-podatki-vat
+  - id: pl-biznes-vat-eu-consumers
     tier: 2
     kind: guidance
-    title: "Serwis o podatkach – Podatek VAT (Ministerstwo Finansów)"
-    url: "https://www.podatki.gov.pl/vat/"
+    title: "Jak rozliczać VAT od sprzedaży towarów i usług konsumentom z UE (biznes.gov.pl)"
+    url: "https://www.biznes.gov.pl/pl/portal/00270"
+    language: pl
+    format: html
+    frequency: daily
+    notes: "Replaces www.podatki.gov.pl/vat/, which serves a bot-blocking page."
+  - id: pl-biznes-vat-services
+    tier: 2
+    kind: guidance
+    title: "VAT w handlu międzynarodowym – świadczenie i nabycie usług (biznes.gov.pl)"
+    url: "https://www.biznes.gov.pl/pl/portal/00272"
     language: pl
     format: html
     frequency: daily
@@ -38,12 +47,12 @@ sources:
     language: pl
     format: html
     frequency: weekly
-  - id: pl-kis-eureka
+  - id: pl-mf-tax-explanations
     tier: 2
-    kind: ruling
-    title: "Eureka – baza interpretacji indywidualnych KIS (Ministerstwo Finansów)"
-    url: "https://eureka.mf.gov.pl/"
+    kind: guidance
+    title: "Ostrzeżenia i wyjaśnienia podatkowe – objaśnienia podatkowe (Ministerstwo Finansów)"
+    url: "https://www.gov.pl/web/finanse/ostrzezenia-i-wyjasnienia-podatkowe"
     language: pl
     format: html
-    frequency: weekly
-    notes: "JavaScript application: the HTML shell has almost no text, so change detection here is weak."
+    frequency: daily
+    notes: "Replaces the Eureka rulings database (JavaScript-only). Dated list of official tax explanations."
