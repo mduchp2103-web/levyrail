@@ -1,0 +1,80 @@
+# Coverage matrix for test scenarios. Read by `pnpm scenarios:check`.
+# Coverage is pairwise (see `requirements`), not the full cartesian product.
+axes:
+  # 38 jurisdictions from brief 02. `later: true` = reported, never counted as missing.
+  jurisdiction:
+    # EU (27)
+    - AT
+    - BE
+    - BG
+    - HR
+    - CY
+    - EE
+    - FI
+    - FR
+    - DE
+    - GR
+    - IE
+    - IT
+    - LV
+    - LT
+    - LU
+    - MT
+    - NL
+    - PT
+    - SK
+    - SI
+    - ES
+    - CZ
+    - DK
+    - HU
+    - PL
+    - RO
+    - SE
+    # Outside the EU
+    - GB
+    - CH
+    - NO
+    - AU
+    - NZ
+    - SG
+    - JP
+    - KR
+    - CA
+    - IN
+    - { value: US, later: true }
+  buyer_kind:
+    - business_valid_id
+    - business_invalid_id
+    - business_no_id
+    - consumer
+    - unknown
+  rail:
+    - x402_base
+    - x402_solana
+    - mpp
+    - stripe_acp
+    - stripe_spt
+    - card_agent
+    - ap2
+    - lightning
+    - generic
+  # `per_jurisdiction: true` = must also be covered in every jurisdiction.
+  edge:
+    - { value: none, per_jurisdiction: true }
+    - { value: vies_unavailable, per_jurisdiction: true }
+    - { value: conflicting_evidence, per_jurisdiction: true }
+    - single_evidence
+    - { value: refund, per_jurisdiction: true }
+    - chargeback
+    - { value: threshold_crossed_mid_period, per_jurisdiction: true }
+    - { value: rate_change_mid_period, per_jurisdiction: true }
+    - streaming_payment
+    - sub_cent_amount
+    - domestic_sale
+    - buyer_outside_scope
+requirements:
+  - [jurisdiction, buyer_kind]
+  - [jurisdiction, edge]
+  - [rail, buyer_kind]
+  - [rail, edge]

@@ -1,0 +1,14 @@
+# FORMAT TEST DATA ONLY: fictional jurisdiction, made-up numbers. NOT LAW.
+axes:
+  jurisdiction: [XX, YY, { value: ZZ, later: true }]
+  buyer_kind: [consumer, business_valid_id]
+  rail: [x402_base, generic]
+  edge:
+    - { value: none, per_jurisdiction: true }
+    - { value: refund, per_jurisdiction: true }
+    - sub_cent_amount
+requirements:
+  - [jurisdiction, buyer_kind]
+  - [jurisdiction, edge]
+  - [rail, buyer_kind]
+  - [rail, edge]
