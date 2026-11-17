@@ -1,0 +1,16 @@
+# Singapore. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: SG
+tax_type: gst
+sources:
+  - id: sg-iras-gst
+    tier: 2
+    kind: guidance
+    title: "Goods & Services Tax (GST) – IRAS"
+    url: "https://www.iras.gov.sg/taxes/goods-services-tax-(gst)"
+    language: en
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Goods and Services Tax Act 1993 on Singapore Statutes Online: the official site answered bots with HTTP 403 (bot protection)"

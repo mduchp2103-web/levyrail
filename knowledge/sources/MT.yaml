@@ -1,0 +1,16 @@
+# Malta. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: MT
+tax_type: vat
+sources:
+  - id: mt-vat-act
+    tier: 1
+    kind: law
+    title: "Value Added Tax Act (Chapter 406, Laws of Malta)"
+    url: "https://legislation.mt/eli/cap/406/eng/pdf"
+    language: en
+    format: pdf
+    frequency: weekly
+missing_tiers:
+  - tier: 2
+    reason: "Commissioner for Revenue (cfr.gov.mt): the official site answered bots with HTTP 403 (bot protection)"

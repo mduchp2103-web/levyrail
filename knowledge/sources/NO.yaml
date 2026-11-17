@@ -1,0 +1,17 @@
+# Norway. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: NO
+tax_type: vat
+sources:
+  - id: no-skatt-voec
+    tier: 2
+    kind: guidance
+    title: "VAT on E-Commerce – VOEC (Skatteetaten)"
+    url: "https://www.skatteetaten.no/en/business-and-organisation/vat-and-duties/vat/foreign/e-commerce-voec/"
+    language: en
+    format: html
+    frequency: daily
+    notes: "Scheme for foreign providers of remotely deliverable services and low-value goods."
+missing_tiers:
+  - tier: 1
+    reason: "Merverdiavgiftsloven on Lovdata: the official site answered bots with HTTP 405 (bot protection)"

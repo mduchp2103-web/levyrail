@@ -1,0 +1,20 @@
+# South Korea. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: KR
+tax_type: vat
+sources:
+  - id: kr-vat-act
+    tier: 1
+    kind: law
+    title: "부가가치세법 (Value-Added Tax Act) – National Law Information Center"
+    url: "https://www.law.go.kr/%EB%B2%95%EB%A0%B9/%EB%B6%80%EA%B0%80%EA%B0%80%EC%B9%98%EC%84%B8%EB%B2%95"
+    language: ko
+    format: html
+    frequency: weekly
+    notes: >-
+      Only the header is bot-readable (title, effective date, amendment number: on 2026-11-17
+      [시행 2026. 1. 2.] [법률 제21065호]); the article text loads via JavaScript. Enough to detect a
+      new amendment, not to extract answers.
+missing_tiers:
+  - tier: 2
+    reason: "National Tax Service (nts.go.kr): the server reset connections from the build environment's cloud network; may work from production hosting"
