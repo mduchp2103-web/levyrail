@@ -4,7 +4,7 @@ version: 2026-12-01.7
 status: active
 answers:
   - question: Q01
-    value: "VAT"
+    value: "vat"
     citations:
       - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
     extracted_by: [run-a, run-b]

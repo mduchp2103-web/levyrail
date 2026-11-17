@@ -1,32 +1,55 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parse } from "yaml";
 import { loadCatalog } from "./catalog.js";
+import { createAdjudicationPack, loadAdjudication } from "./extract/adjudicate.js";
+import { type CompareFile, compareRuns, formatCompare, writeCompare } from "./extract/compare.js";
+import { knowledgeDirs } from "./extract/dirs.js";
+import { createPack } from "./extract/pack.js";
+import { pinLatest } from "./extract/pin.js";
+import { activateProfile, buildProfile } from "./extract/profile-build.js";
+import { loadRun, resolveRunFile } from "./extract/runs.js";
+import { formatFindings, verifyRun } from "./extract/verify.js";
 import { fetchSources, formatFetchRuns, formatHealth, sourceHealth } from "./fetch/run.js";
 import { FsSnapshotStore } from "./fetch/store.js";
-import { formatValidation, knowledgePaths, validateKnowledge } from "./validate.js";
+import { formatIssues } from "./issues.js";
+import { applicableQuestions, loadQuestions } from "./questions.js";
+import { formatValidation, validateKnowledge } from "./validate.js";
 
 const [command = "validate", ...args] = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
+const flagValues = (name: string, count: number): string[] => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args.slice(i + 1, i + 1 + count) : [];
+};
 const positional = args.filter(
   (a, i) => !a.startsWith("--") && !(args[i - 1]?.startsWith("--") ?? false),
 );
-const paths = knowledgePaths(resolve(positional[0] ?? "knowledge"));
+const dirs = knowledgeDirs(resolve(process.env.LEVYRAIL_KNOWLEDGE_ROOT ?? "knowledge"));
 const store = new FsSnapshotStore(
   resolve(process.env.LEVYRAIL_KNOWLEDGE_DATA ?? ".knowledge-data"),
 );
 
 function catalogSources() {
-  const { catalog, issues } = loadCatalog(paths.sourcesDir, paths.domainsFile);
+  const { catalog, issues } = loadCatalog(dirs.sourcesDir, dirs.domainsFile);
   if (issues.length > 0) throw new Error("Source catalog is invalid: run pnpm knowledge:validate");
   return [...catalog.sources.values()];
+}
+
+function loadRunOrThrow(arg: string) {
+  const file = resolveRunFile(dirs, arg);
+  const { run, issues } = loadRun(file);
+  if (run === undefined) throw new Error(`Invalid run ${file}:\n${formatIssues(issues)}`);
+  return run;
 }
 
 async function main(): Promise<number> {
   switch (command) {
     case "validate": {
-      const result = validateKnowledge(paths);
+      const result = validateKnowledge(dirs);
       console.log(formatValidation(result));
       return result.issues.length > 0 ? 1 : 0;
     }
@@ -50,10 +73,107 @@ async function main(): Promise<number> {
       console.log(output);
       return failing ? 1 : 0;
     }
+    case "pin": {
+      if (positional.length === 0) throw new Error("usage: knowledge:pin <source-id> [...]");
+      for (const id of positional) {
+        const { pinned, created } = await pinLatest(store, dirs, id);
+        console.log(
+          `${created ? "pinned" : "already pinned"} ${id}: knowledge/${pinned.path} (${String(pinned.chars)} chars)`,
+        );
+      }
+      return 0;
+    }
+    case "pack": {
+      const jur = positional[0];
+      if (jur === undefined) throw new Error("usage: knowledge:pack <JUR>");
+      const pack = createPack(dirs, jur, new Date());
+      console.log(
+        `pack ${pack.packId}: ${String(pack.questions.length)} questions, ${String(pack.snapshots.length)} pinned snapshots`,
+      );
+      console.log(`instructions: ${resolve(pack.dir, "INSTRUCTIONS.md")}`);
+      return 0;
+    }
+    case "verify-run": {
+      const file = positional[0];
+      if (file === undefined) throw new Error("usage: knowledge:verify-run <run file>");
+      const v = verifyRun(dirs, resolveRunFile(dirs, file));
+      console.log(formatFindings(file, v));
+      return v.findings.some((f) => f.level === "error") ? 1 : 0;
+    }
+    case "compare": {
+      const [a, b] = positional;
+      if (a === undefined || b === undefined)
+        throw new Error("usage: knowledge:compare <run-a> <run-b>");
+      const [runA, runB] = [loadRunOrThrow(a), loadRunOrThrow(b)];
+      const { catalog } = loadCatalog(dirs.sourcesDir, dirs.domainsFile);
+      const questions = applicableQuestions(
+        loadQuestions(dirs.questionsFile).questions,
+        catalog.taxTypes.get(runA.jurisdiction) ?? "vat",
+      );
+      const c = compareRuns(runA, runB, questions, new Date());
+      console.log(formatCompare(c));
+      console.log(`written: ${writeCompare(dirs, c)}`);
+      return 0;
+    }
+    case "pack-adjudicate": {
+      const file = positional[0];
+      if (file === undefined) throw new Error("usage: knowledge:pack-adjudicate <compare file>");
+      const c = parse(readFileSync(file, "utf8")) as CompareFile;
+      const pack = createAdjudicationPack(
+        dirs,
+        c,
+        loadRunOrThrow(c.run_a),
+        loadRunOrThrow(c.run_b),
+        new Date(),
+      );
+      console.log(`adjudication pack ${pack.packId}: ${String(pack.items)} item(s) in ${pack.dir}`);
+      return 0;
+    }
+    case "build-profile": {
+      const [a, b] = flagValues("runs", 2);
+      if (positional[0] === undefined || a === undefined || b === undefined) {
+        throw new Error(
+          "usage: knowledge:build-profile <JUR> --runs <a> <b> [--adjudication <file>]",
+        );
+      }
+      const adjFile = flag("adjudication");
+      let adjudication;
+      if (adjFile !== undefined) {
+        const loaded = loadAdjudication(adjFile);
+        if (loaded.adjudication === undefined || loaded.issues.length > 0)
+          throw new Error(formatIssues(loaded.issues));
+        adjudication = loaded.adjudication;
+      }
+      const { file, profile } = buildProfile(
+        dirs,
+        loadRunOrThrow(a),
+        loadRunOrThrow(b),
+        adjudication,
+        new Date(),
+      );
+      console.log(
+        `draft profile ${file}: ${String(profile.answers.length)} answered, ${String(profile.open_questions.length)} open`,
+      );
+      return 0;
+    }
+    case "activate": {
+      const file = positional[0];
+      if (file === undefined) throw new Error("usage: knowledge:activate <profile file>");
+      const { ok, issues } = activateProfile(dirs, file);
+      console.log(
+        ok ? `✓ ${file} is now active` : `✗ ${file} cannot be activated:\n${formatIssues(issues)}`,
+      );
+      return ok ? 0 : 1;
+    }
     default:
-      console.error(`Unknown command: ${command} (validate | fetch | health)`);
+      console.error(`Unknown command: ${command}`);
       return 2;
   }
 }
 
-process.exitCode = await main();
+try {
+  process.exitCode = await main();
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
+}

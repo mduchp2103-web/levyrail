@@ -1,0 +1,9 @@
+# ApiExtractor settings (used from December, once API credit exists; never run in CI).
+# The API key is read from the ANTHROPIC_API_KEY environment variable, never from this file.
+model: claude-opus-5-5
+max_cost_usd: "25.00" # a run is refused before the call if the estimate is higher
+input_price_per_mtok: "4.00" # USD per million input tokens (claude-opus-5-5)
+output_price_per_mtok: "20.00" # USD per million output tokens
+max_output_tokens: 64000
+effort: high
+chars_per_token: 3 # only for the pre-call estimate

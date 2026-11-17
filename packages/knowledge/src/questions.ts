@@ -10,6 +10,8 @@ const questionSchema = z.strictObject({
   text: z.string().min(1),
   answer_type: z.enum(ANSWER_TYPES),
   applies_to: z.enum(["all", "vat", "gst", "sales_tax"]),
+  /** For answer_type enum: the only accepted values (omitted = any non-empty string). */
+  allowed_values: z.array(z.string().min(1)).min(1).optional(),
 });
 
 export type Question = z.output<typeof questionSchema>;

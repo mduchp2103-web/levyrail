@@ -5,3 +5,6 @@ packages/db/drizzle
 packages/scenarios/test/fixtures
 scenarios/COVERAGE.md
 packages/knowledge/test/fixtures
+knowledge/snapshots
+knowledge/packs
+knowledge/runs

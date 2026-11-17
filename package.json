@@ -11,9 +11,16 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "scenarios:check": "tsx packages/scenarios/src/cli.ts scenarios",
-    "knowledge:validate": "tsx packages/knowledge/src/cli.ts validate knowledge",
-    "knowledge:fetch": "tsx packages/knowledge/src/cli.ts fetch knowledge",
-    "knowledge:health": "tsx packages/knowledge/src/cli.ts health knowledge"
+    "knowledge:validate": "tsx packages/knowledge/src/cli.ts validate",
+    "knowledge:fetch": "tsx packages/knowledge/src/cli.ts fetch",
+    "knowledge:health": "tsx packages/knowledge/src/cli.ts health",
+    "knowledge:pin": "tsx packages/knowledge/src/cli.ts pin",
+    "knowledge:pack": "tsx packages/knowledge/src/cli.ts pack",
+    "knowledge:verify-run": "tsx packages/knowledge/src/cli.ts verify-run",
+    "knowledge:compare": "tsx packages/knowledge/src/cli.ts compare",
+    "knowledge:pack-adjudicate": "tsx packages/knowledge/src/cli.ts pack-adjudicate",
+    "knowledge:build-profile": "tsx packages/knowledge/src/cli.ts build-profile",
+    "knowledge:activate": "tsx packages/knowledge/src/cli.ts activate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

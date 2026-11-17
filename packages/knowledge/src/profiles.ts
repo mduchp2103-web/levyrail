@@ -28,19 +28,25 @@ const answerSchema = z.strictObject({
   value: z.unknown(),
   citations: z.array(citationSchema).min(1, "every answer needs at least one citation"),
   extracted_by: z.array(z.string().min(1)).default([]),
+  /** Set when a third, adjudicating run chose this answer. */
+  adjudicated_by: z.string().min(1).optional(),
 });
 
-const profileSchema = z.strictObject({
+export const profileSchema = z.strictObject({
   jurisdiction: z.string().regex(/^[A-Z]{2}(-[A-Z0-9]+)*$/),
   version: z.string().regex(/^\d{4}-\d{2}-\d{2}\.\d+$/, "version must look like 2026-12-01.1"),
   status: z.enum(["draft", "active", "retired"]),
   answers: z.array(answerSchema),
+  /** Questions left without an answer, with the reason (unresolved, not found, pending). */
+  open_questions: z
+    .array(z.strictObject({ question: z.string().regex(/^Q\d{2}$/), reason: z.string().min(1) }))
+    .default([]),
 });
 
 export type Profile = z.output<typeof profileSchema>;
 
 /** Checks an answer value against the question's answer_type (decimals must be strings). */
-function valueProblem(q: Question, value: unknown): string | undefined {
+export function valueProblem(q: Question, value: unknown): string | undefined {
   switch (q.answer_type) {
     case "decimal":
       if (typeof value !== "string") return 'decimal answers must be quoted strings, e.g. "0.23"';
@@ -60,6 +66,11 @@ function valueProblem(q: Question, value: unknown): string | undefined {
       return Array.isArray(value) && value.every((v) => typeof v === "string")
         ? undefined
         : "must be a list of strings";
+    case "enum":
+      if (typeof value !== "string" || value.length === 0) return "must be a non-empty string";
+      return q.allowed_values === undefined || q.allowed_values.includes(value)
+        ? undefined
+        : `must be one of ${q.allowed_values.join(", ")}`;
     default:
       return typeof value === "string" && value.length > 0
         ? undefined
@@ -74,6 +85,17 @@ export function validateProfile(
 ): { profile?: Profile; issues: Issue[] } {
   const { data: p, issues } = readYaml(file, profileSchema);
   if (p === undefined) return { issues };
+  return { profile: p, issues: [...issues, ...checkProfile(file, p, catalog, questions)] };
+}
+
+/** Rules for an already-parsed profile (used by validate and by activation). */
+export function checkProfile(
+  file: string,
+  p: Profile,
+  catalog: Catalog,
+  questions: readonly Question[],
+): Issue[] {
+  const issues: Issue[] = [];
   const folder = basename(join(file, ".."));
   if (p.jurisdiction !== folder) {
     issues.push({
@@ -151,7 +173,7 @@ export function validateProfile(
       }
     }
   }
-  return { profile: p, issues };
+  return issues;
 }
 
 /** knowledge/profiles/<JUR>/<version>.yaml */

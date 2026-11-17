@@ -9,6 +9,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.9.0",
     "@levyrail/money": "workspace:*",
     "diff": "^9.0.0",
     "fast-xml-parser": "^5.12.1",
