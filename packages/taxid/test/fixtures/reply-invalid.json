@@ -1,0 +1,19 @@
+{
+  "countryCode": "DE",
+  "vatNumber": "123",
+  "requestDate": "2026-11-17T19:14:47.831Z",
+  "valid": false,
+  "requestIdentifier": "",
+  "name": "---",
+  "address": "---",
+  "traderName": "---",
+  "traderStreet": "---",
+  "traderPostalCode": "---",
+  "traderCity": "---",
+  "traderCompanyType": "---",
+  "traderNameMatch": "NOT_PROCESSED",
+  "traderStreetMatch": "NOT_PROCESSED",
+  "traderPostalCodeMatch": "NOT_PROCESSED",
+  "traderCityMatch": "NOT_PROCESSED",
+  "traderCompanyTypeMatch": "NOT_PROCESSED"
+}
