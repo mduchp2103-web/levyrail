@@ -47,7 +47,7 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Collects every problem in one pass, so the customer can fix a row in one go. */
-class Check {
+export class Check {
   readonly reasons: string[] = [];
   /** Records a problem; typed so `return c.fail(...)` fits any "or undefined" result. */
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- see above

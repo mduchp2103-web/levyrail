@@ -112,7 +112,7 @@ async function store<Input>(
 
   // 3. Existing transaction?
   let txRow = await findTransaction(tx, orgId, connector, n.externalRef);
-  const warnings: string[] = [];
+  const warnings: string[] = [...(n.warnings ?? [])];
   let status: "created" | "observed" = "observed";
   if (txRow !== undefined) {
     const conflicts = diff(txRow, await refundOfOf(tx, txRow.id), n);

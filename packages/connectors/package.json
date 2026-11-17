@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16",
+    "@levyrail/x402-middleware": "workspace:*",
     "@types/pg": "^8.23.1"
   }
 }
