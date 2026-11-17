@@ -1,0 +1,21 @@
+external_ref,occurred_at,kind,refund_of,amount,asset.code,asset.decimals,supply_type,buyer.kind,buyer.display_name,buyer.country,buyer.tax_id.jurisdiction,buyer.tax_id.value,buyer.wallet.namespace,buyer.wallet.address,agent.external_ref,agent.source,evidence.ip_country,evidence.billing_country,correlation_keys.payment_id
+csv-001,2027-03-04T10:15:00Z,sale,,0.020000,USDC,6,electronic_service,business,"Acme, GmbH",DE,DE,DE111111111,base,0x00000000000000000000000000000000000000a1,agent-1,other,DE,,pay-001
+csv-002,2027-03-04T11:00:00+01:00,sale,,1.5,EUR,2,electronic_service,consumer,,FR,,,base,0x00000000000000000000000000000000000000b2,,,FR,FR,pay-002
+csv-003,2027-03-04T12:00:00Z,sale,,0.0000001,USDC,6,electronic_service,consumer,,,,,,,,,,,
+csv-004,2027-03-05T09:00:00Z,sale,,10.00,EUR,2,electronic_service,business,"Acme, GmbH",DE,DE,DE 111 111 111,,,,,DE,DE,pay-004
+csv-005,2027-03-06T09:00:00Z,refund,csv-004,4.00,EUR,2,electronic_service,business,,DE,DE,DE111111111,,,,,,,pay-005
+csv-006,2027-03-07T09:00:00Z,refund,csv-004,7.00,EUR,2,electronic_service,business,,DE,DE,DE111111111,,,,,,,pay-006
+csv-007,2027-03-07T10:00:00Z,refund,,1.00,EUR,2,electronic_service,,,,,,,,,,,,
+csv-008,2027-03-07 10:00:00,sale,,1.00,EUR,2,electronic_service,,,,,,,,,,,,
+csv-001,2027-03-04T11:15:00+01:00,sale,,0.02,USDC,6,electronic_service,business,"Acme, GmbH",DE,DE,DE111111111,base,0x00000000000000000000000000000000000000a1,agent-1,other,DE,DE,pay-001-psp
+csv-001,2027-03-04T10:15:00Z,sale,,0.030000,USDC,6,electronic_service,business,"Acme, GmbH",DE,DE,DE111111111,,,,,,,
+csv-009,2027-03-08T10:00:00Z,sale,,-1.00,EUR,2,electronic_service,,,,,,,,,,,,
+csv-010,2027-03-08T10:00:00Z,sale,,0,EUR,2,electronic_service,,,,,,,,,,,,
+csv-011,2027-03-08T10:00:00Z,sale,,1.00,EUR,2,electronic_service,consumer,,,,,,,,,de,,
+csv-012,2027-03-09T10:00:00Z,sale,,1000.000000000000000001,ETH,18,electronic_service,consumer,,,,,ethereum,0x00000000000000000000000000000000000000c3,,,US,,
+csv-013,2027-03-09T10:00:00Z,sale,,1.00,EUR,2
+csv-014,2027-03-09T10:00:00Z,sale,,1.00,EUR,2,electronic_service,robot,,,,,,,,,,,
+csv-015,2027-03-10T10:00:00Z,sale,,2.00,USD,2,electronic_service,consumer,,US,,,,,,,US,,
+csv-002,2027-03-04T11:00:00+01:00,sale,,1.5,EUR,2,electronic_service,consumer,,FR,,,base,0x00000000000000000000000000000000000000b2,,,FR,FR,pay-002
+csv-016,2027-03-11T10:00:00Z,sale,,3.00,EUR,2,electronic_service,business,Other SARL,FR,FR,FR12345678901,,,,,FR,,
+csv-017,2027-03-12T10:00:00Z,chargeback,csv-012,0.5,ETH,18,electronic_service,consumer,,,,,ethereum,0x00000000000000000000000000000000000000C3,,,,,
