@@ -19,3 +19,4 @@ export * from "./extract/compare.js";
 export * from "./extract/adjudicate.js";
 export * from "./extract/profile-build.js";
 export * from "./extract/extractor.js";
+export * from "./fields.js";

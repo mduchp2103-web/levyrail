@@ -1,4 +1,4 @@
-<!-- prompt_version: extract-v1 -->
+<!-- prompt_version: extract-v2 -->
 
 # Extracting tax rules from pinned law snapshots
 
@@ -23,7 +23,9 @@ than coverage: a wrong answer is worse than `not_found`.
    what you looked for and where (sources, sections, search terms). **Never guess.**
 4. Prefer **tier 1** (law, gazette) and **tier 2** (tax authority guidance). Tier 3–4 sources may
    support an answer but must never be its only basis.
-5. Values must match the question's `answer_type`:
+5. `value` is the **human-readable answer**: one or two plain sentences stating the rule (put
+   nuances in `notes`). The typed data the tax engine reads go into `fields` (rule 6), with the
+   same conventions:
    - `decimal`: a quoted string, e.g. `"0.23"` for 23 % (never a bare number, never a percent sign);
    - `date`: ISO `YYYY-MM-DD`;
    - `boolean`: `true` or `false`;
@@ -31,7 +33,18 @@ than coverage: a wrong answer is worse than `not_found`.
      the shortest standard code (e.g. Q05: an ISO 4217 currency code such as `PLN`);
    - `list`: a YAML list of short strings;
    - `text`: one or two plain sentences that state the rule; put nuances in `notes`.
-6. Write the result as **one run file** (format below) at the path given above. **Do not open or
+6. **Fill the machine-readable `fields`** of every answered question, as listed under `fields` in
+   `questions.yaml` (key, type, allowed values). Every key must be present:
+   - a value of the field's type: `decimal` as a quoted string (`"0.23"`), `integer` as a whole
+     number, `date` as `YYYY-MM-DD`, `duration` as ISO 8601 (`P1M`, `P10Y`), `enum` as one of the
+     listed values, `enum_list` / `country_list` as YAML lists, `text` as plain sentences;
+   - **`other`** for an enum when the law does not fit any listed choice (a person will look);
+   - **`null`** when the snapshots do not give enough basis for that field, with the reason in
+     `null_reasons.<key>`. Never fill a field from memory or by assumption.
+
+   The free-text `value` stays the human-readable answer; the fields are what the tax engine reads.
+
+7. Write the result as **one run file** (format below) at the path given above. **Do not open or
    read any other run file for the same jurisdiction**, and do not look at earlier answers: the two
    extractions must stay independent.
 
@@ -41,7 +54,7 @@ than coverage: a wrong answer is worse than `not_found`.
 jurisdiction: PL
 run_id: pl-2026-11-17-a # <jurisdiction>-<date>-<a|b>
 extractor: claude-code-session # or api:<model>
-prompt_version: extract-v1
+prompt_version: extract-v2
 pack_id: <from this pack>
 started_at: "2026-11-17T15:00:00Z"
 answers:
@@ -53,7 +66,19 @@ answers:
         snapshot: <sha from the table>
         location: "Art. 146ef ust. 1 pkt 1"
         quote: "…exact text from the snapshot…"
+    fields:
+      standard_rate: "0.23"
     notes: "Optional context: exceptions, transitional rules."
+  - question: Q29
+    status: answered
+    value: "Invoice amounts are rounded to full grosz, half up."
+    citations: […]
+    fields:
+      rounding_scope: null
+      rounding_mode: half_up
+      rounding_scale: 2
+    null_reasons:
+      rounding_scope: "The act does not say whether to round per line or per invoice total."
   - question: Q19
     status: not_found
     searched: "pl-vat-act: art. 2, 8, 28b, 106a; terms: platforma, pośrednik, operator płatności"

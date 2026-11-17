@@ -72,7 +72,9 @@ export function buildProfile(
       question: q,
       value: a.value,
       citations: dedupe(a.citations),
-      extracted_by: extractedBy,
+      ...(a.fields === undefined ? {} : { fields: a.fields }),
+      ...(a.null_reasons === undefined ? {} : { null_reasons: a.null_reasons }),
+      extracted_by: [...extractedBy],
       ...extra,
     });
   };

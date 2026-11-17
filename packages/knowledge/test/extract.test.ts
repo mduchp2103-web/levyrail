@@ -136,7 +136,7 @@ describe("pin and pack", () => {
   it("builds a pack with instructions, applicable questions and pinned snapshots", () => {
     const pack = createPack(dirs, "XX", NOW);
     expect(pack.packId).toBe("xx-2026-11-17-1");
-    expect(pack.promptVersion).toBe("extract-v1");
+    expect(pack.promptVersion).toBe("extract-v2");
     expect(pack.questions).toHaveLength(42);
     expect(pack.snapshots.map((s) => [s.source, s.snapshot])).toEqual([
       ["xx-act", SHA.act],
@@ -363,7 +363,10 @@ describe("extractors", () => {
     const fake: Transport = (req) => {
       calls.push(req.model);
       expect(req.user).toContain(ACT.slice(0, 20));
-      const answers = makeRun("tmp").answers;
+      // The pack uses extract-v2: typed data go into fields, value is plain text.
+      const answers = makeRun("tmp", {
+        Q02: { value: "23 %", fields: { standard_rate: "0.23" } },
+      }).answers;
       return Promise.resolve({
         text: "```json\n" + JSON.stringify({ answers }) + "\n```",
         model: "claude-opus-5-5",
