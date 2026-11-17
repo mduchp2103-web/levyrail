@@ -30,7 +30,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["packages/money/src/**/*.ts"],
+    files: ["packages/money/src/**/*.ts", "packages/fx/src/**/*.ts"],
     rules: {
       "no-restricted-globals": ["error", "parseFloat", "parseInt"],
       "no-restricted-properties": [
