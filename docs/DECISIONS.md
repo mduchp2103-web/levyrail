@@ -9,3 +9,4 @@
 - 2026-11-17: Test scenarios are YAML files in scenarios/<JUR>/, money as strings parsed exactly; coverage is pairwise across jurisdiction, buyer kind, rail and edge case.
 - 2026-11-17: Tax Knowledge sources live in knowledge/sources/<JUR>.yaml with 4 trust tiers; tier 1–2 must be on official domains.
 - 2026-11-17: 42 fixed questions per jurisdiction; every answer needs a verbatim citation and two independent extractions before a profile can be active.
+- 2026-11-17: Snapshots are append-only; change detection by text hash, with a structure-change flag and per-source health.

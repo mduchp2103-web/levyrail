@@ -11,7 +11,9 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "scenarios:check": "tsx packages/scenarios/src/cli.ts scenarios",
-    "knowledge:validate": "tsx packages/knowledge/src/cli.ts validate knowledge"
+    "knowledge:validate": "tsx packages/knowledge/src/cli.ts validate knowledge",
+    "knowledge:fetch": "tsx packages/knowledge/src/cli.ts fetch knowledge",
+    "knowledge:health": "tsx packages/knowledge/src/cli.ts health knowledge"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
