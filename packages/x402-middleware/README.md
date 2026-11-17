@@ -1,0 +1,100 @@
+# @levyrail/x402-middleware
+
+Records every **settled** [x402](https://github.com/coinbase/x402) payment on your server, with the
+evidence needed for VAT/GST (buyer location, self-declared tax id), and sends it, signed, to
+Levyrail. It wraps the official x402 middleware for Express, Hono and Next.js; payment handling
+itself is unchanged.
+
+Built for x402 protocol **v2** and `@x402/*` **2.31.0**.
+
+- Only successful settlements are recorded (via the SDK's `afterSettle` hook). Failed or
+  verify-only payments are not.
+- Events are sent in the background. A slow or failing Levyrail endpoint never delays or breaks the
+  response to your customer: failures are logged and retried from a bounded in-memory queue.
+- No IP addresses, request bodies or response bodies are recorded: only the request's country, and
+  the resource URL without its query string.
+
+## Install
+
+```sh
+npm install @levyrail/x402-middleware @x402/core @x402/express @x402/evm
+```
+
+## Express
+
+```ts
+import express from "express";
+import { HTTPFacilitatorClient, x402ResourceServer } from "@x402/core/server";
+import { ExactEvmScheme } from "@x402/evm/exact/server";
+import { paymentMiddleware } from "@levyrail/x402-middleware/express";
+
+const server = new x402ResourceServer(
+  new HTTPFacilitatorClient({ url: "https://your-facilitator.example" }),
+).register("eip155:8453", new ExactEvmScheme());
+
+const app = express();
+app.use(
+  paymentMiddleware(
+    {
+      "GET /weather": {
+        accepts: {
+          scheme: "exact",
+          price: "$0.01",
+          network: "eip155:8453",
+          payTo: "0xYourAddress",
+        },
+        description: "Weather report",
+      },
+    },
+    server,
+    {
+      endpoint: "https://levyrail.example/ingest/x402", // from your Levyrail account
+      secret: process.env.LEVYRAIL_SECRET!, // signing secret, never commit it
+      keyId: "key_123", // optional, sent as X-Levyrail-Key-Id
+    },
+  ),
+);
+app.get("/weather", (_req, res) => res.json({ temperature: 21 }));
+```
+
+The arguments are those of `@x402/express`'s `paymentMiddleware`, with the Levyrail options
+third. Hono (`@levyrail/x402-middleware/hono`) and Next.js (`@levyrail/x402-middleware/next`:
+`withX402` for route handlers, `paymentProxy` for the proxy) work the same way. For any other
+setup, call `attachLevyrail(server, options)` on your `x402ResourceServer`.
+
+## Options
+
+| Option        | Default                | Meaning                                                                             |
+| ------------- | ---------------------- | ----------------------------------------------------------------------------------- |
+| `secret`      | required               | HMAC-SHA256 signing secret.                                                         |
+| `endpoint`    | required unless `send` | URL events are POSTed to.                                                           |
+| `keyId`       | none                   | Sent as `X-Levyrail-Key-Id`.                                                        |
+| `getCountry`  | `CF-IPCountry` header  | `(req) => "DE"`: request country, ISO 3166-1 alpha-2. Gets the framework's request. |
+| `send`        | HTTP POST              | `(delivery, event) => Promise<void>`: replace the sender (tests, your own queue).   |
+| `maxQueue`    | 1000                   | Events kept for retry; the oldest is dropped beyond this.                           |
+| `maxAttempts` | 8                      | Attempts per event before it is dropped.                                            |
+| `retryBaseMs` | 1000                   | First retry delay; doubles up to 5 minutes.                                         |
+| `logger`      | `console.warn`         | `{ warn(message, error) }`.                                                         |
+
+Buyers may declare their location and tax id with the optional request headers
+`X-Buyer-Country` (ISO 3166-1 alpha-2) and `X-Buyer-Tax-Id`. Both are recorded as declared,
+unverified evidence.
+
+## Event and signature
+
+Each event is JSON in the `levyrail.x402.v1` format (see `src/event.ts`): the payment
+requirements used (amounts as strings in the token's smallest unit), the paying wallet, the
+EVM authorization nonce, the transaction hash from the settlement response, the settlement time
+and the location evidence.
+
+Every delivery carries:
+
+- `X-Levyrail-Timestamp`: Unix seconds.
+- `X-Levyrail-Signature`: `v1=` + hex HMAC-SHA256 of `<timestamp>.<body>` with your secret.
+
+Receivers must reject a timestamp more than 5 minutes from their clock. Retries are signed anew
+with the same body, so the receiver can drop duplicates by body.
+
+## License
+
+Apache-2.0

@@ -45,6 +45,8 @@ export interface NormalizedTransaction {
   readonly supplyType: string | null;
   readonly buyer: BuyerInput | null;
   readonly agent: AgentInput | null;
+  /** Non-fatal notes from the connector (e.g. a field it could not use); reported, not stored. */
+  readonly warnings?: readonly string[];
 }
 
 export interface Invalid {
