@@ -21,6 +21,9 @@ export const APPEND_ONLY_TABLES = [
   "evidence",
   "tax_determinations",
   "ledger_entries",
+  // Bitemporal: corrections are new rows.
+  "tax_registrations",
+  "party_tax_ids",
 ] as const;
 
 export async function createOrg(
