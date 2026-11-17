@@ -1,0 +1,215 @@
+# FORMAT TEST DATA ONLY: fictional jurisdictions and domains. NOT LAW.
+jurisdiction: XX
+version: 2026-12-01.6
+status: active
+answers:
+  - question: Q01
+    value: "VAT"
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q02
+    value: "0.23"
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q03
+    value: "0.23"
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q04
+    value: ["a", "b"]
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q05
+    value: "VAT"
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q06
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q07
+    value: "Fictional answer."
+    citations:
+      - { source: xx-blog, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q08
+    value: true
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q09
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q10
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q11
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q12
+    value: true
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q13
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q14
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q15
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q16
+    value: ["a", "b"]
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q17
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q18
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q19
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q20
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q21
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q22
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q23
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q24
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q25
+    value: true
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q26
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q27
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q28
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q29
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q30
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q31
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q32
+    value: true
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q33
+    value: ["a", "b"]
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q34
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q35
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q36
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q37
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q38
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q39
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q40
+    value: "Fictional answer."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q41
+    value: ["a", "b"]
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]
+  - question: Q42
+    value: true
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a, run-b]

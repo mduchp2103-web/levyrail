@@ -1,0 +1,214 @@
+# The 42 fixed questions asked for every jurisdiction.
+# answer_type: enum | decimal | boolean | text | date | list
+# applies_to: all | vat | gst | sales_tax (all 42 start as `all`; narrow per tax type when needed)
+questions:
+  - id: Q01
+    topic: general
+    answer_type: enum
+    applies_to: all
+    text: "Which consumption tax applies (VAT, GST, consumption tax, sales tax)?"
+  - id: Q02
+    topic: rates
+    answer_type: decimal
+    applies_to: all
+    text: "What is the standard rate?"
+  - id: Q03
+    topic: rates
+    answer_type: decimal
+    applies_to: all
+    text: "What rate applies to electronically supplied services, if different from the standard rate?"
+  - id: Q04
+    topic: rates
+    answer_type: list
+    applies_to: all
+    text: "Which reduced rates can apply to digital supplies (e-books, news, data), and on what conditions?"
+  - id: Q05
+    topic: general
+    answer_type: enum
+    applies_to: all
+    text: "In which currency are tax amounts declared and paid?"
+  - id: Q06
+    topic: place_of_supply
+    answer_type: text
+    applies_to: all
+    text: "Where is a B2B electronically supplied service taxed?"
+  - id: Q07
+    topic: place_of_supply
+    answer_type: text
+    applies_to: all
+    text: "Where is a B2C electronically supplied service taxed?"
+  - id: Q08
+    topic: scope
+    answer_type: boolean
+    applies_to: all
+    text: "Do paid API calls, data feeds and AI agent services count as electronically supplied services?"
+  - id: Q09
+    topic: evidence
+    answer_type: text
+    applies_to: all
+    text: "What evidence of the buyer's location is required, and how many non-contradictory items?"
+  - id: Q10
+    topic: evidence
+    answer_type: text
+    applies_to: all
+    text: "What applies when location evidence conflicts?"
+  - id: Q11
+    topic: thresholds
+    answer_type: text
+    applies_to: all
+    text: "Is there a small-seller simplification for cross-border B2C (e.g. the EU €10,000 threshold)?"
+  - id: Q12
+    topic: b2b
+    answer_type: boolean
+    applies_to: all
+    text: "Does the reverse charge apply to services from foreign sellers to businesses here?"
+  - id: Q13
+    topic: b2b
+    answer_type: text
+    applies_to: all
+    text: "What proves the buyer is a business (tax ID, validation service such as VIES)?"
+  - id: Q14
+    topic: b2b
+    answer_type: text
+    applies_to: all
+    text: "What should the seller do when the tax ID validation service is unavailable?"
+  - id: Q15
+    topic: registration
+    answer_type: text
+    applies_to: all
+    text: "What is the registration threshold for non-resident sellers of digital services?"
+  - id: Q16
+    topic: registration
+    answer_type: list
+    applies_to: all
+    text: "Which simplified registration schemes exist (OSS, IOSS, non-Union OSS, simplified GST)?"
+  - id: Q17
+    topic: registration
+    answer_type: text
+    applies_to: all
+    text: "What are the obligations of a resident seller selling domestically?"
+  - id: Q18
+    topic: platforms
+    answer_type: text
+    applies_to: all
+    text: "Are marketplaces or platforms deemed to be the supplier of electronic services?"
+  - id: Q19
+    topic: platforms
+    answer_type: text
+    applies_to: all
+    text: "Can a payment facilitator or agent-payment protocol operator count as such a platform?"
+  - id: Q20
+    topic: invoicing
+    answer_type: text
+    applies_to: all
+    text: "Is an invoice required for B2B supplies? For B2C supplies?"
+  - id: Q21
+    topic: invoicing
+    answer_type: text
+    applies_to: all
+    text: "Is e-invoicing mandatory? Which system and format, from which date, for whom?"
+  - id: Q22
+    topic: invoicing
+    answer_type: text
+    applies_to: all
+    text: "Are summary or periodic invoices allowed, and for what maximum period?"
+  - id: Q23
+    topic: invoicing
+    answer_type: text
+    applies_to: all
+    text: "What is the deadline to issue an invoice after the supply?"
+  - id: Q24
+    topic: invoicing
+    answer_type: text
+    applies_to: all
+    text: "What must a reverse-charge invoice state?"
+  - id: Q25
+    topic: invoicing
+    answer_type: boolean
+    applies_to: all
+    text: "Must the tax amount be shown in local currency when invoicing in a foreign currency?"
+  - id: Q26
+    topic: tax_point
+    answer_type: text
+    applies_to: all
+    text: "When does tax become chargeable for continuous, streaming or per-call supplies?"
+  - id: Q27
+    topic: fx
+    answer_type: text
+    applies_to: all
+    text: "Which exchange rate and which date must be used on invoices?"
+  - id: Q28
+    topic: fx
+    answer_type: text
+    applies_to: all
+    text: "Which exchange rate and date must be used in returns (including OSS)?"
+  - id: Q29
+    topic: rounding
+    answer_type: text
+    applies_to: all
+    text: "How is tax rounded on invoices (per line or per total, method)?"
+  - id: Q30
+    topic: rounding
+    answer_type: text
+    applies_to: all
+    text: "How are amounts rounded on returns (cents or whole units)?"
+  - id: Q31
+    topic: returns
+    answer_type: text
+    applies_to: all
+    text: "What are the return periods and deadlines?"
+  - id: Q32
+    topic: returns
+    answer_type: boolean
+    applies_to: all
+    text: "Are recapitulative statements (e.g. EC Sales List) required for B2B services?"
+  - id: Q33
+    topic: returns
+    answer_type: list
+    applies_to: all
+    text: "Which return or records format is required (SAF-T, JPK, others)?"
+  - id: Q34
+    topic: records
+    answer_type: text
+    applies_to: all
+    text: "How long must records be kept, and what must they contain for digital services?"
+  - id: Q35
+    topic: records
+    answer_type: text
+    applies_to: all
+    text: "What extra records do simplified schemes (OSS etc.) require?"
+  - id: Q36
+    topic: crypto
+    answer_type: text
+    applies_to: all
+    text: "How is payment in stablecoins or crypto-assets treated (consideration, barter, exempt)?"
+  - id: Q37
+    topic: crypto
+    answer_type: text
+    applies_to: all
+    text: "How is crypto consideration valued (which rate, at what time)?"
+  - id: Q38
+    topic: corrections
+    answer_type: text
+    applies_to: all
+    text: "How are refunds, credit notes and corrections handled?"
+  - id: Q39
+    topic: corrections
+    answer_type: text
+    applies_to: all
+    text: "Is relief available for chargebacks or bad debts?"
+  - id: Q40
+    topic: penalties
+    answer_type: text
+    applies_to: all
+    text: "What penalties and interest apply to late or wrong tax?"
+  - id: Q41
+    topic: changes
+    answer_type: list
+    applies_to: all
+    text: "Which changes are announced, with their effective dates?"
+  - id: Q42
+    topic: withholding
+    answer_type: boolean
+    applies_to: all
+    text: "Does withholding tax apply to cross-border payments for digital services?"

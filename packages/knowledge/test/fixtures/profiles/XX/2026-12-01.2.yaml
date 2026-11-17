@@ -1,0 +1,10 @@
+# FORMAT TEST DATA ONLY: fictional jurisdictions and domains. NOT LAW.
+jurisdiction: XX
+version: 2026-12-01.2
+status: draft
+answers:
+  - question: Q02
+    value: "0.23"
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 1", quote: "Fictional verbatim quote." }
+    extracted_by: [run-a]

@@ -1,0 +1,51 @@
+# EU-level sources. URLs checked live on 2026-11-17.
+jurisdiction: EU
+tax_type: vat
+sources:
+  - id: eu-vat-directive
+    tier: 1
+    kind: law
+    title: "Council Directive 2006/112/EC on the common system of value added tax (VAT Directive)"
+    url: "https://eur-lex.europa.eu/eli/dir/2006/112/oj/eng"
+    language: en
+    format: html
+    frequency: weekly
+    notes: >-
+      Official EUR-Lex ELI page. On 2026-11-17 EUR-Lex answered automated requests with a
+      JavaScript bot challenge (HTTP 202, empty page), so this source cannot be fetched yet.
+  - id: eu-vat-implementing-regulation
+    tier: 1
+    kind: law
+    title: "Council Implementing Regulation (EU) No 282/2011 laying down implementing measures for the VAT Directive"
+    url: "https://eur-lex.europa.eu/eli/reg_impl/2011/282/oj/eng"
+    language: en
+    format: html
+    frequency: weekly
+    notes: "Same EUR-Lex bot challenge as eu-vat-directive."
+  - id: eu-oss-guides
+    tier: 2
+    kind: guidance
+    title: "VAT e-Commerce One Stop Shop: guides and explanatory notes (European Commission)"
+    url: "https://vat-one-stop-shop.ec.europa.eu/guides_en"
+    language: en
+    format: html
+    frequency: daily
+    notes: "Lists the OSS explanatory notes (revised version applicable from 1 January 2027) and guides."
+  - id: eu-tedb
+    tier: 2
+    kind: rates_page
+    title: "Taxes in Europe Database (TEDB): VAT rates by Member State"
+    url: "https://ec.europa.eu/taxation_customs/tedb/"
+    language: en
+    format: html
+    frequency: weekly
+    notes: "JavaScript application: the HTML shell has almost no text, so change detection here is weak."
+  - id: eu-vies
+    tier: 2
+    kind: guidance
+    title: "VIES on-the-Web: VAT number validation (European Commission)"
+    url: "https://ec.europa.eu/taxation_customs/vies/"
+    language: en
+    format: html
+    frequency: weekly
+    notes: "JavaScript application (validation service front page); used for availability and notices."

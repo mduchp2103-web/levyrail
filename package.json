@@ -10,7 +10,8 @@
     "format": "prettier --write .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
-    "scenarios:check": "tsx packages/scenarios/src/cli.ts scenarios"
+    "scenarios:check": "tsx packages/scenarios/src/cli.ts scenarios",
+    "knowledge:validate": "tsx packages/knowledge/src/cli.ts validate knowledge"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

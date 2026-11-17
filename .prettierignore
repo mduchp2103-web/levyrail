@@ -4,3 +4,4 @@ node_modules
 packages/db/drizzle
 packages/scenarios/test/fixtures
 scenarios/COVERAGE.md
+packages/knowledge/test/fixtures

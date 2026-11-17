@@ -1,0 +1,49 @@
+# Poland. URLs checked live on 2026-11-17.
+jurisdiction: PL
+tax_type: vat
+sources:
+  - id: pl-vat-act
+    tier: 1
+    kind: law
+    title: "Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług – tekst jednolity (Dz.U. 2026 poz. 1263)"
+    url: "https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf"
+    language: pl
+    format: pdf
+    frequency: weekly
+    notes: >-
+      Latest consolidated text (obwieszczenie Marszałka Sejmu of 2026-09-01), via the official Sejm
+      ELI API. ISAP web pages return HTTP 403 to bots. A newer consolidated text gets a new URL:
+      the list is at https://api.sejm.gov.pl/eli/acts/DU/2004/535 (JSON).
+  - id: pl-podatki-vat
+    tier: 2
+    kind: guidance
+    title: "Serwis o podatkach – Podatek VAT (Ministerstwo Finansów)"
+    url: "https://www.podatki.gov.pl/vat/"
+    language: pl
+    format: html
+    frequency: daily
+  - id: pl-ksef
+    tier: 2
+    kind: einvoice_spec
+    title: "Krajowy System e-Faktur (KSeF)"
+    url: "https://ksef.podatki.gov.pl/"
+    language: pl
+    format: html
+    frequency: daily
+  - id: pl-kis
+    tier: 2
+    kind: guidance
+    title: "Krajowa Informacja Skarbowa (KIS) – Krajowa Administracja Skarbowa"
+    url: "https://www.gov.pl/web/kas/krajowa-informacja-skarbowa"
+    language: pl
+    format: html
+    frequency: weekly
+  - id: pl-kis-eureka
+    tier: 2
+    kind: ruling
+    title: "Eureka – baza interpretacji indywidualnych KIS (Ministerstwo Finansów)"
+    url: "https://eureka.mf.gov.pl/"
+    language: pl
+    format: html
+    frequency: weekly
+    notes: "JavaScript application: the HTML shell has almost no text, so change detection here is weak."

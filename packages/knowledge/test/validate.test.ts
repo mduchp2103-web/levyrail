@@ -1,0 +1,132 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  type Issue,
+  QUESTION_COUNT,
+  formatValidation,
+  knowledgePaths,
+  loadCatalog,
+  loadQuestions,
+  onDomain,
+  validateKnowledge,
+  validateProfile,
+} from "../src/index.js";
+
+// Fixtures use fictional jurisdictions (XX, YY) and domains (gov.example): format tests, not law.
+const fx = (p: string) => fileURLToPath(new URL(`./fixtures/${p}`, import.meta.url));
+const REPO_KNOWLEDGE = fileURLToPath(new URL("../../../knowledge", import.meta.url));
+const QUESTIONS = join(REPO_KNOWLEDGE, "questions.yaml");
+
+const catalogIssues = (dir: string) => loadCatalog(fx(`catalog/${dir}`), fx("domains.yaml")).issues;
+const messages = (issues: readonly Issue[], field?: string) =>
+  issues
+    .filter((i) => field === undefined || i.field === field)
+    .map((i) => i.message)
+    .join("\n");
+
+describe("source catalog", () => {
+  it("accepts a valid catalog", () => {
+    const { catalog, issues } = loadCatalog(fx("catalog/valid"), fx("domains.yaml"));
+    expect(issues).toEqual([]);
+    expect([...catalog.sources.keys()]).toEqual(["xx-act", "xx-guide", "xx-blog"]);
+    expect(catalog.sources.get("xx-blog")).toMatchObject({ tier: 4, jurisdiction: "XX" });
+  });
+
+  it("rejects a duplicate id across files", () => {
+    expect(messages(catalogIssues("dup"), "sources.0.id")).toMatch(/duplicate source id "xx-act"/);
+  });
+
+  it("rejects a non-https url", () => {
+    expect(messages(catalogIssues("http"), "sources.0.url")).toMatch(/https/);
+  });
+
+  it("rejects a tier 1-2 source outside the official domains", () => {
+    expect(messages(catalogIssues("offdomain"), "sources.0.url")).toMatch(
+      /must be on an official XX domain \(gov\.example\), got laws\.gov\.example\.evil\.com/,
+    );
+  });
+
+  it("rejects a jurisdiction without a tier 2 source", () => {
+    expect(messages(catalogIssues("missing-tier"), "sources")).toMatch(
+      /at least one tier 2 source/,
+    );
+  });
+
+  it("matches domains by suffix, not substring", () => {
+    expect(onDomain("www.podatki.gov.pl", "gov.pl")).toBe(true);
+    expect(onDomain("gov.pl", "gov.pl")).toBe(true);
+    expect(onDomain("evilgov.pl", "gov.pl")).toBe(false);
+    expect(onDomain("gov.pl.evil.com", "gov.pl")).toBe(false);
+  });
+});
+
+describe("questions", () => {
+  it("has exactly Q01..Q42 with no duplicates", () => {
+    const { questions, issues } = loadQuestions(QUESTIONS);
+    expect(issues).toEqual([]);
+    expect(questions).toHaveLength(QUESTION_COUNT);
+    expect(questions.map((q) => q.id)).toEqual(
+      Array.from({ length: 42 }, (_, i) => `Q${String(i + 1).padStart(2, "0")}`),
+    );
+    expect(new Set(questions.map((q) => q.id)).size).toBe(42);
+    expect(questions[1]).toMatchObject({ topic: "rates", text: "What is the standard rate?" });
+  });
+});
+
+describe("profiles", () => {
+  const { catalog } = loadCatalog(fx("catalog/valid"), fx("domains.yaml"));
+  const { questions } = loadQuestions(QUESTIONS);
+  const check = (file: string) => validateProfile(fx(file), catalog, questions).issues;
+  const bad = (name: string, version: string) => check(`profiles-bad/${name}/XX/${version}.yaml`);
+
+  it("accepts a complete active profile and a partial draft", () => {
+    expect(check("profiles/XX/2026-12-01.1.yaml")).toEqual([]);
+    expect(check("profiles/XX/2026-12-01.2.yaml")).toEqual([]);
+  });
+
+  it.each([
+    ["no-citation", "2026-12-01.3", "answers.0.citations", /at least one citation/],
+    [
+      "unknown-source",
+      "2026-12-01.4",
+      "answers.0.citations.0.source",
+      /unknown source "nowhere-act"/,
+    ],
+    ["long-quote", "2026-12-01.5", "answers.0.citations.0.quote", /at most 300 characters/],
+    ["tier4-only", "2026-12-01.6", "answers.6.citations", /tier 4 \(secondary\) sources only/],
+    ["missing-question", "2026-12-01.7", "answers", /missing Q42/],
+    ["single-extraction", "2026-12-01.8", "answers.2.extracted_by", /two independent/],
+    ["numeric-decimal", "2026-12-01.9", "answers.0.value", /quoted strings/],
+  ])("%s → %s", (name, version, field, pattern) => {
+    expect(messages(bad(name, version), field)).toMatch(pattern);
+  });
+});
+
+describe("knowledge:validate", () => {
+  it("passes on the repository's PL and EU catalog", () => {
+    const result = validateKnowledge(knowledgePaths(REPO_KNOWLEDGE));
+    expect(formatValidation(result)).toMatch(/^✓ knowledge valid/);
+    expect(result).toMatchObject({ issues: [], jurisdictions: 2, questions: 42 });
+    const { catalog } = loadCatalog(
+      join(REPO_KNOWLEDGE, "sources"),
+      join(REPO_KNOWLEDGE, "official-domains.yaml"),
+    );
+    for (const jur of ["PL", "EU"]) {
+      const tiers = [...catalog.sources.values()]
+        .filter((s) => s.jurisdiction === jur)
+        .map((s) => s.tier);
+      expect(tiers).toContain(1);
+      expect(tiers).toContain(2);
+    }
+  });
+
+  it("reports problems with file and field", () => {
+    const result = validateKnowledge({
+      ...knowledgePaths(REPO_KNOWLEDGE),
+      sourcesDir: fx("catalog/http"),
+      domainsFile: fx("domains.yaml"),
+    });
+    expect(formatValidation(result)).toMatch(/^✗ 1 problem\(s\)[\s\S]*sources\.0\.url/);
+  });
+});
