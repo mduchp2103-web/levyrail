@@ -26,6 +26,9 @@ export const runAnswerSchema = z.strictObject({
   citations: z.array(citationSchema).default([]),
   /** For not_found: what was searched. */
   searched: z.string().min(1).optional(),
+  /** extract-v2: machine-readable fields of the question (value, or null with a reason). */
+  fields: z.record(z.string(), z.unknown()).optional(),
+  null_reasons: z.record(z.string(), z.string()).optional(),
   notes: z.string().optional(),
 });
 
@@ -55,6 +58,13 @@ export const runSchema = z.strictObject({
 });
 
 export type RunFile = z.output<typeof runSchema>;
+
+/** 1 for extract-v1, 2 for extract-v2, … (0 when the version is not an extract prompt). */
+export const promptGeneration = (run: Pick<RunFile, "prompt_version">): number =>
+  Number(/^extract-v(\d+)$/.exec(run.prompt_version)?.[1] ?? 0);
+
+/** From extract-v2 on, every answered question must fill its fields. */
+export const FIELDS_REQUIRED_FROM = 2;
 
 export function loadRun(file: string): { run?: RunFile; issues: Issue[] } {
   const { data, issues } = readYaml(file, runSchema);

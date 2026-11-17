@@ -1,9 +1,17 @@
 import { type Catalog, loadCatalog } from "../catalog.js";
+import { checkFields } from "../fields.js";
 import { valueProblem } from "../profiles.js";
 import { type Question, applicableQuestions, loadQuestions } from "../questions.js";
 import { type KnowledgeDirs, normalizeWhitespace } from "./dirs.js";
 import { readPinned } from "./pin.js";
-import { type Citation, type RunAnswer, type RunFile, loadRun } from "./runs.js";
+import {
+  type Citation,
+  FIELDS_REQUIRED_FROM,
+  type RunAnswer,
+  type RunFile,
+  loadRun,
+  promptGeneration,
+} from "./runs.js";
 
 export interface Finding {
   level: "error" | "warning";
@@ -70,6 +78,7 @@ export function checkAnswer(
   q: Question | undefined,
   catalog: Catalog,
   texts: PinnedTexts,
+  requireFields = false,
 ): Finding[] {
   const out: Finding[] = [];
   const err = (code: string, message: string) =>
@@ -80,12 +89,21 @@ export function checkAnswer(
   }
   if (a.status === "answered") {
     if (a.value === undefined) err("missing_value", "answered without a value");
-    else {
+    else if (requireFields) {
+      // extract-v2: `value` is the human-readable answer; typed data live in `fields`.
+      if (typeof a.value !== "string" || a.value.trim() === "") {
+        err("bad_value", "value must be a plain-text answer");
+      }
+    } else {
       const problem = valueProblem(q, a.value);
       if (problem !== undefined)
         err("bad_value", `value ${problem} (answer_type ${q.answer_type})`);
     }
     if (a.citations.length === 0) err("no_citation", "an answer needs at least one citation");
+    if (requireFields || a.fields !== undefined) {
+      for (const i of checkFields(q.fields, a.fields, a.null_reasons))
+        err("bad_field", `fields.${i.key}: ${i.message}`);
+    }
     const tiers = a.citations
       .map((c) => catalog.sources.get(c.source)?.tier)
       .filter((t) => t !== undefined);
@@ -150,7 +168,15 @@ export function verifyRun(dirs: KnowledgeDirs, file: string): RunVerification {
         message: "answered twice",
       });
     seen.add(a.question);
-    findings.push(...checkAnswer(a, byId.get(a.question), catalog, texts));
+    findings.push(
+      ...checkAnswer(
+        a,
+        byId.get(a.question),
+        catalog,
+        texts,
+        promptGeneration(run) >= FIELDS_REQUIRED_FROM,
+      ),
+    );
   }
   for (const q of questions) {
     if (!seen.has(q.id)) {

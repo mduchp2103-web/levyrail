@@ -4,6 +4,39 @@ import { type Issue, readYaml } from "./issues.js";
 export const QUESTION_COUNT = 42;
 export const ANSWER_TYPES = ["enum", "decimal", "boolean", "text", "date", "list"] as const;
 
+export const FIELD_TYPES = [
+  "enum",
+  "enum_list",
+  "decimal",
+  "boolean",
+  "date",
+  "duration",
+  "integer",
+  "country_list",
+  "text",
+] as const;
+
+const fieldSchema = z
+  .strictObject({
+    key: z.string().regex(/^[a-z][a-z0-9_]*$/, "field key must be snake_case"),
+    type: z.enum(FIELD_TYPES),
+    values: z.array(z.string().min(1)).min(1).optional(),
+  })
+  .superRefine((f, ctx) => {
+    const needsValues = f.type === "enum" || f.type === "enum_list";
+    if (needsValues && f.values === undefined) {
+      ctx.addIssue({ code: "custom", message: `${f.key}: ${f.type} needs values` });
+    }
+    if (needsValues && f.values !== undefined && !f.values.includes("other")) {
+      ctx.addIssue({ code: "custom", message: `${f.key}: every enum must offer "other"` });
+    }
+    if (!needsValues && f.values !== undefined) {
+      ctx.addIssue({ code: "custom", message: `${f.key}: only enum fields take values` });
+    }
+  });
+
+export type QuestionField = z.output<typeof fieldSchema>;
+
 const questionSchema = z.strictObject({
   id: z.string().regex(/^Q\d{2}$/, "id must look like Q01"),
   topic: z.string().regex(/^[a-z0-9_]+$/),
@@ -12,6 +45,11 @@ const questionSchema = z.strictObject({
   applies_to: z.enum(["all", "vat", "gst", "sales_tax"]),
   /** For answer_type enum: the only accepted values (omitted = any non-empty string). */
   allowed_values: z.array(z.string().min(1)).min(1).optional(),
+  /** Machine-readable answer fields (at least one). */
+  fields: z
+    .array(fieldSchema)
+    .min(1, "every question needs at least one field")
+    .refine((fs) => new Set(fs.map((f) => f.key)).size === fs.length, "field keys must be unique"),
 });
 
 export type Question = z.output<typeof questionSchema>;
