@@ -1,0 +1,16 @@
+# Japan. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: JP
+tax_type: consumption_tax
+sources:
+  - id: jp-nta-ct
+    tier: 2
+    kind: guidance
+    title: "Information about Consumption Tax – National Tax Agency (English)"
+    url: "https://www.nta.go.jp/english/taxes/consumption_tax/index.htm"
+    language: en
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Consumption Tax Act on e-Gov laws (laws.e-gov.go.jp): the official page is a JavaScript-only application with no readable text"

@@ -12,6 +12,11 @@ sources:
     format: html
     frequency: weekly
     notes: "Table of contents with amendment status; Part IX holds GST/HST."
-missing_tiers:
-  - tier: 2
-    reason: "Canada Revenue Agency digital-economy GST/HST page returned only ~140 characters to the bot"
+  - id: ca-cra-gsthst
+    tier: 2
+    kind: guidance
+    title: "GST/HST for businesses – Canada Revenue Agency"
+    url: "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/gst-hst-businesses.html"
+    language: en
+    format: html
+    frequency: daily

@@ -1,0 +1,16 @@
+# New Zealand. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: NZ
+tax_type: gst
+sources:
+  - id: nz-ird-gst
+    tier: 2
+    kind: guidance
+    title: "GST – Inland Revenue (IRD)"
+    url: "https://www.ird.govt.nz/gst"
+    language: en
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Goods and Services Tax Act 1985 on legislation.govt.nz: the official site answered bots with HTTP 202 (bot protection)"

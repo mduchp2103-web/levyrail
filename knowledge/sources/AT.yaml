@@ -1,0 +1,16 @@
+# Austria. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: AT
+tax_type: vat
+sources:
+  - id: at-usp-ust
+    tier: 2
+    kind: guidance
+    title: "Umsatzsteuer – Überblick (Unternehmensserviceportal USP)"
+    url: "https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick.html"
+    language: de
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Umsatzsteuergesetz 1994 on RIS (ris.bka.gv.at): the official site answered bots with HTTP 503 (bot protection)"
