@@ -1,0 +1,16 @@
+# Italy. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: IT
+tax_type: vat
+sources:
+  - id: it-vat-dpr633
+    tier: 1
+    kind: law
+    title: "D.P.R. 26 ottobre 1972, n. 633 – Istituzione e disciplina dell'imposta sul valore aggiunto (Normattiva)"
+    url: "https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.del.presidente.della.repubblica:1972-10-26;633"
+    language: it
+    format: html
+    frequency: weekly
+missing_tiers:
+  - tier: 2
+    reason: "Agenzia delle Entrate VAT guidance: no stable page URL confirmed yet (candidate URLs returned HTTP 404)"

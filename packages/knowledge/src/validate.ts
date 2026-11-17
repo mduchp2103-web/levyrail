@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { loadCatalog } from "./catalog.js";
+import { type TierGap, loadCatalog } from "./catalog.js";
 import { type Issue, formatIssues } from "./issues.js";
 import { profileFiles, validateProfile } from "./profiles.js";
 import { loadQuestions } from "./questions.js";
@@ -20,6 +20,7 @@ export const knowledgePaths = (root: string): KnowledgePaths => ({
 
 export interface ValidationResult {
   issues: Issue[];
+  gaps: TierGap[];
   sources: number;
   jurisdictions: number;
   questions: number;
@@ -35,6 +36,7 @@ export function validateKnowledge(paths: KnowledgePaths): ValidationResult {
   for (const file of files) issues.push(...validateProfile(file, catalog, q.questions).issues);
   return {
     issues,
+    gaps: catalog.gaps,
     sources: catalog.sources.size,
     jurisdictions: catalog.taxTypes.size,
     questions: q.questions.length,
@@ -44,7 +46,13 @@ export function validateKnowledge(paths: KnowledgePaths): ValidationResult {
 
 export function formatValidation(r: ValidationResult): string {
   const summary = `${String(r.sources)} sources in ${String(r.jurisdictions)} jurisdictions, ${String(r.questions)} questions, ${String(r.profiles)} profiles`;
+  const gaps =
+    r.gaps.length === 0
+      ? ""
+      : `\n⚠ ${String(r.gaps.length)} missing tier(s), declared in missing_tiers:\n${r.gaps
+          .map((g) => `  ${g.jurisdiction} tier ${String(g.tier)}: ${g.reason}`)
+          .join("\n")}`;
   return r.issues.length === 0
-    ? `✓ knowledge valid: ${summary}`
-    : `✗ ${String(r.issues.length)} problem(s) (${summary}):\n${formatIssues(r.issues)}`;
+    ? `✓ knowledge valid: ${summary}${gaps}`
+    : `✗ ${String(r.issues.length)} problem(s) (${summary}):\n${formatIssues(r.issues)}${gaps}`;
 }

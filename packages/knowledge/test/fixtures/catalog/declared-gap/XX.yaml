@@ -1,0 +1,14 @@
+# FORMAT TEST DATA ONLY: fictional jurisdictions and domains. NOT LAW.
+jurisdiction: XX
+tax_type: vat
+sources:
+  - id: xx-act
+    tier: 1
+    kind: law
+    title: "Fictional source xx-act"
+    url: "https://laws.gov.example/act"
+    language: en
+    format: html
+    frequency: daily
+missing_tiers:
+  - { tier: 2, reason: "Fictional tax authority site is JavaScript-only" }

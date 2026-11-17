@@ -1,0 +1,16 @@
+# Belgium. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: BE
+tax_type: vat
+sources:
+  - id: be-vat-code
+    tier: 1
+    kind: law
+    title: "Code de la taxe sur la valeur ajoutée (Justel, texte coordonné)"
+    url: "https://www.ejustice.just.fgov.be/cgi_loi/change_lg.pl?language=fr&la=F&cn=1969070301&table_name=loi"
+    language: fr
+    format: html
+    frequency: weekly
+missing_tiers:
+  - tier: 2
+    reason: "SPF Finances VAT pages (finances.belgium.be): the official page is a JavaScript-only application with no readable text"

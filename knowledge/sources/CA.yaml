@@ -1,0 +1,17 @@
+# Canada. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: CA
+tax_type: gst
+sources:
+  - id: ca-excise-tax-act
+    tier: 1
+    kind: law
+    title: "Excise Tax Act (R.S.C., 1985, c. E-15) – GST/HST, Part IX (Justice Laws)"
+    url: "https://laws-lois.justice.gc.ca/eng/acts/E-15/"
+    language: en
+    format: html
+    frequency: weekly
+    notes: "Table of contents with amendment status; Part IX holds GST/HST."
+missing_tiers:
+  - tier: 2
+    reason: "Canada Revenue Agency digital-economy GST/HST page returned only ~140 characters to the bot"

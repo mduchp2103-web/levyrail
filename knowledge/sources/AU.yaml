@@ -1,0 +1,16 @@
+# Australia. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: AU
+tax_type: gst
+sources:
+  - id: au-gst-act
+    tier: 1
+    kind: law
+    title: "A New Tax System (Goods and Services Tax) Act 1999 – latest compilation (Federal Register of Legislation)"
+    url: "https://www.legislation.gov.au/C2004A00446/latest/text"
+    language: en
+    format: html
+    frequency: weekly
+missing_tiers:
+  - tier: 2
+    reason: "Australian Taxation Office (ato.gov.au): the official site answered bots with HTTP 403 (bot protection)"

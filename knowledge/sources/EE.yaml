@@ -1,0 +1,16 @@
+# Estonia. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: EE
+tax_type: vat
+sources:
+  - id: ee-emta-vat
+    tier: 2
+    kind: guidance
+    title: "Value added tax – Estonian Tax and Customs Board"
+    url: "https://www.emta.ee/en/business-client/taxes-and-payment/value-added-tax"
+    language: en
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Käibemaksuseadus on Riigi Teataja: the official page is a JavaScript-only application with no readable text"

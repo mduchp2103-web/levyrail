@@ -1,0 +1,16 @@
+# Hungary. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: HU
+tax_type: vat
+sources:
+  - id: hu-nav-afa
+    tier: 2
+    kind: guidance
+    title: "Általános forgalmi adó – Nemzeti Adó- és Vámhivatal"
+    url: "https://nav.gov.hu/ado/afa"
+    language: hu
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "2007. évi CXXVII. törvény on njt.hu: the server refused connections from the build environment's cloud network (proxy: gateway could not connect); may work from production hosting"

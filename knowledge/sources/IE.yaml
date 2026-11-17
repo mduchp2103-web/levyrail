@@ -1,0 +1,16 @@
+# Ireland. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: IE
+tax_type: vat
+sources:
+  - id: ie-vat-act
+    tier: 1
+    kind: law
+    title: "Value-Added Tax Consolidation Act 2010 (Revised Acts, Law Reform Commission)"
+    url: "https://revisedacts.lawreform.ie/eli/2010/act/31/front/revised/en/html"
+    language: en
+    format: html
+    frequency: weekly
+missing_tiers:
+  - tier: 2
+    reason: "Revenue (revenue.ie) VAT pages returned no readable text to the bot"
