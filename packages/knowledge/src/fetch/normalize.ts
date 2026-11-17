@@ -32,13 +32,31 @@ const BOILERPLATE = [
 
 const MAIN = ["main", "[role=main]", "article", "#content", "#main-content", ".content"];
 
-/** Main readable text of an HTML page: boilerplate (scripts, menus, footers) removed. */
+/** A main-content candidate must hold at least this share of the page text to be used. */
+const MAIN_MIN_SHARE = 0.2;
+
+/**
+ * Main readable text of an HTML page: boilerplate (scripts, menus, footers) removed.
+ * Among the main-content candidates, the one with the most text wins; if even that one
+ * holds only a sliver of the page (e.g. a <main> wrapping just a breadcrumb), the whole
+ * cleaned body is used instead.
+ */
 export function htmlToText(html: string): string {
   const root = parse(html, { comment: false });
-  for (const el of root.querySelectorAll(BOILERPLATE)) el.remove();
+  // One selector at a time: removal order must not depend on selector-list parsing.
+  for (const selector of BOILERPLATE.split(",")) {
+    for (const el of root.querySelectorAll(selector)) el.remove();
+  }
   const body: HTMLElement = root.querySelector("body") ?? root;
-  const main = MAIN.map((s) => body.querySelector(s)).find((el) => el !== null) ?? body;
-  return tidy(main.structuredText);
+  const bodyText = tidy(body.structuredText);
+  let best = "";
+  for (const selector of MAIN) {
+    for (const el of body.querySelectorAll(selector)) {
+      const text = tidy(el.structuredText);
+      if (text.length > best.length) best = text;
+    }
+  }
+  return best.length >= bodyText.length * MAIN_MIN_SHARE ? best : bodyText;
 }
 
 export async function pdfToText(data: Uint8Array): Promise<string> {

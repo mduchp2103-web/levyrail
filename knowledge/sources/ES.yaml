@@ -1,0 +1,20 @@
+# Spain. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+jurisdiction: ES
+tax_type: vat
+sources:
+  - id: es-vat-act
+    tier: 1
+    kind: law
+    title: "Ley 37/1992, de 28 de diciembre, del Impuesto sobre el Valor Añadido (texto consolidado, BOE)"
+    url: "https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740"
+    language: es
+    format: html
+    frequency: weekly
+  - id: es-aeat-iva
+    tier: 2
+    kind: guidance
+    title: "IVA – Sede electrónica de la Agencia Tributaria"
+    url: "https://sede.agenciatributaria.gob.es/Sede/iva.html"
+    language: es
+    format: html
+    frequency: daily

@@ -1,0 +1,20 @@
+# Sweden. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+jurisdiction: SE
+tax_type: vat
+sources:
+  - id: se-vat-act
+    tier: 1
+    kind: law
+    title: "Mervärdesskattelag (2023:200) – Svensk författningssamling"
+    url: "https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/mervardesskattelag-2023200_sfs-2023-200/"
+    language: sv
+    format: html
+    frequency: weekly
+  - id: se-skv-moms
+    tier: 2
+    kind: guidance
+    title: "Moms – Skatteverket"
+    url: "https://www.skatteverket.se/foretag/moms.4.18e1b10334ebe8bc80002497.html"
+    language: sv
+    format: html
+    frequency: daily

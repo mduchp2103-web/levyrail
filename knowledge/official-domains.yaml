@@ -2,3 +2,7 @@
 # (suffix match: "gov.pl" accepts www.podatki.gov.pl). Do not add domains without approval.
 EU: [europa.eu]
 PL: [gov.pl, sejm.gov.pl]
+ES: [boe.es, agenciatributaria.gob.es]
+LV: [likumi.lv, vid.gov.lv]
+SE: [riksdagen.se, skatteverket.se]
+GB: [legislation.gov.uk, gov.uk]

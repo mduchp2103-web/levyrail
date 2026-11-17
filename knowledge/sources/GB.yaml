@@ -1,0 +1,21 @@
+# United Kingdom. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+jurisdiction: GB
+tax_type: vat
+sources:
+  - id: gb-vat-act
+    tier: 1
+    kind: law
+    title: "Value Added Tax Act 1994 (legislation.gov.uk, up to date)"
+    url: "https://www.legislation.gov.uk/ukpga/1994/23/contents"
+    language: en
+    format: html
+    frequency: weekly
+    notes: "Contents page with in-force status; sections are linked from it."
+  - id: gb-hmrc-digital-services
+    tier: 2
+    kind: guidance
+    title: "VAT rules for supplies of digital services to consumers (HMRC)"
+    url: "https://www.gov.uk/guidance/the-vat-rules-if-you-supply-digital-services-to-private-consumers"
+    language: en
+    format: html
+    frequency: daily
