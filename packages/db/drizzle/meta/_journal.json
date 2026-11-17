@@ -29,6 +29,13 @@
       "when": 1794921949621,
       "tag": "0003_same_org_bitemporal",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794925018242,
+      "tag": "0004_fx_rates_source_ref",
+      "breakpoints": true
     }
   ]
 }

@@ -304,6 +304,8 @@ export const fxRates = pgTable(
     rateDate: date("rate_date", { mode: "string" }).notNull(),
     rateNum: bigNumeric("rate_num").notNull(),
     rateDen: bigNumeric("rate_den").notNull(),
+    /** The source's own identifier for the publication, e.g. NBP table "213/A/NBP/2026". */
+    sourceRef: text("source_ref"),
     publishedAt: tstz("published_at"),
     recordedAt: recordedAt(),
   },
