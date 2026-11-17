@@ -15,6 +15,13 @@
       "when": 1794912821768,
       "tag": "0001_seed_jurisdictions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794913040006,
+      "tag": "0002_tenancy_append_only",
+      "breakpoints": true
     }
   ]
 }
