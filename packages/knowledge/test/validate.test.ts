@@ -140,9 +140,18 @@ describe("knowledge:validate", () => {
       const tiers = [...catalog.sources.values()]
         .filter((s) => s.jurisdiction === jur)
         .map((s) => s.tier);
-      expect(tiers).toContain(1);
-      expect(tiers).toContain(2);
+      const declared = catalog.gaps.filter((g) => g.jurisdiction === jur).map((g) => g.tier);
+      // Each of tier 1 and 2 is either present or explicitly declared missing.
+      for (const tier of [1, 2] as const) {
+        expect(tiers.includes(tier) || declared.includes(tier), `${jur} tier ${String(tier)}`).toBe(
+          true,
+        );
+      }
     }
+    // PL and EU (the first jurisdictions to be learnt) must have both tiers, no gaps.
+    expect(catalog.gaps.filter((g) => g.jurisdiction === "PL" || g.jurisdiction === "EU")).toEqual(
+      [],
+    );
   });
 
   it("reports problems with file and field", () => {
