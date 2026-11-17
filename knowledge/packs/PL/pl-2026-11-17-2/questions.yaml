@@ -1,0 +1,642 @@
+questions:
+  - id: Q01
+    topic: general
+    text: Which consumption tax applies (VAT, GST, consumption tax, sales tax)?
+    answer_type: enum
+    applies_to: all
+    allowed_values:
+      - vat
+      - gst
+      - consumption_tax
+      - sales_tax
+    fields:
+      - key: tax_type
+        type: enum
+        values:
+          - vat
+          - gst
+          - consumption_tax
+          - sales_tax
+          - other
+  - id: Q02
+    topic: rates
+    text: What is the standard rate?
+    answer_type: decimal
+    applies_to: all
+    fields:
+      - key: standard_rate
+        type: decimal
+  - id: Q03
+    topic: rates
+    text: What rate applies to electronically supplied services, if different from
+      the standard rate?
+    answer_type: decimal
+    applies_to: all
+    fields:
+      - key: electronic_services_rate
+        type: decimal
+      - key: differs_from_standard
+        type: boolean
+  - id: Q04
+    topic: rates
+    text: Which reduced rates can apply to digital supplies (e-books, news, data),
+      and on what conditions?
+    answer_type: list
+    applies_to: all
+    fields:
+      - key: digital_reduced_rate
+        type: decimal
+      - key: digital_reduced_rate_items
+        type: enum_list
+        values:
+          - e_books
+          - e_newspapers
+          - e_periodicals
+          - audiobooks
+          - databases
+          - other
+  - id: Q05
+    topic: general
+    text: In which currency are tax amounts declared and paid?
+    answer_type: enum
+    applies_to: all
+    fields:
+      - key: tax_currency
+        type: enum
+        values:
+          - EUR
+          - PLN
+          - CZK
+          - DKK
+          - HUF
+          - RON
+          - SEK
+          - GBP
+          - CHF
+          - NOK
+          - AUD
+          - NZD
+          - SGD
+          - JPY
+          - KRW
+          - CAD
+          - INR
+          - USD
+          - other
+      - key: oss_return_currency
+        type: enum
+        values:
+          - EUR
+          - PLN
+          - CZK
+          - DKK
+          - HUF
+          - RON
+          - SEK
+          - GBP
+          - CHF
+          - NOK
+          - AUD
+          - NZD
+          - SGD
+          - JPY
+          - KRW
+          - CAD
+          - INR
+          - USD
+          - other
+  - id: Q06
+    topic: place_of_supply
+    text: Where is a B2B electronically supplied service taxed?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: b2b_place
+        type: enum
+        values:
+          - customer_location
+          - supplier_location
+          - other
+  - id: Q07
+    topic: place_of_supply
+    text: Where is a B2C electronically supplied service taxed?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: b2c_place
+        type: enum
+        values:
+          - customer_location
+          - supplier_location
+          - other
+  - id: Q08
+    topic: scope
+    text: Do paid API calls, data feeds and AI agent services count as
+      electronically supplied services?
+    answer_type: boolean
+    applies_to: all
+    fields:
+      - key: api_data_ai_services_are_electronic
+        type: boolean
+  - id: Q09
+    topic: evidence
+    text: What evidence of the buyer's location is required, and how many
+      non-contradictory items?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: min_evidence_items
+        type: integer
+      - key: accepted_evidence
+        type: enum_list
+        values:
+          - ip_country
+          - billing_country
+          - bank_country
+          - card_issuer_country
+          - sim_country
+          - fixed_line_location
+          - declared_country
+          - other
+      - key: reduced_evidence_threshold_eur
+        type: decimal
+      - key: reduced_min_evidence_items
+        type: integer
+  - id: Q10
+    topic: evidence
+    text: What applies when location evidence conflicts?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: on_conflicting_evidence
+        type: enum
+        values:
+          - use_majority
+          - require_more_evidence
+          - use_presumption
+          - needs_review
+          - other
+      - key: rebuttal_min_evidence_items
+        type: integer
+  - id: Q11
+    topic: thresholds
+    text: Is there a small-seller simplification for cross-border B2C (e.g. the EU
+      €10,000 threshold)?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: small_seller_threshold_eur
+        type: decimal
+      - key: small_seller_threshold_local
+        type: decimal
+      - key: small_seller_scope
+        type: enum
+        values:
+          - eu_supplier_single_member_state
+          - all_suppliers
+          - none
+          - other
+  - id: Q12
+    topic: b2b
+    text: Does the reverse charge apply to services from foreign sellers to
+      businesses here?
+    answer_type: boolean
+    applies_to: all
+    fields:
+      - key: reverse_charge
+        type: boolean
+  - id: Q13
+    topic: b2b
+    text: What proves the buyer is a business (tax ID, validation service such as
+      VIES)?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: business_proof
+        type: enum_list
+        values:
+          - validated_vat_id
+          - unvalidated_vat_id
+          - registration_certificate
+          - other_commercial_evidence
+          - other
+      - key: validation_service
+        type: enum
+        values:
+          - VIES
+          - national_registry
+          - none
+          - other
+      - key: no_vat_id_means_b2c
+        type: boolean
+  - id: Q14
+    topic: b2b
+    text: What should the seller do when the tax ID validation service is
+      unavailable?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: on_validation_unavailable
+        type: enum
+        values:
+          - treat_as_b2c
+          - hold_pending
+          - treat_as_b2b_with_evidence
+          - other
+  - id: Q15
+    topic: registration
+    text: What is the registration threshold for non-resident sellers of digital
+      services?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: nonresident_registration_threshold_local
+        type: decimal
+      - key: register_before_first_supply
+        type: boolean
+  - id: Q16
+    topic: registration
+    text: Which simplified registration schemes exist (OSS, IOSS, non-Union OSS,
+      simplified GST)?
+    answer_type: list
+    applies_to: all
+    fields:
+      - key: simplified_schemes
+        type: enum_list
+        values:
+          - oss_union
+          - oss_non_union
+          - ioss
+          - simplified_registration
+          - other
+  - id: Q17
+    topic: registration
+    text: What are the obligations of a resident seller selling domestically?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: register_before_first_supply
+        type: boolean
+      - key: summary
+        type: text
+  - id: Q18
+    topic: platforms
+    text: Are marketplaces or platforms deemed to be the supplier of electronic
+      services?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: platform_deemed_supplier_services
+        type: boolean
+      - key: platform_deemed_supplier_goods
+        type: boolean
+  - id: Q19
+    topic: platforms
+    text: Can a payment facilitator or agent-payment protocol operator count as such
+      a platform?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: payment_processor_deemed_supplier
+        type: boolean
+  - id: Q20
+    topic: invoicing
+    text: Is an invoice required for B2B supplies? For B2C supplies?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: b2b_invoice_required
+        type: boolean
+      - key: b2c_invoice
+        type: enum
+        values:
+          - always
+          - on_request
+          - never
+          - other
+  - id: Q21
+    topic: invoicing
+    text: Is e-invoicing mandatory? Which system and format, from which date, for
+      whom?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: einvoicing_mandatory
+        type: boolean
+      - key: einvoicing_system
+        type: enum
+        values:
+          - KSeF
+          - SdI
+          - Peppol
+          - national_platform
+          - none
+          - other
+      - key: einvoicing_mandatory_from
+        type: date
+      - key: einvoicing_applies_to_nonresidents
+        type: boolean
+  - id: Q22
+    topic: invoicing
+    text: Are summary or periodic invoices allowed, and for what maximum period?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: summary_invoice_allowed
+        type: boolean
+      - key: summary_invoice_max_period
+        type: duration
+  - id: Q23
+    topic: invoicing
+    text: What is the deadline to issue an invoice after the supply?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: invoice_deadline_rule
+        type: enum
+        values:
+          - same_day
+          - days_after_supply
+          - day_of_following_month
+          - other
+      - key: invoice_deadline_day
+        type: integer
+  - id: Q24
+    topic: invoicing
+    text: What must a reverse-charge invoice state?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: reverse_charge_mention
+        type: text
+  - id: Q25
+    topic: invoicing
+    text: Must the tax amount be shown in local currency when invoicing in a foreign
+      currency?
+    answer_type: boolean
+    applies_to: all
+    fields:
+      - key: tax_in_local_currency_required
+        type: boolean
+  - id: Q26
+    topic: tax_point
+    text: When does tax become chargeable for continuous, streaming or per-call
+      supplies?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: continuous_supply_tax_point
+        type: enum
+        values:
+          - end_of_each_payment_period
+          - each_payment
+          - completion_of_supply
+          - other
+  - id: Q27
+    topic: fx
+    text: Which exchange rate and which date must be used on invoices?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: fx_source
+        type: enum
+        values:
+          - ECB
+          - NBP
+          - national_central_bank
+          - other
+      - key: fx_date_rule
+        type: enum
+        values:
+          - tax_point_day
+          - previous_business_day
+          - last_day_of_period
+          - other
+      - key: fx_ecb_alternative_allowed
+        type: boolean
+  - id: Q28
+    topic: fx
+    text: Which exchange rate and date must be used in returns (including OSS)?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: fx_source
+        type: enum
+        values:
+          - ECB
+          - NBP
+          - national_central_bank
+          - other
+      - key: fx_date_rule
+        type: enum
+        values:
+          - tax_point_day
+          - previous_business_day
+          - last_day_of_period
+          - other
+      - key: oss_fx_source
+        type: enum
+        values:
+          - ECB
+          - NBP
+          - national_central_bank
+          - other
+      - key: oss_fx_date_rule
+        type: enum
+        values:
+          - tax_point_day
+          - previous_business_day
+          - last_day_of_period
+          - other
+  - id: Q29
+    topic: rounding
+    text: How is tax rounded on invoices (per line or per total, method)?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: rounding_scope
+        type: enum
+        values:
+          - line
+          - total
+          - other
+      - key: rounding_mode
+        type: enum
+        values:
+          - half_up
+          - half_even
+          - down
+          - up
+          - half_down
+          - other
+      - key: rounding_scale
+        type: integer
+  - id: Q30
+    topic: rounding
+    text: How are amounts rounded on returns (cents or whole units)?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: rounding_scope
+        type: enum
+        values:
+          - line
+          - total
+          - other
+      - key: rounding_mode
+        type: enum
+        values:
+          - half_up
+          - half_even
+          - down
+          - up
+          - half_down
+          - other
+      - key: rounding_scale
+        type: integer
+  - id: Q31
+    topic: returns
+    text: What are the return periods and deadlines?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: return_period
+        type: enum
+        values:
+          - monthly
+          - quarterly
+          - annual
+          - other
+      - key: return_deadline_day
+        type: integer
+      - key: oss_return_period
+        type: enum
+        values:
+          - monthly
+          - quarterly
+          - annual
+          - other
+  - id: Q32
+    topic: returns
+    text: Are recapitulative statements (e.g. EC Sales List) required for B2B
+      services?
+    answer_type: boolean
+    applies_to: all
+    fields:
+      - key: recapitulative_statement_for_b2b_services
+        type: boolean
+  - id: Q33
+    topic: returns
+    text: Which return or records format is required (SAF-T, JPK, others)?
+    answer_type: list
+    applies_to: all
+    fields:
+      - key: return_formats
+        type: enum_list
+        values:
+          - saf_t
+          - jpk
+          - structured_einvoice
+          - xml_return
+          - other
+  - id: Q34
+    topic: records
+    text: How long must records be kept, and what must they contain for digital
+      services?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: record_retention_rule
+        type: enum
+        values:
+          - fixed_period
+          - until_limitation_period
+          - other
+      - key: record_retention_period
+        type: duration
+  - id: Q35
+    topic: records
+    text: What extra records do simplified schemes (OSS etc.) require?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: oss_record_retention_period
+        type: duration
+      - key: oss_records_electronic
+        type: boolean
+  - id: Q36
+    topic: crypto
+    text: How is payment in stablecoins or crypto-assets treated (consideration,
+      barter, exempt)?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: crypto_consideration_treatment
+        type: enum
+        values:
+          - like_money
+          - barter
+          - exempt
+          - not_addressed
+          - other
+  - id: Q37
+    topic: crypto
+    text: How is crypto consideration valued (which rate, at what time)?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: crypto_valuation_rule
+        type: enum
+        values:
+          - rate_at_tax_point
+          - not_addressed
+          - other
+  - id: Q38
+    topic: corrections
+    text: How are refunds, credit notes and corrections handled?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: credit_note_required
+        type: boolean
+      - key: summary
+        type: text
+  - id: Q39
+    topic: corrections
+    text: Is relief available for chargebacks or bad debts?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: bad_debt_relief
+        type: boolean
+      - key: chargeback_relief
+        type: enum
+        values:
+          - yes
+          - no
+          - not_addressed
+          - other
+  - id: Q40
+    topic: penalties
+    text: What penalties and interest apply to late or wrong tax?
+    answer_type: text
+    applies_to: all
+    fields:
+      - key: summary
+        type: text
+  - id: Q41
+    topic: changes
+    text: Which changes are announced, with their effective dates?
+    answer_type: list
+    applies_to: all
+    fields:
+      - key: summary
+        type: text
+  - id: Q42
+    topic: withholding
+    text: Does withholding tax apply to cross-border payments for digital services?
+    answer_type: boolean
+    applies_to: all
+    fields:
+      - key: withholding_tax_applies
+        type: boolean
