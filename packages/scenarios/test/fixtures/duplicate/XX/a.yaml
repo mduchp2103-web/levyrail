@@ -1,0 +1,44 @@
+# FORMAT TEST DATA ONLY: fictional jurisdiction, made-up numbers. NOT LAW.
+id: XX-DUP-0001
+title: Format test XX-DUP-0001
+jurisdiction: XX
+tags:
+  buyer_kind: consumer
+  rail: x402_base
+  edge: none
+input:
+  seller:
+    country: PL
+    registrations:
+      - { jurisdiction: PL, scheme: domestic }
+      - { jurisdiction: EU, scheme: oss_union }
+  buyer:
+    kind: consumer
+    country: XX
+    tax_ids: []
+    wallet: { chain: base, address: "0xabc", proof: none }
+  transaction:
+    rail: x402_base
+    kind: sale
+    amount: "0.020000"
+    asset: USDC
+    occurred_at: "2027-03-04T10:15:00Z"
+    supply_type: electronic_service
+  evidence:
+    - { kind: ip_country, value: XX }
+  fx:
+    - { source: ECB, base: USD, quote: EUR, date: "2027-03-03", rate: "0.9210" }
+  context:
+    seller_eu_cross_border_b2c_ytd: "8000.00"
+expected:
+  status: final
+  jurisdiction: XX
+  regime: oss
+  rate: "0.20"
+  tax: "0.003684"
+  currency: EUR
+legal_basis:
+  - { citation: "Fictional Act art. 1", url: "https://example.org/xx-act" }
+oracle:
+  author: format-test
+  reviewed_at: "2026-11-17"

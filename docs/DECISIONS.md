@@ -6,3 +6,4 @@
 - 2026-11-17: Postgres 17 + Drizzle; money columns are unconstrained numeric with integer checks (int8 is too small for wei).
 - 2026-11-17: Tenant isolation via row-level security on app.org_id; platforms see their sellers.
 - 2026-11-17: Append-only tables enforced by grants and by triggers; ledger is a per-org sha256 hash chain.
+- 2026-11-17: Test scenarios are YAML files in scenarios/<JUR>/, money as strings parsed exactly; coverage is pairwise across jurisdiction, buyer kind, rail and edge case.

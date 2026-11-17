@@ -2,3 +2,5 @@ pnpm-lock.yaml
 coverage
 node_modules
 packages/db/drizzle
+packages/scenarios/test/fixtures
+scenarios/COVERAGE.md
