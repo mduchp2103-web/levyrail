@@ -1,0 +1,16 @@
+# Denmark. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: DK
+tax_type: vat
+sources:
+  - id: dk-skat-moms
+    tier: 2
+    kind: guidance
+    title: "Moms – Skattestyrelsen (skat.dk)"
+    url: "https://skat.dk/erhverv/moms"
+    language: da
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Momsloven on Retsinformation: no bot-readable URL confirmed (JavaScript application)"

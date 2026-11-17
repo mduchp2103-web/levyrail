@@ -1,0 +1,17 @@
+# Croatia. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: HR
+tax_type: vat
+sources:
+  - id: hr-vat-act
+    tier: 1
+    kind: law
+    title: "Zakon o porezu na dodanu vrijednost (NN 73/2013)"
+    url: "https://narodne-novine.nn.hr/clanci/sluzbeni/full/2013_06_73_1451.html"
+    language: hr
+    format: html
+    frequency: weekly
+    notes: "Original 2013 text in Narodne novine, not a consolidated version: later amendments are separate NN issues."
+missing_tiers:
+  - tier: 2
+    reason: "Porezna uprava (porezna-uprava.gov.hr): the server refused connections from the build environment's cloud network (proxy: gateway could not connect); may work from production hosting"

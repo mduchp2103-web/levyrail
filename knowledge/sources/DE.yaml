@@ -1,0 +1,16 @@
+# Germany. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: DE
+tax_type: vat
+sources:
+  - id: de-bzst-ust
+    tier: 2
+    kind: guidance
+    title: "Umsatzsteuer – Bundeszentralamt für Steuern"
+    url: "https://www.bzst.de/DE/Unternehmen/Umsatzsteuer/umsatzsteuer_node.html"
+    language: de
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Umsatzsteuergesetz on gesetze-im-internet.de: the server refused connections from the build environment's cloud network (proxy: gateway could not connect); may work from production hosting"

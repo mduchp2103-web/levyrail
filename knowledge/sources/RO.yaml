@@ -1,0 +1,17 @@
+# Romania. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: RO
+tax_type: vat
+sources:
+  - id: ro-fiscal-code
+    tier: 1
+    kind: law
+    title: "Legea nr. 227/2015 privind Codul fiscal, ediție adnotată cu Normele metodologice (ANAF)"
+    url: "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm"
+    language: ro
+    format: html
+    frequency: weekly
+    notes: "Consolidated by ANAF; on 2026-11-17 updated to LEGEA nr. 204/2026. VAT is Title VII."
+missing_tiers:
+  - tier: 2
+    reason: "ANAF guidance pages (anaf.ro): the official page is a JavaScript-only application with no readable text"

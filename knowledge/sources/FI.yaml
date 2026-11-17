@@ -1,0 +1,16 @@
+# Finland. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: FI
+tax_type: vat
+sources:
+  - id: fi-vero-vat
+    tier: 2
+    kind: guidance
+    title: "Value added tax – Finnish Tax Administration (Vero)"
+    url: "https://www.vero.fi/en/businesses-and-corporations/taxes-and-charges/vat/"
+    language: en
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Arvonlisäverolaki 1501/1993 on Finlex: the official page is a JavaScript-only application with no readable text"

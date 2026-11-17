@@ -54,6 +54,26 @@ describe("source catalog", () => {
     );
   });
 
+  it("accepts a missing tier when it is declared with a reason, and reports it", () => {
+    const { catalog, issues } = loadCatalog(fx("catalog/declared-gap"), fx("domains.yaml"));
+    expect(issues).toEqual([]);
+    expect(catalog.gaps).toEqual([
+      { jurisdiction: "XX", tier: 2, reason: "Fictional tax authority site is JavaScript-only" },
+    ]);
+    const result = validateKnowledge({
+      ...knowledgePaths(REPO_KNOWLEDGE),
+      sourcesDir: fx("catalog/declared-gap"),
+      domainsFile: fx("domains.yaml"),
+    });
+    expect(formatValidation(result)).toMatch(/⚠ 1 missing tier\(s\)[\s\S]*XX tier 2: Fictional/);
+  });
+
+  it("rejects a missing_tiers entry for a tier that is present", () => {
+    expect(messages(catalogIssues("stale-gap"), "missing_tiers")).toMatch(
+      /declared missing but XX has a tier 2 source/,
+    );
+  });
+
   it("matches domains by suffix, not substring", () => {
     expect(onDomain("www.podatki.gov.pl", "gov.pl")).toBe(true);
     expect(onDomain("gov.pl", "gov.pl")).toBe(true);

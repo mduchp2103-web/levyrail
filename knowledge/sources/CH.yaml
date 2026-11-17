@@ -1,0 +1,16 @@
+# Switzerland. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: CH
+tax_type: vat
+sources:
+  - id: ch-estv-mwst
+    tier: 2
+    kind: guidance
+    title: "Mehrwertsteuer (MWST) – Eidgenössische Steuerverwaltung ESTV"
+    url: "https://www.estv.admin.ch/de/mehrwertsteuer"
+    language: de
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Mehrwertsteuergesetz (SR 641.20) on Fedlex: the official page is a JavaScript-only application with no readable text"

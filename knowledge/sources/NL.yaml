@@ -1,0 +1,16 @@
+# Netherlands. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: NL
+tax_type: vat
+sources:
+  - id: nl-bd-btw
+    tier: 2
+    kind: guidance
+    title: "Btw – Belastingdienst"
+    url: "https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/btw"
+    language: nl
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "Wet op de omzetbelasting 1968 on wetten.overheid.nl returned only a search shell (~60 characters) to the bot"

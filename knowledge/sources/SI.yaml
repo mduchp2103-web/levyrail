@@ -1,0 +1,16 @@
+# Slovenia. URLs checked live on 2026-11-17 with the Levyrail fetcher.
+# Declared gaps (missing_tiers) are reported by pnpm knowledge:validate until filled.
+jurisdiction: SI
+tax_type: vat
+sources:
+  - id: si-fu-ddv
+    tier: 2
+    kind: guidance
+    title: "Davek na dodano vrednost (DDV) – Finančna uprava RS"
+    url: "https://www.fu.gov.si/davki_in_druge_dajatve/podrocja/davek_na_dodano_vrednost_ddv/"
+    language: sl
+    format: html
+    frequency: daily
+missing_tiers:
+  - tier: 1
+    reason: "ZDDV-1 on PISRS: the official page is a JavaScript-only application with no readable text"

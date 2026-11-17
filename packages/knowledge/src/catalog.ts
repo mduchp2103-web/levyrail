@@ -33,6 +33,12 @@ const sourceFileSchema = z.strictObject({
   jurisdiction: z.string().regex(/^[A-Z]{2}(-[A-Z0-9]+)*$/),
   tax_type: z.enum(TAX_TYPES),
   sources: z.array(sourceSchema).min(1),
+  /** Tier 1 or 2 that has no readable official source yet, with the reason. */
+  missing_tiers: z
+    .array(
+      z.strictObject({ tier: z.union([z.literal(1), z.literal(2)]), reason: z.string().min(10) }),
+    )
+    .default([]),
 });
 
 const domainsSchema = z.record(
@@ -42,10 +48,18 @@ const domainsSchema = z.record(
 
 export type Source = z.output<typeof sourceSchema> & { jurisdiction: string };
 
+export interface TierGap {
+  jurisdiction: string;
+  tier: 1 | 2;
+  reason: string;
+}
+
 export interface Catalog {
   /** Tax type per jurisdiction, from each sources file. */
   taxTypes: Map<string, (typeof TAX_TYPES)[number]>;
   sources: Map<string, Source>;
+  /** Declared missing tiers: allowed, but always reported. */
+  gaps: TierGap[];
 }
 
 /** True when `host` is `domain` or a subdomain of it. */
@@ -58,7 +72,7 @@ export function loadCatalog(
   domainsFile: string,
 ): { catalog: Catalog; issues: Issue[] } {
   const issues: Issue[] = [];
-  const catalog: Catalog = { taxTypes: new Map(), sources: new Map() };
+  const catalog: Catalog = { taxTypes: new Map(), sources: new Map(), gaps: [] };
   const domains = readYaml(domainsFile, domainsSchema);
   issues.push(...domains.issues);
   const files = readdirSync(sourcesDir)
@@ -105,12 +119,22 @@ export function loadCatalog(
       }
     });
     for (const tier of [1, 2] as const) {
-      if (!data.sources.some((s) => s.tier === tier)) {
+      const present = data.sources.some((s) => s.tier === tier);
+      const declared = data.missing_tiers.find((m) => m.tier === tier);
+      if (!present && declared === undefined) {
         issues.push({
           file,
           field: "sources",
-          message: `${jur} needs at least one tier ${String(tier)} source`,
+          message: `${jur} needs at least one tier ${String(tier)} source, or a missing_tiers entry saying why there is none`,
         });
+      } else if (present && declared !== undefined) {
+        issues.push({
+          file,
+          field: "missing_tiers",
+          message: `tier ${String(tier)} is declared missing but ${jur} has a tier ${String(tier)} source: remove the entry`,
+        });
+      } else if (declared !== undefined) {
+        catalog.gaps.push({ jurisdiction: jur, tier, reason: declared.reason });
       }
     }
   }
