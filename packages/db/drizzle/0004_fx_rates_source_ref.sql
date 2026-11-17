@@ -1,0 +1,1 @@
+ALTER TABLE "fx_rates" ADD COLUMN "source_ref" text;
