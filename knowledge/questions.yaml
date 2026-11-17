@@ -6,6 +6,7 @@ questions:
     topic: general
     answer_type: enum
     applies_to: all
+    allowed_values: [vat, gst, consumption_tax, sales_tax]
     text: "Which consumption tax applies (VAT, GST, consumption tax, sales tax)?"
   - id: Q02
     topic: rates
@@ -26,6 +27,7 @@ questions:
     topic: general
     answer_type: enum
     applies_to: all
+    # ISO 4217 currency code, e.g. PLN
     text: "In which currency are tax amounts declared and paid?"
   - id: Q06
     topic: place_of_supply
