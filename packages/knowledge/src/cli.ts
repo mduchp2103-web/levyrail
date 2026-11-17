@@ -15,6 +15,10 @@ import { FsSnapshotStore } from "./fetch/store.js";
 import { formatIssues } from "./issues.js";
 import { applicableQuestions, loadQuestions } from "./questions.js";
 import { formatValidation, validateKnowledge } from "./validate.js";
+import { compileProfile, writeRulePack } from "./rulepack/compile.js";
+import { loadRulePack, readRulePackFile } from "./rulepack/load.js";
+import { type Db, MIGRATIONS_FOLDER } from "@levyrail/db";
+import * as dbSchema from "@levyrail/db";
 
 const [command = "validate", ...args] = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -44,6 +48,27 @@ function loadRunOrThrow(arg: string) {
   const { run, issues } = loadRun(file);
   if (run === undefined) throw new Error(`Invalid run ${file}:\n${formatIssues(issues)}`);
   return run;
+}
+
+/** DATABASE_URL (node-postgres), or a local PGlite directory with --pglite. */
+async function openDb(
+  pgliteDir: string | undefined,
+): Promise<{ db: Db; close: () => Promise<void> }> {
+  if (pgliteDir !== undefined) {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { drizzle } = await import("drizzle-orm/pglite");
+    const { migrate } = await import("drizzle-orm/pglite/migrator");
+    const client = new PGlite(pgliteDir);
+    const db = drizzle(client, { schema: dbSchema });
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+    return { db, close: () => client.close() };
+  }
+  const url = process.env.DATABASE_URL;
+  if (url === undefined) throw new Error("set DATABASE_URL or pass --pglite <dir>");
+  const pg = await import("pg");
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  const pool = new pg.default.Pool({ connectionString: url });
+  return { db: drizzle(pool, { schema: dbSchema }), close: () => pool.end() };
 }
 
 async function main(): Promise<number> {
@@ -164,6 +189,35 @@ async function main(): Promise<number> {
         ok ? `✓ ${file} is now active` : `✗ ${file} cannot be activated:\n${formatIssues(issues)}`,
       );
       return ok ? 0 : 1;
+    }
+    case "compile": {
+      const file = positional[0];
+      if (file === undefined)
+        throw new Error("usage: knowledge:compile <profile file> [--valid-from YYYY-MM-DD]");
+      const validFrom = flag("valid-from");
+      const pack = compileProfile(dirs, file, validFrom === undefined ? {} : { validFrom });
+      const { file: out, created } = writeRulePack(dirs, pack);
+      console.log(`${created ? "written" : "unchanged"} ${out}`);
+      console.log(
+        `content_hash ${pack.content_hash}; needs_review: ${String(pack.needs_review.length)} value(s)`,
+      );
+      return 0;
+    }
+    case "load-rulepack": {
+      const file = positional[0];
+      if (file === undefined)
+        throw new Error("usage: knowledge:load-rulepack <rulepack.json> [--pglite <dir>]");
+      const pack = readRulePackFile(file);
+      const { db, close } = await openDb(flag("pglite"));
+      try {
+        const outcome = await loadRulePack(db, pack);
+        console.log(
+          `${outcome}: ${pack.meta.jurisdiction} ${pack.meta.version} (${pack.meta.status})`,
+        );
+      } finally {
+        await close();
+      }
+      return 0;
     }
     default:
       console.error(`Unknown command: ${command}`);

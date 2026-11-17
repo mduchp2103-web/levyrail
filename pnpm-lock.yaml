@@ -119,18 +119,30 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.9.0
         version: 1.9.0(zod@4.6.7)
+      '@electric-sql/pglite':
+        specifier: ~0.3.16
+        version: 0.3.16
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../db
       '@levyrail/money':
         specifier: workspace:*
         version: link:../money
       diff:
         specifier: ^9.0.0
         version: 9.0.0
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
       fast-xml-parser:
         specifier: ^5.12.1
         version: 5.12.1
       node-html-parser:
         specifier: ^9.0.7
         version: 9.0.7
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       unpdf:
         specifier: ^2.2.1
         version: 2.2.1
@@ -140,6 +152,10 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
 
   packages/money: {}
 

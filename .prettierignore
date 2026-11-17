@@ -8,3 +8,4 @@ packages/knowledge/test/fixtures
 knowledge/snapshots
 knowledge/packs
 knowledge/runs
+knowledge/rulepacks

@@ -20,7 +20,9 @@
     "knowledge:compare": "tsx packages/knowledge/src/cli.ts compare",
     "knowledge:pack-adjudicate": "tsx packages/knowledge/src/cli.ts pack-adjudicate",
     "knowledge:build-profile": "tsx packages/knowledge/src/cli.ts build-profile",
-    "knowledge:activate": "tsx packages/knowledge/src/cli.ts activate"
+    "knowledge:activate": "tsx packages/knowledge/src/cli.ts activate",
+    "knowledge:compile": "tsx packages/knowledge/src/cli.ts compile",
+    "knowledge:load-rulepack": "tsx packages/knowledge/src/cli.ts load-rulepack"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

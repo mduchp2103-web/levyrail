@@ -1,0 +1,79 @@
+snapshots:
+  - source: eu-vat-directive
+    jurisdiction: EU
+    tier: 1
+    kind: law
+    title: Council Directive 2006/112/EC on the common system of VAT – consolidated
+      text 14.04.2025
+    url: https://publications.europa.eu/resource/cellar/03c42d77-512a-11f0-a9d0-01aa75ed71a1.0007.02/DOC_1
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    path: snapshots/eu-vat-directive/f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30.txt
+    chars: 430442
+  - source: eu-vat-implementing-regulation
+    jurisdiction: EU
+    tier: 1
+    kind: law
+    title: Council Implementing Regulation (EU) No 282/2011 – consolidated text
+      14.04.2025
+    url: https://publications.europa.eu/resource/cellar/5bc93f0b-2a93-11f0-8a44-01aa75ed71a1.0006.02/DOC_1
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    path: snapshots/eu-vat-implementing-regulation/4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e.txt
+    chars: 117109
+  - source: eu-oss-explanatory-notes
+    jurisdiction: EU
+    tier: 2
+    kind: guidance
+    title: Explanatory Notes on VAT e-commerce rules (European Commission, published
+      July 2026)
+    url: https://vat-one-stop-shop.ec.europa.eu/document/download/774b31ca-03c6-4fb1-8209-9e447aeeb1e9_en?filename=Explanatory%20Notes_revised_1Jan2027_0.pdf
+    snapshot: 3c824ad7016ff2f7fc6eaab78d65e900cc660c0213dfdd88ca9ae95333c813e3
+    path: snapshots/eu-oss-explanatory-notes/3c824ad7016ff2f7fc6eaab78d65e900cc660c0213dfdd88ca9ae95333c813e3.txt
+    chars: 269490
+  - source: eu-admin-cooperation-regulation
+    jurisdiction: EU
+    tier: 1
+    kind: law
+    title: Council Regulation (EU) No 904/2010 on administrative cooperation in VAT
+      (legal basis of VIES) – consolidated text 14.04.2025
+    url: https://publications.europa.eu/resource/cellar/5c9e0d6d-4b89-11f0-85ba-01aa75ed71a1.0007.02/DOC_1
+    snapshot: 5c02704cf12a4b8e89802f9d0e06328e776d91bcc5122f8c2b458ee25e25a4df
+    path: snapshots/eu-admin-cooperation-regulation/5c02704cf12a4b8e89802f9d0e06328e776d91bcc5122f8c2b458ee25e25a4df.txt
+    chars: 100045
+  - source: pl-vat-act
+    jurisdiction: PL
+    tier: 1
+    kind: law
+    title: Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług – tekst
+      jednolity (Dz.U. 2026 poz. 1263)
+    url: https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    path: snapshots/pl-vat-act/2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467.txt
+    chars: 891215
+  - source: pl-biznes-vat-eu-consumers
+    jurisdiction: PL
+    tier: 2
+    kind: guidance
+    title: Jak rozliczać VAT od sprzedaży towarów i usług konsumentom z UE
+      (biznes.gov.pl)
+    url: https://www.biznes.gov.pl/pl/portal/00270
+    snapshot: ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d
+    path: snapshots/pl-biznes-vat-eu-consumers/ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d.txt
+    chars: 17165
+  - source: pl-biznes-vat-services
+    jurisdiction: PL
+    tier: 2
+    kind: guidance
+    title: VAT w handlu międzynarodowym – świadczenie i nabycie usług (biznes.gov.pl)
+    url: https://www.biznes.gov.pl/pl/portal/00272
+    snapshot: e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c
+    path: snapshots/pl-biznes-vat-services/e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c.txt
+    chars: 16345
+  - source: pl-ksef
+    jurisdiction: PL
+    tier: 2
+    kind: einvoice_spec
+    title: Krajowy System e-Faktur (KSeF)
+    url: https://ksef.podatki.gov.pl/
+    snapshot: 159c4e91b5ee3ffe0e7749d23779738fcd3b8bf160b8075ad150cc3c2addb40f
+    path: snapshots/pl-ksef/159c4e91b5ee3ffe0e7749d23779738fcd3b8bf160b8075ad150cc3c2addb40f.txt
+    chars: 2792

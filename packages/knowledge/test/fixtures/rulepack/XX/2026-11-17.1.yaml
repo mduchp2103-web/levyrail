@@ -1,0 +1,54 @@
+# FORMAT TEST DATA ONLY: fictional jurisdiction XX, made-up values. NOT LAW.
+jurisdiction: XX
+version: 2026-11-17.1
+status: draft
+answers:
+  - question: Q02
+    value: "The standard rate is 23 %."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 41 ust. 1", quote: "Stawka podatku wynosi 23 %." }
+    fields:
+      standard_rate: "0.23"
+    extracted_by: [xx-a, xx-b]
+  - question: Q06
+    value: "Where the business customer is established."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 28b ust. 1", quote: "Miejscem świadczenia usług" }
+    fields:
+      b2b_place: customer_location
+    extracted_by: [xx-a, xx-b]
+  - question: Q14
+    value: "Fictional: the seller asks the tax office."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 97", quote: "naczelnik urzędu skarbowego" }
+    fields:
+      on_validation_unavailable: other
+    extracted_by: [xx-a, xx-b]
+  - question: Q29
+    value: "Rounded to full grosz, half up."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 106e ust. 11", quote: "zaokrągla się do pełnych groszy" }
+    fields:
+      rounding_scope: null
+      rounding_mode: half_up
+      rounding_scale: 2
+    null_reasons:
+      rounding_scope: "Not stated whether per line or per invoice total."
+    extracted_by: [xx-a, xx-b]
+  - question: Q09
+    value: "Two items of non-contradictory evidence."
+    citations:
+      - { source: xx-reg, snapshot: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, location: "Art. 24b(d)", quote: "two items of non-contradictory evidence" }
+    fields:
+      min_evidence_items: 2
+      accepted_evidence: [ip_country, billing_country, bank_country, other]
+      reduced_evidence_threshold_eur: "100000"
+      reduced_min_evidence_items: 1
+    extracted_by: [xx-a, xx-b]
+  - question: Q12
+    value: "Yes."
+    citations:
+      - { source: xx-act, snapshot: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, location: "Art. 17", quote: "nabywające usługi" }
+    extracted_by: [xx-a, xx-b]
+open_questions:
+  - { question: Q36, reason: "not found in the pinned sources by both runs" }
