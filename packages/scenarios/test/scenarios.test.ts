@@ -77,6 +77,12 @@ describe("rejecting invalid files", () => {
     ["XX/final-missing-fields.yaml", "expected.regime", /required when status is final/],
     ["XX/review-no-reason.yaml", "expected.reason", /needs a legal_basis or an expected.reason/],
     ["XX/broken-yaml.yaml", "(yaml)", /./],
+    ["XX/jurisdiction-not-folder.yaml", "jurisdiction", /"YY" must match its folder "XX"/],
+    [
+      "XX/rail-mismatch.yaml",
+      "tags.rail",
+      /"x402_base" must equal input\.transaction\.rail "stripe_acp"/,
+    ],
   ])("%s → %s", (file, field, message) => {
     const messages = issuesOf(file)
       .filter((issue) => issue.field === field)

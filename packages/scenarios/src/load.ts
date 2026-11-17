@@ -68,6 +68,20 @@ function check(file: string, matrix?: Matrix): { scenario?: Scenario; issues: Sc
       message: `id "${s.id}" must start with its folder code "${folder}-"`,
     });
   }
+  if (s.jurisdiction !== folder) {
+    issues.push({
+      file,
+      field: "jurisdiction",
+      message: `"${s.jurisdiction}" must match its folder "${folder}" (coverage is counted by this field)`,
+    });
+  }
+  if (s.tags.rail !== s.input.transaction.rail) {
+    issues.push({
+      file,
+      field: "tags.rail",
+      message: `"${s.tags.rail}" must equal input.transaction.rail "${s.input.transaction.rail}"`,
+    });
+  }
   if (matrix !== undefined) issues.push(...matrixIssues(file, s, matrix));
   return { scenario: s, issues };
 }
