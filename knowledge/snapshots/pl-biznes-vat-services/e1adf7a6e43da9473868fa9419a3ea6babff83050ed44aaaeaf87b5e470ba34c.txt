@@ -1,0 +1,158 @@
+VAT w handlu międzynarodowym – świadczenie i nabycie usług
+Opublikowano:
+01.07.2021
+Obserwuj
+Sprawdź, kto rozlicza VAT od usług transgranicznych i jakie znaczenie ma miejsce świadczenia usług.
+Jak ustalić miejsce świadczenia usług
+Aby prawidłowo rozliczyć VAT przy usługach transgranicznych, musisz ustalić miejsce świadczenia usługi oraz to, czy nabywca jest podatnikiem, czy konsumentem. Od tego zależy, w którym państwie podatek jest należny.
+Zasada ogólna
+Miejscem świadczenia usługi jest miejsce, w którym nabywca usługi prowadzi działalność gospodarczą.
+Jeśli jednak usługa jest świadczona na rzecz stałego miejsca prowadzenia działalności nabywcy, znajdującego się w innym miejscu niż jego siedziba, miejscem świadczenia jest to stałe miejsce prowadzenia działalności.
+Przykład
+Pan Artur prowadzi działalność w Polsce i korzysta z usług reklamowych portalu zarejestrowanego w innym kraju UE. Dostaje fakturę bez VAT z adnotacją „odwrotne obciążenie”. Miejscem świadczenia usługi jest Polska, więc musi naliczyć i zapłacić VAT w Polsce. W praktyce jest to dla niego rozliczenie neutralne, bo w deklaracji VAT wykaże VAT należny i VAT naliczony w tej samej wysokości.
+Wyjątki od zasady ogólnej
+Przepisy przewidują szczególne zasady określania miejsca świadczenia dla niektórych usług:
+Usługi związane z nieruchomościami
+Dotyczy to m.in. usług rzeczoznawców, pośredników, zakwaterowania, przygotowywania i koordynowania prac budowlanych, takich jak usługi architektów i nadzoru budowlanego. Miejscem świadczenia jest miejsce położenia nieruchomości.
+Transport pasażerów
+Miejscem świadczenia jest miejsce, gdzie odbywa się transport, z uwzględnieniem pokonanych odległości.
+Transport towarów wykonywany w całości poza UE
+Dotyczy transportu świadczonego na rzecz przedsiębiorcy mającego w Polsce siedzibę, stałe miejsce prowadzenia działalności lub – jeśli ich nie posiada – stałe miejsce zamieszkania albo zwykłe miejsce pobytu. Miejscem świadczenia jest terytorium znajdujące się poza Unią Europejską.
+Usługi wstępu na imprezy (kulturalne, artystyczne, sportowe, naukowe, edukacyjne, rozrywkowe i podobne)
+Dotyczy usług świadczonych na rzecz podatnika, jeśli udział w wydarzeniu nie jest wirtualny. Miejscem świadczenia jest miejsce faktycznego odbywania się wydarzenia.
+Jeśli wydarzenie jest transmitowane lub udostępniane wirtualnie, miejscem świadczenia jest miejsce siedziby, stałego miejsca zamieszkania lub zwykłego pobytu usługobiorcy niebędącego podatnikiem.
+Usługi w dziedzinie kultury, sztuki, sportu, nauki, edukacji, rozrywki oraz podobne, świadczone na rzecz konsumentów
+Dotyczy także usług pomocniczych oraz usług organizatorów wydarzeń.
+Miejscem świadczenia jest miejsce, gdzie działalność jest faktycznie wykonywana.
+Usługi restauracyjne i cateringowe
+Miejscem świadczenia jest miejsce faktycznego wykonania usługi.
+Krótkoterminowy wynajem środków transportu
+Dotyczy wynajmu na okres do 30 dni (a dla jednostek pływających – do 90 dni).
+Miejscem świadczenia jest miejsce, w którym środek transportu jest oddawany do dyspozycji usługobiorcy.
+Usługi turystyczne
+Miejscem świadczenia jest miejsce, w którym usługodawca posiada siedzibę działalności gospodarczej, stałe miejsce prowadzenia działalności gospodarczej, albo – gdy ich nie posiada – stałe miejsce zamieszkania lub zwykłe miejsce pobytu.
+Przykład
+Pani Julia prowadzi działalność polegającą na szkoleniach językowych. W Polsce zorganizowała szkolenie dla pracowników firmy mającej siedzibę na Ukrainie. Ponieważ nie jest to usługa wstępu na imprezę edukacyjną, miejscem świadczenia jest miejsce siedziby usługobiorcy, czyli Ukraina.
+Przykład
+Pani Justyna jest rzeczoznawcą majątkowym. Na zlecenie firmy z Holandii wyceniła nieruchomość położoną w Holandii. Miejscem świadczenia usługi jest miejsce położenia nieruchomości, czyli Holandia.
+Usługi elektroniczne
+Usługi elektroniczne to usługi świadczone przez internet lub sieci elektroniczne, w których wykonaniu dominuje automatyzacja, udział człowieka jest minimalny, a ich realizacja bez technologii informacyjnej nie jest możliwa.
+Należą do nich m.in. dostawa oprogramowania, dostęp do baz danych, pobieranie aplikacji lub muzyki oraz gry online.
+Miejsce świadczenia usług elektronicznych na rzecz konsumentów
+Zgodnie z zasadą ogólną miejscem świadczenia usług elektronicznych na rzecz osoby fizycznej niebędącej podatnikiem VAT jest jej stałe miejsce zamieszkania.
+Jeśli świadczysz takie usługi na rzecz polskich konsumentów, miejscem świadczenia jest Polska.
+Gdy świadczysz usługi elektroniczne na rzecz konsumenta z innego państwa, musisz co do zasady zarejestrować się dla celów VAT w państwie konsumenta i tam rozliczyć podatek zgodnie z przepisami tego kraju.
+Wyjątek dla usługodawców z UE
+Zasada rejestracji w kraju konsumenta nie obowiązuje, jeżeli łącznie spełniasz następujące warunki:
+masz siedzibę działalności gospodarczej tylko w jednym państwie członkowskim UE
+świadczysz usługi elektroniczne na rzecz konsumentów mieszkających w innym państwie członkowskim UE
+wartość tych usług, pomniejszona o VAT, nie przekroczyła w bieżącym roku podatkowym ani w poprzednim roku podatkowym 10 tys. euro (a jeśli masz siedzibę wyłącznie w Polsce – 42 tys. zł).
+Jeśli spełniasz wszystkie te warunki, miejscem świadczenia usług jest miejsce twojej siedziby działalności gospodarczej. Oznacza to, że możesz rozliczać VAT w Polsce, także jeśli świadczysz usługi elektroniczne na rzecz konsumentów z innych państw UE.
+VAT OSS
+Jeżeli nie spełniasz wskazanych warunków, możesz rozliczać VAT należny od usług elektronicznych świadczonych konsumentom w UE, korzystając z systemu VAT OSS (One Stop Shop).
+Przeczytaj, jak rozliczać VAT od sprzedaży towarów i usług konsumentom z UE | Biznes.gov.pl
+Usługi elektroniczne na rzecz konsumentów spoza UE
+W przypadku świadczenia usług elektronicznych na rzecz konsumentów z państw trzecich stosuje się zasadę ogólną. Miejscem opodatkowania jest państwo stałego miejsca zamieszkania lub zwykłego pobytu nabywcy.
+Usługi elektroniczne świadczone na rzecz osób fizycznych niebędących podatnikami, których stałe miejsce zamieszkania znajduje się poza UE, nie podlegają opodatkowaniu w Polsce.
+Obowiązek rejestracji VAT-UE
+Zanim zaczniesz świadczyć usługi dla kontrahentów z państw Unii Europejskiej lub nabywać od nich usługi, musisz zarejestrować się do VAT-UE.
+Obowiązek dotyczy zarówno podatników VAT czynnych, jak i zwolnionych.
+Przeczytaj, jak zarejestrować się do celów VAT-UE.
+Kiedy musisz się zarejestrować – jeśli jesteś czynnym podatnikiem VAT
+Zarejestruj się jako podatnik VAT-UE jeszcze przed:
+nabyciem usług, dla których miejscem świadczenia jest Polska
+świadczeniem usług, dla których miejscem świadczenia jest inne państwo UE.
+Kiedy musisz się zarejestrować – jeśli jesteś podatnikiem VAT zwolnionym
+Powinieneś zarejestrować się jako podatnik VAT-UE, gdy:
+nabywasz usługi od kontrahenta z UE, dla których miejscem świadczenia jest Polska; wtedy musisz zarejestrować się do VAT-UE i rozliczyć VAT od tej transakcji
+świadczysz usługi na rzecz kontrahenta z UE, dla których miejscem rozliczenia jest państwo nabywcy (inne niż Polska).
+Jak się zarejestrować
+Do rejestracji służy formularz VAT-R (ten sam, który wykorzystujesz do rejestracji do VAT). Jeśli masz już status czynnego podatnika VAT w transakcjach krajowych, dokonujesz jedynie aktualizacji zgłoszenia.
+Potwierdzenie nadania numeru VAT-UE otrzymasz na formularzu VAT-5UE.
+Od momentu rejestracji musisz posługiwać się numerem NIP poprzedzonym prefiksem PL przy rozliczaniu transakcji wewnątrzwspólnotowych.
+Uwaga! Zawsze sprawdź status kontrahenta z zagranicy. Jeżeli nie jest podatnikiem VAT-UE, usługa będzie opodatkowana w Polsce. Do weryfikacji służy system VIES.
+Sprawdź:
+czy twój kontrahent jest podatnikiem VAT-UE
+jak rozliczyć VAT, jeśli sprzedajesz towary i usługi konsumentom z innych krajów UE.
+Jak rozliczyć import usług
+Import usług występuje wtedy, gdy w związku ze świadczeniu usługi podmiotem zobowiązanym do rozliczenia VAT jest usługobiorca. Wynika to z ustalonego miejsca świadczenia usługi.
+Import usług ma miejsce, gdy:
+usługodawca nie ma w Polsce siedziby działalności gospodarczej ani stałego miejsca prowadzenia działalności
+usługobiorcą jest przedsiębiorca mający w Polsce siedzibę działalności gospodarczej lub stałe miejsce prowadzenia działalności.
+Import usług spoza Unii Europejskiej – podobnie jak nabycie usług z innych państw UE – podlega VAT w Polsce. Do rozliczenia tego podatku jest zobowiązany usługobiorca, czyli polski przedsiębiorca.
+Przykład
+Pani Ewa prowadzi działalność w branży odzieżowej i ma siedzibę w Polsce. Zamówiła opracowanie rynku odzieżowego u firmy konsultingowej z Ukrainy. Usługodawca nie ma w Polsce siedziby ani stałego miejsca prowadzenia działalności, a miejscem świadczenia usługi jest Polska. Oznacza to, że Pani Ewa musi w Polsce rozliczyć VAT od importu usług.
+Jak obliczyć VAT
+Do ceny nabycia usługi doliczasz polską stawkę podatku należnego. Jeśli jesteś czynnym podatnikiem VAT i usługa jest związana z działalnością opodatkowaną VAT, możesz odliczyć VAT naliczony w takiej samej kwocie, jak VAT należny. W efekcie transakcja jest neutralna pod względem VAT.
+Jeśli jesteś podatnikiem VAT zwolnionym, musisz zapłacić VAT należny, ale nie możesz go odliczyć. Wtedy VAT staje się kosztem w podatku dochodowym.
+Jak ustalić cenę nabycia
+Ceną nabycia jest wszystko, co zapłacisz usługodawcy, w tym koszty dodatkowe, takie jak prowizje, transport, ubezpieczenie oraz podatki i cła. Nie uwzględniasz udzielonych rabatów, upustów ani obniżek ceny.
+Jeśli cena usługi jest wyrażona w walucie obcej, przeliczasz ją na złote według średniego kursu NBP z dnia poprzedzającego dzień powstania obowiązku podatkowego.
+Dzień powstania obowiązku podatkowego to dzień wykonania usługi lub dzień zapłaty – jeśli płatność była wcześniejsza niż wykonana usługa.
+Zasady przeliczenia walut według podatku dochodowego
+Podatnik VAT może wybrać, że przelicza kwoty w walucie obcej według zasad stosowanych w podatku dochodowym dla przychodów w walutach obcych. Jeśli wybierzesz te zasady, musisz stosować je przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym je wybrałeś.
+Terminy odliczenia VAT z tytułu importu
+Warunkiem odliczenia VAT z tytułu importu usług jest wykazanie podatku należnego w deklaracji podatkowej. Najłatwiej zrobić to, wykazując podatek należny i naliczony w tej samej deklaracji.
+Przykład
+Pani Alicja nabyła usługę od zagranicznego kontrahenta w lutym. W deklaracji VAT za luty powinna wykazać podatek należny oraz podatek naliczony, który pomniejszy podatek należny.
+Przykład
+Pan Paweł nabył usługę w lutym, ale w deklaracji VAT za luty nie wykazał podatku należnego. Musi złożyć korektę deklaracji za luty, aby ująć w niej VAT należny i VAT naliczony.
+Odliczenie podatku naliczonego
+Jeśli wykazałeś podatek należny w terminie, ale nie pomniejszyłeś go o podatek naliczony, możesz obniżyć podatek należny na bieżąco:
+w jednym z trzech kolejnych okresów rozliczeniowych, lub
+w jednym z dwóch kolejnych okresów rozliczeniowych – jeśli rozliczasz VAT kwartalnie.
+Jeśli zrobisz to później, powinieneś skorygować deklarację za okres, w którym powstało prawo do odliczenia. Masz na to 5 lat, licząc od końca roku, w którym powstało prawo do obniżenia podatku należnego.
+W jakich deklaracjach wykazać import usług
+Import usług wykazujesz w:
+JPK_V7M lub JPK_V7K – jeśli jesteś czynnym podatnikiem VAT
+VAT-8 – jeśli jesteś podatnikiem VAT zwolnionym i zarejestrowanym jako podatnik VAT-UE
+VAT-9M – jeśli jesteś podatnikiem VAT zwolnionym i nie jesteś zarejestrowany jako podatnik VAT-UE.
+Jak rozliczyć eksport usług
+Eksport usług to świadczenie usług przez polskiego podatnika VAT na rzecz kontrahenta spoza Polski, gdy miejscem opodatkowania jest państwo, w którym usługobiorca ma siedzibę lub stałe miejsce prowadzenia działalności.
+W takiej sytuacji:
+VAT rozlicza nabywca w swoim państwie
+usługa nie podlega opodatkowaniu w Polsce.
+Przykład
+Pan Michał prowadzi działalność w Polsce w zakresie badań rynku i doradztwa gospodarczego. Wykonał usługę dla firmy z USA. Miejscem świadczenia usługi są Stany Zjednoczone, więc usługa nie podlega opodatkowaniu VAT w Polsce.
+Jak udokumentować usługę
+Powinieneś wystawić fakturę bez podatku VAT, z adnotacją „odwrotne obciążenie” (ang. „reverse charge”).
+Możesz odliczyć VAT od wydatków związanych ze świadczeniem tej usługi w Polsce, o ile te wydatki podlegają opodatkowaniu VAT w Polsce.
+Ewidencje i deklaracje
+Czynny podatnik VAT powinien prowadzić ewidencję dla celów VAT i wykazać wartość usługi w pliku JPK_V7M lub JPK_V7K, nawet jeśli usługa nie podlega opodatkowaniu.
+Jeżeli świadczysz usługę, która w Polsce jest zwolniona z VAT, nie wykazujesz jej w deklaracji.
+Podatnicy zwolnieni z VAT nie składają deklaracji w zakresie eksportu usług.
+Dokumenty potwierdzające wykonanie usługi
+Dla celów dowodowych powinieneś posiadać dokumenty potwierdzające świadczenie usługi poza Polską i UE, w szczególności:
+dowód zapłaty z banku
+umowę i ewentualne dodatkowe uzgodnienia z kontrahentem.
+Przeliczanie walut
+Jeśli kwoty stosowane do określenia podstawy opodatkowania są wyrażone w walucie obcej, przeliczasz je na złote według średniego kursu NBP z ostatniego dnia roboczego poprzedzającego dzień powstania obowiązku podatkowego.
+Podatnik VAT może wybrać zasady przeliczania walut stosowane w podatku dochodowym dla przychodów w walucie obcej. Jeśli wybierzesz te zasady, musisz stosować je przez co najmniej 12 kolejnych miesięcy, licząc od miesiąca, w którym decyzja została podjęta.
+Jak rozliczyć wewnątrzwspólnotowe świadczenie usług
+Wewnątrzwspólnotowe świadczenie usług polega na sprzedaży usług przez polskiego przedsiębiorcę na rzecz podatnika mającego siedzibę, stałe miejsce prowadzenia działalności lub stałe miejsce zamieszkania w innym państwie Unii Europejskiej.
+Z zastrzeżeniem wyjątków opisanych wcześniej, miejsce świadczenia takich usług ustala się tak samo jak przy usługach świadczonych na rzecz kontrahentów spoza UE.
+Jeśli świadczysz usługi na rzecz kontrahenta z UE, usługa co do zasady nie podlega opodatkowaniu VAT w Polsce. Nabywca rozlicza VAT w państwie swojej siedziby. Wystawiasz fakturę bez VAT, z adnotacją „odwrotne obciążenie” (ang. „reverse charge”). Mechanizm polega na tym, że podatnikiem staje się nabywca i to on rozlicza podatek.
+Jak wystawić fakturę
+Faktura dokumentująca wewnątrzwspólnotowe świadczenie usług nie zawiera:
+stawki podatku
+wartości sprzedaży netto
+kwoty podatku.
+Faktura powinna zawierać:
+adnotację „odwrotne obciążenie”
+numer identyfikacyjny podatnika poprzedzony kodem PL
+numer identyfikacyjny nabywcy na potrzeby podatku od wartości dodanej z właściwym kodem państwa członkowskiego.
+Fakturę wystawiasz najpóźniej do 15. dnia miesiąca następującego po miesiącu wykonania usługi.
+Przykład
+Pan Łukasz zawarł umowę ze spółką A z siedzibą w Belgii, która nie ma stałego miejsca prowadzenia działalności w Polsce. Na podstawie tej umowy świadczy usługi zarządzania dla firmy B z siedzibą w Polsce. Usługi należy traktować jako wewnątrzwspólnotowe świadczenie usług na rzecz spółki A – zleceniodawcy. Usługi nie podlegają opodatkowaniu VAT w Polsce, lecz w Belgii. Pan Łukasz wystawia faktury bez stawki i kwoty podatku, z adnotacją „odwrotne obciążenie”.
+Informacja podsumowująca VAT-UE
+Mimo że usługi świadczone na rzecz kontrahentów z UE nie są opodatkowane w Polsce, musisz wykazać je w informacji podsumowującej VAT-UE.
+Uwaga! W informacji podsumowującej wykazujesz tylko te usługi, które są opodatkowane w państwie siedziby nabywcy.
+Obowiązuje wzór informacji podsumowującej VAT-UE określony w rozporządzeniu Ministra Finansów z 26 czerwca 2020 r. Formularz elektroniczny znajdziesz na stronie Ministerstwa Finansów.
+Terminy i sposób składania
+Informację VAT-UE składasz miesięcznie, także wtedy, gdy rozliczasz VAT kwartalnie.
+Możesz ją złożyć wyłącznie elektronicznie.
+Termin złożenia to 25. dzień miesiąca następującego po miesiącu, w którym powstał obowiązek podatkowy.
+Informację VAT-UE wysyłasz tylko wtedy, gdy miały miejsce transakcje wewnątrzwspólnotowe. Nie składasz informacji „zerowych”.
+Jeśli z tytułu transakcji wewnątrzwspólnotowych powstanie podatek, płacisz go w tym samym terminie co dla transakcji krajowych – do:
+dnia następnego miesiąca, albo
+dnia miesiąca następującego po kwartale (jeśli rozliczasz VAT kwartalnie).

@@ -37,6 +37,15 @@ sources:
     format: html
     frequency: daily
     notes: "Lists the OSS explanatory notes (revised version applicable from 1 January 2027) and guides."
+  - id: eu-oss-explanatory-notes
+    tier: 2
+    kind: guidance
+    title: "Explanatory Notes on VAT e-commerce rules (European Commission, published July 2026)"
+    url: "https://vat-one-stop-shop.ec.europa.eu/document/download/774b31ca-03c6-4fb1-8209-9e447aeeb1e9_en?filename=Explanatory%20Notes_revised_1Jan2027_0.pdf"
+    language: en
+    format: pdf
+    frequency: weekly
+    notes: "Revised notes applicable from 1 January 2027, linked from eu-oss-guides. A newer revision gets a new URL."
   - id: eu-vat-rates
     tier: 2
     kind: rates_page

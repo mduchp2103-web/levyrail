@@ -1,0 +1,609 @@
+jurisdiction: PL
+run_id: pl-2026-11-17-a
+extractor: claude-code-session
+prompt_version: extract-v1
+pack_id: pl-2026-11-17-1
+started_at: '2026-11-17T15:40:00Z'
+finished_at: '2026-11-17T15:27:42Z'
+answers:
+- question: Q01
+  status: answered
+  value: vat
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 5 ust. 1 pkt 1
+    quote: 'Art. 5. 1. Opodatkowaniu podatkiem od towarów i usług, zwanym dalej „podatkiem”, podlegają: 1) odpłatna
+      dostawa towarów i odpłatne świadczenie usług na terytorium kraju;'
+- question: Q02
+  status: answered
+  value: '0.23'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 146ef ust. 1 pkt 1
+    quote: 1) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2 i art. 110, wynosi 23 %;
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 41 ust. 1
+    quote: Art. 41. 1. Stawka podatku wynosi 22 %, z zastrzeżeniem ust. 2–12c
+  notes: Art. 41 ust. 1 states 22 %, but art. 146ef ust. 1 pkt 1 sets it at 23 % for the period that lasts until
+    the minister announces its end (art. 146ef ust. 2).
+- question: Q03
+  status: answered
+  value: '0.23'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 146ef ust. 1 pkt 1
+    quote: 1) stawka podatku, o której mowa w art. 41 ust. 1 i 13, art. 109 ust. 2 i art. 110, wynosi 23 %;
+  notes: No separate rate for electronically supplied services was found in the act; the standard rate applies unless
+    a reduced rate covers the item (see Q04).
+- question: Q04
+  status: answered
+  value:
+  - '5 %: electronic supply of publications covered by item 19 of Annex 10 (books, newspapers, periodicals), except
+    publications wholly or predominantly of video or audible music content and regional or local periodicals'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Załącznik nr 10 poz. 24
+    quote: 'Dostarczanie drogą elektroniczną publikacji objętych poz. 19, z wyłączeniem: – publikacji, które w całości
+      lub w przeważającej mierze składają się z treści wideo lub możliwej do odsłuchania muzyki,'
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 41 ust. 2a
+    quote: 2a. Dla towarów i usług wymienionych w załączniku nr 10 do ustawy, innych niż klasyfikowane według Polskiej
+      Klasyfikacji Wyrobów i Usług w grupowaniu usługi związane z wyżywieniem (PKWiU 56), stawka podatku wynosi
+      5 %,
+- question: Q05
+  status: answered
+  value: PLN
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106e ust. 11
+    quote: 11. Kwoty podatku wykazuje się w złotych. Kwoty podatku wyrażone w walucie obcej wykazuje się w złotych
+      przy zastosowaniu zasad przeliczania na złote przyjętych dla przeliczania kwot stosowanych do określenia podstawy
+      opodatko- wania.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 31a ust. 1
+    quote: Art. 31a. 1. W przypadku gdy kwoty stosowane do określenia podstawy opodatkowania są określone w walucie
+      obcej, przeliczenia na złote dokonuje się
+  notes: Domestic tax amounts are in złoty. OSS returns are made out in euro (Directive art. 369h, see Q28).
+- question: Q06
+  status: answered
+  value: Where the business customer has its seat of business; if the service is supplied to its fixed establishment
+    elsewhere, at that fixed establishment.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 28b ust. 1
+    quote: Art. 28b. 1. Miejscem świadczenia usług w przypadku świadczenia usług na rzecz podatnika jest miejsce,
+      w którym podatnik będący usługobiorcą posiada siedzibę działalności gospodarczej
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 28b ust. 2
+    quote: 2. W przypadku gdy usługi są świadczone dla stałego miejsca prowadzenia działalności gospodarczej podatnika,
+      które znajduje się w innym miejscu niż jego siedziba działalności gospodarczej, miejscem świadczenia tych
+      usług jest to stałe miejsce prowadzenia działalności gospodarczej.
+- question: Q07
+  status: answered
+  value: Where the non-taxable customer is established, has their permanent address or usually resides.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 28k ust. 1
+    quote: Art. 28k. 1. Miejscem świadczenia usług telekomunikacyjnych, usług nadawczych i usług elektronicznych
+      na rzecz pod- miotów niebędących podatnikami jest miejsce, w którym podmioty te posiadają siedzibę, stałe
+      miejsce zamieszkania lub zwykłe miejsce pobytu.
+  notes: 'Exception for EU suppliers established in one Member State below EUR 10 000 a year: see Q11 (art. 28k
+    ust. 2).'
+- question: Q08
+  status: answered
+  value: true
+  citations:
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 7(1)
+    quote: ‘Electronically supplied services’ as referred to in Directive 2006/112/EC shall include services which
+      are delivered over the Internet or an electronic network and the nature of which renders their supply essentially
+      automated and involving minimal human intervention,
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 7(2)(c)
+    quote: services automatically generated from a computer via the Internet or an electronic network, in response
+      to specific data input by the recipient;
+  notes: Not named explicitly. They qualify when delivered over the internet, essentially automated with minimal
+    human intervention (Art. 7(1)); services generated automatically in response to data input by the recipient
+    are listed in Art. 7(2)(c). A service with substantial human work would not.
+- question: Q09
+  status: answered
+  value: For B2C electronic services the customer's location is presumed from two items of non-contradictory evidence
+    listed in Art. 24f; a supplier whose such supplies do not exceed EUR 100 000 a year may rely on one item provided
+    by a third party involved in the supply.
+  citations:
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 24b, point (d)
+    quote: on the basis of two items of non-contradictory evidence as listed in Article 24f of this Regulation.
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 24b, second paragraph
+    quote: does not exceed EUR 100 000 , or the equivalent in national currency, in the current and the preceding
+      calendar year,
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 24f
+    quote: 'the following shall, in particular, serve as evidence: (a) the billing address of the customer;'
+  notes: Art. 24f lists billing address, IP address/geolocation, bank details, mobile country code of the SIM, fixed
+    land line location and other commercially relevant information.
+- question: Q10
+  status: answered
+  value: The presumptions of Art. 24a and Art. 24b points (a)-(c) can be rebutted by the supplier with three items
+    of non-contradictory evidence pointing elsewhere; the tax authority may rebut presumptions where there are indications
+    of misuse or abuse.
+  citations:
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 24d(1)
+    quote: on the basis of three items of non-contradictory evidence indicating that the customer is established,
+      has their permanent address or usually resides elsewhere.
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 24d(2)
+    quote: A tax authority may rebut presumptions that have been made under Article 24a, 24b or 24c where there
+      are indications of misuse or abuse by the supplier.
+  notes: The texts do not say what to do when the two items required under Art. 24b(d) contradict each other.
+- question: Q11
+  status: answered
+  value: Yes. An EU supplier established in only one Member State may tax cross-border B2C electronic services in
+    its own Member State while the total value of such supplies (and intra-EU distance sales of goods) does not
+    exceed EUR 10 000, or PLN 42 000 for Polish suppliers, in the current and the preceding tax year.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 28k ust. 2 pkt 3
+    quote: nie przekroczyła w trakcie roku podatkowego ani w poprzednim roku podatkowym kwoty 10 000 euro
+  - source: pl-biznes-vat-eu-consumers
+    snapshot: ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d
+    location: section 'Limit sprzedaży'
+    quote: Limit 10 tys. euro (42 tys. zł) dotyczy twojej łącznej sprzedaży do wszystkich państw Unii Europejskiej.
+  notes: 'Optional: below the threshold the supplier may still choose taxation in the customer''s Member State or
+    OSS (biznes.gov.pl, same page).'
+- question: Q12
+  status: answered
+  value: true
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 17 ust. 1 pkt 4 lit. a
+    quote: '4) nabywające usługi, jeżeli łącznie spełnione są następujące warunki: a) usługodawcą jest podatnik
+      nieposiadający siedziby działalności gospodarczej oraz stałego miejsca prowadzenia'
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 196
+    quote: VAT shall be payable by any taxable person, or non-taxable legal person identified for VAT purposes,
+      to whom the services referred to in Article 44 are supplied,
+- question: Q13
+  status: answered
+  value: The customer's individual VAT identification number, with confirmation of its validity and of the associated
+    name and address through the Art. 31 Reg. 904/2010 system (VIES); if the number has been applied for, other
+    proof plus a reasonable level of verification. For electronic services, a customer that has not communicated
+    a VAT number may be treated as a non-taxable person.
+  citations:
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 18(1)(a)
+    quote: where the customer has communicated his individual VAT identification number to him, and the supplier
+      obtains confirmation of the validity of that identification number and of the associated name and address
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 18(2), second subparagraph
+    quote: may regard a customer established within the Community as a non-taxable person as long as that customer
+      has not communicated
+- question: Q14
+  status: not_found
+  searched: 'eu-vat-implementing-regulation Art. 18 (proof of taxable status); eu-admin-cooperation-regulation Art.
+    31 (VIES confirmations); eu-oss-explanatory-notes (term ''VIES'': no hit); pl-vat-act (art. 96-97, ''VIES'',
+    ''potwierdzenie''). No rule on what the supplier must do while the validation service is unavailable.'
+- question: Q15
+  status: answered
+  value: 'No threshold: a non-established seller must register before its first taxable supply in Poland (or use
+    OSS / non-Union OSS); the EUR 10 000 rule applies only to suppliers established in a single EU Member State.'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 96 ust. 1
+    quote: Art. 96. 1. Podmioty, o których mowa w art. 15 i art. 15a, są obowiązane przed dniem wykonania pierwszej
+      czynności określonej w art. 5 złożyć naczelnikowi urzędu skarbowego zgłoszenie rejestracyjne,
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 28k ust. 2 pkt 1
+    quote: 1) usługodawca posiada siedzibę działalności gospodarczej, a w razie braku takiej siedziby – stałe miejsce
+      zamieszkania lub zwykłe miejsce pobytu, tylko na terytorium jednego państwa członkowskiego;
+  notes: Inferred from the registration rule and the scope of the EUR 10 000 exception; no explicit 'zero threshold'
+    sentence was found.
+- question: Q16
+  status: answered
+  value:
+  - OSS – Union scheme (procedura unijna)
+  - non-Union OSS (procedura nieunijna)
+  - IOSS – import scheme (procedura importu)
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 130b ust. 1
+    quote: Art. 130b. 1. Podatnik może złożyć zgłoszenie informujące o zamiarze skorzystania z procedury unijnej
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 132 ust. 1a
+    quote: 1a. Procedura nieunijna ma zastosowanie do wszystkich usług świadczonych na terytorium Unii Europejskiej.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 138a pkt 2
+    quote: 2) sprzedaży na odległość towarów importowanych
+- question: Q17
+  status: answered
+  value: Register before the first taxable activity, issue invoices to business customers through KSeF, and file
+    monthly VAT returns and pay the tax by the 25th of the following month.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 96 ust. 1
+    quote: Art. 96. 1. Podmioty, o których mowa w art. 15 i art. 15a, są obowiązane przed dniem wykonania pierwszej
+      czynności określonej w art. 5 złożyć naczelnikowi urzędu skarbowego zgłoszenie rejestracyjne,
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 99 ust. 1
+    quote: Art. 99. 1. Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje
+      podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu,
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106ga ust. 1
+    quote: Art. 106ga. 1. Podatnicy są obowiązani wystawiać faktury ustrukturyzowane przy użyciu Krajowego Systemu
+      e-Faktur.
+- question: Q18
+  status: answered
+  value: 'Yes, for electronically supplied services through a network, interface or portal (e.g. an app marketplace):
+    the platform is presumed to act in its own name for the provider unless the provider is explicitly indicated
+    as supplier in the contracts and on the invoice and bill; a platform that authorises the charge, the delivery
+    or sets the general terms cannot do so. For goods, art. 7a deems the facilitating interface the supplier in
+    defined cases.'
+  citations:
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 9a(1)
+    quote: a taxable person taking part in that supply shall be presumed to be acting in his own name but on behalf
+      of the provider of those services
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 9a(1), third subparagraph
+    quote: a taxable person who, with regard to a supply of electronically supplied services, authorises the charge
+      to the customer
+- question: Q19
+  status: answered
+  value: No, as long as it only processes payments and does not otherwise take part in the supply.
+  citations:
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 9a(3)
+    quote: This Article shall not apply to a taxable person who only provides for processing of payments in respect
+      of electronically supplied services
+  notes: An agent-payment operator that also authorises the charge, the delivery or sets the terms of the supply
+    falls under Art. 9a(1) instead.
+- question: Q20
+  status: answered
+  value: 'B2B: an invoice is required for supplies to other taxable persons and to non-taxable legal persons. B2C:
+    only on the buyer''s request.'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106b ust. 1 pkt 1
+    quote: dokonywane przez niego na rzecz innego podatnika podatku, podatku od wartości dodanej lub podatku o podobnym
+      charakterze lub na rzecz osoby prawnej niebędącej podatnikiem;
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106b ust. 3
+    quote: '3. Na żądanie nabywcy towaru lub usługi podatnik jest obowiązany wystawić fakturę dokumentującą:'
+- question: Q21
+  status: answered
+  value: Yes. Structured invoices in the National e-Invoice System (KSeF) are mandatory. Taxpayers with 2024 sales
+    (incl. VAT) up to PLN 200 million could still issue paper or electronic invoices until 31 March 2026; from 1
+    April to 31 December 2026 taxpayers may still do so while the monthly value so invoiced is at most PLN 10 000.
+    Taxpayers without a seat or fixed establishment in Poland are not covered.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106ga ust. 1
+    quote: Art. 106ga. 1. Podatnicy są obowiązani wystawiać faktury ustrukturyzowane przy użyciu Krajowego Systemu
+      e-Faktur.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 145l (period)
+    quote: Art. 145l. W okresie od dnia 1 lutego 2026 r. do dnia 31 marca 2026 r.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 145l
+    quote: mogą wystawiać faktury elektroniczne lub faktury w postaci papierowej, jeżeli łączna wartość sprze- daży
+      wraz z kwotą podatku u tych podatników nie przekroczyła w 2024 r. kwoty 200 000 000 zł.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 145m ust. 1
+    quote: Art. 145m. 1. W okresie od dnia 1 kwietnia 2026 r. do dnia 31 grudnia 2026 r.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 145m ust. 1 (threshold)
+    quote: udokumentowana tymi fakturami wystawionymi w danym miesiącu jest mniejsza lub równa 10 000 zł.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106ga ust. 2 pkt 1
+    quote: 1) przez podatnika nieposiadającego siedziby działalności gospodarczej ani stałego miejsca prowadzenia
+      działalności gospodarczej na terytorium kraju;
+- question: Q22
+  status: not_found
+  searched: 'pl-vat-act: art. 106b, 106e, 106i (''zbiorcz'', ''dokumentować'', ''za okres''); eu-vat-directive (summary
+    invoices only as a Member State option, Polish choice not stated in the pinned texts).'
+- question: Q23
+  status: answered
+  value: No later than the 15th day of the month following the month of the supply.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106i ust. 1
+    quote: Art. 106i. 1. Fakturę wystawia się niepóźniej niż 15. dnia miesiąca następującego po miesiącu, w którym
+      dokonano dostawy towaru lub wykonano usługę,
+- question: Q24
+  status: answered
+  value: The words „odwrotne obciążenie” (reverse charge).
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106e ust. 1 pkt 18
+    quote: 18) w przypadku dostawy towarów lub wykonania usługi, dla których obowiązanym do rozliczenia podatku
+      od wartości dodanej lub podatku o podobnym charakterze jest nabywca towaru lub usługi – wyrazy „odwrotne obciążenie”;
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 226(11a)
+    quote: where the customer is liable for the payment of the VAT, the mention ‘Reverse charge’;
+- question: Q25
+  status: answered
+  value: true
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106e ust. 11
+    quote: 11. Kwoty podatku wykazuje się w złotych. Kwoty podatku wyrażone w walucie obcej wykazuje się w złotych
+      przy zastosowaniu zasad przeliczania na złote przyjętych dla przeliczania kwot stosowanych do określenia podstawy
+      opodatko- wania.
+- question: Q26
+  status: answered
+  value: A service with successive payment or settlement periods is treated as performed at the end of each period
+    to which the payments relate; a continuous service longer than a year without payments in a year is performed
+    at the end of each tax year.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 19a ust. 3
+    quote: 3. Usługę, dla której w związku z jej świadczeniem ustalane są następujące po sobie terminy płatności
+      lub rozliczeń, uznaje się za wykonaną z upływem każdego okresu, do którego odnoszą się te płatności lub rozliczenia,
+      do momentu zakoń- czenia świadczenia tej usługi.
+  notes: Per-call supplies are not addressed separately; each paid call is otherwise taxed at its own performance
+    (art. 19a ust. 1).
+- question: Q27
+  status: answered
+  value: The average NBP rate of the currency on the last working day before the tax point; optionally the latest
+    ECB rate published for the last day before the tax point.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 31a ust. 1
+    quote: przeliczenia na złote dokonuje się według kursu średniego danej waluty obcej ogłoszonego przez Narodowy
+      Bank Polski na ostatni dzień roboczy poprzedzający dzień powstania obowiązku podatkowego.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 31a ust. 1, second sentence
+    quote: Podatnik może wybrać sposób przeliczania tych kwot na złote według ostatniego kursu wymiany opublikowanego
+      przez Europejski Bank Centralny
+- question: Q28
+  status: answered
+  value: OSS returns are made out in euro, using the ECB exchange rate of the last day of the tax period (or the
+    next day of publication). Domestic returns use the złoty amounts converted under art. 31a (Q27).
+  citations:
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 369h(1)
+    quote: The VAT return shall be made out in euro.
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 369h(1)-(2)
+    quote: use the exchange rate applying on the last date of the tax period.
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 369h(2)
+    quote: The conversion shall be made by applying the exchange rates published by the European Central Bank for
+      that day, or, if there is no publication on that day, on the next day of publication.
+- question: Q29
+  status: answered
+  value: 'Amounts on the invoice are rounded to full grosz: fractions below 0.5 grosz are dropped, from 0.5 grosz
+    rounded up to 1 grosz.'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106e ust. 11
+    quote: Kwoty wykazywane w fakturze zaokrągla się do pełnych groszy, przy czym końcówki poniżej 0,5 grosza pomija
+      się, a końcówki od 0,5 grosza zaokrągla się do 1 grosza.
+  notes: Whether to round per line or per total is not stated.
+- question: Q30
+  status: not_found
+  searched: 'pl-vat-act: art. 99, 103, 109 (''zaokrągla'', ''pełnych złotych'': only found for euro thresholds,
+    split-payment reductions and refund securities, not for returns); eu-vat-directive Title XI. Rounding of return
+    amounts is likely in the Tax Ordinance, which is not pinned.'
+- question: Q31
+  status: answered
+  value: 'Monthly returns by the 25th of the following month (small taxpayers on the cash method: quarterly); tax
+    paid by the same day. OSS: quarterly returns by the end of the month after the quarter.'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 99 ust. 1
+    quote: Art. 99. 1. Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie skarbowym deklaracje
+      podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca następującego po każdym kolejnym miesiącu,
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 103 ust. 1
+    quote: do obliczania i wpłacania podatku za okresy miesięczne w terminie do 25. dnia miesiąca następującego
+      po miesiącu,
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 369f
+    quote: shall submit by electronic means to the Member State of identification a VAT return for each calendar
+      quarter,
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 369f, second sentence
+    quote: The VAT return shall be submitted by the end of the month following the end of the tax period covered
+      by the return.
+- question: Q32
+  status: answered
+  value: true
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 100 ust. 1 pkt 4
+    quote: 4) usługach, do których stosuje się art. 28b, na rzecz podatników podatku od wartości dodanej
+  notes: Required from taxpayers registered as VAT EU (art. 100 ust. 1) for services under art. 28b to taxable persons
+    in other Member States.
+- question: Q33
+  status: answered
+  value:
+  - Electronic document combining the VAT return and the VAT records (art. 99 ust. 11c with art. 109 ust. 3)
+  - Structured invoices in KSeF (art. 106ga)
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 99 ust. 11c
+    quote: 11c. Deklaracje podatkowe, o których mowa w ust. 1–3, są składane zgodnie z wzorem dokumentu elektronicznego
+      w rozumieniu ustawy z dnia 17 lutego 2005 r. o informatyzacji działalności podmiotów realizujących zadania
+      publiczne, który obejmuje deklarację i ewidencję, o której mowa w art. 109 ust. 3.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106ga ust. 1
+    quote: Art. 106ga. 1. Podatnicy są obowiązani wystawiać faktury ustrukturyzowane przy użyciu Krajowego Systemu
+      e-Faktur.
+- question: Q34
+  status: answered
+  value: 'Records and documents, in particular invoices, must be kept until the tax liability is time-barred; the
+    records must allow correct settlement of the tax and include sales and tax by rate, input tax, counterparties
+    and sales and purchase documents. OSS records: 10 years (Q35).'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 112
+    quote: Art. 112. Podatnicy są obowiązani przechowywać ewidencje prowadzone dla celów rozliczania podatku oraz
+      wszyst- kie dokumenty, w szczególności faktury, związane z tym rozliczaniem do czasu upływu terminu przedawnienia
+      zobowiązania
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 109 ust. 3
+    quote: są obowiązani prowadzić ewidencję zawierającą dane pozwalające na prawidłowe rozliczenie podatku
+- question: Q35
+  status: answered
+  value: Electronic records of OSS transactions with the details of Art. 63c Reg. 282/2011 (Member State of consumption,
+    type of service, date, taxable amount and currency, rate, VAT, payments…), made available electronically on
+    request and kept for 10 years from 31 December of the year of the transaction.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 130d ust. 1
+    quote: Art. 130d. 1. Podatnicy zidentyfikowani na potrzeby procedury unijnej są obowiązani prowadzić w postaci
+      elektronicznej ewidencję transakcji objętych procedurą unijną, zgodnie z wymogami, o których mowa w art. 63c
+      rozporządzenia 282/2011.
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 369k(2)
+    quote: Those records must be kept for a period of 10 years from 31 December of the year during which the transaction
+      was carried out.
+  - source: eu-vat-implementing-regulation
+    snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+    location: Art. 63c(1)
+    quote: 'the records kept by the taxable person shall contain the following information: (a) the Member State
+      of consumption to which the goods or services are supplied;'
+- question: Q36
+  status: not_found
+  searched: 'pl-vat-act (''kryptowalut'', ''kryptoaktyw'', ''walut wirtualnych'', ''bitcoin'': no hit); eu-vat-directive
+    and eu-vat-implementing-regulation (no provision on crypto-assets as consideration); eu-oss-explanatory-notes
+    (crypto mentioned only as payment data kept by interfaces).'
+- question: Q37
+  status: not_found
+  searched: Same sources and terms as Q36; no valuation rule for crypto consideration found. Art. 31a (foreign currency
+    conversion) does not mention crypto-assets.
+- question: Q38
+  status: answered
+  value: A corrective invoice is issued when the taxable amount or tax changes, goods are returned, an advance is
+    refunded or an invoice item is wrong; the taxable amount is reduced on cancellation, refusal, non-payment or
+    price reduction.
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106j ust. 1 pkt 1
+    quote: 'Art. 106j. 1. W przypadku gdy po wystawieniu faktury: 1) podstawa opodatkowania lub kwota podatku wskazana
+      w fakturze uległa zmianie,'
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 106j ust. 1 pkt 5
+    quote: 5) stwierdzono pomyłkę w jakiejkolwiek pozycji faktury – podatnik wystawia fakturę korygującą.
+  - source: eu-vat-directive
+    snapshot: f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30
+    location: Art. 90(1)
+    quote: In the case of cancellation, refusal or total or partial non-payment, or where the price is reduced after
+      the supply takes place, the taxable amount shall be reduced accordingly
+- question: Q39
+  status: answered
+  value: 'Bad-debt relief: the taxable amount and output VAT can be corrected for receivables whose uncollectibility
+    has been made probable (art. 89a). Chargebacks are not addressed as such.'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 89a ust. 1
+    quote: Art. 89a. 1. Podatnik może skorygować podstawę opodatkowania oraz podatek należny z tytułu dostawy towarów
+      lub świadczenia usług na terytorium kraju w przypadku wierzytelności, których nieściągalność została uprawdopodobniona.
+- question: Q40
+  status: answered
+  value: Additional tax liability of up to 30 % of the understatement (up to 20 % if corrected and paid in time).
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 112b ust. 1
+    quote: ustala dodatkowe zobowiązanie podatkowe w wysokości do 30 % kwoty zaniżenia zobowiązania
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 112b ust. 2
+    quote: ustala dodatkowe zobowiązanie podatkowe w wy- sokości do 20 % kwoty zaniżenia zobowiązania podatkowego,
+  notes: Late-payment interest is in the Tax Ordinance, which is not pinned.
+- question: Q41
+  status: answered
+  value:
+  - '2026-12-31: end of the KSeF transition allowing paper or electronic invoices up to PLN 10 000 a month (art.
+    145m)'
+  - '2027-01-01: KSeF penalty provisions of art. 106ni enter into force'
+  - 'End of the 23 %/8 % rate period: to be announced by the minister in Monitor Polski (art. 146ef ust. 2)'
+  citations:
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 145m ust. 1
+    quote: Art. 145m. 1. W okresie od dnia 1 kwietnia 2026 r. do dnia 31 grudnia 2026 r.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Obwieszczenie, transitional provisions
+    quote: 4) art. 1 pkt 24 w zakresie art. 106ni ust. 1–3 i 5–7 i pkt 30, które wchodzą w życie z dniem 1 stycznia
+      2027 r.
+  - source: pl-vat-act
+    snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+    location: Art. 146ef ust. 2
+    quote: 2. Minister właściwy do spraw finansów publicznych ogłosi, w drodze obwieszczenia,
+- question: Q42
+  status: not_found
+  searched: 'pl-vat-act (''u źródła'', ''potrąc''), eu-vat-directive, eu-vat-implementing-regulation: withholding
+    tax on payments for digital services is income tax, outside the pinned VAT sources.'
