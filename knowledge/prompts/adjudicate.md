@@ -1,4 +1,4 @@
-<!-- prompt_version: adjudicate-v1 -->
+<!-- prompt_version: adjudicate-v2 -->
 
 # Adjudicating two independent extractions
 
@@ -16,8 +16,10 @@ on the items in `items.yaml`. For each item, decide which answer is right.
      `citations` (same rules as extraction: quote at most 300 characters, copied exactly, from a
      pinned snapshot);
    - `unresolved`: the snapshots do not settle it, or it needs a human reviewer.
-3. Always give a short `reason` that a reviewer can check: which passage decides it and why.
-4. When the two answers say the same thing in different words (free text), choose the one whose
+3. Decide the machine-readable `fields` too: `compare` names the fields that differ. A `new`
+   answer must fill every field of the question (value, `other`, or `null` with `null_reasons`).
+4. Always give a short `reason` that a reviewer can check: which passage decides it and why.
+5. When the two answers say the same thing in different words (free text), choose the one whose
    wording and citations are closer to the source.
 
 ## Result file format
@@ -28,7 +30,7 @@ adjudication_id: pl-2026-11-20-adj
 run_a: pl-2026-11-17-a
 run_b: pl-2026-11-19-b
 extractor: claude-code-session
-prompt_version: adjudicate-v1
+prompt_version: adjudicate-v2
 decisions:
   - question: Q22
     decision: b

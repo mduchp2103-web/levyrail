@@ -28,6 +28,9 @@ const answerSchema = z.strictObject({
   value: z.unknown(),
   citations: z.array(citationSchema).min(1, "every answer needs at least one citation"),
   extracted_by: z.array(z.string().min(1)).default([]),
+  /** Machine-readable fields (from extract-v2 runs). */
+  fields: z.record(z.string(), z.unknown()).optional(),
+  null_reasons: z.record(z.string(), z.string()).optional(),
   /** Set when a third, adjudicating run chose this answer. */
   adjudicated_by: z.string().min(1).optional(),
 });
