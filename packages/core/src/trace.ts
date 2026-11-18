@@ -119,6 +119,14 @@ export class Trace {
     return rv.value;
   }
 
+  /** The rule_id of a value (read through `value` first, so it is in the refs). */
+  ruleId(pack: RulePack, path: string): string {
+    this.value(pack, path);
+    let node: unknown = pack;
+    for (const part of path.split(".")) node = (node as Record<string, unknown>)[part];
+    return (node as RuleValue).rule_id;
+  }
+
   bool(pack: RulePack, path: string): boolean {
     const v = this.value(pack, path);
     return typeof v === "boolean"

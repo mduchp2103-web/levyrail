@@ -359,6 +359,23 @@ function placeB2C(
   return { place: X, mechanism: "standard" };
 }
 
+/** The liability procedure on a shared trace; halts with `Halt`. */
+export function runLiability(t: Trace, input: EngineInput, out: LegOutcome): void {
+  const facts = input.facts;
+  if (facts.supply.via_platform !== null) t.halt("PLATFORM_LIABILITY_PENDING");
+  determineLeg(
+    t,
+    facts,
+    {
+      supplier: facts.supplier,
+      customer: facts.customer,
+      obligations: input.obligations.supplier,
+      sellerRole: "seller",
+    },
+    out,
+  );
+}
+
 /**
  * Liability Engine: who the customer is, where, the place of supply and who owes the VAT.
  * Pure: reads only its arguments.
@@ -369,18 +386,7 @@ export function determineLiability(input: EngineInput, packs: Packs): LiabilityR
   const partial = emptyLegOutcome();
   let status: LiabilityResult["status"] = "determined";
   try {
-    if (facts.supply.via_platform !== null) t.halt("PLATFORM_LIABILITY_PENDING");
-    determineLeg(
-      t,
-      facts,
-      {
-        supplier: facts.supplier,
-        customer: facts.customer,
-        obligations: input.obligations.supplier,
-        sellerRole: "seller",
-      },
-      partial,
-    );
+    runLiability(t, input, partial);
   } catch (err) {
     if (!(err instanceof Halt)) throw err;
     status = err.status;
