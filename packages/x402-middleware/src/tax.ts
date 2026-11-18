@@ -61,9 +61,12 @@ export interface LevyrailTaxConfig {
   fallbackPolicy: FallbackPolicy | null;
   supplyType: string;
   priceIncludesTax: boolean;
-  /** Settlement event format sent to Levyrail. Default "v1" (read by the current connector). */
+  /**
+   * Settlement event format sent to Levyrail. Default "cloudevents" (`payment.settled`,
+   * Standard Webhooks, needs `tenantId` and a `whsec_` secret); "v1" is the older format.
+   */
   eventFormat?: "v1" | "cloudevents";
-  /** CloudEvents `tenantid`; required with eventFormat "cloudevents". */
+  /** CloudEvents `tenantid`; required unless eventFormat is "v1". */
   tenantId?: string;
   /** Advertise that a `LEVYRAIL-TAX-PROFILE` header is accepted. Default true. */
   acceptsTaxProfile?: boolean;
@@ -120,8 +123,8 @@ export class LevyrailTax {
   private readonly logger: Logger;
 
   constructor(readonly config: LevyrailTaxConfig) {
-    if (config.eventFormat === "cloudevents" && (config.tenantId ?? "") === "") {
-      throw new RangeError("levyrailTax: tenantId is required with eventFormat cloudevents");
+    if ((config.eventFormat ?? "cloudevents") === "cloudevents" && (config.tenantId ?? "") === "") {
+      throw new RangeError('levyrailTax: tenantId is required (or set eventFormat: "v1")');
     }
     this.fetchFn = config.fetch ?? fetch;
     this.now = config.now ?? (() => new Date());
