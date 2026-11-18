@@ -160,6 +160,30 @@ export const CODES = {
       "No exchange rate given: conversion to the tax currency happens when the document is issued.",
   },
 
+  PLATFORM_PAYMENT_ONLY: {
+    kind: "explanation",
+    description: "The platform only processes payments: Article 9a does not apply, direct sale.",
+    rule_id: P.PLATFORM_PAYMENT_ONLY.rule_id,
+  },
+  PLATFORM_CONTROLS_SUPPLY: {
+    kind: "explanation",
+    description:
+      "The platform authorises the charge or the delivery, or sets the general terms: it is the supplier and cannot designate another.",
+    rule_id: P.PLATFORM_CANNOT_DESIGNATE.rule_id,
+  },
+  PLATFORM_PROVIDER_INDICATED: {
+    kind: "explanation",
+    description:
+      "The provider is explicitly indicated on the customer's documents and in the contracts: the provider is the supplier.",
+    rule_id: P.PLATFORM_PROVIDER_INDICATED.rule_id,
+  },
+  PLATFORM_PRESUMED_SUPPLIER: {
+    kind: "explanation",
+    description:
+      "The provider is not explicitly indicated: the platform is presumed to be the supplier.",
+    rule_id: P.PLATFORM_PRESUMED_SUPPLIER.rule_id,
+  },
+
   // ----- needs_review -----
   ESS_CLASSIFICATION_UNKNOWN: {
     kind: "needs_review",
@@ -340,6 +364,25 @@ export const CODES = {
     description: "The exchange rate is not for the day the rules require.",
   },
 
+  PLATFORM_DEEMED_SUPPLIER_NOT_PROVIDED: {
+    kind: "needs_review",
+    description:
+      "The platform would be the deemed supplier, but the rule pack does not say platforms are deemed suppliers of these services.",
+    rule_id: P.PLATFORM_COMMISSIONAIRE.rule_id,
+  },
+  PLATFORM_OBLIGATIONS_MISSING: {
+    kind: "needs_review",
+    description: "Platform perspective without the platform's threshold snapshot.",
+  },
+  PLATFORM_VAT_ID_MISSING: {
+    kind: "needs_review",
+    description: "Supplier-to-platform leg, but the platform has no VAT number.",
+  },
+  PLATFORM_VAT_ID_NOT_CHECKED: {
+    kind: "needs_review",
+    description: "Supplier-to-platform leg, but no check result for the platform's VAT number.",
+  },
+
   // ----- pending_validation -----
   VAT_ID_VALIDATION_PENDING: {
     kind: "pending_validation",
@@ -373,10 +416,6 @@ export const CODES = {
   PLACE_OUTSIDE_EU_NOT_SUPPORTED: {
     kind: "unsupported",
     description: "The rule pack places the supply outside the EU: not supported.",
-  },
-  PLATFORM_LIABILITY_PENDING: {
-    kind: "unsupported",
-    description: "Supply through a platform: Article 9a handling not available yet.",
   },
   NO_RULE_PACK: {
     kind: "unsupported",
