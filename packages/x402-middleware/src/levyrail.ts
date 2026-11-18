@@ -53,7 +53,10 @@ export function attachLevyrail<Req = HTTPAdapter>(
       if (outcome?.outcome === "gross_fallback" && outcome.option !== undefined) {
         tax?.recordFallback(outcome.option.asset_id, event.settlement.amount);
       }
-      const cloud = tax?.config.eventFormat === "cloudevents" ? { tax, outcome } : undefined;
+      const cloud =
+        tax !== undefined && (tax.config.eventFormat ?? "cloudevents") === "cloudevents"
+          ? { tax, outcome }
+          : undefined;
       void resolveCountry(options, req, header, logger).then((ipCountry) => {
         event.evidence.ip_country = ipCountry;
         if (cloud?.outcome?.option === undefined) {
