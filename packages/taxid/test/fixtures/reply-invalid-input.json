@@ -1,0 +1,8 @@
+{
+  "actionSucceed": false,
+  "errorWrappers": [
+    {
+      "error": "INVALID_INPUT"
+    }
+  ]
+}

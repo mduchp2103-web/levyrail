@@ -178,6 +178,37 @@ export const partyTaxIds = pgTable(
   (t) => [index("party_tax_ids_party_idx").on(t.partyId)],
 );
 
+/**
+ * One row per consultation of an external tax-id service (VIES). Append-only: a later
+ * check is a new row. `party_tax_id_id` is the party_tax_ids row that was checked; the
+ * status change that followed is a new party_tax_ids row, never an UPDATE.
+ */
+export const taxIdChecks = pgTable(
+  "tax_id_checks",
+  {
+    id: pk(),
+    partyTaxIdId: uuid("party_tax_id_id")
+      .notNull()
+      .references(() => partyTaxIds.id),
+    checkedAt: tstz("checked_at").notNull(),
+    service: text("service").notNull(),
+    result: text("result").notNull(),
+    consultationRef: text("consultation_ref"),
+    /** The seller's VAT id used as the requester; the consultation number is tied to it. */
+    requesterTaxId: text("requester_tax_id").notNull(),
+    traderName: text("trader_name"),
+    traderAddress: text("trader_address"),
+    /** The service's answer, reduced to the fields that matter as evidence. */
+    rawResponse: jsonb("raw_response").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("tax_id_checks_party_tax_id_idx").on(t.partyTaxIdId, t.checkedAt),
+    check("tax_id_checks_service_known", sql`${t.service} IN ('vies')`),
+    check("tax_id_checks_result_known", sql`${t.result} IN ('valid', 'invalid', 'unavailable')`),
+  ],
+);
+
 export const identifiers = pgTable(
   "identifiers",
   {

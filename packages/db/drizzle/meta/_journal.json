@@ -36,6 +36,13 @@
       "when": 1794925018242,
       "tag": "0004_fx_rates_source_ref",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794942645291,
+      "tag": "0005_tax_id_checks",
+      "breakpoints": true
     }
   ]
 }
