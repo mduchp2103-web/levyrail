@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@levyrail/assets": "workspace:*",
+    "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
     "@levyrail/money": "workspace:*",
     "drizzle-orm": "^0.45.4",

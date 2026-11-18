@@ -79,6 +79,7 @@ const tax = levyrailTax({
   supplyType: "electronic_service",
   priceIncludesTax: false,
   fallbackPolicy: null, // no usable quote → HTTP 503 problem (tax_quote_unavailable)
+  tenantId: "org_…", // your Levyrail organization id
 });
 
 app.use(
@@ -112,8 +113,9 @@ app.use(
   `fallbackPolicy` may instead charge the seller's own approved tax-inclusive price list,
   within a daily risk limit counted per process. No path charges a consumer the net price.
 - `X-Buyer-Tax-Id` is recorded as unverified evidence only; it never changes a quote.
-- `eventFormat: "cloudevents"` sends `com.levyrail.payment.settled` signed with Standard
-  Webhooks (`secret` must be a `whsec_` secret) and needs `tenantId`.
+- With `levyrailTax`, settlement events are sent as `com.levyrail.payment.settled` CloudEvents
+  signed with Standard Webhooks (default `eventFormat: "cloudevents"`): `secret` must be a
+  `whsec_` secret and `tenantId` is required. `eventFormat: "v1"` keeps the older format.
 
 ## Options
 
