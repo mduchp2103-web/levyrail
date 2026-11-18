@@ -6,7 +6,8 @@
   "exports": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --coverage"
+    "test": "vitest run --coverage",
+    "core:codes": "tsx src/cli/codes.ts"
   },
   "dependencies": {
     "@levyrail/knowledge": "workspace:*",

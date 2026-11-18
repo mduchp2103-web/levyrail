@@ -49,6 +49,36 @@ Gói ghi `supplier_location` → nơi cung cấp X (bên bán ngoài EU thì `un
 
 Thiếu gói, hoặc gói không có hiệu lực vào ngày `tax_point` → `unsupported` (`NO_RULE_PACK:<nước>`). Gói `draft` → `needs_review` (`RULE_PACK_NOT_ACTIVE:<nước>`): gói chưa duyệt không bao giờ cho ra kết quả. Giá trị `needs_review` → `needs_review` (`RULE_VALUE_NEEDS_REVIEW:<nước>.<đường dẫn>`); sai kiểu → `RULE_VALUE_INVALID:<nước>.<đường dẫn>`.
 
+## PR B – Tax Determination
+
+- **Thuế suất** lấy từ gói nơi cung cấp: `tax.electronic_services_rate`, hoặc `tax.digital_reduced_rate` khi loại cung cấp nằm trong `tax.digital_reduced_rate_items` (`e_book` → `e_books`, `e_newspaper` → `e_newspapers`, `e_periodical` → `e_periodicals`, `audiobook` → `audiobooks`, `database_access` → `databases`). Thiếu là `needs_review`, **không bao giờ** lấy thuế suất chuẩn thay. Thuế suất ngoài khoảng [0, 1) → `RATE_INVALID`.
+- **Phía thanh toán**, chính xác bằng phân số: `value = amount_atomic / 10^decimals`. Giá chưa gồm thuế: `net = value`, `tax = value × rate` (thuế cộng thêm, như V2.1 Phụ lục D: net 20 000 → tax 4 600). Giá đã gồm thuế: `net = value ÷ (1 + rate)`, `tax = value − net`. Reverse charge: `tax = 0`, `net = value`.
+- **Định giá crypto**: cần `valuation` của đúng tài sản đã trả. Gói phải ghi `like_money` và `rate_at_tax_point`. `final` đòi `as_of` = `tax_point`; `quote` cho phép định giá tạm (`PROVISIONAL_VALUATION`). Stablecoin: `depeg = rate − parity`, chính xác.
+- **Tỷ giá** (P1-01): `default` → nguồn của gói (`fx.invoice.source`, chỉ ECB hoặc NBP); `ecb_elected` → chỉ khi gói cho phép và lựa chọn có hiệu lực tại `tax_point`; `income_tax_method` → `needs_review`. Ngày neo là ngày của `tax_point`; hoá đơn lập trước đó → `needs_review`. `previous_business_day` → `rate_date` < ngày neo (ngày lễ khiến tỷ giá lùi nhiều ngày vẫn hợp lệ: nơi gọi, tức gói `fx`, chứng minh đó là tỷ giá công bố gần nhất); `tax_point_day` → `rate_date` = ngày neo. Không có tỷ giá → vẫn `calculated`, ghi `FX_PENDING`, hai số tiền theo tiền khai thuế để `null`.
+- **Không làm tròn** trong máy thuế; output mang `rounding_policy_id` = `rule_id` của `rounding.invoice.mode`. Làm tròn chỉ ở tổng hoá đơn/tờ khai bằng `roundToScale`.
+- **EN 16931**: `standard`/`reduced` → `S`; `reverse_charge` → `AE` + `VATEX-EU-AE`; khai báo sẵn `Z`, `E`, `K`, `G`, `O`. Nguồn: danh sách mã chính thức của Uỷ ban châu Âu, phiên bản v18 (dùng từ 15/11/2026), cùng bản mà `packages/contracts/src/en16931.ts` sinh ra từ file gốc.
+- `status ≠ calculated` → mọi số tiền `null`. Danh mục mã nằm ở `packages/core/CODES.md`, sinh bằng `pnpm --filter @levyrail/core core:codes`, có test so với bản sinh lại.
+
+### Đối chiếu với `TaxDetermination` của `@levyrail/contracts`
+
+Phiên 2 đã đưa `@levyrail/contracts` lên `main`. Những trường chung được đặt **trùng tên và trùng nghĩa**: `determination_id`, `basis`, `quote_id`, `payment_ref`, `supply_id`, `status`, `jurisdiction`, `mechanism` (cùng enum, tách `reduced` khỏi `standard`), `vat_category`, `exemption_reason_code` (thay cho object `en16931` của brief), `review_reasons`, `rounding_policy_id`.
+
+Không đổi tên những chỗ **cùng tên nhưng khác nghĩa**:
+
+| Máy thuế (`packages/core`)                     | contracts `TaxDetermination`                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------ |
+| `tax_side.taxable_base_tax_currency`           | `tax.taxable_base` (tiền khai thuế)                                |
+| `tax_side.tax_amount_tax_currency`             | `tax.tax_amount`                                                   |
+| `tax_side.taxable_base`, `tax_side.tax_amount` | không có: theo tiền định giá                                       |
+| `rate`                                         | `tax.rate`                                                         |
+| `status = calculated`                          | `status = final` (contracts chỉ có bản cuối, sau khi lập chứng từ) |
+
+Việc chuyển từ output máy thuế sang contracts (kèm `determined_at`, `supersedes_id`) thuộc lớp gọi máy thuế, vì máy thuế không đọc đồng hồ.
+
+### Quyết định của founder (18/11/2026)
+
+Brief ghi thuộc tính "`net + tax = value` chính xác", mâu thuẫn với công thức của chính brief khi giá chưa gồm thuế. Founder chọn **tách theo loại giá**: giá đã gồm thuế thì `net + tax = value`; giá chưa gồm thuế thì `net = value` và `tax = value × rate`. Test thuộc tính kiểm cả hai, chính xác.
+
 ## Bước thủ tục EU (`EU-PROC-*`)
 
 Đọc từ bản chụp đã pin (nguồn trong `knowledge/sources/EU.yaml`):
