@@ -48,7 +48,8 @@ describe("1. a valid JSON batch", () => {
       orgId: orgA,
       rail: "generic",
       amountMinor: 20_000n,
-      assetCode: "USDC",
+      assetId: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      assetRegistryVersion: "2026-11-18.1",
       assetDecimals: 6,
       kind: "sale",
       supplyType: "electronic_service",
@@ -95,7 +96,7 @@ describe("1. a valid JSON batch", () => {
       {
         partyId: party?.id,
         kind: "wallet",
-        namespace: "base",
+        namespace: "eip155:8453",
         value: "0x00000000000000000000000000000000000000aa",
       },
     ]);
@@ -186,7 +187,7 @@ describe("2-4. sending again", () => {
       batch(
         sale("order-1", {
           occurred_at: "2027-03-05T10:15:00Z",
-          asset: { code: "EURC", decimals: 6 },
+          asset: "eip155:8453/erc20:0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42",
         }),
       ),
     );
@@ -222,8 +223,19 @@ describe("5. invalid events", () => {
     ["unknown field", { discount: "0.01" }, /transaction\.discount: unknown field/],
     [
       "unknown nested field",
-      { asset: { code: "USDC", decimals: 6, chain: "base" } },
-      /asset\.chain: unknown field/,
+      { buyer: { kind: "consumer", nickname: "x" } },
+      /buyer\.nickname: unknown field/,
+    ],
+    ["asset as a symbol", { asset: "USDC" }, /asset: USDC is not in the asset registry/],
+    [
+      "asset not in the registry",
+      { asset: "eip155:8453/erc20:0x0000000000000000000000000000000000000001" },
+      /is not in the asset registry; decimals are not guessed/,
+    ],
+    [
+      "wallet not CAIP-10",
+      { buyer: { kind: "consumer", wallet: "base:0xab" } },
+      /buyer\.wallet: is not a CAIP-10/,
     ],
     ["refund without refund_of", { kind: "refund" }, /refund_of: is required for a refund/],
     [
@@ -232,9 +244,11 @@ describe("5. invalid events", () => {
       /refund_of: is required/,
     ],
     [
-      "wrong decimals for a known asset",
-      { asset: { code: "USDC", decimals: 2 }, amount: "1.00" },
-      /USDC has 6 decimals/,
+      "decimals declared by the sender",
+      {
+        asset: { id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", decimals: 6 },
+      },
+      /asset: must be a CAIP-19 asset id string; decimals come from the asset registry/,
     ],
     ["impossible date", { occurred_at: "2027-02-30T10:00:00Z" }, /occurred_at/],
     [
@@ -323,7 +337,7 @@ describe("7. buyers", () => {
   it("the same wallet in two transactions is one party, whatever the address casing", async () => {
     const buyer = (address: string) => ({
       kind: "consumer",
-      wallet: { namespace: "base", address },
+      wallet: `eip155:8453:${address}`,
     });
     await t.ingestAs(
       orgA,
@@ -338,7 +352,7 @@ describe("7. buyers", () => {
   });
 
   it("a tax id seen later is added to the party found by wallet", async () => {
-    const wallet = { namespace: "base", address: "0x0000000000000000000000000000000000000001" };
+    const wallet = "eip155:8453:0x0000000000000000000000000000000000000001";
     await t.ingestAs(orgA, json, batch(sale("a", { buyer: { kind: "business", wallet } })));
     await t.ingestAs(
       orgA,
@@ -403,10 +417,11 @@ describe("8. tenant separation (as levyrail_app, row-level security on)", () => 
     expect(statuses(await t.ingestAs(orgB, json, input))).toEqual(["created"]);
     const [r] = await t.ingestAs(orgA, json, input);
     expect(r?.status).toBe("created");
-    // identifiers are unique across orgs (schema): org A's party is not linked to the wallet.
-    expect(r?.warnings).toEqual(["buyer.wallet: already registered elsewhere; not linked"]);
+    // Identifiers are per org (brief 11): each org links the wallet to its own buyer.
+    expect(r?.warnings).toEqual([]);
     const ids = await t.db.select().from(identifiers);
-    expect(ids).toHaveLength(1);
+    expect(ids.map((i) => i.orgId).sort()).toEqual([orgA, orgB].sort());
+    expect(new Set(ids.map((i) => i.partyId)).size).toBe(2);
   });
 
   it("an org that is not the caller cannot be written to via orgId mismatch", async () => {
@@ -421,7 +436,8 @@ describe("8. tenant separation (as levyrail_app, row-level security on)", () => 
           externalRef: "sneaky",
           occurredAt: new Date(),
           amountMinor: 1n,
-          assetCode: "USDC",
+          assetId: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          assetRegistryVersion: "2026-11-18.1",
           assetDecimals: 6,
           kind: "sale",
         }),
@@ -440,13 +456,13 @@ describe("10. large amounts", () => {
   it("1,000 ETH (18 decimals) goes through the whole pipeline without losing a digit", async () => {
     const big = sale("eth-1", {
       amount: "1000.000000000000000001",
-      asset: { code: "ETH", decimals: 18 },
+      asset: "eip155:8453/slip44:60",
     });
     const refund = sale("eth-r", {
       kind: "refund",
       refund_of: "eth-1",
       amount: "999.999999999999999999",
-      asset: { code: "ETH", decimals: 18 },
+      asset: "eip155:8453/slip44:60",
     });
     expect(statuses(await t.ingestAs(orgA, json, batch(big, refund)))).toEqual([
       "created",
@@ -460,7 +476,7 @@ describe("10. large amounts", () => {
     const [r] = await t.ingestAs(
       orgA,
       json,
-      batch(sale("eth-1", { amount: "1000", asset: { code: "ETH", decimals: 18 } })),
+      batch(sale("eth-1", { amount: "1000", asset: "eip155:8453/slip44:60" })),
     );
     expect(r?.conflicts).toEqual([
       { field: "amount", existing: "1000.000000000000000001", received: "1000.000000000000000000" },

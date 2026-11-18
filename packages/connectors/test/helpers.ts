@@ -59,11 +59,11 @@ export async function freshDb(): Promise<TestDb> {
 type Json = Record<string, unknown>;
 
 export const batch = (...transactions: unknown[]): Json => ({
-  schema: "levyrail.generic.v1",
+  schema: "levyrail.generic.v2",
   transactions,
 });
 
-/** A valid v1 sale; `over` replaces top-level fields (undefined removes one). */
+/** A valid v2 sale; `over` replaces top-level fields (undefined removes one). */
 export function sale(ref: string, over: Json = {}): Json {
   const base: Json = {
     external_ref: ref,
@@ -71,14 +71,14 @@ export function sale(ref: string, over: Json = {}): Json {
     kind: "sale",
     refund_of: null,
     amount: "0.020000",
-    asset: { code: "USDC", decimals: 6 },
+    asset: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
     supply_type: "electronic_service",
     buyer: {
       kind: "business",
       display_name: "Beispiel GmbH",
       country: "DE",
       tax_id: { jurisdiction: "DE", value: "DE123456789" },
-      wallet: { namespace: "base", address: "0x00000000000000000000000000000000000000AA" },
+      wallet: "eip155:8453:0x00000000000000000000000000000000000000AA",
     },
     agent: { external_ref: "agent-1", source: "other" },
     evidence: [{ kind: "ip_country", value: "DE", source: "seller_api" }],

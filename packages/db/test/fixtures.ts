@@ -48,9 +48,13 @@ export async function seedOrgGraph(db: Db, orgId: string, tag: string): Promise<
     await db.insert(parties).values({ orgId, kind: "business", countryCode: "DE" }).returning(),
   );
   await db.insert(partyTaxIds).values({ partyId: party.id, jurisdictionCode: "DE", taxId: tag });
-  await db
-    .insert(identifiers)
-    .values({ partyId: party.id, kind: "wallet", namespace: "base", value: `0x${tag}` });
+  await db.insert(identifiers).values({
+    orgId,
+    partyId: party.id,
+    kind: "wallet",
+    namespace: "eip155:8453",
+    value: `0x${Buffer.from(tag).toString("hex").padStart(40, "0")}`,
+  });
   const agent = first(
     await db.insert(agents).values({ ownerPartyId: party.id, source: "ap2" }).returning(),
   );
@@ -69,7 +73,8 @@ export async function seedOrgGraph(db: Db, orgId: string, tag: string): Promise<
         externalRef: tag,
         occurredAt: new Date("2026-11-17T10:00:00Z"),
         amountMinor: 20_000n,
-        assetCode: "USDC",
+        assetId: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        assetRegistryVersion: "2026-11-18.1",
         assetDecimals: 6,
         kind: "sale",
         buyerPartyId: party.id,

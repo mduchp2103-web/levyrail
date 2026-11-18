@@ -1,12 +1,12 @@
 import {
-  ASSETS,
-  type Rational,
-  ZERO,
-  asset,
-  compare,
-  parseDecimal,
-  rationalToAmount,
-} from "@levyrail/money";
+  type AssetRecord,
+  CaipError,
+  UnknownAssetError,
+  formatChainId,
+  getAsset,
+  parseAccountId,
+} from "@levyrail/assets";
+import { type Rational, ZERO, compare, parseDecimal, rationalToAmount } from "@levyrail/money";
 import { evidenceKind } from "@levyrail/db";
 import { isCountryCode } from "../countries.js";
 import { RESERVED_KEY_PREFIX } from "../keys.js";
@@ -18,9 +18,13 @@ import type {
   NormalizedTransaction,
 } from "../types.js";
 
+export const SCHEMA_V2 = "levyrail.generic.v2";
+/** No longer accepted: `asset` was a symbol with sender-declared decimals. */
 export const SCHEMA_V1 = "levyrail.generic.v1";
+export const V1_REJECTED =
+  "levyrail.generic.v1 is no longer accepted: use levyrail.generic.v2 (asset is a CAIP-19 id, decimals come from the asset registry, buyer.wallet is a CAIP-10 account)";
 
-export interface GenericV1 {
+export interface GenericV2 {
   readonly tx: NormalizedTransaction;
   readonly evidence: readonly EvidenceInput[];
   readonly correlationKeys: Readonly<Record<string, string>>;
@@ -41,7 +45,6 @@ const MAX_TEXT = 512;
 // RFC 3339 date-time with a mandatory offset. At most milliseconds: storage is exact to the ms.
 const TIMESTAMP_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/;
-const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -136,8 +139,8 @@ const TOP = [
   "correlation_keys",
 ] as const;
 
-/** Validates one transaction in the `levyrail.generic.v1` shape. */
-export function validateV1(payload: unknown): GenericV1 | { reasons: string[] } {
+/** Validates one transaction in the `levyrail.generic.v2` shape. */
+export function validateV2(payload: unknown): GenericV2 | { reasons: string[] } {
   const c = new Check();
   const o = c.object(payload, "transaction", TOP);
   if (o === undefined) return { reasons: c.reasons };
@@ -163,20 +166,21 @@ export function validateV1(payload: unknown): GenericV1 | { reasons: string[] } 
     }
   }
 
-  const assetObj = c.object(o.asset, "asset", ["code", "decimals"]);
-  let assetValue: ReturnType<typeof asset> | undefined;
-  if (assetObj !== undefined) {
-    const code = c.text(assetObj, "code", "asset.", true);
-    const dec = assetObj.decimals;
-    if (typeof dec !== "number" || !Number.isInteger(dec) || dec < 0 || dec > 36) {
-      c.fail("asset.decimals", "must be an integer from 0 to 36");
-    } else if (typeof code === "string") {
-      const known = (ASSETS as Record<string, { decimals: number } | undefined>)[code];
-      if (known !== undefined && known.decimals !== dec) {
-        c.fail("asset.decimals", `${code} has ${known.decimals} decimals, not ${dec}`);
-      } else {
-        assetValue = asset(code, dec);
-      }
+  // The asset is a CAIP-19 id; its decimals come only from the asset registry.
+  let assetValue: AssetRecord | undefined;
+  if (isObj(o.asset)) {
+    c.fail(
+      "asset",
+      "must be a CAIP-19 asset id string; decimals come from the asset registry and may not be sent",
+    );
+  } else if (typeof o.asset !== "string") {
+    c.fail("asset", "is required: a CAIP-19 asset id (e.g. swift:0/iso4217:EUR)");
+  } else {
+    try {
+      assetValue = getAsset(o.asset);
+    } catch (e) {
+      if (!(e instanceof UnknownAssetError)) throw e;
+      c.fail("asset", `${o.asset} is not in the asset registry; decimals are not guessed`);
     }
   }
 
@@ -195,11 +199,14 @@ export function validateV1(payload: unknown): GenericV1 | { reasons: string[] } 
       c.fail("amount", "must be greater than zero");
     else if (parsed !== undefined && assetValue !== undefined) {
       try {
-        minor = rationalToAmount(parsed, assetValue).minor;
+        minor = rationalToAmount(parsed, {
+          id: assetValue.asset_id,
+          decimals: assetValue.decimals,
+        }).minor;
       } catch {
         c.fail(
           "amount",
-          `has more decimals than ${assetValue.code} allows (${assetValue.decimals}); not rounded`,
+          `has more decimals than ${assetValue.symbol} allows (${assetValue.decimals}); not rounded`,
         );
       }
     }
@@ -235,7 +242,8 @@ export function validateV1(payload: unknown): GenericV1 | { reasons: string[] } 
       occurredAt,
       kind,
       refundOf,
-      amount: { minor, asset: assetValue },
+      amount: { minor, asset: { id: assetValue.asset_id, decimals: assetValue.decimals } },
+      assetRegistryVersion: assetValue.registry_version,
       supplyType,
       buyer,
       agent,
@@ -263,13 +271,8 @@ function validateBuyer(c: Check, v: unknown): BuyerInput | undefined {
   }
   let wallet: BuyerInput["wallet"] | undefined = null;
   if (b.wallet !== undefined && b.wallet !== null) {
-    const w = c.object(b.wallet, "buyer.wallet", ["namespace", "address"]);
-    const namespace = w && c.text(w, "namespace", "buyer.wallet.", true);
-    const address = w && c.text(w, "address", "buyer.wallet.", true);
-    wallet =
-      typeof namespace === "string" && typeof address === "string"
-        ? { namespace, address: normalizeAddress(address) }
-        : undefined;
+    wallet = typeof b.wallet === "string" ? parseWallet(c, b.wallet, "buyer.wallet") : undefined;
+    if (typeof b.wallet !== "string") c.fail("buyer.wallet", "must be a CAIP-10 account id string");
   }
   if (
     kind === undefined ||
@@ -330,6 +333,17 @@ function validateKeys(c: Check, v: unknown): Record<string, string> | undefined 
 /** Tax ids match regardless of spacing and case ("de 123 456 789" = "DE123456789"). */
 export const normalizeTaxId = (s: string): string => s.replace(/[\s.-]/g, "").toUpperCase();
 
-/** EVM hex addresses are case-insensitive (checksum casing only); other formats are kept as is. */
-export const normalizeAddress = (s: string): string =>
-  EVM_ADDRESS_RE.test(s) ? s.toLowerCase() : s;
+/** A CAIP-10 account in canonical form (EVM lower case, Solana as is), or a recorded failure. */
+export function parseWallet(
+  c: Check,
+  account: string,
+  path: string,
+): BuyerInput["wallet"] | undefined {
+  try {
+    const a = parseAccountId(account);
+    return { namespace: formatChainId(a.chain), address: a.address };
+  } catch (e) {
+    if (!(e instanceof CaipError)) throw e;
+    return c.fail(path, `is not a CAIP-10 account id: ${e.reason}`);
+  }
+}

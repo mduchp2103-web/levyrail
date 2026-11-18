@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  ASSETS,
   add,
   amount,
   amountToRational,
@@ -117,25 +116,31 @@ describe("roundToScale", () => {
   });
 });
 
+// Test-only assets; real ids and decimals live in @levyrail/assets.
+const EUR = asset("swift:0/iso4217:EUR", 2);
+const ETH = asset("eip155:8453/slip44:60", 18);
+const SOL = asset("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501", 9);
+const USDC = asset("eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", 6);
+
 describe("assets and amounts", () => {
   it("round-trips amounts", () => {
-    const a = amount(1234n, ASSETS.EUR);
+    const a = amount(1234n, EUR);
     expect(amountToRational(a)).toEqual(d("12.34"));
-    expect(rationalToAmount(d("12.34"), ASSETS.EUR)).toEqual(a);
-    expect(rationalToAmount(d("1"), ASSETS.ETH).minor).toBe(10n ** 18n);
-    expect(() => rationalToAmount(d("0.004"), ASSETS.EUR)).toThrow(RangeError);
+    expect(rationalToAmount(d("12.34"), EUR)).toEqual(a);
+    expect(rationalToAmount(d("1"), ETH).minor).toBe(10n ** 18n);
+    expect(() => rationalToAmount(d("0.004"), EUR)).toThrow(RangeError);
   });
 
   it("validates assets", () => {
-    expect(ASSETS.SOL.decimals).toBe(9);
+    expect(SOL.decimals).toBe(9);
     expect(() => asset("", 2)).toThrow(RangeError);
     expect(() => asset("X", -1)).toThrow(RangeError);
   });
 
   it("convert returns unrounded rational", () => {
-    const usdc = amount(1_000_001n, ASSETS.USDC); // 1.000001 USDC
-    const r = convert(usdc, d("0.92"), ASSETS.EUR);
+    const usdc = amount(1_000_001n, USDC); // 1.000001 USDC
+    const r = convert(usdc, d("0.92"), EUR);
     expect(r).toEqual(d("0.92000092"));
-    expect(() => rationalToAmount(r, ASSETS.EUR)).toThrow(RangeError);
+    expect(() => rationalToAmount(r, EUR)).toThrow(RangeError);
   });
 });

@@ -34,19 +34,23 @@ describe("generic CSV connector", () => {
     expect(() => csv.parse("external_ref,amount,amount\n")).toThrow(/appears twice/);
     expect(() => csv.parse("amount\n1")).toThrow(/"external_ref" is required/);
     expect(() => csv.parse("")).toThrow(/header line is required/);
+    expect(() => csv.parse("external_ref,amount,asset.code,asset.decimals\n")).toThrow(
+      /"asset.code" is levyrail.generic.v1; use levyrail.generic.v2/,
+    );
   });
 
   it("maps dotted columns to the JSON shape; empty cells are absent", () => {
     const [raw] = csv.parse(
-      "external_ref,occurred_at,kind,amount,asset.code,asset.decimals,buyer.kind,buyer.tax_id.jurisdiction,buyer.tax_id.value,evidence.card_issuer_country,refund_of\n" +
-        "r1,2027-03-04T10:15:00Z,sale,0.5,EUR,2,business,PL,PL1234567890,PL,\n",
+      "external_ref,occurred_at,kind,amount,asset,buyer.kind,buyer.tax_id.jurisdiction,buyer.tax_id.value,evidence.card_issuer_country,refund_of\n" +
+        "r1,2027-03-04T10:15:00Z,sale,0.5,swift:0/iso4217:EUR,business,PL,PL1234567890,PL,\n",
     );
     if (raw === undefined) throw new Error("no row");
     expect(raw.line).toBe(2);
     expect(csv.normalize(raw)).toMatchObject({
       externalRef: "r1",
       refundOf: null,
-      amount: { minor: 50n, asset: { code: "EUR", decimals: 2 } },
+      amount: { minor: 50n, asset: { id: "swift:0/iso4217:EUR", decimals: 2 } },
+      assetRegistryVersion: "2026-11-18.1",
       buyer: {
         kind: "business",
         taxId: { jurisdiction: "PL", value: "PL1234567890" },

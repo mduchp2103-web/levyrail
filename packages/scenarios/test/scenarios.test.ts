@@ -77,6 +77,7 @@ describe("rejecting invalid files", () => {
     ["XX/final-missing-fields.yaml", "expected.regime", /required when status is final/],
     ["XX/review-no-reason.yaml", "expected.reason", /needs a legal_basis or an expected.reason/],
     ["XX/broken-yaml.yaml", "(yaml)", /./],
+    ["XX/symbol-asset.yaml", "input.transaction.asset", /"USDC" is not a CAIP-19 asset id/],
     ["XX/jurisdiction-not-folder.yaml", "jurisdiction", /"YY" must match its folder "XX"/],
     [
       "XX/rail-mismatch.yaml",

@@ -213,6 +213,10 @@ export const identifiers = pgTable(
   "identifiers",
   {
     id: pk(),
+    /** Equals parties.org_id (trigger): the same wallet may belong to buyers of several orgs. */
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
     partyId: uuid("party_id")
       .notNull()
       .references(() => parties.id),
@@ -224,7 +228,13 @@ export const identifiers = pgTable(
     verifiedAt: tstz("verified_at"),
   },
   (t) => [
-    unique("identifiers_kind_namespace_value_key").on(t.kind, t.namespace, t.value),
+    unique("identifiers_org_id_kind_namespace_value_key").on(t.orgId, t.kind, t.namespace, t.value),
+    // A wallet is a CAIP-10 account: namespace = CAIP-2 chain, value = canonical address
+    // (EVM lower case, Solana base58 as is). See docs/decisions/2026-11-18-dinh-danh-va-supply.md.
+    check(
+      "identifiers_wallet_caip10",
+      sql`${t.kind} <> 'wallet' OR (${t.namespace} ~ '^eip155:(0|[1-9][0-9]{0,31})$' AND ${t.value} ~ '^0x[0-9a-f]{40}$') OR (${t.namespace} ~ '^solana:[1-9A-HJ-NP-Za-km-z]{32}$' AND ${t.value} ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$')`,
+    ),
     index("identifiers_party_idx").on(t.partyId),
   ],
 );
@@ -276,7 +286,10 @@ export const transactions = pgTable(
     externalRef: text("external_ref").notNull(),
     occurredAt: tstz("occurred_at").notNull(),
     amountMinor: bigNumeric("amount_minor").notNull(),
-    assetCode: text("asset_code").notNull(),
+    /** Canonical CAIP-19 id (@levyrail/assets); never a symbol. */
+    assetId: text("asset_id").notNull(),
+    /** Asset registry version the decimals were taken from. */
+    assetRegistryVersion: text("asset_registry_version").notNull(),
     assetDecimals: integer("asset_decimals").notNull(),
     kind: transactionKind("kind").notNull(),
     supplyType: text("supply_type"),
@@ -288,6 +301,10 @@ export const transactions = pgTable(
     unique("transactions_org_id_rail_external_ref_key").on(t.orgId, t.rail, t.externalRef),
     integerCheck("transactions", t.amountMinor, "amount_minor"),
     check("transactions_asset_decimals_range", sql`${t.assetDecimals} BETWEEN 0 AND 36`),
+    check(
+      "transactions_asset_id_caip19",
+      sql`${t.assetId} ~ '^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$'`,
+    ),
   ],
 );
 
