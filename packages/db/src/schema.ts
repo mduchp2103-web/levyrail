@@ -700,3 +700,204 @@ export const payoutItems = pgTable(
     index("payout_items_payout_idx").on(t.payoutId),
   ],
 );
+
+// ---------- Quotes (brief 11 PR D1; all append-only) ----------
+// A quote is issued before payment and bound to the payment afterwards; it is not the final
+// determination. Field names follow @levyrail/contracts (Quote, QuoteOption, QuoteBindOutcome).
+
+export const QUOTE_STATES = [
+  "created",
+  "validated",
+  "issued",
+  "bound",
+  "consumed",
+  "expired",
+  "voided",
+] as const;
+export const QUOTE_BIND_RESULTS = [
+  "bound",
+  "expired",
+  "amount_mismatch",
+  "asset_mismatch",
+  "pay_to_mismatch",
+  "already_bound",
+  "snapshot_mismatch",
+] as const;
+
+/** The facts a quote was computed from, stored once per content (hash = sha256 of JCS). */
+export const factsSnapshots = pgTable(
+  "facts_snapshots",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    hash: text("hash").notNull(),
+    content: jsonb("content").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("facts_snapshots_org_id_hash_key").on(t.orgId, t.hash),
+    hexSha256Check("facts_snapshots", t.hash, "hash"),
+  ],
+);
+
+export const taxQuotes = pgTable(
+  "tax_quotes",
+  {
+    id: pk(),
+    quoteId: text("quote_id").notNull().unique(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    factsSnapshotHash: text("facts_snapshot_hash").notNull(),
+    usePolicy: text("use_policy").notNull(),
+    maxUses: integer("max_uses"),
+    issuedAt: tstz("issued_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    status: text("status").notNull(),
+    resource: text("resource").notNull(),
+    jurisdiction: text("jurisdiction").notNull(),
+    taxType: text("tax_type").notNull(),
+    mechanism: text("mechanism").notNull(),
+    vatCategory: text("vat_category").notNull(),
+    exemptionReasonCode: text("exemption_reason_code"),
+    liabilityRole: text("liability_role").notNull(),
+    buyerStatusBasis: text("buyer_status_basis").notNull(),
+    /** sha256 of the TaxProfile token; the token itself is never stored. */
+    taxProfileRef: text("tax_profile_ref"),
+    sellerTaxId: text("seller_tax_id"),
+    invoicePolicy: text("invoice_policy").notNull(),
+    rateNum: bigNumeric("rate_num").notNull(),
+    rateDen: bigNumeric("rate_den").notNull(),
+    taxCurrency: text("tax_currency").notNull(),
+    roundingPolicyId: text("rounding_policy_id").notNull(),
+    rulePacks: jsonb("rule_packs").notNull(),
+    reviewReasons: text("review_reasons").array().notNull(),
+    quoteDeterminationId: uuid("quote_determination_id"),
+    jws: text("jws").notNull(),
+    kid: text("kid").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("tax_quotes_org_id_quote_id_key").on(t.orgId, t.quoteId),
+    check(
+      "tax_quotes_quote_id_format",
+      sql`${t.quoteId} ~ '^qt_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'`,
+    ),
+    hexSha256Check("tax_quotes", t.factsSnapshotHash, "facts_snapshot_hash"),
+    check(
+      "tax_quotes_tax_profile_ref_sha256",
+      sql`${t.taxProfileRef} IS NULL OR ${t.taxProfileRef} ~ '^[0-9a-f]{64}$'`,
+    ),
+    oneOf("tax_quotes", t.usePolicy, "use_policy", ["single_use", "multi_use"]),
+    check(
+      "tax_quotes_max_uses",
+      sql`(${t.usePolicy} = 'single_use' AND ${t.maxUses} IS NULL) OR (${t.usePolicy} = 'multi_use' AND ${t.maxUses} >= 2)`,
+    ),
+    check("tax_quotes_expires_after_issue", sql`${t.expiresAt} > ${t.issuedAt}`),
+    ...rationalChecks("tax_quotes", "rate", t.rateNum, t.rateDen),
+    check("tax_quotes_tax_currency_iso4217", sql`${t.taxCurrency} ~ '^[A-Z]{3}$'`),
+  ],
+);
+
+/** One row per element of the x402 `accepts[]` the quote covers. */
+export const taxQuoteOptions = pgTable(
+  "tax_quote_options",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    quoteId: text("quote_id")
+      .notNull()
+      .references(() => taxQuotes.quoteId),
+    optionIndex: integer("option_index").notNull(),
+    scheme: text("scheme").notNull(),
+    network: text("network").notNull(),
+    assetId: text("asset_id").notNull(),
+    assetDecimals: integer("asset_decimals").notNull(),
+    payTo: text("pay_to").notNull(),
+    /** Exactly what the agent signs, in the payment asset's smallest unit. */
+    amountAtomic: bigNumeric("amount_atomic").notNull(),
+    /** Payment side, in major units of the payment asset. */
+    netNum: bigNumeric("net_num").notNull(),
+    netDen: bigNumeric("net_den").notNull(),
+    taxNum: bigNumeric("tax_num").notNull(),
+    taxDen: bigNumeric("tax_den").notNull(),
+    /** Tax side, in the tax currency. */
+    taxableBaseNum: bigNumeric("taxable_base_num").notNull(),
+    taxableBaseDen: bigNumeric("taxable_base_den").notNull(),
+    taxAmountNum: bigNumeric("tax_amount_num").notNull(),
+    taxAmountDen: bigNumeric("tax_amount_den").notNull(),
+    fx: jsonb("fx"),
+    valuation: jsonb("valuation"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("tax_quote_options_quote_id_option_index_key").on(t.quoteId, t.optionIndex),
+    check("tax_quote_options_option_index_nonnegative", sql`${t.optionIndex} >= 0`),
+    check("tax_quote_options_network_caip2", sql`${t.network} ~ ${sql.raw(CAIP2)}`),
+    ...assetChecks("tax_quote_options", t.assetId, t.assetDecimals),
+    integerCheck("tax_quote_options", t.amountAtomic, "amount_atomic"),
+    check("tax_quote_options_amount_atomic_positive", sql`${t.amountAtomic} > 0`),
+    ...rationalChecks("tax_quote_options", "net", t.netNum, t.netDen),
+    ...rationalChecks("tax_quote_options", "tax", t.taxNum, t.taxDen),
+    ...rationalChecks("tax_quote_options", "taxable_base", t.taxableBaseNum, t.taxableBaseDen),
+    ...rationalChecks("tax_quote_options", "tax_amount", t.taxAmountNum, t.taxAmountDen),
+    // amount_atomic / 10^decimals = net + tax, exactly (cross-multiplied, no division).
+    check(
+      "tax_quote_options_amount_is_net_plus_tax",
+      sql`${t.amountAtomic} * ${t.netDen} * ${t.taxDen} = (${t.netNum} * ${t.taxDen} + ${t.taxNum} * ${t.netDen}) * power(10::numeric, ${t.assetDecimals})`,
+    ),
+  ],
+);
+
+/** Quote lifecycle; transitions are checked by trigger (see migration 0008). */
+export const quoteEvents = pgTable(
+  "quote_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    quoteId: text("quote_id")
+      .notNull()
+      .references(() => taxQuotes.quoteId),
+    /** 1, 2, 3… per quote, set by the trigger. */
+    seq: integer("seq").notNull().default(0),
+    state: text("state").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+    reason: text("reason"),
+    data: jsonb("data").notNull().default({}),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("quote_events_quote_id_seq_key").on(t.quoteId, t.seq),
+    oneOf("quote_events", t.state, "state", QUOTE_STATES),
+  ],
+);
+
+export const quoteBindings = pgTable(
+  "quote_bindings",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    quoteId: text("quote_id")
+      .notNull()
+      .references(() => taxQuotes.quoteId),
+    optionIndex: integer("option_index").notNull(),
+    transactionId: uuid("transaction_id")
+      .notNull()
+      .references(() => transactions.id),
+    result: text("result").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    oneOf("quote_bindings", t.result, "result", QUOTE_BIND_RESULTS),
+    index("quote_bindings_quote_idx").on(t.quoteId),
+  ],
+);

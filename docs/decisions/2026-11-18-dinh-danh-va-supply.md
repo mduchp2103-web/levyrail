@@ -120,3 +120,46 @@ supply_events ──► supplies ◄── allocations ──► transactions (p
   - Lần chuyển tiền về bên bán, gồm các dòng `initiated`, `paid`, `failed`.
   - `payout_items` gắn settlement vào payout; một settlement thuộc tối đa một payout.
 - **Ràng buộc chung:** mọi bảng mới chỉ ghi thêm (quyền chỉ SELECT và INSERT; trigger chặn UPDATE, DELETE, TRUNCATE, kể cả với chủ bảng), có row-level security theo `org_id`, và chặn tham chiếu sang dữ liệu của khách khác.
+
+## 7. Quote: facts snapshot, quote, vòng đời, binding (PR D1, migration 0008)
+
+Tên trường theo `@levyrail/contracts` (`Quote`, `QuoteOption`, `QuoteBindOutcome`, `nextQuoteState`) của phiên 2.
+
+**Chuỗi quote → payment → supply → determination cuối → hoá đơn, viết bằng chữ:**
+
+1. Trước khi thanh toán, Levyrail lưu các dữ kiện dùng để tính (`facts_snapshots`, khoá là sha256 của JCS nội dung).
+2. Levyrail phát hành một quote (`tax_quotes`), phủ mọi phần tử `accepts[]` (`tax_quote_options`, mỗi phần tử một dòng).
+3. Agent ký đúng `amount_atomic` của một option và trả tiền; tiền đó thành một payment (`transactions`).
+4. `bindQuote` so payment với quote. Mọi lần thử đều được ghi vào `quote_bindings`; nếu khớp thì vòng đời sang `bound`.
+5. Supply thật được ghi (`supplies`) và nối với payment bằng `allocations`.
+6. Determination cuối (PR D2) được tính lại theo supply thật và tax point, rồi trỏ về quote (`quote_id`), payment và supply. Nếu lệch với quote thì điều chỉnh, không sửa quote.
+7. Hoá đơn được lập từ determination cuối.
+
+Từ hoá đơn, có thể đi ngược về từng bước, và tái lập được cả hai phép tính: phép tính trong quote từ facts snapshot, và determination cuối từ supply.
+
+**Hai phía tiền tách nhau:**
+
+- **Phía thanh toán:** tài sản (`asset_id`), số nguyên `amount_atomic`, cùng `net` và `tax` theo đơn vị lớn của tài sản đó.
+- **Phía thuế:** tiền khai thuế, cơ sở tính thuế, tiền thuế chính xác, tỷ giá (`fx`), định giá (`valuation`) và mã chính sách làm tròn.
+- Database kiểm `amount_atomic / 10^decimals = net + tax` **chính xác**, bằng nhân chéo, không chia.
+- Mọi option của một quote dùng chung thuế suất, tiền khai thuế và chính sách làm tròn (cùng nơi đánh thuế). Contracts ghi các giá trị này theo từng option; `recordQuote` kiểm rằng chúng giống nhau.
+
+**Bảng chuyển trạng thái** (`quote_events`, kiểm bằng trigger, khoá theo quote):
+
+| Từ                              | Được sang                                                              |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| (chưa có)                       | `created`                                                              |
+| `created`                       | `validated`, `voided`                                                  |
+| `validated`                     | `issued`, `voided`                                                     |
+| `issued`                        | `bound`, `expired`, `voided`                                           |
+| `bound`                         | `bound` (chỉ `multi_use`, tối đa `max_uses` lần), `consumed`, `voided` |
+| `consumed`, `expired`, `voided` | (cuối, không đi đâu nữa)                                               |
+
+**Binding:**
+
+- Thứ tự kiểm giống `bindQuote` của contracts: tài sản → `pay_to` → số tiền → facts snapshot → vòng đời (hết hạn, đã dùng).
+- Kết quả là một trong `bound`, `expired`, `amount_mismatch`, `asset_mismatch`, `pay_to_mismatch`, `already_bound`, `snapshot_mismatch`.
+- Trigger bảo đảm quote `single_use` có tối đa một binding `bound`, và chỉ bind được khi quote đang `issued` (hoặc `bound` với `multi_use`) và chưa hết hạn.
+- `bindQuote` khoá theo quote (advisory lock), nên hai kết nối dùng cùng một quote đồng thời chỉ có một lần `bound`.
+
+Các hàm `recordQuote`, `bindQuote`, `expireQuotes`, `voidQuote` đều tất định và nhận `now` từ ngoài. Token TaxProfile không bao giờ được lưu, chỉ lưu sha256 của nó (`tax_profile_ref`).

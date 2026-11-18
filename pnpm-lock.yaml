@@ -115,6 +115,12 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@levyrail/money':
         specifier: workspace:*
         version: link:../money
