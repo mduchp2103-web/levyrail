@@ -1,0 +1,19 @@
+{
+  "$id": "https://levyrail.com/schemas/levyrail-tax-settlement-info.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "quote_id": {
+      "type": "string"
+    },
+    "receipt_id": {
+      "type": "string"
+    },
+    "receipt_url": {
+      "type": "string",
+      "format": "uri"
+    }
+  },
+  "required": ["quote_id", "receipt_id", "receipt_url"],
+  "additionalProperties": false
+}

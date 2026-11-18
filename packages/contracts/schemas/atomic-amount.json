@@ -1,0 +1,22 @@
+{
+  "$id": "https://levyrail.com/schemas/atomic-amount.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "value": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d{0,77})$"
+    },
+    "asset": {
+      "type": "string",
+      "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}\\/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$"
+    },
+    "decimals": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 36
+    }
+  },
+  "required": ["value", "asset", "decimals"],
+  "additionalProperties": false
+}
