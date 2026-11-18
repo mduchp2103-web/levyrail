@@ -216,9 +216,13 @@ describe("scope", () => {
         },
       },
     });
+    // Brief 13 PR A: "unsupported, PLATFORM_LIABILITY_PENDING" applied only until PR C (Article 9a).
+    // Now a platform that authorises the charge is the deemed supplier; on the supplier→platform
+    // leg its VAT number must have been checked (see platform.test.ts).
     expect(run(viaPlatform)).toMatchObject({
-      status: "unsupported",
-      review_reasons: ["PLATFORM_LIABILITY_PENDING"],
+      status: "needs_review",
+      review_reasons: ["PLATFORM_VAT_ID_NOT_CHECKED"],
+      supply_chain: { deemed_supplier_party_id: "p", computed_leg: "supplier→platform" },
     });
     expect(
       run(baseInput({ facts: { supply: { supply_type: "consulting" } } })).review_reasons,

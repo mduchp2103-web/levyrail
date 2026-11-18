@@ -79,6 +79,30 @@ Việc chuyển từ output máy thuế sang contracts (kèm `determined_at`, `s
 
 Brief ghi thuộc tính "`net + tax = value` chính xác", mâu thuẫn với công thức của chính brief khi giá chưa gồm thuế. Founder chọn **tách theo loại giá**: giá đã gồm thuế thì `net + tax = value`; giá chưa gồm thuế thì `net = value` và `tax = value × rate`. Test thuộc tính kiểm cả hai, chính xác.
 
+## PR C – Nền tảng bán dịch vụ điện tử: Điều 9a QĐ 282/2011
+
+**Không phải chuyện 2028.** Điều 9a áp dụng từ 1/1/2015: nền tảng (giao diện, cổng, kho ứng dụng) tham gia cung cấp dịch vụ điện tử được **suy đoán là bên cung cấp**, trừ khi đủ điều kiện ngược lại. ViDA 2028 chỉ mở rộng cho lưu trú ngắn hạn và vận tải hành khách.
+
+Thủ tục, đọc đúng thứ tự chữ của Điều 9a trong bản chụp đã pin (dòng 261):
+
+1. `only_payment_processing` → Điều 9a **không áp** (khoản 3), xử lý như bán trực tiếp. Facilitator x402 và PSP thuộc nhánh này. (`EU-PROC-PLATFORM-PAYMENT-ONLY`)
+2. `authorises_charge` hoặc `authorises_delivery` hoặc `sets_general_terms` → nền tảng **là** bên cung cấp, không được chỉ định người khác, kể cả khi bên bán có được ghi rõ (khoản 1, đoạn ba). (`EU-PROC-PLATFORM-CANNOT-DESIGNATE`)
+3. Ngược lại, bên bán được ghi rõ **cả** trên chứng từ cho khách (điểm a, b) **và** trong hợp đồng → bên bán là bên cung cấp. (`EU-PROC-PLATFORM-PROVIDER-INDICATED`)
+4. Còn lại → nền tảng là bên cung cấp (suy đoán). (`EU-PROC-PLATFORM-PRESUMED-SUPPLIER`)
+
+Cơ sở chung: Chỉ thị Điều 28 (`EU-PROC-PLATFORM-COMMISSIONAIRE`).
+
+Nền tảng là bên cung cấp → hai chặng, `supply_chain` ghi cả hai và chặng đã tính:
+
+- `perspective = platform`: nền tảng → bên mua, chạy thủ tục PR A/B với nền tảng là bên bán, trạng thái ngưỡng `obligations.platform` (thiếu → `needs_review`), `liability.role = deemed_supplier`.
+- `perspective = supplier`: bên bán → nền tảng, B2B. Nền tảng là bên mua, ràng buộc `customer_account` theo hợp đồng, và mã VAT của nền tảng phải đã kiểm. Nền tảng ngoài EU → `unsupported`.
+
+Gói của **nơi cung cấp** của chặng đã tính phải có `registration.platform_deemed_supplier_services = true`; `false` hoặc `needs_review` → `needs_review`.
+
+**Thêm một trường ngoài brief:** `via_platform.platform.vat_id_check` (cùng dạng `check` của bên mua). Brief đòi "mã VAT của nền tảng phải đã kiểm" nhưng input không có chỗ ghi kết quả kiểm. Thiếu trường → `needs_review` (`PLATFORM_VAT_ID_NOT_CHECKED`), không bao giờ coi là đã kiểm.
+
+**Đổi một test của PR A:** test giao dịch qua nền tảng trước đây khẳng định `unsupported` (`PLATFORM_LIABILITY_PENDING`). Brief ghi rõ hành vi đó chỉ áp dụng "trước khi PR C merge", nên PR C thay khẳng định đó bằng hành vi mới và bỏ mã `PLATFORM_LIABILITY_PENDING` khỏi danh mục.
+
 ## Bước thủ tục EU (`EU-PROC-*`)
 
 Đọc từ bản chụp đã pin (nguồn trong `knowledge/sources/EU.yaml`):
@@ -100,7 +124,7 @@ Brief ghi thuộc tính "`net + tax = value` chính xác", mâu thuẫn với c�
 | `EU-PROC-REVERSE-CHARGE`                     | Chỉ thị Điều 196                     | như trên                                           | 2205                |
 | `EU-PROC-PLATFORM-*`                         | Chỉ thị Điều 28; QĐ 282/2011 Điều 9a | như trên                                           | 879; 261            |
 
-Các bước `EU-PROC-PLATFORM-*` đã khai báo nhưng chỉ được dùng ở PR C. Danh mục mã đầy đủ nằm ở `packages/core/src/codes.ts` (sẽ sinh `packages/core/CODES.md` ở PR B).
+Mỗi bước `EU-PROC-*` xuất hiện trong output của ít nhất một kịch bản test (`packages/core/test/platform.test.ts`). Danh mục mã đầy đủ nằm ở `packages/core/src/codes.ts` (sẽ sinh `packages/core/CODES.md` ở PR B).
 
 ## Chỗ khác brief hoặc V2.1 và lý do
 

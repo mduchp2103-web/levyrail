@@ -85,6 +85,7 @@ export interface TaxDetermination {
   supply_id: string | null;
   status: "calculated" | HaltStatus;
   liability: LiabilityResult["liability"];
+  supply_chain: LiabilityResult["supply_chain"];
   jurisdiction: string | null;
   tax_type: string | null;
   mechanism: TaxMechanism | null;
@@ -413,6 +414,7 @@ export function determineTax(input: EngineInput, packs: Packs): TaxDetermination
     supply_id: input.ids.supply_id,
     status,
     liability: done === null ? null : leg.liability,
+    supply_chain: leg.supply_chain,
     jurisdiction: done === null ? null : leg.place_of_supply,
     tax_type: done === null ? null : taxType,
     mechanism: done?.mechanism ?? null,

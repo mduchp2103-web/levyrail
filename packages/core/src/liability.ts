@@ -6,6 +6,14 @@ import { EU_MEMBER_STATES, EU_PROCEDURE as P, toIsoCountry } from "./procedure.j
 import { Halt, type HaltStatus, type Packs, type RuleRef, Trace } from "./trace.js";
 
 export type LiabilityRole = "seller" | "reverse_charge_buyer" | "deemed_supplier";
+
+export type SupplyLeg = "supplier→platform" | "platform→customer";
+
+export interface SupplyChain {
+  deemed_supplier_party_id: string;
+  legs: SupplyLeg[];
+  computed_leg: SupplyLeg;
+}
 export type Mechanism = "standard" | "reverse_charge";
 
 export interface LiabilityResult {
@@ -15,6 +23,8 @@ export interface LiabilityResult {
   place_of_supply: string | null;
   mechanism: Mechanism | null;
   liability: { liable_party_id: string; role: LiabilityRole; basis_codes: string[] } | null;
+  /** Set when a platform is the deemed supplier (Article 9a): the two legs and the one computed. */
+  supply_chain: SupplyChain | null;
   explanation_codes: string[];
   review_reasons: string[];
   rule_refs: RuleRef[];
@@ -45,7 +55,12 @@ const at = (iso: string): number => Date.parse(iso);
 
 export type LegOutcome = Pick<
   LiabilityResult,
-  "customer_status" | "customer_country" | "place_of_supply" | "mechanism" | "liability"
+  | "customer_status"
+  | "customer_country"
+  | "place_of_supply"
+  | "mechanism"
+  | "liability"
+  | "supply_chain"
 >;
 
 export const emptyLegOutcome = (): LegOutcome => ({
@@ -54,6 +69,7 @@ export const emptyLegOutcome = (): LegOutcome => ({
   place_of_supply: null,
   mechanism: null,
   liability: null,
+  supply_chain: null,
 });
 
 /**
@@ -362,18 +378,107 @@ function placeB2C(
 /** The liability procedure on a shared trace; halts with `Halt`. */
 export function runLiability(t: Trace, input: EngineInput, out: LegOutcome): void {
   const facts = input.facts;
-  if (facts.supply.via_platform !== null) t.halt("PLATFORM_LIABILITY_PENDING");
-  determineLeg(
-    t,
-    facts,
-    {
-      supplier: facts.supplier,
-      customer: facts.customer,
-      obligations: input.obligations.supplier,
-      sellerRole: "seller",
-    },
-    out,
-  );
+  const direct = (): void => {
+    determineLeg(
+      t,
+      facts,
+      {
+        supplier: facts.supplier,
+        customer: facts.customer,
+        obligations: input.obligations.supplier,
+        sellerRole: "seller",
+      },
+      out,
+    );
+  };
+  const vp = facts.supply.via_platform;
+  if (vp === null) {
+    direct();
+    return;
+  }
+
+  // Article 9a of Regulation 282/2011, read in this order.
+  t.procedure(P.PLATFORM_COMMISSIONAIRE);
+  if (vp.only_payment_processing) {
+    t.procedure(P.PLATFORM_PAYMENT_ONLY);
+    t.explain("PLATFORM_PAYMENT_ONLY");
+    direct();
+    return;
+  }
+  if (vp.authorises_charge || vp.authorises_delivery || vp.sets_general_terms) {
+    t.procedure(P.PLATFORM_CANNOT_DESIGNATE);
+    t.explain("PLATFORM_CONTROLS_SUPPLY");
+  } else if (
+    vp.provider_explicitly_indicated.on_customer_documents &&
+    vp.provider_explicitly_indicated.in_contracts
+  ) {
+    t.procedure(P.PLATFORM_PROVIDER_INDICATED);
+    t.explain("PLATFORM_PROVIDER_INDICATED");
+    direct();
+    return;
+  } else {
+    t.procedure(P.PLATFORM_PRESUMED_SUPPLIER);
+    t.explain("PLATFORM_PRESUMED_SUPPLIER");
+  }
+
+  // The platform is the supplier: two supplies, supplier→platform and platform→customer.
+  const platformLeg = input.perspective === "platform";
+  out.supply_chain = {
+    deemed_supplier_party_id: vp.platform_party_id,
+    legs: ["supplier→platform", "platform→customer"],
+    computed_leg: platformLeg ? "platform→customer" : "supplier→platform",
+  };
+  const { vat_id_check, ...platformEstablishment } = vp.platform;
+  if (platformLeg) {
+    const obligations = input.obligations.platform ?? t.halt("PLATFORM_OBLIGATIONS_MISSING");
+    determineLeg(
+      t,
+      facts,
+      {
+        supplier: { ...platformEstablishment, party_id: vp.platform_party_id },
+        customer: facts.customer,
+        obligations,
+        sellerRole: "deemed_supplier",
+      },
+      out,
+    );
+  } else {
+    // Supplier→platform is B2B: the platform is the customer, bound by contract (customer
+    // account); its VAT number must have been checked. Outside the EU: unsupported.
+    if (!EU_MEMBER_STATES.has(vp.platform.establishment_country))
+      t.halt("CUSTOMER_OUTSIDE_EU_NOT_SUPPORTED");
+    const vat = vp.platform.vat_id ?? t.halt("PLATFORM_VAT_ID_MISSING");
+    const check = vat_id_check ?? t.halt("PLATFORM_VAT_ID_NOT_CHECKED");
+    const prefix = /^[A-Za-z]{2}/.test(vat)
+      ? vat.slice(0, 2).toUpperCase()
+      : vp.platform.establishment_country;
+    determineLeg(
+      t,
+      facts,
+      {
+        supplier: facts.supplier,
+        customer: {
+          party_id: vp.platform_party_id,
+          declared_kind: "business",
+          vat_id: { jurisdiction: prefix, value: vat, check },
+          binding: { method: "customer_account" },
+          location_evidence: [],
+          wallet_proofs: [],
+          agent_evidence: [],
+        },
+        obligations: input.obligations.supplier,
+        sellerRole: "seller",
+      },
+      out,
+    );
+  }
+  // The country where the supply is taxed must treat platforms as deemed suppliers.
+  if (
+    out.place_of_supply !== null &&
+    !t.bool(t.pack(out.place_of_supply), "registration.platform_deemed_supplier_services")
+  ) {
+    t.halt("PLATFORM_DEEMED_SUPPLIER_NOT_PROVIDED");
+  }
 }
 
 /**

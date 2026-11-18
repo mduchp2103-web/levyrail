@@ -42,9 +42,20 @@ const establishment = z.strictObject({
   vat_id: z.string().min(1).nullable(),
 });
 
+const vatIdCheck = z.strictObject({
+  result: z.enum(["valid", "invalid", "unavailable", "not_checked"]),
+  checked_at: instant.nullable(),
+  consultation_ref: z.string().nullable(),
+  service: z.string().nullable(),
+});
+
 export const viaPlatformSchema = z.strictObject({
   platform_party_id: z.string().min(1),
-  platform: establishment,
+  /**
+   * `vat_id_check` is not in the brief's field list: the supplier→platform leg needs the
+   * platform's VAT number to have been checked, and the input had no place for that result.
+   */
+  platform: establishment.extend({ vat_id_check: vatIdCheck.optional() }),
   only_payment_processing: z.boolean(),
   authorises_charge: z.boolean(),
   authorises_delivery: z.boolean(),
@@ -87,12 +98,7 @@ export const factsSchema = z.strictObject({
       .strictObject({
         jurisdiction: country,
         value: z.string().min(1),
-        check: z.strictObject({
-          result: z.enum(["valid", "invalid", "unavailable", "not_checked"]),
-          checked_at: instant.nullable(),
-          consultation_ref: z.string().nullable(),
-          service: z.string().nullable(),
-        }),
+        check: vatIdCheck,
       })
       .nullable(),
     binding: z.strictObject({
