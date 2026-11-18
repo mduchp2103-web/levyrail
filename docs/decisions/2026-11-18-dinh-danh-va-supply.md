@@ -163,3 +163,32 @@ Từ hoá đơn, có thể đi ngược về từng bước, và tái lập đư
 - `bindQuote` khoá theo quote (advisory lock), nên hai kết nối dùng cùng một quote đồng thời chỉ có một lần `bound`.
 
 Các hàm `recordQuote`, `bindQuote`, `expireQuotes`, `voidQuote` đều tất định và nhận `now` từ ngoài. Token TaxProfile không bao giờ được lưu, chỉ lưu sha256 của nó (`tax_profile_ref`).
+
+## 8. Determination V2.1 và cài đặt thuế của bên bán (PR D2, migration 0009)
+
+**`tax_determinations` theo cấu trúc V2.1.**
+
+- Bảng chưa có code nào ghi; migration dừng nếu bảng có dữ liệu.
+- `basis`:
+  - `quote`: tính trước khi thanh toán, cho một quote; bắt buộc có `quote_id`.
+  - `final`: tính theo supply thật và tax point; bắt buộc có `supply_id` hoặc `transaction_id`.
+- **Trạng thái và số tiền:**
+  - `status = calculated` ⇔ mọi cột số tiền (thuế suất, cơ sở tính thuế, tiền thuế, tiền thuế theo tiền khai thuế, các mã tiền) đều có giá trị.
+  - Mọi trạng thái khác (`needs_review`, `pending_validation`, `unsupported`) thì mọi cột số tiền đều null.
+- **Sửa kết quả:** thêm dòng mới có `supersedes_id`. Dòng cũ giữ nguyên, và mỗi dòng chỉ bị thay một lần.
+- Row-level security nay theo `org_id` của chính determination, vì `transaction_id` có thể trống. Trigger chặn liên kết sang khách khác.
+- `packages/db` nay dùng `uuidv7` của `@levyrail/contracts`; bản riêng `src/uuid.ts` đã bỏ.
+
+**`tax_settings`: hai trục thời gian, chỉ ghi thêm.**
+
+- Hai trục là `valid_from` / `valid_to` (khi nào áp dụng) và `recorded_at` (khi nào Levyrail biết).
+- `getTaxSettingAt(db, org, kind, jurisdiction, at, knownAt)` trả giá trị đúng tại `at`, theo những gì đã biết tại `knownAt`. Đổi cài đặt sau này không làm đổi câu trả lời cho một `knownAt` trước đó.
+- Cài đặt cho một nước thắng cài đặt "mọi nơi".
+- `fx_method`:
+  - giá trị: `{ method: "default" | "ecb_elected" | "income_tax_method", elected_from }`;
+  - ví dụ Ba Lan: NBP là mặc định, có thể chọn ECB, hoặc theo quy tắc thuế thu nhập;
+  - ràng buộc luật (ví dụ thời gian tối thiểu phải giữ lựa chọn) **không** viết cứng ở đây; máy thuế đọc từ RulePack.
+- `fallback_policy`:
+  - giá trị kiểm bằng `FallbackPolicy` của contracts;
+  - chưa có dòng nào thì mặc định là chặn (`{ policy_ref: "default-block", rules: [] }`), không bao giờ "bán giá chưa thuế".
+- `eu_b2c_destination_election` và `quote_policy` chưa có schema ở contracts, nên tạm nhận một object JSON bất kỳ. Sẽ thêm kiểm tra khi contracts có schema.

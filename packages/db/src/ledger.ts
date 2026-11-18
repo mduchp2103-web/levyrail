@@ -3,7 +3,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { type Rational, rational } from "@levyrail/money";
 import type { Db } from "./db.js";
 import { ledgerEntries } from "./schema.js";
-import { uuidv7 } from "./uuid.js";
+import { uuidv7 } from "@levyrail/contracts";
 
 export type LedgerEntry = typeof ledgerEntries.$inferSelect;
 
