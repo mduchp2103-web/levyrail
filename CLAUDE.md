@@ -15,3 +15,4 @@ Accuracy of money and tax is the top priority.
 8. Small pull requests (under ~400 changed lines), one module per session.
 9. Before saying a task is done: `pnpm lint && pnpm typecheck && pnpm test` must all pass.
 10. Explain each pull request in plain Vietnamese in its description, so the founder can review it.
+11. Sessions may merge their own pull requests only when CI is green on the exact head commit, after merging the latest main; use merge commits, never squash; never push to main; if main goes red, fixing it comes first. Leave a PR open with the question in its description when a test looks wrong, a legal value cannot be verified, or a founder decision is needed.
