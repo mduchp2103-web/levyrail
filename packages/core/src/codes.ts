@@ -117,6 +117,49 @@ export const CODES = {
     description: "The supplier is liable for the VAT.",
   },
 
+  RATE_ELECTRONIC_SERVICES: {
+    kind: "explanation",
+    description: "Rate for electronically supplied services of the place-of-supply pack.",
+  },
+  RATE_DIGITAL_REDUCED: {
+    kind: "explanation",
+    description:
+      "Reduced rate for this digital supply type, as listed in the place-of-supply pack.",
+  },
+  PRICE_TAX_INCLUSIVE_UNDER_REVERSE_CHARGE: {
+    kind: "explanation",
+    description:
+      "The price was given as tax-inclusive, but under reverse charge no VAT is charged: net = price.",
+    rule_id: P.REVERSE_CHARGE.rule_id,
+  },
+  FIAT_CONSIDERATION: {
+    kind: "explanation",
+    description: "Paid in fiat money: the payment currency is the valuation currency.",
+  },
+  PROVISIONAL_VALUATION: {
+    kind: "explanation",
+    description:
+      "Quote: crypto consideration valued provisionally at quote time, not at the tax point.",
+  },
+  STABLECOIN_DEPEG: {
+    kind: "explanation",
+    description:
+      "Stablecoin valued at its market rate; the difference from parity is recorded exactly.",
+  },
+  FX_NOT_NEEDED: {
+    kind: "explanation",
+    description: "Valuation currency is the tax currency.",
+  },
+  FX_APPLIED: {
+    kind: "explanation",
+    description: "Converted to the tax currency with the exchange rate the rules require.",
+  },
+  FX_PENDING: {
+    kind: "explanation",
+    description:
+      "No exchange rate given: conversion to the tax currency happens when the document is issued.",
+  },
+
   // ----- needs_review -----
   ESS_CLASSIFICATION_UNKNOWN: {
     kind: "needs_review",
@@ -224,6 +267,77 @@ export const CODES = {
     kind: "needs_review",
     description: "A rule pack value the engine needs has an unexpected type or value.",
     parameter: "jurisdiction.path",
+  },
+
+  VALUATION_MISSING: {
+    kind: "needs_review",
+    description: "Paid in a crypto-asset but no valuation in fiat money was given.",
+  },
+  VALUATION_ASSET_MISMATCH: {
+    kind: "needs_review",
+    description: "The valuation is for another asset than the one paid.",
+  },
+  VALUATION_NOT_AT_TAX_POINT: {
+    kind: "needs_review",
+    description: "Final determination: the valuation is not at the tax point.",
+  },
+  CRYPTO_TREATMENT_NOT_SUPPORTED: {
+    kind: "needs_review",
+    description: "The rule pack does not treat crypto consideration like money.",
+  },
+  CRYPTO_VALUATION_RULE_NOT_SUPPORTED: {
+    kind: "needs_review",
+    description: "The rule pack does not value crypto consideration at the tax point.",
+  },
+  FIAT_CURRENCY_MISSING: {
+    kind: "needs_review",
+    description: "Fiat payment without its currency.",
+  },
+  TAX_CURRENCY_UNSUPPORTED: {
+    kind: "needs_review",
+    description: "The rule pack's tax currency is 'other'.",
+  },
+  RATE_INVALID: {
+    kind: "needs_review",
+    description: "The rule pack's rate is not a rate between 0 and 1.",
+  },
+  FX_INCOME_TAX_METHOD_NOT_SUPPORTED: {
+    kind: "needs_review",
+    description:
+      "The seller chose the income-tax exchange-rate method; the rule pack has no field for it yet.",
+  },
+  FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING: {
+    kind: "needs_review",
+    description:
+      "Invoice issued before the tax point; the rule pack has no field for that date rule yet.",
+  },
+  FX_ECB_ELECTION_NOT_ALLOWED: {
+    kind: "needs_review",
+    description: "The seller elected ECB rates but the rule pack does not allow it.",
+  },
+  FX_ECB_ELECTION_NOT_IN_FORCE: {
+    kind: "needs_review",
+    description: "The ECB election starts after the tax point.",
+  },
+  FX_SOURCE_NOT_SUPPORTED: {
+    kind: "needs_review",
+    description: "The rule pack's exchange-rate source is not ECB or NBP.",
+  },
+  FX_DATE_RULE_NOT_SUPPORTED: {
+    kind: "needs_review",
+    description: "The rule pack's exchange-rate date rule is not one the engine applies.",
+  },
+  FX_PAIR_MISSING: {
+    kind: "needs_review",
+    description: "Exchange rates were given, but not for this currency pair.",
+  },
+  FX_SOURCE_MISMATCH: {
+    kind: "needs_review",
+    description: "The exchange rate is not from the source the rules require.",
+  },
+  FX_DATE_MISMATCH: {
+    kind: "needs_review",
+    description: "The exchange rate is not for the day the rules require.",
   },
 
   // ----- pending_validation -----
