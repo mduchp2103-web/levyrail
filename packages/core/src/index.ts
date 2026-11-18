@@ -6,3 +6,4 @@ export * from "./liability.js";
 export * from "./en16931.js";
 export * from "./determination.js";
 export * from "./codes-doc.js";
+export * from "./support-matrix.js";
