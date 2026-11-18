@@ -62,6 +62,59 @@ third. Hono (`@levyrail/x402-middleware/hono`) and Next.js (`@levyrail/x402-midd
 `withX402` for route handlers, `paymentProxy` for the proxy) work the same way. For any other
 setup, call `attachLevyrail(server, options)` on your `x402ResourceServer`.
 
+## Tax quotes before payment (`levyrailTax`)
+
+With `levyrailTax`, every 402 carries a signed Levyrail tax quote (x402 extension
+`levyrail-tax`) and each `accepts[]` amount is the tax-inclusive amount for that option.
+The paid request is checked against the quote locally (signature from the cached JWKS,
+expiry, amount, asset, `payTo`, TaxProfile) without calling Levyrail again.
+
+```ts
+import { levyrailTax } from "@levyrail/x402-middleware";
+
+const tax = levyrailTax({
+  quoteEndpoint: "https://api.levyrail.com/v1/quotes",
+  apiKey: process.env.LEVYRAIL_API_KEY!,
+  jwksUrl: "https://api.levyrail.com/.well-known/levyrail-jwks.json",
+  supplyType: "electronic_service",
+  priceIncludesTax: false,
+  fallbackPolicy: null, // no usable quote → HTTP 503 problem (tax_quote_unavailable)
+});
+
+app.use(
+  paymentMiddleware(
+    {
+      "GET /weather": tax.route({
+        options: [
+          {
+            scheme: "exact",
+            network: "eip155:8453",
+            asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            asset_id: "eip155:8453/erc20:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            decimals: 6,
+            payTo: "0xYourAddress",
+            price_atomic: "20000", // net price, smallest unit
+            extra: { name: "USD Coin", version: "2" },
+          },
+        ],
+      }),
+    },
+    server,
+    { endpoint: "…", secret: process.env.LEVYRAIL_SECRET!, tax },
+  ),
+);
+```
+
+- Buyers with a Levyrail TaxProfile send `LEVYRAIL-TAX-PROFILE: <token>` on the **first**
+  request; a profile that only appears with the payment gets a fresh 402, never a changed
+  quote.
+- Without a usable quote the default is to block (503 with `Retry-After`). A
+  `fallbackPolicy` may instead charge the seller's own approved tax-inclusive price list,
+  within a daily risk limit counted per process. No path charges a consumer the net price.
+- `X-Buyer-Tax-Id` is recorded as unverified evidence only; it never changes a quote.
+- `eventFormat: "cloudevents"` sends `com.levyrail.payment.settled` signed with Standard
+  Webhooks (`secret` must be a `whsec_` secret) and needs `tenantId`.
+
 ## Options
 
 | Option        | Default                | Meaning                                                                             |

@@ -1,7 +1,11 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { HTTPAdapter, SettleResultContext, x402ResourceServer } from "@x402/core/server";
 import { DEFAULT_COUNTRY_HEADER, buildEvent, cleanCountry, transportAdapter } from "./event.js";
+import { cloudEventDelivery } from "./cloudevent.js";
 import { type Logger, Reporter, type ReporterOptions } from "./reporter.js";
+import { requestStore } from "./store.js";
+import { type LevyrailTax, type RequestState, currentRequest } from "./tax.js";
+
+export { requestStore };
 
 export interface LevyrailOptions<Req = HTTPAdapter> extends ReporterOptions {
   /**
@@ -10,10 +14,9 @@ export interface LevyrailOptions<Req = HTTPAdapter> extends ReporterOptions {
    * Default: the `CF-IPCountry` header, if present. Never return or log the IP itself.
    */
   getCountry?: (req: Req) => string | null | undefined | Promise<string | null | undefined>;
+  /** Tax quotes before payment (`levyrailTax(...)`); without it prices are not taxed. */
+  tax?: LevyrailTax;
 }
-
-/** The framework request of the payment being processed, set by the framework wrappers. */
-export const requestStore = new AsyncLocalStorage<unknown>();
 
 const attached = new WeakMap<x402ResourceServer, Reporter>();
 
@@ -41,11 +44,26 @@ export function attachLevyrail<Req = HTTPAdapter>(
     try {
       const event = buildEvent(ctx, null, now());
       if (event === undefined) return Promise.resolve();
-      const req = (requestStore.getStore() ?? transportAdapter(ctx)) as Req | undefined;
+      const st: RequestState | undefined = currentRequest();
+      const req = (st?.req ?? transportAdapter(ctx)) as Req | undefined;
       const header = transportAdapter(ctx)?.getHeader(DEFAULT_COUNTRY_HEADER);
+      const tax = options.tax;
+      const r = event.requirements;
+      const outcome = tax?.outcome(r.network, r.asset, r.pay_to);
+      if (outcome?.outcome === "gross_fallback" && outcome.option !== undefined) {
+        tax?.recordFallback(outcome.option.asset_id, event.settlement.amount);
+      }
+      const cloud = tax?.config.eventFormat === "cloudevents" ? { tax, outcome } : undefined;
       void resolveCountry(options, req, header, logger).then((ipCountry) => {
         event.evidence.ip_country = ipCountry;
-        reporter.report(event);
+        if (cloud?.outcome?.option === undefined) {
+          reporter.report(event);
+          return;
+        }
+        reporter.report(
+          event,
+          cloudEventDelivery(event, cloud.outcome, cloud.tax, options.secret, now()),
+        );
       });
     } catch (error) {
       // Recording must never fail the payment that already settled.
