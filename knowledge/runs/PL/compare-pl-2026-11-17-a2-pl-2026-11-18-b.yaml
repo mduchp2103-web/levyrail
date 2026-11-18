@@ -1,0 +1,815 @@
+jurisdiction: PL
+run_a: pl-2026-11-17-a2
+run_b: pl-2026-11-18-b
+compared_at: 2026-11-18T14:26:18.214Z
+basis: fields
+requires_v2_rerun: []
+summary:
+  agree: 30
+  disagree: 12
+  needs_adjudication: 0
+results:
+  - question: Q01
+    a:
+      status: answered
+      value: Value added tax (VAT, podatek od towarów i usług).
+      fields:
+        tax_type: vat
+    b:
+      status: answered
+      value: "Poland levies value added tax: the tax on goods and services (podatek od
+        towarów i usług)."
+      fields:
+        tax_type: vat
+    outcome: agree
+    fields_differ: []
+  - question: Q02
+    a:
+      status: answered
+      value: The standard rate is 23 % (art. 146ef ust. 1 pkt 1; art. 41 ust. 1 states
+        22 %).
+      fields:
+        standard_rate: "0.23"
+    b:
+      status: answered
+      value: The standard rate is 23 % (Art. 146ef ust. 1 pkt 1 sets the Art. 41 ust.
+        1 rate at 23 % from 1 January 2024 until the defence-spending condition
+        ends the period).
+      fields:
+        standard_rate: "0.23"
+    outcome: agree
+    fields_differ: []
+  - question: Q03
+    a:
+      status: answered
+      value: "No separate rate: electronically supplied services take the standard
+        rate of 23 %."
+      fields:
+        electronic_services_rate: "0.23"
+        differs_from_standard: false
+    b:
+      status: answered
+      value: Electronically supplied services have no special rate; they are taxed at
+        the standard rate of 23 %, except e-publications listed in Annex 10 (see
+        Q04).
+      fields:
+        electronic_services_rate: "0.23"
+        differs_from_standard: false
+    outcome: agree
+    fields_differ: []
+  - question: Q04
+    a:
+      status: answered
+      value: 5 % for electronically supplied publications covered by item 19 of Annex
+        10 (books, newspapers and similar), except mainly video or audible-music
+        publications and regional or local periodicals.
+      fields:
+        digital_reduced_rate: "0.05"
+        digital_reduced_rate_items:
+          - e_books
+          - e_newspapers
+          - other
+    b:
+      status: answered
+      value: Electronic supply of publications in Annex 10 item 19 (printed books,
+        brochures, children's books, sheet music, maps) is taxed at 5 %, except
+        publications consisting wholly or mainly of video or audible music and
+        regional or local periodicals.
+      fields:
+        digital_reduced_rate: "0.05"
+        digital_reduced_rate_items:
+          - e_books
+          - other
+    outcome: disagree
+    fields_differ:
+      - digital_reduced_rate_items
+  - question: Q05
+    a:
+      status: answered
+      value: Tax amounts are shown and settled in złoty (PLN); OSS tax is declared and
+        paid in euro.
+      fields:
+        tax_currency: PLN
+        oss_return_currency: EUR
+    b:
+      status: answered
+      value: Domestic tax is declared and paid in złoty; returns under the EU OSS
+        procedure are made and paid in euro.
+      fields:
+        tax_currency: PLN
+        oss_return_currency: EUR
+    outcome: agree
+    fields_differ: []
+  - question: Q06
+    a:
+      status: answered
+      value: Where the business customer has its seat of business; if the service is
+        supplied to its fixed establishment elsewhere, at that fixed
+        establishment.
+      fields:
+        b2b_place: customer_location
+    b:
+      status: answered
+      value: A B2B electronically supplied service is taxed where the customer (a
+        taxable person) has its seat of business (general B2B rule).
+      fields:
+        b2b_place: customer_location
+    outcome: agree
+    fields_differ: []
+  - question: Q07
+    a:
+      status: answered
+      value: Where the non-taxable customer is established, has their permanent
+        address or usually resides.
+      fields:
+        b2c_place: customer_location
+    b:
+      status: answered
+      value: A B2C electronically supplied service is taxed where the non-taxable
+        customer is established, has a permanent address or usually resides,
+        unless the EUR 10,000 small-seller rule applies (Q11).
+      fields:
+        b2c_place: customer_location
+    outcome: agree
+    fields_differ: []
+  - question: Q08
+    a:
+      status: answered
+      value: Not named explicitly; they are electronically supplied services when
+        delivered over the internet, essentially automated and with minimal
+        human intervention.
+      fields:
+        api_data_ai_services_are_electronic: null
+    b:
+      status: answered
+      value: "Yes, when they are delivered over the internet or an electronic network,
+        essentially automated with minimal human intervention: Regulation
+        282/2011 Art. 7 covers services automatically generated from a computer
+        in response to the recipient's data input."
+      fields:
+        api_data_ai_services_are_electronic: true
+    outcome: disagree
+    fields_differ:
+      - api_data_ai_services_are_electronic
+  - question: Q09
+    a:
+      status: answered
+      value: For B2C electronic services the customer's location is presumed from two
+        items of non-contradictory evidence listed in Art. 24f; a supplier whose
+        such supplies do not exceed EUR 100 000 a year may rely on one item
+        provided by a third party involved in the supply.
+      fields:
+        min_evidence_items: 2
+        accepted_evidence:
+          - billing_country
+          - ip_country
+          - bank_country
+          - sim_country
+          - fixed_line_location
+          - other
+        reduced_evidence_threshold_eur: "100000"
+        reduced_min_evidence_items: 1
+    b:
+      status: answered
+      value: For B2C electronically supplied services not covered by a specific
+        presumption (fixed line, SIM, decoder), the location is the place shown
+        by two non-contradictory items of evidence from Art. 24f. A supplier
+        with EU-wide supplies of such services up to EUR 100,000 in the current
+        and preceding year may rely on one item provided by a person involved in
+        the supply other than the supplier or the customer.
+      fields:
+        min_evidence_items: 2
+        accepted_evidence:
+          - billing_country
+          - ip_country
+          - bank_country
+          - sim_country
+          - fixed_line_location
+          - other
+        reduced_evidence_threshold_eur: "100000"
+        reduced_min_evidence_items: 1
+    outcome: agree
+    fields_differ: []
+  - question: Q10
+    a:
+      status: answered
+      value: The presumptions of Art. 24a and Art. 24b points (a)-(c) can be rebutted
+        by the supplier with three items of non-contradictory evidence pointing
+        elsewhere; the tax authority may rebut presumptions where there are
+        indications of misuse or abuse.
+      fields:
+        on_conflicting_evidence: null
+        rebuttal_min_evidence_items: 3
+    b:
+      status: answered
+      value: The two-item presumption needs evidence that does not contradict. A
+        presumption under Art. 24a or 24b(a)–(c) may be rebutted by the supplier
+        with three non-contradictory items showing another location; a tax
+        authority may rebut presumptions where there are indications of misuse
+        or abuse.
+      fields:
+        on_conflicting_evidence: null
+        rebuttal_min_evidence_items: 3
+    outcome: agree
+    fields_differ: []
+  - question: Q11
+    a:
+      status: answered
+      value: Yes. An EU supplier established in only one Member State may tax
+        cross-border B2C electronic services in its own Member State while the
+        total value of such supplies (and intra-EU distance sales of goods) does
+        not exceed EUR 10 000, or PLN 42 000 for Polish suppliers, in the
+        current and the preceding tax year.
+      fields:
+        small_seller_threshold_eur: "10000"
+        small_seller_threshold_local: "42000"
+        small_seller_scope: eu_supplier_single_member_state
+    b:
+      status: answered
+      value: Yes. A supplier established in only one Member State whose cross-border
+        B2C telecommunications, broadcasting and electronic services plus
+        intra-EU distance sales do not exceed EUR 10,000 (net of VAT) in the
+        current and preceding year taxes them in its own Member State; for a
+        supplier established only in Poland the threshold is PLN 42,000.
+      fields:
+        small_seller_threshold_eur: "10000"
+        small_seller_threshold_local: "42000"
+        small_seller_scope: eu_supplier_single_member_state
+    outcome: agree
+    fields_differ: []
+  - question: Q12
+    a:
+      status: answered
+      value: "Yes: the business customer accounts for VAT on services from a supplier
+        without a seat or fixed establishment in Poland."
+      fields:
+        reverse_charge: true
+    b:
+      status: answered
+      value: Yes. A Polish business (or registered legal person) acquiring services
+        taxed in Poland under the general B2B rule from a supplier without a
+        seat or fixed establishment in Poland accounts for the VAT itself
+        (reverse charge).
+      fields:
+        reverse_charge: true
+    outcome: agree
+    fields_differ: []
+  - question: Q13
+    a:
+      status: answered
+      value: The customer's individual VAT identification number, with confirmation of
+        its validity and of the associated name and address through the Art. 31
+        Reg. 904/2010 system (VIES); if the number has been applied for, other
+        proof plus a reasonable level of verification. For electronic services,
+        a customer that has not communicated a VAT number may be treated as a
+        non-taxable person.
+      fields:
+        business_proof:
+          - validated_vat_id
+          - other_commercial_evidence
+        validation_service: null
+        no_vat_id_means_b2c: true
+    b:
+      status: answered
+      value: The supplier may treat an EU customer as a business when the customer
+        gives its VAT identification number and the supplier confirms its
+        validity with the associated name and address under Art. 31 of
+        Regulation 904/2010 (VIES). For electronic services, a customer that has
+        not given a VAT number may be treated as a non-taxable person.
+      fields:
+        business_proof:
+          - validated_vat_id
+          - other_commercial_evidence
+        validation_service: VIES
+        no_vat_id_means_b2c: true
+    outcome: disagree
+    fields_differ:
+      - validation_service
+  - question: Q14
+    a:
+      status: not_found
+    b:
+      status: not_found
+    outcome: agree
+  - question: Q15
+    a:
+      status: answered
+      value: "No threshold: a non-established seller must register before its first
+        taxable supply in Poland (or use OSS / non-Union OSS); the EUR 10 000
+        rule applies only to suppliers established in a single EU Member State."
+      fields:
+        nonresident_registration_threshold_local: null
+        register_before_first_supply: true
+    b:
+      status: answered
+      value: Every taxable person, including one without a Polish seat, must file a
+        registration notice before the first taxable activity. The snapshots do
+        not set a registration threshold specific to non-resident sellers of
+        digital services; B2C cross-border sellers can instead use the OSS
+        procedures (Q16).
+      fields:
+        nonresident_registration_threshold_local: null
+        register_before_first_supply: true
+    outcome: agree
+    fields_differ: []
+  - question: Q16
+    a:
+      status: answered
+      value: OSS (Union scheme), non-Union OSS and IOSS (import scheme).
+      fields:
+        simplified_schemes:
+          - oss_union
+          - oss_non_union
+          - ioss
+    b:
+      status: answered
+      value: "Three: the Union procedure (OSS for EU sellers), the non-Union procedure
+        (services by sellers established outside the EU) and the import
+        procedure (IOSS for distance sales of imported goods)."
+      fields:
+        simplified_schemes:
+          - oss_union
+          - oss_non_union
+          - ioss
+    outcome: agree
+    fields_differ: []
+  - question: Q17
+    a:
+      status: answered
+      value: Register before the first taxable activity, issue invoices to business
+        customers through KSeF, and file monthly VAT returns and pay the tax by
+        the 25th of the following month.
+      fields:
+        register_before_first_supply: true
+        summary: Register before the first taxable activity, invoice business customers
+          through KSeF, file monthly returns and pay by the 25th of the
+          following month.
+    b:
+      status: answered
+      value: A resident seller must file a registration notice before the first
+        taxable activity; the other domestic obligations (invoices, KSeF,
+        returns, records) are answered in Q20–Q35.
+      fields:
+        register_before_first_supply: true
+        summary: Register before the first taxable activity (Art. 96 ust. 1); invoicing,
+          KSeF, returns and records as in Q20–Q35.
+    outcome: disagree
+    fields_differ:
+      - summary
+  - question: Q18
+    a:
+      status: answered
+      value: "Yes, for electronically supplied services through a network, interface
+        or portal (e.g. an app marketplace): the platform is presumed to act in
+        its own name for the provider unless the provider is explicitly
+        indicated as supplier in the contracts and on the invoice and bill; a
+        platform that authorises the charge, the delivery or sets the general
+        terms cannot do so. For goods, art. 7a deems the facilitating interface
+        the supplier in defined cases."
+      fields:
+        platform_deemed_supplier_services: true
+        platform_deemed_supplier_goods: true
+    b:
+      status: answered
+      value: "Yes for electronic services: a taxable person taking part in their
+        supply through a portal or marketplace is presumed to act in its own
+        name, unless the provider is explicitly named as supplier on invoices
+        and in the contracts. For goods, a platform facilitating distance sales
+        of imported goods up to EUR 150 is deemed to receive and supply them
+        itself."
+      fields:
+        platform_deemed_supplier_services: true
+        platform_deemed_supplier_goods: true
+    outcome: agree
+    fields_differ: []
+  - question: Q19
+    a:
+      status: answered
+      value: No, as long as it only processes payments and does not otherwise take
+        part in the supply.
+      fields:
+        payment_processor_deemed_supplier: false
+    b:
+      status: answered
+      value: No. The presumption does not apply to a taxable person who only processes
+        payments for electronically supplied services and does not take part in
+        their supply; an agent-payment protocol operator that also authorises
+        the charge or sets the terms could be caught by Art. 9a(1).
+      fields:
+        payment_processor_deemed_supplier: false
+    outcome: agree
+    fields_differ: []
+  - question: Q20
+    a:
+      status: answered
+      value: "B2B: an invoice is required for supplies to other taxable persons and to
+        non-taxable legal persons. B2C: only on the buyer's request."
+      fields:
+        b2b_invoice_required: true
+        b2c_invoice: on_request
+    b:
+      status: answered
+      value: "B2B: an invoice is required for supplies to another taxable person or a
+        non-taxable legal person. B2C: an invoice is issued when the buyer
+        requests it."
+      fields:
+        b2b_invoice_required: true
+        b2c_invoice: on_request
+    outcome: agree
+    fields_differ: []
+  - question: Q21
+    a:
+      status: answered
+      value: Yes. Structured invoices in the National e-Invoice System (KSeF) are
+        mandatory. Taxpayers with 2024 sales (incl. VAT) up to PLN 200 million
+        could still issue paper or electronic invoices until 31 March 2026; from
+        1 April to 31 December 2026 taxpayers may still do so while the monthly
+        value so invoiced is at most PLN 10 000. Taxpayers without a seat or
+        fixed establishment in Poland are not covered.
+      fields:
+        einvoicing_mandatory: true
+        einvoicing_system: KSeF
+        einvoicing_mandatory_from: null
+        einvoicing_applies_to_nonresidents: false
+    b:
+      status: answered
+      value: "Yes: taxable persons must issue structured invoices through the National
+        e-Invoice System (KSeF). Not covered: sellers without a Polish seat or
+        fixed establishment (or whose Polish fixed establishment does not take
+        part), invoices to private individuals, the OSS/IOSS procedures, and the
+        EU SME exemption; these may still use KSeF voluntarily."
+      fields:
+        einvoicing_mandatory: true
+        einvoicing_system: KSeF
+        einvoicing_mandatory_from: null
+        einvoicing_applies_to_nonresidents: false
+    outcome: agree
+    fields_differ: []
+  - question: Q22
+    a:
+      status: not_found
+    b:
+      status: answered
+      value: Yes. The Directive requires Member States to allow summary invoices for
+        supplies whose VAT becomes chargeable in the same calendar month, and
+        allows a longer period; the pinned Polish act does not state a longer
+        period.
+      fields:
+        summary_invoice_allowed: true
+        summary_invoice_max_period: null
+    outcome: disagree
+  - question: Q23
+    a:
+      status: answered
+      value: No later than the 15th day of the month following the month of the
+        supply.
+      fields:
+        invoice_deadline_rule: day_of_following_month
+        invoice_deadline_day: 15
+    b:
+      status: answered
+      value: By the 15th day of the month after the month of the supply (special
+        earlier or later deadlines in Art. 106i ust. 3–9).
+      fields:
+        invoice_deadline_rule: day_of_following_month
+        invoice_deadline_day: 15
+    outcome: agree
+    fields_differ: []
+  - question: Q24
+    a:
+      status: answered
+      value: The words „odwrotne obciążenie” (reverse charge).
+      fields:
+        reverse_charge_mention: odwrotne obciążenie
+    b:
+      status: answered
+      value: Where the buyer accounts for the VAT, the invoice must state the words
+        „odwrotne obciążenie” (reverse charge).
+      fields:
+        reverse_charge_mention: The words „odwrotne obciążenie” (reverse charge).
+    outcome: disagree
+    fields_differ:
+      - reverse_charge_mention
+  - question: Q25
+    a:
+      status: answered
+      value: "Yes: tax amounts on invoices are shown in złoty, converted under the
+        rules for the taxable amount."
+      fields:
+        tax_in_local_currency_required: true
+    b:
+      status: answered
+      value: Yes. Tax amounts on an invoice are shown in złoty; amounts in a foreign
+        currency are converted with the rules used for the taxable amount (Art.
+        31a).
+      fields:
+        tax_in_local_currency_required: true
+    outcome: agree
+    fields_differ: []
+  - question: Q26
+    a:
+      status: answered
+      value: A service with successive payment or settlement periods is treated as
+        performed at the end of each period to which the payments relate; a
+        continuous service longer than a year without payments in a year is
+        performed at the end of each tax year.
+      fields:
+        continuous_supply_tax_point: end_of_each_payment_period
+    b:
+      status: answered
+      value: A service with successive payment or settlement periods is treated as
+        performed at the end of each period to which the payments or settlements
+        relate, until the service ends; a continuous service over more than a
+        year without such periods is treated as performed at the end of each tax
+        year.
+      fields:
+        continuous_supply_tax_point: end_of_each_payment_period
+    outcome: agree
+    fields_differ: []
+  - question: Q27
+    a:
+      status: answered
+      value: The average NBP rate of the currency on the last working day before the
+        tax point; optionally the latest ECB rate published for the last day
+        before the tax point.
+      fields:
+        fx_source: NBP
+        fx_date_rule: previous_business_day
+        fx_ecb_alternative_allowed: true
+    b:
+      status: answered
+      value: Foreign-currency amounts are converted at the NBP average rate of the
+        last business day before the tax point (or before the invoice date if
+        the invoice comes first). The taxpayer may instead choose the last ECB
+        rate published for the day before the tax point.
+      fields:
+        fx_source: NBP
+        fx_date_rule: previous_business_day
+        fx_ecb_alternative_allowed: true
+    outcome: agree
+    fields_differ: []
+  - question: Q28
+    a:
+      status: answered
+      value: OSS returns are made out in euro, using the ECB exchange rate of the last
+        day of the tax period (or the next day of publication). Domestic returns
+        use the złoty amounts converted under art. 31a (Q27).
+      fields:
+        fx_source: null
+        fx_date_rule: null
+        oss_fx_source: ECB
+        oss_fx_date_rule: last_day_of_period
+    b:
+      status: answered
+      value: Domestic returns use the złoty amounts converted under Art. 31a (NBP rate
+        of the last business day before the tax point, or ECB by choice). OSS
+        returns are in euro; other currencies are converted at the ECB rate
+        published on the last day of the return period (or the next day if none
+        was published that day).
+      fields:
+        fx_source: NBP
+        fx_date_rule: previous_business_day
+        oss_fx_source: ECB
+        oss_fx_date_rule: last_day_of_period
+    outcome: disagree
+    fields_differ:
+      - fx_source
+      - fx_date_rule
+  - question: Q29
+    a:
+      status: answered
+      value: "Amounts on the invoice are rounded to full grosz: fractions below 0.5
+        grosz are dropped, from 0.5 grosz rounded up to 1 grosz."
+      fields:
+        rounding_scope: null
+        rounding_mode: half_up
+        rounding_scale: 2
+    b:
+      status: answered
+      value: "Invoice amounts are rounded to full grosz: fractions below 0.5 grosz are
+        dropped, from 0.5 grosz rounded up. The tax may be shown per line, with
+        the total as the sum of the line amounts, or on the total."
+      fields:
+        rounding_scope: other
+        rounding_mode: half_up
+        rounding_scale: 2
+    outcome: disagree
+    fields_differ:
+      - rounding_scope
+  - question: Q30
+    a:
+      status: not_found
+    b:
+      status: not_found
+    outcome: agree
+  - question: Q31
+    a:
+      status: answered
+      value: "Monthly returns by the 25th of the following month (small taxpayers on
+        the cash method: quarterly); tax paid by the same day. OSS: quarterly
+        returns by the end of the month after the quarter."
+      fields:
+        return_period: monthly
+        return_deadline_day: 25
+        oss_return_period: quarterly
+    b:
+      status: answered
+      value: Monthly returns by the 25th day of the following month; small taxpayers
+        using the cash method file quarterly by the 25th day after the quarter.
+        OSS returns are quarterly, due by the end of the month after the
+        quarter.
+      fields:
+        return_period: monthly
+        return_deadline_day: 25
+        oss_return_period: quarterly
+    outcome: agree
+    fields_differ: []
+  - question: Q32
+    a:
+      status: answered
+      value: "Yes: VAT-EU registered taxpayers file recapitulative statements for
+        services under art. 28b to taxable persons in other Member States."
+      fields:
+        recapitulative_statement_for_b2b_services: true
+    b:
+      status: answered
+      value: Yes. Taxpayers registered for intra-EU trade file recapitulative
+        statements of B2B services under the general B2B rule supplied in
+        another Member State, where the customer accounts for the tax there.
+      fields:
+        recapitulative_statement_for_b2b_services: true
+    outcome: agree
+    fields_differ: []
+  - question: Q33
+    a:
+      status: answered
+      value: An electronic document combining the VAT return and the VAT records (art.
+        99 ust. 11c, art. 109 ust. 3); invoices as structured invoices in KSeF.
+      fields:
+        return_formats:
+          - structured_einvoice
+          - other
+    b:
+      status: answered
+      value: Monthly filers must send their VAT records each month by electronic means
+        together with the return, by the return deadline. Invoices are issued as
+        structured invoices in KSeF (Q21).
+      fields:
+        return_formats: null
+    outcome: disagree
+    fields_differ:
+      - return_formats
+  - question: Q34
+    a:
+      status: answered
+      value: "Records and documents, in particular invoices, must be kept until the
+        tax liability is time-barred; the records must allow correct settlement
+        of the tax and include sales and tax by rate, input tax, counterparties
+        and sales and purchase documents. OSS records: 10 years (Q35)."
+      fields:
+        record_retention_rule: until_limitation_period
+        record_retention_period: null
+    b:
+      status: answered
+      value: Records and all documents for the tax, in particular invoices, are kept
+        until the limitation period of the tax liability expires. Records of
+        services supplied outside Poland must show the service name and its net
+        value.
+      fields:
+        record_retention_rule: until_limitation_period
+        record_retention_period: null
+    outcome: agree
+    fields_differ: []
+  - question: Q35
+    a:
+      status: answered
+      value: Electronic records of OSS transactions with the details of Art. 63c Reg.
+        282/2011 (Member State of consumption, type of service, date, taxable
+        amount and currency, rate, VAT, payments…), made available
+        electronically on request and kept for 10 years from 31 December of the
+        year of the transaction.
+      fields:
+        oss_record_retention_period: P10Y
+        oss_records_electronic: true
+    b:
+      status: answered
+      value: OSS users must keep electronic records of the OSS transactions, as
+        required by Art. 63c of Regulation 282/2011, for 10 years from the end
+        of the year of the supply, and make them available electronically on
+        request.
+      fields:
+        oss_record_retention_period: P10Y
+        oss_records_electronic: true
+    outcome: agree
+    fields_differ: []
+  - question: Q36
+    a:
+      status: not_found
+    b:
+      status: not_found
+    outcome: agree
+  - question: Q37
+    a:
+      status: not_found
+    b:
+      status: not_found
+    outcome: agree
+  - question: Q38
+    a:
+      status: answered
+      value: A corrective invoice is issued when the taxable amount or tax changes,
+        goods are returned, an advance is refunded or an invoice item is wrong;
+        the taxable amount is reduced on cancellation, refusal, non-payment or
+        price reduction.
+      fields:
+        credit_note_required: true
+        summary: A corrective invoice when the taxable amount or tax changes, goods are
+          returned, an advance is refunded or an invoice item is wrong.
+    b:
+      status: answered
+      value: After an invoice, a corrective invoice is issued when the taxable amount
+        or tax changes, goods or packaging are returned, an advance payment is
+        refunded, or an error is found in any item of the invoice.
+      fields:
+        credit_note_required: true
+        summary: Changes after an invoice (lower or higher taxable amount, returns,
+          refunds of advance payments, errors) are documented with a corrective
+          invoice (faktura korygująca).
+    outcome: disagree
+    fields_differ:
+      - summary
+  - question: Q39
+    a:
+      status: answered
+      value: "Bad-debt relief: the taxable amount and output VAT can be corrected for
+        receivables whose uncollectibility has been made probable (art. 89a).
+        Chargebacks are not addressed as such."
+      fields:
+        bad_debt_relief: true
+        chargeback_relief: not_addressed
+    b:
+      status: answered
+      value: "Yes for bad debts: a taxpayer may correct the taxable amount and output
+        VAT on domestic supplies where non-collection of the receivable has been
+        made probable. The snapshots have no specific rule for card
+        chargebacks."
+      fields:
+        bad_debt_relief: true
+        chargeback_relief: not_addressed
+    outcome: agree
+    fields_differ: []
+  - question: Q40
+    a:
+      status: answered
+      value: Additional tax liability of up to 30 % of the understatement (up to 20 %
+        if corrected and paid in time).
+      fields:
+        summary: Additional tax liability up to 30 % of the understatement, up to 20 %
+          when corrected and paid in time; late-payment interest is in the Tax
+          Ordinance (not pinned).
+    b:
+      status: answered
+      value: Where a return understates the tax liability or overstates a refund, or
+        no return is filed and the tax is not paid, the tax office sets the
+        correct amounts and an additional tax liability of up to 30 % of the
+        understatement or overstatement (higher rates apply in other cases under
+        Art. 112b–112c). Late-payment interest is governed by the Tax Ordinance,
+        which is not pinned.
+      fields:
+        summary: Additional tax liability of up to 30 % of the understated tax or
+          overstated refund (Art. 112b ust. 1); other rates under Art.
+          112b–112c; interest under the Tax Ordinance (not pinned).
+    outcome: disagree
+    fields_differ:
+      - summary
+  - question: Q41
+    a:
+      status: answered
+      value: KSeF transition up to PLN 10 000 a month ends on 2026-12-31; KSeF
+        penalties (art. 106ni) apply from 2027-01-01; the end of the 23 %/8 %
+        rate period is to be announced by the minister.
+      fields:
+        summary: KSeF transition up to PLN 10 000 a month ends on 2026-12-31; KSeF
+          penalties (art. 106ni) apply from 2027-01-01; the end of the 23 %/8 %
+          rate period is to be announced by the minister.
+    b:
+      status: answered
+      value: "Two dated changes appear in the snapshots: the KSeF e-invoicing
+        obligation (Art. 106ga) in its current wording since 1 February 2026,
+        and the temporary 23 %/8 % rates of Art. 146ef, which run until the end
+        of the year in which defence spending exceeds 3 % of GDP, with the end
+        announced by 31 October of that year."
+      fields:
+        summary: KSeF obligation (Art. 106ga) in force in its current wording since
+          2026-02-01; Art. 146ef temporary rates end with the year defence
+          spending exceeds 3 % of GDP, announced in Monitor Polski by 31 October
+          of that year.
+    outcome: disagree
+    fields_differ:
+      - summary
+  - question: Q42
+    a:
+      status: not_found
+    b:
+      status: not_found
+    outcome: agree
