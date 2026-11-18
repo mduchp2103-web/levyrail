@@ -103,6 +103,10 @@ Gói của **nơi cung cấp** của chặng đã tính phải có `registration
 
 **Đổi một test của PR A:** test giao dịch qua nền tảng trước đây khẳng định `unsupported` (`PLATFORM_LIABILITY_PENDING`). Brief ghi rõ hành vi đó chỉ áp dụng "trước khi PR C merge", nên PR C thay khẳng định đó bằng hành vi mới và bỏ mã `PLATFORM_LIABILITY_PENDING` khỏi danh mục.
 
+## PR D – Bảng phạm vi (audit P0-06)
+
+`docs/SUPPORT_MATRIX.md` sinh bằng `pnpm --filter @levyrail/core core:support-matrix` từ `SUPPORT_MATRIX` trong `packages/core/src/support-matrix.ts`. Mỗi dòng (tình huống, kết quả, mã) được test **chạy lại trên máy thuế thật**, nên bảng không thể nói sai so với code. Danh sách RulePack `active` đọc từ `knowledge/profiles` (hiện chưa có). Dòng cuối: "Phạm vi MVP chưa được tax adviser ký duyệt", giữ cho tới khi founder sửa. Mọi tuyên bố phạm vi trong tài liệu và marketing phải dẫn file này.
+
 ## Bước thủ tục EU (`EU-PROC-*`)
 
 Đọc từ bản chụp đã pin (nguồn trong `knowledge/sources/EU.yaml`):
