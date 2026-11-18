@@ -1,0 +1,156 @@
+{
+  "$id": "https://levyrail.com/schemas/levyrail-tax-info.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "1"
+        },
+        "accepts_tax_profile": {
+          "type": "boolean"
+        },
+        "tax_profile_applied": {
+          "type": "boolean"
+        },
+        "quote": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+        },
+        "quote_id": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "jurisdiction": {
+          "type": "string"
+        },
+        "mechanism": {
+          "type": "string"
+        },
+        "vat_category": {
+          "type": "string"
+        },
+        "rate": {
+          "type": "string",
+          "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+        },
+        "tax_currency": {
+          "type": "string"
+        },
+        "seller_tax_id": {
+          "type": ["string", "null"]
+        },
+        "invoice_policy": {
+          "type": "string"
+        },
+        "receipt_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "options": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "network": {
+                "type": "string"
+              },
+              "asset_id": {
+                "type": "string"
+              },
+              "pay_to": {
+                "type": "string"
+              },
+              "amount_atomic": {
+                "type": "string",
+                "pattern": "^(0|[1-9]\\d*)$"
+              },
+              "display": {
+                "type": "string"
+              },
+              "net": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              },
+              "tax": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              },
+              "tax_amount_in_tax_currency": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              }
+            },
+            "required": [
+              "network",
+              "asset_id",
+              "pay_to",
+              "amount_atomic",
+              "display",
+              "net",
+              "tax",
+              "tax_amount_in_tax_currency"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "version",
+        "accepts_tax_profile",
+        "tax_profile_applied",
+        "quote",
+        "quote_id",
+        "expires_at",
+        "jurisdiction",
+        "mechanism",
+        "vat_category",
+        "rate",
+        "tax_currency",
+        "seller_tax_id",
+        "invoice_policy",
+        "receipt_url",
+        "options"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "1"
+        },
+        "accepts_tax_profile": {
+          "type": "boolean"
+        },
+        "tax_profile_applied": {
+          "type": "boolean",
+          "const": false
+        },
+        "fallback": {
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "policy_ref": {
+              "type": "string"
+            }
+          },
+          "required": ["reason", "policy_ref"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["version", "accepts_tax_profile", "tax_profile_applied", "fallback"],
+      "additionalProperties": false
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "$id": "https://levyrail.com/schemas/quote-bind-result.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "bound",
+        "expired",
+        "amount_mismatch",
+        "asset_mismatch",
+        "pay_to_mismatch",
+        "already_bound",
+        "snapshot_mismatch"
+      ]
+    },
+    "quote_id": {
+      "type": "string"
+    },
+    "determination_status": {
+      "type": "string",
+      "enum": ["final", "needs_review"]
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": ["outcome", "quote_id", "determination_status", "review_reasons"],
+  "additionalProperties": false
+}
