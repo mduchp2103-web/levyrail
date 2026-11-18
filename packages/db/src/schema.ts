@@ -11,6 +11,7 @@ import {
   unique,
   uuid,
   check,
+  customType,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import {
@@ -1021,5 +1022,106 @@ export const taxSettings = pgTable(
       "tax_settings_jurisdiction_format",
       sql`${t.jurisdiction} IS NULL OR ${t.jurisdiction} ~ '^[A-Z]{2}(-[A-Z0-9]{1,3})?$'`,
     ),
+  ],
+);
+
+// ---------- Personal data vault (brief 11 PR E; audit P1-08) ----------
+// Append-only tables, hashes, logs and the ledger hold only ids or HMAC tokens. Personal data
+// lives here, encrypted with a per-subject key; erasing a subject destroys that key
+// (crypto-shredding), so the ciphertext stays but can never be read again.
+
+const bytea = customType<{ data: Buffer; driverData: Uint8Array }>({
+  dataType: () => "bytea",
+  // node-postgres returns a Buffer, PGlite a Uint8Array.
+  fromDriver: (v) => Buffer.from(v),
+});
+
+export const PII_ERASURE_RESULTS = ["shredded", "refused_legal_hold", "already_shredded"] as const;
+
+/** One data key per subject, wrapped with the KEK. The only table with an UPDATE: the shred. */
+export const piiSubjectKeys = pgTable(
+  "pii_subject_keys",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The org's own reference for the person (an id, never the personal data itself). */
+    subjectRef: text("subject_ref").notNull(),
+    wrappedDek: bytea("wrapped_dek"),
+    kekId: text("kek_id").notNull(),
+    createdAt: createdAt(),
+    shreddedAt: tstz("shredded_at"),
+    shredReason: text("shred_reason"),
+  },
+  (t) => [
+    unique("pii_subject_keys_org_id_subject_ref_key").on(t.orgId, t.subjectRef),
+    check(
+      "pii_subject_keys_shred_state",
+      sql`(${t.wrappedDek} IS NULL) = (${t.shreddedAt} IS NOT NULL) AND (${t.shreddedAt} IS NULL) = (${t.shredReason} IS NULL)`,
+    ),
+  ],
+);
+
+export const piiValues = pgTable(
+  "pii_values",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    subjectKeyId: uuid("subject_key_id")
+      .notNull()
+      .references(() => piiSubjectKeys.id),
+    kind: text("kind").notNull(),
+    /** AES-256-GCM ciphertext followed by its 16-byte tag. */
+    ciphertext: bytea("ciphertext").notNull(),
+    nonce: bytea("nonce").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("pii_values_subject_idx").on(t.subjectKeyId),
+    check("pii_values_nonce_length", sql`octet_length(${t.nonce}) = 12`),
+  ],
+);
+
+export const piiErasureLog = pgTable(
+  "pii_erasure_log",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    subjectKeyId: uuid("subject_key_id")
+      .notNull()
+      .references(() => piiSubjectKeys.id),
+    requestedBy: text("requested_by").notNull(),
+    reason: text("reason").notNull(),
+    result: text("result").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [oneOf("pii_erasure_log", t.result, "result", PII_ERASURE_RESULTS)],
+);
+
+/** A subject under a legal hold (e.g. tax record keeping, GDPR art. 17(3)(b)) cannot be shredded. */
+export const legalHolds = pgTable(
+  "legal_holds",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    subjectKeyId: uuid("subject_key_id")
+      .notNull()
+      .references(() => piiSubjectKeys.id),
+    reason: text("reason").notNull(),
+    heldFrom: tstz("held_from").notNull(),
+    heldUntil: tstz("held_until"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("legal_holds_subject_idx").on(t.subjectKeyId),
+    check("legal_holds_range", sql`${t.heldUntil} IS NULL OR ${t.heldUntil} > ${t.heldFrom}`),
   ],
 );
