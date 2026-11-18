@@ -89,3 +89,34 @@ Stablecoin có `peg` (mã ISO 4217 + tỷ lệ danh nghĩa dạng chuỗi `"1"`)
 - **`ingest.ts`:** ghi `asset_id` và `asset_registry_version`; so xung đột theo `asset_id`; refund hay chargeback phải cùng `asset_id` với sale.
 - **Scenarios:** `input.transaction.asset` phải là định danh có trong registry.
 - **Test quét mã nguồn** (`packages/assets/test/scan.test.ts`): ngoài registry, test/fixture, tài liệu và migration 0006, không file nào chứa địa chỉ hợp đồng token hay decimals của một tài sản cụ thể.
+
+## 6. Supply – Allocation – Payment – Settlement – Payout (PR C, migration 0007)
+
+Sơ đồ bằng chữ (mũi tên là "tham chiếu tới"):
+
+```
+supply_events ──► supplies ◄── allocations ──► transactions (payment) ◄── settlements ◄── payout_items ──► payouts
+  (fulfilled,     (cái đã bán:    (bao nhiêu của     (tiền khách trả:         (tiền đã về:       (settlement nào     (tiền chuyển
+   cancelled,      một lần gọi     payment trả cho    tài sản + số nguyên     gross, phí, net,    nằm trong lần       về ngân hàng
+   adjusted)       API, hay lượng  supply nào)        đơn vị nhỏ nhất)        mức chắc chắn)      chuyển nào)         của bên bán)
+                   dùng trong kỳ)
+```
+
+- **Supply** là cái đã cung cấp, có tổng giá riêng (`price_minor` + tài sản định giá). Không suy ra từ payment.
+- **Payment** là bảng `transactions` sẵn có (sale, refund, chargeback).
+- **Allocation** nối payment với supply:
+  - Một payment có thể trả cho nhiều supply; một supply có thể được trả bằng nhiều payment.
+  - Refund, chargeback là payment riêng, có allocation kiểu `refund` / `chargeback`.
+  - Sửa sai bằng một dòng `reversal` trỏ về allocation cũ.
+- **Bất biến tiền** (giữ bằng trigger, không chỉ trong code):
+  - Với mỗi payment, tổng các allocation trừ các reversal của chúng không bao giờ vượt số tiền payment.
+  - Trigger khoá dòng payment trước khi cộng, nên hai lần phân bổ đồng thời không cùng vượt được.
+  - Allocation luôn tính bằng tài sản của payment. Nếu supply định giá bằng tài sản khác thì bắt buộc có tỷ giá (`fx_rate_num/den`, `fx_source`, `fx_ref`); cùng tài sản thì cấm có tỷ giá.
+- **Settlement:**
+  - Mỗi dòng là một lần ghi nhận trạng thái tiền đã về (`reported` → `pending` → `confirmed` → `finalized`), từ facilitator, chain hoặc PSP.
+  - `net = gross − fee`.
+  - `reversed` phải trỏ về một `confirmed` có thật của cùng payment.
+- **Payout:**
+  - Lần chuyển tiền về bên bán, gồm các dòng `initiated`, `paid`, `failed`.
+  - `payout_items` gắn settlement vào payout; một settlement thuộc tối đa một payout.
+- **Ràng buộc chung:** mọi bảng mới chỉ ghi thêm (quyền chỉ SELECT và INSERT; trigger chặn UPDATE, DELETE, TRUNCATE, kể cả với chủ bảng), có row-level security theo `org_id`, và chặn tham chiếu sang dữ liệu của khách khác.
