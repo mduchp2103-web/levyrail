@@ -1,0 +1,352 @@
+# Levyrail asset registry. Keys are canonical CAIP-19 ids (EVM addresses in lower case).
+# Rules: decimals are never guessed and never change once published; every change bumps
+# `version`; every asset has at least one source. Check: pnpm --filter @levyrail/assets assets:validate
+# Sources read on 2026-11-18, see docs/decisions/2026-11-18-dinh-danh-va-supply.md.
+version: "2026-11-18.1"
+assets:
+  - asset_id: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    kind: stablecoin
+    symbol: USDC
+    decimals: 6
+    chain_id: "eip155:8453"
+    testnet: false
+    peg: { currency: USD, ratio: "1" }
+    issuer: "Circle Internet Financial"
+    sources:
+      - url: "https://developers.circle.com/stablecoins/usdc-contract-addresses"
+        accessed: "2026-11-18"
+        note: "Base contract address 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+      - url: "https://developers.circle.com/gateway-nanopayments/howtos/eip-3009-signing"
+        accessed: "2026-11-18"
+        note: "USDC uses 6 decimals"
+    verified: true
+  - asset_id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    kind: stablecoin
+    symbol: USDC
+    decimals: 6
+    chain_id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+    testnet: false
+    peg: { currency: USD, ratio: "1" }
+    issuer: "Circle Internet Financial"
+    sources:
+      - url: "https://developers.circle.com/stablecoins/usdc-contract-addresses"
+        accessed: "2026-11-18"
+        note: "Solana contract address EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+      - url: "https://developers.circle.com/gateway-nanopayments/howtos/eip-3009-signing"
+        accessed: "2026-11-18"
+        note: "USDC uses 6 decimals"
+    verified: true
+  - asset_id: "eip155:84532/erc20:0x036cbd53842c5426634e7929541ec2318f3dcf7e"
+    kind: stablecoin
+    symbol: USDC
+    decimals: 6
+    chain_id: "eip155:84532"
+    testnet: true
+    peg: { currency: USD, ratio: "1" }
+    issuer: "Circle Internet Financial"
+    sources:
+      - url: "https://developers.circle.com/stablecoins/usdc-contract-addresses"
+        accessed: "2026-11-18"
+        note: "Base Sepolia (testnet) contract address 0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+      - url: "https://developers.circle.com/gateway-nanopayments/howtos/eip-3009-signing"
+        accessed: "2026-11-18"
+        note: "USDC uses 6 decimals"
+    verified: true
+  - asset_id: "eip155:8453/erc20:0x60a3e35cc302bfa44cb288bc5a4f316fdb1adb42"
+    kind: stablecoin
+    symbol: EURC
+    decimals: 6
+    chain_id: "eip155:8453"
+    testnet: false
+    peg: { currency: EUR, ratio: "1" }
+    issuer: "Circle Internet Financial"
+    sources:
+      - url: "https://developers.circle.com/stablecoins/eurc-contract-addresses"
+        accessed: "2026-11-18"
+        note: "Base contract address 0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42"
+      - url: "https://developers.circle.com/cctp/expanded-assets/quickstarts/transfer-eurc-base-to-arc"
+        accessed: "2026-11-18"
+        note: "EURC uses 6 decimals"
+    verified: true
+  - asset_id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr"
+    kind: stablecoin
+    symbol: EURC
+    decimals: 6
+    chain_id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+    testnet: false
+    peg: { currency: EUR, ratio: "1" }
+    issuer: "Circle Internet Financial"
+    sources:
+      - url: "https://developers.circle.com/stablecoins/eurc-contract-addresses"
+        accessed: "2026-11-18"
+        note: "Solana contract address HzwqbKZw8HxMN6bF2yFZNrht3c2iXXzpKcFu7uBEDKtr"
+      - url: "https://developers.circle.com/cctp/expanded-assets/quickstarts/transfer-eurc-base-to-arc"
+        accessed: "2026-11-18"
+        note: "EURC uses 6 decimals"
+    verified: true
+  - asset_id: "eip155:8453/slip44:60"
+    kind: native
+    symbol: ETH
+    decimals: 18
+    chain_id: "eip155:8453"
+    testnet: false
+    peg: null
+    issuer: "Base network (native ether)"
+    sources:
+      - url: "https://raw.githubusercontent.com/ethereum-lists/chains/master/_data/chains/eip155-8453.json"
+        accessed: "2026-11-18"
+        note: "chainId 8453 Base, nativeCurrency ETH decimals 18"
+      - url: "https://raw.githubusercontent.com/satoshilabs/slips/master/slip-0044.md"
+        accessed: "2026-11-18"
+        note: "coin type 60 = ETH"
+    verified: true
+  - asset_id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501"
+    kind: native
+    symbol: SOL
+    decimals: 9
+    chain_id: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+    testnet: false
+    peg: null
+    issuer: "Solana network (native SOL)"
+    sources:
+      - url: "https://raw.githubusercontent.com/solana-program/token/main/interface/src/native_mint.rs"
+        accessed: "2026-11-18"
+        note: "There are 10^9 lamports in one SOL; DECIMALS = 9"
+      - url: "https://raw.githubusercontent.com/satoshilabs/slips/master/slip-0044.md"
+        accessed: "2026-11-18"
+        note: "coin type 501 = SOL"
+    verified: true
+  - asset_id: "swift:0/iso4217:EUR"
+    kind: fiat
+    symbol: EUR
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:PLN"
+    kind: fiat
+    symbol: PLN
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:CZK"
+    kind: fiat
+    symbol: CZK
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:DKK"
+    kind: fiat
+    symbol: DKK
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:HUF"
+    kind: fiat
+    symbol: HUF
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:RON"
+    kind: fiat
+    symbol: RON
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:SEK"
+    kind: fiat
+    symbol: SEK
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:GBP"
+    kind: fiat
+    symbol: GBP
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:CHF"
+    kind: fiat
+    symbol: CHF
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:NOK"
+    kind: fiat
+    symbol: NOK
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:AUD"
+    kind: fiat
+    symbol: AUD
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:NZD"
+    kind: fiat
+    symbol: NZD
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:SGD"
+    kind: fiat
+    symbol: SGD
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:JPY"
+    kind: fiat
+    symbol: JPY
+    decimals: 0
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 0"
+    verified: true
+  - asset_id: "swift:0/iso4217:KRW"
+    kind: fiat
+    symbol: KRW
+    decimals: 0
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 0"
+    verified: true
+  - asset_id: "swift:0/iso4217:CAD"
+    kind: fiat
+    symbol: CAD
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:INR"
+    kind: fiat
+    symbol: INR
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
+  - asset_id: "swift:0/iso4217:USD"
+    kind: fiat
+    symbol: USD
+    decimals: 2
+    chain_id: "swift:0"
+    testnet: false
+    peg: null
+    issuer: "ISO 4217 (SIX Group, maintenance agency)"
+    sources:
+      - url: "https://www.six-group.com/dam/download/financial-information/data-center/iso-currrency/lists/list-one.xml"
+        accessed: "2026-11-18"
+        note: "List One published 2026-09-17: CcyMnrUnts 2"
+    verified: true
