@@ -89,8 +89,8 @@ app.use(
           {
             scheme: "exact",
             network: "eip155:8453",
-            asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-            asset_id: "eip155:8453/erc20:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            asset: "0xUSDC…", // token contract, from the asset registry
+            asset_id: "eip155:8453/erc20:0xUSDC…",
             decimals: 6,
             payTo: "0xYourAddress",
             price_atomic: "20000", // net price, smallest unit
