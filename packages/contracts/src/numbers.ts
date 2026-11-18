@@ -59,22 +59,29 @@ export const isCanonicalExact = (s: string): boolean => {
 };
 
 /** Any valid spelling (inputs). */
-export const ExactDecimal = z.string().refine(
-  (s) => {
-    try {
-      decodeExact(s);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  { message: 'must be an exact decimal string ("0.0046" or "46/123"), never a JSON number' },
-);
+export const ExactDecimal = z
+  .string()
+  .regex(
+    /^[+-]?\d+(?:\.\d+|\/\d+)?$/,
+    'must be an exact decimal string ("0.0046" or "46/123"), never a JSON number',
+  )
+  .refine(
+    (s) => {
+      try {
+        decodeExact(s);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "denominator must not be zero" },
+  );
 
 /** Canonical spelling only: required in anything that is signed or hashed. */
 export const CanonicalExactDecimal = z
   .string()
-  .refine(isCanonicalExact, { message: 'must be a canonical exact decimal ("0.0046", "46/123")' });
+  .regex(CANONICAL_RE, 'must be a canonical exact decimal ("0.0046", "46/123")')
+  .refine(isCanonicalExact, { message: "must be in lowest terms / shortest decimal form" });
 
 /**
  * CAIP-19 asset type, shape only (no registry lookup):

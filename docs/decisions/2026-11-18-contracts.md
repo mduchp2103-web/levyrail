@@ -30,8 +30,8 @@ và bản nháp IETF được đọc từ kho nguồn chính thức của nhóm 
    hoặc băm chỉ chứa dạng tối giản (`CanonicalExactDecimal`).
 4. **AtomicAmount**: `value` là chuỗi số nguyên không âm, không có số 0 ở đầu; `asset` kiểm **hình
    dạng** CAIP-19, không tra registry. Tiền pháp định viết theo cùng hình dạng, ví dụ
-   `swift:0/iso4217:EUR` (quy ước ChainAgnostic). Nếu `packages/assets` của phiên 1 chọn dạng khác
-   thì sửa regex ở đây.
+   `swift:0/iso4217:EUR` (quy ước ChainAgnostic), đúng với dạng `packages/assets` của phiên 1 đang
+   dùng (SPL trên Solana dùng `token:`).
 5. **CloudEvents**: thuộc tính mở rộng chỉ là String, Boolean hoặc Integer 32 bit; tên `[a-z0-9]`,
    tối đa 20 ký tự. **Sửa so với V2.1:** `evidencerefs` (mảng) không hợp lệ làm thuộc tính mở rộng,
    nên chuyển thành `data.evidence_refs`. `id` bắt buộc là UUIDv7. `type` chỉ nhận các nhóm ở V2.1

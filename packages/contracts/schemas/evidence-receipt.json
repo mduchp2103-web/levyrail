@@ -1,0 +1,73 @@
+{
+  "$id": "https://levyrail.com/schemas/evidence-receipt.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "document_type": {
+      "type": "string",
+      "const": "levyrail.evidence_receipt"
+    },
+    "is_tax_invoice": {
+      "type": "boolean",
+      "const": false
+    },
+    "statement": {
+      "type": "string",
+      "const": "Not a tax invoice. Not proof that tax was correctly determined."
+    },
+    "receipt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "quote_id": {
+      "type": ["string", "null"]
+    },
+    "determination_id": {
+      "type": ["string", "null"]
+    },
+    "payment": {
+      "type": "object",
+      "properties": {
+        "network": {
+          "type": "string"
+        },
+        "tx_hash": {
+          "type": "string"
+        }
+      },
+      "required": ["network", "tx_hash"],
+      "additionalProperties": false
+    },
+    "invoice_status": {
+      "type": "string",
+      "enum": ["not_started", "drafted", "submitted", "accepted", "rejected"]
+    },
+    "hash_alg": {
+      "type": "string",
+      "const": "sha-256/jcs"
+    },
+    "record_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "required": [
+    "document_type",
+    "is_tax_invoice",
+    "statement",
+    "receipt_id",
+    "issued_at",
+    "quote_id",
+    "determination_id",
+    "payment",
+    "invoice_status",
+    "hash_alg",
+    "record_hash"
+  ],
+  "additionalProperties": false
+}

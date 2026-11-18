@@ -1,0 +1,72 @@
+{
+  "$id": "https://levyrail.com/schemas/problem.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "type": {
+      "type": "string",
+      "format": "starts_with",
+      "pattern": "^https:\\/\\/levyrail\\.com\\/problems\\/.*"
+    },
+    "title": {
+      "type": "string"
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "type": "string"
+    },
+    "instance": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string",
+      "enum": [
+        "validation_failed",
+        "idempotency_key_missing",
+        "idempotency_key_reused",
+        "idempotency_key_in_flight",
+        "unknown_asset",
+        "quote_expired",
+        "quote_amount_mismatch",
+        "quote_already_bound",
+        "quote_not_found",
+        "quote_snapshot_mismatch",
+        "tax_quote_unavailable",
+        "extension_version_unsupported",
+        "unauthorized",
+        "forbidden_scope",
+        "rate_limited",
+        "not_found",
+        "internal"
+      ]
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["path", "message"],
+        "additionalProperties": false
+      }
+    },
+    "remediation": {
+      "type": "string"
+    }
+  },
+  "required": ["type", "title", "status", "code", "retryable"],
+  "additionalProperties": false
+}
