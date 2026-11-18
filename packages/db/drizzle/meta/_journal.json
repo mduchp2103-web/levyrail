@@ -57,6 +57,13 @@
       "when": 1794990651735,
       "tag": "0007_supply_allocation_settlement_payout",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795010042162,
+      "tag": "0008_quotes",
+      "breakpoints": true
     }
   ]
 }

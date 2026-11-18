@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.16",
+    "@levyrail/assets": "workspace:*",
+    "@levyrail/contracts": "workspace:*",
     "@levyrail/money": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1"
