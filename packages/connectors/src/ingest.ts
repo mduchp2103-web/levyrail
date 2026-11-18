@@ -5,6 +5,7 @@ import {
   numericToBigint,
   observations,
   rawEvents,
+  recordSettlement,
   transactions,
   withOrg,
 } from "@levyrail/db";
@@ -157,6 +158,7 @@ async function store<Input>(
       .returning();
     if (txRow === undefined) throw new Error("transaction insert returned no row");
     status = "created";
+    if (connector.rail === "x402") await recordX402Settlement(tx, orgId, txRow, keys);
   }
 
   // 4. Observation and evidence (evidence already on file is not repeated).
@@ -184,6 +186,36 @@ async function store<Input>(
       .values(fresh.map((e) => ({ ...e, transactionId: txRow.id, capturedAt: now })));
   }
   return { ...at, status, transactionId: txRow.id, reasons: [], warnings };
+}
+
+/**
+ * An x402 payment is reported settled by the facilitator: one `settlements` row, finality
+ * `reported`, fee 0 (the facilitator charges the seller nothing on-chain). Idempotent.
+ */
+async function recordX402Settlement(
+  tx: Db,
+  orgId: string,
+  row: TxRow,
+  keys: Readonly<Record<string, string>>,
+): Promise<void> {
+  const ref = keys.tx_hash;
+  if (ref === undefined) throw new Error("x402 payment without a tx_hash correlation key");
+  await recordSettlement(tx, {
+    orgId,
+    transactionId: row.id,
+    rail: "x402",
+    network: keys.network ?? null,
+    settlementRef: ref,
+    kind: "confirmed",
+    grossMinor: row.amountMinor,
+    feeMinor: 0n,
+    netMinor: row.amountMinor,
+    assetId: row.assetId,
+    assetDecimals: row.assetDecimals,
+    settledAt: row.occurredAt,
+    finality: "reported",
+    source: "facilitator",
+  });
 }
 
 async function findTransaction<Input>(

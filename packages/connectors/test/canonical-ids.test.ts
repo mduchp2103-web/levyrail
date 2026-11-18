@@ -1,7 +1,7 @@
 // Brief 11 (B): canonical asset and wallet identifiers in the connectors.
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { identifiers, transactions } from "@levyrail/db";
+import { identifiers, settlements, transactions } from "@levyrail/db";
 import { type X402Event, buildEvent, signDelivery } from "@levyrail/x402-middleware";
 import {
   type X402Delivery,
@@ -140,5 +140,34 @@ describe("generic v2", () => {
     );
     expect(r?.status).toBe("invalid");
     expect(r?.reasons).toEqual([`asset: must match the sale (${USDC_BASE})`]);
+  });
+});
+
+describe("x402 ingest records the facilitator's settlement", () => {
+  it("one settlement per new payment; a resend adds none", async () => {
+    const d = x402Delivery(baseUsdc());
+    expect((await t.ingestAs(orgA, x402, d))[0]?.status).toBe("created");
+    expect((await t.ingestAs(orgA, x402, d))[0]?.status).toBe("duplicate");
+    const rows = await t.db.select().from(settlements);
+    const [tx] = await t.db.select().from(transactions);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      orgId: orgA,
+      transactionId: tx?.id,
+      rail: "x402",
+      network: "eip155:8453",
+      kind: "confirmed",
+      grossMinor: tx?.amountMinor,
+      feeMinor: 0n,
+      netMinor: tx?.amountMinor,
+      assetId: USDC_BASE,
+      finality: "reported",
+      source: "facilitator",
+    });
+  });
+
+  it("generic payments get no settlement from ingest", async () => {
+    await t.ingestAs(orgA, json, batch(sale("a")));
+    expect(await t.db.select().from(settlements)).toEqual([]);
   });
 });
