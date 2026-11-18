@@ -53,6 +53,9 @@ importers:
       '@levyrail/assets':
         specifier: workspace:*
         version: link:../assets
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@levyrail/db':
         specifier: workspace:*
         version: link:../db

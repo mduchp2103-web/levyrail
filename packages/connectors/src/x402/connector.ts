@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { findByChainAndAddress } from "@levyrail/assets";
+import { UnknownAssetError, findByChainAndAddress, getAsset } from "@levyrail/assets";
+import { PAYMENT_SETTLED, PaymentSettledEvent, verifyWebhook } from "@levyrail/contracts";
 import { Check, normalizeTaxId, parseTimestamp, parseWallet } from "../generic/v2.js";
 import {
   BatchError,
@@ -23,8 +24,13 @@ export interface X402Delivery {
 }
 
 export interface X402ConnectorOptions {
-  /** The seller's signing secret (the one their middleware uses). */
+  /** The seller's signing secret for `levyrail.x402.v1` deliveries (Levyrail HMAC `v1`). */
   readonly secret: string;
+  /**
+   * Standard Webhooks secrets (`whsec_…`) for CloudEvents `payment.settled` deliveries;
+   * several during key rotation. Default: `[secret]`.
+   */
+  readonly webhookSecrets?: readonly string[];
   readonly now?: () => Date;
 }
 
@@ -239,7 +245,7 @@ export function x402Connector(options: X402ConnectorOptions): Connector<X402Deli
   const validated = (raw: RawInput) => {
     let v = cache.get(raw);
     if (v === undefined) {
-      v = validateX402(raw.payload);
+      v = isCloudEvent(raw.payload) ? validateSettledEvent(raw.payload) : validateX402(raw.payload);
       cache.set(raw, v);
     }
     return v;
@@ -253,12 +259,28 @@ export function x402Connector(options: X402ConnectorOptions): Connector<X402Deli
     rail: "x402",
     observationSource: "middleware",
     capabilities: () => ({
-      fields: ["externalRef", "occurredAt", "kind", "amount", "buyer"],
+      fields: ["externalRef", "occurredAt", "kind", "amount", "buyer", "warnings"],
       evidenceKinds: ["ip_country", "declared_country"],
     }),
     parse(delivery) {
-      const problem = verifyDelivery(delivery, options.secret, now());
-      if (problem !== undefined) throw new BatchError(`x402 delivery rejected: ${problem}`);
+      if (header(delivery, "webhook-id") !== undefined) {
+        // CloudEvents payment.settled, signed with Standard Webhooks.
+        let v: ReturnType<typeof verifyWebhook>;
+        try {
+          v = verifyWebhook(
+            delivery.headers,
+            delivery.body,
+            options.webhookSecrets ?? [options.secret],
+            now(),
+          );
+        } catch (e) {
+          throw new BatchError(`x402 delivery rejected: ${(e as Error).message}`);
+        }
+        if (!v.ok) throw new BatchError(`x402 delivery rejected: ${v.reason}`);
+      } else {
+        const problem = verifyDelivery(delivery, options.secret, now());
+        if (problem !== undefined) throw new BatchError(`x402 delivery rejected: ${problem}`);
+      }
       let payload: unknown;
       try {
         payload = JSON.parse(delivery.body);
@@ -273,5 +295,123 @@ export function x402Connector(options: X402ConnectorOptions): Connector<X402Deli
     },
     evidence: (raw) => [...(ok(raw)?.evidence ?? [])],
     correlationKeys: (raw) => ({ ...(ok(raw)?.keys ?? {}) }),
+  };
+}
+
+const isCloudEvent = (p: unknown): boolean =>
+  typeof p === "object" && p !== null && (p as { specversion?: unknown }).specversion === "1.0";
+
+/**
+ * `com.levyrail.payment.settled` CloudEvent from the middleware (contracts `PaymentSettledEvent`).
+ * Maps to the same transaction as the v1 event of the same payment (`<network>:<tx>`), so the
+ * two formats never conflict. Quote fields go into the correlation keys.
+ */
+export function validateSettledEvent(payload: unknown): X402Parsed | { reasons: string[] } {
+  const parsed = PaymentSettledEvent.safeParse(payload);
+  if (!parsed.success) {
+    return {
+      reasons: parsed.error.issues.map((i) => `${i.path.join(".") || "event"}: ${i.message}`),
+    };
+  }
+  const ev = parsed.data;
+  if (ev.type !== PAYMENT_SETTLED) return { reasons: [`type: must be ${PAYMENT_SETTLED}`] };
+  const d = ev.data;
+  const c = new Check();
+  const network = d.payment.network;
+  if (!(SCHEMES as readonly string[]).includes(d.protocol.scheme)) {
+    c.fail("data.protocol.scheme", `must be one of ${SCHEMES.join(", ")}`);
+  }
+  let asset: ReturnType<typeof getAsset> | undefined;
+  try {
+    asset = getAsset(d.payment.amount.asset);
+  } catch (e) {
+    if (!(e instanceof UnknownAssetError)) throw e;
+    c.fail(
+      "data.payment.amount.asset",
+      `${d.payment.amount.asset} is not a known asset; decimals are not guessed`,
+    );
+  }
+  if (asset !== undefined) {
+    if (asset.testnet)
+      c.fail("data.payment.amount.asset", "is a testnet token, not a real payment");
+    if (asset.decimals !== d.payment.amount.decimals) {
+      c.fail(
+        "data.payment.amount.decimals",
+        `${asset.asset_id} has ${String(asset.decimals)} decimals`,
+      );
+    }
+    if (!asset.asset_id.startsWith(`${network}/`))
+      c.fail("data.payment.amount.asset", "is not on data.payment.network");
+  }
+  const raw = d.payment.transaction_ref.tx_hash;
+  let tx: string | undefined;
+  if (network.startsWith("eip155:") && EVM_TX.test(raw)) tx = raw.toLowerCase();
+  else if (network.startsWith("solana:") && SOLANA_SIG.test(raw)) tx = raw;
+  else c.fail("data.payment.transaction_ref.tx_hash", `is not a transaction id for ${network}`);
+  const minor = BigInt(d.payment.amount.value);
+  if (minor <= 0n) c.fail("data.payment.amount.value", "must be greater than zero");
+  const settledAt = parseTimestamp(ev.time);
+  if (settledAt === undefined) c.fail("time", "must be an RFC 3339 timestamp with a time zone");
+  const wallet =
+    d.payment.payer === null ? null : parseWallet(c, d.payment.payer, "data.payment.payer");
+  if (wallet !== null && wallet !== undefined && wallet.namespace !== network) {
+    c.fail("data.payment.payer", "must be on data.payment.network");
+  }
+  if (
+    c.reasons.length > 0 ||
+    asset === undefined ||
+    tx === undefined ||
+    settledAt === undefined ||
+    wallet === undefined
+  ) {
+    return { reasons: c.reasons.length > 0 ? c.reasons : ["event: invalid"] };
+  }
+  const {
+    ip_country: ipCountry,
+    declared_country: declared,
+    declared_tax_id: taxIdRaw,
+  } = d.evidence;
+  const warnings: string[] = [];
+  let taxId: BuyerInput["taxId"] = null;
+  if (taxIdRaw !== null) {
+    if (declared === null)
+      warnings.push("evidence.declared_tax_id: ignored, no declared country to file it under");
+    else taxId = { jurisdiction: declared, value: normalizeTaxId(taxIdRaw) };
+  }
+  if (d.quote_outcome === "gross_fallback") {
+    warnings.push(
+      "quote_outcome gross_fallback: charged the seller's fallback price without a quote; needs review",
+    );
+  }
+  const buyer: BuyerInput | null =
+    wallet === null && taxId === null
+      ? null
+      : { kind: "unknown", displayName: null, country: declared, taxId, wallet };
+  const externalRef = `${network}:${tx}`;
+  const evidence: EvidenceInput[] = [];
+  if (ipCountry !== null)
+    evidence.push({ kind: "ip_country", value: ipCountry, source: "x402_middleware" });
+  if (declared !== null)
+    evidence.push({ kind: "declared_country", value: declared, source: "buyer_header" });
+  const keys: Record<string, string> = { tx_hash: tx, network, quote_outcome: d.quote_outcome };
+  if (wallet !== null) keys.payer = wallet.address;
+  if (d.quote_id !== null) keys.quote_id = d.quote_id;
+  if (d.option_index !== null) keys.option_index = String(d.option_index);
+  return {
+    tx: {
+      sourceRef: externalRef,
+      externalRef,
+      occurredAt: settledAt,
+      kind: "sale",
+      refundOf: null,
+      amount: { minor, asset: { id: asset.asset_id, decimals: asset.decimals } },
+      assetRegistryVersion: asset.registry_version,
+      supplyType: null,
+      buyer,
+      agent: null,
+      warnings,
+    },
+    evidence,
+    keys,
   };
 }
