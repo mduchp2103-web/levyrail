@@ -29,9 +29,15 @@ export interface ReporterOptions {
   now?: () => Date;
 }
 
+/** Signs a body for one delivery attempt (default: Levyrail HMAC `v1`). */
+export type Signer = (body: string, now: Date) => SignedDelivery;
+
 interface Item {
   event: X402Event;
   attempts: number;
+  /** Body to send instead of the v1 event (e.g. a CloudEvent), with its own signer. */
+  body?: string;
+  signer?: Signer;
 }
 
 const MAX_DELAY_MS = 5 * 60_000;
@@ -78,8 +84,8 @@ export class Reporter {
     return this.queue.length;
   }
 
-  report(event: X402Event): void {
-    this.track(this.deliver({ event, attempts: 0 }));
+  report(event: X402Event, alternative?: { body: string; signer: Signer }): void {
+    this.track(this.deliver({ event, attempts: 0, ...alternative }));
   }
 
   /** Waits for deliveries in progress, then retries everything queued once (for tests and shutdown). */
@@ -101,13 +107,15 @@ export class Reporter {
   }
 
   private async deliver(item: Item): Promise<void> {
-    const body = JSON.stringify(item.event);
+    const body = item.body ?? JSON.stringify(item.event);
     try {
       // Signed per attempt: the timestamp must be fresh when it arrives.
-      const delivery = signDelivery(this.options.secret, body, this.now(), this.options.keyId);
+      const delivery =
+        item.signer?.(body, this.now()) ??
+        signDelivery(this.options.secret, body, this.now(), this.options.keyId);
       await this.send(delivery, item.event);
     } catch (error) {
-      this.retryLater({ event: item.event, attempts: item.attempts + 1 }, error);
+      this.retryLater({ ...item, attempts: item.attempts + 1 }, error);
     }
   }
 
