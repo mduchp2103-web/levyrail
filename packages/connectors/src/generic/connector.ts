@@ -7,8 +7,8 @@ import {
   type NormalizedTransaction,
   type RawInput,
 } from "../types.js";
-import { checkHeader, csvRowToV1, parseCsv } from "./csv.js";
-import { type GenericV1, SCHEMA_V1, validateV1 } from "./v1.js";
+import { checkHeader, csvRowToV2, parseCsv } from "./csv.js";
+import { type GenericV2, SCHEMA_V1, SCHEMA_V2, V1_REJECTED, validateV2 } from "./v2.js";
 
 const CAPABILITIES: Capabilities = {
   fields: [
@@ -36,23 +36,26 @@ class RowError {
   constructor(readonly message: string) {}
 }
 
-/** Shared by the JSON and CSV variants: both end up as a v1 transaction. */
+/** Raw events of a `levyrail.generic.v1` batch: kept, so each one is reported as invalid. */
+const v1Rows = new WeakSet<RawInput>();
+
+/** Shared by the JSON and CSV variants: both end up as a v2 transaction. */
 function genericConnector<Input>(
   id: string,
   parse: (input: Input) => RawInput[],
-  toV1: (payload: unknown) => unknown,
+  toV2: (payload: unknown) => unknown,
 ): Connector<Input> {
-  const cache = new WeakMap<RawInput, ReturnType<typeof validateV1>>();
+  const cache = new WeakMap<RawInput, ReturnType<typeof validateV2>>();
   const validated = (raw: RawInput) => {
     let v = cache.get(raw);
     if (v === undefined) {
-      const shaped = toV1(raw.payload);
-      v = shaped instanceof RowError ? { reasons: [shaped.message] } : validateV1(shaped);
+      const shaped = v1Rows.has(raw) ? new RowError(V1_REJECTED) : toV2(raw.payload);
+      v = shaped instanceof RowError ? { reasons: [shaped.message] } : validateV2(shaped);
       cache.set(raw, v);
     }
     return v;
   };
-  const ok = (raw: RawInput): GenericV1 | undefined => {
+  const ok = (raw: RawInput): GenericV2 | undefined => {
     const v = validated(raw);
     return "tx" in v ? v : undefined;
   };
@@ -91,10 +94,13 @@ export const genericJsonConnector: Connector = genericConnector(
       if (k !== "schema" && k !== "transactions")
         throw new BatchError(`Batch: unknown field "${k}"`);
     }
-    if (b.schema !== SCHEMA_V1) throw new BatchError(`Batch: "schema" must be "${SCHEMA_V1}"`);
+    if (b.schema !== SCHEMA_V2 && b.schema !== SCHEMA_V1)
+      throw new BatchError(`Batch: "schema" must be "${SCHEMA_V2}"`);
     if (!Array.isArray(b.transactions))
       throw new BatchError('Batch: "transactions" must be an array');
-    return b.transactions.map((payload: unknown, index) => ({ payload, index }));
+    const rows = b.transactions.map((payload: unknown, index): RawInput => ({ payload, index }));
+    if (b.schema === SCHEMA_V1) for (const r of rows) v1Rows.add(r);
+    return rows;
   },
   (payload) => payload,
 );
@@ -118,6 +124,6 @@ export const genericCsvConnector: Connector<string> = genericConnector(
   (payload) => {
     const row = payload as Record<string, string>;
     if ("__cells__" in row) return new RowError("row: number of cells does not match the header");
-    return csvRowToV1(row);
+    return csvRowToV2(row);
   },
 );

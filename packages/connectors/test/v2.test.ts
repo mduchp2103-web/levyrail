@@ -46,9 +46,9 @@ describe("parseTimestamp", () => {
 describe("generic JSON batch", () => {
   it("requires the schema version and no other top-level field", () => {
     expect(() => json.parse({ transactions: [] })).toThrow(
-      /"schema" must be "levyrail.generic.v1"/,
+      /"schema" must be "levyrail.generic.v2"/,
     );
-    expect(() => json.parse({ schema: "levyrail.generic.v2", transactions: [] })).toThrow(/schema/);
+    expect(() => json.parse({ schema: "levyrail.generic.v3", transactions: [] })).toThrow(/schema/);
     expect(() => json.parse({ ...batch(), extra: 1 })).toThrow(/unknown field "extra"/);
     expect(() => json.parse("{not json")).toThrow(/not valid JSON/);
     expect(json.parse(batch(sale("a"), sale("b"))).map((r) => r.index)).toEqual([0, 1]);

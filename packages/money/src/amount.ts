@@ -1,7 +1,11 @@
 import { type Rational, mul, pow10, rational } from "./rational.js";
 
+/**
+ * An asset as money arithmetic needs it. `id` is the canonical CAIP-19 id from
+ * @levyrail/assets (e.g. "swift:0/iso4217:EUR"); decimals come only from the asset registry.
+ */
 export interface Asset {
-  readonly code: string;
+  readonly id: string;
   /** Number of decimal places of the smallest unit (not a money value). */
   readonly decimals: number;
 }
@@ -12,21 +16,11 @@ export interface Amount {
   readonly asset: Asset;
 }
 
-export function asset(code: string, decimals: number): Asset {
+export function asset(id: string, decimals: number): Asset {
   pow10(decimals);
-  if (code.length === 0) throw new RangeError("Asset code must not be empty");
-  return { code, decimals };
+  if (id.length === 0) throw new RangeError("Asset id must not be empty");
+  return { id, decimals };
 }
-
-export const ASSETS = {
-  USDC: asset("USDC", 6),
-  EURC: asset("EURC", 6),
-  EUR: asset("EUR", 2),
-  USD: asset("USD", 2),
-  PLN: asset("PLN", 2),
-  SOL: asset("SOL", 9),
-  ETH: asset("ETH", 18),
-} as const;
 
 export const amount = (minor: bigint, a: Asset): Amount => ({ minor, asset: a });
 
@@ -37,7 +31,7 @@ export const amountToRational = (a: Amount): Rational => rational(a.minor, pow10
 export function rationalToAmount(r: Rational, a: Asset): Amount {
   const scaled = r.num * pow10(a.decimals);
   if (scaled % r.den !== 0n) {
-    throw new RangeError(`${r.num}/${r.den} is not exact in ${a.code} (${a.decimals} decimals)`);
+    throw new RangeError(`${r.num}/${r.den} is not exact in ${a.id} (${a.decimals} decimals)`);
   }
   return { minor: scaled / r.den, asset: a };
 }
