@@ -1,0 +1,452 @@
+{
+  "$id": "https://levyrail.com/schemas/quote.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "quote_id": {
+      "type": "string",
+      "pattern": "^qt_[0-9a-f-]{36}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["created", "validated", "issued", "bound", "consumed", "expired", "voided"]
+    },
+    "use_policy": {
+      "type": "string",
+      "enum": ["single_use", "multi_use"]
+    },
+    "max_uses": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "issued_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["calculated", "needs_review", "pending_validation", "unsupported"]
+    },
+    "facts_snapshot_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "jurisdiction": {
+      "type": "string",
+      "pattern": "^[A-Z]{2}(-[A-Z0-9]{1,3})?$"
+    },
+    "tax_type": {
+      "type": "string",
+      "enum": ["vat", "gst", "consumption_tax", "sales_tax"]
+    },
+    "mechanism": {
+      "type": "string",
+      "enum": ["standard", "reduced", "reverse_charge", "exempt", "out_of_scope"]
+    },
+    "vat_category": {
+      "type": "string",
+      "enum": ["S", "Z", "E", "AE", "K", "G", "O", "L", "M"]
+    },
+    "exemption_reason_code": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "VATEX-EU-79-C",
+            "VATEX-EU-132",
+            "VATEX-EU-132-1A",
+            "VATEX-EU-132-1B",
+            "VATEX-EU-132-1C",
+            "VATEX-EU-132-1D",
+            "VATEX-EU-132-1E",
+            "VATEX-EU-132-1F",
+            "VATEX-EU-132-1G",
+            "VATEX-EU-132-1H",
+            "VATEX-EU-132-1I",
+            "VATEX-EU-132-1J",
+            "VATEX-EU-132-1K",
+            "VATEX-EU-132-1L",
+            "VATEX-EU-132-1M",
+            "VATEX-EU-132-1N",
+            "VATEX-EU-132-1O",
+            "VATEX-EU-132-1P",
+            "VATEX-EU-132-1Q",
+            "VATEX-EU-135-1",
+            "VATEX-EU-143",
+            "VATEX-EU-143-1A",
+            "VATEX-EU-143-1B",
+            "VATEX-EU-143-1C",
+            "VATEX-EU-143-1D",
+            "VATEX-EU-143-1E",
+            "VATEX-EU-143-1F",
+            "VATEX-EU-143-1FA",
+            "VATEX-EU-143-1G",
+            "VATEX-EU-143-1H",
+            "VATEX-EU-143-1I",
+            "VATEX-EU-143-1J",
+            "VATEX-EU-143-1K",
+            "VATEX-EU-143-1L",
+            "VATEX-EU-144",
+            "VATEX-EU-146-1E",
+            "VATEX-EU-148",
+            "VATEX-EU-148-A",
+            "VATEX-EU-148-B",
+            "VATEX-EU-148-C",
+            "VATEX-EU-148-D",
+            "VATEX-EU-148-E",
+            "VATEX-EU-148-F",
+            "VATEX-EU-148-G",
+            "VATEX-EU-151",
+            "VATEX-EU-151-1A",
+            "VATEX-EU-151-1AA",
+            "VATEX-EU-151-1B",
+            "VATEX-EU-151-1C",
+            "VATEX-EU-151-1D",
+            "VATEX-EU-151-1E",
+            "VATEX-EU-153",
+            "VATEX-EU-159",
+            "VATEX-EU-309",
+            "VATEX-EU-AE",
+            "VATEX-EU-D",
+            "VATEX-EU-F",
+            "VATEX-EU-G",
+            "VATEX-EU-I",
+            "VATEX-EU-IC",
+            "VATEX-EU-J",
+            "VATEX-EU-O",
+            "VATEX-FR-FRANCHISE",
+            "VATEX-FR-CNWVAT",
+            "VATEX-FR-CGI261-1",
+            "VATEX-FR-CGI261-2",
+            "VATEX-FR-CGI261-3",
+            "VATEX-FR-CGI261-4",
+            "VATEX-FR-CGI261-5",
+            "VATEX-FR-CGI261-7",
+            "VATEX-FR-CGI261-8",
+            "VATEX-FR-CGI261A",
+            "VATEX-FR-CGI261B",
+            "VATEX-FR-CGI261C-1",
+            "VATEX-FR-CGI261C-2",
+            "VATEX-FR-CGI261C-3",
+            "VATEX-FR-CGI261D-1",
+            "VATEX-FR-CGI261D-1BIS",
+            "VATEX-FR-CGI261D-2",
+            "VATEX-FR-CGI261D-3",
+            "VATEX-FR-CGI261D-4",
+            "VATEX-FR-CGI261E-1",
+            "VATEX-FR-CGI261E-2",
+            "VATEX-FR-CGI277A",
+            "VATEX-FR-CGI275",
+            "VATEX-FR-298SEXDECIESA",
+            "VATEX-FR-CGI295",
+            "VATEX-FR-AE",
+            "VATEX-ES-N1",
+            "VATEX-ES-N2",
+            "VATEX-ES-IVA20",
+            "VATEX-ES-IVA21",
+            "VATEX-ES-IVA22",
+            "VATEX-ES-IVA23/24",
+            "VATEX-ES-IVA25",
+            "VATEX-ES-IVA140BIS",
+            "VATEX-ES-OTROS",
+            "VATEX-ES-IGIC1TR",
+            "VATEX-ES-IGIC11",
+            "VATEX-ES-IGIC12",
+            "VATEX-ES-IGIC13",
+            "VATEX-ES-IGIC25",
+            "VATEX-ES-IGIC47",
+            "VATEX-ES-IGIC90",
+            "VATEX-ES-IPSI7",
+            "VATEX-ES-IPSI8"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "liability_role": {
+      "type": "string",
+      "enum": ["seller", "deemed_supplier", "marketplace_facilitator", "reverse_charge_buyer"]
+    },
+    "buyer_status_basis": {
+      "type": "string",
+      "enum": ["tax_profile", "customer_account", "none"]
+    },
+    "tax_profile_ref": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "seller_tax_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "invoice_policy": {
+      "type": "string",
+      "enum": ["per_transaction", "periodic_summary", "none"]
+    },
+    "evidence_receipt": {
+      "type": "object",
+      "properties": {
+        "receipt_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        }
+      },
+      "required": ["receipt_id", "url"],
+      "additionalProperties": false
+    },
+    "rule_packs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "review_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      }
+    },
+    "resource": {
+      "type": "string",
+      "format": "uri"
+    },
+    "options": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "minLength": 1
+          },
+          "network": {
+            "type": "string",
+            "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$"
+          },
+          "pay_to": {
+            "type": "string",
+            "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}:[-.%a-zA-Z0-9]{1,128}$"
+          },
+          "payment": {
+            "type": "object",
+            "properties": {
+              "asset_id": {
+                "type": "string",
+                "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}\\/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$"
+              },
+              "amount_atomic": {
+                "type": "string",
+                "pattern": "^(0|[1-9]\\d{0,77})$"
+              },
+              "decimals": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 36
+              },
+              "display": {
+                "type": "string"
+              }
+            },
+            "required": ["asset_id", "amount_atomic", "decimals", "display"],
+            "additionalProperties": false
+          },
+          "price_split": {
+            "type": "object",
+            "properties": {
+              "net": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              },
+              "tax": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              }
+            },
+            "required": ["net", "tax"],
+            "additionalProperties": false
+          },
+          "tax": {
+            "type": "object",
+            "properties": {
+              "tax_currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "taxable_base": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              },
+              "tax_amount": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              },
+              "rate": {
+                "type": "string",
+                "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+              },
+              "fx": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "rate": {
+                        "type": "string",
+                        "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+                      },
+                      "source": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "rate_date": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      "method": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "anchor": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": ["rate", "source", "rate_date", "method", "anchor"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "valuation": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "method": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "rate": {
+                        "type": "string",
+                        "pattern": "^(?:-?(?:0|[1-9]\\d*)(?:\\.\\d*[1-9])?|-?[1-9]\\d*\\/[1-9]\\d*)$"
+                      },
+                      "source": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "as_of": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      "peg": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Z]{3}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "depeg": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["method", "rate", "source", "as_of", "peg", "depeg"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rounding_policy_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "tax_currency",
+              "taxable_base",
+              "tax_amount",
+              "rate",
+              "fx",
+              "valuation",
+              "rounding_policy_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": ["scheme", "network", "pay_to", "payment", "price_split", "tax"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "quote_id",
+    "state",
+    "use_policy",
+    "max_uses",
+    "issued_at",
+    "expires_at",
+    "status",
+    "facts_snapshot_hash",
+    "jurisdiction",
+    "tax_type",
+    "mechanism",
+    "vat_category",
+    "exemption_reason_code",
+    "liability_role",
+    "buyer_status_basis",
+    "tax_profile_ref",
+    "seller_tax_id",
+    "invoice_policy",
+    "evidence_receipt",
+    "rule_packs",
+    "review_reasons",
+    "resource",
+    "options"
+  ],
+  "additionalProperties": false
+}

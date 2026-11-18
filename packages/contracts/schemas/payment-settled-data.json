@@ -1,0 +1,180 @@
+{
+  "$id": "https://levyrail.com/schemas/payment-settled-data.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "protocol": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "const": "x402"
+        },
+        "version": {
+          "type": "number",
+          "const": 2
+        },
+        "scheme": {
+          "type": "string"
+        }
+      },
+      "required": ["name", "version", "scheme"],
+      "additionalProperties": false
+    },
+    "payment": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "pattern": "^(0|[1-9]\\d{0,77})$"
+            },
+            "asset": {
+              "type": "string",
+              "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}\\/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$"
+            },
+            "decimals": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 36
+            }
+          },
+          "required": ["value", "asset", "decimals"],
+          "additionalProperties": false
+        },
+        "network": {
+          "type": "string",
+          "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$"
+        },
+        "payer": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}:[-.%a-zA-Z0-9]{1,128}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "payee": {
+          "type": "string",
+          "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}:[-.%a-zA-Z0-9]{1,128}$"
+        },
+        "transaction_ref": {
+          "type": "object",
+          "properties": {
+            "tx_hash": {
+              "type": "string",
+              "minLength": 1
+            },
+            "log_index": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "finality_state": {
+              "type": "string",
+              "enum": ["submitted", "confirmed", "finalized"]
+            }
+          },
+          "required": ["tx_hash", "log_index", "finality_state"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["amount", "network", "payer", "payee", "transaction_ref"],
+      "additionalProperties": false
+    },
+    "quote_id": {
+      "type": ["string", "null"]
+    },
+    "option_index": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tax_profile_applied": {
+      "type": "boolean"
+    },
+    "quote_outcome": {
+      "type": "string",
+      "enum": ["bound", "gross_fallback", "blocked", "not_used"]
+    },
+    "commercial_context": {
+      "type": "object",
+      "properties": {
+        "resource": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["resource"],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "ip_country": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "declared_country": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "declared_tax_id": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["ip_country", "declared_country", "declared_tax_id"],
+      "additionalProperties": false
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "protocol",
+    "payment",
+    "quote_id",
+    "option_index",
+    "tax_profile_applied",
+    "quote_outcome",
+    "commercial_context",
+    "evidence",
+    "evidence_refs"
+  ],
+  "additionalProperties": false
+}

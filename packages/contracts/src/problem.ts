@@ -1,0 +1,111 @@
+import { z } from "zod";
+
+export const PROBLEM_BASE = "https://levyrail.com/problems/";
+
+/** Problem codes, their HTTP status and whether a retry may succeed. */
+export const PROBLEMS = {
+  validation_failed: { status: 400, title: "Request failed validation", retryable: false },
+  // draft-ietf-httpapi-idempotency-key-header-08 §6: missing 400, reused 422, in flight 409.
+  idempotency_key_missing: {
+    status: 400,
+    title: "Idempotency-Key header is missing",
+    retryable: false,
+  },
+  idempotency_key_reused: {
+    status: 422,
+    title: "Idempotency-Key was used with a different request",
+    retryable: false,
+  },
+  idempotency_key_in_flight: {
+    status: 409,
+    title: "A request with this Idempotency-Key is still being processed",
+    retryable: true,
+  },
+  unknown_asset: { status: 422, title: "Unknown asset", retryable: false },
+  quote_expired: { status: 409, title: "Quote has expired", retryable: false },
+  quote_amount_mismatch: {
+    status: 409,
+    title: "Payment does not match the quote",
+    retryable: false,
+  },
+  quote_already_bound: {
+    status: 409,
+    title: "Quote is already bound to a payment",
+    retryable: false,
+  },
+  quote_not_found: { status: 404, title: "Quote not found", retryable: false },
+  quote_snapshot_mismatch: { status: 409, title: "Quote facts no longer match", retryable: false },
+  tax_quote_unavailable: { status: 503, title: "Tax quote unavailable", retryable: true },
+  extension_version_unsupported: {
+    status: 400,
+    title: "Extension version not supported",
+    retryable: false,
+  },
+  unauthorized: { status: 401, title: "Authentication required", retryable: false },
+  forbidden_scope: { status: 403, title: "Credentials lack the required scope", retryable: false },
+  rate_limited: { status: 429, title: "Too many requests", retryable: true },
+  not_found: { status: 404, title: "Not found", retryable: false },
+  internal: { status: 500, title: "Internal error", retryable: true },
+} as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
+
+export type ProblemCode = keyof typeof PROBLEMS;
+export const PROBLEM_CODES = Object.keys(PROBLEMS) as ProblemCode[];
+
+/** RFC 9457 problem details with Levyrail extension members. */
+export const Problem = z
+  .object({
+    type: z.string().startsWith(PROBLEM_BASE),
+    title: z.string(),
+    status: z.number().int().min(400).max(599),
+    detail: z.string().optional(),
+    instance: z.string().optional(),
+    code: z.enum(PROBLEM_CODES as [ProblemCode, ...ProblemCode[]]),
+    retryable: z.boolean(),
+    errors: z.array(z.object({ path: z.string(), message: z.string() }).strict()).optional(),
+    remediation: z.string().optional(),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    const def = PROBLEMS[p.code];
+    if (p.type !== PROBLEM_BASE + p.code)
+      ctx.addIssue({ code: "custom", path: ["type"], message: "type must match code" });
+    if (p.status !== def.status)
+      ctx.addIssue({
+        code: "custom",
+        path: ["status"],
+        message: `status must be ${String(def.status)}`,
+      });
+  });
+export type Problem = z.infer<typeof Problem>;
+
+export const PROBLEM_CONTENT_TYPE = "application/problem+json";
+
+export function problem(
+  code: ProblemCode,
+  extra: {
+    detail?: string;
+    instance?: string;
+    errors?: { path: string; message: string }[];
+    remediation?: string;
+  } = {},
+): Problem {
+  const def = PROBLEMS[code];
+  return {
+    type: PROBLEM_BASE + code,
+    title: def.title,
+    status: def.status,
+    code,
+    retryable: def.retryable,
+    ...extra,
+  };
+}
+
+/** Turns zod issues into a `validation_failed` problem. */
+export function validationProblem(error: z.ZodError): Problem {
+  return problem("validation_failed", {
+    errors: error.issues.map((i) => ({
+      path: `$${i.path.map((p) => (typeof p === "number" ? `[${String(p)}]` : `.${String(p)}`)).join("")}`,
+      message: i.message,
+    })),
+  });
+}

@@ -1,0 +1,23 @@
+{
+  "name": "@levyrail/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Levyrail wire contracts: ids, canonical JSON, exact numbers, events, problems, webhooks.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage",
+    "contracts:schemas": "tsx src/schemas-cli.ts && prettier --write schemas"
+  },
+  "dependencies": {
+    "@levyrail/money": "workspace:*",
+    "zod": "^4.6.7",
+    "jose": "6.2.17"
+  },
+  "devDependencies": {
+    "@x402/core": "2.31.0",
+    "ajv": "8.20.0",
+    "standardwebhooks": "1.1.1"
+  }
+}
