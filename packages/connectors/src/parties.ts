@@ -81,6 +81,7 @@ export async function resolveBuyer(tx: Db, orgId: string, buyer: BuyerInput): Pr
     const linked = await tx
       .insert(identifiers)
       .values({
+        orgId,
         partyId: id,
         kind: "wallet",
         namespace: buyer.wallet.namespace,
@@ -88,9 +89,11 @@ export async function resolveBuyer(tx: Db, orgId: string, buyer: BuyerInput): Pr
       })
       .onConflictDoNothing()
       .returning({ id: identifiers.id });
-    // identifiers is unique on (kind, namespace, value) across all orgs (see decision note).
+    // Unique per (org, kind, namespace, value): a race inside this org may have linked it first.
     if (linked.length === 0)
-      warnings.push("buyer.wallet: already registered elsewhere; not linked");
+      warnings.push(
+        "buyer.wallet: already linked to another party of this organization; not linked",
+      );
   }
   return { id, warnings };
 }

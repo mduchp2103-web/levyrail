@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { Check, normalizeAddress, normalizeTaxId, parseTimestamp } from "../generic/v1.js";
+import { findByChainAndAddress } from "@levyrail/assets";
+import { Check, normalizeTaxId, parseTimestamp, parseWallet } from "../generic/v2.js";
 import {
   BatchError,
   type BuyerInput,
@@ -9,7 +10,6 @@ import {
   type NormalizedTransaction,
   type RawInput,
 } from "../types.js";
-import { findX402Asset } from "./assets.js";
 
 export const X402_SCHEMA = "levyrail.x402.v1";
 export const SIGNATURE_HEADER = "x-levyrail-signature";
@@ -107,14 +107,18 @@ export function validateX402(payload: unknown): X402Parsed | { reasons: string[]
   const settledNet = s && c.text(s, "network", "settlement.", true);
   const settledAmt = s && c.text(s, "amount", "settlement.", true);
 
-  const asset =
+  // Assets come from the asset registry (packages/assets). Testnet tokens carry no value.
+  const found =
     typeof network === "string" && typeof assetAddr === "string"
-      ? findX402Asset(network, assetAddr)
+      ? findByChainAndAddress(network, assetAddr)
       : undefined;
+  const asset = found?.testnet === false ? found : undefined;
   if (typeof network === "string" && typeof assetAddr === "string" && asset === undefined) {
     c.fail(
       "requirements.asset",
-      `${assetAddr} on ${network} is not a known asset; decimals are not guessed`,
+      found === undefined
+        ? `${assetAddr} on ${network} is not a known asset; decimals are not guessed`
+        : `${assetAddr} on ${network} is not a known asset for real payments: it is a testnet token`,
     );
   }
   if (typeof settledNet === "string" && typeof network === "string" && settledNet !== network) {
@@ -149,6 +153,11 @@ export function validateX402(payload: unknown): X402Parsed | { reasons: string[]
   }
 
   const payer = c.text(o, "payer", "", false);
+  // The buyer's wallet as a CAIP-10 account on the payment network.
+  const wallet =
+    typeof payer === "string" && typeof network === "string"
+      ? parseWallet(c, `${network}:${payer}`, "payer")
+      : null;
   const nonce = c.text(o, "nonce", "", false);
   const ev = c.object(o.evidence, "evidence", [
     "ip_country",
@@ -167,6 +176,7 @@ export function validateX402(payload: unknown): X402Parsed | { reasons: string[]
     minor === undefined ||
     typeof network !== "string" ||
     payer === undefined ||
+    wallet === undefined ||
     nonce === undefined ||
     ipCountry === undefined ||
     declared === undefined ||
@@ -184,14 +194,14 @@ export function validateX402(payload: unknown): X402Parsed | { reasons: string[]
   }
   // Wallet and tax id are self-reported or facilitator-reported: the party kind stays unknown.
   const buyer: BuyerInput | null =
-    payer === null && taxId === null
+    wallet === null && taxId === null
       ? null
       : {
           kind: "unknown",
           displayName: null,
           country: declared,
           taxId,
-          wallet: payer === null ? null : { namespace: network, address: normalizeAddress(payer) },
+          wallet,
         };
   const externalRef = `${network}:${tx}`;
   const evidence: EvidenceInput[] = [];
@@ -200,7 +210,7 @@ export function validateX402(payload: unknown): X402Parsed | { reasons: string[]
   if (declared !== null)
     evidence.push({ kind: "declared_country", value: declared, source: "buyer_header" });
   const keys: Record<string, string> = { tx_hash: tx, network };
-  if (payer !== null) keys.payer = normalizeAddress(payer);
+  if (wallet !== null) keys.payer = wallet.address;
   if (nonce !== null) keys.nonce = nonce;
   return {
     tx: {
@@ -209,7 +219,8 @@ export function validateX402(payload: unknown): X402Parsed | { reasons: string[]
       occurredAt: settledAt,
       kind: "sale",
       refundOf: null,
-      amount: { minor, asset },
+      amount: { minor, asset: { id: asset.asset_id, decimals: asset.decimals } },
+      assetRegistryVersion: asset.registry_version,
       supplyType: null,
       buyer,
       agent: null,

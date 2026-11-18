@@ -58,3 +58,34 @@ File `packages/assets/registry/assets.yaml`, phiên bản `2026-11-18.1`. Decima
 | 18 tiền pháp định ở câu Q05 (EUR, PLN, CZK, DKK, HUF, RON, SEK, GBP, CHF, NOK, AUD, NZD, SGD, JPY, KRW, CAD, INR, USD) | `swift:0/iso4217:<mã>`                                                                       | theo cột CcyMnrUnts (JPY, KRW = 0; còn lại = 2) | ISO 4217 List One (SIX Group)                                             | có                                                             |
 
 Stablecoin có `peg` (mã ISO 4217 + tỷ lệ danh nghĩa dạng chuỗi `"1"`). Peg chỉ là thông tin: định giá thuế luôn qua tỷ giá có nguồn, không giả định 1 USDC = 1 USD.
+
+## 5. Đổi code cũ sang định danh chuẩn (PR B, migration 0006)
+
+- **`@levyrail/money`:** `Asset` là `{ id, decimals }` (bỏ `code`). Bỏ hằng `ASSETS`: decimals chỉ lấy từ asset registry.
+- **`transactions`:**
+  - `asset_code` (ký hiệu) đổi thành `asset_id` (CAIP-19 dạng chuẩn, có CHECK theo cú pháp chung của CAIP-19);
+  - thêm `asset_registry_version` (not null); giữ `asset_decimals`.
+  - Dữ liệu cũ:
+    - tiền pháp định ánh xạ theo mã ISO và decimals;
+    - token chỉ ánh xạ được khi giao dịch là x402 và quan sát đầu tiên ghi `network`;
+    - còn lại migration **dừng và liệt kê** từng nhóm dòng không ánh xạ được, không đoán.
+- **`identifiers`:**
+  - **Vướng đã sửa:** `docs/decisions/2026-11-17-x402.md` ghi rằng khi một ví trả tiền cho hai bên bán, chỉ bên đầu tiên gắn được ví vào khách của mình.
+  - Bỏ unique toàn hệ thống `(kind, namespace, value)`; thêm `org_id` (trigger bắt buộc bằng `parties.org_id`, không đổi được); thêm unique `(org_id, kind, namespace, value)`.
+  - Row-level security nay lọc thẳng theo `org_id`.
+  - Ví (`kind = 'wallet'`): `namespace` là CAIP-2, `value` là địa chỉ dạng chuẩn (có CHECK).
+  - Ví cũ có namespace không phải CAIP-2 (ví dụ `base`) làm migration dừng kèm danh sách, không đoán.
+- **Connector chung: `levyrail.generic.v2`.**
+  - `asset` là chuỗi CAIP-19. Người gửi **không được** khai decimals: gửi object thì báo `invalid`.
+  - Tài sản không có trong registry → `invalid`. Thừa chữ số thập phân → `invalid`, không làm tròn.
+  - `buyer.wallet` là một chuỗi CAIP-10.
+  - Ở CSV, hai cột `asset` và `buyer.wallet` thay cho `asset.code`, `asset.decimals`, `buyer.wallet.namespace`, `buyer.wallet.address`; dùng cột cũ là lỗi cả file, kèm lời chỉ sang v2.
+  - **Payload `levyrail.generic.v1` → `invalid`**, lý do "use levyrail.generic.v2". Chưa có khách thật nào gửi v1, nên không cần giai đoạn chuyển tiếp.
+- **Connector x402:**
+  - tài sản lấy bằng `findByChainAndAddress(network, asset)`; lạ hoặc `testnet: true` → `invalid`;
+  - ví bên mua lưu dạng CAIP-10;
+  - định dạng sự kiện `levyrail.x402.v1` **không đổi**;
+  - `x402/assets.ts` đã xoá.
+- **`ingest.ts`:** ghi `asset_id` và `asset_registry_version`; so xung đột theo `asset_id`; refund hay chargeback phải cùng `asset_id` với sale.
+- **Scenarios:** `input.transaction.asset` phải là định danh có trong registry.
+- **Test quét mã nguồn** (`packages/assets/test/scan.test.ts`): ngoài registry, test/fixture, tài liệu và migration 0006, không file nào chứa địa chỉ hợp đồng token hay decimals của một tài sản cụ thể.

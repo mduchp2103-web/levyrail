@@ -1,3 +1,4 @@
+import { UnknownAssetError, getAsset } from "@levyrail/assets";
 import { type Rational, parseDecimal, rational } from "@levyrail/money";
 import { z } from "zod";
 
@@ -24,6 +25,19 @@ export const decimalString = z.unknown().transform((value, ctx): Rational => {
   } catch {
     ctx.addIssue({ code: "custom", message: `"${value}" is not a valid decimal number` });
     return z.NEVER;
+  }
+});
+
+/** A CAIP-19 asset id that is in the asset registry (never a symbol such as "USDC"). */
+const assetId = z.string().superRefine((value, ctx) => {
+  try {
+    getAsset(value);
+  } catch (e) {
+    if (!(e instanceof UnknownAssetError)) throw e;
+    ctx.addIssue({
+      code: "custom",
+      message: `"${value}" is not a CAIP-19 asset id in the asset registry (packages/assets/registry/assets.yaml)`,
+    });
   }
 });
 
@@ -113,7 +127,7 @@ const input = z.strictObject({
     rail: text,
     kind: z.enum(["sale", "refund", "chargeback"]),
     amount: decimalString,
-    asset: text,
+    asset: assetId,
     occurred_at: z.iso.datetime({ offset: true }),
     supply_type: text,
   }),

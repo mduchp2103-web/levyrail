@@ -5,7 +5,6 @@ export * from "./ingest.js";
 export * from "./summary.js";
 export * from "./run-csv.js";
 export { genericCsvConnector, genericJsonConnector } from "./generic/connector.js";
-export { SCHEMA_V1, parseTimestamp, validateV1 } from "./generic/v1.js";
+export { SCHEMA_V1, SCHEMA_V2, V1_REJECTED, parseTimestamp, validateV2 } from "./generic/v2.js";
 export { parseCsv } from "./generic/csv.js";
 export * from "./x402/connector.js";
-export { X402_ASSETS, findX402Asset } from "./x402/assets.js";

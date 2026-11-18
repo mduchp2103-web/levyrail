@@ -21,7 +21,7 @@ input:
     rail: x402_base
     kind: sale
     amount: "0.020000"
-    asset: USDC
+    asset: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
     occurred_at: "2027-03-04T10:15:00Z"
     supply_type: electronic_service
   evidence:

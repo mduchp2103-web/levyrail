@@ -146,7 +146,8 @@ async function store<Input>(
         externalRef: n.externalRef,
         occurredAt: n.occurredAt,
         amountMinor: n.amount.minor,
-        assetCode: n.amount.asset.code,
+        assetId: n.amount.asset.id,
+        assetRegistryVersion: n.assetRegistryVersion,
         assetDecimals: n.amount.asset.decimals,
         kind: n.kind,
         supplyType: n.supplyType,
@@ -217,7 +218,7 @@ async function refundOfOf(tx: Db, transactionId: string): Promise<string | null>
 }
 
 const show = (minor: bigint, decimals: number) =>
-  toDecimalString(amountToRational({ minor, asset: { code: "", decimals } }), decimals);
+  toDecimalString(amountToRational({ minor, asset: { id: "", decimals } }), decimals);
 
 /** Fields that define the transaction. Buyer, evidence and supply type may differ per source. */
 function diff(row: TxRow, rowRefundOf: string | null, n: NormalizedTransaction): ConflictField[] {
@@ -227,8 +228,8 @@ function diff(row: TxRow, rowRefundOf: string | null, n: NormalizedTransaction):
   };
   cmp(
     "asset",
-    `${row.assetCode}/${row.assetDecimals}`,
-    `${n.amount.asset.code}/${n.amount.asset.decimals}`,
+    `${row.assetId}/${row.assetDecimals}`,
+    `${n.amount.asset.id}/${n.amount.asset.decimals}`,
   );
   cmp(
     "amount",
@@ -256,8 +257,8 @@ async function checkRefund<Input>(
   const ref = n.refundOf ?? "";
   const sale = await findTransaction(tx, orgId, connector, ref, true);
   if (sale?.kind !== "sale") throw invalid(`refund_of: no sale "${ref}" in this organization`);
-  if (sale.assetCode !== n.amount.asset.code || sale.assetDecimals !== n.amount.asset.decimals) {
-    throw invalid(`asset: must match the sale (${sale.assetCode}/${sale.assetDecimals})`);
+  if (sale.assetId !== n.amount.asset.id || sale.assetDecimals !== n.amount.asset.decimals) {
+    throw invalid(`asset: must match the sale (${sale.assetId})`);
   }
   const [row] = await tx
     .select({ total: sql<string>`coalesce(sum(${transactions.amountMinor}), 0)::text` })
