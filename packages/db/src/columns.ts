@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { type AnyPgColumn, check, customType, timestamp, uuid } from "drizzle-orm/pg-core";
-import { uuidv7 } from "./uuid.js";
+import { uuidv7 } from "@levyrail/contracts";
 
 const INTEGER_NUMERIC = /^(-?\d+)(?:\.0+)?$/;
 

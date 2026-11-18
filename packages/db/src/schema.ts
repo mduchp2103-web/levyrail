@@ -385,34 +385,12 @@ export const rulePacks = pgTable(
   ],
 );
 
-export const taxDeterminations = pgTable(
-  "tax_determinations",
-  {
-    id: pk(),
-    transactionId: uuid("transaction_id")
-      .notNull()
-      .references(() => transactions.id),
-    rulePackId: uuid("rule_pack_id").references(() => rulePacks.id),
-    jurisdictionCode: text("jurisdiction_code")
-      .notNull()
-      .references(() => jurisdictions.code),
-    regime: taxRegime("regime").notNull(),
-    rateNum: bigNumeric("rate_num").notNull(),
-    rateDen: bigNumeric("rate_den").notNull(),
-    taxNum: bigNumeric("tax_num").notNull(),
-    taxDen: bigNumeric("tax_den").notNull(),
-    currency: text("currency").notNull(),
-    explanation: text("explanation").notNull(),
-    status: determinationStatus("status").notNull(),
-    computedAt: tstz("computed_at").notNull().defaultNow(),
-  },
-  (t) => [
-    index("tax_determinations_transaction_idx").on(t.transactionId, t.computedAt),
-    ...rationalChecks("tax_determinations", "rate", t.rateNum, t.rateDen),
-    ...rationalChecks("tax_determinations", "tax", t.taxNum, t.taxDen),
-  ],
-);
-
+/**
+ * A tax determination (V2.1). `basis = quote`: computed before payment for a quote;
+ * `basis = final`: computed from the real supply and tax point. A correction is a new row with
+ * `supersedes_id`. Amounts are exact rationals and present exactly when status is `calculated`.
+ * Defined after the quote and supply tables it references (see below).
+ */
 // ---------- Ledger (append-only, per-org sha256 hash chain) ----------
 export const ledgerEntries = pgTable(
   "ledger_entries",
@@ -899,5 +877,149 @@ export const quoteBindings = pgTable(
   (t) => [
     oneOf("quote_bindings", t.result, "result", QUOTE_BIND_RESULTS),
     index("quote_bindings_quote_idx").on(t.quoteId),
+  ],
+);
+
+// ---------- Determinations and seller tax settings (brief 11 PR D2) ----------
+
+export const DETERMINATION_STATUSES = [
+  "calculated",
+  "needs_review",
+  "pending_validation",
+  "unsupported",
+] as const;
+export const MECHANISMS = [
+  "standard",
+  "reduced",
+  "reverse_charge",
+  "exempt",
+  "out_of_scope",
+] as const;
+
+export const taxDeterminations = pgTable(
+  "tax_determinations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    basis: text("basis").notNull(),
+    quoteId: text("quote_id").references(() => taxQuotes.quoteId),
+    transactionId: uuid("transaction_id").references(() => transactions.id),
+    supplyId: uuid("supply_id").references(() => supplies.id),
+    supersedesId: uuid("supersedes_id").references((): AnyPgColumn => taxDeterminations.id),
+    status: text("status").notNull(),
+    liabilityRole: text("liability_role"),
+    liablePartyId: uuid("liable_party_id").references(() => parties.id),
+    jurisdiction: text("jurisdiction").notNull(),
+    taxType: text("tax_type").notNull(),
+    mechanism: text("mechanism"),
+    en16931Category: text("en16931_category"),
+    exemptionReasonCode: text("exemption_reason_code"),
+    rateNum: bigNumeric("rate_num"),
+    rateDen: bigNumeric("rate_den"),
+    taxableNum: bigNumeric("taxable_num"),
+    taxableDen: bigNumeric("taxable_den"),
+    taxableCurrency: text("taxable_currency"),
+    taxNum: bigNumeric("tax_num"),
+    taxDen: bigNumeric("tax_den"),
+    taxCurrency: text("tax_currency"),
+    taxInTaxCurrencyNum: bigNumeric("tax_in_tax_currency_num"),
+    taxInTaxCurrencyDen: bigNumeric("tax_in_tax_currency_den"),
+    fx: jsonb("fx"),
+    valuation: jsonb("valuation"),
+    factsSnapshotHash: text("facts_snapshot_hash"),
+    obligationSnapshotId: uuid("obligation_snapshot_id"),
+    rulePacks: jsonb("rule_packs").notNull().default([]),
+    explanationCodes: text("explanation_codes")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    reviewReasons: text("review_reasons")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    ruleRefs: jsonb("rule_refs").notNull().default([]),
+    engineVersion: text("engine_version").notNull(),
+    computedAt: tstz("computed_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("tax_determinations_transaction_idx").on(t.transactionId, t.computedAt),
+    index("tax_determinations_supply_idx").on(t.supplyId),
+    unique("tax_determinations_supersedes_id_key").on(t.supersedesId),
+    oneOf("tax_determinations", t.basis, "basis", ["quote", "final"]),
+    oneOf("tax_determinations", t.status, "status", DETERMINATION_STATUSES),
+    check(
+      "tax_determinations_mechanism_known",
+      sql`${t.mechanism} IS NULL OR ${t.mechanism} IN (${sql.raw(MECHANISMS.map((m) => `'${m}'`).join(", "))})`,
+    ),
+    check(
+      "tax_determinations_final_links",
+      sql`${t.basis} <> 'final' OR ${t.supplyId} IS NOT NULL OR ${t.transactionId} IS NOT NULL`,
+    ),
+    check("tax_determinations_quote_links", sql`${t.basis} <> 'quote' OR ${t.quoteId} IS NOT NULL`),
+    // Amounts exist exactly when the determination is calculated.
+    check(
+      "tax_determinations_amounts_iff_calculated",
+      sql`(${t.status} = 'calculated') = (${t.rateNum} IS NOT NULL AND ${t.rateDen} IS NOT NULL AND ${t.taxableNum} IS NOT NULL AND ${t.taxableDen} IS NOT NULL AND ${t.taxableCurrency} IS NOT NULL AND ${t.taxNum} IS NOT NULL AND ${t.taxDen} IS NOT NULL AND ${t.taxCurrency} IS NOT NULL AND ${t.taxInTaxCurrencyNum} IS NOT NULL AND ${t.taxInTaxCurrencyDen} IS NOT NULL AND ${t.mechanism} IS NOT NULL)`,
+    ),
+    check(
+      "tax_determinations_no_amounts_unless_calculated",
+      sql`${t.status} = 'calculated' OR (${t.rateNum} IS NULL AND ${t.rateDen} IS NULL AND ${t.taxableNum} IS NULL AND ${t.taxableDen} IS NULL AND ${t.taxableCurrency} IS NULL AND ${t.taxNum} IS NULL AND ${t.taxDen} IS NULL AND ${t.taxCurrency} IS NULL AND ${t.taxInTaxCurrencyNum} IS NULL AND ${t.taxInTaxCurrencyDen} IS NULL)`,
+    ),
+    ...rationalChecks("tax_determinations", "rate", t.rateNum, t.rateDen),
+    ...rationalChecks("tax_determinations", "taxable", t.taxableNum, t.taxableDen),
+    ...rationalChecks("tax_determinations", "tax", t.taxNum, t.taxDen),
+    ...rationalChecks(
+      "tax_determinations",
+      "tax_in_tax_currency",
+      t.taxInTaxCurrencyNum,
+      t.taxInTaxCurrencyDen,
+    ),
+    check(
+      "tax_determinations_facts_snapshot_hash_sha256",
+      sql`${t.factsSnapshotHash} IS NULL OR ${t.factsSnapshotHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+  ],
+);
+
+export const TAX_SETTING_KINDS = [
+  "fx_method",
+  "eu_b2c_destination_election",
+  "fallback_policy",
+  "quote_policy",
+] as const;
+
+/**
+ * A seller's tax settings, bitemporal and append-only: `valid_from`/`valid_to` is when the
+ * setting applies, `recorded_at` is when Levyrail learned it. Changing a setting adds a row and
+ * never changes what was known before (see getTaxSettingAt).
+ */
+export const taxSettings = pgTable(
+  "tax_settings",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    kind: text("kind").notNull(),
+    /** null = everywhere. */
+    jurisdiction: text("jurisdiction"),
+    value: jsonb("value").notNull(),
+    validFrom: tstz("valid_from").notNull(),
+    validTo: tstz("valid_to"),
+    approvedBy: text("approved_by").notNull(),
+    reference: text("reference"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("tax_settings_lookup_idx").on(t.orgId, t.kind, t.jurisdiction, t.validFrom),
+    oneOf("tax_settings", t.kind, "kind", TAX_SETTING_KINDS),
+    check("tax_settings_valid_range", sql`${t.validTo} IS NULL OR ${t.validTo} > ${t.validFrom}`),
+    check(
+      "tax_settings_jurisdiction_format",
+      sql`${t.jurisdiction} IS NULL OR ${t.jurisdiction} ~ '^[A-Z]{2}(-[A-Z0-9]{1,3})?$'`,
+    ),
   ],
 );
