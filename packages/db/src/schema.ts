@@ -441,3 +441,262 @@ export const ledgerEntries = pgTable(
     hexSha256Check("ledger_entries", t.hash, "hash"),
   ],
 );
+
+// ---------- Supply / Allocation / Settlement / Payout (brief 11 PR C; all append-only) ----------
+// Payment (`transactions`) ≠ supply ≠ settlement ≠ payout. Allocations tie payments to supplies.
+// A correction is a new row that references the old one. See docs/decisions/2026-11-18-dinh-danh-va-supply.md.
+
+const CAIP19 = "'^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$'";
+const CAIP2 = "'^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$'";
+const assetChecks = (table: string, id: AnyPgColumn, decimals: AnyPgColumn, prefix = "asset") => [
+  check(`${table}_${prefix}_id_caip19`, sql`${id} ~ ${sql.raw(CAIP19)}`),
+  check(`${table}_${prefix}_decimals_range`, sql`${decimals} BETWEEN 0 AND 36`),
+];
+const oneOf = (table: string, col: AnyPgColumn, name: string, values: readonly string[]) =>
+  check(
+    `${table}_${name}_known`,
+    sql`${col} IN (${sql.raw(values.map((v) => `'${v}'`).join(", "))})`,
+  );
+
+export const SUPPLY_EVENT_KINDS = ["fulfilled", "cancelled", "adjusted"] as const;
+export const ALLOCATION_KINDS = ["payment", "refund", "chargeback", "reversal"] as const;
+export const SETTLEMENT_KINDS = ["confirmed", "reversed"] as const;
+export const SETTLEMENT_FINALITY = ["reported", "pending", "confirmed", "finalized"] as const;
+export const SETTLEMENT_SOURCES = ["facilitator", "chain", "psp"] as const;
+export const PAYOUT_KINDS = ["initiated", "paid", "failed"] as const;
+
+/** One supply: one paid API call, or the usage of a period. */
+export const supplies = pgTable(
+  "supplies",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    externalRef: text("external_ref").notNull(),
+    suppliedAt: tstz("supplied_at").notNull(),
+    periodStart: tstz("period_start"),
+    periodEnd: tstz("period_end"),
+    supplyType: text("supply_type").notNull(),
+    description: text("description"),
+    /** Information only; the price below is the total for the supply. */
+    quantityNum: bigNumeric("quantity_num")
+      .notNull()
+      .default(sql`1`),
+    quantityDen: bigNumeric("quantity_den")
+      .notNull()
+      .default(sql`1`),
+    priceMinor: bigNumeric("price_minor").notNull(),
+    priceAssetId: text("price_asset_id").notNull(),
+    priceAssetDecimals: integer("price_asset_decimals").notNull(),
+    priceIncludesTax: boolean("price_includes_tax").notNull(),
+    buyerPartyId: uuid("buyer_party_id").references(() => parties.id),
+    agentId: uuid("agent_id").references(() => agents.id),
+    fulfillmentRef: text("fulfillment_ref"),
+    source: text("source").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("supplies_org_id_external_ref_key").on(t.orgId, t.externalRef),
+    integerCheck("supplies", t.priceMinor, "price_minor"),
+    check("supplies_price_minor_nonnegative", sql`${t.priceMinor} >= 0`),
+    ...rationalChecks("supplies", "quantity", t.quantityNum, t.quantityDen),
+    ...assetChecks("supplies", t.priceAssetId, t.priceAssetDecimals, "price_asset"),
+    check(
+      "supplies_period",
+      sql`(${t.periodStart} IS NULL) = (${t.periodEnd} IS NULL) AND (${t.periodStart} IS NULL OR ${t.periodStart} <= ${t.periodEnd})`,
+    ),
+  ],
+);
+
+export const supplyEvents = pgTable(
+  "supply_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    supplyId: uuid("supply_id")
+      .notNull()
+      .references(() => supplies.id),
+    kind: text("kind").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+    data: jsonb("data").notNull().default({}),
+    reason: text("reason"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("supply_events_supply_id_kind_occurred_at_key").on(t.supplyId, t.kind, t.occurredAt),
+    oneOf("supply_events", t.kind, "kind", SUPPLY_EVENT_KINDS),
+  ],
+);
+
+/** Ties a payment (transactions row) to a supply. Invariant kept by trigger: see migration. */
+export const allocations = pgTable(
+  "allocations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    transactionId: uuid("transaction_id")
+      .notNull()
+      .references(() => transactions.id),
+    supplyId: uuid("supply_id")
+      .notNull()
+      .references(() => supplies.id),
+    amountMinor: bigNumeric("amount_minor").notNull(),
+    assetId: text("asset_id").notNull(),
+    assetDecimals: integer("asset_decimals").notNull(),
+    kind: text("kind").notNull(),
+    reversesAllocationId: uuid("reverses_allocation_id").references(
+      (): AnyPgColumn => allocations.id,
+    ),
+    /** Supply price asset per 1 unit of the payment asset; only when the two differ. */
+    fxRateNum: bigNumeric("fx_rate_num"),
+    fxRateDen: bigNumeric("fx_rate_den"),
+    fxSource: text("fx_source"),
+    fxRef: text("fx_ref"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    integerCheck("allocations", t.amountMinor, "amount_minor"),
+    check("allocations_amount_minor_positive", sql`${t.amountMinor} > 0`),
+    ...assetChecks("allocations", t.assetId, t.assetDecimals),
+    oneOf("allocations", t.kind, "kind", ALLOCATION_KINDS),
+    check(
+      "allocations_reversal_reference",
+      sql`(${t.kind} = 'reversal') = (${t.reversesAllocationId} IS NOT NULL)`,
+    ),
+    check(
+      "allocations_fx_all_or_none",
+      sql`(${t.fxRateNum} IS NULL AND ${t.fxRateDen} IS NULL AND ${t.fxSource} IS NULL AND ${t.fxRef} IS NULL) OR (${t.fxRateNum} IS NOT NULL AND ${t.fxRateDen} IS NOT NULL AND ${t.fxSource} IS NOT NULL AND ${t.fxRef} IS NOT NULL AND ${t.fxRateNum} > 0 AND ${t.fxRateDen} > 0 AND ${t.fxRateNum} = trunc(${t.fxRateNum}) AND ${t.fxRateDen} = trunc(${t.fxRateDen}))`,
+    ),
+    // Natural keys: one allocation per (payment, supply, kind); one reversal per allocation.
+    unique("allocations_transaction_supply_kind_key").on(t.transactionId, t.supplyId, t.kind),
+    unique("allocations_reverses_allocation_id_key").on(t.reversesAllocationId),
+    index("allocations_supply_idx").on(t.supplyId),
+  ],
+);
+
+/** One recorded settlement state of a payment (one row per state, never updated). */
+export const settlements = pgTable(
+  "settlements",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    transactionId: uuid("transaction_id")
+      .notNull()
+      .references(() => transactions.id),
+    rail: rail("rail").notNull(),
+    network: text("network"),
+    settlementRef: text("settlement_ref").notNull(),
+    kind: text("kind").notNull(),
+    reversesSettlementId: uuid("reverses_settlement_id").references(
+      (): AnyPgColumn => settlements.id,
+    ),
+    grossMinor: bigNumeric("gross_minor").notNull(),
+    feeMinor: bigNumeric("fee_minor").notNull(),
+    netMinor: bigNumeric("net_minor").notNull(),
+    assetId: text("asset_id").notNull(),
+    assetDecimals: integer("asset_decimals").notNull(),
+    settledAt: tstz("settled_at").notNull(),
+    finality: text("finality").notNull(),
+    finalityDetails: jsonb("finality_details").notNull().default({}),
+    source: text("source").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("settlements_natural_key").on(
+      t.orgId,
+      t.rail,
+      t.settlementRef,
+      t.kind,
+      t.source,
+      t.finality,
+    ),
+    integerCheck("settlements", t.grossMinor, "gross_minor"),
+    integerCheck("settlements", t.feeMinor, "fee_minor"),
+    integerCheck("settlements", t.netMinor, "net_minor"),
+    check("settlements_fee_nonnegative", sql`${t.feeMinor} >= 0`),
+    check(
+      "settlements_net_is_gross_minus_fee",
+      sql`${t.netMinor} = ${t.grossMinor} - ${t.feeMinor}`,
+    ),
+    check(
+      "settlements_network_caip2",
+      sql`${t.network} IS NULL OR ${t.network} ~ ${sql.raw(CAIP2)}`,
+    ),
+    ...assetChecks("settlements", t.assetId, t.assetDecimals),
+    oneOf("settlements", t.kind, "kind", SETTLEMENT_KINDS),
+    oneOf("settlements", t.finality, "finality", SETTLEMENT_FINALITY),
+    oneOf("settlements", t.source, "source", SETTLEMENT_SOURCES),
+    check(
+      "settlements_reversal_reference",
+      sql`(${t.kind} = 'reversed') = (${t.reversesSettlementId} IS NOT NULL)`,
+    ),
+    index("settlements_transaction_idx").on(t.transactionId),
+  ],
+);
+
+export const payouts = pgTable(
+  "payouts",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    provider: text("provider").notNull(),
+    payoutRef: text("payout_ref").notNull(),
+    kind: text("kind").notNull(),
+    amountMinor: bigNumeric("amount_minor").notNull(),
+    feeMinor: bigNumeric("fee_minor").notNull(),
+    assetId: text("asset_id").notNull(),
+    assetDecimals: integer("asset_decimals").notNull(),
+    paidAt: tstz("paid_at"),
+    bankStatementRef: text("bank_statement_ref"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("payouts_org_id_provider_payout_ref_kind_key").on(
+      t.orgId,
+      t.provider,
+      t.payoutRef,
+      t.kind,
+    ),
+    integerCheck("payouts", t.amountMinor, "amount_minor"),
+    integerCheck("payouts", t.feeMinor, "fee_minor"),
+    check("payouts_amount_nonnegative", sql`${t.amountMinor} >= 0`),
+    check("payouts_fee_nonnegative", sql`${t.feeMinor} >= 0`),
+    ...assetChecks("payouts", t.assetId, t.assetDecimals),
+    oneOf("payouts", t.kind, "kind", PAYOUT_KINDS),
+  ],
+);
+
+/**
+ * Which settlements a payout paid out. A settlement belongs to at most one payout: items hang on
+ * the payout's first recorded row (usually `initiated`); later rows of the same payout_ref
+ * (`paid`, `failed`) are state changes of that same payout.
+ */
+export const payoutItems = pgTable(
+  "payout_items",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    payoutId: uuid("payout_id")
+      .notNull()
+      .references(() => payouts.id),
+    settlementId: uuid("settlement_id")
+      .notNull()
+      .references(() => settlements.id),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("payout_items_settlement_id_key").on(t.settlementId),
+    index("payout_items_payout_idx").on(t.payoutId),
+  ],
+);
