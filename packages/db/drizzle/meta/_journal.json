@@ -43,6 +43,13 @@
       "when": 1794942645291,
       "tag": "0005_tax_id_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794989851787,
+      "tag": "0006_asset_ids_wallets_per_org",
+      "breakpoints": true
     }
   ]
 }

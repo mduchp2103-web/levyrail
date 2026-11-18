@@ -37,7 +37,8 @@ const newTx = (orgId: string, ref: string) => ({
   externalRef: ref,
   occurredAt: new Date("2026-11-17T10:00:00Z"),
   amountMinor: 1n,
-  assetCode: "EUR",
+  assetId: "swift:0/iso4217:EUR",
+  assetRegistryVersion: "2026-11-18.1",
   assetDecimals: 2,
   kind: "sale" as const,
 });

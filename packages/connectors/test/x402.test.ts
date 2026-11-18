@@ -118,7 +118,8 @@ describe("4. x402 connector on PGlite", () => {
       rail: "x402",
       externalRef: "eip155:8453:0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
       amountMinor: 10_000n,
-      assetCode: "USDC",
+      assetId: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      assetRegistryVersion: "2026-11-18.1",
       assetDecimals: 6,
       kind: "sale",
       occurredAt: NOW,
@@ -171,7 +172,9 @@ describe("4. x402 connector on PGlite", () => {
       externalRef:
         "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW",
       amountMinor: 1000n,
-      assetCode: "USDC",
+      assetId:
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      assetRegistryVersion: "2026-11-18.1",
       assetDecimals: 6,
     });
     expect(await t.db.select().from(identifiers)).toMatchObject([

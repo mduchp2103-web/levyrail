@@ -50,6 +50,9 @@ importers:
 
   packages/connectors:
     dependencies:
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../assets
       '@levyrail/db':
         specifier: workspace:*
         version: link:../db
@@ -167,6 +170,9 @@ importers:
 
   packages/scenarios:
     dependencies:
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../assets
       '@levyrail/money':
         specifier: workspace:*
         version: link:../money

@@ -70,15 +70,13 @@ const PLAIN_COLUMNS: ReadonlySet<string> = new Set([
   "refund_of",
   "amount",
   "supply_type",
-  "asset.code",
-  "asset.decimals",
+  "asset",
   "buyer.kind",
   "buyer.display_name",
   "buyer.country",
   "buyer.tax_id.jurisdiction",
   "buyer.tax_id.value",
-  "buyer.wallet.namespace",
-  "buyer.wallet.address",
+  "buyer.wallet",
   "agent.external_ref",
   "agent.source",
 ]);
@@ -86,6 +84,12 @@ const EVIDENCE_COLUMNS: ReadonlySet<string> = new Set(
   evidenceKind.enumValues.map((k) => `evidence.${k}`),
 );
 const KEY_COLUMN = /^correlation_keys\.[^.]+$/;
+const V1_COLUMNS: ReadonlySet<string> = new Set([
+  "asset.code",
+  "asset.decimals",
+  "buyer.wallet.namespace",
+  "buyer.wallet.address",
+]);
 
 /** Throws `BatchError` for an unknown or repeated column: a bad header affects every row. */
 export function checkHeader(header: readonly string[]): void {
@@ -93,6 +97,11 @@ export function checkHeader(header: readonly string[]): void {
   for (const col of header) {
     if (seen.has(col)) throw new BatchError(`CSV header: column "${col}" appears twice`);
     seen.add(col);
+    if (V1_COLUMNS.has(col)) {
+      throw new BatchError(
+        `CSV header: column "${col}" is levyrail.generic.v1; use levyrail.generic.v2 columns "asset" (CAIP-19 id, decimals from the asset registry) and "buyer.wallet" (CAIP-10 account)`,
+      );
+    }
     if (!PLAIN_COLUMNS.has(col) && !EVIDENCE_COLUMNS.has(col) && !KEY_COLUMN.test(col)) {
       throw new BatchError(`CSV header: unknown column "${col}"`);
     }
@@ -103,8 +112,8 @@ export function checkHeader(header: readonly string[]): void {
 
 type Obj = Record<string, unknown>;
 
-/** Builds the JSON (v1) shape from a CSV row. Empty cells mean "no value". */
-export function csvRowToV1(row: Readonly<Record<string, string>>): Obj {
+/** Builds the JSON (v2) shape from a CSV row. Empty cells mean "no value". */
+export function csvRowToV2(row: Readonly<Record<string, string>>): Obj {
   const out: Obj = {};
   const evidence: Obj[] = [];
   for (const [col, cell] of Object.entries(row)) {
@@ -117,8 +126,7 @@ export function csvRowToV1(row: Readonly<Record<string, string>>): Obj {
       });
       continue;
     }
-    // asset.decimals is a count, not money; anything not all digits stays a string and fails.
-    const value = col === "asset.decimals" && /^\d{1,2}$/.test(cell) ? Number(cell) : cell;
+    const value = cell;
     const path = col.startsWith("correlation_keys.")
       ? ["correlation_keys", col.slice("correlation_keys.".length)]
       : col.split(".");

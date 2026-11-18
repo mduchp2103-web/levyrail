@@ -37,7 +37,8 @@ const tx = (externalRef: string, amountMinor: bigint) => ({
   externalRef,
   occurredAt: new Date("2026-11-17T10:00:00Z"),
   amountMinor,
-  assetCode: "ETH",
+  assetId: "eip155:8453/slip44:60",
+  assetRegistryVersion: "2026-11-18.1",
   assetDecimals: 18,
   kind: "sale" as const,
 });
@@ -88,8 +89,8 @@ describe("constraints", () => {
   it("rejects a non-integer money value", async () => {
     await expect(
       client.query(
-        `insert into transactions (id, org_id, rail, external_ref, occurred_at, amount_minor, asset_code, asset_decimals, kind)
-         values ($1, $2, 'x402', 'frac', now(), 1.5, 'EUR', 2, 'sale')`,
+        `insert into transactions (id, org_id, rail, external_ref, occurred_at, amount_minor, asset_id, asset_registry_version, asset_decimals, kind)
+         values ($1, $2, 'x402', 'frac', now(), 1.5, 'swift:0/iso4217:EUR', '2026-11-18.1', 2, 'sale')`,
         [uuidv7(), orgId],
       ),
     ).rejects.toThrow(/transactions_amount_minor_integer/);

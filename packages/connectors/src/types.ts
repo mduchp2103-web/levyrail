@@ -24,6 +24,7 @@ export interface BuyerInput {
   readonly displayName: string | null;
   readonly country: string | null;
   readonly taxId: { readonly jurisdiction: string; readonly value: string } | null;
+  /** A CAIP-10 account: namespace = CAIP-2 chain id, address in canonical form. */
   readonly wallet: { readonly namespace: string; readonly address: string } | null;
 }
 
@@ -41,7 +42,9 @@ export interface NormalizedTransaction {
   readonly kind: TransactionKind;
   /** `external_ref` of the sale a refund or chargeback reverses; null for a sale. */
   readonly refundOf: string | null;
+  /** `amount.asset.id` is a canonical CAIP-19 id; its decimals come from this registry version. */
   readonly amount: Amount;
+  readonly assetRegistryVersion: string;
   readonly supplyType: string | null;
   readonly buyer: BuyerInput | null;
   readonly agent: AgentInput | null;
