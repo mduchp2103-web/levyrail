@@ -187,8 +187,11 @@ async function main(): Promise<number> {
     }
     case "activate": {
       const file = positional[0];
-      if (file === undefined) throw new Error("usage: knowledge:activate <profile file>");
-      const { ok, issues } = activateProfile(dirs, file);
+      if (file === undefined)
+        throw new Error("usage: knowledge:activate <profile file> [--accept-open]");
+      const { ok, issues } = activateProfile(dirs, file, {
+        acceptOpen: args.includes("--accept-open"),
+      });
       console.log(
         ok ? `✓ ${file} is now active` : `✗ ${file} cannot be activated:\n${formatIssues(issues)}`,
       );
