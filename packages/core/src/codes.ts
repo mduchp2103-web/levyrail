@@ -154,6 +154,11 @@ export const CODES = {
     kind: "explanation",
     description: "Converted to the tax currency with the exchange rate the rules require.",
   },
+  FX_ANCHOR_INVOICE_DATE: {
+    kind: "explanation",
+    description:
+      "Invoice issued before the tax point: the rate is anchored on the invoice date (fx.invoice.date_anchor).",
+  },
   FX_PENDING: {
     kind: "explanation",
     description:
@@ -333,7 +338,7 @@ export const CODES = {
   FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING: {
     kind: "needs_review",
     description:
-      "Invoice issued before the tax point; the rule pack has no field for that date rule yet.",
+      "Invoice issued before the tax point, and the rule pack does not say which day anchors the rate (fx.invoice.date_anchor missing, needs_review or other).",
   },
   FX_ECB_ELECTION_NOT_ALLOWED: {
     kind: "needs_review",

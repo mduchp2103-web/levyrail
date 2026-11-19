@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { equals, parseDecimal } from "@levyrail/money";
 import type { Question } from "../questions.js";
 import { type KnowledgeDirs, normalizeWhitespace, toYaml } from "./dirs.js";
+import { fieldRequiredAt } from "../questions.js";
 import { FIELDS_REQUIRED_FROM, type RunAnswer, type RunFile, promptGeneration } from "./runs.js";
 import { sameFieldValue } from "../fields.js";
 
@@ -96,7 +97,10 @@ export function compareRuns(
     if (x.status === "not_found") return { ...base, outcome: "agree" };
     if (basis === "value")
       return { ...base, outcome: compareValues(q.answer_type, x.value, y.value) };
+    // Fields that one of the runs was not asked for are not compared.
+    const generation = Math.min(promptGeneration(a), promptGeneration(b));
     const differ = q.fields
+      .filter((f) => fieldRequiredAt(f, generation))
       .filter((f) => !sameFieldValue(f, x.fields?.[f.key], y.fields?.[f.key]))
       .map((f) => f.key);
     return { ...base, outcome: differ.length === 0 ? "agree" : "disagree", fields_differ: differ };

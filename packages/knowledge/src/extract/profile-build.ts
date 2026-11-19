@@ -4,11 +4,11 @@ import { parse } from "yaml";
 import { loadCatalog } from "../catalog.js";
 import type { Issue } from "../issues.js";
 import { type Profile, checkProfile, profileSchema } from "../profiles.js";
-import { applicableQuestions, loadQuestions } from "../questions.js";
+import { BASE_FIELDS_GENERATION, applicableQuestions, loadQuestions } from "../questions.js";
 import type { Adjudication } from "./adjudicate.js";
 import { compareRuns } from "./compare.js";
 import { type KnowledgeDirs, isoDay, toYaml } from "./dirs.js";
-import { type RunAnswer, type RunFile } from "./runs.js";
+import { type RunAnswer, type RunFile, promptGeneration } from "./runs.js";
 import { type Finding, PinnedTexts, checkCitation } from "./verify.js";
 
 type ProfileAnswer = Profile["answers"][number];
@@ -136,6 +136,9 @@ export function buildProfile(
     jurisdiction: jur,
     version,
     status: "draft",
+    ...(Math.min(promptGeneration(runA), promptGeneration(runB)) > BASE_FIELDS_GENERATION
+      ? { fields_generation: Math.min(promptGeneration(runA), promptGeneration(runB)) }
+      : {}),
     answers,
     open_questions: open,
   };

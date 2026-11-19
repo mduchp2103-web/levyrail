@@ -119,6 +119,23 @@ export class Trace {
     return rv.value;
   }
 
+  /**
+   * Reads a value only if the pack holds it as `ok`; otherwise undefined, without halting. For a
+   * rule the engine can replace by a more cautious stop of its own.
+   */
+  peek(pack: RulePack, path: string): unknown {
+    let node: unknown = pack;
+    for (const part of path.split(".")) {
+      node =
+        typeof node === "object" && node !== null
+          ? (node as Record<string, unknown>)[part]
+          : undefined;
+    }
+    const rv = node as RuleValue | undefined;
+    if (rv === undefined || typeof rv !== "object" || rv.status !== "ok") return undefined;
+    return this.value(pack, path);
+  }
+
   /** The rule_id of a value (read through `value` first, so it is in the refs). */
   ruleId(pack: RulePack, path: string): string {
     this.value(pack, path);

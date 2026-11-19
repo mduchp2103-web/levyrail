@@ -1,15 +1,43 @@
 import { equals, parseDecimal } from "@levyrail/money";
-import type { QuestionField } from "./questions.js";
+import { type QuestionField, type TableColumn, fieldRequiredAt } from "./questions.js";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** ISO 8601 duration, date part only: P1M, P10Y, P15D, P1Y6M. */
 const DURATION = /^P(?!$)(\d+Y)?(\d+M)?(\d+W)?(\d+D)?$/;
 const COUNTRY = /^([A-Z]{2}|EU)$/;
 
+/** Why one table row is not valid, or undefined: every column present, null or of its type. */
+function rowProblem(columns: readonly TableColumn[], row: unknown): string | undefined {
+  if (typeof row !== "object" || row === null || Array.isArray(row)) return "must be an object";
+  const known = new Set(columns.map((c) => c.key));
+  const extra = Object.keys(row).filter((k) => !known.has(k));
+  if (extra.length > 0) return `unknown column ${extra.join(", ")}`;
+  for (const c of columns) {
+    if (!(c.key in row)) return `missing column ${c.key} (give a value or null)`;
+    const v = (row as Record<string, unknown>)[c.key];
+    if (v === null) continue;
+    const problem = fieldProblem(c, v);
+    if (problem !== undefined) return `${c.key}: ${problem}`;
+  }
+  return undefined;
+}
+
 /** Why `value` is not valid for `field`, or undefined. `null` is handled by the caller. */
-export function fieldProblem(field: QuestionField, value: unknown): string | undefined {
+export function fieldProblem(
+  field: QuestionField | TableColumn,
+  value: unknown,
+): string | undefined {
   const values = field.values ?? [];
   switch (field.type) {
+    case "table": {
+      if (!Array.isArray(value)) return "must be a list of rows";
+      const columns = "columns" in field ? (field.columns ?? []) : [];
+      for (const [i, row] of value.entries()) {
+        const problem = rowProblem(columns, row);
+        if (problem !== undefined) return `row ${String(i + 1)}: ${problem}`;
+      }
+      return undefined;
+    }
     case "enum":
       return typeof value === "string" && values.includes(value)
         ? undefined
@@ -57,11 +85,41 @@ const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
 const asSet = (v: unknown): Set<string> =>
   new Set((Array.isArray(v) ? v : []).map((x) => normalize(String(x))));
 
+/** A row in a canonical form: columns in schema order, each value normalised by its type. */
+function rowKey(columns: readonly TableColumn[], row: unknown): string {
+  const r = (row ?? {}) as Record<string, unknown>;
+  return JSON.stringify(
+    columns.map((c) => {
+      const v = r[c.key] ?? null;
+      if (v === null) return null;
+      if (c.type === "decimal" && typeof v === "string") {
+        try {
+          const q = parseDecimal(v);
+          return `${String(q.num)}/${String(q.den)}`;
+        } catch {
+          return v;
+        }
+      }
+      if (c.type === "country_list") return [...asSet(v)].sort();
+      if (c.type === "text" && typeof v === "string") return normalize(v);
+      return v;
+    }),
+  );
+}
+
 /** Exact comparison by field type: decimals as fractions, lists as sets. null equals only null. */
 export function sameFieldValue(field: QuestionField, a: unknown, b: unknown): boolean {
   if (a === null || a === undefined || b === null || b === undefined)
     return (a ?? null) === (b ?? null);
   switch (field.type) {
+    case "table": {
+      // Rows compared as a multiset: order does not matter, duplicates do.
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      const cols = field.columns ?? [];
+      const ka = a.map((r) => rowKey(cols, r)).sort();
+      const kb = b.map((r) => rowKey(cols, r)).sort();
+      return ka.every((k, i) => k === kb[i]);
+    }
     case "decimal":
       try {
         return (
@@ -95,6 +153,8 @@ export function checkFields(
   fields: readonly QuestionField[],
   values: Record<string, unknown> | undefined,
   nullReasons: Record<string, string> | undefined,
+  /** Prompt generation of the answer: fields introduced later may be left out. */
+  generation = Number.POSITIVE_INFINITY,
 ): FieldIssue[] {
   const issues: FieldIssue[] = [];
   const given = values ?? {};
@@ -104,6 +164,7 @@ export function checkFields(
   }
   for (const f of fields) {
     if (!(f.key in given)) {
+      if (!fieldRequiredAt(f, generation)) continue;
       issues.push({ key: f.key, message: "missing (give a value, or null with a reason)" });
       continue;
     }

@@ -4,8 +4,9 @@ import { parseDecimal } from "@levyrail/money";
 import { z } from "zod";
 import type { Catalog } from "./catalog.js";
 import { checkFields } from "./fields.js";
+import { reviewSchema } from "./rulepack/schema.js";
 import { type Issue, readYaml } from "./issues.js";
-import { type Question, applicableQuestions } from "./questions.js";
+import { BASE_FIELDS_GENERATION, type Question, applicableQuestions } from "./questions.js";
 
 export const MAX_QUOTE_LENGTH = 300;
 
@@ -49,6 +50,13 @@ export const profileSchema = z.strictObject({
    * questions (not found, unresolved), whose RulePack values are needs_review. Never pending ones.
    */
   open_questions_accepted: z.boolean().optional(),
+  /**
+   * Prompt generation of the runs the answers come from (lowest of the two). Fields introduced
+   * by a later prompt (`since`) are not required. Missing = 2 (extract-v2).
+   */
+  fields_generation: z.int().min(1).optional(),
+  /** How the profile was checked; compiled into the RulePack's `meta.review`. */
+  review: reviewSchema.optional(),
   answers: z.array(answerSchema),
   /**
    * Questions left without an answer, with the reason. `kind` says whether the question is
@@ -143,7 +151,12 @@ export function checkProfile(
       // extract-v2 answers: `value` is the plain-text answer; typed data live in `fields`.
       if (typeof a.value !== "string" || a.value.trim() === "")
         issues.push({ file, field: `${at}.value`, message: "value must be a plain-text answer" });
-      for (const i of checkFields(q.fields, a.fields, a.null_reasons))
+      for (const i of checkFields(
+        q.fields,
+        a.fields,
+        a.null_reasons,
+        p.fields_generation ?? BASE_FIELDS_GENERATION,
+      ))
         issues.push({ file, field: `${at}.fields.${i.key}`, message: i.message });
     } else {
       const problem = valueProblem(q, a.value);

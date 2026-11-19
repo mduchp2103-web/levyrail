@@ -14,15 +14,60 @@ export const FIELD_TYPES = [
   "integer",
   "country_list",
   "text",
+  "table",
 ] as const;
+
+/** Column types of a `table` field: every scalar field type. */
+export const COLUMN_TYPES = [
+  "enum",
+  "decimal",
+  "boolean",
+  "date",
+  "duration",
+  "integer",
+  "country_list",
+  "text",
+] as const;
+
+const columnSchema = z
+  .strictObject({
+    key: z.string().regex(/^[a-z][a-z0-9_]*$/, "column key must be snake_case"),
+    type: z.enum(COLUMN_TYPES),
+    values: z.array(z.string().min(1)).min(1).optional(),
+  })
+  .superRefine((c, ctx) => {
+    if (c.type === "enum" && (c.values === undefined || !c.values.includes("other")))
+      ctx.addIssue({
+        code: "custom",
+        message: `${c.key}: an enum column needs values with "other"`,
+      });
+    if (c.type !== "enum" && c.values !== undefined)
+      ctx.addIssue({ code: "custom", message: `${c.key}: only enum columns take values` });
+  });
+
+export type TableColumn = z.output<typeof columnSchema>;
+
+/** Prompt generation that answers every field without `since` (extract-v2). */
+export const BASE_FIELDS_GENERATION = 2;
 
 const fieldSchema = z
   .strictObject({
     key: z.string().regex(/^[a-z][a-z0-9_]*$/, "field key must be snake_case"),
     type: z.enum(FIELD_TYPES),
     values: z.array(z.string().min(1)).min(1).optional(),
+    /** table: the typed columns of each row. */
+    columns: z.array(columnSchema).min(1).optional(),
+    /**
+     * First extract prompt generation that asks for this field (e.g. 3 = extract-v3). Answers
+     * from earlier prompts may leave it out; the RulePack value is then needs_review.
+     */
+    since: z.int().min(3).optional(),
   })
   .superRefine((f, ctx) => {
+    if ((f.type === "table") !== (f.columns !== undefined))
+      ctx.addIssue({ code: "custom", message: `${f.key}: columns go with type table only` });
+    if (f.columns !== undefined && new Set(f.columns.map((c) => c.key)).size !== f.columns.length)
+      ctx.addIssue({ code: "custom", message: `${f.key}: column keys must be unique` });
     const needsValues = f.type === "enum" || f.type === "enum_list";
     if (needsValues && f.values === undefined) {
       ctx.addIssue({ code: "custom", message: `${f.key}: ${f.type} needs values` });
@@ -81,3 +126,7 @@ export function loadQuestions(file: string): { questions: Question[]; issues: Is
 /** Questions that apply to a jurisdiction with this tax type. */
 export const applicableQuestions = (questions: readonly Question[], taxType: string): Question[] =>
   questions.filter((q) => q.applies_to === "all" || q.applies_to === taxType);
+
+/** Whether answers from prompt generation `generation` must fill `field`. */
+export const fieldRequiredAt = (field: QuestionField, generation: number): boolean =>
+  (field.since ?? BASE_FIELDS_GENERATION) <= generation;

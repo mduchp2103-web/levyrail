@@ -80,6 +80,8 @@ export function checkAnswer(
   catalog: Catalog,
   texts: PinnedTexts,
   requireFields = false,
+  /** Prompt generation of the answer: fields introduced later may be left out. */
+  generation = Number.POSITIVE_INFINITY,
 ): Finding[] {
   const out: Finding[] = [];
   const err = (code: string, message: string) =>
@@ -102,7 +104,7 @@ export function checkAnswer(
     }
     if (a.citations.length === 0) err("no_citation", "an answer needs at least one citation");
     if (requireFields || a.fields !== undefined) {
-      for (const i of checkFields(q.fields, a.fields, a.null_reasons))
+      for (const i of checkFields(q.fields, a.fields, a.null_reasons, generation))
         err("bad_field", `fields.${i.key}: ${i.message}`);
     }
     const tiers = a.citations
@@ -176,6 +178,7 @@ export function verifyRun(dirs: KnowledgeDirs, file: string): RunVerification {
         catalog,
         texts,
         promptGeneration(run) >= FIELDS_REQUIRED_FROM,
+        promptGeneration(run),
       ),
     );
   }
@@ -264,3 +267,7 @@ export function verifyAdjudication(dirs: KnowledgeDirs, file: string): { finding
   }
   return { findings };
 }
+
+/** adjudicate-vN decides between extract-vN runs: its new answers fill the same fields. */
+export const adjudicationGeneration = (promptVersion: string): number =>
+  Number(/^adjudicate-v(\d+)$/.exec(promptVersion)?.[1] ?? Number.POSITIVE_INFINITY);

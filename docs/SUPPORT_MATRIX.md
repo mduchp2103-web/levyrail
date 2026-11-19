@@ -59,7 +59,7 @@ Kết quả: `calculated`: tính ra kết quả; `needs_review`: dừng, cần n
 |---|---|---|---|
 | Chưa có tỷ giá sang tiền khai thuế | `calculated` | `FX_PENDING` | No exchange rate given: conversion to the tax currency happens when the document is issued. |
 | Người bán chọn tỷ giá theo thuế thu nhập | `needs_review` | `FX_INCOME_TAX_METHOD_NOT_SUPPORTED` | The seller chose the income-tax exchange-rate method; the rule pack has no field for it yet. |
-| Hoá đơn lập trước tax point | `needs_review` | `FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING` | Invoice issued before the tax point; the rule pack has no field for that date rule yet. |
+| Hoá đơn lập trước tax point | `needs_review` | `FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING` | Invoice issued before the tax point, and the rule pack does not say which day anchors the rate (fx.invoice.date_anchor missing, needs_review or other). |
 | Trả bằng crypto mà không có định giá | `needs_review` | `VALUATION_MISSING` | Paid in a crypto-asset but no valuation in fiat money was given. |
 | Báo giá với định giá tạm | `calculated` | `PROVISIONAL_VALUATION` | Quote: crypto consideration valued provisionally at quote time, not at the tax point. |
 

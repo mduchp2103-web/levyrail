@@ -10,6 +10,7 @@ import {
   MAPPING,
   type RulePack,
   type RulePackFile,
+  RULEPACK_SCHEMA_VERSION,
   type RuleValue,
   rulePackSchema,
 } from "./schema.js";
@@ -111,6 +112,8 @@ export function compileProfile(
       source_profile_version: p.version,
       profile_hash: sha256(raw),
       compiler_version: COMPILER_VERSION,
+      schema_version: RULEPACK_SCHEMA_VERSION,
+      ...(p.review === undefined ? {} : { review: p.review }),
     },
   };
   const review: string[] = [];
