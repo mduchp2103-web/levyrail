@@ -1,6 +1,7 @@
 ALTER TABLE "payout_items" DROP CONSTRAINT "payout_items_settlement_id_key";--> statement-breakpoint
 CREATE INDEX "payout_items_settlement_idx" ON "payout_items" USING btree ("settlement_id");--> statement-breakpoint
-ALTER TABLE "payout_items" ADD CONSTRAINT "payout_items_payout_id_settlement_id_key" UNIQUE("payout_id","settlement_id");--> statement-breakpoint
+ALTER TABLE "payout_items" ADD CONSTRAINT "payout_items_payout_id_settlement_id_key" UNIQUE("payout_id","settlement_id");
+--> statement-breakpoint
 -- Founder decision 2026-11-19: a settlement belongs to at most one payout that has NOT failed.
 -- A payout is all rows of one (org, provider, payout_ref); its state is its latest row. When that
 -- is `failed`, its settlements may be put into a new payout. Nothing is removed (append-only).

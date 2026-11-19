@@ -119,7 +119,7 @@ supply_events ──► supplies ◄── allocations ──► transactions (p
 - **Payout:**
   - Lần chuyển tiền về bên bán, gồm các dòng `initiated`, `paid`, `failed`.
   - `payout_items` gắn settlement vào payout.
-  - **Sửa theo quyết định của founder ngày 19/11/2026 (migration 0011):** một settlement thuộc tối đa một payout **chưa thất bại**.
+  - **Sửa theo quyết định của founder ngày 19/11/2026 (migration 0012):** một settlement thuộc tối đa một payout **chưa thất bại**.
     - Một payout là mọi dòng cùng `(org, provider, payout_ref)`; trạng thái của nó là dòng mới nhất.
     - Khi dòng mới nhất là `failed`, settlement được gắn vào payout mới (chuyển lại bằng mã mới).
     - Không gắn thêm được settlement vào một payout đã thất bại.
