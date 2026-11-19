@@ -7,3 +7,4 @@ export * from "./en16931.js";
 export * from "./determination.js";
 export * from "./codes-doc.js";
 export * from "./support-matrix.js";
+export * from "./obligations/index.js";
