@@ -1,0 +1,26 @@
+import type { Db } from "@levyrail/db";
+import type { ApiKeyOptions } from "@levyrail/db";
+import type { QuoteServiceDeps } from "@levyrail/quote-service";
+
+/** Standard Webhooks secrets (`whsec_…`) of an org, current first; empty = unknown org. */
+export interface WebhookSecrets {
+  secretsFor(orgId: string): Promise<readonly string[]>;
+}
+
+export interface ApiDeps {
+  readonly db: Db;
+  readonly quote: QuoteServiceDeps;
+  readonly webhookSecrets: WebhookSecrets;
+  /** Pepper for API keys; default: LEVYRAIL_API_KEY_PEPPER. */
+  readonly apiKey?: ApiKeyOptions;
+  /** Largest request body, bytes (default 256 KiB). */
+  readonly maxBodyBytes?: number;
+  /** Budget per request, ms (default 10 000). */
+  readonly timeoutMs?: number;
+  /**
+   * Called after a payment event was stored, without blocking the response (the worker of
+   * brief 16 PR C hooks in here). Errors are logged, never returned to the sender.
+   */
+  readonly onPaymentStored?: (orgId: string, transactionId: string) => void;
+  readonly logger?: { error(message: string, error?: unknown): void };
+}
