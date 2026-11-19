@@ -1,0 +1,42 @@
+{
+  "$id": "https://levyrail.com/schemas/quote-policy.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "use_policy": {
+      "type": "string",
+      "enum": ["single_use", "multi_use"]
+    },
+    "max_uses": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 9007199254740991
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ttl_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600
+    },
+    "price_includes_tax": {
+      "type": "boolean"
+    },
+    "accepts_tax_profile": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "use_policy",
+    "max_uses",
+    "ttl_seconds",
+    "price_includes_tax",
+    "accepts_tax_profile"
+  ],
+  "additionalProperties": false
+}
