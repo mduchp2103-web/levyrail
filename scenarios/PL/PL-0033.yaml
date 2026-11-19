@@ -20,7 +20,7 @@ input:
     rail: x402_solana
     kind: sale
     amount: "100.00"
-    asset: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v
+    asset: solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501
     occurred_at: "2026-11-20T10:00:00Z"
     supply_type: electronic_service
   evidence:
