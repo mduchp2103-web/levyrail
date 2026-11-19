@@ -3,10 +3,15 @@ import { basename, join } from "node:path";
 import { parseDecimal } from "@levyrail/money";
 import { z } from "zod";
 import type { Catalog } from "./catalog.js";
+import { checkFields } from "./fields.js";
 import { type Issue, readYaml } from "./issues.js";
 import { type Question, applicableQuestions } from "./questions.js";
 
 export const MAX_QUOTE_LENGTH = 300;
+
+export const OPEN_KINDS = ["not_found", "unresolved", "pending"] as const;
+/** Open questions an active profile may keep: their RulePack values compile to needs_review. */
+export const SETTLED_OPEN_KINDS: ReadonlySet<string> = new Set(["not_found", "unresolved"]);
 
 const citationSchema = z.strictObject({
   source: z.string().min(1),
@@ -39,10 +44,25 @@ export const profileSchema = z.strictObject({
   jurisdiction: z.string().regex(/^[A-Z]{2}(-[A-Z0-9]+)*$/),
   version: z.string().regex(/^\d{4}-\d{2}-\d{2}\.\d+$/, "version must look like 2026-12-01.1"),
   status: z.enum(["draft", "active", "retired"]),
+  /**
+   * Set by `knowledge:activate --accept-open`: the profile was activated with settled open
+   * questions (not found, unresolved), whose RulePack values are needs_review. Never pending ones.
+   */
+  open_questions_accepted: z.boolean().optional(),
   answers: z.array(answerSchema),
-  /** Questions left without an answer, with the reason (unresolved, not found, pending). */
+  /**
+   * Questions left without an answer, with the reason. `kind` says whether the question is
+   * settled as open (`not_found` by both runs or by the adjudication, `unresolved` by the
+   * adjudication) or still `pending` (runs disagree, no adjudication yet). Missing = pending.
+   */
   open_questions: z
-    .array(z.strictObject({ question: z.string().regex(/^Q\d{2}$/), reason: z.string().min(1) }))
+    .array(
+      z.strictObject({
+        question: z.string().regex(/^Q\d{2}$/),
+        reason: z.string().min(1),
+        kind: z.enum(OPEN_KINDS).optional(),
+      }),
+    )
     .default([]),
 });
 
@@ -119,6 +139,12 @@ export function checkProfile(
     const q = byId.get(a.question);
     if (q === undefined) {
       issues.push({ file, field: `${at}.question`, message: `unknown question ${a.question}` });
+    } else if (a.fields !== undefined) {
+      // extract-v2 answers: `value` is the plain-text answer; typed data live in `fields`.
+      if (typeof a.value !== "string" || a.value.trim() === "")
+        issues.push({ file, field: `${at}.value`, message: "value must be a plain-text answer" });
+      for (const i of checkFields(q.fields, a.fields, a.null_reasons))
+        issues.push({ file, field: `${at}.fields.${i.key}`, message: i.message });
     } else {
       const problem = valueProblem(q, a.value);
       if (problem !== undefined) issues.push({ file, field: `${at}.value`, message: problem });
@@ -166,7 +192,18 @@ export function checkProfile(
         message: `no knowledge/sources/${p.jurisdiction}.yaml, so its tax type is unknown`,
       });
     } else {
-      const missing = applicableQuestions(questions, taxType).filter((q) => !answered.has(q.id));
+      // Settled open questions (not found, unresolved) are allowed only when accepted at
+      // activation: they compile to needs_review.
+      const settled = new Set(
+        p.open_questions_accepted === true
+          ? p.open_questions
+              .filter((o) => o.kind !== undefined && SETTLED_OPEN_KINDS.has(o.kind))
+              .map((o) => o.question)
+          : [],
+      );
+      const missing = applicableQuestions(questions, taxType).filter(
+        (q) => !answered.has(q.id) && !settled.has(q.id),
+      );
       if (missing.length > 0) {
         issues.push({
           file,

@@ -1,4 +1,12 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +30,8 @@ import {
   loadQuestions,
   pinLatest,
   sha256,
+  loadCatalog,
+  validateProfile,
   verifyAdjudication,
   verifyRun,
 } from "../src/index.js";
@@ -380,6 +390,50 @@ describe("build-profile and activate", () => {
     expect(result.ok).toBe(false);
     expect(result.issues.map((i) => i.message).join("\n")).toMatch(/active profile is missing Q01/);
     expect(readFileSync(file, "utf8")).toMatch(/^status: draft$/m);
+  });
+
+  it("activate --accept-open keeps settled open questions and records it", () => {
+    const { file } = buildProfile(dirs, makeRun("xx-a"), makeRun("xx-b"), undefined, NOW);
+    expect(activateProfile(dirs, file, { acceptOpen: true })).toEqual({ ok: true, issues: [] });
+    const p = parse(readFileSync(file, "utf8")) as {
+      status: string;
+      open_questions_accepted: boolean;
+      open_questions: { question: string; kind: string }[];
+    };
+    expect(p.status).toBe("active");
+    expect(p.open_questions_accepted).toBe(true);
+    expect(p.open_questions.every((o) => o.kind === "not_found")).toBe(true);
+  });
+
+  it("activate --accept-open still refuses questions pending adjudication", () => {
+    const a = makeRun("xx-a", { Q03: answered("0.23") });
+    const b = makeRun("xx-b", { Q03: answered("0.08") });
+    const { file, profile } = buildProfile(dirs, a, b, undefined, NOW);
+    expect(profile.open_questions.find((o) => o.question === "Q03")?.kind).toBe("pending");
+    const result = activateProfile(dirs, file, { acceptOpen: true });
+    expect(result.ok).toBe(false);
+    expect(result.issues.map((i) => i.message).join("\n")).toMatch(/active profile is missing Q03/);
+    expect(readFileSync(file, "utf8")).toMatch(/^status: draft$/m);
+  });
+
+  it("validates an extract-v2 answer by its fields, not its plain-text value", () => {
+    const v2 = (id: string, fields: Record<string, unknown>) => ({
+      ...makeRun(id, {
+        Q02: { ...answered("The standard rate is 23 %."), fields },
+      }),
+      prompt_version: "extract-v2",
+    });
+    const { catalog } = loadCatalog(dirs.sourcesDir, dirs.domainsFile);
+    const issuesOf = (fields: Record<string, unknown>) => {
+      const { file } = buildProfile(dirs, v2("xx-a", fields), v2("xx-b", fields), undefined, NOW);
+      const issues = validateProfile(file, catalog, questions).issues;
+      rmSync(file);
+      return issues.filter((i) => i.field.startsWith("answers.0"));
+    };
+    expect(issuesOf({ standard_rate: "0.23" })).toEqual([]);
+    expect(issuesOf({ standard_rate: "0.23", rate_note: "x" })).toEqual([
+      expect.objectContaining({ field: "answers.0.fields.rate_note" }),
+    ]);
   });
 
   it("activate refuses answers with a single extraction", () => {

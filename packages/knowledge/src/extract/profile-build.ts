@@ -65,6 +65,7 @@ export function buildProfile(
       open.push({
         question: q,
         reason: `not found in the pinned sources${a.searched ? `: ${a.searched}` : ""}`,
+        kind: "not_found",
       });
       return;
     }
@@ -83,7 +84,11 @@ export function buildProfile(
     const [a, b] = [get(runA, r.question), get(runB, r.question)];
     if (r.outcome === "agree" && a !== undefined && b !== undefined) {
       if (a.status === "not_found") {
-        open.push({ question: r.question, reason: "not found in the pinned sources by both runs" });
+        open.push({
+          question: r.question,
+          reason: "not found in the pinned sources by both runs",
+          kind: "not_found",
+        });
       } else {
         take(r.question, { ...a, citations: [...a.citations, ...b.citations] });
       }
@@ -94,15 +99,21 @@ export function buildProfile(
       open.push({
         question: r.question,
         reason: `runs ${r.outcome === "disagree" ? "disagree" : "need adjudication"}; no adjudication yet`,
+        kind: "pending",
       });
     } else if (d.decision === "unresolved") {
-      open.push({ question: r.question, reason: `unresolved by adjudication: ${d.reason}` });
+      open.push({
+        question: r.question,
+        reason: `unresolved by adjudication: ${d.reason}`,
+        kind: "unresolved",
+      });
     } else {
       const chosen = d.decision === "a" ? a : d.decision === "b" ? b : d.answer;
       if (chosen === undefined)
         open.push({
           question: r.question,
           reason: `adjudication chose "${d.decision}" but that answer is missing`,
+          kind: "pending",
         });
       else take(r.question, chosen, { adjudicated_by: adjudication?.adjudication_id ?? "" });
     }
@@ -142,6 +153,7 @@ export function buildProfile(
 export function activateProfile(
   dirs: KnowledgeDirs,
   file: string,
+  opts: { acceptOpen?: boolean } = {},
 ): { ok: boolean; issues: Issue[] } {
   const raw = readFileSync(file, "utf8");
   const parsed = profileSchema.safeParse(parse(raw));
@@ -157,7 +169,12 @@ export function activateProfile(
     };
   const { catalog } = loadCatalog(dirs.sourcesDir, dirs.domainsFile);
   const questions = loadQuestions(dirs.questionsFile).questions;
-  const asActive: Profile = { ...p, status: "active" };
+  const acceptOpen = opts.acceptOpen === true && p.open_questions.length > 0;
+  const asActive: Profile = {
+    ...p,
+    status: "active",
+    ...(acceptOpen ? { open_questions_accepted: true } : {}),
+  };
   const issues = checkProfile(file, asActive, catalog, questions);
   const texts = new PinnedTexts(dirs);
   for (const a of p.answers) {
@@ -168,7 +185,13 @@ export function activateProfile(
     }
   }
   if (issues.length > 0) return { ok: false, issues };
-  writeFileSync(file, raw.replace(/^status: draft$/m, "status: active"));
+  writeFileSync(
+    file,
+    raw.replace(
+      /^status: draft$/m,
+      acceptOpen ? "status: active\nopen_questions_accepted: true" : "status: active",
+    ),
+  );
   return { ok: true, issues: [] };
 }
 

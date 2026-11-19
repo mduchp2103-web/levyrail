@@ -74,7 +74,7 @@ Kết quả: `calculated`: tính ra kết quả; `needs_review`: dừng, cần n
 
 ## RulePack đang `active`
 
-Không có. Chưa có profile nào được kích hoạt trong `knowledge/profiles`, nên với dữ liệu thật máy thuế chưa trả `calculated` cho nước nào.
+- PL
 
 Danh mục mã đầy đủ: `packages/core/CODES.md`.
 

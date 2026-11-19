@@ -1,0 +1,1740 @@
+{
+  "b2b": {
+    "business_proof": {
+      "citations": [
+        {
+          "location": "Art. 18(1)(a)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 18(2), second subparagraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Rejestracja do VAT-UE, Uwaga",
+          "snapshot": "e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c",
+          "source": "pl-biznes-vat-services"
+        }
+      ],
+      "question": "Q13",
+      "rule_id": "PL-Q13-business_proof",
+      "status": "ok",
+      "value": [
+        "validated_vat_id",
+        "other_commercial_evidence"
+      ]
+    },
+    "no_vat_id_means_b2c": {
+      "citations": [
+        {
+          "location": "Art. 18(1)(a)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 18(2), second subparagraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Rejestracja do VAT-UE, Uwaga",
+          "snapshot": "e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c",
+          "source": "pl-biznes-vat-services"
+        }
+      ],
+      "question": "Q13",
+      "rule_id": "PL-Q13-no_vat_id_means_b2c",
+      "status": "ok",
+      "value": true
+    },
+    "on_validation_unavailable": {
+      "citations": [],
+      "question": "Q14",
+      "reason": "open question: not found in the pinned sources by both runs",
+      "rule_id": "PL-Q14-on_validation_unavailable",
+      "status": "needs_review",
+      "value": null
+    },
+    "reverse_charge": {
+      "citations": [
+        {
+          "location": "Art. 17 ust. 1 pkt 4 lit. a",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 196",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        },
+        {
+          "location": "Art. 17 ust. 1 pkt 4 lit. a",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 17 ust. 1 pkt 4 lit. b",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q12",
+      "rule_id": "PL-Q12-reverse_charge",
+      "status": "ok",
+      "value": true
+    },
+    "validation_service": {
+      "citations": [
+        {
+          "location": "Art. 18(1)(a)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 18(2), second subparagraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Rejestracja do VAT-UE, Uwaga",
+          "snapshot": "e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c",
+          "source": "pl-biznes-vat-services"
+        }
+      ],
+      "question": "Q13",
+      "rule_id": "PL-Q13-validation_service",
+      "status": "ok",
+      "value": "VIES"
+    }
+  },
+  "content_hash": "3af8add9aa12b8a2454eebdc78a95a377b7ef7f98635f309538fc444b91ba390",
+  "crypto": {
+    "consideration_treatment": {
+      "citations": [],
+      "question": "Q36",
+      "reason": "open question: not found in the pinned sources by both runs",
+      "rule_id": "PL-Q36-crypto_consideration_treatment",
+      "status": "needs_review",
+      "value": null
+    },
+    "valuation_rule": {
+      "citations": [],
+      "question": "Q37",
+      "reason": "open question: not found in the pinned sources by both runs",
+      "rule_id": "PL-Q37-crypto_valuation_rule",
+      "status": "needs_review",
+      "value": null
+    }
+  },
+  "evidence": {
+    "accepted": {
+      "citations": [
+        {
+          "location": "Art. 24b, point (d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b(d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(b)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(c)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q09",
+      "reason": "\"other\": the law does not fit the listed choices",
+      "rule_id": "PL-Q09-accepted_evidence",
+      "status": "needs_review",
+      "value": null
+    },
+    "min_items": {
+      "citations": [
+        {
+          "location": "Art. 24b, point (d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b(d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(b)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(c)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q09",
+      "rule_id": "PL-Q09-min_evidence_items",
+      "status": "ok",
+      "value": 2
+    },
+    "on_conflict": {
+      "citations": [
+        {
+          "location": "Art. 24d(1)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24d(2)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q10",
+      "reason": "null: The texts do not say what to do when the two items required under Art. 24b(d) contradict each other.",
+      "rule_id": "PL-Q10-on_conflicting_evidence",
+      "status": "needs_review",
+      "value": null
+    },
+    "rebuttal_min_items": {
+      "citations": [
+        {
+          "location": "Art. 24d(1)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24d(2)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q10",
+      "rule_id": "PL-Q10-rebuttal_min_evidence_items",
+      "status": "ok",
+      "value": 3
+    },
+    "reduced_min_items": {
+      "citations": [
+        {
+          "location": "Art. 24b, point (d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b(d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(b)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(c)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q09",
+      "rule_id": "PL-Q09-reduced_min_evidence_items",
+      "status": "ok",
+      "value": 1
+    },
+    "reduced_threshold_eur": {
+      "citations": [
+        {
+          "location": "Art. 24b, point (d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b(d)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24b, second paragraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(b)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 24f(c)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q09",
+      "rule_id": "PL-Q09-reduced_evidence_threshold_eur",
+      "status": "ok",
+      "value": "100000"
+    }
+  },
+  "fx": {
+    "invoice": {
+      "date_rule": {
+        "citations": [
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1, second sentence",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q27",
+        "rule_id": "PL-Q27-fx_date_rule",
+        "status": "ok",
+        "value": "previous_business_day"
+      },
+      "ecb_alternative_allowed": {
+        "citations": [
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1, second sentence",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q27",
+        "rule_id": "PL-Q27-fx_ecb_alternative_allowed",
+        "status": "ok",
+        "value": true
+      },
+      "source": {
+        "citations": [
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1, second sentence",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q27",
+        "rule_id": "PL-Q27-fx_source",
+        "status": "ok",
+        "value": "NBP"
+      }
+    },
+    "oss_return": {
+      "currency": {
+        "citations": [
+          {
+            "location": "Art. 106e ust. 11",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "section 'Jak rozliczyć sprzedaż w systemie VAT OSS'",
+            "snapshot": "ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d",
+            "source": "pl-biznes-vat-eu-consumers"
+          },
+          {
+            "location": "Art. 130c ust. 6",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 130c ust. 8",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q05",
+        "rule_id": "PL-Q05-oss_return_currency",
+        "status": "ok",
+        "value": "EUR"
+      },
+      "date_rule": {
+        "citations": [
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 130c ust. 7",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q28",
+        "rule_id": "PL-Q28-oss_fx_date_rule",
+        "status": "ok",
+        "value": "last_day_of_period"
+      },
+      "source": {
+        "citations": [
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 130c ust. 7",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q28",
+        "rule_id": "PL-Q28-oss_fx_source",
+        "status": "ok",
+        "value": "ECB"
+      }
+    },
+    "return": {
+      "date_rule": {
+        "citations": [
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 130c ust. 7",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q28",
+        "rule_id": "PL-Q28-fx_date_rule",
+        "status": "ok",
+        "value": "previous_business_day"
+      },
+      "source": {
+        "citations": [
+          {
+            "location": "Art. 31a ust. 1",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 130c ust. 7",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q28",
+        "rule_id": "PL-Q28-fx_source",
+        "status": "ok",
+        "value": "NBP"
+      }
+    }
+  },
+  "invoicing": {
+    "b2b_required": {
+      "citations": [
+        {
+          "location": "Art. 106b ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106b ust. 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106b ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q20",
+      "rule_id": "PL-Q20-b2b_invoice_required",
+      "status": "ok",
+      "value": true
+    },
+    "b2c": {
+      "citations": [
+        {
+          "location": "Art. 106b ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106b ust. 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106b ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q20",
+      "rule_id": "PL-Q20-b2c_invoice",
+      "status": "ok",
+      "value": "on_request"
+    },
+    "deadline_day": {
+      "citations": [
+        {
+          "location": "Art. 106i ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106i ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q23",
+      "rule_id": "PL-Q23-invoice_deadline_day",
+      "status": "ok",
+      "value": 15
+    },
+    "deadline_rule": {
+      "citations": [
+        {
+          "location": "Art. 106i ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106i ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q23",
+      "rule_id": "PL-Q23-invoice_deadline_rule",
+      "status": "ok",
+      "value": "day_of_following_month"
+    },
+    "einvoicing_applies_to_nonresidents": {
+      "citations": [
+        {
+          "location": "Art. 106ga ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l (period)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1 (threshold)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 4",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "footnote 19 to Art. 106ga",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q21",
+      "rule_id": "PL-Q21-einvoicing_applies_to_nonresidents",
+      "status": "ok",
+      "value": false
+    },
+    "einvoicing_mandatory": {
+      "citations": [
+        {
+          "location": "Art. 106ga ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l (period)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1 (threshold)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 4",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "footnote 19 to Art. 106ga",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q21",
+      "rule_id": "PL-Q21-einvoicing_mandatory",
+      "status": "ok",
+      "value": true
+    },
+    "einvoicing_mandatory_from": {
+      "citations": [
+        {
+          "location": "Art. 106ga ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l (period)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1 (threshold)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 4",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "footnote 19 to Art. 106ga",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q21",
+      "reason": "null: Staged, not one date: paper or electronic invoices allowed until 2026-03-31 for taxpayers with 2024 sales up to PLN 200 million (art. 145l), and until 2026-12-31 up to PLN 10 000 a month (art. 145m).",
+      "rule_id": "PL-Q21-einvoicing_mandatory_from",
+      "status": "needs_review",
+      "value": null
+    },
+    "einvoicing_system": {
+      "citations": [
+        {
+          "location": "Art. 106ga ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l (period)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145l",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 145m ust. 1 (threshold)",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106ga ust. 2 pkt 4",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "footnote 19 to Art. 106ga",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q21",
+      "rule_id": "PL-Q21-einvoicing_system",
+      "status": "ok",
+      "value": "KSeF"
+    },
+    "reverse_charge_mention": {
+      "citations": [
+        {
+          "location": "Art. 106e ust. 1 pkt 18",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 226(11a)",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        }
+      ],
+      "question": "Q24",
+      "rule_id": "PL-Q24-reverse_charge_mention",
+      "status": "ok",
+      "value": "odwrotne obciążenie"
+    },
+    "summary_invoice_allowed": {
+      "citations": [
+        {
+          "location": "Art. 223",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        }
+      ],
+      "question": "Q22",
+      "rule_id": "PL-Q22-summary_invoice_allowed",
+      "status": "ok",
+      "value": true
+    },
+    "summary_invoice_max_period": {
+      "citations": [
+        {
+          "location": "Art. 223",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        }
+      ],
+      "question": "Q22",
+      "reason": "null: Directive Art. 223 sets one calendar month as the minimum Member States must allow and lets them allow longer; the pinned Polish act has no explicit maximum period.",
+      "rule_id": "PL-Q22-summary_invoice_max_period",
+      "status": "needs_review",
+      "value": null
+    },
+    "tax_in_local_currency": {
+      "citations": [
+        {
+          "location": "Art. 106e ust. 11",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 106e ust. 11",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q25",
+      "rule_id": "PL-Q25-tax_in_local_currency_required",
+      "status": "ok",
+      "value": true
+    }
+  },
+  "meta": {
+    "compiler_version": "rulepack-compiler-v1",
+    "jurisdiction": "PL",
+    "profile_hash": "5a38fa556a76796f29bc8854b071469bfda5834ae5c1b39f74a6bc19c3d4a69e",
+    "source_profile_version": "2026-11-19.1",
+    "status": "active",
+    "valid_from": "2026-11-19",
+    "valid_to": null,
+    "version": "2026-11-19.1"
+  },
+  "needs_review": [
+    "b2b.on_validation_unavailable",
+    "crypto.consideration_treatment",
+    "crypto.valuation_rule",
+    "evidence.accepted",
+    "evidence.on_conflict",
+    "invoicing.einvoicing_mandatory_from",
+    "invoicing.summary_invoice_max_period",
+    "rounding.invoice.scope",
+    "rounding.return.mode",
+    "rounding.return.scale",
+    "rounding.return.scope",
+    "tax.digital_reduced_rate_items",
+    "thresholds.nonresident_registration_local"
+  ],
+  "place_of_supply": {
+    "b2b": {
+      "citations": [
+        {
+          "location": "Art. 28b ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28b ust. 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28b ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q06",
+      "rule_id": "PL-Q06-b2b_place",
+      "status": "ok",
+      "value": "customer_location"
+    },
+    "b2c": {
+      "citations": [
+        {
+          "location": "Art. 28k ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q07",
+      "rule_id": "PL-Q07-b2c_place",
+      "status": "ok",
+      "value": "customer_location"
+    }
+  },
+  "registration": {
+    "payment_processor_deemed_supplier": {
+      "citations": [
+        {
+          "location": "Art. 9a(3)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 9a(1), last subparagraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q19",
+      "rule_id": "PL-Q19-payment_processor_deemed_supplier",
+      "status": "ok",
+      "value": false
+    },
+    "platform_deemed_supplier_goods": {
+      "citations": [
+        {
+          "location": "Art. 9a(1)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 9a(1), third subparagraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 7a ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 9a(1)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q18",
+      "rule_id": "PL-Q18-platform_deemed_supplier_goods",
+      "status": "ok",
+      "value": true
+    },
+    "platform_deemed_supplier_services": {
+      "citations": [
+        {
+          "location": "Art. 9a(1)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 9a(1), third subparagraph",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 7a ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 9a(1)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q18",
+      "rule_id": "PL-Q18-platform_deemed_supplier_services",
+      "status": "ok",
+      "value": true
+    },
+    "register_before_first_supply": {
+      "citations": [
+        {
+          "location": "Art. 96 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 96 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q15",
+      "rule_id": "PL-Q15-register_before_first_supply",
+      "status": "ok",
+      "value": true
+    },
+    "simplified_schemes": {
+      "citations": [
+        {
+          "location": "Art. 130b ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 132 ust. 1a",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 138a pkt 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 130a pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 132 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 138a pkt 6",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q16",
+      "rule_id": "PL-Q16-simplified_schemes",
+      "status": "ok",
+      "value": [
+        "oss_union",
+        "oss_non_union",
+        "ioss"
+      ]
+    }
+  },
+  "returns": {
+    "deadline_day": {
+      "citations": [
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 103 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 369f",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        },
+        {
+          "location": "Art. 369f, second sentence",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        },
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 99 ust. 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 130c ust. 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q31",
+      "rule_id": "PL-Q31-return_deadline_day",
+      "status": "ok",
+      "value": 25
+    },
+    "formats": {
+      "citations": [
+        {
+          "location": "Art. 99 ust. 11c",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 109 ust. 3b",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Ewidencje i deklaracje",
+          "snapshot": "e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c",
+          "source": "pl-biznes-vat-services"
+        }
+      ],
+      "question": "Q33",
+      "rule_id": "PL-Q33-return_formats",
+      "status": "ok",
+      "value": [
+        "jpk"
+      ]
+    },
+    "oss_period": {
+      "citations": [
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 103 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 369f",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        },
+        {
+          "location": "Art. 369f, second sentence",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        },
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 99 ust. 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 130c ust. 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q31",
+      "rule_id": "PL-Q31-oss_return_period",
+      "status": "ok",
+      "value": "quarterly"
+    },
+    "period": {
+      "citations": [
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 103 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 369f",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        },
+        {
+          "location": "Art. 369f, second sentence",
+          "snapshot": "f632b4b270c8e15e65a9183098deff6562b97af79b696abfcd43322bbfe9fd30",
+          "source": "eu-vat-directive"
+        },
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 99 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 99 ust. 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 130c ust. 2",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q31",
+      "rule_id": "PL-Q31-return_period",
+      "status": "ok",
+      "value": "monthly"
+    },
+    "recapitulative_statement_for_b2b_services": {
+      "citations": [
+        {
+          "location": "Art. 100 ust. 1 pkt 4",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 100 ust. 1 pkt 4",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q32",
+      "rule_id": "PL-Q32-recapitulative_statement_for_b2b_services",
+      "status": "ok",
+      "value": true
+    }
+  },
+  "rounding": {
+    "invoice": {
+      "mode": {
+        "citations": [
+          {
+            "location": "Art. 106e ust. 11",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 106e ust. 11",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 106e ust. 10",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q29",
+        "rule_id": "PL-Q29-rounding_mode",
+        "status": "ok",
+        "value": "half_up"
+      },
+      "scale": {
+        "citations": [
+          {
+            "location": "Art. 106e ust. 11",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 106e ust. 11",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 106e ust. 10",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q29",
+        "rule_id": "PL-Q29-rounding_scale",
+        "status": "ok",
+        "value": 2
+      },
+      "scope": {
+        "citations": [
+          {
+            "location": "Art. 106e ust. 11",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 106e ust. 11",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          },
+          {
+            "location": "Art. 106e ust. 10",
+            "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+            "source": "pl-vat-act"
+          }
+        ],
+        "question": "Q29",
+        "reason": "\"other\": the law does not fit the listed choices",
+        "rule_id": "PL-Q29-rounding_scope",
+        "status": "needs_review",
+        "value": null
+      }
+    },
+    "return": {
+      "mode": {
+        "citations": [],
+        "question": "Q30",
+        "reason": "open question: not found in the pinned sources by both runs",
+        "rule_id": "PL-Q30-rounding_mode",
+        "status": "needs_review",
+        "value": null
+      },
+      "scale": {
+        "citations": [],
+        "question": "Q30",
+        "reason": "open question: not found in the pinned sources by both runs",
+        "rule_id": "PL-Q30-rounding_scale",
+        "status": "needs_review",
+        "value": null
+      },
+      "scope": {
+        "citations": [],
+        "question": "Q30",
+        "reason": "open question: not found in the pinned sources by both runs",
+        "rule_id": "PL-Q30-rounding_scope",
+        "status": "needs_review",
+        "value": null
+      }
+    }
+  },
+  "tax": {
+    "api_data_ai_services_are_electronic": {
+      "citations": [
+        {
+          "location": "Art. 7(1)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        },
+        {
+          "location": "Art. 7(2)(c)",
+          "snapshot": "4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e",
+          "source": "eu-vat-implementing-regulation"
+        }
+      ],
+      "question": "Q08",
+      "rule_id": "PL-Q08-api_data_ai_services_are_electronic",
+      "status": "ok",
+      "value": true
+    },
+    "continuous_supply_tax_point": {
+      "citations": [
+        {
+          "location": "Art. 19a ust. 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 19a ust. 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 19a ust. 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q26",
+      "rule_id": "PL-Q26-continuous_supply_tax_point",
+      "status": "ok",
+      "value": "end_of_each_payment_period"
+    },
+    "currency": {
+      "citations": [
+        {
+          "location": "Art. 106e ust. 11",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 31a ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "section 'Jak rozliczyć sprzedaż w systemie VAT OSS'",
+          "snapshot": "ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d",
+          "source": "pl-biznes-vat-eu-consumers"
+        },
+        {
+          "location": "Art. 130c ust. 6",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 130c ust. 8",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q05",
+      "rule_id": "PL-Q05-tax_currency",
+      "status": "ok",
+      "value": "PLN"
+    },
+    "digital_reduced_rate": {
+      "citations": [
+        {
+          "location": "Art. 41 ust. 2a",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Załącznik nr 10 poz. 24",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Załącznik nr 10 poz. 24",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Załącznik nr 10 poz. 19 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q04",
+      "rule_id": "PL-Q04-digital_reduced_rate",
+      "status": "ok",
+      "value": "0.05"
+    },
+    "digital_reduced_rate_items": {
+      "citations": [
+        {
+          "location": "Art. 41 ust. 2a",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Załącznik nr 10 poz. 24",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Załącznik nr 10 poz. 24",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Załącznik nr 10 poz. 19 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q04",
+      "reason": "\"other\": the law does not fit the listed choices",
+      "rule_id": "PL-Q04-digital_reduced_rate_items",
+      "status": "needs_review",
+      "value": null
+    },
+    "electronic_services_rate": {
+      "citations": [
+        {
+          "location": "Art. 146ef ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 146ef ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q03",
+      "rule_id": "PL-Q03-electronic_services_rate",
+      "status": "ok",
+      "value": "0.23"
+    },
+    "standard_rate": {
+      "citations": [
+        {
+          "location": "Art. 146ef ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 41 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 146ef ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 41 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q02",
+      "rule_id": "PL-Q02-standard_rate",
+      "status": "ok",
+      "value": "0.23"
+    },
+    "tax_type": {
+      "citations": [
+        {
+          "location": "Art. 5 ust. 1 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 5 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q01",
+      "rule_id": "PL-Q01-tax_type",
+      "status": "ok",
+      "value": "vat"
+    }
+  },
+  "thresholds": {
+    "nonresident_registration_local": {
+      "citations": [
+        {
+          "location": "Art. 96 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 96 ust. 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q15",
+      "reason": "null: No explicit threshold provision found; the absence of a threshold is only inferred from art. 96 ust. 1 and the scope of art. 28k ust. 2.",
+      "rule_id": "PL-Q15-nonresident_registration_threshold_local",
+      "status": "needs_review",
+      "value": null
+    },
+    "small_seller_eur": {
+      "citations": [
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "section 'Limit sprzedaży'",
+          "snapshot": "ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d",
+          "source": "pl-biznes-vat-eu-consumers"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q11",
+      "rule_id": "PL-Q11-small_seller_threshold_eur",
+      "status": "ok",
+      "value": "10000"
+    },
+    "small_seller_local": {
+      "citations": [
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "section 'Limit sprzedaży'",
+          "snapshot": "ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d",
+          "source": "pl-biznes-vat-eu-consumers"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q11",
+      "rule_id": "PL-Q11-small_seller_threshold_local",
+      "status": "ok",
+      "value": "42000"
+    },
+    "small_seller_scope": {
+      "citations": [
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "section 'Limit sprzedaży'",
+          "snapshot": "ee49e0f569c638796a6a73fd15fa311fce4d46a5d296b3878317393698b4d59d",
+          "source": "pl-biznes-vat-eu-consumers"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 1",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        },
+        {
+          "location": "Art. 28k ust. 2 pkt 3",
+          "snapshot": "2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467",
+          "source": "pl-vat-act"
+        }
+      ],
+      "question": "Q11",
+      "rule_id": "PL-Q11-small_seller_scope",
+      "status": "ok",
+      "value": "eu_supplier_single_member_state"
+    }
+  }
+}
