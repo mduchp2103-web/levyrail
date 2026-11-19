@@ -20,3 +20,42 @@ Phiên 1, brief 15. Mỗi PR thêm một mục vào file này.
 4. Request đang `in_flight` mà tiến trình chết sẽ kẹt tới khi hết hạn (24 giờ); chấp nhận ở bản này.
 5. `purgeExpiredIdempotency(db, now)` (thêm tham số `db` so với brief) gọi hàm SECURITY DEFINER xoá hết dòng hết hạn của mọi khách.
 6. `response_body` không được chứa dữ liệu cá nhân (nó bị xoá sau hạn, nhưng không mã hoá).
+
+## B. Inbox / outbox và webhook đi ra (migration 0012)
+
+**Sơ đồ**
+
+```
+ nguồn ngoài ──► recordInbox ──► inbox_events        (chỉ ghi thêm; unique org+source+event_id)
+                    │ trùng + đã xử lý (kết quả ≠ invalid) ──► trả "duplicate", KHÔNG xử lý lần hai
+                    ▼
+               xử lý (ingest → transactions, observations, …)
+                    │
+                    ├──► inbox_processing   (mỗi lần xử lý một dòng: attempt, result, error)
+                    └──► enqueueEvent ──► outbox_events (CloudEvent, không có dữ liệu cá nhân)
+                                              │ + một dòng outbox_deliveries `pending` cho mỗi endpoint đang bật và đăng ký loại sự kiện đó
+                                              ▼
+                       claimDueDeliveries (FOR UPDATE SKIP LOCKED) ──► deliver (ký Standard Webhooks) ──► máy chủ khách
+                                              ▲                                   │
+                                              └──── dòng `retry` mới ◄────────────┘ (2xx → `delivered`)
+```
+
+1. **Inbox của connector:** `source` = rail, `event_id` = `<source_ref>#<payload_hash>`; cùng nội dung gửi lại là cùng sự kiện. Bản ghi inbox được commit **trước** khi xử lý; kết quả `invalid` (ví dụ hoàn tiền đến trước giao dịch gốc) vẫn được gửi lại và xử lý lại. Trạng thái `created/observed/duplicate/conflict/invalid` của `ingest` giữ nguyên. Với CloudEvent từ API (phiên 2), dùng thẳng id CloudEvent làm `event_id`.
+2. **Payload thô vào kho mã hoá:** `ingest(…, { kek })` ghi payload vào kho (chủ thể `tenant:<orgId>`, loại `inbox_payload`) và lưu `payload_pii_id`; không có `kek` thì để null. `raw_events.payload` vẫn còn đến PR D, lúc đó `kek` sẽ bắt buộc.
+3. **Endpoint:** chỉ `https` (CHECK trong DB); secret `whsec_…` sinh ngẫu nhiên, nằm trong kho (chủ thể `webhook:<id>`), trả một lần khi đăng ký. Chỉ cột `active` đổi được, qua `set_webhook_endpoint_active()`; mỗi lần đổi ghi `webhook_endpoint_events`.
+4. **Outbox không chứa dữ liệu cá nhân:** `enqueueEvent` từ chối sự kiện có khoá như `display_name`, `trader_name`, `email`… ở bất kỳ tầng nào; test quét thêm bảng.
+5. **Chưa làm (ghi để sau):** chặn SSRF (địa chỉ nội bộ) khi đăng ký URL; hiện chỉ kiểm `https`. Cần quyết định khi mở cho khách thật.
+
+**Bảng trạng thái giao webhook** (`outbox_deliveries`, chỉ ghi thêm; `seq` đếm dòng, `attempt` đếm lần gửi; dòng có `seq` lớn nhất là trạng thái hiện tại)
+
+| Trạng thái  | Khi nào                                              | `next_attempt_at` | Bước tiếp theo                                    |
+| ----------- | ---------------------------------------------------- | ----------------- | ------------------------------------------------- |
+| `pending`   | `enqueueEvent` (attempt 0)                           | lúc tạo           | `claimDueDeliveries` thêm dòng `claimed`          |
+| `claimed`   | worker nhận (cho thuê 5 phút)                        | hết hạn thuê      | `deliver` thêm kết quả; worker chết → tới hạn lại |
+| `delivered` | máy chủ trả 2xx                                      | không có          | kết thúc                                          |
+| `retry`     | lỗi, và lần thử sau còn trong 24 giờ                 | giờ thử lại       | được nhận lại                                     |
+| `failed`    | lỗi, và lần thử sau quá 24 giờ kể từ lúc sự kiện tạo | không có          | kết thúc (không tự thử nữa)                       |
+
+- **Lịch thử lại:** sau lần thất bại thứ _n_ chờ 30 giây × 2^(n−1) (30 s, 1 phút, 2 phút … 4 giờ 16 phút); nếu giờ thử tiếp rơi quá 24 giờ sau khi sự kiện được tạo thì ghi `failed`. Với lịch này có tối đa 12 lần gửi.
+- **Giao ít nhất một lần:** worker chết sau khi gửi mà chưa ghi kết quả → gửi lại khi hết hạn thuê. `webhook-id` = id CloudEvent, giống nhau ở mọi lần thử; người nhận chống trùng bằng `webhook-id`.
+- **Hai worker:** `claim_due_deliveries()` (SECURITY DEFINER, chạy xuyên khách) dùng `FOR UPDATE SKIP LOCKED`; ràng buộc unique `(event, endpoint, seq)` là lớp chặn thứ hai. Hàm này cho role ứng dụng gọi được: chỉ worker nội bộ được dùng nó.

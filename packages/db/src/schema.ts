@@ -1223,3 +1223,148 @@ export const idempotencyKeys = pgTable(
     index("idempotency_keys_expires_idx").on(t.expiresAt),
   ],
 );
+
+// ---------- Round 2 (brief 15): inbox / outbox / outgoing webhooks ----------
+
+export const INBOX_RESULTS = ["created", "observed", "duplicate", "conflict", "invalid"] as const;
+export const DELIVERY_STATUSES = ["pending", "claimed", "delivered", "retry", "failed"] as const;
+export const WEBHOOK_ENDPOINT_EVENT_KINDS = ["activated", "deactivated"] as const;
+
+/** Every event received, before processing. A repeat of (org, source, event_id) is a duplicate. */
+export const inboxEvents = pgTable(
+  "inbox_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    source: text("source").notNull(),
+    /** The sender's id (CloudEvent id); for connectors, the source ref plus the payload hash. */
+    eventId: text("event_id").notNull(),
+    type: text("type").notNull(),
+    receivedAt: tstz("received_at").notNull().defaultNow(),
+    payloadHash: text("payload_hash").notNull(),
+    /** The raw payload, encrypted in the personal data vault (null if none was stored). */
+    payloadPiiId: uuid("payload_pii_id").references(() => piiValues.id),
+  },
+  (t) => [
+    unique("inbox_events_org_id_source_event_id_key").on(t.orgId, t.source, t.eventId),
+    hexSha256Check("inbox_events", t.payloadHash, "payload_hash"),
+  ],
+);
+
+/** One row per processing attempt of an inbox event. */
+export const inboxProcessing = pgTable(
+  "inbox_processing",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    inboxEventId: uuid("inbox_event_id")
+      .notNull()
+      .references(() => inboxEvents.id),
+    attempt: integer("attempt").notNull(),
+    result: text("result").notNull(),
+    error: text("error"),
+    processedAt: tstz("processed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    unique("inbox_processing_event_attempt_key").on(t.inboxEventId, t.attempt),
+    oneOf("inbox_processing", t.result, "result", INBOX_RESULTS),
+    check("inbox_processing_attempt_positive", sql`${t.attempt} >= 1`),
+  ],
+);
+
+/** Where an org wants events sent. Only `active` changes, through set_webhook_endpoint_active(). */
+export const webhookEndpoints = pgTable(
+  "webhook_endpoints",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    url: text("url").notNull(),
+    /** The `whsec_` secret, encrypted in the vault. */
+    secretPiiId: uuid("secret_pii_id")
+      .notNull()
+      .references(() => piiValues.id),
+    /** Event types to send; `*` = all. */
+    eventTypes: text("event_types").array().notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("webhook_endpoints_url_https", sql`${t.url} ~ '^https://[^\\s]+$'`),
+    check("webhook_endpoints_event_types_nonempty", sql`cardinality(${t.eventTypes}) > 0`),
+    index("webhook_endpoints_org_idx").on(t.orgId),
+  ],
+);
+
+export const webhookEndpointEvents = pgTable(
+  "webhook_endpoint_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => webhookEndpoints.id),
+    kind: text("kind").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [oneOf("webhook_endpoint_events", t.kind, "kind", WEBHOOK_ENDPOINT_EVENT_KINDS)],
+);
+
+/** Events to send out. The CloudEvent must not contain personal data. */
+export const outboxEvents = pgTable("outbox_events", {
+  id: pk(),
+  orgId: uuid("org_id")
+    .notNull()
+    .references(() => organizations.id),
+  event: jsonb("event").notNull(),
+  createdAt: createdAt(),
+});
+
+/**
+ * Delivery log: one row per state. `seq` counts the rows of one (event, endpoint) pair; `attempt`
+ * counts sends. The row with the highest seq is the current state. See the decision file.
+ */
+export const outboxDeliveries = pgTable(
+  "outbox_deliveries",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    outboxEventId: uuid("outbox_event_id")
+      .notNull()
+      .references(() => outboxEvents.id),
+    endpointId: uuid("endpoint_id")
+      .notNull()
+      .references(() => webhookEndpoints.id),
+    seq: integer("seq").notNull(),
+    attempt: integer("attempt").notNull(),
+    status: text("status").notNull(),
+    statusCode: integer("status_code"),
+    error: text("error"),
+    deliveredAt: tstz("delivered_at"),
+    nextAttemptAt: tstz("next_attempt_at"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("outbox_deliveries_event_endpoint_seq_key").on(t.outboxEventId, t.endpointId, t.seq),
+    oneOf("outbox_deliveries", t.status, "status", DELIVERY_STATUSES),
+    check(
+      "outbox_deliveries_due_time",
+      sql`(${t.status} IN ('pending', 'claimed', 'retry')) = (${t.nextAttemptAt} IS NOT NULL)`,
+    ),
+    check(
+      "outbox_deliveries_delivered_at",
+      sql`(${t.status} = 'delivered') = (${t.deliveredAt} IS NOT NULL)`,
+    ),
+    index("outbox_deliveries_due_idx").on(t.status, t.nextAttemptAt),
+  ],
+);
