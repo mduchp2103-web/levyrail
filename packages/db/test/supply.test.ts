@@ -242,7 +242,7 @@ describe("settlements and payouts", () => {
       .values(settlementRow(org, p, { ...reversed, reversesSettlementId: c.id }));
   });
 
-  it("a settlement belongs to at most one payout", async () => {
+  it("a settlement belongs to at most one payout that has not failed", async () => {
     const p = await payment(db, org, "p", 1000n);
     const st = first(await db.insert(settlements).values(settlementRow(org, p)).returning());
     const po = (ref: string) =>
@@ -265,6 +265,54 @@ describe("settlements and payouts", () => {
       await failure(
         db.insert(payoutItems).values({ orgId: org, payoutId: b.id, settlementId: st.id }),
       ),
-    ).toMatch(/payout_items_settlement_id_key/);
+    ).toMatch(/already belongs to payout stripe\/po-1, which has not failed/);
+  });
+
+  it("failed → retried: the settlement goes into a new payout; the old item stays", async () => {
+    const p = await payment(db, org, "p", 1000n);
+    const st = first(await db.insert(settlements).values(settlementRow(org, p)).returning());
+    const row = (ref: string, kind: string) => ({
+      orgId: org,
+      provider: "stripe",
+      payoutRef: ref,
+      kind,
+      amountMinor: 970n,
+      feeMinor: 0n,
+      assetId: EUR,
+      assetDecimals: 2,
+    });
+    const first1 = first(await db.insert(payouts).values(row("po-1", "initiated")).returning());
+    await db.insert(payoutItems).values({ orgId: org, payoutId: first1.id, settlementId: st.id });
+    const retry = first(await db.insert(payouts).values(row("po-2", "initiated")).returning());
+    const addToRetry = () =>
+      db.insert(payoutItems).values({ orgId: org, payoutId: retry.id, settlementId: st.id });
+    // po-1 is still in flight: the retry may not take the settlement yet.
+    expect(await failure(addToRetry())).toMatch(/has not failed/);
+    // The bank returns po-1.
+    await db.insert(payouts).values(row("po-1", "failed"));
+    // Nothing more may be added to the failed payout.
+    const st2 = first(
+      await db
+        .insert(settlements)
+        .values(settlementRow(org, p, { settlementRef: "st-2" }))
+        .returning(),
+    );
+    expect(
+      await failure(
+        db.insert(payoutItems).values({ orgId: org, payoutId: first1.id, settlementId: st2.id }),
+      ),
+    ).toMatch(/payout stripe\/po-1 has failed/);
+    // Now the settlement goes into the retry, and only once.
+    expect(await failure(addToRetry())).toBe("succeeded");
+    await db.insert(payouts).values(row("po-2", "paid"));
+    const po3 = first(await db.insert(payouts).values(row("po-3", "initiated")).returning());
+    expect(
+      await failure(
+        db.insert(payoutItems).values({ orgId: org, payoutId: po3.id, settlementId: st.id }),
+      ),
+    ).toMatch(/already belongs to payout stripe\/po-2, which has not failed/);
+    // History: both items remain.
+    const items = (await db.select().from(payoutItems)).filter((i) => i.settlementId === st.id);
+    expect(items.map((i) => i.payoutId).sort()).toEqual([first1.id, retry.id].sort());
   });
 });

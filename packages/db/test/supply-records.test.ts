@@ -133,4 +133,27 @@ describe("idempotent writes", () => {
     expect((await addPayoutItems(db, org, a, [st.id])).map((r) => r.status)).toEqual(["duplicate"]);
     expect((await addPayoutItems(db, org, b, [st.id])).map((r) => r.status)).toEqual(["conflict"]);
   });
+
+  it("addPayoutItems: after the payout failed, the settlement goes into the retry", async () => {
+    const p = await payment(db, org, "p", 1000n);
+    const st = (await recordSettlement(db, settlementRow(org, p))).row;
+    const po = (ref: string, kind: string) =>
+      recordPayout(db, {
+        orgId: org,
+        provider: "stripe",
+        payoutRef: ref,
+        kind,
+        amountMinor: 970n,
+        feeMinor: 0n,
+        assetId: EUR,
+        assetDecimals: 2,
+      });
+    const a = (await po("po_a", "initiated")).row.id;
+    const b = (await po("po_b", "initiated")).row.id;
+    expect((await addPayoutItems(db, org, a, [st.id]))[0]?.status).toBe("created");
+    expect((await addPayoutItems(db, org, b, [st.id]))[0]?.status).toBe("conflict");
+    await po("po_a", "failed");
+    expect((await addPayoutItems(db, org, b, [st.id]))[0]?.status).toBe("created");
+    expect((await addPayoutItems(db, org, b, [st.id]))[0]?.status).toBe("duplicate");
+  });
 });

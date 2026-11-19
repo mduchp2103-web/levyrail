@@ -118,7 +118,13 @@ supply_events ──► supplies ◄── allocations ──► transactions (p
   - `reversed` phải trỏ về một `confirmed` có thật của cùng payment.
 - **Payout:**
   - Lần chuyển tiền về bên bán, gồm các dòng `initiated`, `paid`, `failed`.
-  - `payout_items` gắn settlement vào payout; một settlement thuộc tối đa một payout.
+  - `payout_items` gắn settlement vào payout.
+  - **Sửa theo quyết định của founder ngày 19/11/2026 (migration 0011):** một settlement thuộc tối đa một payout **chưa thất bại**.
+    - Một payout là mọi dòng cùng `(org, provider, payout_ref)`; trạng thái của nó là dòng mới nhất.
+    - Khi dòng mới nhất là `failed`, settlement được gắn vào payout mới (chuyển lại bằng mã mới).
+    - Không gắn thêm được settlement vào một payout đã thất bại.
+    - Không gỡ dòng nào: item cũ vẫn giữ làm lịch sử.
+    - Luật được giữ bằng trigger, có khoá theo settlement để hai lần ghi đồng thời không cùng qua.
 - **Ràng buộc chung:** mọi bảng mới chỉ ghi thêm (quyền chỉ SELECT và INSERT; trigger chặn UPDATE, DELETE, TRUNCATE, kể cả với chủ bảng), có row-level security theo `org_id`, và chặn tham chiếu sang dữ liệu của khách khác.
 
 ## 7. Quote: facts snapshot, quote, vòng đời, binding (PR D1, migration 0008)

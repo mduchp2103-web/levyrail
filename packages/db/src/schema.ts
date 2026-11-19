@@ -655,9 +655,11 @@ export const payouts = pgTable(
 );
 
 /**
- * Which settlements a payout paid out. A settlement belongs to at most one payout: items hang on
- * the payout's first recorded row (usually `initiated`); later rows of the same payout_ref
- * (`paid`, `failed`) are state changes of that same payout.
+ * Which settlements a payout paid out. Items hang on the payout's first recorded row (usually
+ * `initiated`); later rows of the same payout_ref (`paid`, `failed`) are state changes of that
+ * same payout. A settlement belongs to at most one payout that has not failed: once the latest
+ * row of a payout_ref is `failed`, its settlements may go into a new payout (trigger, migration
+ * 0011). Nothing is removed: the old items stay as history.
  */
 export const payoutItems = pgTable(
   "payout_items",
@@ -675,8 +677,9 @@ export const payoutItems = pgTable(
     recordedAt: recordedAt(),
   },
   (t) => [
-    unique("payout_items_settlement_id_key").on(t.settlementId),
+    unique("payout_items_payout_id_settlement_id_key").on(t.payoutId, t.settlementId),
     index("payout_items_payout_idx").on(t.payoutId),
+    index("payout_items_settlement_idx").on(t.settlementId),
   ],
 );
 
