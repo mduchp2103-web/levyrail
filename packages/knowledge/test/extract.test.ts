@@ -22,6 +22,7 @@ import {
   loadQuestions,
   pinLatest,
   sha256,
+  verifyAdjudication,
   verifyRun,
 } from "../src/index.js";
 
@@ -207,6 +208,64 @@ describe("verify-run", () => {
     expect(errorsOf(missing).map((e) => [e.question, e.code])).toEqual([
       ["Q42", "missing_question"],
     ]);
+  });
+});
+
+describe("verify-run on an adjudication", () => {
+  function writeAdjudication(decisions: unknown[]): string {
+    const file = join(dirs.runsDir, "XX", "adjudication-xx.yaml");
+    mkdirSync(join(dirs.runsDir, "XX"), { recursive: true });
+    writeFileSync(
+      file,
+      stringify({
+        jurisdiction: "XX",
+        adjudication_id: "xx-adj-1",
+        run_a: "xx-a",
+        run_b: "xx-b",
+        extractor: "claude-code-session",
+        prompt_version: "adjudicate-v2",
+        decisions,
+      }),
+    );
+    return file;
+  }
+  const errors = (file: string) =>
+    verifyAdjudication(dirs, file).findings.filter((f) => f.level === "error");
+  const newAnswer = (quote: string, fields: Record<string, unknown>) => ({
+    question: "Q02",
+    decision: "new",
+    reason: "Art. 41 ust. 1.",
+    answer: { status: "answered", value: "23 %", citations: [cite(quote)], fields },
+  });
+
+  it("accepts a, b, unresolved, and a new answer whose citations check", () => {
+    const file = writeAdjudication([
+      { question: "Q03", decision: "a", reason: "x" },
+      { question: "Q06", decision: "unresolved", reason: "x" },
+      newAnswer("Stawka   podatku wynosi 23%", { standard_rate: "0.23" }),
+    ]);
+    expect(errors(file)).toEqual([]);
+  });
+
+  it("rejects a new answer with a quote not in the snapshot or with missing fields", () => {
+    expect(
+      errors(
+        writeAdjudication([newAnswer("Stawka podatku wynosi 22%", { standard_rate: "0.22" })]),
+      ),
+    ).toEqual([expect.objectContaining({ code: "quote_not_found", question: "Q02" })]);
+    expect(errors(writeAdjudication([newAnswer("Stawka podatku wynosi 23%", {})]))).not.toEqual([]);
+  });
+
+  it("rejects unknown and twice-decided questions, and new without an answer", () => {
+    const codes = errors(
+      writeAdjudication([
+        { question: "Q99", decision: "a", reason: "x" },
+        { question: "Q03", decision: "a", reason: "x" },
+        { question: "Q03", decision: "b", reason: "x" },
+        { question: "Q04", decision: "new", reason: "x" },
+      ]),
+    ).map((f) => f.code);
+    expect(codes).toEqual(expect.arrayContaining(["unknown_question", "duplicate", "schema"]));
   });
 });
 
