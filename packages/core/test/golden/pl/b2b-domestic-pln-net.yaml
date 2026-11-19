@@ -1,0 +1,27 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-pln-net
+title: B2B domestic, 1 000.00 PLN without VAT
+input: {}
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: "1000"
+  payment_tax: "230"
+  tax_currency: PLN
+  taxable_base_tax_currency: "1000"
+  tax_amount_tax_currency: "230"
+working: 1000 × 0.23 = 230.
+basis:
+  - source: pl-vat-act
+    location: "Art. 28b ust. 1 (place of B2B services: the buyer's seat)"
+  - source: pl-vat-act
+    location: Art. 146ef ust. 1 pkt 1 (Art. 41 ust. 1 rate is 23 %)
+  - source: pl-vat-act
+    location: Art. 29a ust. 1 and ust. 6 pkt 1 (taxable amount excludes the VAT)
+  - source: eu-vat-implementing-regulation
+    location: Art. 18(1)(a) (VAT number confirmed, with name and address)
+  - source: eu-vat-implementing-regulation
+    location: Art. 7(1), 7(2)(c) (services generated automatically from the recipient's data input)

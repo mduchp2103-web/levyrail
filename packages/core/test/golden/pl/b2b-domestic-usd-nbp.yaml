@@ -1,0 +1,38 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-usd-nbp
+title: B2B domestic paid 100.00 USD, NBP rate
+input:
+  facts:
+    consideration:
+      asset_id: usd
+      fiat_currency: USD
+      amount_atomic: "10000"
+    fx:
+      - from: USD
+        to: PLN
+        rate: "3.9876"
+        source: NBP
+        rate_date: "2026-11-19"
+        selection: last_published_before_anchor
+        anchor_date: "2026-11-20"
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: "100"
+  payment_tax: "23"
+  tax_currency: PLN
+  taxable_base_tax_currency: "398.76"
+  tax_amount_tax_currency: "91.7148"
+  fx_source: NBP
+  fx_rate_date: "2026-11-19"
+working: 100 × 3.9876 = 398.76 PLN; 23 × 3.9876 = 91.7148 PLN.
+basis:
+  - source: pl-vat-act
+    location: "Art. 28b ust. 1 (place of B2B services: the buyer's seat)"
+  - source: pl-vat-act
+    location: Art. 146ef ust. 1 pkt 1 (Art. 41 ust. 1 rate is 23 %)
+  - source: pl-vat-act
+    location: Art. 31a ust. 1 first sentence (NBP average rate, last business day before the tax point)

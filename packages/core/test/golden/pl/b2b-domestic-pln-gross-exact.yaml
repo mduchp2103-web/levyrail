@@ -1,0 +1,30 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-pln-gross-exact
+title: "B2B domestic, 100.00 PLN including VAT: exact fractions, no rounding"
+input:
+  facts:
+    supply:
+      price_includes_tax: true
+    consideration:
+      amount_atomic: "10000"
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: 10000/123
+  payment_tax: 2300/123
+  tax_currency: PLN
+  taxable_base_tax_currency: 10000/123
+  tax_amount_tax_currency: 2300/123
+working:
+  net = 100 / 1.23 = 10000/123; tax = 100 − 10000/123 = 2300/123. Rounding only on document totals
+  (Art. 106e ust. 11).
+basis:
+  - source: pl-vat-act
+    location: "Art. 28b ust. 1 (place of B2B services: the buyer's seat)"
+  - source: pl-vat-act
+    location: Art. 146ef ust. 1 pkt 1 (Art. 41 ust. 1 rate is 23 %)
+  - source: pl-vat-act
+    location: Art. 29a ust. 1 and ust. 6 pkt 1 (taxable amount excludes the VAT)

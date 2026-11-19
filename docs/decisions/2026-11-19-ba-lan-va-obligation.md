@@ -48,3 +48,21 @@ knowledge/runs/PL/adjudication-pl-2026-11-19.yaml` → `knowledge/profiles/PL/20
   catalog; với catalog hỏng, mọi trích dẫn bị báo "unknown source", che mất lỗi thật. Test
   "reports problems with file and field" (viết khi repo chưa có hồ sơ nào) nhờ đó vẫn đúng như cũ;
   test không bị sửa.
+
+## 3. Golden case Ba Lan và 52 tình huống (PR C)
+
+- `packages/core/test/golden/pl/*.yaml`: 21 case, chạy qua `determineLiability` và `determineTax`
+  với **RulePack Ba Lan thật** (`packages/core/test/golden.test.ts`). Kết quả mong đợi tính tay từ
+  luật (điều khoản trong bản chụp đã pin), số tiền là phân số chính xác, không làm tròn.
+- **`engine_gap`**: khi luật cho kết quả nhưng RulePack hoặc máy thuế chưa đủ để tính, case ghi
+  lại cả kết quả theo luật lẫn lý do dừng và câu hỏi. Test kiểm máy thuế dừng **đúng** lý do đó
+  (không bao giờ ra số sai). Lấp xong chỗ trống thì xoá `engine_gap`, test tự kiểm `expected`.
+  Không sửa `expected` cho khớp máy thuế.
+- 14 case khớp luật ngay lần đầu (B2B nội địa, giá gồm/không gồm thuế, PLN/EUR/USD, NBP mặc định,
+  ECB đã chọn, ngày lễ, tỷ giá sai ngày, reverse charge cho bên bán ngoài EU, chặng bên bán →
+  nền tảng theo Điều 9a, USDC, mã VAT không ràng buộc / khác hồ sơ, VIES không trả lời).
+  7 case là `engine_gap`: 5 B2C (`evidence.accepted`), sách điện tử 5 % (`digital_reduced_rate_items`),
+  hoá đơn trước tax point (chờ `fx_date_anchor`, PR E).
+- `scenarios/PL/PL-0001…0052`: 52 tình huống theo schema hiện có, kết quả theo luật (không phải
+  theo máy thuế). Tình huống thanh toán bằng crypto đều là `needs_review` vì bản chụp Ba Lan không
+  nói về crypto (Q36, Q37). Rail `lightning` chưa có (sổ tài sản chưa có BTC).

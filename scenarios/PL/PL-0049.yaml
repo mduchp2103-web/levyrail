@@ -1,0 +1,49 @@
+# Expected result worked out from the pinned Polish VAT act and Reg. 282/2011; not engine output.
+id: PL-0049
+title: "Streaming payment: one 0.01 PLN tick, tax exact, no rounding per tick"
+jurisdiction: PL
+tags:
+  buyer_kind: consumer
+  rail: generic
+  edge: streaming_payment
+input:
+  seller:
+    country: PL
+    registrations:
+      - jurisdiction: PL
+        scheme: domestic
+  buyer:
+    kind: consumer
+    country: PL
+    tax_ids: []
+  transaction:
+    rail: generic
+    kind: sale
+    amount: "0.01"
+    asset: swift:0/iso4217:PLN
+    occurred_at: "2026-11-20T10:00:00Z"
+    supply_type: electronic_service
+  evidence:
+    - kind: ip_country
+      value: PL
+    - kind: billing_country
+      value: PL
+  fx: []
+  context: {}
+expected:
+  status: final
+  jurisdiction: PL
+  regime: domestic
+  rate: "0.23"
+  tax: "0.0023"
+  currency: PLN
+legal_basis:
+  - citation: Ustawa o VAT art. 28k ust. 1
+    url: https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf
+  - citation: Ustawa o VAT art. 146ef ust. 1 pkt 1 (23 %)
+    url: https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf
+  - citation: Ustawa o VAT art. 106e ust. 11 (rounding on invoice amounts only)
+    url: https://api.sejm.gov.pl/eli/acts/DU/2026/1263/text.pdf
+oracle:
+  author: claude-code-session (brief 17), from the pinned PL VAT act; not reviewed by a tax adviser
+  reviewed_at: "2026-11-19"

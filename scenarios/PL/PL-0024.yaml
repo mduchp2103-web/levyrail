@@ -1,0 +1,47 @@
+# Expected result worked out from the pinned Polish VAT act and Reg. 282/2011; not engine output.
+id: PL-0024
+title: VAT number checked invalid, ap2
+jurisdiction: PL
+tags:
+  buyer_kind: business_invalid_id
+  rail: ap2
+  edge: none
+input:
+  seller:
+    country: PL
+    registrations:
+      - jurisdiction: PL
+        scheme: domestic
+  buyer:
+    kind: business
+    country: PL
+    tax_ids:
+      - jurisdiction: PL
+        value: PL7740001454
+        check: invalid
+  transaction:
+    rail: ap2
+    kind: sale
+    amount: "100.00"
+    asset: swift:0/iso4217:EUR
+    occurred_at: "2026-11-20T10:00:00Z"
+    supply_type: electronic_service
+  evidence: []
+  fx:
+    - source: NBP
+      base: EUR
+      quote: PLN
+      date: "2026-11-19"
+      rate: "4.2345"
+  context: {}
+expected:
+  status: needs_review
+  reason:
+    "VIES says the number is invalid: the buyer's status must be established before any rate (Reg.
+    282/2011 art. 18)."
+legal_basis:
+  - citation: Rozporządzenie 282/2011 art. 18 ust. 1
+    url: https://publications.europa.eu/resource/cellar/5bc93f0b-2a93-11f0-8a44-01aa75ed71a1.0006.02/DOC_1
+oracle:
+  author: claude-code-session (brief 17), from the pinned PL VAT act; not reviewed by a tax adviser
+  reviewed_at: "2026-11-19"
