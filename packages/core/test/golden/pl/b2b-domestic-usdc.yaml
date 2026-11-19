@@ -1,0 +1,27 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-usdc
+title: B2B domestic paid in USDC
+input:
+  facts:
+    consideration:
+      amount_atomic: "100000000"
+      asset_id: usdc-base
+      decimals: 6
+      is_fiat: false
+      fiat_currency: null
+    valuation:
+      asset_id: usdc-base
+      fiat: USD
+      rate: "1"
+      source: fixture
+      as_of: "2026-11-20T10:00:00Z"
+expected:
+  status: needs_review
+  review_reasons:
+    - RULE_VALUE_NEEDS_REVIEW:PL.crypto.consideration_treatment
+working:
+  "The pinned Polish sources do not say how crypto consideration is treated (Q36 not found by both
+  runs): no result."
+basis:
+  - source: knowledge/profiles/PL/2026-11-19.1.yaml
+    location: "open question Q36: not found in the pinned sources by both runs"

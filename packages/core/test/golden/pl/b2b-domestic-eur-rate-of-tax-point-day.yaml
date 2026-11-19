@@ -1,0 +1,27 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-eur-rate-of-tax-point-day
+title: A rate of the tax point day itself is not allowed
+input:
+  facts:
+    consideration:
+      asset_id: eur
+      fiat_currency: EUR
+      amount_atomic: "10000"
+    fx:
+      - from: EUR
+        to: PLN
+        rate: "4.2345"
+        source: NBP
+        rate_date: "2026-11-20"
+        selection: last_published_before_anchor
+        anchor_date: "2026-11-20"
+expected:
+  status: needs_review
+  review_reasons:
+    - FX_DATE_MISMATCH
+working:
+  Art. 31a ust. 1 requires the rate of the business day *before* the tax point; the engine stops
+  instead of using it.
+basis:
+  - source: pl-vat-act
+    location: Art. 31a ust. 1 first sentence (NBP average rate, last business day before the tax point)
