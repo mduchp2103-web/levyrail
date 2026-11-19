@@ -7,6 +7,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   unique,
   uuid,
@@ -1123,5 +1124,102 @@ export const legalHolds = pgTable(
   (t) => [
     index("legal_holds_subject_idx").on(t.subjectKeyId),
     check("legal_holds_range", sql`${t.heldUntil} IS NULL OR ${t.heldUntil} > ${t.heldFrom}`),
+  ],
+);
+
+// ---------- Round 2 (brief 15): API keys and idempotency ----------
+
+export const API_KEY_SCOPES = [
+  "quotes:write",
+  "quotes:bind",
+  "events:write",
+  "connectors:write",
+  "receipts:read",
+  "settings:write",
+] as const;
+export const API_KEY_EVENT_KINDS = ["revoked"] as const;
+
+/**
+ * API keys. The secret is never stored: `secret_hash` is HMAC-SHA256(pepper, secret). Only
+ * `revoked_at` ever changes, and only through revoke_api_key() (see migration 0011).
+ */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The public part, e.g. `lr_test_ab12cd34`. */
+    prefix: text("prefix").notNull().unique(),
+    secretHash: text("secret_hash").notNull(),
+    scopes: text("scopes").array().notNull(),
+    createdAt: createdAt(),
+    revokedAt: tstz("revoked_at"),
+  },
+  (t) => [
+    check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
+    hexSha256Check("api_keys", t.secretHash, "secret_hash"),
+    check(
+      "api_keys_scopes_known",
+      sql`cardinality(${t.scopes}) > 0 AND ${t.scopes} <@ ARRAY[${sql.raw(API_KEY_SCOPES.map((s) => `'${s}'`).join(", "))}]::text[]`,
+    ),
+    index("api_keys_org_idx").on(t.orgId),
+  ],
+);
+
+/** Append-only log of key changes (today: revocations). */
+export const apiKeyEvents = pgTable(
+  "api_key_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    apiKeyId: uuid("api_key_id")
+      .notNull()
+      .references(() => apiKeys.id),
+    kind: text("kind").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [oneOf("api_key_events", t.kind, "kind", API_KEY_EVENT_KINDS)],
+);
+
+export const IDEMPOTENCY_STATES = ["in_flight", "completed"] as const;
+
+/**
+ * Buffer table, NOT a ledger: rows are updated (completion) and deleted (expiry). Nothing here
+ * is evidence; the evidence is in the append-only tables the request wrote.
+ */
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    key: text("key").notNull(),
+    method: text("method").notNull(),
+    path: text("path").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    state: text("state").notNull(),
+    responseStatus: integer("response_status"),
+    responseBody: jsonb("response_body"),
+    createdAt: createdAt(),
+    expiresAt: tstz("expires_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "idempotency_keys_org_id_key_pk", columns: [t.orgId, t.key] }),
+    hexSha256Check("idempotency_keys", t.fingerprint, "fingerprint"),
+    oneOf("idempotency_keys", t.state, "state", IDEMPOTENCY_STATES),
+    check(
+      "idempotency_keys_completed_has_response",
+      sql`(${t.state} = 'completed') = (${t.responseStatus} IS NOT NULL)`,
+    ),
+    check(
+      "idempotency_keys_ttl_min_24h",
+      sql`${t.expiresAt} >= ${t.createdAt} + interval '24 hours'`,
+    ),
+    index("idempotency_keys_expires_idx").on(t.expiresAt),
   ],
 );
