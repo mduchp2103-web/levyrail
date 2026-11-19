@@ -2,15 +2,15 @@
 
 # Scenario coverage
 
-- Scenarios counted: **52** (drafts excluded: 0)
-- Missing cells: **483**
+- Scenarios counted: **0** (drafts excluded: 0)
+- Missing cells: **560**
 
 | Requirement | Covered | Required | Later (covered/total) |
 | --- | ---: | ---: | ---: |
-| jurisdiction × buyer_kind | 5 | 185 | 0/5 |
-| jurisdiction × edge | 6 | 222 | 0/6 |
-| rail × buyer_kind | 40 | 45 | – |
-| rail × edge | 26 | 108 | – |
+| jurisdiction × buyer_kind | 0 | 185 | 0/5 |
+| jurisdiction × edge | 0 | 222 | 0/6 |
+| rail × buyer_kind | 0 | 45 | – |
+| rail × edge | 0 | 108 | – |
 
 ## jurisdiction × buyer_kind
 
@@ -40,7 +40,7 @@
 | CZ | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
 | DK | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
 | HU | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
-| PL | 5/5 | – |
+| PL | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
 | RO | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
 | SE | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
 | GB | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
@@ -83,7 +83,7 @@
 | CZ | 0/6 | none, vies_unavailable, conflicting_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period |
 | DK | 0/6 | none, vies_unavailable, conflicting_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period |
 | HU | 0/6 | none, vies_unavailable, conflicting_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period |
-| PL | 6/6 | – |
+| PL | 0/6 | none, vies_unavailable, conflicting_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period |
 | RO | 0/6 | none, vies_unavailable, conflicting_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period |
 | SE | 0/6 | none, vies_unavailable, conflicting_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period |
 | GB | 0/6 | none, vies_unavailable, conflicting_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period |
@@ -102,26 +102,26 @@
 
 | rail | Covered | Missing buyer_kind |
 | --- | ---: | --- |
-| x402_base | 5/5 | – |
-| x402_solana | 5/5 | – |
-| mpp | 5/5 | – |
-| stripe_acp | 5/5 | – |
-| stripe_spt | 5/5 | – |
-| card_agent | 5/5 | – |
-| ap2 | 5/5 | – |
+| x402_base | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
+| x402_solana | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
+| mpp | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
+| stripe_acp | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
+| stripe_spt | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
+| card_agent | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
+| ap2 | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
 | lightning | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
-| generic | 5/5 | – |
+| generic | 0/5 | business_valid_id, business_invalid_id, business_no_id, consumer, unknown |
 
 ## rail × edge
 
 | rail | Covered | Missing edge |
 | --- | ---: | --- |
-| x402_base | 2/12 | vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, buyer_outside_scope |
-| x402_solana | 2/12 | vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, buyer_outside_scope |
-| mpp | 2/12 | vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, buyer_outside_scope |
-| stripe_acp | 3/12 | vies_unavailable, conflicting_evidence, single_evidence, refund, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, buyer_outside_scope |
-| stripe_spt | 2/12 | vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, buyer_outside_scope |
-| card_agent | 3/12 | vies_unavailable, conflicting_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, buyer_outside_scope |
-| ap2 | 2/12 | vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, buyer_outside_scope |
+| x402_base | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
+| x402_solana | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
+| mpp | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
+| stripe_acp | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
+| stripe_spt | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
+| card_agent | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
+| ap2 | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
 | lightning | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |
-| generic | 10/12 | single_evidence, chargeback |
+| generic | 0/12 | none, vies_unavailable, conflicting_evidence, single_evidence, refund, chargeback, threshold_crossed_mid_period, rate_change_mid_period, streaming_payment, sub_cent_amount, domestic_sale, buyer_outside_scope |

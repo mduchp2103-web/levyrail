@@ -63,6 +63,6 @@ knowledge/runs/PL/adjudication-pl-2026-11-19.yaml` → `knowledge/profiles/PL/20
   nền tảng theo Điều 9a, USDC, mã VAT không ràng buộc / khác hồ sơ, VIES không trả lời).
   7 case là `engine_gap`: 5 B2C (`evidence.accepted`), sách điện tử 5 % (`digital_reduced_rate_items`),
   hoá đơn trước tax point (chờ `fx_date_anchor`, PR E).
-- `scenarios/PL/PL-0001…0052`: 52 tình huống theo schema hiện có, kết quả theo luật (không phải
-  theo máy thuế). Tình huống thanh toán bằng crypto đều là `needs_review` vì bản chụp Ba Lan không
-  nói về crypto (Q36, Q37). Rail `lightning` chưa có (sổ tài sản chưa có BTC).
+- 52 tình huống `scenarios/PL/` **tách ra PR riêng, để mở**: test
+  `packages/scenarios/test/scenarios.test.ts` ("reports 0 scenarios") khẳng định repo không có tình
+  huống nào, nên thêm tình huống thì test đỏ. Không sửa test (luật 6): founder quyết.
