@@ -45,3 +45,16 @@ và bản nháp IETF được đọc từ kho nguồn chính thức của nhóm 
    `whsec_` + base64 dài 24–64 byte). Kiểm nhiều chữ ký cách nhau bởi dấu cách (để xoay khoá), dung
    sai 5 phút cả hai chiều, so sánh hằng thời gian. Đã đối chiếu với thư viện tham chiếu ở cả hai
    chiều ký và kiểm.
+
+## 2026-11-19 – Schema cho hai loại cài đặt thuế (phiên 1 cần)
+
+- `EuB2cDestinationElection = { elected, from }`, giữ đúng hình dạng phiên 1 đang dùng trong
+  `packages/core`. `from` (thời điểm RFC 3339 có múi giờ) có giá trị khi và chỉ khi
+  `elected = true`. Cơ sở pháp lý: Chỉ thị 2006/112/EC Điều 59c(3), luật VAT Ba Lan Điều 28k khoản 4.
+  Thời gian lựa chọn này ràng buộc (ít nhất 2 năm dương lịch) là quy tắc luật, do RulePack mang, không
+  nằm trong schema.
+- `QuotePolicy = { use_policy, max_uses, ttl_seconds, price_includes_tax, accepts_tax_profile }`.
+  `max_uses ≥ 2` khi và chỉ khi `multi_use`; `ttl_seconds` từ 1 đến 3600. Cố ý **không có** công tắc
+  "fail-open": khi không có quote thì dùng `fallback_policy` riêng.
+- Cả hai đã có trong `CONTRACT_SCHEMAS` và JSON Schema (`schemas/*.json`). Phiên 1 có thể thay hai chỗ
+  `z.record(...)` tạm thời trong `packages/db/src/settings.ts` bằng hai schema này.
