@@ -1,0 +1,19 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-vies-unavailable
+title: VIES did not answer
+input:
+  facts:
+    customer:
+      vat_id:
+        check:
+          result: unavailable
+          checked_at: null
+          consultation_ref: null
+expected:
+  status: needs_review
+  review_reasons:
+    - RULE_VALUE_NEEDS_REVIEW:PL.b2b.on_validation_unavailable
+working: No rule in the pinned sources for an unavailable validation service (Q14 not found by both runs).
+basis:
+  - source: knowledge/profiles/PL/2026-11-19.1.yaml
+    location: "open question Q14: not found in the pinned sources by both runs"

@@ -2,6 +2,7 @@ import { type Catalog, loadCatalog } from "../catalog.js";
 import { checkFields } from "../fields.js";
 import { valueProblem } from "../profiles.js";
 import { type Question, applicableQuestions, loadQuestions } from "../questions.js";
+import { loadAdjudication } from "./adjudicate.js";
 import { type KnowledgeDirs, normalizeWhitespace } from "./dirs.js";
 import { readPinned } from "./pin.js";
 import {
@@ -202,4 +203,64 @@ export function formatFindings(file: string, v: RunVerification): string {
   for (const f of v.findings)
     lines.push(`  ${f.level === "error" ? "✗" : "⚠"} ${f.question ?? "-"} ${f.code}: ${f.message}`);
   return lines.join("\n");
+}
+
+/**
+ * `pnpm knowledge:verify-run <adjudication file>`: an adjudication is checked like a run, but only
+ * for what it adds. Every decided question must be applicable, and every `new` answer must pass
+ * the same checks as an extract-v2 answer (fields filled, citations verbatim in a pinned snapshot).
+ */
+export function verifyAdjudication(dirs: KnowledgeDirs, file: string): { findings: Finding[] } {
+  const { adjudication, issues } = loadAdjudication(file);
+  const findings: Finding[] = issues.map((i) => ({
+    level: "error",
+    code: "schema",
+    message: `${i.field}: ${i.message}`,
+  }));
+  if (adjudication === undefined) return { findings };
+  const { catalog } = loadCatalog(dirs.sourcesDir, dirs.domainsFile);
+  const taxType = catalog.taxTypes.get(adjudication.jurisdiction);
+  if (taxType === undefined) {
+    findings.push({
+      level: "error",
+      code: "unknown_jurisdiction",
+      message: `no sources for ${adjudication.jurisdiction}`,
+    });
+    return { findings };
+  }
+  const questions = applicableQuestions(loadQuestions(dirs.questionsFile).questions, taxType);
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const texts = new PinnedTexts(dirs);
+  const seen = new Set<string>();
+  for (const d of adjudication.decisions) {
+    if (seen.has(d.question))
+      findings.push({
+        level: "error",
+        code: "duplicate",
+        question: d.question,
+        message: "decided twice",
+      });
+    seen.add(d.question);
+    if (!byId.has(d.question)) {
+      findings.push({
+        level: "error",
+        code: "unknown_question",
+        question: d.question,
+        message: "not an applicable question",
+      });
+      continue;
+    }
+    if (d.decision === "new" && d.answer !== undefined) {
+      findings.push(
+        ...checkAnswer(
+          { ...d.answer, question: d.question },
+          byId.get(d.question),
+          catalog,
+          texts,
+          true,
+        ),
+      );
+    }
+  }
+  return { findings };
 }

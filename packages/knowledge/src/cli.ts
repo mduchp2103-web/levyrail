@@ -9,7 +9,7 @@ import { createPack } from "./extract/pack.js";
 import { pinLatest } from "./extract/pin.js";
 import { activateProfile, buildProfile } from "./extract/profile-build.js";
 import { loadRun, resolveRunFile } from "./extract/runs.js";
-import { formatFindings, verifyRun } from "./extract/verify.js";
+import { formatFindings, verifyAdjudication, verifyRun } from "./extract/verify.js";
 import { fetchSources, formatFetchRuns, formatHealth, sourceHealth } from "./fetch/run.js";
 import { FsSnapshotStore } from "./fetch/store.js";
 import { formatIssues } from "./issues.js";
@@ -121,7 +121,11 @@ async function main(): Promise<number> {
     case "verify-run": {
       const file = positional[0];
       if (file === undefined) throw new Error("usage: knowledge:verify-run <run file>");
-      const v = verifyRun(dirs, resolveRunFile(dirs, file));
+      const resolved = resolveRunFile(dirs, file);
+      const isAdjudication =
+        (parse(readFileSync(resolved, "utf8")) as { adjudication_id?: unknown } | null)
+          ?.adjudication_id !== undefined;
+      const v = isAdjudication ? verifyAdjudication(dirs, resolved) : verifyRun(dirs, resolved);
       console.log(formatFindings(file, v));
       return v.findings.some((f) => f.level === "error") ? 1 : 0;
     }
@@ -183,8 +187,11 @@ async function main(): Promise<number> {
     }
     case "activate": {
       const file = positional[0];
-      if (file === undefined) throw new Error("usage: knowledge:activate <profile file>");
-      const { ok, issues } = activateProfile(dirs, file);
+      if (file === undefined)
+        throw new Error("usage: knowledge:activate <profile file> [--accept-open]");
+      const { ok, issues } = activateProfile(dirs, file, {
+        acceptOpen: args.includes("--accept-open"),
+      });
       console.log(
         ok ? `✓ ${file} is now active` : `✗ ${file} cannot be activated:\n${formatIssues(issues)}`,
       );

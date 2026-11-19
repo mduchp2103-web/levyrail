@@ -1,0 +1,184 @@
+jurisdiction: PL
+adjudication_id: pl-2026-11-19-adj
+run_a: pl-2026-11-17-a2
+run_b: pl-2026-11-18-b
+extractor: claude-code-session
+prompt_version: adjudicate-v2
+decisions:
+  - question: Q04
+    decision: b
+    reason: "Annex 10 poz. 24 gives 5 % to the electronic supply of publications in poz. 19.
+      Poz. 19 covers books (pkt 1), children's books (pkt 3), sheet music (pkt 4), maps (pkt 5),
+      but newspapers and periodicals only when regional or local (pkt 2, 6), and poz. 24 then
+      excludes regional or local periodicals. So e-newspapers are not at 5 % (they fall under
+      Annex 3 poz. 72 at the 8 % rate). Run A's e_newspapers item is wrong; run B's
+      [e_books, other] is right."
+  - question: Q08
+    decision: b
+    reason: "Reg. 282/2011 Art. 7(1) defines electronically supplied services by delivery over
+      the internet with an essentially automated supply and minimal human intervention, and
+      Art. 7(2)(c) names services automatically generated from a computer in response to
+      specific data input by the recipient, which is what a paid API call is (Annex I point
+      (3)(g) also lists online information generated automatically from the customer's data
+      input). The condition of automation is a fact about the supply that the engine checks
+      through ess_classification; the legal answer for such services is true. Run A's null
+      loses the rule the texts do give."
+  - question: Q13
+    decision: new
+    reason: "Both runs agree on the proof (validated VAT number, Art. 18(1)(a) Reg. 282/2011;
+      other proof when the number has been applied for, Art. 18(1)(b)). They differ only on
+      validation_service: Art. 31 Reg. 904/2010 does not use the name VIES, but the pinned
+      biznes.gov.pl page (tier 2) says the check is done in the VIES system. Run B's answer with
+      that citation added."
+    answer:
+      status: answered
+      value: The supplier may treat an EU customer as a business when the customer gives its VAT
+        identification number and the supplier confirms its validity and the associated name and
+        address under Art. 31 of Regulation 904/2010; the Polish administration names the VIES
+        system for this check. For electronic services, a customer that has not given a VAT
+        number may be treated as a non-taxable person.
+      citations:
+        - source: eu-vat-implementing-regulation
+          snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+          location: Art. 18(1)(a)
+          quote: where the customer has communicated his individual VAT identification number to
+            him, and the supplier obtains confirmation of the validity of that identification
+            number and of the associated name and address in accordance with Article 31 of
+            Council Regulation (EC) No 904/2010
+        - source: eu-vat-implementing-regulation
+          snapshot: 4e7be8d92dce845b1d0d7ee4ebf0210e19c3d2d50f3f2163255133a16290f47e
+          location: Art. 18(2), second subparagraph
+          quote: may regard a customer established within the Community as a non-taxable person as
+            long as that customer has not communicated their individual VAT identification number
+            to the supplier of those services.
+        - source: pl-biznes-vat-services
+          snapshot: e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c
+          location: "Rejestracja do VAT-UE, Uwaga"
+          quote: Zawsze sprawdź status kontrahenta z zagranicy. Jeżeli nie jest podatnikiem VAT-UE,
+            usługa będzie opodatkowana w Polsce. Do weryfikacji służy system VIES.
+      fields:
+        business_proof:
+          - validated_vat_id
+          - other_commercial_evidence
+        validation_service: VIES
+        no_vat_id_means_b2c: true
+      notes: "Art. 18(1)(b): a customer that has applied for a VAT number may be treated as
+        taxable on other proof plus a reasonable level of verification."
+  - question: Q17
+    decision: new
+    reason: "Run A's content is right but its KSeF statement ('to business customers') rests on
+      Art. 106ga ust. 2 pkt 4 (no KSeF obligation for invoices to natural persons not in
+      business), which it did not cite; and Art. 99 ust. 1 is subject to ust. 2–3 (quarterly
+      returns for small taxpayers). Run B only answers registration. New answer = run A plus
+      those two provisions."
+    answer:
+      status: answered
+      value: "Register before the first taxable activity (Art. 96 ust. 1); issue structured
+        invoices through KSeF (Art. 106ga ust. 1), except invoices to natural persons not
+        conducting business, for which KSeF is not required (Art. 106ga ust. 2 pkt 4); file VAT
+        returns monthly by the 25th of the following month (Art. 99 ust. 1), or quarterly for
+        small taxpayers under Art. 99 ust. 2–3."
+      citations:
+        - source: pl-vat-act
+          snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+          location: Art. 96 ust. 1
+          quote: Art. 96. 1. Podmioty, o których mowa w art. 15 i art. 15a, są obowiązane przed
+            dniem wykonania pierwszej czynności określonej w art. 5 złożyć naczelnikowi urzędu
+            skarbowego zgłoszenie rejestracyjne,
+        - source: pl-vat-act
+          snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+          location: Art. 99 ust. 1
+          quote: Art. 99. 1. Podatnicy, o których mowa w art. 15, są obowiązani składać w urzędzie
+            skarbowym deklaracje podatkowe za okresy miesięczne w terminie do 25. dnia miesiąca
+            następującego po każdym kolejnym miesiącu,
+        - source: pl-vat-act
+          snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+          location: Art. 99 ust. 2
+          quote: 2. Mali podatnicy, którzy wybrali metodę kasową, składają w urzędzie skarbowym
+            deklaracje podatkowe za okresy kwartalne
+        - source: pl-vat-act
+          snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+          location: Art. 106ga ust. 1
+          quote: Art. 106ga. 1. Podatnicy są obowiązani wystawiać faktury ustrukturyzowane przy
+            użyciu Krajowego Systemu e-Faktur.
+        - source: pl-vat-act
+          snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+          location: Art. 106ga ust. 2 pkt 4
+          quote: 4) na rzecz nabywcy towarów lub usług będącego osobą fizyczną nieprowadzącą
+            działalności gospodarczej;
+      fields:
+        register_before_first_supply: true
+        summary: Register before the first taxable activity; issue KSeF structured invoices
+          except to consumers; file returns monthly by the 25th of the following month
+          (quarterly for small taxpayers under Art. 99 ust. 2–3).
+  - question: Q22
+    decision: b
+    reason: "Directive Art. 223 first sentence obliges Member States to allow summary invoices
+      for supplies chargeable in the same calendar month, and lets them allow longer. The pinned
+      Polish act neither restricts nor extends this (Art. 106b, 106e, 106i searched). Run B's
+      allowed = true with max period null (not stated) is right; run A's not_found ignores the
+      binding Directive rule."
+  - question: Q24
+    decision: a
+    reason: "Both say the mention is „odwrotne obciążenie” (Art. 106e ust. 1 pkt 18). Run A's
+      field holds the exact mention required, which is what an invoice generator needs; run B's
+      field wraps it in an English sentence."
+  - question: Q28
+    decision: b
+    reason: "The Polish return reports the taxable amount and tax in złoty as converted under
+      Art. 31a ust. 1 (NBP average rate of the last business day before the tax point, ECB by
+      election); there is no separate conversion at return time. Run B records that rule; run A
+      states the same in words but leaves the fields null. OSS fields agree (Art. 369h(2)
+      Directive, Art. 130c ust. 7 of the act)."
+  - question: Q29
+    decision: b
+    reason: "Art. 106e ust. 11 sets half-up rounding to the grosz. Art. 106e ust. 10 lets the
+      taxpayer show tax per line, with the total as the sum of line amounts; otherwise tax is on
+      the total. Both are allowed, so rounding_scope is 'other' (run B), not unstated (run A)."
+  - question: Q33
+    decision: new
+    reason: "The act requires one electronic document combining the return and the VAT records
+      (Art. 99 ust. 11c, Art. 109 ust. 3b) without naming it; the pinned biznes.gov.pl guidance
+      (tier 2) names it JPK_V7M / JPK_V7K. KSeF structured invoices are an invoicing format, not a
+      return or records format, so run A's structured_einvoice is wrong; run B's null misses the
+      tier-2 source."
+    answer:
+      status: answered
+      value: "Returns and VAT records are filed together as one electronic document (Art. 99
+        ust. 11c, Art. 109 ust. 3b), the JPK_V7M (monthly) or JPK_V7K (quarterly) file."
+      citations:
+        - source: pl-vat-act
+          snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+          location: Art. 99 ust. 11c
+          quote: który obejmuje deklarację i ewidencję, o której mowa w art. 109 ust. 3.
+        - source: pl-vat-act
+          snapshot: 2d247ec9e735a84afd80d4dd2a8bd1f670ed49629c8b43b2bb1259d24f5bb467
+          location: Art. 109 ust. 3b
+          quote: za każdy miesiąc do urzędu skarbowego, za pomocą środków komunikacji
+            elektronicznej, ewidencję, o której mowa w ust. 3, łącznie z deklaracją podatkową, w
+            terminie do złożenia tej deklaracji.
+        - source: pl-biznes-vat-services
+          snapshot: e1adf7a6e43da9473868fa9419a3ea6babff83050ed44aaaeaf87b5e470ba34c
+          location: Ewidencje i deklaracje
+          quote: Czynny podatnik VAT powinien prowadzić ewidencję dla celów VAT i wykazać wartość
+            usługi w pliku JPK_V7M lub JPK_V7K
+      fields:
+        return_formats:
+          - jpk
+  - question: Q38
+    decision: b
+    reason: "Both are right and the fields agree on credit_note_required = true; run B's text
+      follows Art. 106j ust. 1 more closely (packaging returns, refunds of advances) and cites the
+      Polish act only."
+  - question: Q40
+    decision: b
+    reason: "Art. 112b ust. 2 gives the 20 % rate only where, after a tax audit, the taxpayer
+      files a corrected return and pays; run A's 'if corrected and paid in time' misstates that
+      condition. Run B states ust. 1 correctly and points to the other rates in Art. 112b–112c."
+  - question: Q41
+    decision: a
+    reason: "The question asks for announced changes. Run A lists the ones still ahead: the KSeF
+      transition for sellers up to PLN 10 000 a month ends 2026-12-31 (Art. 145m ust. 1), KSeF
+      penalties of Art. 106ni apply from 2027-01-01 (transitional provisions), and the end of the
+      23 %/8 % rates will be announced (Art. 146ef ust. 2). Run B's KSeF date (2026-02-01) is
+      already in force and it misses the two 2027 changes."

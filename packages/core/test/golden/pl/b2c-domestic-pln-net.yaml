@@ -1,0 +1,45 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2c-domestic-pln-net
+title: B2C domestic, 100.00 PLN without VAT
+input:
+  facts:
+    customer:
+      declared_kind: consumer
+      vat_id: null
+      binding:
+        method: none
+      location_evidence:
+        - kind: ip_country
+          country: PL
+          source: geoip
+        - kind: billing_country
+          country: PL
+          source: checkout
+    consideration:
+      amount_atomic: "10000"
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: "100"
+  payment_tax: "23"
+  tax_currency: PLN
+  taxable_base_tax_currency: "100"
+  tax_amount_tax_currency: "23"
+working: 100 × 0.23 = 23.
+basis:
+  - source: pl-vat-act
+    location: "Art. 28k ust. 1 (electronic services to non-taxable persons: where they reside)"
+  - source: pl-vat-act
+    location: Art. 146ef ust. 1 pkt 1 (Art. 41 ust. 1 rate is 23 %)
+  - source: pl-vat-act
+    location: Art. 29a ust. 1 and ust. 6 pkt 1 (taxable amount excludes the VAT)
+engine_gap:
+  status: needs_review
+  review_reasons:
+    - RULE_VALUE_NEEDS_REVIEW:PL.evidence.accepted
+  question: "Both runs list the Art. 24f evidence with 'other' (24f(f) 'other commercially relevant
+    information'); the compiler turns any list with 'other' into needs_review. Founder: may 'other'
+    compile as an accepted evidence kind for this field only?"
