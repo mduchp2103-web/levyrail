@@ -151,13 +151,24 @@ export const readableOption = (o: QuoteOption): z.infer<typeof TaxInfoOption> =>
   tax_amount_in_tax_currency: o.tax.tax_amount,
 });
 
+/** Reasons that say a TaxProfile token was sent but did not shape the quote. */
+export const TAX_PROFILE_NOT_APPLIED_REASONS = [
+  "TAX_PROFILE_SERVICE_UNAVAILABLE",
+  "TAX_PROFILE_INVALID",
+] as const;
+
 export function quoteInfo(quote: Quote, jws: string, acceptsTaxProfile: boolean): LevyrailTaxInfo {
   const first = quote.options[0];
   if (first === undefined) throw new RangeError("quote has no options");
   return {
     version: "1",
     accepts_tax_profile: acceptsTaxProfile,
-    tax_profile_applied: quote.tax_profile_ref !== null,
+    // The ref is set whenever a token was sent; it only counts as applied if it was resolved.
+    tax_profile_applied:
+      quote.tax_profile_ref !== null &&
+      !quote.review_reasons.some((r) =>
+        (TAX_PROFILE_NOT_APPLIED_REASONS as readonly string[]).includes(r),
+      ),
     quote: jws,
     quote_id: quote.quote_id,
     expires_at: quote.expires_at,
