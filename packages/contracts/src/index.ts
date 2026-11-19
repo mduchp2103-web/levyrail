@@ -7,6 +7,7 @@ export * from "./idempotency.js";
 export * from "./webhooks.js";
 export * from "./en16931.js";
 export * from "./quote.js";
+export * from "./quote-response.js";
 export * from "./jws.js";
 export * from "./x402-tax.js";
 export * from "./fallback.js";

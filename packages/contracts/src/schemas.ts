@@ -10,6 +10,7 @@ import {
   QuoteRequest,
   TaxDetermination,
 } from "./quote.js";
+import { QuoteResponse } from "./quote-response.js";
 import { EvidenceReceipt } from "./receipt.js";
 import { LevyrailTaxInfo, LevyrailTaxSettlementInfo } from "./x402-tax.js";
 
@@ -19,6 +20,7 @@ export const CONTRACT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   problem: Problem,
   "quote-request": QuoteRequest,
   quote: Quote,
+  "quote-response": QuoteResponse,
   "quote-bind-request": QuoteBindRequest,
   "quote-bind-result": QuoteBindResult,
   "tax-determination": TaxDetermination,

@@ -214,6 +214,43 @@ importers:
 
   packages/money: {}
 
+  packages/quote-service:
+    dependencies:
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@levyrail/core':
+        specifier: workspace:*
+        version: link:../core
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../db
+      '@levyrail/fx':
+        specifier: workspace:*
+        version: link:../fx
+      '@levyrail/knowledge':
+        specifier: workspace:*
+        version: link:../knowledge
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../money
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
+      jose:
+        specifier: 6.2.17
+        version: 6.2.17
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.3.16
+        version: 0.3.16
+
   packages/scenarios:
     dependencies:
       '@levyrail/assets':
