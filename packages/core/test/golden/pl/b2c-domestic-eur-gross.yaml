@@ -1,0 +1,57 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2c-domestic-eur-gross
+title: B2C domestic, 123.00 EUR including VAT, NBP rate
+input:
+  facts:
+    consideration:
+      amount_atomic: "12300"
+    customer:
+      declared_kind: consumer
+      vat_id: null
+      binding:
+        method: none
+      location_evidence:
+        - kind: ip_country
+          country: PL
+          source: geoip
+        - kind: billing_country
+          country: PL
+          source: checkout
+    supply:
+      price_includes_tax: true
+    fx:
+      - from: EUR
+        to: PLN
+        rate: "4.2345"
+        source: NBP
+        rate_date: "2026-11-19"
+        selection: last_published_before_anchor
+        anchor_date: "2026-11-20"
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: "100"
+  payment_tax: "23"
+  tax_currency: PLN
+  taxable_base_tax_currency: "423.45"
+  tax_amount_tax_currency: "97.3935"
+  fx_source: NBP
+  fx_rate_date: "2026-11-19"
+working: net 100 EUR × 4.2345 = 423.45 PLN; tax 23 × 4.2345 = 97.3935 PLN.
+basis:
+  - source: pl-vat-act
+    location: "Art. 28k ust. 1 (electronic services to non-taxable persons: where they reside)"
+  - source: pl-vat-act
+    location: Art. 146ef ust. 1 pkt 1 (Art. 41 ust. 1 rate is 23 %)
+  - source: pl-vat-act
+    location: Art. 31a ust. 1 first sentence (NBP average rate, last business day before the tax point)
+engine_gap:
+  status: needs_review
+  review_reasons:
+    - RULE_VALUE_NEEDS_REVIEW:PL.evidence.accepted
+  question: "Both runs list the Art. 24f evidence with 'other' (24f(f) 'other commercially relevant
+    information'); the compiler turns any list with 'other' into needs_review. Founder: may 'other'
+    compile as an accepted evidence kind for this field only?"

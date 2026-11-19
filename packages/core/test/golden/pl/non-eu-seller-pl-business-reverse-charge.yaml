@@ -1,0 +1,44 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-non-eu-seller-pl-business-reverse-charge
+title: "US seller, PL business, 100.00 USD: reverse charge"
+input:
+  facts:
+    consideration:
+      asset_id: usd
+      fiat_currency: USD
+      amount_atomic: "10000"
+    supplier:
+      party_id: seller-us
+      establishment_country: US
+      vat_id: null
+    fx:
+      - from: USD
+        to: PLN
+        rate: "3.9876"
+        source: NBP
+        rate_date: "2026-11-19"
+        selection: last_published_before_anchor
+        anchor_date: "2026-11-20"
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: reverse_charge
+  rate: "0"
+  liability_role: reverse_charge_buyer
+  payment_net: "100"
+  payment_tax: "0"
+  tax_currency: PLN
+  taxable_base_tax_currency: "398.76"
+  tax_amount_tax_currency: "0"
+  fx_source: NBP
+  fx_rate_date: "2026-11-19"
+working:
+  "Place PL (Art. 28b ust. 1); the PL buyer accounts for the VAT (Art. 17 ust. 1 pkt 4): seller
+  charges 0; base 100 × 3.9876 = 398.76 PLN."
+basis:
+  - source: pl-vat-act
+    location: "Art. 28b ust. 1 (place of B2B services: the buyer's seat)"
+  - source: pl-vat-act
+    location: Art. 17 ust. 1 pkt 4 (buyer accounts for VAT on services from a non-established supplier)
+  - source: pl-vat-act
+    location: Art. 31a ust. 1 first sentence (NBP average rate, last business day before the tax point)

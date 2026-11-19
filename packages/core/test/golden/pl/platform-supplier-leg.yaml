@@ -1,0 +1,61 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-platform-supplier-leg
+title: "PL supplier via a PL platform that sets the general terms: supplier → platform leg"
+input:
+  facts:
+    customer:
+      declared_kind: consumer
+      vat_id: null
+      binding:
+        method: none
+      location_evidence:
+        - kind: ip_country
+          country: DE
+          source: geoip
+        - kind: billing_country
+          country: DE
+          source: checkout
+    supply:
+      via_platform:
+        platform_party_id: platform-pl
+        platform:
+          establishment_country: PL
+          other_establishments: []
+          eu_b2c_destination_election:
+            elected: false
+            from: null
+          vat_id: PL7740001454
+          vat_id_check:
+            result: valid
+            checked_at: "2026-11-20T09:00:00Z"
+            consultation_ref: WAPI2
+            service: vies
+        only_payment_processing: false
+        authorises_charge: false
+        authorises_delivery: false
+        sets_general_terms: true
+        provider_explicitly_indicated:
+          on_customer_documents: false
+          in_contracts: false
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: "1000"
+  payment_tax: "230"
+  tax_currency: PLN
+  taxable_base_tax_currency: "1000"
+  tax_amount_tax_currency: "230"
+  supply_chain_computed_leg: supplier→platform
+working:
+  "Art. 9a(1): the platform is deemed to receive and resupply the service. Leg supplier → platform
+  is B2B between two PL taxable persons: place PL, 1000 × 0.23 = 230."
+basis:
+  - source: eu-vat-implementing-regulation
+    location: Art. 9a(1) third subparagraph (a platform setting the general terms is the supplier)
+  - source: pl-vat-act
+    location: "Art. 28b ust. 1 (place of B2B services: the buyer's seat)"
+  - source: pl-vat-act
+    location: Art. 146ef ust. 1 pkt 1 (Art. 41 ust. 1 rate is 23 %)

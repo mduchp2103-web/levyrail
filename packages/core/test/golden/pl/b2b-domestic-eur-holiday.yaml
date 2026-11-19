@@ -1,0 +1,46 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-eur-holiday
+title: "Tax point the day after a public holiday: the rate is the last business day before"
+input:
+  facts:
+    consideration:
+      asset_id: eur
+      fiat_currency: EUR
+      amount_atomic: "10000"
+    supply:
+      tax_point: "2027-01-07T10:00:00Z"
+    customer:
+      vat_id:
+        check:
+          checked_at: "2027-01-07T09:00:00Z"
+    fx:
+      - from: EUR
+        to: PLN
+        rate: "4.2500"
+        source: NBP
+        rate_date: "2027-01-05"
+        selection: last_published_before_anchor
+        anchor_date: "2027-01-07"
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: "100"
+  payment_tax: "23"
+  tax_currency: PLN
+  taxable_base_tax_currency: "425"
+  tax_amount_tax_currency: "97.75"
+  fx_source: NBP
+  fx_rate_date: "2027-01-05"
+working:
+  Thu 2027-01-07; Wed 2027-01-06 (Epiphany) is not a business day, so the rate is that of Tue 2027-01-05
+  (input from the FX package). 100 × 4.25 = 425; 23 × 4.25 = 97.75.
+basis:
+  - source: pl-vat-act
+    location: "Art. 28b ust. 1 (place of B2B services: the buyer's seat)"
+  - source: pl-vat-act
+    location: Art. 146ef ust. 1 pkt 1 (Art. 41 ust. 1 rate is 23 %)
+  - source: pl-vat-act
+    location: Art. 31a ust. 1 first sentence (NBP average rate, last business day before the tax point)
