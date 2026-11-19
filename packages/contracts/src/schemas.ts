@@ -11,6 +11,7 @@ import {
   TaxDetermination,
 } from "./quote.js";
 import { EvidenceReceipt } from "./receipt.js";
+import { EuB2cDestinationElection, QuotePolicy } from "./settings.js";
 import { LevyrailTaxInfo, LevyrailTaxSettlementInfo } from "./x402-tax.js";
 
 /** Every contract published as JSON Schema (draft 2020-12), by file name. */
@@ -27,6 +28,8 @@ export const CONTRACT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   "fallback-policy": FallbackPolicy,
   "evidence-receipt": EvidenceReceipt,
   "payment-settled-data": PaymentSettledData,
+  "eu-b2c-destination-election": EuB2cDestinationElection,
+  "quote-policy": QuotePolicy,
 };
 
 export function contractJsonSchemas(): Record<string, string> {
