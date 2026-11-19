@@ -1,11 +1,16 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   type Db,
+  type Kek,
   evidence,
+  inboxProcessed,
   numericToBigint,
   observations,
   rawEvents,
+  recordInbox,
+  recordInboxProcessing,
   recordSettlement,
+  storePii,
   transactions,
   withOrg,
 } from "@levyrail/db";
@@ -31,6 +36,11 @@ class Rollback extends Error {
   }
 }
 
+export interface IngestOptions {
+  /** With a KEK, the raw payload is also kept encrypted in the vault (inbox_events.payload_pii_id). */
+  readonly kek?: Kek;
+}
+
 /**
  * Stores a batch through `connector`. Each event runs in its own `withOrg` transaction,
  * so one bad event never affects the others. Results come back in input order.
@@ -41,10 +51,11 @@ export async function ingest<Input>(
   orgId: string,
   connector: Connector<Input>,
   input: Input,
+  options: IngestOptions = {},
 ): Promise<IngestResult[]> {
   const results: IngestResult[] = [];
   for (const raw of connector.parse(input))
-    results.push(await ingestOne(db, orgId, connector, raw));
+    results.push(await ingestOne(db, orgId, connector, raw, options));
   return results;
 }
 
@@ -53,6 +64,7 @@ async function ingestOne<Input>(
   orgId: string,
   connector: Connector<Input>,
   raw: RawInput,
+  options: IngestOptions,
 ): Promise<IngestResult> {
   const base = { index: raw.index, ...(raw.line === undefined ? {} : { line: raw.line }) };
   const n = connector.normalize(raw);
@@ -63,20 +75,89 @@ async function ingestOne<Input>(
     return { ...base, ...shown, status: "invalid", reasons: n.reasons, warnings: [] };
   }
   const at = { ...base, externalRef: n.externalRef };
-  try {
-    return await withOrg(db, orgId, (tx) => store(tx, orgId, connector, raw, n, at));
-  } catch (e) {
-    if (e instanceof Rollback) return e.result;
-    const messages: string[] = [];
-    for (let x: unknown = e; x instanceof Error; x = x.cause) messages.push(x.message);
-    return {
-      ...at,
-      status: "invalid",
-      reasons: [`not stored: ${messages.join(" <- ")}`],
-      warnings: [],
-    };
-  }
+  const result = await processOnce(db, orgId, connector, raw, n, at, options);
+  return result;
 }
+
+/**
+ * The inbox row is written (and committed) before the event is processed. An event whose inbox
+ * row was already processed to a result other than `invalid` is a `duplicate` and is not
+ * processed a second time; an `invalid` one (for example a refund that arrived before its sale)
+ * may be sent again and is processed again. Every attempt appends an inbox_processing row.
+ */
+async function processOnce<Input>(
+  db: Db,
+  orgId: string,
+  connector: Connector<Input>,
+  raw: RawInput,
+  n: NormalizedTransaction,
+  at: At,
+  options: IngestOptions,
+): Promise<IngestResult> {
+  const hash = payloadHash(raw.payload);
+  let inboxId: string;
+  try {
+    const inbox = await withOrg(db, orgId, async (tx) => {
+      const rec = await recordInbox(tx, orgId, {
+        source: connector.rail,
+        // The same payload under the same source ref is the same event.
+        eventId: `${n.sourceRef}#${hash}`,
+        type: `ingest.${connector.rail}`,
+        payloadHash: hash,
+        ...(options.kek === undefined
+          ? {}
+          : {
+              storePayload: () =>
+                storePii(
+                  tx,
+                  options.kek as Kek,
+                  orgId,
+                  `tenant:${orgId}`,
+                  "inbox_payload",
+                  JSON.stringify(raw.payload),
+                ),
+            }),
+      });
+      return {
+        ...rec,
+        processed: rec.status === "duplicate" && (await inboxProcessed(tx, orgId, rec.id)),
+      };
+    });
+    if (inbox.processed) return { ...at, status: "duplicate", reasons: [], warnings: [] };
+    inboxId = inbox.id;
+  } catch (e) {
+    return { ...at, status: "invalid", reasons: [`not stored: ${describe(e)}`], warnings: [] };
+  }
+  let result: IngestResult;
+  try {
+    result = await withOrg(db, orgId, (tx) => store(tx, orgId, connector, raw, n, at));
+  } catch (e) {
+    result =
+      e instanceof Rollback
+        ? e.result
+        : { ...at, status: "invalid", reasons: [`not stored: ${describe(e)}`], warnings: [] };
+  }
+  try {
+    await withOrg(db, orgId, (tx) =>
+      recordInboxProcessing(
+        tx,
+        orgId,
+        inboxId,
+        result.status,
+        result.status === "invalid" ? result.reasons.join("; ").slice(0, 500) : null,
+      ),
+    );
+  } catch {
+    // The event is stored; failing to log the attempt must not change its outcome.
+  }
+  return result;
+}
+
+const describe = (e: unknown): string => {
+  const messages: string[] = [];
+  for (let x: unknown = e; x instanceof Error; x = x.cause) messages.push(x.message);
+  return messages.join(" <- ");
+};
 
 type At = Pick<IngestResult, "index" | "line" | "externalRef">;
 

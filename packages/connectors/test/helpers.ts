@@ -4,12 +4,17 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import * as schema from "@levyrail/db";
 import { type Db, MIGRATIONS_FOLDER, organizations } from "@levyrail/db";
-import { type Connector, type IngestResult, ingest } from "../src/index.js";
+import { type Connector, type IngestOptions, type IngestResult, ingest } from "../src/index.js";
 
 export interface TestDb {
   db: Db;
   /** Runs ingest as role levyrail_app, so row-level security applies as in production. */
-  ingestAs: <I>(orgId: string, connector: Connector<I>, input: I) => Promise<IngestResult[]>;
+  ingestAs: <I>(
+    orgId: string,
+    connector: Connector<I>,
+    input: I,
+    options?: IngestOptions,
+  ) => Promise<IngestResult[]>;
   /** Owner view: row counts per table across all orgs. */
   counts: () => Promise<Record<keyof typeof TABLES, number>>;
   createOrg: (name: string) => Promise<string>;
@@ -32,10 +37,10 @@ export async function freshDb(): Promise<TestDb> {
   await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
   return {
     db,
-    async ingestAs(orgId, connector, input) {
+    async ingestAs(orgId, connector, input, options) {
       await client.exec("set role levyrail_app");
       try {
-        return await ingest(db, orgId, connector, input);
+        return await ingest(db, orgId, connector, input, options);
       } finally {
         await client.exec("reset role");
       }
