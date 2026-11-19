@@ -2,15 +2,23 @@
  * VAT number formats of the 27 EU member states, and the split of a typed number into
  * prefix + national part.
  *
- * SOURCE STATUS: the patterns follow the Commission's table of VAT number structures
- * ("VAT in the European Community", annex II, linked from
- * https://taxation-customs.ec.europa.eu/vat-identification-numbers_en). That PDF could not be
- * opened when this was written (the site answered 429), so the patterns are written from the
- * published table and are NOT yet checked against the document itself. Where the table is
- * loose they are kept permissive on purpose: a pattern that is too strict would reject a
- * genuine number and wrongly deny reverse charge, while a permissive one only costs a VIES
- * call, and VIES then decides. No country checksum is computed here (out of scope).
+ * SOURCE STATUS: CHƯA ĐỐI CHIẾU ANNEX II / NOT VERIFIED against an official structure table
+ * (see EU_VAT_FORMATS_VERIFIED). The patterns are written from the Commission's table of VAT
+ * number structures as remembered, and kept permissive where unsure: a pattern that is too
+ * strict would reject a genuine number and wrongly deny reverse charge, while a permissive one
+ * only costs a VIES call, and VIES then decides. No country checksum is computed (out of scope).
+ *
+ * Verification attempts:
+ * - 2026-11-17: "VAT in the European Community", Annex II
+ *   (https://taxation-customs.ec.europa.eu/document/download/f11bcabd-0b94-4e33-98d3-1d678daa2ee8_en?filename=vat_in_ec_annexii.pdf)
+ *   answered HTTP 429.
+ * - 2026-11-19: the same PDF opened (sha256 101892ddca945dc0c981b58250322fa4d49d1a81332f14b3466717f728ffc4bc),
+ *   but it only lists the name of the VAT number in each language, not its structure. It cannot
+ *   verify these patterns. Next: the structure table of the official VIES FAQ / technical pages.
  */
+
+/** False until the patterns below are checked against an official structure table. */
+export const EU_VAT_FORMATS_VERIFIED = false;
 
 /** The prefix VIES uses. Greece is "EL" (not the ISO code "GR"). */
 export type EuVatPrefix =

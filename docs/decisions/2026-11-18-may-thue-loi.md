@@ -132,7 +132,7 @@ Mỗi bước `EU-PROC-*` xuất hiện trong output của ít nhất một kị
 
 ## Chỗ khác brief hoặc V2.1 và lý do
 
-- **`agent_evidence`**: brief vừa nói "chỉ ghi nhận", vừa nói "có agent (`agent_id` hoặc `agent_evidence`) thì mandate phải hợp lệ", và có test thuộc tính "thêm/bớt `agent_evidence` không đổi kết quả". Ba điều này mâu thuẫn khi bên mua ràng buộc bằng `tax_profile` mà không có mandate. Tôi làm theo hướng **thận trọng hơn**: `agent_evidence` không bao giờ tạo ra business, nhưng có thể khiến máy thuế đòi mandate, tức chỉ có thể đẩy kết quả từ business sang `needs_review`, không bao giờ ngược lại. Test thuộc tính chạy trên các trường hợp nhất quán với điều này. **Cần founder xác nhận.**
+- **`agent_evidence`**: brief vừa nói "chỉ ghi nhận", vừa nói "có agent (`agent_id` hoặc `agent_evidence`) thì mandate phải hợp lệ", và có test thuộc tính "thêm/bớt `agent_evidence` không đổi kết quả". Ba điều này mâu thuẫn khi bên mua ràng buộc bằng `tax_profile` mà không có mandate. Tôi làm theo hướng **thận trọng hơn**: `agent_evidence` không bao giờ tạo ra business, nhưng có thể khiến máy thuế đòi mandate, tức chỉ có thể đẩy kết quả từ business sang `needs_review`, không bao giờ ngược lại. Test thuộc tính chạy trên các trường hợp nhất quán với điều này. **Founder đã xác nhận (19/11/2026): giữ nguyên.**
 - Một mã VAT `valid` mà gói không liệt kê `validated_vat_id` trong `b2b.business_proof` → `needs_review` (`VAT_ID_PROOF_NOT_ACCEPTED`).
 
 ## Tình huống `needs_review` vì RulePack còn thiếu trường
