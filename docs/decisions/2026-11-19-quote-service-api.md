@@ -1,6 +1,6 @@
 # Quote Service và API HTTP v1 (2026-11-19, phiên 2)
 
-Trạng thái: PR A đã viết; các phần B, C, D sẽ bổ sung vào file này ở PR tương ứng.
+Trạng thái: PR A đã merge; PR B (API) viết ở dưới; C và D sẽ bổ sung ở PR tương ứng.
 
 ## Quyết định của founder áp dụng (2026-11-19)
 
@@ -41,3 +41,41 @@ Cache RulePack nóng, PGlite trong bộ nhớ, 1.000 quote một phương án, g
 - Nguồn giá stablecoin cho determination cuối (hiện `VALUATION_PROVIDER_NOT_CONFIGURED`).
 - Dịch vụ TaxProfile (hiện luôn `TAX_PROFILE_SERVICE_UNAVAILABLE`).
 - `quote_policy` (quốc gia thành lập, tuyên bố ESS, TTL…) hiện nằm trong cài đặt `quote_policy` của bên bán; cần màn hình/CLI nhập (ngoài phạm vi đêm nay).
+
+## API HTTP v1 (PR B, `apps/api`, Hono)
+
+| Route                                 | Xác thực                      | Ghi chú                                                                                                     |
+| ------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `POST /v1/quotes`                     | API key, scope `quotes:write` | bắt buộc `Idempotency-Key`; trả `QuoteResponse` (`quote` là JWS hoặc `null` kèm `status`, `review_reasons`) |
+| `POST /v1/quotes/{id}/bind`           | scope `quotes:bind`           | bắt buộc `Idempotency-Key`; `quote` trong body phải đúng `{id}`                                             |
+| `GET /.well-known/levyrail-jwks.json` | công khai                     | `Cache-Control: public, max-age=300`                                                                        |
+| `GET /v1/receipts/{id}`               | công khai                     | `EvidenceReceipt` tối giản; chỉ có sau khi quote đã bind với một thanh toán                                 |
+| `POST /v1/connectors/x402/webhooks`   | chữ ký Standard Webhooks      | org lấy từ `tenantid`; org lạ và chữ ký sai đều là 401; chưa ghi gì trước khi chữ ký đúng                   |
+| `POST /v1/connectors/generic/events`  | scope `connectors:write`      | batch `levyrail.generic.v2` (org lấy từ API key, không có `tenantid` để ký)                                 |
+| `GET /health`                         | công khai                     |                                                                                                             |
+
+**Lỗi** luôn là `application/problem+json` (RFC 9457), không có stack trace. Bảng mã dùng `PROBLEMS` của contracts:
+
+| Tình huống                                                                 | Mã                                                                                            | HTTP |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---- |
+| Thiếu / sai API key, chữ ký webhook sai                                    | `unauthorized`                                                                                | 401  |
+| Thiếu scope                                                                | `forbidden_scope`                                                                             | 403  |
+| Body sai, quá 256 KiB, thiếu quote trong body bind                         | `validation_failed`                                                                           | 400  |
+| Thiếu `Idempotency-Key`                                                    | `idempotency_key_missing`                                                                     | 400  |
+| Cùng khoá, khác nội dung                                                   | `idempotency_key_reused`                                                                      | 422  |
+| Cùng khoá, đang xử lý                                                      | `idempotency_key_in_flight`                                                                   | 409  |
+| Bind: hết hạn / đã bind / lệch số tiền, tài sản, người nhận / snapshot đổi | `quote_expired` / `quote_already_bound` / `quote_amount_mismatch` / `quote_snapshot_mismatch` | 409  |
+| Quote không có, thanh toán chưa ingest, biên nhận không có                 | `quote_not_found` / `not_found`                                                               | 404  |
+| Quá thời gian xử lý (mặc định 10 s)                                        | `tax_quote_unavailable`                                                                       | 503  |
+| Lỗi khác                                                                   | `internal`                                                                                    | 500  |
+
+**Idempotency:** `beginIdempotent` / `completeIdempotent` của db. Gửi lại đúng khoá và nội dung → trả lại đúng response cũ (header `Idempotent-Replayed: true`). Nếu xử lý lỗi bất ngờ, khoá giữ response 500 đã lưu (không chạy lại ngầm); client dùng khoá mới. Middleware gửi một `Idempotency-Key` mới cho mỗi lần gọi báo giá.
+
+**Biên nhận** tìm quote qua `rcpt_<uuid>` ↔ `qt_<uuid>` mà không có ngữ cảnh org. Với role ứng dụng có RLS, route công khai cần một hàm SECURITY DEFINER (phiên 1, migration) — xem câu hỏi bên dưới. Test (PGlite) không có RLS.
+
+**OpenAPI 3.1:** `apps/api/openapi.json` sinh từ JSON Schema của contracts (`pnpm --filter @levyrail/api openapi`); test so file với bản sinh lại.
+
+### Câu hỏi cho phiên 1 / founder (PR B)
+
+- Cần hàm SECURITY DEFINER `find_receipt(receipt_id)` để route biên nhận công khai chạy dưới RLS (phiên 1, migration).
+- Bí mật webhook theo org (`WebhookSecrets`) hiện là cổng tiêm vào; chưa có bảng lưu `whsec_` (phiên 1).

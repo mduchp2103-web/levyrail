@@ -17,6 +17,7 @@ import {
   quoteMatchesRequest,
   sha256Hex,
   verifyQuote,
+  uuidv7,
   DYNAMIC_INFO_FIELDS,
 } from "@levyrail/contracts";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
@@ -434,6 +435,8 @@ export class LevyrailTax {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${this.config.apiKey}`,
+          // One key per quote call: Levyrail answers a retry of the same call identically.
+          "Idempotency-Key": `"${uuidv7()}"`,
         },
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(this.config.timeoutMs ?? 500),
