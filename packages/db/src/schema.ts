@@ -1368,3 +1368,100 @@ export const outboxDeliveries = pgTable(
     index("outbox_deliveries_due_idx").on(t.status, t.nextAttemptAt),
   ],
 );
+
+// ---------- Round 2 (brief 15): obligation counters ----------
+
+export const COUNTER_SOURCE_KINDS = ["determination", "transaction", "manual_adjustment"] as const;
+export const COUNTER_ENTRY_KINDS = ["add", "reverse"] as const;
+export const OBLIGATION_STATUSES = ["below", "approaching", "exceeded"] as const;
+
+/**
+ * Amounts counted towards a threshold (EUR, exact). Which transactions count is decided by the
+ * Obligation Engine; this table only stores and sums. A `reverse` entry subtracts and points at
+ * the `add` it undoes (its `source_id` is the refund's own id, so partial refunds can repeat).
+ */
+export const obligationCounterEntries = pgTable(
+  "obligation_counter_entries",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    counter: text("counter").notNull(),
+    periodYear: integer("period_year").notNull(),
+    amountEurNum: bigNumeric("amount_eur_num").notNull(),
+    amountEurDen: bigNumeric("amount_eur_den").notNull(),
+    sourceKind: text("source_kind").notNull(),
+    sourceId: text("source_id").notNull(),
+    entryKind: text("entry_kind").notNull(),
+    reversesEntryId: uuid("reverses_entry_id").references(
+      (): AnyPgColumn => obligationCounterEntries.id,
+    ),
+    /** Tax point of the amount. */
+    effectiveAt: tstz("effective_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("obligation_counter_entries_source_key").on(t.orgId, t.counter, t.sourceId, t.entryKind),
+    ...rationalChecks("obligation_counter_entries", "amount_eur", t.amountEurNum, t.amountEurDen),
+    check("obligation_counter_entries_amount_nonneg", sql`${t.amountEurNum} >= 0`),
+    check(
+      "obligation_counter_entries_counter_format",
+      sql`${t.counter} ~ '^[a-z0-9_]+(:[A-Z]{2})?$'`,
+    ),
+    check("obligation_counter_entries_year_range", sql`${t.periodYear} BETWEEN 2000 AND 2200`),
+    oneOf("obligation_counter_entries", t.sourceKind, "source_kind", COUNTER_SOURCE_KINDS),
+    oneOf("obligation_counter_entries", t.entryKind, "entry_kind", COUNTER_ENTRY_KINDS),
+    check(
+      "obligation_counter_entries_reverse_ref",
+      sql`(${t.entryKind} = 'reverse') = (${t.reversesEntryId} IS NOT NULL)`,
+    ),
+    index("obligation_counter_entries_lookup_idx").on(t.orgId, t.counter, t.periodYear),
+  ],
+);
+
+/** What was known about a counter at a moment. Each computation adds a row. */
+export const obligationSnapshots = pgTable(
+  "obligation_snapshots",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    counter: text("counter").notNull(),
+    asOf: tstz("as_of").notNull(),
+    knownAt: tstz("known_at").notNull(),
+    currentYearTotalNum: bigNumeric("current_year_total_num").notNull(),
+    currentYearTotalDen: bigNumeric("current_year_total_den").notNull(),
+    previousYearTotalNum: bigNumeric("previous_year_total_num").notNull(),
+    previousYearTotalDen: bigNumeric("previous_year_total_den").notNull(),
+    thresholdEurNum: bigNumeric("threshold_eur_num").notNull(),
+    thresholdEurDen: bigNumeric("threshold_eur_den").notNull(),
+    thresholdRuleId: text("threshold_rule_id").notNull(),
+    status: text("status").notNull(),
+    computedAt: tstz("computed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    ...rationalChecks(
+      "obligation_snapshots",
+      "current_year_total",
+      t.currentYearTotalNum,
+      t.currentYearTotalDen,
+    ),
+    ...rationalChecks(
+      "obligation_snapshots",
+      "previous_year_total",
+      t.previousYearTotalNum,
+      t.previousYearTotalDen,
+    ),
+    ...rationalChecks(
+      "obligation_snapshots",
+      "threshold_eur",
+      t.thresholdEurNum,
+      t.thresholdEurDen,
+    ),
+    check("obligation_snapshots_counter_format", sql`${t.counter} ~ '^[a-z0-9_]+(:[A-Z]{2})?$'`),
+    oneOf("obligation_snapshots", t.status, "status", OBLIGATION_STATUSES),
+    index("obligation_snapshots_lookup_idx").on(t.orgId, t.counter, t.computedAt),
+  ],
+);

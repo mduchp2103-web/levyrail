@@ -59,3 +59,19 @@ Phiên 1, brief 15. Mỗi PR thêm một mục vào file này.
 - **Lịch thử lại:** sau lần thất bại thứ _n_ chờ 30 giây × 2^(n−1) (30 s, 1 phút, 2 phút … 4 giờ 16 phút); nếu giờ thử tiếp rơi quá 24 giờ sau khi sự kiện được tạo thì ghi `failed`. Với lịch này có tối đa 12 lần gửi.
 - **Giao ít nhất một lần:** worker chết sau khi gửi mà chưa ghi kết quả → gửi lại khi hết hạn thuê. `webhook-id` = id CloudEvent, giống nhau ở mọi lần thử; người nhận chống trùng bằng `webhook-id`.
 - **Hai worker:** `claim_due_deliveries()` (SECURITY DEFINER, chạy xuyên khách) dùng `FOR UPDATE SKIP LOCKED`; ràng buộc unique `(event, endpoint, seq)` là lớp chặn thứ hai. Hàm này cho role ứng dụng gọi được: chỉ worker nội bộ được dùng nó.
+
+## C. Bộ đếm ngưỡng và snapshot (migration 0013)
+
+Phiên này chỉ **lưu và cộng**; luật "giao dịch nào được đếm" là của Obligation Engine (phiên 3).
+
+1. **`obligation_counter_entries`** (chỉ ghi thêm): số tiền EUR chính xác (phân số), không âm; dấu do `entry_kind` quyết định (`add` cộng, `reverse` trừ). Duy nhất `(org, counter, source_id, entry_kind)`: ghi lại cùng nguồn là `duplicate`, không cộng hai lần. Với `reverse`, `source_id` là id của chính khoản hoàn tiền (để hoàn tiền từng phần nhiều lần không đụng nhau) và bắt buộc trỏ `reverses_entry_id` tới một `add` cùng khách, cùng counter, cùng năm (trigger kiểm).
+2. **`obligation_snapshots`** (chỉ ghi thêm): mỗi lần tính thêm một dòng.
+3. **Định nghĩa trạng thái** (`computeObligationSnapshot`, so bằng phân số):
+
+| Trạng thái    | Điều kiện                                                                 |
+| ------------- | ------------------------------------------------------------------------- |
+| `exceeded`    | tổng năm nay **>** ngưỡng, hoặc tổng năm trước **>** ngưỡng               |
+| `approaching` | không `exceeded` và tổng năm nay **≥ 80 %** ngưỡng (đúng 100 % chưa vượt) |
+| `below`       | còn lại                                                                   |
+
+"Vượt" là lớn hơn hẳn (Điều 59c: tổng "không vượt quá" 10 000 EUR). Năm = năm UTC của `as_of`; năm trước = năm đó trừ 1. 4. **Hai trục thời gian:** chỉ cộng dòng có `effective_at ≤ as_of` **và** `recorded_at ≤ known_at`. Sự kiện đến muộn không đổi điều đã biết trước đó (có test). 5. **Sự kiện:** khi trạng thái **tăng** lên `approaching` hoặc `exceeded` so với snapshot gần nhất (mặc định `below`), `enqueueEvent` xếp `com.levyrail.obligation.approaching|exceeded` trong cùng giao dịch. Không phát lại khi giữ nguyên hoặc hạ. 6. **Câu hỏi cho phiên 3:** ngưỡng và `rule_id` (ví dụ `EU.VAT.59c.threshold`) do bên gọi truyền vào; phiên này không giữ giá trị luật nào.
