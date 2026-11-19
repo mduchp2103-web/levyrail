@@ -23,6 +23,8 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      # Type-aware ESLint over the whole monorepo needs more than Node's default ~2 GB heap.
+      NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
