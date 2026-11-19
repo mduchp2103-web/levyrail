@@ -1,5 +1,5 @@
 import { encodeExact } from "@levyrail/contracts";
-import type { TaxDetermination } from "@levyrail/core";
+import { ENGINE_VERSION, type TaxDetermination } from "@levyrail/core";
 import { type Db, taxDeterminations } from "@levyrail/db";
 import { reasonCodes } from "./map.js";
 
@@ -84,4 +84,42 @@ export async function recordDetermination(
     computedAt: link.computedAt,
   });
   return link.id;
+}
+
+/**
+ * A determination that only says "a person must look": no amounts, the reasons that led here.
+ * Used when nothing can be calculated honestly (no bound quote, quote reused, no valuation).
+ */
+export async function recordReviewDetermination(
+  db: Db,
+  orgId: string,
+  d: {
+    readonly id: string;
+    readonly basis: "quote" | "final";
+    readonly quoteId: string | null;
+    readonly transactionId: string | null;
+    readonly jurisdiction: string | null;
+    readonly taxType: string | null;
+    readonly reasons: readonly string[];
+    readonly computedAt: Date;
+    readonly factsSnapshotHash: string | null;
+    readonly rulePacks: readonly string[];
+  },
+): Promise<string> {
+  await db.insert(taxDeterminations).values({
+    id: d.id,
+    orgId,
+    basis: d.basis,
+    quoteId: d.quoteId,
+    transactionId: d.transactionId,
+    status: "needs_review",
+    jurisdiction: d.jurisdiction ?? "UNDETERMINED",
+    taxType: d.taxType ?? "undetermined",
+    factsSnapshotHash: d.factsSnapshotHash,
+    rulePacks: [...d.rulePacks],
+    reviewReasons: reasonCodes(d.reasons),
+    engineVersion: ENGINE_VERSION,
+    computedAt: d.computedAt,
+  });
+  return d.id;
 }

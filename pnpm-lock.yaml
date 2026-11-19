@@ -47,6 +47,9 @@ importers:
       '@hono/node-server':
         specifier: ^1.19.0
         version: 1.19.19(hono@4.13.19)
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../../packages/assets
       '@levyrail/connectors':
         specifier: workspace:*
         version: link:../../packages/connectors

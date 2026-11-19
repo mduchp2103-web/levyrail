@@ -79,3 +79,18 @@ Cache RulePack nóng, PGlite trong bộ nhớ, 1.000 quote một phương án, g
 
 - Cần hàm SECURITY DEFINER `find_receipt(receipt_id)` để route biên nhận công khai chạy dưới RLS (phiên 1, migration).
 - Bí mật webhook theo org (`WebhookSecrets`) hiện là cổng tiêm vào; chưa có bảng lưu `whsec_` (phiên 1).
+
+## Determination cuối khi thanh toán settle (PR C)
+
+Chạy trong worker của `apps/api` (`createSettleWorker`: hàng đợi + vòng lặp, từng thanh toán một; `createApp({ onPaymentStored })` gọi `worker.notify` sau khi webhook đã ghi xong, **không chặn** response webhook). Hàm thuần: `settlePayment(deps, orgId, transactionId)`.
+
+1. Đọc CloudEvent `payment.settled` đã lưu của thanh toán (`raw_events` qua `observations`).
+2. Có `quote_id` và `quote_outcome: bound` → xác minh chữ ký quote đã lưu → `bindQuote` của db (ghi `quote_bindings`; kết quả `bound` thêm event quote `bound`) với `now = settled_at` và `pay_to` = bên nhận thật trong sự kiện.
+   - `bound`: tính lại bằng máy thuế với **`tax_point = settled_at`**, facts lấy từ snapshot của quote (đúng phương án), tỷ giá tính lại theo ngày của tax point (cùng quy tắc ngày trong RulePack), snapshot facts mới (`basis: final`) được lưu; số tiền phải trả máy thuế ra phải bằng số tiền thật (nếu lệch → `needs_review`, `FINAL_AMOUNT_DIFFERS_FROM_PAYMENT`). Lưu determination `basis: final` liên kết `quote_id` và `transaction_id`.
+   - Không `bound` (`expired`, `already_bound`, lệch số tiền/tài sản/người nhận, snapshot đổi): determination cuối `needs_review`, lý do `QUOTE_EXPIRED` / `QUOTE_REUSED` / `QUOTE_AMOUNT_MISMATCH`… (vẫn liên kết quote và payment).
+3. Không có quote (`gross_fallback`, `not_used`, hoặc không có CloudEvent) → `needs_review`, `NO_BOUND_QUOTE`; không chạy máy thuế (không có snapshot, không có gì đủ tin cậy để tính).
+4. Stablecoin: nguồn giá `final` chưa có → `needs_review`, `VALUATION_PROVIDER_NOT_CONFIGURED` (quyết định 3). Khi có `ValuationSource` thật trả giá đúng tại `settled_at`, đường tính ra `calculated` đã được kiểm bằng một nguồn giá giả trong test.
+5. Mỗi thanh toán chỉ có **một** determination cuối: chạy lại trả bản đã lưu; hai worker chạy cùng lúc bị tuần tự hoá bằng advisory lock theo thanh toán, và toàn bộ (bind + ghi determination) nằm trong một transaction.
+6. Sự kiện CloudEvent `com.levyrail.tax.determined` vào outbox: **bỏ qua** vì `enqueueEvent` của phiên 1 chưa có trên `main`; sẽ thêm khi có (một lời gọi ở cuối `settlePayment`).
+
+**Không làm được trong test đêm nay:** "thanh toán bằng EUR (tiền pháp định) → `calculated`" không đi qua được đường quote vì registry tài sản không có hồ sơ tài khoản CAIP-10 cho `swift` (`canonicalAccountId` từ chối), nên không thể có quote tiền pháp định lưu trong database. Đường `calculated` được kiểm bằng stablecoin + nguồn giá giả. Câu hỏi: có cần thanh toán tiền pháp định qua x402/quote không? Nếu có, `packages/assets` cần hồ sơ tài khoản cho `swift`.

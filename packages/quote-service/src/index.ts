@@ -9,3 +9,5 @@ export * from "./facts.js";
 export * from "./determination.js";
 export * from "./create.js";
 export * from "./bind.js";
+export * from "./fx.js";
+export * from "./finalize.js";

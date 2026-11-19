@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.19.0",
+    "@levyrail/assets": "workspace:*",
     "@levyrail/connectors": "workspace:*",
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",

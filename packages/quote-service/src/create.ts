@@ -11,6 +11,7 @@ import { type Db, recordQuote, saveFactsSnapshot, withOrg } from "@levyrail/db";
 import type { z } from "zod";
 import { recordDetermination } from "./determination.js";
 import { buildFacts, engineInput, factsToJson } from "./facts.js";
+import { factsWithFx } from "./fx.js";
 import { type OptionMapping, mapOption, quoteHead, reasonCodes } from "./map.js";
 import { DestinationElection, FxMethod, QuotePolicy } from "./policy.js";
 import type {
@@ -53,12 +54,6 @@ const TAX_PROFILE_SERVICE_UNAVAILABLE = "TAX_PROFILE_SERVICE_UNAVAILABLE";
 
 const RANK = { unsupported: 3, needs_review: 2, pending_validation: 1 } as const;
 type Failure = keyof typeof RANK;
-
-const addDays = (day: string, n: number): string => {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
 
 /**
  * Quote request → engine (per payment option) → signed quote → stored.
@@ -133,40 +128,14 @@ export async function createQuote(
   const factsList: Facts[] = [];
   for (const o of request.options) {
     const valuation = await deps.valuation.valueAt(o.asset_id, at, "quote");
-    let facts = buildFacts(ctx, o, valuation, undefined);
-    const first = determineTax(engineInput(facts, ref("pending", "pass-1"), obligations), packs);
-    const ts = first.tax_side;
-    if (first.status === "calculated" && ts !== null && ts.taxable_base_tax_currency === null) {
-      const pack = first.jurisdiction === null ? undefined : packs[first.jurisdiction];
-      const rule = pack?.fx.invoice.date_rule.value;
-      const source = ctx.fxMethod.method === "ecb_elected" ? "ECB" : pack?.fx.invoice.source.value;
-      if (
-        (source === "ECB" || source === "NBP") &&
-        (rule === "tax_point_day" || rule === "previous_business_day")
-      ) {
-        const anchor = at.toISOString().slice(0, 10);
-        const found = await deps.fx.getLatestRateOnOrBefore({
-          source,
-          base: ts.valuation_currency,
-          quote: ts.tax_currency,
-          date: rule === "tax_point_day" ? anchor : addDays(anchor, -1),
-          maxDaysBack: rule === "tax_point_day" ? 0 : 7,
-        });
-        if (found !== null) {
-          facts = buildFacts(ctx, o, valuation, [
-            {
-              from: ts.valuation_currency,
-              to: ts.tax_currency,
-              rate: found.rate,
-              source,
-              rate_date: found.rateDate,
-              selection: "last_published_before_anchor",
-              anchor_date: anchor,
-            },
-          ]);
-        }
-      }
-    }
+    const facts = await factsWithFx(
+      deps.fx,
+      packs,
+      obligations,
+      at,
+      ctx.fxMethod.method,
+      buildFacts(ctx, o, valuation, undefined),
+    );
     factsList.push(facts);
   }
   const snapshot = {
