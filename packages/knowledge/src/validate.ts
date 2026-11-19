@@ -30,10 +30,15 @@ export interface ValidationResult {
 /** `pnpm knowledge:validate`: source catalog, official domains, questions and profiles. */
 export function validateKnowledge(paths: KnowledgePaths): ValidationResult {
   const { catalog, issues } = loadCatalog(paths.sourcesDir, paths.domainsFile);
+  // Profiles cite catalog sources: against a broken catalog every citation would be reported as
+  // an unknown source, burying the real problem. Fix the catalog first, then profiles are checked.
+  const catalogOk = issues.length === 0;
   const q = loadQuestions(paths.questionsFile);
   issues.push(...q.issues);
   const files = profileFiles(paths.profilesDir);
-  for (const file of files) issues.push(...validateProfile(file, catalog, q.questions).issues);
+  if (catalogOk) {
+    for (const file of files) issues.push(...validateProfile(file, catalog, q.questions).issues);
+  }
   return {
     issues,
     gaps: catalog.gaps,

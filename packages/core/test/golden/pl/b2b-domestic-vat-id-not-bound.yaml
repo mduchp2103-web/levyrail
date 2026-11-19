@@ -1,0 +1,16 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-vat-id-not-bound
+title: Valid PL VAT number but nothing ties it to the buyer
+input:
+  facts:
+    customer:
+      binding:
+        method: none
+expected:
+  status: needs_review
+  review_reasons:
+    - VAT_ID_NOT_BOUND_TO_BUYER
+working: "Art. 18(1)(a): the number must be the customer's own (confirmed with its name and address)."
+basis:
+  - source: eu-vat-implementing-regulation
+    location: Art. 18(1)(a) (VAT number confirmed, with name and address)

@@ -1,0 +1,30 @@
+{
+  "name": "@levyrail/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Levyrail HTTP API v1 (Hono): quotes, bind, JWKS, receipts, connector webhooks.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage",
+    "openapi": "tsx src/openapi-cli.ts && prettier --write openapi.json",
+    "start": "tsx src/server.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "@levyrail/connectors": "workspace:*",
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/db": "workspace:*",
+    "@levyrail/quote-service": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "hono": "4.13.19",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16",
+    "@levyrail/core": "workspace:*",
+    "@levyrail/knowledge": "workspace:*",
+    "jose": "6.2.17"
+  }
+}

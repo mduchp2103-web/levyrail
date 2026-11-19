@@ -1,0 +1,17 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-vat-id-mismatch
+title: Tax profile of another VAT number
+input:
+  facts:
+    customer:
+      binding:
+        tax_profile:
+          vat_id: PL5213017228
+expected:
+  status: needs_review
+  review_reasons:
+    - BUYER_MISMATCH
+working: The bound profile is for a different number than the one given.
+basis:
+  - source: eu-vat-implementing-regulation
+    location: Art. 18(1)(a) (VAT number confirmed, with name and address)

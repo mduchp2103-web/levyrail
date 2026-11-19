@@ -1,0 +1,27 @@
+{
+  "name": "@levyrail/quote-service",
+  "version": "0.0.0",
+  "private": true,
+  "description": "From a QuoteRequest to a signed, stored quote, using the real tax engine; and binding a quote to a settled payment.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/assets": "workspace:*",
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/core": "workspace:*",
+    "@levyrail/db": "workspace:*",
+    "@levyrail/fx": "workspace:*",
+    "@levyrail/knowledge": "workspace:*",
+    "@levyrail/money": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "jose": "6.2.17",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16"
+  }
+}

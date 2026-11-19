@@ -1,0 +1,44 @@
+# Expected result worked out by hand from the law; not engine output.
+id: PL-GOLDEN-b2b-domestic-invoice-before-tax-point
+title: Invoice issued the day before the tax point, paid in EUR
+input:
+  facts:
+    consideration:
+      asset_id: eur
+      fiat_currency: EUR
+      amount_atomic: "10000"
+    invoice_date: "2026-11-19"
+    fx:
+      - from: EUR
+        to: PLN
+        rate: "4.2345"
+        source: NBP
+        rate_date: "2026-11-18"
+        selection: last_published_before_anchor
+        anchor_date: "2026-11-19"
+expected:
+  status: calculated
+  jurisdiction: PL
+  mechanism: standard
+  rate: "0.23"
+  liability_role: seller
+  payment_net: "100"
+  payment_tax: "23"
+  tax_currency: PLN
+  taxable_base_tax_currency: "423.45"
+  tax_amount_tax_currency: "97.3935"
+  fx_source: NBP
+  fx_rate_date: "2026-11-18"
+working:
+  "Art. 31a ust. 2: invoice 2026-11-19 before the tax point → NBP rate of the business day before
+  the invoice (2026-11-18)."
+basis:
+  - source: pl-vat-act
+    location: "Art. 31a ust. 2 (invoice before the tax point: NBP rate of the business day before the invoice)"
+engine_gap:
+  status: needs_review
+  review_reasons:
+    - FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING
+  question:
+    The RulePack has no field for the anchor date when the invoice comes first (fx_date_anchor,
+    PR E).

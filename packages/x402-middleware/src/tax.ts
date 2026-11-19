@@ -17,6 +17,7 @@ import {
   quoteMatchesRequest,
   sha256Hex,
   verifyQuote,
+  uuidv7,
   DYNAMIC_INFO_FIELDS,
 } from "@levyrail/contracts";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
@@ -434,6 +435,8 @@ export class LevyrailTax {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${this.config.apiKey}`,
+          // One key per quote call: Levyrail answers a retry of the same call identically.
+          "Idempotency-Key": `"${uuidv7()}"`,
         },
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(this.config.timeoutMs ?? 500),
@@ -450,9 +453,20 @@ export class LevyrailTax {
         situation: res.status >= 500 ? "levyrail_5xx" : "levyrail_unreachable",
         detail: `HTTP ${String(res.status)}`,
       };
-    const body = (await res.json().catch(() => null)) as { quote?: unknown } | null;
-    if (typeof body?.quote !== "string")
+    const body = (await res.json().catch(() => null)) as {
+      quote?: unknown;
+      status?: unknown;
+      review_reasons?: unknown;
+    } | null;
+    if (typeof body?.quote !== "string") {
+      // Levyrail answered but could not calculate: its status picks the fallback situation.
+      const s = body?.status;
+      if (s === "pending_validation" || s === "needs_review" || s === "unsupported") {
+        const why = Array.isArray(body?.review_reasons) ? body.review_reasons.join(",") : "";
+        return { situation: `quote_${s}`, detail: why };
+      }
       return { situation: "levyrail_5xx", detail: "no quote in response" };
+    }
     const v = await this.verify(body.quote, now);
     if (v === "jwks_unavailable")
       return { situation: "jwks_unavailable", detail: "JWKS unavailable" };
