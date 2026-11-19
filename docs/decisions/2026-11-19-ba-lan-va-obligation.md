@@ -66,3 +66,36 @@ knowledge/runs/PL/adjudication-pl-2026-11-19.yaml` → `knowledge/profiles/PL/20
 - 52 tình huống `scenarios/PL/` **tách ra PR riêng, để mở**: test
   `packages/scenarios/test/scenarios.test.ts` ("reports 0 scenarios") khẳng định repo không có tình
   huống nào, nên thêm tình huống thì test đỏ. Không sửa test (luật 6): founder quyết.
+
+## 4. Obligation Engine thuần (PR D)
+
+`packages/core/src/obligations/`: không database, không đồng hồ. Phiên 1 lưu các dòng và cộng.
+
+- **`countableEntries(determination, facts, sellerPack, event)`** trả các dòng cần cộng:
+  - `eu_59c_b2c_cross_border` (`EU-OBL-59C-COUNT`, Chỉ thị Điều 59c(1)): dịch vụ điện tử cho người
+    không chịu thuế ở **nước thành viên khác**, bên bán chỉ có cơ sở ở **một** nước; giá trị
+    **không gồm VAT**.
+  - `eu_24b_reduced_evidence` (`EU-OBL-24B-COUNT`, QĐ 282/2011 Điều 24b đoạn 2–3): mọi dịch vụ
+    thuộc Điều 24b(d) (B2C trong EU, kể cả nội địa) từ cơ sở ở một nước thành viên, không gồm VAT.
+  - Hoàn tiền (`{ kind: "refund", refunded_atomic }`) → dòng `reverse` âm, theo tỷ lệ phần hoàn
+    (`EU-OBL-REVERSE`, Chỉ thị Điều 90(1)). Bán rồi hoàn đủ (một hay nhiều lần) cộng lại đúng 0.
+  - Không cộng (kèm lý do): B2B, chặng bên bán → nền tảng, `needs_review`/`unsupported`/
+    `pending_validation`, bên bán ngoài EU, khách ngoài EU; nội địa không cộng vào 59c.
+- **Tiền tệ của bộ đếm – không bao giờ tự chọn tỷ giá.** Luật Ba Lan Điều 28k khoản 2 điểm 3 tự
+  ghi ngưỡng bằng złoty: **42 000 zł** cho bên bán chỉ có cơ sở ở Ba Lan; RulePack Ba Lan có
+  `thresholds.small_seller_local = 42000`. Vậy bộ đếm 59c của bên bán Ba Lan giữ bằng **PLN**, lấy
+  số tiền chưa thuế đã quy đổi theo Điều 31a trong chính determination. Nước dùng EUR giữ EUR. Số
+  tiền không có sẵn bằng tiền của bộ đếm → `needs_review` (`OBLIGATION_CONVERSION_MISSING`).
+- **Ngưỡng €100 000 (Điều 24b) bằng tiền nội tệ** phải quy theo tỷ giá ECB ngày thông qua QĐ
+  2017/2459 (Điều 24b đoạn cuối). RulePack chưa có trường này → bộ đếm 24b của bên bán không dùng
+  EUR trả `needs_review` (`OBLIGATION_LOCAL_THRESHOLD_MISSING:<nước>.evidence.reduced_threshold_local`).
+  Brief knowledge sau nên thêm câu hỏi/trường đó.
+- **`classifyObligation(totals, threshold)`** (`EU-OBL-CLASSIFY`): `exceeded` khi tổng năm nay
+  **hoặc** năm trước **lớn hơn** ngưỡng (bằng ngưỡng là chưa vượt: "does not exceed"); `approaching`
+  khi năm nay ≥ 80 %; còn lại `below`; khác tiền tệ → `needs_review`.
+- **Vượt giữa năm** (`EU-OBL-59C-MIDYEAR`): Chỉ thị Điều 59c(2) "as of that time"; luật Ba Lan Điều
+  28k khoản 3: "począwszy od usługi, w związku ze świadczeniem której przekroczono tę kwotę" – **từ
+  chính giao dịch làm vượt ngưỡng**. Vì vậy nơi gọi truyền tổng **đã gồm** giao dịch đang quyết.
+- **`forecastCrossing(history, threshold, asOf)`** (`EU-OBL-FORECAST`, không có hiệu lực pháp lý):
+  tốc độ trung bình mỗi ngày từ 1/1 tới `asOf`, ngày đầu tiên tổng dự kiến vượt ngưỡng; `null` nếu
+  không vượt trước 31/12, chưa có gì, hoặc đã vượt. Tất định.
