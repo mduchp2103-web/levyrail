@@ -1,0 +1,41 @@
+# Expected result worked out from the pinned Polish VAT act and Reg. 282/2011; not engine output.
+id: PL-0042
+title: IP says PL, billing address DE
+jurisdiction: PL
+tags:
+  buyer_kind: consumer
+  rail: generic
+  edge: conflicting_evidence
+input:
+  seller:
+    country: PL
+    registrations:
+      - jurisdiction: PL
+        scheme: domestic
+  buyer:
+    kind: consumer
+    country: PL
+    tax_ids: []
+  transaction:
+    rail: generic
+    kind: sale
+    amount: "100.00"
+    asset: swift:0/iso4217:PLN
+    occurred_at: "2026-11-20T10:00:00Z"
+    supply_type: electronic_service
+  evidence:
+    - kind: ip_country
+      value: PL
+    - kind: billing_country
+      value: DE
+  fx: []
+  context: {}
+expected:
+  status: needs_review
+  reason:
+    Two items of evidence contradict; the pinned sources do not say how to resolve it (Q09 on_conflict
+    null).
+legal_basis: []
+oracle:
+  author: claude-code-session (brief 17), from the pinned PL VAT act; not reviewed by a tax adviser
+  reviewed_at: "2026-11-19"

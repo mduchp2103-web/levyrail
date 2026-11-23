@@ -1,0 +1,41 @@
+# Expected result worked out from the pinned Polish VAT act and Reg. 282/2011; not engine output.
+id: PL-0038
+title: Business that gives no VAT number is treated as a consumer, mpp
+jurisdiction: PL
+tags:
+  buyer_kind: business_no_id
+  rail: mpp
+  edge: none
+input:
+  seller:
+    country: PL
+    registrations:
+      - jurisdiction: PL
+        scheme: domestic
+  buyer:
+    kind: business
+    country: PL
+    tax_ids: []
+  transaction:
+    rail: mpp
+    kind: sale
+    amount: "100.00"
+    asset: eip155:8453/slip44:60
+    occurred_at: "2026-11-20T10:00:00Z"
+    supply_type: electronic_service
+  evidence:
+    - kind: ip_country
+      value: PL
+    - kind: billing_country
+      value: PL
+  fx: []
+  context: {}
+expected:
+  status: needs_review
+  reason:
+    "Crypto consideration: the pinned Polish sources do not say how it is treated or valued (Q36,
+    Q37 not found by both runs)."
+legal_basis: []
+oracle:
+  author: claude-code-session (brief 17), from the pinned PL VAT act; not reviewed by a tax adviser
+  reviewed_at: "2026-11-19"
