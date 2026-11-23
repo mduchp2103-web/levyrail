@@ -2,6 +2,25 @@ import { z } from "zod";
 
 export const COMPILER_VERSION = "rulepack-compiler-v1";
 
+/** Schema 2 adds `meta.schema_version`, `meta.review` and the fx fields of extract-v3. */
+export const RULEPACK_SCHEMA_VERSION = 2;
+
+/** How the profile behind a pack was checked (CLAUDE.md: accuracy needs a named reviewer). */
+export const reviewSchema = z.strictObject({
+  method: z.enum([
+    "two_extractions",
+    "two_extractions_adjudicated",
+    "tax_adviser",
+    "two_extractions_adjudicated_tax_adviser",
+  ]),
+  /** Null until a qualified person signs; never a machine. */
+  reviewed_by: z.string().min(1).nullable(),
+  reviewed_at: z.iso.date().nullable(),
+  note: z.string().min(1).optional(),
+});
+
+export type Review = z.output<typeof reviewSchema>;
+
 const citationRef = z.strictObject({
   source: z.string().min(1),
   snapshot: z.string().regex(/^[0-9a-f]{64}$/),
@@ -45,6 +64,9 @@ export const rulePackSchema = z.strictObject({
     source_profile_version: z.string().min(1),
     profile_hash: z.string().regex(/^[0-9a-f]{64}$/),
     compiler_version: z.string().min(1),
+    /** Missing = schema 1 (before 2026-11-19). */
+    schema_version: z.literal(RULEPACK_SCHEMA_VERSION).optional(),
+    review: reviewSchema.optional(),
   }),
   tax: section({
     tax_type: rv,
@@ -100,7 +122,15 @@ export const rulePackSchema = z.strictObject({
     tax_in_local_currency: rv,
   }),
   fx: section({
-    invoice: section({ source: rv, date_rule: rv, ecb_alternative_allowed: rv }),
+    invoice: section({
+      source: rv,
+      date_rule: rv,
+      ecb_alternative_allowed: rv,
+      // Schema 2 (extract-v3). Absent in schema-1 packs: the engine treats them as needs_review.
+      date_anchor: rv.optional(),
+      income_tax_method_allowed: rv.optional(),
+      election_min_months: rv.optional(),
+    }),
     return: section({ source: rv, date_rule: rv }),
     oss_return: section({ source: rv, date_rule: rv, currency: rv }),
   }),
@@ -178,6 +208,9 @@ export const MAPPING: readonly (readonly [string, string, string])[] = [
   ["invoicing.tax_in_local_currency", "Q25", "tax_in_local_currency_required"],
   ["fx.invoice.source", "Q27", "fx_source"],
   ["fx.invoice.date_rule", "Q27", "fx_date_rule"],
+  ["fx.invoice.date_anchor", "Q27", "fx_date_anchor"],
+  ["fx.invoice.income_tax_method_allowed", "Q27", "income_tax_method_allowed"],
+  ["fx.invoice.election_min_months", "Q27", "election_min_months"],
   ["fx.invoice.ecb_alternative_allowed", "Q27", "fx_ecb_alternative_allowed"],
   ["fx.return.source", "Q28", "fx_source"],
   ["fx.return.date_rule", "Q28", "fx_date_rule"],

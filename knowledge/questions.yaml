@@ -2,8 +2,9 @@
 # answer_type: enum | decimal | boolean | text | date | list
 # applies_to: all | vat | gst | sales_tax (all 42 start as `all`; narrow per tax type when needed)
 # fields: machine-readable answer fields. Types: enum | enum_list | decimal | boolean | date |
-#   duration (ISO 8601, e.g. P1M) | integer | country_list | text. Every enum offers `other`
-#   (the law does not fit the listed choices: a person must look).
+#   duration (ISO 8601, e.g. P1M) | integer | country_list | text | table (rows with typed
+#   `columns`). Every enum offers `other` (the law does not fit the listed choices: a person
+#   must look). `since: N`: first asked by extract-vN; earlier answers may leave it out.
 questions:
   - id: Q01
     topic: general
@@ -329,6 +330,17 @@ questions:
           values: [tax_point_day, previous_business_day, last_day_of_period, other],
         }
       - { key: fx_ecb_alternative_allowed, type: boolean }
+      # extract-v3: when the invoice is issued before the tax point, which day anchors the rate.
+      - {
+          key: fx_date_anchor,
+          type: enum,
+          values: [tax_point, invoice_date_if_earlier, other],
+          since: 3,
+        }
+      # extract-v3: may the seller convert with the income-tax method instead (e.g. PL art. 31a ust. 2a)?
+      - { key: income_tax_method_allowed, type: boolean, since: 3 }
+      # extract-v3: minimum months an election of another rate source must be kept.
+      - { key: election_min_months, type: integer, since: 3 }
   - id: Q28
     topic: fx
     answer_type: text

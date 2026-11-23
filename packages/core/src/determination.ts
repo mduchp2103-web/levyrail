@@ -231,10 +231,18 @@ function fxFor(
   to: string,
 ): FxUsed | null {
   const { fx_policy, fx, invoice_date, supply } = input.facts;
-  const anchor = supply.tax_point.slice(0, 10);
+  let anchor = supply.tax_point.slice(0, 10);
   if (fx_policy.method === "income_tax_method") return t.halt("FX_INCOME_TAX_METHOD_NOT_SUPPORTED");
-  if (invoice_date !== undefined && invoice_date < anchor)
-    return t.halt("FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING");
+  if (invoice_date !== undefined && invoice_date < anchor) {
+    // Q27 fx_date_anchor (extract-v3): which day anchors the rate when the invoice comes first.
+    const rule = t.peek(pack, "fx.invoice.date_anchor");
+    if (rule === "invoice_date_if_earlier") {
+      anchor = invoice_date;
+      t.explain("FX_ANCHOR_INVOICE_DATE");
+    } else if (rule !== "tax_point") {
+      return t.halt("FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING");
+    }
+  }
 
   let source: "ECB" | "NBP";
   if (fx_policy.method === "ecb_elected") {

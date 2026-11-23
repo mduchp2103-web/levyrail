@@ -99,3 +99,35 @@ knowledge/runs/PL/adjudication-pl-2026-11-19.yaml` → `knowledge/profiles/PL/20
 - **`forecastCrossing(history, threshold, asOf)`** (`EU-OBL-FORECAST`, không có hiệu lực pháp lý):
   tốc độ trung bình mỗi ngày từ 1/1 tới `asOf`, ngày đầu tiên tổng dự kiến vượt ngưỡng; `null` nếu
   không vượt trước 31/12, chưa có gì, hoặc đã vượt. Tất định.
+
+## 5. Knowledge V2.1 (PR E)
+
+- **Trường mới cho Q27** (`since: 3`, tức extract-v3): `fx_date_anchor` (`tax_point` |
+  `invoice_date_if_earlier` | `other`), `income_tax_method_allowed`, `election_min_months`. Câu trả
+  lời từ prompt cũ (extract-v2) được phép thiếu các trường này: `verify-run`, `compare` (chỉ so trường
+  cả hai lần đều được hỏi) và kiểm hồ sơ (`fields_generation`, mặc định 2) đều theo thế hệ prompt.
+- **Kiểu trường `table`**: danh sách bản ghi, mỗi cột có kiểu (`enum` có `other`, `decimal`, `date`,
+  …; ô có thể `null`). `compare` so bảng như **tập bản ghi** (khác thứ tự vẫn `agree`; số thập phân
+  so bằng phân số, danh sách nước so như tập hợp).
+- **RulePack schema 2**: `meta.schema_version: 2`, `meta.review` (`method`, `reviewed_by`,
+  `reviewed_at`, `note`; lấy từ khối `review` của hồ sơ), ba giá trị mới `fx.invoice.date_anchor`,
+  `fx.invoice.income_tax_method_allowed`, `fx.invoice.election_min_months`. Tương thích ngược: gói
+  schema 1 (gói Ba Lan) vẫn hợp lệ; hồ sơ cũ vẫn biên dịch được, giá trị mới thành `needs_review`.
+  Tên `compiler_version` giữ `rulepack-compiler-v1` vì test hiện có cố định tên đó; phiên bản đọc từ
+  `meta.schema_version`.
+- **Máy thuế**: hoá đơn lập trước tax point → đọc `fx.invoice.date_anchor`: `invoice_date_if_earlier`
+  → neo tỷ giá vào ngày hoá đơn (`FX_ANCHOR_INVOICE_DATE`); `tax_point` → neo tax point; thiếu,
+  `needs_review` hay `other` → vẫn `FX_INVOICE_BEFORE_TAX_POINT_RULE_MISSING` như trước.
+- **Prompt `extract-v3`**: file mới `knowledge/prompts/extract-v3.md`; `knowledge:pack` vẫn dùng
+  `extract.md` (v2) vì test hiện có cố định `extract-v2`. Không chạy trích xuất mới đêm nay.
+- **Chưa làm, chờ founder** (mỗi việc đụng một test hiện có, không được sửa theo luật 6):
+  1. Câu hỏi mới Q43–Q45 – test `has exactly Q01..Q42` cố định 42 câu. Bản nháp:
+     - Q43 miễn thuế doanh nghiệp nhỏ trong nước: `domestic_small_business_threshold_local`
+       (decimal), `applies_to_electronic_services` (boolean), `applies_to_nonresidents` (boolean).
+     - Q44 chế độ SME xuyên biên giới (Chỉ thị 2020/285): `eu_sme_scheme_available` (boolean),
+       `eu_sme_union_threshold_eur` (decimal), `national_threshold_local` (decimal).
+     - Q45 phạm vi hoá đơn điện tử: `einvoicing_scope` (table: `seller` resident/non_resident,
+       `buyer` b2b/b2g/b2c, `supply` domestic/cross_border, `obligation` issue/receive/both,
+       `from` date, `exceptions` text, `system` text).
+  2. Nguồn tỷ giá `national_central_bank` – test "a source the engine does not apply" khẳng định
+     gói Ba Lan với nguồn đó trả `FX_SOURCE_NOT_SUPPORTED`.
