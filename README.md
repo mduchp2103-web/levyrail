@@ -1,1 +1,3 @@
 # levyrail
+
+Levyrail is an action control layer for AI agents: an agent proposes an action (first workflow: publishing a WordPress post), a person approves the exact version on a dashboard, a worker executes only that approved version, an independent verifier reads the result back, and one receipt links approval, execution, evidence and cost. The goal is a live portfolio demo running one real workflow end to end. The blueprint is [docs/LEVYRAIL_FINAL_VI.md](docs/LEVYRAIL_FINAL_VI.md) (Vietnamese); decisions live in [docs/adr/](docs/adr/). Levyrail started as an EU VAT layer for agent payments; that tax code will move to `archive/`.
