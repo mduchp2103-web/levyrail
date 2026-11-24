@@ -66,8 +66,8 @@ export class WordPressAdapter implements CmsReader, CmsWriter {
     if (!/^[1-9][0-9]*$/.test(postId) || !Number.isSafeInteger(Number(postId))) {
       throw new WordPressError("invalid_post_id");
     }
-    if (!URL.canParse(site.baseUrl)) throw new WordPressError("blocked_host");
-    const url = new URL(site.baseUrl);
+    if (!URL.canParse(this.#site.baseUrl)) throw new WordPressError("blocked_host");
+    const url = new URL(this.#site.baseUrl);
     url.pathname = `${url.pathname.replace(/\/$/, "")}/wp-json/wp/v2/posts/${postId}`;
     url.search = "?context=edit";
     url.hash = "";
