@@ -32,12 +32,13 @@ fi
 if ! wp user get levyrail_technical --field=ID >/dev/null 2>&1; then
   wp user create levyrail_technical "technical-$site@example.invalid" --role=author --porcelain >&2
 fi
+technical_id=$(wp user get levyrail_technical --field=ID)
 password=$(wp user application-password create levyrail_technical "Levyrail local $(date +%s)" --porcelain)
 printf 'SITE_URL=%s\nTECHNICAL_USER=levyrail_technical\nAPPLICATION_PASSWORD=%s\n' "$SITE_URL" "$password"
 i=1
 while [ "$i" -le "$count" ]; do
   post_id=$(wp post create --post_type=post --post_status=draft --post_title="Levyrail draft $site $i" \
-    --post_content='' --post_author=levyrail_technical --porcelain)
+    --post_content='' --post_author="$technical_id" --porcelain)
   printf 'DRAFT_ID=%s\n' "$post_id"
   i=$((i + 1))
 done

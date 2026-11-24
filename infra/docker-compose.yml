@@ -20,11 +20,11 @@ services:
       POSTGRES_USER: levyrail
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     ports:
-      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U levyrail -d levyrail']
+      test: ["CMD-SHELL", "pg_isready -U levyrail -d levyrail"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -39,7 +39,7 @@ services:
     volumes:
       - mariadb:/var/lib/mysql
     healthcheck:
-      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -50,7 +50,7 @@ services:
       <<: *wordpress-env
       WORDPRESS_TABLE_PREFIX: wp_a_
     ports:
-      - '127.0.0.1:${WORDPRESS_A_PORT:-8081}:80'
+      - "127.0.0.1:${WORDPRESS_A_PORT:-8081}:80"
     volumes:
       - wordpress-a:/var/www/html
 
@@ -60,7 +60,7 @@ services:
       <<: *wordpress-env
       WORDPRESS_TABLE_PREFIX: wp_b_
     ports:
-      - '127.0.0.1:${WORDPRESS_B_PORT:-8082}:80'
+      - "127.0.0.1:${WORDPRESS_B_PORT:-8082}:80"
     volumes:
       - wordpress-b:/var/www/html
 
