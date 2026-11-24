@@ -7,3 +7,5 @@ Site A and site B use separate WordPress volumes and table prefixes within the l
 The default endpoints use loopback HTTP for local development. WordPress enables Application Passwords in its local environment. To use local HTTPS, put a reverse proxy with trusted development certificates in front of both sites, set `WORDPRESS_A_URL` and `WORDPRESS_B_URL` to their HTTPS origins before seeding, and configure WordPress to recognize HTTPS behind the trusted proxy. Ensure the host and worker can resolve both origins, and trust the same development CA. Keep the loopback ports private.
 
 The `action-control` profile reserves API and worker service names for LEV-002/003 images. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and `LEVYRAIL_DATABASE_URL` before enabling it. The Postgres hostname from those containers is `postgres`. Supply CMS credentials through the server credential resolver using distinct references for each site.
+
+Staging and production must use HTTPS. Loopback HTTP works only because `WP_ENVIRONMENT_TYPE=local` enables Application Passwords locally.
