@@ -337,6 +337,26 @@ describe("decide → dispatch", () => {
     expect(await db.select().from(publishAttempts)).toHaveLength(1);
   });
 
+  it("a valid claim of one action cannot dispatch another action of the same client", async () => {
+    const one = await proposed("one", "x1");
+    const two = await proposed("two", "x2");
+    for (const x of [one, two])
+      await decideApproval(
+        db,
+        user(),
+        x.p.actionId,
+        { decision: "approve", snapshotHash: x.p.snapshotHash },
+        T0,
+      );
+    const claims = await claimJobs(db, at(1000), 60);
+    const c1 = claims.find((c) => c.actionId === one.p.actionId);
+    if (c1 === undefined) throw new Error("no claim");
+    expect(
+      await causes(beginDispatch(db, cms, { ...c1, actionId: two.p.actionId }, at(1000))),
+    ).toMatch(/not a live dispatch claim/);
+    expect(await db.select().from(publishAttempts)).toEqual([]);
+  });
+
   it("the draft content changed within the same second (same modified_gmt) → INVALIDATED", async () => {
     const { w, p } = await proposed();
     await decideApproval(

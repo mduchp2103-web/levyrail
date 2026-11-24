@@ -88,9 +88,10 @@ export async function beginDispatch(
 ): Promise<DispatchDecision> {
   const sys = { kind: "system" } as const;
   return db.transaction(async (tx) => {
-    // Fencing first: raises (and writes nothing) unless this is the live dispatch claim.
+    // Fencing first: raises (and writes nothing) unless this is the live dispatch claim of
+    // exactly this action in exactly this org (Codex, #59).
     await tx.execute(
-      sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'dispatch', ${now.toISOString()}::timestamptz)`,
+      sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'dispatch', ${job.actionId}::uuid, ${job.orgId}::uuid, ${now.toISOString()}::timestamptz)`,
     );
     await lockAction(tx, job.actionId);
     const [a] = await tx
