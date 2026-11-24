@@ -1,5 +1,5 @@
 export * from "./errors.js";
-export * from "./ports.js";
+export * from "./principals.js";
 export * from "./transitions.js";
 export * from "./workflows.js";
 export * from "./propose.js";

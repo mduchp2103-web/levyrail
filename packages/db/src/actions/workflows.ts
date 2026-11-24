@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { cmsDrafts, cmsSites, workflows } from "../schema.js";
 import { ActionError } from "./errors.js";
-import type { AgentPrincipal } from "./ports.js";
+import type { AgentPrincipal } from "./principals.js";
 
 export interface OpenedWorkflow {
   readonly workflowId: string;
