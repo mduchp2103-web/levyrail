@@ -273,6 +273,42 @@ describe("jobs", () => {
     ).toMatch(/QUEUED without a runnable dispatch job/);
   });
 
+  it("a dispatch job cannot end while its action is still QUEUED or DISPATCHING", async () => {
+    // Codex, #58 at 9c9b411: finish_job inserts no action event, so the event check alone
+    // let a committed QUEUED action lose its only runnable dispatch.
+    await db.execute(sql`select set_config('app.org_id', ${A.org}, false)`);
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    await authorize(db, A, a);
+    await queue(db, A, a);
+    const [c] = await claim(T0);
+    const finish = (status: string) =>
+      db.execute(
+        sql`select finish_job(${c?.job_id ?? ""}::uuid, ${status}, ${c?.claim_token ?? ""}::uuid)`,
+      );
+    expect(await failure(finish("cancelled"))).toMatch(
+      /(QUEUED|DISPATCHING) without a runnable dispatch job/,
+    );
+    expect(await failure(finish("done"))).toMatch(
+      /(QUEUED|DISPATCHING) without a runnable dispatch job/,
+    );
+    await move(db, A.org, a.id, "execution", "QUEUED", "DISPATCHING");
+    expect(await failure(finish("cancelled"))).toMatch(
+      /(QUEUED|DISPATCHING) without a runnable dispatch job/,
+    );
+    expect((await db.select().from(jobs)).map((j) => j.status)).toEqual(["claimed"]);
+    // Once the outcome is recorded in the same transaction, the job may end.
+    expect(
+      await failure(
+        db.transaction(async (tx) => {
+          await move(tx, A.org, a.id, "execution", "DISPATCHING", "FAILED");
+          await tx.execute(
+            sql`select finish_job(${c?.job_id ?? ""}::uuid, 'done', ${c?.claim_token ?? ""}::uuid)`,
+          );
+        }),
+      ),
+    ).toBe("succeeded");
+  });
+
   it("a live claim of one action cannot be asserted for another action", async () => {
     await db.execute(sql`select set_config('app.org_id', ${A.org}, false)`);
     const a1 = await action(db, A, await workflow(db, A, "w1"), "a1");

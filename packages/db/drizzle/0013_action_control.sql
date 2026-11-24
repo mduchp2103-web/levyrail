@@ -614,6 +614,31 @@ $$;
 CREATE CONSTRAINT TRIGGER action_events_evidence AFTER INSERT ON "action_events"
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_action_event_evidence();
 --> statement-breakpoint
+-- The same invariant when a dispatch job ends without any action event (Codex, #58 at 9c9b411):
+-- at commit, an action that is still QUEUED or DISPATCHING keeps a runnable (queued or claimed)
+-- dispatch job. QUEUED needs it to be dispatched; DISPATCHING needs it so that an expired lease
+-- leads claim_jobs to reconciliation. Ending the job is fine once the action has left both
+-- states in the same transaction (outcome recorded, blocked before dispatch, lease expired).
+CREATE OR REPLACE FUNCTION check_dispatch_job_end() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE exec text;
+BEGIN
+  SELECT a.execution_status INTO exec FROM actions a WHERE a.id = NEW.action_id;
+  IF exec IN ('QUEUED', 'DISPATCHING') AND NOT EXISTS (
+       SELECT 1 FROM jobs j WHERE j.action_id = NEW.action_id AND j.kind = 'dispatch'
+         AND j.status IN ('queued', 'claimed')) THEN
+    RAISE EXCEPTION 'action %: % without a runnable dispatch job', NEW.action_id, exec
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER jobs_dispatch_end AFTER UPDATE ON "jobs"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (NEW.kind = 'dispatch' AND NEW.status IN ('done', 'cancelled') AND OLD.status IN ('queued', 'claimed'))
+  EXECUTE FUNCTION check_dispatch_job_end();
+--> statement-breakpoint
 -- jobs change only through claim_jobs(), assert_job_claim() and finish_job().
 CREATE OR REPLACE FUNCTION guard_jobs() RETURNS trigger
 LANGUAGE plpgsql AS $$

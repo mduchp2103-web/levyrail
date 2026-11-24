@@ -176,4 +176,36 @@ describePg("action control tables (real Postgres)", () => {
       ),
     );
   });
+  it("a committed QUEUED action cannot lose its only dispatch job in a later transaction", async () => {
+    // Codex, #58 at 9c9b411: approve and commit, claim, then finish_job(cancelled) alone.
+    const a = await withOrg(app, ten.A.org, async (tx) =>
+      action(tx, ten.A, await workflow(tx, ten.A, "lose"), "lose"),
+    );
+    await withOrg(app, ten.A.org, async (tx) => {
+      await authorize(tx, ten.A, a);
+      await queue(tx, ten.A, a);
+    });
+    const at = new Date(T0.getTime() + 7_200_000).toISOString();
+    const claimed = (
+      await queryRows<{ job_id: string; claim_token: string; action_id: string }>(
+        app,
+        sql`select job_id, claim_token, action_id from claim_jobs(50, ${at}::timestamptz, 60)`,
+      )
+    ).find((j) => j.action_id === a.id);
+    await expectDbError(
+      withOrg(app, ten.A.org, (tx) =>
+        tx.execute(
+          sql`select finish_job(${claimed?.job_id ?? ""}::uuid, 'cancelled', ${claimed?.claim_token ?? ""}::uuid)`,
+        ),
+      ),
+      /QUEUED without a runnable dispatch job/,
+    );
+    const [job] = await withOrg(app, ten.A.org, (tx) =>
+      tx
+        .select()
+        .from(jobs)
+        .where(sql`${jobs.id} = ${claimed?.job_id ?? ""}`),
+    );
+    expect(job?.status).toBe("claimed");
+  });
 });
