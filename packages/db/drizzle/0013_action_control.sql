@@ -50,6 +50,7 @@ CREATE TABLE "actions" (
 	"site_id" uuid NOT NULL,
 	"post_id" text NOT NULL,
 	"draft_version" text NOT NULL,
+	"source_draft_digest" text NOT NULL,
 	"snapshot_schema" text NOT NULL,
 	"snapshot_hash" text NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
@@ -64,7 +65,8 @@ CREATE TABLE "actions" (
 	CONSTRAINT "actions_execution_status_known" CHECK ("actions"."execution_status" IN ('NOT_STARTED', 'QUEUED', 'DISPATCHING', 'SUCCEEDED', 'FAILED', 'UNKNOWN')),
 	CONSTRAINT "actions_verification_status_known" CHECK ("actions"."verification_status" IN ('NOT_CHECKED', 'VERIFIED', 'FAILED', 'UNKNOWN')),
 	CONSTRAINT "actions_fingerprint_sha256" CHECK ("actions"."fingerprint" ~ '^[0-9a-f]{64}$'),
-	CONSTRAINT "actions_snapshot_hash_sha256" CHECK ("actions"."snapshot_hash" ~ '^[0-9a-f]{64}$')
+	CONSTRAINT "actions_snapshot_hash_sha256" CHECK ("actions"."snapshot_hash" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "actions_source_draft_digest_sha256" CHECK ("actions"."source_draft_digest" ~ '^[0-9a-f]{64}$')
 );
 --> statement-breakpoint
 CREATE TABLE "approvals" (
@@ -114,11 +116,12 @@ CREATE TABLE "jobs" (
 	"status" text DEFAULT 'queued' NOT NULL,
 	"run_after" timestamp with time zone NOT NULL,
 	"lease_until" timestamp with time zone,
+	"claim_token" uuid,
 	"claims" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "jobs_kind_known" CHECK ("jobs"."kind" IN ('dispatch', 'reconcile', 'verify')),
 	CONSTRAINT "jobs_status_known" CHECK ("jobs"."status" IN ('queued', 'claimed', 'done', 'cancelled')),
-	CONSTRAINT "jobs_lease" CHECK (("jobs"."status" = 'claimed') = ("jobs"."lease_until" IS NOT NULL))
+	CONSTRAINT "jobs_lease" CHECK (("jobs"."status" = 'claimed') = ("jobs"."lease_until" IS NOT NULL) AND ("jobs"."status" = 'claimed') = ("jobs"."claim_token" IS NOT NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "publish_attempts" (
@@ -196,7 +199,6 @@ ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_user_id_users_id_fk" FOREIGN KEY
 ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_one_principal" CHECK ("api_keys"."agent_id" IS NULL OR "api_keys"."user_id" IS NULL);--> statement-breakpoint
 ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_decide_needs_user" CHECK (NOT ('approvals:decide' = ANY("api_keys"."scopes")) OR "api_keys"."user_id" IS NOT NULL);--> statement-breakpoint
 ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_scopes_known" CHECK (cardinality("api_keys"."scopes") > 0 AND "api_keys"."scopes" <@ ARRAY['quotes:write', 'quotes:bind', 'events:write', 'connectors:write', 'receipts:read', 'settings:write', 'workflows:write', 'actions:write', 'actions:read', 'approvals:decide']::text[]);
-
 --> statement-breakpoint
 -- LEV-002a (ADR-001). App role reads and inserts; the few allowed updates go through guarded
 -- SECURITY DEFINER functions or triggers. Every table: RLS by org, same-tenant parent checks.
@@ -583,12 +585,36 @@ $$;
 CREATE TRIGGER publish_attempts_check BEFORE INSERT ON "publish_attempts"
   FOR EACH ROW EXECUTE FUNCTION check_publish_attempt();
 --> statement-breakpoint
--- jobs change only through claim_jobs() and finish_job().
+-- Approval evidence at commit time (Brief 21): AUTHORIZED needs an approve decision on the same
+-- snapshot, and QUEUED needs a dispatch job of the action. Deferred, so the order of inserts in
+-- the transaction does not matter, but nothing commits without the evidence.
+CREATE OR REPLACE FUNCTION check_action_event_evidence() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF NEW.axis = 'authorization' AND NEW.to_status = 'AUTHORIZED' AND NOT EXISTS (
+       SELECT 1 FROM approvals p JOIN actions a ON a.id = p.action_id
+       WHERE p.action_id = NEW.action_id AND p.decision = 'approve' AND p.snapshot_hash = a.snapshot_hash) THEN
+    RAISE EXCEPTION 'action %: AUTHORIZED without an approve decision on its snapshot', NEW.action_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.axis = 'execution' AND NEW.to_status = 'QUEUED' AND NOT EXISTS (
+       SELECT 1 FROM jobs j WHERE j.action_id = NEW.action_id AND j.kind = 'dispatch') THEN
+    RAISE EXCEPTION 'action %: QUEUED without a dispatch job', NEW.action_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER action_events_evidence AFTER INSERT ON "action_events"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_action_event_evidence();
+--> statement-breakpoint
+-- jobs change only through claim_jobs(), assert_job_claim() and finish_job().
 CREATE OR REPLACE FUNCTION guard_jobs() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    IF NEW.status <> 'queued' OR NEW.lease_until IS NOT NULL OR NEW.claims <> 0 THEN
+    IF NEW.status <> 'queued' OR NEW.lease_until IS NOT NULL OR NEW.claim_token IS NOT NULL OR NEW.claims <> 0 THEN
       RAISE EXCEPTION 'jobs: a new job starts queued' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -607,16 +633,23 @@ $$;
 CREATE TRIGGER jobs_guard BEFORE INSERT OR UPDATE OR DELETE ON "jobs"
   FOR EACH ROW EXECUTE FUNCTION guard_jobs();
 --> statement-breakpoint
--- Claims due jobs (FOR UPDATE SKIP LOCKED, lease). A dispatch job whose lease ran out is NOT
--- dispatched again: it is closed and replaced by a read-only reconcile job, returned instead
--- (ADR-001 §6; the opposite of claim_due_deliveries, which re-sends webhooks).
+-- Claims due jobs (FOR UPDATE SKIP LOCKED, lease, a fresh claim_token each time; ADR-001a).
+-- An expired DISPATCH lease, in the same transaction:
+--  * no publish attempt yet  → nothing was sent (attempts are written before the CMS call):
+--    the dispatch job is claimed again with a new token; the action stays QUEUED;
+--  * the action is DISPATCHING (an attempt is open) → the job is cancelled, a read-only
+--    reconcile job takes its place, and execution goes DISPATCHING → UNKNOWN (lease_expired).
+--    No path leads to a second dispatch from there.
+-- A worker holding an old token can no longer pass assert_job_claim() or finish_job().
 CREATE OR REPLACE FUNCTION claim_jobs(p_limit integer, p_now timestamptz, p_lease_seconds integer)
-RETURNS TABLE (job_id uuid, org_id uuid, kind text, action_id uuid, claims integer)
+RETURNS TABLE (job_id uuid, org_id uuid, kind text, action_id uuid, claims integer, claim_token uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   j jobs%ROWTYPE;
   lease timestamptz := p_now + make_interval(secs => p_lease_seconds);
+  token uuid;
   new_id uuid;
+  exec text;
 BEGIN
   PERFORM set_config('levyrail.job_change', 'on', true);
   FOR j IN
@@ -627,16 +660,26 @@ BEGIN
     LIMIT p_limit
     FOR UPDATE OF x SKIP LOCKED
   LOOP
-    IF j.status = 'claimed' AND j.kind = 'dispatch' THEN
-      UPDATE jobs SET status = 'cancelled', lease_until = NULL WHERE id = j.id;
+    token := gen_random_uuid();
+    IF j.status = 'claimed' AND j.kind = 'dispatch'
+       AND EXISTS (SELECT 1 FROM publish_attempts a WHERE a.action_id = j.action_id) THEN
+      UPDATE jobs SET status = 'cancelled', lease_until = NULL, claim_token = NULL WHERE id = j.id;
+      SELECT a.execution_status INTO exec FROM actions a WHERE a.id = j.action_id;
+      IF exec = 'DISPATCHING' THEN
+        INSERT INTO action_events (id, org_id, action_id, axis, from_status, to_status, actor_kind, actor_id, source, reason, occurred_at)
+          VALUES (gen_random_uuid(), j.org_id, j.action_id, 'execution', 'DISPATCHING', 'UNKNOWN', 'system', NULL,
+                  'claim_jobs', 'lease_expired', p_now);
+      END IF;
       new_id := gen_random_uuid();
-      INSERT INTO jobs (id, org_id, kind, action_id, status, run_after, lease_until, claims)
-        VALUES (new_id, j.org_id, 'reconcile', j.action_id, 'queued', p_now, NULL, 0);
-      UPDATE jobs SET status = 'claimed', lease_until = lease, claims = 1 WHERE id = new_id;
-      job_id := new_id; org_id := j.org_id; kind := 'reconcile'; action_id := j.action_id; claims := 1;
+      INSERT INTO jobs (id, org_id, kind, action_id, status, run_after, lease_until, claim_token, claims)
+        VALUES (new_id, j.org_id, 'reconcile', j.action_id, 'queued', p_now, NULL, NULL, 0);
+      UPDATE jobs SET status = 'claimed', lease_until = lease, claim_token = token, claims = 1 WHERE id = new_id;
+      job_id := new_id; org_id := j.org_id; kind := 'reconcile'; action_id := j.action_id;
+      claims := 1; claim_token := token;
     ELSE
-      UPDATE jobs SET status = 'claimed', lease_until = lease, claims = j.claims + 1 WHERE id = j.id;
-      job_id := j.id; org_id := j.org_id; kind := j.kind; action_id := j.action_id; claims := j.claims + 1;
+      UPDATE jobs SET status = 'claimed', lease_until = lease, claim_token = token, claims = j.claims + 1 WHERE id = j.id;
+      job_id := j.id; org_id := j.org_id; kind := j.kind; action_id := j.action_id;
+      claims := j.claims + 1; claim_token := token;
     END IF;
     RETURN NEXT;
   END LOOP;
@@ -648,9 +691,29 @@ REVOKE ALL ON FUNCTION claim_jobs(integer, timestamptz, integer) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION claim_jobs(integer, timestamptz, integer) TO levyrail_app;
 --> statement-breakpoint
--- Ends a claimed or queued job of an org the caller may see: done (worked) or cancelled (no longer
--- needed, e.g. the action was cancelled before dispatch).
-CREATE OR REPLACE FUNCTION finish_job(p_job uuid, p_status text) RETURNS boolean
+-- Fencing: locks the job row for the rest of the caller's transaction (so claim_jobs cannot take
+-- it meanwhile) and checks it is still this worker's live claim. Raises otherwise.
+CREATE OR REPLACE FUNCTION assert_job_claim(p_job uuid, p_token uuid, p_kind text, p_now timestamptz)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE j jobs%ROWTYPE;
+BEGIN
+  SELECT * INTO j FROM jobs WHERE id = p_job AND app_org_visible(org_id) FOR UPDATE;
+  IF j.id IS NULL OR j.kind <> p_kind OR j.status <> 'claimed'
+     OR j.claim_token IS DISTINCT FROM p_token OR j.lease_until <= p_now THEN
+    RAISE EXCEPTION 'job %: not a live % claim for this token', p_job, p_kind
+      USING ERRCODE = 'lock_not_available';
+  END IF;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION assert_job_claim(uuid, uuid, text, timestamptz) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION assert_job_claim(uuid, uuid, text, timestamptz) TO levyrail_app;
+--> statement-breakpoint
+-- Ends a job of an org the caller may see. A claimed job needs its current token; a queued job
+-- (never claimed) may be cancelled without one, e.g. when the action is cancelled before dispatch.
+CREATE OR REPLACE FUNCTION finish_job(p_job uuid, p_status text, p_token uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE n integer;
 BEGIN
@@ -658,14 +721,15 @@ BEGIN
     RAISE EXCEPTION 'finish_job: status must be done or cancelled' USING ERRCODE = 'check_violation';
   END IF;
   PERFORM set_config('levyrail.job_change', 'on', true);
-  UPDATE jobs SET status = p_status, lease_until = NULL
-    WHERE id = p_job AND status IN ('queued', 'claimed') AND app_org_visible(org_id);
+  UPDATE jobs SET status = p_status, lease_until = NULL, claim_token = NULL
+    WHERE id = p_job AND app_org_visible(org_id)
+      AND (status = 'queued' OR (status = 'claimed' AND claim_token = p_token));
   GET DIAGNOSTICS n = ROW_COUNT;
   PERFORM set_config('levyrail.job_change', 'off', true);
   RETURN n = 1;
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION finish_job(uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION finish_job(uuid, text, uuid) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION finish_job(uuid, text) TO levyrail_app;
+GRANT EXECUTE ON FUNCTION finish_job(uuid, text, uuid) TO levyrail_app;

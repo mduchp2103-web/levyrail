@@ -3,7 +3,16 @@ import { count, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import * as t from "../src/index.js";
 import { type Db, jobs, withOrg } from "../src/index.js";
-import { T0, type Tenant, action, move, tenant, workflow } from "./action-fixtures.js";
+import {
+  T0,
+  type Tenant,
+  action,
+  authorize,
+  move,
+  queue,
+  tenant,
+  workflow,
+} from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -31,7 +40,7 @@ describePg("action control tables (real Postgres)", () => {
       ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 3, org));
       await withOrg(app, org, async (tx) => {
         const a = await action(tx, ten[k], await workflow(tx, ten[k], "w"), "a");
-        await move(tx, org, a.id, "authorization", "PENDING", "AUTHORIZED");
+        await authorize(tx, ten[k], a);
         await tx
           .insert(jobs)
           .values({ orgId: org, kind: "dispatch", actionId: a.id, runAfter: T0 });
@@ -105,5 +114,66 @@ describePg("action control tables (real Postgres)", () => {
     const ids = claims.flat().map((r) => r.job_id);
     expect(ids).toHaveLength(2);
     expect(new Set(ids).size).toBe(2);
+  });
+
+  it("an AUTHORIZED event without an approval is refused at COMMIT, not before", async () => {
+    const a = await withOrg(app, ten.A.org, async (tx) =>
+      action(tx, ten.A, await workflow(tx, ten.A, "ev"), "ev"),
+    );
+    await expectDbError(
+      withOrg(app, ten.A.org, async (tx) => {
+        await move(tx, ten.A.org, a.id, "authorization", "PENDING", "AUTHORIZED");
+        // The statement itself passed; the deferred check fires at commit.
+      }),
+      /AUTHORIZED without an approve decision/,
+    );
+    const [row] = await withOrg(app, ten.A.org, (tx) =>
+      tx
+        .select()
+        .from(t.actions)
+        .where(sql`${t.actions.id} = ${a.id}`),
+    );
+    expect(row?.authorizationStatus).toBe("PENDING");
+  });
+
+  it("a worker with a stale token can do nothing after its dispatch was handed out again", async () => {
+    const a = await withOrg(app, ten.B.org, async (tx) =>
+      action(tx, ten.B, await workflow(tx, ten.B, "fence"), "fence"),
+    );
+    await withOrg(app, ten.B.org, async (tx) => {
+      await authorize(tx, ten.B, a);
+      await queue(tx, ten.B, a);
+    });
+    const at = (s: number) => new Date(T0.getTime() + 3_600_000 + s * 1000).toISOString();
+    const claim = (s: number) =>
+      queryRows<{ job_id: string; claim_token: string; action_id: string }>(
+        app,
+        sql`select job_id, claim_token, action_id from claim_jobs(50, ${at(s)}::timestamptz, 60)`,
+      );
+    const old = (await claim(0)).find((j) => j.action_id === a.id);
+    const fresh = (await claim(61)).find((j) => j.action_id === a.id);
+    expect(fresh?.job_id).toBe(old?.job_id);
+    // Old token: cannot assert the claim, cannot finish the job.
+    await expectDbError(
+      withOrg(app, ten.B.org, (tx) =>
+        tx.execute(
+          sql`select assert_job_claim(${old?.job_id ?? ""}::uuid, ${old?.claim_token ?? ""}::uuid, 'dispatch', ${at(62)}::timestamptz)`,
+        ),
+      ),
+      /not a live dispatch claim/,
+    );
+    const finished = await withOrg(app, ten.B.org, (tx) =>
+      queryRows<{ ok: boolean }>(
+        tx,
+        sql`select finish_job(${old?.job_id ?? ""}::uuid, 'done', ${old?.claim_token ?? ""}::uuid) as ok`,
+      ),
+    );
+    expect(finished[0]?.ok).toBe(false);
+    // New token works.
+    await withOrg(app, ten.B.org, (tx) =>
+      tx.execute(
+        sql`select assert_job_claim(${fresh?.job_id ?? ""}::uuid, ${fresh?.claim_token ?? ""}::uuid, 'dispatch', ${at(62)}::timestamptz)`,
+      ),
+    );
   });
 });

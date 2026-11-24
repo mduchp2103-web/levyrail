@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
   type Db,
+  approvals,
+  jobs,
   actionAgents,
   actionEvents,
   actions,
@@ -109,6 +111,7 @@ export async function action(
         siteId: t.site,
         postId: w.postId,
         draftVersion: "2027-03-04T09:00:00",
+        sourceDraftDigest: hex("draft"),
         snapshotSchema: "levyrail.cms_publish.v1",
         snapshotHash: hex(content),
         expiresAt: new Date(T0.getTime() + 3_600_000),
@@ -148,3 +151,24 @@ export async function failure(p: Promise<unknown>): Promise<string> {
   }
   return "succeeded";
 }
+
+/** Approval with its evidence, as decideApproval writes it: decision + AUTHORIZED, one transaction. */
+export const authorize = (db: Db, t: Tenant, a: { id: string; snapshotHash: string }) =>
+  db.transaction(async (tx) => {
+    await tx.insert(approvals).values({
+      orgId: t.org,
+      actionId: a.id,
+      decision: "approve",
+      approverUserId: t.user,
+      snapshotHash: a.snapshotHash,
+      decidedAt: T0,
+    });
+    await move(tx, t.org, a.id, "authorization", "PENDING", "AUTHORIZED");
+  });
+
+/** QUEUED with its dispatch job, one transaction. */
+export const queue = (db: Db, t: Tenant, a: { id: string }) =>
+  db.transaction(async (tx) => {
+    await tx.insert(jobs).values({ orgId: t.org, kind: "dispatch", actionId: a.id, runAfter: T0 });
+    await move(tx, t.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+  });
