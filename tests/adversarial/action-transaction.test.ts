@@ -41,16 +41,14 @@ describePg("atomic approval and dispatch", () => {
       let statementsCompleted = false;
       await expect(
         withOrg(f.pg.app, user.orgId, async (tx) => {
-          await tx
-            .insert(approvals)
-            .values({
-              orgId: user.orgId,
-              actionId: action.actionId,
-              approverUserId: user.userId,
-              decision: "approve",
-              snapshotHash: action.snapshotHash,
-              decidedAt: at(0),
-            });
+          await tx.insert(approvals).values({
+            orgId: user.orgId,
+            actionId: action.actionId,
+            approverUserId: user.userId,
+            decision: "approve",
+            snapshotHash: action.snapshotHash,
+            decidedAt: at(0),
+          });
           const actor = { kind: "user", id: user.userId } as const;
           await transition(
             tx,

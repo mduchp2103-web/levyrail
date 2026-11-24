@@ -108,3 +108,15 @@ export function useFixture() {
     return fixture;
   };
 }
+
+/** A fenced attempt can return a domain skip or reject with PostgreSQL lock_not_available. */
+export async function refusedDispatch(operation: Promise<{ outcome: string }>): Promise<boolean> {
+  try {
+    return (await operation).outcome === "skipped";
+  } catch (error) {
+    for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
+      if ("code" in cause && cause.code === "55P03") return true;
+    }
+    throw error;
+  }
+}

@@ -1,6 +1,6 @@
 import { beginDispatch, claimJobs, publishAttempts, readReceipt, withOrg } from "@levyrail/db";
 import { expect, it } from "vitest";
-import { at, describePg, useFixture } from "./fixture.js";
+import { at, describePg, refusedDispatch, useFixture } from "./fixture.js";
 
 describePg("dispatch lease recovery", () => {
   const get = useFixture();
@@ -30,8 +30,8 @@ describePg("dispatch lease recovery", () => {
     expect(next.filter((job) => job.actionId === b.actionId).map((job) => job.kind)).toEqual([
       "reconcile",
     ]);
-    expect(await begin(oldA, 8)).toMatchObject({ outcome: "skipped" });
-    expect(await begin(oldB, 8)).toMatchObject({ outcome: "skipped" });
+    expect(await refusedDispatch(begin(oldA, 8))).toBe(true);
+    expect(await refusedDispatch(begin(oldB, 8))).toBe(true);
     await withOrg(f.pg.app, oldB.orgId, async (tx) => {
       expect(await readReceipt(tx, oldB.orgId, b.actionId)).toMatchObject({
         status: { execution: "UNKNOWN" },
