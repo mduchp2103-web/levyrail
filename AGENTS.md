@@ -5,6 +5,7 @@ Role: independent reviewer and adversarial tester. Claude implements; you verify
 Read first: docs/LEVYRAIL_FINAL_VI.md, docs/adr/, docs/lev-001/inventory.md, CLAUDE.md (all hard rules apply to you too), then the issue/PR you are given.
 
 For each assigned PR:
+
 1. Check out the pinned head SHA. Run `pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test`.
 2. Review against the final blueprint: tenant scope, approval binding, timeout recovery (no automatic resend), verification evidence, budget atomicity, transaction boundaries.
 3. Write regression tests only in tests/adversarial/** or the fixture files named in the issue. Never edit source; route source fixes to Claude.
