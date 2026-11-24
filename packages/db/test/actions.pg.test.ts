@@ -1,9 +1,8 @@
 // REAL POSTGRES group: the action functions under role levyrail_app (LEV-002a-2).
 import { afterAll, beforeAll, expect, it } from "vitest";
+import type { CmsPost, CmsReader } from "@levyrail/contracts";
 import {
   ActionError,
-  type CmsDraft,
-  type CmsReader,
   type Db,
   approvals,
   beginDispatch,
@@ -23,8 +22,15 @@ import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
 
 const cms: CmsReader = {
-  readDraft: (): Promise<CmsDraft> =>
-    Promise.resolve({ status: "draft", version: "v1", title: "", content: "" }),
+  readPost: (): Promise<CmsPost> =>
+    Promise.resolve({
+      postId: "",
+      status: "draft",
+      version: "v1",
+      title: "",
+      content: "",
+      link: "",
+    }),
 };
 const PEPPER = "p".repeat(40);
 const at = (ms: number) => new Date(T0.getTime() + ms);

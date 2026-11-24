@@ -1,10 +1,9 @@
 // LEV-002a-2: the action functions (open, propose, decide, cancel, expire, claim, dispatch, receipt).
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { CmsPost, CmsReader } from "@levyrail/contracts";
 import {
   ActionError,
-  type CmsDraft,
-  type CmsReader,
   type Db,
   actionEvents,
   beginDispatch,
@@ -23,12 +22,19 @@ import { freshPglite } from "./pglite.js";
 
 /** Fake CMS: drafts by post id; tests change them to simulate edits after approval. */
 class FakeCms implements CmsReader {
-  readonly posts = new Map<string, CmsDraft>();
+  readonly posts = new Map<string, CmsPost>();
   reads = 0;
-  readDraft(_site: { id: string }, postId: string): Promise<CmsDraft> {
+  readPost(_site: { id: string }, postId: string): Promise<CmsPost> {
     this.reads++;
     return Promise.resolve(
-      this.posts.get(postId) ?? { status: "draft", version: "v1", title: "", content: "" },
+      this.posts.get(postId) ?? {
+        postId: "",
+        status: "draft",
+        version: "v1",
+        title: "",
+        content: "",
+        link: "",
+      },
     );
   }
 }
@@ -130,7 +136,14 @@ describe("proposeAction", () => {
 
   it("refuses a post that is no longer a draft", async () => {
     const w = await openWorkflow(db, agent(), { idempotencyKey: "w", siteId: A.site }, T0);
-    cms.posts.set(w.postId, { status: "publish", version: "v1", title: "", content: "" });
+    cms.posts.set(w.postId, {
+      postId: "",
+      status: "publish",
+      version: "v1",
+      title: "",
+      content: "",
+      link: "",
+    });
     expect(
       await code(
         proposeAction(
@@ -208,7 +221,14 @@ describe("decide → dispatch", () => {
       { decision: "approve", snapshotHash: p.snapshotHash },
       T0,
     );
-    cms.posts.set(w.postId, { status: "draft", version: "v2", title: "", content: "" });
+    cms.posts.set(w.postId, {
+      postId: "",
+      status: "draft",
+      version: "v2",
+      title: "",
+      content: "",
+      link: "",
+    });
     const [j] = await claimJobs(db, at(1000), 60);
     const d = await beginDispatch(db, cms, j as never, at(1000));
     expect(d).toEqual({ outcome: "stopped", reason: "draft_changed" });

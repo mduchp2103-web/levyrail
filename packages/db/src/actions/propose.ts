@@ -1,10 +1,10 @@
-import { cmsPublishSnapshot, jcsSha256, normalizeText } from "@levyrail/contracts";
+import { type CmsReader, cmsPublishSnapshot, jcsSha256, normalizeText } from "@levyrail/contracts";
 import { uuidv7 } from "@levyrail/contracts";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, cmsDrafts, cmsSites, workflows } from "../schema.js";
 import { ActionError } from "./errors.js";
-import type { AgentPrincipal, CmsReader } from "./ports.js";
+import type { AgentPrincipal } from "./ports.js";
 
 export interface ProposeInput {
   readonly idempotencyKey: string;
@@ -66,7 +66,12 @@ export async function proposeAction(
     throw new ActionError("expired", "expires_at must be in the future");
 
   const [w] = await db
-    .select({ w: workflows, postId: cmsDrafts.postId, baseUrl: cmsSites.baseUrl })
+    .select({
+      w: workflows,
+      postId: cmsDrafts.postId,
+      baseUrl: cmsSites.baseUrl,
+      credentialRef: cmsSites.credentialRef,
+    })
     .from(workflows)
     .innerJoin(cmsDrafts, eq(cmsDrafts.id, workflows.draftId))
     .innerJoin(cmsSites, eq(cmsSites.id, workflows.siteId))
@@ -75,7 +80,10 @@ export async function proposeAction(
   if (w.w.agentId !== principal.agentId)
     throw new ActionError("forbidden", "the workflow belongs to another agent");
 
-  const draft = await cms.readDraft({ id: w.w.siteId, baseUrl: w.baseUrl }, w.postId);
+  const draft = await cms.readPost(
+    { id: w.w.siteId, baseUrl: w.baseUrl, credentialRef: w.credentialRef },
+    w.postId,
+  );
   if (draft.status !== "draft")
     throw new ActionError("draft_not_editable", `post ${w.postId} is ${draft.status}, not a draft`);
   const { snapshot, hash } = cmsPublishSnapshot({

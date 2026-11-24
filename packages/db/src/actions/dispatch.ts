@@ -1,8 +1,7 @@
-import { cmsPublishSnapshot } from "@levyrail/contracts";
+import { type CmsReader, cmsPublishSnapshot } from "@levyrail/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, approvals, cmsSites, publishAttempts } from "../schema.js";
-import type { CmsReader } from "./ports.js";
 import { lockAction, stopBeforeDispatch, transition } from "./transitions.js";
 
 export interface ClaimedJob {
@@ -130,7 +129,10 @@ export async function beginDispatch(
       return stop("INVALIDATED", "content_changed");
     if (content.site_id !== a.siteId || content.post_id !== a.postId)
       return stop("INVALIDATED", "target_changed");
-    const draft = await cms.readDraft({ id: site.id, baseUrl: site.baseUrl }, a.postId);
+    const draft = await cms.readPost(
+      { id: site.id, baseUrl: site.baseUrl, credentialRef: site.credentialRef },
+      a.postId,
+    );
     if (draft.status !== "draft" || draft.version !== a.draftVersion)
       return stop("INVALIDATED", "draft_changed");
 
