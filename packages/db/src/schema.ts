@@ -13,6 +13,7 @@ import {
   uuid,
   check,
   customType,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import {
@@ -1136,6 +1137,11 @@ export const API_KEY_SCOPES = [
   "connectors:write",
   "receipts:read",
   "settings:write",
+  // Action control (ADR-001 §10).
+  "workflows:write",
+  "actions:write",
+  "actions:read",
+  "approvals:decide",
 ] as const;
 export const API_KEY_EVENT_KINDS = ["revoked"] as const;
 
@@ -1156,8 +1162,17 @@ export const apiKeys = pgTable(
     scopes: text("scopes").array().notNull(),
     createdAt: createdAt(),
     revokedAt: tstz("revoked_at"),
+    /** Agent keys (ADR-001 §2). Exactly one of agentId / userId, or neither for tax-era keys. */
+    agentId: uuid("agent_id").references((): AnyPgColumn => actionAgents.id),
+    /** Human keys: the person who decides approvals (F06). */
+    userId: uuid("user_id").references((): AnyPgColumn => users.id),
   },
   (t) => [
+    check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
+    check(
+      "api_keys_decide_needs_user",
+      sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
+    ),
     check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),
     check(
@@ -1366,5 +1381,324 @@ export const outboxDeliveries = pgTable(
       sql`(${t.status} = 'delivered') = (${t.deliveredAt} IS NOT NULL)`,
     ),
     index("outbox_deliveries_due_idx").on(t.status, t.nextAttemptAt),
+  ],
+);
+
+// ---------- Action control (LEV-002, ADR-001 §2–§7) ----------
+// Every table: org_id = the client org, RLS via app_org_visible, same-tenant trigger on parent
+// references. State lives on `actions` but changes only through `action_events` (migration 0013).
+
+export const AUTHORIZATION_STATUSES = [
+  "PENDING",
+  "AUTHORIZED",
+  "DENIED",
+  "REJECTED",
+  "EXPIRED",
+  "CANCELLED",
+  "INVALIDATED",
+] as const;
+export const EXECUTION_STATUSES = [
+  "NOT_STARTED",
+  "QUEUED",
+  "DISPATCHING",
+  "SUCCEEDED",
+  "FAILED",
+  "UNKNOWN",
+] as const;
+export const VERIFICATION_STATUSES = ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"] as const;
+export const ACTION_EVENT_AXES = ["authorization", "execution", "verification"] as const;
+export const ACTOR_KINDS = ["agent", "user", "system"] as const;
+export const JOB_KINDS = ["dispatch", "reconcile", "verify"] as const;
+export const JOB_STATUSES = ["queued", "claimed", "done", "cancelled"] as const;
+export const ATTEMPT_OUTCOMES = ["succeeded", "failed", "unknown"] as const;
+
+export const actionAgents = pgTable(
+  "action_agents",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    name: text("name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("action_agents_org_id_name_key").on(t.orgId, t.name)],
+);
+
+/** A person who may approve (F06). Dashboard login comes in LEV-005. */
+export const users = pgTable("users", {
+  id: pk(),
+  orgId: uuid("org_id")
+    .notNull()
+    .references(() => organizations.id),
+  displayName: text("display_name").notNull(),
+  createdAt: createdAt(),
+});
+
+export const cmsSites = pgTable(
+  "cms_sites",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    kind: text("kind").notNull(),
+    baseUrl: text("base_url").notNull(),
+    /** Name of a server-side secret; never the credential itself. */
+    credentialRef: text("credential_ref").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("cms_sites_org_id_base_url_key").on(t.orgId, t.baseUrl),
+    oneOf("cms_sites", t.kind, "kind", ["wordpress"]),
+    check("cms_sites_base_url_https", sql`${t.baseUrl} ~ '^https://[^/?#]+(/[^?#]*)?$'`),
+  ],
+);
+
+/** Pre-created drafts with known post ids; each is handed to one workflow, once. */
+export const cmsDrafts = pgTable(
+  "cms_drafts",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => cmsSites.id),
+    postId: text("post_id").notNull(),
+    assignedWorkflowId: uuid("assigned_workflow_id"),
+    assignedAt: tstz("assigned_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("cms_drafts_site_id_post_id_key").on(t.siteId, t.postId),
+    check("cms_drafts_post_id_format", sql`${t.postId} ~ '^[1-9][0-9]{0,18}$'`),
+    check(
+      "cms_drafts_assignment",
+      sql`(${t.assignedWorkflowId} IS NULL) = (${t.assignedAt} IS NULL)`,
+    ),
+    index("cms_drafts_free_idx").on(t.siteId, t.createdAt),
+  ],
+);
+
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => actionAgents.id),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => cmsSites.id),
+    draftId: uuid("draft_id")
+      .notNull()
+      .references(() => cmsDrafts.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("workflows_org_id_agent_id_idempotency_key_key").on(
+      t.orgId,
+      t.agentId,
+      t.idempotencyKey,
+    ),
+    unique("workflows_draft_id_key").on(t.draftId),
+    hexSha256Check("workflows", t.fingerprint, "fingerprint"),
+  ],
+);
+
+export const actions = pgTable(
+  "actions",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    type: text("type").notNull(),
+    agentId: uuid("agent_id")
+      .notNull()
+      .references(() => actionAgents.id),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => cmsSites.id),
+    postId: text("post_id").notNull(),
+    /** The draft's version (WordPress `modified_gmt`) read at proposal time. */
+    draftVersion: text("draft_version").notNull(),
+    /** Hash of the draft's own title/content when proposed (NFC/LF), independent of its version. */
+    sourceDraftDigest: text("source_draft_digest").notNull(),
+    snapshotSchema: text("snapshot_schema").notNull(),
+    snapshotHash: text("snapshot_hash").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    authorizationStatus: text("authorization_status").notNull().default("PENDING"),
+    executionStatus: text("execution_status").notNull().default("NOT_STARTED"),
+    verificationStatus: text("verification_status").notNull().default("NOT_CHECKED"),
+    closedAt: tstz("closed_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("actions_org_id_agent_id_idempotency_key_key").on(t.orgId, t.agentId, t.idempotencyKey),
+    oneOf("actions", t.type, "type", ["cms.publish_post"]),
+    oneOf("actions", t.authorizationStatus, "authorization_status", AUTHORIZATION_STATUSES),
+    oneOf("actions", t.executionStatus, "execution_status", EXECUTION_STATUSES),
+    oneOf("actions", t.verificationStatus, "verification_status", VERIFICATION_STATUSES),
+    hexSha256Check("actions", t.fingerprint, "fingerprint"),
+    hexSha256Check("actions", t.snapshotHash, "snapshot_hash"),
+    hexSha256Check("actions", t.sourceDraftDigest, "source_draft_digest"),
+    // One active publish per site/post (ADR-001 §4); "active" = not closed.
+    uniqueIndex("actions_one_open_per_post")
+      .on(t.siteId, t.postId)
+      .where(sql`${t.closedAt} IS NULL`),
+    index("actions_workflow_idx").on(t.workflowId),
+  ],
+);
+
+/** The exact content the approver sees and the worker publishes. Immutable. */
+export const actionSnapshots = pgTable(
+  "action_snapshots",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .unique()
+      .references(() => actions.id),
+    schemaVersion: text("schema_version").notNull(),
+    content: jsonb("content").notNull(),
+    hash: text("hash").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [hexSha256Check("action_snapshots", t.hash, "hash")],
+);
+
+/** One decision per action, by a real person, on the snapshot hash they saw. */
+export const approvals = pgTable(
+  "approvals",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .unique()
+      .references(() => actions.id),
+    decision: text("decision").notNull(),
+    approverUserId: uuid("approver_user_id")
+      .notNull()
+      .references(() => users.id),
+    snapshotHash: text("snapshot_hash").notNull(),
+    decidedAt: tstz("decided_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    oneOf("approvals", t.decision, "decision", ["approve", "reject"]),
+    hexSha256Check("approvals", t.snapshotHash, "snapshot_hash"),
+  ],
+);
+
+/** The ledger of state changes; inserting one applies it to `actions` (migration 0013). */
+export const actionEvents = pgTable(
+  "action_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    /** 1, 2, 3… per action, set by the trigger. */
+    seq: integer("seq").notNull().default(0),
+    axis: text("axis").notNull(),
+    fromStatus: text("from_status").notNull(),
+    toStatus: text("to_status").notNull(),
+    actorKind: text("actor_kind").notNull(),
+    actorId: uuid("actor_id"),
+    source: text("source").notNull(),
+    reason: text("reason"),
+    data: jsonb("data").notNull().default({}),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("action_events_action_id_seq_key").on(t.actionId, t.seq),
+    oneOf("action_events", t.axis, "axis", ACTION_EVENT_AXES),
+    oneOf("action_events", t.actorKind, "actor_kind", ACTOR_KINDS),
+    check("action_events_actor", sql`(${t.actorKind} = 'system') = (${t.actorId} IS NULL)`),
+  ],
+);
+
+/** Internal job queue (ADR-001 §6). Changed only through claim/finish functions. */
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    kind: text("kind").notNull(),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    status: text("status").notNull().default("queued"),
+    runAfter: tstz("run_after").notNull(),
+    leaseUntil: tstz("lease_until"),
+    /** New on every claim; a worker must present it (fencing, ADR-001a). */
+    claimToken: uuid("claim_token"),
+    claims: integer("claims").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    oneOf("jobs", t.kind, "kind", JOB_KINDS),
+    oneOf("jobs", t.status, "status", JOB_STATUSES),
+    check(
+      "jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL)`,
+    ),
+    uniqueIndex("jobs_one_open_per_action_kind")
+      .on(t.actionId, t.kind)
+      .where(sql`${t.status} IN ('queued', 'claimed')`),
+    index("jobs_due_idx").on(t.status, t.runAfter),
+  ],
+);
+
+/** One row per publish attempt, written before the CMS call (ADR-001 §6). */
+export const publishAttempts = pgTable(
+  "publish_attempts",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    attemptNo: integer("attempt_no").notNull(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => cmsSites.id),
+    postId: text("post_id").notNull(),
+    snapshotHash: text("snapshot_hash").notNull(),
+    startedAt: tstz("started_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("publish_attempts_action_id_attempt_no_key").on(t.actionId, t.attemptNo),
+    check("publish_attempts_attempt_no_positive", sql`${t.attemptNo} >= 1`),
+    hexSha256Check("publish_attempts", t.snapshotHash, "snapshot_hash"),
+    index("publish_attempts_post_idx").on(t.siteId, t.postId),
   ],
 );
