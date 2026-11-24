@@ -43,13 +43,28 @@ export async function lockAction(db: Db, actionId: string): Promise<void> {
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${actionId}, 0))`);
 }
 
-/** Cancels the open (queued or claimed) jobs of an action. */
-export async function cancelOpenJobs(db: Db, actionId: string): Promise<void> {
+/**
+ * Cancels the open jobs of an action. A queued job is cancelled directly; a claimed job only
+ * with its current claim token. Returns false when a claimed job exists and no matching token was
+ * given: a worker holds the dispatch, so it is too late to stop the action from outside.
+ */
+export async function cancelOpenJobs(db: Db, actionId: string, claim?: ClaimRef): Promise<boolean> {
   const open = await db
-    .select({ id: jobs.id })
+    .select({ id: jobs.id, status: jobs.status })
     .from(jobs)
     .where(and(eq(jobs.actionId, actionId), inArray(jobs.status, ["queued", "claimed"])));
-  for (const j of open) await db.execute(sql`select finish_job(${j.id}::uuid, 'cancelled')`);
+  if (open.some((j) => j.status === "claimed" && j.id !== claim?.jobId)) return false;
+  for (const j of open)
+    await db.execute(
+      sql`select finish_job(${j.id}::uuid, 'cancelled', ${j.id === claim?.jobId ? claim.claimToken : null}::uuid)`,
+    );
+  return true;
+}
+
+/** The worker's proof of its claim (ADR-001a §2). */
+export interface ClaimRef {
+  readonly jobId: string;
+  readonly claimToken: string;
 }
 
 /**
@@ -66,6 +81,7 @@ export async function stopBeforeDispatch(
   source: string,
   at: Date,
   reason: string | null,
+  claim?: ClaimRef,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lockAction(tx, actionId);
@@ -76,6 +92,8 @@ export async function stopBeforeDispatch(
     if (a === undefined) return false;
     if (!["NOT_STARTED", "QUEUED"].includes(a.executionStatus)) return false;
     if (!["PENDING", "AUTHORIZED"].includes(a.authorizationStatus)) return false;
+    // Only before the worker's claim (blueprint §4.2), unless the claimant itself stops it.
+    if (!(await cancelOpenJobs(tx, actionId, claim))) return false;
     if (a.executionStatus === "QUEUED")
       await transition(
         tx,
@@ -101,7 +119,6 @@ export async function stopBeforeDispatch(
       at,
       reason,
     );
-    await cancelOpenJobs(tx, actionId);
     return true;
   });
 }

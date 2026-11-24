@@ -1535,6 +1535,8 @@ export const actions = pgTable(
     postId: text("post_id").notNull(),
     /** The draft's version (WordPress `modified_gmt`) read at proposal time. */
     draftVersion: text("draft_version").notNull(),
+    /** Hash of the draft's own title/content when proposed (NFC/LF), independent of its version. */
+    sourceDraftDigest: text("source_draft_digest").notNull(),
     snapshotSchema: text("snapshot_schema").notNull(),
     snapshotHash: text("snapshot_hash").notNull(),
     expiresAt: tstz("expires_at").notNull(),
@@ -1552,6 +1554,7 @@ export const actions = pgTable(
     oneOf("actions", t.verificationStatus, "verification_status", VERIFICATION_STATUSES),
     hexSha256Check("actions", t.fingerprint, "fingerprint"),
     hexSha256Check("actions", t.snapshotHash, "snapshot_hash"),
+    hexSha256Check("actions", t.sourceDraftDigest, "source_draft_digest"),
     // One active publish per site/post (ADR-001 §4); "active" = not closed.
     uniqueIndex("actions_one_open_per_post")
       .on(t.siteId, t.postId)
@@ -1653,13 +1656,18 @@ export const jobs = pgTable(
     status: text("status").notNull().default("queued"),
     runAfter: tstz("run_after").notNull(),
     leaseUntil: tstz("lease_until"),
+    /** New on every claim; a worker must present it (fencing, ADR-001a). */
+    claimToken: uuid("claim_token"),
     claims: integer("claims").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [
     oneOf("jobs", t.kind, "kind", JOB_KINDS),
     oneOf("jobs", t.status, "status", JOB_STATUSES),
-    check("jobs_lease", sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL)`),
+    check(
+      "jobs_lease",
+      sql`(${t.status} = 'claimed') = (${t.leaseUntil} IS NOT NULL) AND (${t.status} = 'claimed') = (${t.claimToken} IS NOT NULL)`,
+    ),
     uniqueIndex("jobs_one_open_per_action_kind")
       .on(t.actionId, t.kind)
       .where(sql`${t.status} IN ('queued', 'claimed')`),

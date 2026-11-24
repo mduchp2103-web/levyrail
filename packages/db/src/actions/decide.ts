@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actions, approvals, jobs } from "../schema.js";
 import { ActionError } from "./errors.js";
-import type { UserPrincipal } from "./ports.js";
+import type { UserPrincipal } from "./principals.js";
 import { stopBeforeDispatch, transition } from "./transitions.js";
 
 export interface Decision {

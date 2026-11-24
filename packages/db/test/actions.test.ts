@@ -55,6 +55,17 @@ beforeEach(async () => {
 
 const agent = () => ({ orgId: A.org, agentId: A.agent });
 const user = () => ({ orgId: A.org, userId: A.user });
+/** Drizzle wraps the Postgres error; the message is in the cause chain. */
+const causes = async (p: Promise<unknown>) => {
+  try {
+    await p;
+  } catch (err) {
+    const out: string[] = [];
+    for (let e: unknown = err; e instanceof Error; e = e.cause) out.push(e.message);
+    return out.join(" <- ");
+  }
+  return "succeeded";
+};
 const code = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -281,7 +292,7 @@ describe("decide → dispatch", () => {
     expect(await code(cancelAction(db, agent(), two.p.actionId, at(2000)))).toBe("too_late");
   });
 
-  it("a lost dispatch lease becomes reconcile; there is never a second attempt", async () => {
+  it("a lost dispatch lease after the attempt: reconcile, UNKNOWN, never a second attempt", async () => {
     const { p } = await proposed();
     await decideApproval(
       db,
@@ -292,14 +303,57 @@ describe("decide → dispatch", () => {
     );
     const [j] = await claimJobs(db, at(1000), 60);
     await beginDispatch(db, cms, j as never, at(1000));
-    // The worker dies; the lease runs out.
+    // The worker dies after writing its attempt; the lease runs out.
     const again = await claimJobs(db, at(120_000), 60);
     expect(again.map((x) => x.kind)).toEqual(["reconcile"]);
+    expect((await readReceipt(db, A.org, p.actionId)).status.execution).toBe("UNKNOWN");
+    // Neither the old dispatch claim nor the reconcile claim can start a dispatch.
+    expect(await causes(beginDispatch(db, cms, j as never, at(120_000)))).toMatch(
+      /not a live dispatch claim/,
+    );
+    expect(await causes(beginDispatch(db, cms, again[0] as never, at(120_000)))).toMatch(
+      /not a live dispatch claim/,
+    );
     expect(await db.select().from(publishAttempts)).toHaveLength(1);
-    expect(await beginDispatch(db, cms, again[0] as never, at(120_000))).toMatchObject({
-      outcome: "skipped",
+  });
+
+  it("a lost dispatch lease before the attempt: dispatched again; the stale token is fenced off", async () => {
+    const { p } = await proposed();
+    await decideApproval(
+      db,
+      user(),
+      p.actionId,
+      { decision: "approve", snapshotHash: p.snapshotHash },
+      T0,
+    );
+    const [stale] = await claimJobs(db, at(1000), 60);
+    const [fresh] = await claimJobs(db, at(62_000), 60);
+    expect([fresh?.kind, fresh?.jobId]).toEqual(["dispatch", stale?.jobId]);
+    expect(await causes(beginDispatch(db, cms, stale as never, at(63_000)))).toMatch(
+      /not a live dispatch claim/,
+    );
+    expect(await db.select().from(publishAttempts)).toEqual([]);
+    expect((await beginDispatch(db, cms, fresh as never, at(63_000))).outcome).toBe("dispatch");
+    expect(await db.select().from(publishAttempts)).toHaveLength(1);
+  });
+
+  it("the draft content changed within the same second (same modified_gmt) → INVALIDATED", async () => {
+    const { w, p } = await proposed();
+    await decideApproval(
+      db,
+      user(),
+      p.actionId,
+      { decision: "approve", snapshotHash: p.snapshotHash },
+      T0,
+    );
+    const same = await cms.readPost({ id: A.site }, w.postId);
+    cms.posts.set(w.postId, { ...same, content: "edited by someone else" });
+    const [j] = await claimJobs(db, at(1000), 60);
+    expect(await beginDispatch(db, cms, j as never, at(1000))).toEqual({
+      outcome: "stopped",
+      reason: "draft_changed",
     });
-    expect(await db.select().from(publishAttempts)).toHaveLength(1);
+    expect(await db.select().from(publishAttempts)).toEqual([]);
   });
 
   it("rollback in the middle of a decision leaves no event or job behind", async () => {

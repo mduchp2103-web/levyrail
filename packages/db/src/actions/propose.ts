@@ -1,10 +1,16 @@
-import { type CmsReader, cmsPublishSnapshot, jcsSha256, normalizeText } from "@levyrail/contracts";
+import {
+  type CmsReader,
+  cmsContentHash,
+  cmsPublishSnapshot,
+  jcsSha256,
+  normalizeText,
+} from "@levyrail/contracts";
 import { uuidv7 } from "@levyrail/contracts";
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, cmsDrafts, cmsSites, workflows } from "../schema.js";
 import { ActionError } from "./errors.js";
-import type { AgentPrincipal } from "./ports.js";
+import type { AgentPrincipal } from "./principals.js";
 
 export interface ProposeInput {
   readonly idempotencyKey: string;
@@ -110,6 +116,7 @@ export async function proposeAction(
         siteId: w.w.siteId,
         postId: w.postId,
         draftVersion: draft.version,
+        sourceDraftDigest: cmsContentHash(draft.title, draft.content),
         snapshotSchema: snapshot.schema,
         snapshotHash: hash,
         expiresAt: input.expiresAt,

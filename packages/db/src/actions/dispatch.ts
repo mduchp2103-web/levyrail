@@ -1,8 +1,8 @@
-import { type CmsReader, cmsPublishSnapshot } from "@levyrail/contracts";
+import { type CmsReader, cmsContentHash, cmsPublishSnapshot } from "@levyrail/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, approvals, cmsSites, publishAttempts } from "../schema.js";
-import { lockAction, stopBeforeDispatch, transition } from "./transitions.js";
+import { type ClaimRef, lockAction, stopBeforeDispatch, transition } from "./transitions.js";
 
 export interface ClaimedJob {
   readonly jobId: string;
@@ -10,11 +10,14 @@ export interface ClaimedJob {
   readonly kind: "dispatch" | "reconcile" | "verify";
   readonly actionId: string;
   readonly claims: number;
+  /** Present to every later call for this job (fencing, ADR-001a §2). */
+  readonly claimToken: string;
 }
 
 /**
- * Claims due jobs (SKIP LOCKED, lease). A dispatch job whose lease ran out comes back as a
- * read-only `reconcile` job, never as a second dispatch (ADR-001 §6). Runs without org context.
+ * Claims due jobs (SKIP LOCKED, lease, fresh claim token). An expired dispatch lease comes back as
+ * the same dispatch when nothing was sent yet, or as a read-only `reconcile` job with execution
+ * UNKNOWN when an attempt exists (ADR-001a §3). Runs without org context.
  */
 export async function claimJobs(
   db: Db,
@@ -23,7 +26,7 @@ export async function claimJobs(
   limit = 10,
 ): Promise<ClaimedJob[]> {
   const r: unknown = await db.execute(
-    sql`select job_id, org_id, kind, action_id, claims from claim_jobs(${limit}, ${now.toISOString()}::timestamptz, ${leaseSeconds})`,
+    sql`select job_id, org_id, kind, action_id, claims, claim_token from claim_jobs(${limit}, ${now.toISOString()}::timestamptz, ${leaseSeconds})`,
   );
   return (
     r as {
@@ -33,6 +36,7 @@ export async function claimJobs(
         kind: ClaimedJob["kind"];
         action_id: string;
         claims: number;
+        claim_token: string;
       }[];
     }
   ).rows.map((x) => ({
@@ -41,15 +45,19 @@ export async function claimJobs(
     kind: x.kind,
     actionId: x.action_id,
     claims: x.claims,
+    claimToken: x.claim_token,
   }));
 }
 
+/** Ends a claimed job; only the current claim token works (ADR-001a §2). */
 export async function finishJob(
   db: Db,
-  jobId: string,
+  claim: ClaimRef,
   status: "done" | "cancelled",
 ): Promise<boolean> {
-  const r: unknown = await db.execute(sql`select finish_job(${jobId}::uuid, ${status}) as ok`);
+  const r: unknown = await db.execute(
+    sql`select finish_job(${claim.jobId}::uuid, ${status}, ${claim.claimToken}::uuid) as ok`,
+  );
   return (r as { rows: { ok: boolean }[] }).rows[0]?.ok === true;
 }
 
@@ -65,19 +73,25 @@ export type DispatchDecision =
 
 /**
  * The last check before the CMS call (blueprint §3 step 5, ADR-001 §6–§7), in one transaction:
- * authorization, expiry, approval on the same snapshot hash, and a fresh read of the draft
- * (still a draft, same version). Any difference → INVALIDATED (or EXPIRED) and no attempt.
+ * the job is still this worker's live dispatch claim (token, lease; otherwise it refuses and
+ * writes nothing), authorization, expiry, approval on the same snapshot hash, and a fresh read of
+ * the draft (still a draft, same version AND same content digest, ADR-001a §4). Any difference
+ * → INVALIDATED (or EXPIRED) and no attempt.
  * Otherwise execution → DISPATCHING and the attempt row are written BEFORE the caller talks to
  * the CMS. Run inside `withOrg(db, job.orgId, …)`.
  */
 export async function beginDispatch(
   db: Db,
   cms: CmsReader,
-  job: Pick<ClaimedJob, "jobId" | "orgId" | "actionId">,
+  job: Pick<ClaimedJob, "jobId" | "orgId" | "actionId" | "claimToken">,
   now: Date,
 ): Promise<DispatchDecision> {
   const sys = { kind: "system" } as const;
   return db.transaction(async (tx) => {
+    // Fencing first: raises (and writes nothing) unless this is the live dispatch claim.
+    await tx.execute(
+      sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'dispatch', ${now.toISOString()}::timestamptz)`,
+    );
     await lockAction(tx, job.actionId);
     const [a] = await tx
       .select()
@@ -85,14 +99,14 @@ export async function beginDispatch(
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
     if (a === undefined) return { outcome: "skipped", reason: "action not found in this org" };
     if (a.authorizationStatus !== "AUTHORIZED" || a.executionStatus !== "QUEUED") {
-      await finishJob(tx, job.jobId, "cancelled");
+      await finishJob(tx, job, "cancelled");
       return {
         outcome: "skipped",
         reason: `action is ${a.authorizationStatus}/${a.executionStatus}`,
       };
     }
     const stop = async (to: "EXPIRED" | "INVALIDATED", reason: string) => {
-      await stopBeforeDispatch(tx, a.orgId, a.id, to, sys, "dispatch_check", now, reason);
+      await stopBeforeDispatch(tx, a.orgId, a.id, to, sys, "dispatch_check", now, reason, job);
       return { outcome: "stopped", reason } as const;
     };
     if (a.expiresAt.getTime() <= now.getTime())
@@ -133,7 +147,11 @@ export async function beginDispatch(
       { id: site.id, baseUrl: site.baseUrl, credentialRef: site.credentialRef },
       a.postId,
     );
-    if (draft.status !== "draft" || draft.version !== a.draftVersion)
+    if (
+      draft.status !== "draft" ||
+      draft.version !== a.draftVersion ||
+      cmsContentHash(draft.title, draft.content) !== a.sourceDraftDigest
+    )
       return stop("INVALIDATED", "draft_changed");
 
     await transition(tx, a.orgId, a.id, "execution", "QUEUED", "DISPATCHING", sys, "dispatch", now);

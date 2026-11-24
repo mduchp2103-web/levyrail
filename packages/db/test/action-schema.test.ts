@@ -16,9 +16,11 @@ import {
   T0,
   type Tenant,
   action,
+  authorize,
   failure,
   hex,
   move,
+  queue,
   tenant,
   workflow,
 } from "./action-fixtures.js";
@@ -72,8 +74,8 @@ describe("action state machine", () => {
   it("approve → queue → dispatch → unknown → succeeded; closed only when concluded", async () => {
     const a = await action(db, A, await workflow(db, A, "w"), "a");
     expect(await state(a.id)).toEqual(["PENDING", "NOT_STARTED", "NOT_CHECKED", "open"]);
-    await move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED");
-    await move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+    await authorize(db, A, a);
+    await queue(db, A, a);
     await move(db, A.org, a.id, "execution", "QUEUED", "DISPATCHING");
     await move(db, A.org, a.id, "execution", "DISPATCHING", "UNKNOWN");
     expect(await state(a.id)).toEqual(["AUTHORIZED", "UNKNOWN", "NOT_CHECKED", "open"]);
@@ -108,8 +110,8 @@ describe("action state machine", () => {
 
   it("ending before dispatch closes the action with execution NOT_STARTED", async () => {
     const a = await action(db, A, await workflow(db, A, "w"), "a");
-    await move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED");
-    await move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+    await authorize(db, A, a);
+    await queue(db, A, a);
     await move(db, A.org, a.id, "execution", "QUEUED", "NOT_STARTED");
     await move(db, A.org, a.id, "authorization", "AUTHORIZED", "INVALIDATED");
     expect(await state(a.id)).toEqual(["INVALIDATED", "NOT_STARTED", "NOT_CHECKED", "closed"]);
@@ -167,8 +169,8 @@ describe("approvals and attempts", () => {
         startedAt: T0,
       });
     expect(await failure(attempt(1))).toMatch(/not DISPATCHING/);
-    await move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED");
-    await move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+    await authorize(db, A, a);
+    await queue(db, A, a);
     await move(db, A.org, a.id, "execution", "QUEUED", "DISPATCHING");
     await attempt(1);
     expect(await failure(attempt(2))).toMatch(/already has an attempt for this dispatch/);
@@ -180,23 +182,80 @@ describe("jobs", () => {
     const r: unknown = await db.execute(
       sql`select * from claim_jobs(10, ${now.toISOString()}::timestamptz, ${lease})`,
     );
-    return (r as { rows: { job_id: string; kind: string; action_id: string }[] }).rows;
+    return (
+      r as { rows: { job_id: string; kind: string; action_id: string; claim_token: string }[] }
+    ).rows;
   };
 
-  it("an expired dispatch lease becomes a read-only reconcile job, never a second dispatch", async () => {
+  const sec = (n: number) => new Date(T0.getTime() + n * 1000);
+
+  it("expired dispatch lease, no attempt yet: dispatched again with a new token, still QUEUED", async () => {
+    // assert_job_claim only sees jobs of the org in app.org_id (as withOrg sets it).
+    await db.execute(sql`select set_config('app.org_id', ${A.org}, false)`);
     const a = await action(db, A, await workflow(db, A, "w"), "a");
-    await db.insert(jobs).values({ orgId: A.org, kind: "dispatch", actionId: a.id, runAfter: T0 });
-    expect((await claim(T0)).map((j) => j.kind)).toEqual(["dispatch"]);
-    expect(await claim(new Date(T0.getTime() + 30_000))).toEqual([]); // lease still held
-    const later = await claim(new Date(T0.getTime() + 61_000));
-    expect(later.map((j) => j.kind)).toEqual(["reconcile"]);
-    const all = await db.select().from(jobs);
-    expect(all.map((j) => `${j.kind}:${j.status}`).sort()).toEqual([
+    await authorize(db, A, a);
+    await queue(db, A, a);
+    const [first] = await claim(T0);
+    expect(await claim(sec(30))).toEqual([]); // lease still held
+    const [again] = await claim(sec(61));
+    expect([again?.kind, again?.job_id]).toEqual(["dispatch", first?.job_id]);
+    expect(again?.claim_token).not.toBe(first?.claim_token);
+    expect((await state(a.id))[1]).toBe("QUEUED");
+    // The old token is fenced off.
+    expect(
+      await failure(
+        db.execute(
+          sql`select assert_job_claim(${first?.job_id ?? ""}::uuid, ${first?.claim_token ?? ""}::uuid, 'dispatch', ${sec(62).toISOString()}::timestamptz)`,
+        ),
+      ),
+    ).toMatch(/not a live dispatch claim/);
+    expect(
+      await failure(
+        db.execute(
+          sql`select assert_job_claim(${again?.job_id ?? ""}::uuid, ${again?.claim_token ?? ""}::uuid, 'dispatch', ${sec(62).toISOString()}::timestamptz)`,
+        ),
+      ),
+    ).toBe("succeeded");
+  });
+
+  it("expired dispatch lease with an attempt: reconcile job and execution UNKNOWN (lease_expired)", async () => {
+    const w = await workflow(db, A, "w");
+    const a = await action(db, A, w, "a");
+    await authorize(db, A, a);
+    await queue(db, A, a);
+    await claim(T0);
+    await move(db, A.org, a.id, "execution", "QUEUED", "DISPATCHING");
+    await db.insert(publishAttempts).values({
+      orgId: A.org,
+      actionId: a.id,
+      attemptNo: 1,
+      siteId: A.site,
+      postId: w.postId,
+      snapshotHash: a.snapshotHash,
+      startedAt: T0,
+    });
+    const [next] = await claim(sec(61));
+    expect(next?.kind).toBe("reconcile");
+    expect((await state(a.id))[1]).toBe("UNKNOWN");
+    const [ev] = (await db.select().from(actionEvents)).filter((e) => e.toStatus === "UNKNOWN");
+    expect(ev?.reason).toBe("lease_expired");
+    expect((await db.select().from(jobs)).map((j) => `${j.kind}:${j.status}`).sort()).toEqual([
       "dispatch:cancelled",
       "reconcile:claimed",
     ]);
     expect(await failure(client.query("update jobs set status = 'queued'"))).toMatch(
       /only through claim_jobs/,
+    );
+  });
+
+  it("AUTHORIZED or QUEUED without evidence cannot commit", async () => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    expect(await failure(move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED"))).toMatch(
+      /AUTHORIZED without an approve decision/,
+    );
+    await authorize(db, A, a);
+    expect(await failure(move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED"))).toMatch(
+      /QUEUED without a dispatch job/,
     );
   });
 });

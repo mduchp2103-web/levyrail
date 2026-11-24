@@ -1,5 +1,5 @@
 {
-  "id": "8d500bb9-c2ee-42d1-9db9-f86b297fb4a3",
+  "id": "4bca3576-6210-4e18-b3c4-72b4f500e32b",
   "prevId": "4c397a25-d96d-4181-8e79-87a3ba6b7aaa",
   "version": "7",
   "dialect": "postgresql",
@@ -374,6 +374,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source_draft_digest": {
+          "name": "source_draft_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "snapshot_schema": {
           "name": "snapshot_schema",
           "type": "text",
@@ -557,6 +563,10 @@
         "actions_snapshot_hash_sha256": {
           "name": "actions_snapshot_hash_sha256",
           "value": "\"actions\".\"snapshot_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "actions_source_draft_digest_sha256": {
+          "name": "actions_source_draft_digest_sha256",
+          "value": "\"actions\".\"source_draft_digest\" ~ '^[0-9a-f]{64}$'"
         }
       },
       "isRLSEnabled": false
@@ -2173,6 +2183,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "claim_token": {
+          "name": "claim_token",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "claims": {
           "name": "claims",
           "type": "integer",
@@ -2275,7 +2291,7 @@
         },
         "jobs_lease": {
           "name": "jobs_lease",
-          "value": "(\"jobs\".\"status\" = 'claimed') = (\"jobs\".\"lease_until\" IS NOT NULL)"
+          "value": "(\"jobs\".\"status\" = 'claimed') = (\"jobs\".\"lease_until\" IS NOT NULL) AND (\"jobs\".\"status\" = 'claimed') = (\"jobs\".\"claim_token\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
