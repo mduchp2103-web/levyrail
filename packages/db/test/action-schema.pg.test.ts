@@ -157,7 +157,7 @@ describePg("action control tables (real Postgres)", () => {
     await expectDbError(
       withOrg(app, ten.B.org, (tx) =>
         tx.execute(
-          sql`select assert_job_claim(${old?.job_id ?? ""}::uuid, ${old?.claim_token ?? ""}::uuid, 'dispatch', ${at(62)}::timestamptz)`,
+          sql`select assert_job_claim(${old?.job_id ?? ""}::uuid, ${old?.claim_token ?? ""}::uuid, 'dispatch', ${a.id}::uuid, ${ten.B.org}::uuid, ${at(62)}::timestamptz)`,
         ),
       ),
       /not a live dispatch claim/,
@@ -172,7 +172,7 @@ describePg("action control tables (real Postgres)", () => {
     // New token works.
     await withOrg(app, ten.B.org, (tx) =>
       tx.execute(
-        sql`select assert_job_claim(${fresh?.job_id ?? ""}::uuid, ${fresh?.claim_token ?? ""}::uuid, 'dispatch', ${at(62)}::timestamptz)`,
+        sql`select assert_job_claim(${fresh?.job_id ?? ""}::uuid, ${fresh?.claim_token ?? ""}::uuid, 'dispatch', ${a.id}::uuid, ${ten.B.org}::uuid, ${at(62)}::timestamptz)`,
       ),
     );
   });

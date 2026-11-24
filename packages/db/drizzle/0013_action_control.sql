@@ -597,9 +597,14 @@ BEGIN
     RAISE EXCEPTION 'action %: AUTHORIZED without an approve decision on its snapshot', NEW.action_id
       USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.axis = 'execution' AND NEW.to_status = 'QUEUED' AND NOT EXISTS (
-       SELECT 1 FROM jobs j WHERE j.action_id = NEW.action_id AND j.kind = 'dispatch') THEN
-    RAISE EXCEPTION 'action %: QUEUED without a dispatch job', NEW.action_id
+  -- Judged on the state at commit: if the action is still QUEUED, a runnable (queued or
+  -- claimed) dispatch job must exist; a job cancelled in the same transaction does not count.
+  IF NEW.axis = 'execution' AND NEW.to_status = 'QUEUED'
+     AND (SELECT a.execution_status FROM actions a WHERE a.id = NEW.action_id) = 'QUEUED'
+     AND NOT EXISTS (
+       SELECT 1 FROM jobs j WHERE j.action_id = NEW.action_id AND j.kind = 'dispatch'
+         AND j.status IN ('queued', 'claimed')) THEN
+    RAISE EXCEPTION 'action %: QUEUED without a runnable dispatch job', NEW.action_id
       USING ERRCODE = 'check_violation';
   END IF;
   RETURN NULL;
@@ -692,24 +697,26 @@ REVOKE ALL ON FUNCTION claim_jobs(integer, timestamptz, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION claim_jobs(integer, timestamptz, integer) TO levyrail_app;
 --> statement-breakpoint
 -- Fencing: locks the job row for the rest of the caller's transaction (so claim_jobs cannot take
--- it meanwhile) and checks it is still this worker's live claim. Raises otherwise.
-CREATE OR REPLACE FUNCTION assert_job_claim(p_job uuid, p_token uuid, p_kind text, p_now timestamptz)
+-- it meanwhile) and checks it is still this worker's live claim FOR THIS ACTION OF THIS ORG.
+-- Raises otherwise.
+CREATE OR REPLACE FUNCTION assert_job_claim(p_job uuid, p_token uuid, p_kind text, p_action uuid, p_org uuid, p_now timestamptz)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE j jobs%ROWTYPE;
 BEGIN
   SELECT * INTO j FROM jobs WHERE id = p_job AND app_org_visible(org_id) FOR UPDATE;
   IF j.id IS NULL OR j.kind <> p_kind OR j.status <> 'claimed'
-     OR j.claim_token IS DISTINCT FROM p_token OR j.lease_until <= p_now THEN
-    RAISE EXCEPTION 'job %: not a live % claim for this token', p_job, p_kind
+     OR j.claim_token IS DISTINCT FROM p_token OR j.lease_until <= p_now
+     OR j.action_id IS DISTINCT FROM p_action OR j.org_id IS DISTINCT FROM p_org THEN
+    RAISE EXCEPTION 'job %: not a live % claim for this token, action and org', p_job, p_kind
       USING ERRCODE = 'lock_not_available';
   END IF;
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION assert_job_claim(uuid, uuid, text, timestamptz) FROM PUBLIC;
+REVOKE ALL ON FUNCTION assert_job_claim(uuid, uuid, text, uuid, uuid, timestamptz) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION assert_job_claim(uuid, uuid, text, timestamptz) TO levyrail_app;
+GRANT EXECUTE ON FUNCTION assert_job_claim(uuid, uuid, text, uuid, uuid, timestamptz) TO levyrail_app;
 --> statement-breakpoint
 -- Ends a job of an org the caller may see. A claimed job needs its current token; a queued job
 -- (never claimed) may be cancelled without one, e.g. when the action is cancelled before dispatch.

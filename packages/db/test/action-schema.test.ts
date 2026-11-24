@@ -205,14 +205,14 @@ describe("jobs", () => {
     expect(
       await failure(
         db.execute(
-          sql`select assert_job_claim(${first?.job_id ?? ""}::uuid, ${first?.claim_token ?? ""}::uuid, 'dispatch', ${sec(62).toISOString()}::timestamptz)`,
+          sql`select assert_job_claim(${first?.job_id ?? ""}::uuid, ${first?.claim_token ?? ""}::uuid, 'dispatch', ${a.id}::uuid, ${A.org}::uuid, ${sec(62).toISOString()}::timestamptz)`,
         ),
       ),
     ).toMatch(/not a live dispatch claim/);
     expect(
       await failure(
         db.execute(
-          sql`select assert_job_claim(${again?.job_id ?? ""}::uuid, ${again?.claim_token ?? ""}::uuid, 'dispatch', ${sec(62).toISOString()}::timestamptz)`,
+          sql`select assert_job_claim(${again?.job_id ?? ""}::uuid, ${again?.claim_token ?? ""}::uuid, 'dispatch', ${a.id}::uuid, ${A.org}::uuid, ${sec(62).toISOString()}::timestamptz)`,
         ),
       ),
     ).toBe("succeeded");
@@ -255,8 +255,40 @@ describe("jobs", () => {
     );
     await authorize(db, A, a);
     expect(await failure(move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED"))).toMatch(
-      /QUEUED without a dispatch job/,
+      /QUEUED without a runnable dispatch job/,
     );
+    // A dispatch job cancelled in the same transaction does not count (Codex, #58).
+    await db.execute(sql`select set_config('app.org_id', ${A.org}, false)`);
+    expect(
+      await failure(
+        db.transaction(async (tx) => {
+          const [j] = await tx
+            .insert(jobs)
+            .values({ orgId: A.org, kind: "dispatch", actionId: a.id, runAfter: T0 })
+            .returning();
+          await tx.execute(sql`select finish_job(${j?.id ?? ""}::uuid, 'cancelled', null)`);
+          await move(tx, A.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+        }),
+      ),
+    ).toMatch(/QUEUED without a runnable dispatch job/);
+  });
+
+  it("a live claim of one action cannot be asserted for another action", async () => {
+    await db.execute(sql`select set_config('app.org_id', ${A.org}, false)`);
+    const a1 = await action(db, A, await workflow(db, A, "w1"), "a1");
+    const a2 = await action(db, A, await workflow(db, A, "w2"), "a2");
+    for (const a of [a1, a2]) {
+      await authorize(db, A, a);
+      await queue(db, A, a);
+    }
+    const claims = await claim(T0);
+    const c1 = claims.find((c) => c.action_id === a1.id);
+    const assertFor = (actionId: string) =>
+      db.execute(
+        sql`select assert_job_claim(${c1?.job_id ?? ""}::uuid, ${c1?.claim_token ?? ""}::uuid, 'dispatch', ${actionId}::uuid, ${A.org}::uuid, ${sec(1).toISOString()}::timestamptz)`,
+      );
+    expect(await failure(assertFor(a2.id))).toMatch(/not a live dispatch claim/);
+    expect(await failure(assertFor(a1.id))).toBe("succeeded");
   });
 });
 
