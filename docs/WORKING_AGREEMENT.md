@@ -2,14 +2,25 @@
 
 **Dán nguyên văn vào cả hai.** Ai đọc cũng phải theo đúng phần của mình. Nếu repo chưa có `docs/WORKING_AGREEMENT.md`, Claude thêm file này vào PR docs tiếp theo (được tự merge); từ đó trở đi, file trong repo là bản chuẩn.
 
-## 1. Ai làm gì
+## 1. Ai làm gì (sửa theo Brief 20, 24/11/2026)
 
-| | Claude Code | Codex | Đức (founder) |
-|---|---|---|---|
-| Vai trò | Người viết code (implementer) | Người review và tester độc lập | Chủ sản phẩm |
-| Được sửa | Source, migration, unit test trong module, docs, ADR | Chỉ `tests/adversarial/**`, fixture được giao trong issue, `docs/lev-*/test-matrix.md` | Mọi thứ |
-| Không được | Tự merge PR có code khi chưa có review của Codex | Sửa source, migration, CI; merge; push `main` | – |
-| Quyết định | Đề xuất trong ADR | Ghi finding | Chốt scope, ADR còn tranh cãi, deploy, credentials, tiền |
+Hai AI cùng viết code, mỗi bên một vùng riêng, và review chéo cho nhau. Đức là chủ sản phẩm: chốt scope, ADR còn tranh cãi, deploy, credentials, tiền, và duyệt thay đổi CI.
+
+| Vùng | Chủ | Ghi chú |
+|---|---|---|
+| `packages/db/**`, mọi migration | **Claude** | Chỉ Claude tạo migration |
+| `packages/contracts/**` (kiểu dữ liệu, port, OpenAPI) | **Claude** | Hợp đồng chung. Codex cần đổi thì mở issue hoặc ghi finding |
+| `packages/actions-core/**`, worker (`apps/worker/**`), verifier, budget, model gateway | **Claude** | Phần lõi có bất biến tiền và đăng bài |
+| `apps/api/**` | **Claude** | Route HTTP |
+| `packages/cms-wordpress/**` (adapter WordPress thật, implement port `CmsReader`/`CmsWriter` do Claude định nghĩa) | **Codex** | HTTP client không tự retry khi ghi. Chuẩn hoá nội dung **dùng hàm của contracts**, không viết hàm riêng |
+| `packages/wordpress-fake/**` (WordPress giả cho test: đếm số lần ghi, giả timeout sau khi đã ghi, đổi permalink khi publish) | **Codex** | Claude dùng nó trong test worker |
+| `infra/**` (docker-compose: Postgres 17, WordPress + MariaDB, API, worker; seed demo; script tạo pool bản nháp) | **Codex** | Không commit secret; dùng `.env.example` |
+| `apps/web/**` (dashboard: duyệt, receipt, lịch sử, public receipt) | **Codex** | Chỉ gọi API qua client sinh từ OpenAPI. Không đọc database trực tiếp |
+| `tests/adversarial/**`, `docs/lev-*/test-matrix.md` | **Codex** | Test phá hệ thống cho code của Claude |
+| `docs/adr/**`, `CLAUDE.md`, `AGENTS.md`, `docs/WORKING_AGREEMENT.md`, `docs/BETA_SCOPE.md` | **Claude** viết, **Codex** review | Codex muốn đổi gì thì đề xuất trong review |
+| `.github/workflows/**` | Founder duyệt | Bên nào cần đổi CI thì mở PR riêng, ghi "CẦN ĐỨC DUYỆT" |
+
+Cần sửa file thuộc vùng của bên kia: **không sửa**. Ghi finding hoặc issue kèm đề xuất cụ thể; chủ vùng sửa.
 
 Hai AI **không chung trí nhớ**. Trạng thái chung chỉ nằm trên GitHub: code trên `main`, `docs/LEVYRAIL_FINAL_VI.md`, `docs/adr/`, `docs/lev-001/`, mô tả PR và comment review. Mỗi phiên bắt đầu bằng việc đọc những thứ đó, không dựa vào lịch sử chat.
 
@@ -28,36 +39,27 @@ Hai AI **không chung trí nhớ**. Trạng thái chung chỉ nằm trên GitHub
 - Một ticket một PR, dưới khoảng 400 dòng thay đổi. Một module chỉ có một người sửa tại một thời điểm.
 - Không tạo nhánh chồng lên PR chưa merge, trừ khi ticket ghi rõ là được.
 
-## 4. Vòng làm việc của một ticket
+## 4. Review chéo và merge (sửa theo Brief 20)
 
-1. **Claude làm.** Tạo nhánh từ `main` mới nhất → code và unit test → `pnpm lint && pnpm typecheck && pnpm test` → mở PR. Mô tả PR có phần tiếng Việt cho Đức và **khối handoff** (mục 7).
-2. **Claude chờ CI** bằng một lệnh:
-   ```
-   SHA=$(git rev-parse HEAD); R=repos/mduchp2103-web/levyrail/commits/$SHA/check-runs; for i in $(seq 1 50); do T=$(gh api $R -q .total_count); P=$(gh api $R -q '[.check_runs[]|select(.status!="completed")]|length'); [ "$T" != "0" ] && [ "$P" = "0" ] && break; sleep 30; done; gh api $R -q '.check_runs[]|"\(.name) \(.conclusion)"'
-   ```
-   CI đỏ thì sửa đến khi xanh. Xanh thì ghi đầu mô tả: **"CHỜ CODEX REVIEW"**.
-3. **Codex review** đúng head SHA ghi trong handoff:
-   - checkout SHA đó, chạy lại lint, typecheck và test;
-   - đọc diff, đối chiếu với bản final, ADR và luật cứng;
-   - viết test phá hệ thống vào `tests/adversarial/**` trên nhánh riêng `codex/lev-00X-tests`, mở PR riêng;
-   - đăng review trên PR của Claude theo mẫu ở mục 6.
-4. **Claude sửa** theo finding, push, cập nhật head SHA trong handoff, và trả lời từng finding: đã sửa ở commit nào, hoặc vì sao không sửa.
-5. **Codex kiểm lại** trên head SHA mới. Hết finding chặn thì ghi đúng dòng: `No blocking findings at <SHA>`.
-6. **Merge.** Claude merge PR code khi đủ ba điều kiện:
-   - CI xanh trên đúng head, sau khi đã merge `main` mới nhất;
-   - có dòng `No blocking findings at <SHA>` của Codex cho đúng SHA đó;
-   - dùng merge commit, không squash: `gh api -X PUT repos/mduchp2103-web/levyrail/pulls/<số>/merge -f merge_method=merge -f sha=$SHA`.
-
-   Sau đó merge PR test của Codex nếu CI xanh. Thứ tự: PR code trước, PR test sau. Nếu test của Codex đỏ trên `main`, đó là bug và Claude sửa source; không ai sửa test cho khớp.
-7. **PR chỉ có docs** (`.md`, ADR, progress) thì Claude được tự merge khi CI xanh. Codex review sau; nếu có finding thì sửa bằng PR bổ sung (ví dụ ADR-001a).
+- **Mọi PR có code** cần bên kia review trên đúng head SHA, kết thúc bằng `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (sau khi đã merge `main` mới nhất) thì **tác giả tự merge** bằng merge commit: `gh api -X PUT repos/mduchp2103-web/levyrail/pulls/<số>/merge -f merge_method=merge -f sha=$SHA`.
+- **PR chỉ có docs:** tác giả tự merge khi CI xanh; bên kia review sau, có finding thì sửa bằng PR bổ sung (ví dụ ADR-001a).
+- **Ưu tiên:** review PR đang chờ trước, viết code mới sau. Một PR không được chờ review quá một phiên của bên kia.
+- **Khi bên kia vắng:** chỉ làm việc không phụ thuộc. PR code để mở, ghi "CHỜ REVIEW". Không chồng PR quá hai tầng.
+- Tác giả chờ CI bằng một lệnh:
+  ```
+  SHA=$(git rev-parse HEAD); R=repos/mduchp2103-web/levyrail/commits/$SHA/check-runs; for i in $(seq 1 50); do T=$(gh api $R -q .total_count); P=$(gh api $R -q '[.check_runs[]|select(.status!="completed")]|length'); [ "$T" != "0" ] && [ "$P" = "0" ] && break; sleep 30; done; gh api $R -q '.check_runs[]|"\(.name) \(.conclusion)"'
+  ```
+- Người review: checkout đúng head SHA, chạy lại lint, typecheck và test, đọc diff, đối chiếu bản final, ADR và luật cứng, rồi đăng review theo mẫu ở mục 6. Tác giả sửa theo finding, cập nhật head SHA trong handoff và trả lời từng finding. Người review kiểm lại trên head mới.
+- Nếu test đối kháng đỏ trên `main`, đó là bug: chủ vùng của source sửa; không ai sửa test cho khớp.
+- Mẫu review (mục 6) và khối handoff (mục 7) giữ nguyên, dùng cho cả hai bên. Tên nhánh: `claude/lev-…` và `codex/lev-…`.
 
 ## 5. Khi một bên vắng
 
-- **Không có Codex:** Claude được làm và merge PR docs. PR code để mở với "CHỜ CODEX REVIEW". Không mở ticket code mới chồng lên PR chưa merge, trừ khi Đức cho phép. Dùng thời gian còn lại cho docs, ADR và progress.
-- **Không có Claude:** Codex review PR đang mở, viết test và test-matrix. Không sửa source; ghi finding để Claude sửa sau.
+- **Không có Codex:** Claude làm việc trong vùng của mình mà không phụ thuộc PR đang chờ; PR code để mở với "CHỜ REVIEW"; không chồng PR quá hai tầng.
+- **Không có Claude:** Codex làm việc trong vùng của mình mà không phụ thuộc PR đang chờ, review PR đang mở, viết test đối kháng; không sửa vùng của Claude, ghi finding để Claude sửa.
 - **Hết hạn mức giữa chừng:** commit và push những gì đang có lên nhánh, ghi trạng thái vào mô tả PR ("đã làm / còn lại / bước tiếp theo"), không để thay đổi chỉ nằm trong máy.
 
-## 6. Mẫu review của Codex (comment trên PR)
+## 6. Mẫu review (comment trên PR, cả hai bên)
 
 ```
 Review of LEV-00X at <head SHA>
@@ -75,7 +77,7 @@ No blocking findings at <SHA>   ← chỉ ghi khi đúng
 - **should-fix:** lỗi thật nhưng không phá bất biến. Claude sửa trong PR này hoặc ghi vào ticket sau.
 - **note:** gợi ý. Không bắt buộc.
 
-## 7. Khối handoff (cuối mọi mô tả PR của Claude)
+## 7. Khối handoff (cuối mọi mô tả PR, cả hai bên)
 
 ```
 ### Handoff
