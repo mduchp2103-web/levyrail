@@ -1,0 +1,266 @@
+// LEV-002a: tables, triggers and the action state machine (migration 0013). PGlite = owner.
+import type { PGlite } from "@electric-sql/pglite";
+import { eq, sql } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  type Db,
+  actionEvents,
+  actions,
+  apiKeys,
+  approvals,
+  jobs,
+  publishAttempts,
+  users,
+} from "../src/index.js";
+import {
+  T0,
+  type Tenant,
+  action,
+  failure,
+  hex,
+  move,
+  tenant,
+  workflow,
+} from "./action-fixtures.js";
+import { createOrg } from "./fixtures.js";
+import { first, freshPglite } from "./pglite.js";
+
+let client: PGlite;
+let db: Db;
+let A: Tenant;
+beforeEach(async () => {
+  ({ client, db } = await freshPglite());
+  A = await tenant(db, "A");
+});
+
+const state = async (id: string) => {
+  const [a] = await db.select().from(actions).where(eq(actions.id, id));
+  return [
+    a?.authorizationStatus,
+    a?.executionStatus,
+    a?.verificationStatus,
+    a?.closedAt === null ? "open" : "closed",
+  ];
+};
+
+describe("drafts and workflows", () => {
+  it("each draft goes to one workflow; an empty pool gives no draft", async () => {
+    const w1 = await workflow(db, A, "k1");
+    const w2 = await workflow(db, A, "k2");
+    expect(w1.draft).not.toBe(w2.draft);
+    await expect(workflow(db, A, "k3")).rejects.toThrow(/no free draft/);
+    expect(await failure(client.query("update cms_drafts set post_id = '999'"))).toMatch(
+      /only allowed change is an assignment/,
+    );
+  });
+
+  it("(org, agent, idempotency_key) is unique for workflows and actions", async () => {
+    const C = await tenant(db, "C", 3);
+    await workflow(db, C, "same");
+    expect(await failure(workflow(db, C, "same"))).toMatch(
+      /workflows_org_id_agent_id_idempotency_key_key/,
+    );
+    const w = await workflow(db, C, "other");
+    await action(db, C, w, "act");
+    expect(await failure(action(db, C, w, "act"))).toMatch(
+      /actions_org_id_agent_id_idempotency_key_key/,
+    );
+  });
+});
+
+describe("action state machine", () => {
+  it("approve → queue → dispatch → unknown → succeeded; closed only when concluded", async () => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    expect(await state(a.id)).toEqual(["PENDING", "NOT_STARTED", "NOT_CHECKED", "open"]);
+    await move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED");
+    await move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+    await move(db, A.org, a.id, "execution", "QUEUED", "DISPATCHING");
+    await move(db, A.org, a.id, "execution", "DISPATCHING", "UNKNOWN");
+    expect(await state(a.id)).toEqual(["AUTHORIZED", "UNKNOWN", "NOT_CHECKED", "open"]);
+    await move(db, A.org, a.id, "execution", "UNKNOWN", "SUCCEEDED");
+    expect((await state(a.id))[3]).toBe("closed");
+    // After closing, only verification may follow.
+    await move(db, A.org, a.id, "verification", "NOT_CHECKED", "VERIFIED");
+    expect(
+      await failure(move(db, A.org, a.id, "authorization", "AUTHORIZED", "CANCELLED")),
+    ).toMatch(/closed/);
+    const seqs = (await db.select().from(actionEvents)).map((e) => e.seq);
+    expect(seqs).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it.each([
+    ["authorization", "PENDING", "INVALIDATED"],
+    ["execution", "NOT_STARTED", "DISPATCHING"],
+    ["execution", "NOT_STARTED", "QUEUED"],
+    ["verification", "NOT_CHECKED", "NOT_CHECKED"],
+  ])("refuses %s %s → %s from a new action", async (axis, from, to) => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    expect(await failure(move(db, A.org, a.id, axis, from, to))).toMatch(/is not allowed/);
+  });
+
+  it("a stale from_status loses (the race guard)", async () => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    await move(db, A.org, a.id, "authorization", "PENDING", "CANCELLED");
+    expect(await failure(move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED"))).toMatch(
+      /is CANCELLED, not PENDING/,
+    );
+  });
+
+  it("ending before dispatch closes the action with execution NOT_STARTED", async () => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    await move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED");
+    await move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+    await move(db, A.org, a.id, "execution", "QUEUED", "NOT_STARTED");
+    await move(db, A.org, a.id, "authorization", "AUTHORIZED", "INVALIDATED");
+    expect(await state(a.id)).toEqual(["INVALIDATED", "NOT_STARTED", "NOT_CHECKED", "closed"]);
+  });
+
+  it("actions cannot be updated directly, even by the owner", async () => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    expect(
+      await failure(
+        client.query(`update actions set authorization_status = 'AUTHORIZED' where id = '${a.id}'`),
+      ),
+    ).toMatch(/only through action_events/);
+    expect(await failure(client.query("delete from actions"))).toMatch(
+      /only through action_events/,
+    );
+  });
+
+  it("one open publish action per site/post", async () => {
+    const w = await workflow(db, A, "w");
+    await action(db, A, w, "a1");
+    expect(await failure(action(db, A, w, "a2"))).toMatch(/actions_one_open_per_post/);
+  });
+});
+
+describe("approvals and attempts", () => {
+  it("one decision per action, on the action's snapshot, while PENDING", async () => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a", "content");
+    const row = {
+      orgId: A.org,
+      actionId: a.id,
+      decision: "approve",
+      approverUserId: A.user,
+      decidedAt: T0,
+    };
+    expect(
+      await failure(db.insert(approvals).values({ ...row, snapshotHash: hex("other") })),
+    ).toMatch(/another snapshot/);
+    await db.insert(approvals).values({ ...row, snapshotHash: hex("content") });
+    expect(
+      await failure(db.insert(approvals).values({ ...row, snapshotHash: hex("content") })),
+    ).toMatch(/approvals_action_id_unique|already|unique/);
+  });
+
+  it("an attempt only while DISPATCHING, one per dispatch", async () => {
+    const w = await workflow(db, A, "w");
+    const a = await action(db, A, w, "a");
+    const attempt = (n: number) =>
+      db.insert(publishAttempts).values({
+        orgId: A.org,
+        actionId: a.id,
+        attemptNo: n,
+        siteId: A.site,
+        postId: w.postId,
+        snapshotHash: a.snapshotHash,
+        startedAt: T0,
+      });
+    expect(await failure(attempt(1))).toMatch(/not DISPATCHING/);
+    await move(db, A.org, a.id, "authorization", "PENDING", "AUTHORIZED");
+    await move(db, A.org, a.id, "execution", "NOT_STARTED", "QUEUED");
+    await move(db, A.org, a.id, "execution", "QUEUED", "DISPATCHING");
+    await attempt(1);
+    expect(await failure(attempt(2))).toMatch(/already has an attempt for this dispatch/);
+  });
+});
+
+describe("jobs", () => {
+  const claim = async (now: Date, lease = 60) => {
+    const r: unknown = await db.execute(
+      sql`select * from claim_jobs(10, ${now.toISOString()}::timestamptz, ${lease})`,
+    );
+    return (r as { rows: { job_id: string; kind: string; action_id: string }[] }).rows;
+  };
+
+  it("an expired dispatch lease becomes a read-only reconcile job, never a second dispatch", async () => {
+    const a = await action(db, A, await workflow(db, A, "w"), "a");
+    await db.insert(jobs).values({ orgId: A.org, kind: "dispatch", actionId: a.id, runAfter: T0 });
+    expect((await claim(T0)).map((j) => j.kind)).toEqual(["dispatch"]);
+    expect(await claim(new Date(T0.getTime() + 30_000))).toEqual([]); // lease still held
+    const later = await claim(new Date(T0.getTime() + 61_000));
+    expect(later.map((j) => j.kind)).toEqual(["reconcile"]);
+    const all = await db.select().from(jobs);
+    expect(all.map((j) => `${j.kind}:${j.status}`).sort()).toEqual([
+      "dispatch:cancelled",
+      "reconcile:claimed",
+    ]);
+    expect(await failure(client.query("update jobs set status = 'queued'"))).toMatch(
+      /only through claim_jobs/,
+    );
+  });
+});
+
+describe("api keys", () => {
+  it("a key has at most one principal; approvals:decide needs a user", async () => {
+    const base = { orgId: A.org, secretHash: hex("s"), createdAt: T0 };
+    expect(
+      await failure(
+        db.insert(apiKeys).values({
+          ...base,
+          prefix: "lr_test_aaaaaaaa",
+          scopes: ["approvals:decide"],
+          agentId: A.agent,
+        }),
+      ),
+    ).toMatch(/api_keys_decide_needs_user/);
+    expect(
+      await failure(
+        db.insert(apiKeys).values({
+          ...base,
+          prefix: "lr_test_bbbbbbbb",
+          scopes: ["actions:read"],
+          agentId: A.agent,
+          userId: A.user,
+        }),
+      ),
+    ).toMatch(/api_keys_one_principal/);
+    await db.insert(apiKeys).values({
+      ...base,
+      prefix: "lr_test_cccccccc",
+      scopes: ["approvals:decide"],
+      userId: A.user,
+    });
+  });
+
+  it("references stay inside the tenant; an agency user may approve for its client", async () => {
+    const agency = await createOrg(db, "Agency", "platform");
+    const client2 = await createOrg(db, "Client", "seller", agency);
+    const B = await tenant(db, "B", 1, client2);
+    const w = await workflow(db, A, "w");
+    expect(
+      await failure(
+        db.insert(actions).values({
+          ...(await action(db, A, w, "x")),
+          id: undefined as never,
+          idempotencyKey: "y",
+          agentId: B.agent,
+        }),
+      ),
+    ).toMatch(/cross-tenant reference: agent_id/);
+    const uid = first(
+      await db.insert(users).values({ orgId: agency, displayName: "Agency approver" }).returning(),
+    ).id;
+    const wb = await workflow(db, B, "wb");
+    const ab = await action(db, B, wb, "ab", "c");
+    await db.insert(approvals).values({
+      orgId: B.org,
+      actionId: ab.id,
+      decision: "approve",
+      approverUserId: uid,
+      snapshotHash: hex("c"),
+      decidedAt: T0,
+    });
+    expect(first(await db.select().from(approvals)).approverUserId).toBe(uid);
+  });
+});
