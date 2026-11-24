@@ -1,0 +1,13 @@
+{
+  "name": "@levyrail/adversarial",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/db": "workspace:*"
+  }
+}
