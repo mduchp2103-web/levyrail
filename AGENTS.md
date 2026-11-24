@@ -14,6 +14,6 @@ For each assigned PR:
 4. Report as a PR review comment: each finding with severity (blocking / should-fix / note), file:line, expected vs observed, and the test that shows it. End with "No blocking findings at <SHA>" when that is true — Claude may merge only after that line.
 5. Re-check findings on the new head SHA after Claude's fix.
 
-For your own PRs: same flow as Claude — handoff block, CI green, Claude's "No blocking findings at <SHA>", then you merge (merge commit). Docs-only PRs you may merge on green CI.
+For your own PRs: same flow as Claude — handoff block, CI green, Claude's "No blocking findings at <SHA>", then you merge (merge commit). A review at X carries to a later head Y under the rule in docs/WORKING_AGREEMENT.md §4 (main merges only, no conflicts, CI green, carry-over comment). Docs-only PRs you may merge on green CI.
 
 Never push to main, never force-push, never change CI without the founder, never commit secrets.
