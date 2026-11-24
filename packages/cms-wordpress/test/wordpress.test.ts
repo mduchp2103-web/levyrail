@@ -1,0 +1,180 @@
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { request } from "node:http";
+import { createServer } from "node:https";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startWordPressFake } from "@levyrail/wordpress-fake";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WordPressAdapter } from "../src/index.js";
+
+function seed(id: string) {
+  return {
+    id,
+    username: "editor",
+    applicationPassword: `fixture-password-${id}`,
+    posts: [{ id: 1, title: id }],
+  };
+}
+const [a, b] = [seed("a"), seed("b")];
+const payload = { postId: "1", title: "Cafe\u0301", content: "line\r\nbreak" };
+let fake: Awaited<ReturnType<typeof startWordPressFake>>;
+let proxy: ReturnType<typeof createServer>;
+let port: number;
+let ca: string;
+let requests: string[];
+let mode: "forward" | "redirect" | "unavailable" | "malformed";
+
+beforeEach(async () => {
+  vi.stubEnv("LEVYRAIL_ENV", "development");
+  vi.stubEnv("LEVYRAIL_DEV_PRIVATE_HOSTS", "localhost");
+  fake = await startWordPressFake({ sites: [a, b] });
+  requests = [];
+  mode = "forward";
+  const dir = mkdtempSync(join(tmpdir(), "levyrail-wordpress-"));
+  try {
+    const cert = join(dir, "cert.pem");
+    const key = join(dir, "key.pem");
+    const args = "req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost";
+    execFileSync(
+      "openssl",
+      [...args.split(" "), "-addext", "subjectAltName=DNS:localhost", "-out", cert, "-keyout", key],
+      {
+        stdio: "ignore",
+      },
+    );
+    ca = readFileSync(cert, "utf8");
+    proxy = createServer({ key: readFileSync(key), cert: ca }, (incoming, outgoing) => {
+      requests.push(`${incoming.method} ${incoming.url}`);
+      if (mode === "redirect")
+        return outgoing.writeHead(302, { location: "https://foreign.invalid/" }).end();
+      if (mode === "unavailable") return outgoing.writeHead(503).end();
+      if (mode === "malformed") return outgoing.writeHead(200).end("{");
+      const upstream = request(
+        new URL(incoming.url ?? "/", fake.siteUrl("a")),
+        {
+          method: incoming.method ?? "GET",
+          headers: incoming.headers,
+        },
+        (res) => res.pipe(outgoing.writeHead(res.statusCode ?? 502, res.headers)),
+      );
+      upstream.on("error", () => outgoing.destroy());
+      outgoing.on("close", () => upstream.destroy());
+      incoming.pipe(upstream);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  proxy.listen(0);
+  await once(proxy, "listening");
+  const addr = proxy.address();
+  if (addr === null || typeof addr === "string") throw new Error("Missing test port");
+  port = addr.port;
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  const closed = once(proxy, "close");
+  proxy.close();
+  proxy.closeAllConnections();
+  await Promise.all([closed, fake.close()]);
+});
+
+function client(seed: typeof a, credential = seed) {
+  const site = {
+    id: seed.id,
+    baseUrl: `https://localhost:${port}/${seed.id}`,
+    credentialRef: seed.id,
+  };
+  return {
+    site,
+    adapter: new WordPressAdapter({ ...credential, site, allowedHosts: ["localhost"], ca }),
+  };
+}
+
+it("reads and publishes both sites and keeps credentials site-scoped", async () => {
+  const first = client(a);
+  const second = client(b);
+  const wrong = client(b, a).adapter;
+  await expect(first.adapter.readPost(second.site, "1")).rejects.toThrow("wrong_site");
+  const denied = await wrong.publishPost(second.site, payload);
+  expect(denied).toMatchObject({ kind: "failed", httpStatus: 401 });
+  for (const { site, adapter } of [first, second]) {
+    const draft = await adapter.readPost(site, "1");
+    expect(draft).toMatchObject({ status: "draft", title: site.id });
+    await expect(adapter.publishPost(site, payload)).resolves.toMatchObject({ kind: "succeeded" });
+    const published = await adapter.readPost(site, "1");
+    expect(published).toMatchObject({ ...payload, status: "publish" });
+    expect(fake.writeCount(site.id)).toBe(1);
+  }
+});
+
+it("returns unknown after an applied write times out and sends exactly one request", async () => {
+  const { site, adapter } = client(a);
+  fake.dropNextWriteResponse("a");
+  const result = await adapter.publishPost(site, payload);
+  expect(result).toEqual({ kind: "unknown", reason: "timeout" });
+  expect(requests).toEqual(["POST /a/wp-json/wp/v2/posts/1?context=edit"]);
+  expect([fake.writeCount("a"), fake.writeCount("b")]).toEqual([1, 0]);
+}, 15_000);
+
+it("distinguishes definite rejection from 5xx and malformed replies without resending", async () => {
+  const { site, adapter } = client(a);
+  fake.rejectNextWrite("a");
+  const rejected = await adapter.publishPost(site, payload);
+  expect(rejected).toMatchObject({ kind: "failed", httpStatus: 403 });
+  expect(fake.writeCount("a")).toBe(0);
+  mode = "unavailable";
+  const unavailable = await adapter.publishPost(site, payload);
+  expect(unavailable).toEqual({ kind: "unknown", reason: "http_503" });
+  mode = "malformed";
+  const malformed = await adapter.publishPost(site, payload);
+  expect(malformed).toEqual({ kind: "unknown", reason: "malformed" });
+  expect(requests).toHaveLength(3);
+  expect([fake.writeCount("a"), fake.writeCount("b")]).toEqual([0, 0]);
+});
+
+it("refuses a foreign redirect without following it", async () => {
+  const { site, adapter } = client(a);
+  mode = "redirect";
+  await expect(adapter.readPost(site, "1")).rejects.toThrow("blocked_host");
+  await expect(adapter.publishPost(site, payload)).resolves.toMatchObject({ kind: "unknown" });
+  expect(requests).toHaveLength(2);
+});
+
+it("requires an exact development hostname allowance before connecting to loopback", async () => {
+  const { site, adapter } = client(a);
+  await expect(adapter.readPost(site, "1")).resolves.toMatchObject({ status: "draft" });
+  for (const [env, hosts] of [
+    ["development", ""],
+    [undefined, "localhost"],
+    ["production", "localhost"],
+  ]) {
+    vi.stubEnv("LEVYRAIL_ENV", env);
+    vi.stubEnv("LEVYRAIL_DEV_PRIVATE_HOSTS", hosts);
+    await expect(client(a).adapter.readPost(site, "1")).rejects.toThrow("blocked_address");
+  }
+  expect(requests).toHaveLength(1);
+});
+
+it("keeps the password out of thrown errors, results and console output", async () => {
+  const logs = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
+    vi.spyOn(console, method).mockImplementation(() => undefined),
+  );
+  const { site, adapter } = client(b, a);
+  const error: unknown = await adapter.readPost(site, "1").catch((failure: unknown) => failure);
+  expect(error).toBeInstanceOf(Error);
+  const result = await adapter.publishPost(site, payload);
+  const diagnostics = JSON.stringify([
+    String(error),
+    error,
+    result,
+    logs.map((log) => log.mock.calls),
+  ]);
+  expect(diagnostics).not.toContain(a.applicationPassword);
+  expect(diagnostics).not.toContain(
+    Buffer.from(`${a.username}:${a.applicationPassword}`).toString("base64"),
+  );
+});
