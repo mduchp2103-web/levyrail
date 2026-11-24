@@ -1,4 +1,13 @@
-import { actionEvents, approvals, jobs, readReceipt, transition, withOrg } from "@levyrail/db";
+import {
+  actionEvents,
+  approvals,
+  cancelOpenJobs,
+  decideApproval,
+  jobs,
+  readReceipt,
+  transition,
+  withOrg,
+} from "@levyrail/db";
 import { expect, it } from "vitest";
 import { at, describePg, useFixture } from "./fixture.js";
 
@@ -79,13 +88,36 @@ describePg("atomic approval and dispatch", () => {
     },
   );
 
+  it("rejects a QUEUED action when its only dispatch job is cancelled before commit", async () => {
+    const f = get();
+    const action = await f.prepare("A");
+    await f.prepare("B");
+    const user = f.user("A");
+    let cancelled = false;
+    await expect(
+      withOrg(f.pg.app, user.orgId, async (tx) => {
+        await decideApproval(
+          tx,
+          user,
+          action.actionId,
+          {
+            decision: "approve",
+            snapshotHash: action.snapshotHash,
+          },
+          at(0),
+        );
+        cancelled = await cancelOpenJobs(tx, action.actionId);
+      }),
+    ).rejects.toThrow();
+    expect(cancelled).toBe(true);
+  });
+
   it("rolls back state, approval, events and dispatch job on transaction failure", async () => {
     const f = get();
     for (const side of ["A", "B"] as const) {
       const action = await f.prepare(side);
       const u = f.user(side);
       const before = await withOrg(f.pg.app, u.orgId, (tx) => tx.select().from(actionEvents));
-      const { decideApproval } = await import("@levyrail/db");
       await expect(
         withOrg(f.pg.app, u.orgId, async (tx) => {
           await decideApproval(
