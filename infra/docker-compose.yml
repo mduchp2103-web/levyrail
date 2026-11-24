@@ -1,0 +1,109 @@
+x-wordpress-env: &wordpress-env
+  WORDPRESS_DB_HOST: mariadb:3306
+  WORDPRESS_DB_NAME: wordpress
+  WORDPRESS_DB_USER: wordpress
+  WORDPRESS_DB_PASSWORD: ${WORDPRESS_DB_PASSWORD:?set WORDPRESS_DB_PASSWORD}
+  WORDPRESS_CONFIG_EXTRA: |
+    define('WP_ENVIRONMENT_TYPE', 'local');
+
+x-wordpress: &wordpress
+  image: wordpress:6-php8.3-apache
+  depends_on:
+    mariadb:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: levyrail
+      POSTGRES_USER: levyrail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U levyrail -d levyrail']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${WORDPRESS_DB_PASSWORD:?set WORDPRESS_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?set MARIADB_ROOT_PASSWORD}
+    volumes:
+      - mariadb:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  wordpress-a:
+    <<: *wordpress
+    environment:
+      <<: *wordpress-env
+      WORDPRESS_TABLE_PREFIX: wp_a_
+    ports:
+      - '127.0.0.1:${WORDPRESS_A_PORT:-8081}:80'
+    volumes:
+      - wordpress-a:/var/www/html
+
+  wordpress-b:
+    <<: *wordpress
+    environment:
+      <<: *wordpress-env
+      WORDPRESS_TABLE_PREFIX: wp_b_
+    ports:
+      - '127.0.0.1:${WORDPRESS_B_PORT:-8082}:80'
+    volumes:
+      - wordpress-b:/var/www/html
+
+  cli-a:
+    image: wordpress:cli-php8.3
+    profiles: [seed]
+    environment:
+      <<: *wordpress-env
+      WORDPRESS_TABLE_PREFIX: wp_a_
+      SITE_URL: ${WORDPRESS_A_URL:-http://localhost:8081}
+    volumes:
+      - wordpress-a:/var/www/html
+
+  cli-b:
+    image: wordpress:cli-php8.3
+    profiles: [seed]
+    environment:
+      <<: *wordpress-env
+      WORDPRESS_TABLE_PREFIX: wp_b_
+      SITE_URL: ${WORDPRESS_B_URL:-http://localhost:8082}
+    volumes:
+      - wordpress-b:/var/www/html
+
+  api:
+    profiles: [action-control]
+    image: ${LEVYRAIL_API_IMAGE:-levyrail-api:dev}
+    environment:
+      DATABASE_URL: ${LEVYRAIL_DATABASE_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    profiles: [action-control]
+    image: ${LEVYRAIL_WORKER_IMAGE:-levyrail-worker:dev}
+    environment:
+      DATABASE_URL: ${LEVYRAIL_DATABASE_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres:
+  mariadb:
+  wordpress-a:
+  wordpress-b:
