@@ -245,6 +245,7 @@ LEV-005. Keys still bind to one org (the client org). `approvals:decide` is for 
 | Where API, worker and Postgres run                | **Decided in LEV-005.** LEV-002 and LEV-003 run locally and in CI.                                                                                  |
 | WordPress demo                                    | **Self-hosted WordPress in a container**, HTTPS, Application Password for a dedicated technical user. The founder prepares the site before LEV-003. |
 | Removing the tax CI steps in LEV-005 (§11 step 2) | **Approved in advance.**                                                                                                                            |
+| Target                                            | **Multi-tenant free beta; paid from 2027-10;** see docs/BETA_SCOPE.md.                                                                              |
 
 ## 13. Tickets
 
