@@ -1,0 +1,9 @@
+{
+  "name": "@levyrail/wordpress-fake",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.js",
+  "scripts": {
+    "test": "node --test"
+  }
+}
