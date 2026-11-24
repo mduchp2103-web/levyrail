@@ -1,0 +1,136 @@
+import { and, eq } from "drizzle-orm";
+import type { Db } from "../db.js";
+import { actions, approvals, jobs } from "../schema.js";
+import { ActionError } from "./errors.js";
+import type { UserPrincipal } from "./ports.js";
+import { stopBeforeDispatch, transition } from "./transitions.js";
+
+export interface Decision {
+  readonly decision: "approve" | "reject";
+  /** The snapshot hash the approver was shown; must equal the action's. */
+  readonly snapshotHash: string;
+}
+
+/**
+ * Records an approver's decision (blueprint §3 step 4). In one transaction: the approval row
+ * (one per action, on the shown snapshot), the authorization event and, on approve, the
+ * execution event QUEUED and a `dispatch` job. An expired action is expired instead.
+ * Run inside `withOrg` with a human principal (scope `approvals:decide`).
+ */
+export async function decideApproval(
+  db: Db,
+  principal: UserPrincipal,
+  actionId: string,
+  d: Decision,
+  now: Date,
+): Promise<"approved" | "rejected"> {
+  const [a] = await db
+    .select()
+    .from(actions)
+    .where(and(eq(actions.orgId, principal.orgId), eq(actions.id, actionId)));
+  if (a === undefined) throw new ActionError("not_found", "action not found");
+  if (a.authorizationStatus !== "PENDING")
+    throw new ActionError("not_pending", `the action is ${a.authorizationStatus}`);
+  if (a.expiresAt.getTime() <= now.getTime()) {
+    await stopBeforeDispatch(
+      db,
+      a.orgId,
+      a.id,
+      "EXPIRED",
+      { kind: "system" },
+      "decide",
+      now,
+      "approval offer expired",
+    );
+    throw new ActionError("expired", "the approval offer has expired");
+  }
+  if (d.snapshotHash !== a.snapshotHash)
+    throw new ActionError(
+      "snapshot_mismatch",
+      "the decision was made on another version of the content",
+    );
+  const actor = { kind: "user", id: principal.userId } as const;
+  await db.transaction(async (tx) => {
+    await tx.insert(approvals).values({
+      orgId: a.orgId,
+      actionId: a.id,
+      decision: d.decision,
+      approverUserId: principal.userId,
+      snapshotHash: d.snapshotHash,
+      decidedAt: now,
+    });
+    if (d.decision === "reject") {
+      await transition(
+        tx,
+        a.orgId,
+        a.id,
+        "authorization",
+        "PENDING",
+        "REJECTED",
+        actor,
+        "approval",
+        now,
+      );
+      return;
+    }
+    await transition(
+      tx,
+      a.orgId,
+      a.id,
+      "authorization",
+      "PENDING",
+      "AUTHORIZED",
+      actor,
+      "approval",
+      now,
+    );
+    await transition(
+      tx,
+      a.orgId,
+      a.id,
+      "execution",
+      "NOT_STARTED",
+      "QUEUED",
+      actor,
+      "approval",
+      now,
+    );
+    await tx
+      .insert(jobs)
+      .values({ orgId: a.orgId, kind: "dispatch", actionId: a.id, runAfter: now });
+  });
+  return d.decision === "approve" ? "approved" : "rejected";
+}
+
+/** Cancels an action before the worker claims its dispatch (blueprint §4.2). */
+export async function cancelAction(
+  db: Db,
+  principal: { readonly orgId: string; readonly agentId?: string; readonly userId?: string },
+  actionId: string,
+  now: Date,
+  reason: string | null = null,
+): Promise<"cancelled"> {
+  const [a] = await db
+    .select({ id: actions.id })
+    .from(actions)
+    .where(and(eq(actions.orgId, principal.orgId), eq(actions.id, actionId)));
+  if (a === undefined) throw new ActionError("not_found", "action not found");
+  const actor =
+    principal.userId !== undefined
+      ? ({ kind: "user", id: principal.userId } as const)
+      : principal.agentId !== undefined
+        ? ({ kind: "agent", id: principal.agentId } as const)
+        : ({ kind: "system" } as const);
+  const ok = await stopBeforeDispatch(
+    db,
+    principal.orgId,
+    actionId,
+    "CANCELLED",
+    actor,
+    "cancel",
+    now,
+    reason,
+  );
+  if (!ok) throw new ActionError("too_late", "the action is already dispatching or finished");
+  return "cancelled";
+}
