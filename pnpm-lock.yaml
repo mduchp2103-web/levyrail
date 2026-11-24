@@ -329,6 +329,8 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/wordpress-fake: {}
+
   packages/x402-middleware:
     dependencies:
       '@levyrail/contracts':
