@@ -70,6 +70,16 @@ export type Generated =
  * no reliable cap → refused, nothing sent. `send` makes one call and never repeats it.
  */
 export class ModelGateway {
+  /**
+   * What each issued preparation measured: the exact request and output limit it was capped
+   * for. `send` accepts only an unused preparation of this gateway with that same request, so the
+   * reserved cap always covers the call that goes out (Codex review of #115).
+   */
+  readonly #issued = new WeakMap<
+    object,
+    { readonly req: GenerateRequest; readonly maxTokens: number }
+  >();
+
   constructor(
     private readonly provider: ModelProvider,
     private readonly config: GatewayConfig,
@@ -78,6 +88,7 @@ export class ModelGateway {
       throw new Error("the price version is for another model");
     if (!Number.isSafeInteger(config.maxInputTokens) || config.maxInputTokens <= 0)
       throw new Error("maxInputTokens must be a positive integer");
+    assertBelowLowTier(config.prices, config.maxInputTokens);
     if (!Number.isSafeInteger(config.maxOutputTokens) || config.maxOutputTokens <= 0)
       throw new Error("maxOutputTokens must be a positive integer");
   }
@@ -93,8 +104,8 @@ export class ModelGateway {
     if (!Number.isSafeInteger(inputTokens) || inputTokens < 0)
       return { ok: false, reason: "token_count_unavailable" };
     if (inputTokens > this.config.maxInputTokens) return { ok: false, reason: "input_too_long" };
-    return {
-      ok: true,
+    const prepared = {
+      ok: true as const,
       inputTokens,
       maxTokens: this.config.maxOutputTokens,
       capMicros: costCapMicros(
@@ -105,12 +116,33 @@ export class ModelGateway {
       ),
       priceVersion: this.config.prices.id,
     };
+    this.#issued.set(prepared, {
+      req: { system: req.system, prompt: req.prompt },
+      maxTokens: this.config.maxOutputTokens,
+    });
+    return prepared;
   }
 
   async send(prepared: Extract<Prepared, { ok: true }>, req: GenerateRequest): Promise<Generated> {
+    const issued = this.#issued.get(prepared);
+    // Not issued here, already used, or another request/limit than the one capped: refused
+    // before any call, so nothing was processed.
+    if (
+      issued === undefined ||
+      issued.req.system !== req.system ||
+      issued.req.prompt !== req.prompt ||
+      issued.maxTokens !== prepared.maxTokens
+    )
+      return {
+        kind: "failed",
+        requestId: null,
+        errorClass: "request_not_prepared",
+        httpStatus: null,
+      };
+    this.#issued.delete(prepared); // one preparation, one call
     let result: ProviderResult;
     try {
-      result = await this.provider.generate(this.config.model, prepared.maxTokens, req);
+      result = await this.provider.generate(this.config.model, issued.maxTokens, issued.req);
     } catch {
       // A provider that throws instead of classifying: the request may have gone out.
       return { kind: "unknown", requestId: null, reason: "provider_error" };
@@ -133,13 +165,21 @@ export function loadGatewayConfig(
   };
   const model = env.LEVYRAIL_MODEL_ID ?? prices.model;
   const maxInputTokens = int("LEVYRAIL_GEN_MAX_INPUT_TOKENS", 90_000);
-  const lowTier = prices.tiers[0]?.maxPromptTokens;
-  if (lowTier !== null && lowTier !== undefined && maxInputTokens >= lowTier)
-    throw new Error(`LEVYRAIL_GEN_MAX_INPUT_TOKENS must stay below ${String(lowTier)}`);
+  assertBelowLowTier(prices, maxInputTokens, "LEVYRAIL_GEN_MAX_INPUT_TOKENS");
   return {
     model,
     prices,
     maxInputTokens,
     maxOutputTokens: int("LEVYRAIL_GEN_MAX_OUTPUT_TOKENS", 4_000),
   };
+}
+
+/**
+ * The input limit must stay below the first price tier's boundary, so every allowed prompt is
+ * priced at the lower tier (spec §2). Checked by the constructor and the loader alike.
+ */
+function assertBelowLowTier(prices: PriceVersion, maxInputTokens: number, name = "maxInputTokens") {
+  const lowTier = prices.tiers[0]?.maxPromptTokens;
+  if (lowTier !== null && lowTier !== undefined && maxInputTokens >= lowTier)
+    throw new Error(`${name} must stay below ${String(lowTier)}`);
 }
