@@ -2,69 +2,88 @@
 
 - Status: **Agreed for implementation** (Brief 22 A5). Deviations change this file first.
 - Sources: blueprint §3 steps 5–6, §4, §7; ADR-001 §3, §4, §6, §8; ADR-001a; ADR-001b (local
-  HTTP sites).
+  HTTP sites); ADR-001c (exits from UNKNOWN, transaction phases, development mode).
 - Builds on LEV-002a (`claim_jobs`, `assert_job_claim`, `finish_job`, `beginDispatch`,
   `jobs_dispatch_end`) and the ports `CmsReader` / `CmsWriter` in `packages/contracts`.
-- Owners: Claude — `packages/db/src/jobs/*`, migration `0014_verification`, `apps/worker/**`,
+- Owners: Claude — `packages/db/src/jobs/*`, migrations `0014_unknown_exits` (LEV-003a) and `0015_verification`
+  (LEV-003b), `apps/worker/**`,
   verifier. Codex — `packages/cms-wordpress/**`, `packages/wordpress-fake/**`, `infra/**`,
   `tests/adversarial/publish-timeout.test.ts`, `tests/adversarial/verifier.test.ts`.
 
 ## 1. Worker loop
 
-One process, many tenants. The loop never holds a transaction open across a network call.
+One process, many tenants. **No database transaction is open during a network call**
+(ADR-001c §2). `withOrg` opens a transaction, so the worker calls it once per database phase
+(T1, T2, …) and never wraps a whole job in one `withOrg`.
 
 ```
 loop:
-  jobs = claimJobs(db, now, LEASE_SECONDS, BATCH)       // no org context; SECURITY DEFINER
-  for job in jobs:  withOrg(db, job.orgId, run(job))    // RLS scope = the job's org
+  jobs = claimJobs(db, now, LEASE_SECONDS, BATCH)   // own transaction; no org context
+  for job in jobs: run(job)                          // each DB phase: withOrg(db, job.orgId, …)
   sleep(POLL_MS) if jobs is empty
 ```
 
 Configuration (environment only): `LEVYRAIL_WORKER_LEASE_SECONDS` (default 60),
 `LEVYRAIL_WORKER_POLL_MS` (1000), `LEVYRAIL_WORKER_BATCH` (10),
 `LEVYRAIL_CMS_TIMEOUT_MS` (15000). Startup refuses `LEASE_SECONDS * 1000 < 3 * CMS_TIMEOUT_MS`,
-so a CMS call ends well before its lease.
+so a CMS call ends well before its lease, and applies the `LEVYRAIL_ENV` checks of ADR-001c §4.
 
 ### 1.1 Dispatch job
 
-| Step | Transaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Events                                                                                                                             |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| D1   | **T1** `beginDispatch` (exists): `assert_job_claim(dispatch)`; re-check authorization, expiry, approval hash, snapshot hash, target, fresh draft read (status, `modified_gmt`, digest). Mismatch → stop (job cancelled by the claimant). Otherwise insert `publish_attempts` row. Commit **before** the CMS call.                                                                                                                                                          | `execution QUEUED → DISPATCHING` (source `dispatch`); or `QUEUED → NOT_STARTED` + `AUTHORIZED → INVALIDATED`/`EXPIRED` with reason |
-| D2   | No transaction. `CmsWriter.publishPost(site, { postId, title, content })` with the snapshot's title and content. Exactly one request; no retry in the adapter, the HTTP client or the worker.                                                                                                                                                                                                                                                                              | –                                                                                                                                  |
-| D3   | **T2** `recordDispatchOutcome(job, attempt, result, now)` (new, `packages/db/src/jobs/outcome.ts`): `assert_job_claim(dispatch)`; one execution event; `finish_job(dispatch, 'done', token)`; plus a `verify` job (succeeded) or a `reconcile` job (unknown). If the assert fails (lease lost during D2), T2 writes nothing and the worker drops the result: `claim_jobs` has already moved the action to `UNKNOWN` with a reconcile job, which reads the same truth back. | `execution DISPATCHING → SUCCEEDED / FAILED / UNKNOWN` (source `dispatch`), `data` = outcome (§2)                                  |
+| Phase | Database scope                                                                                                                                                                                                                                                                                                                                                                                                            | Events                                                                                                                             |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| D0    | Claim: `claim_jobs` (its own transaction). Returns `job_id`, `org_id`, `action_id`, `claim_token`.                                                                                                                                                                                                                                                                                                                        | –                                                                                                                                  |
+| D1    | **No transaction.** Load the target with a short read-only `withOrg` (site ref, post id), then `CmsReader.readPost` of the draft: the **fresh draft read**.                                                                                                                                                                                                                                                               | –                                                                                                                                  |
+| D2    | **T1** `withOrg` → `beginDispatch(tx, { job, claimToken, draftRead }, now)`: `assert_job_claim(dispatch)` (locks the job), lock the action, re-check authorization, expiry, approval hash = snapshot hash, recomputed snapshot hash, target, then compare `draftRead` with `draft_version` and `source_draft_digest`. Mismatch → stop. Otherwise `QUEUED → DISPATCHING` and the `publish_attempts` row. **Commit.**       | `execution QUEUED → DISPATCHING` (source `dispatch`); or `QUEUED → NOT_STARTED` + `AUTHORIZED → INVALIDATED`/`EXPIRED` with reason |
+| D3    | **No transaction.** `CmsWriter.publishPost(site, { postId, title, content })` with the snapshot's title and content, called only after T1 has committed. Exactly one request; no retry in the adapter, the HTTP client or the worker.                                                                                                                                                                                     | –                                                                                                                                  |
+| D4    | **T2** `withOrg` → `recordDispatchOutcome(tx, job, attempt, result, now)` (new, `packages/db/src/jobs/outcome.ts`): `assert_job_claim(dispatch)`; one execution event; `finish_job(dispatch, 'done', token)`; plus a `verify` job (succeeded) or a `reconcile` job (unknown). If the assert fails (lease lost during D3), T2 writes nothing: `claim_jobs` has already moved the action to `UNKNOWN` with a reconcile job. | `execution DISPATCHING → SUCCEEDED / FAILED / UNKNOWN` (source `dispatch`), `data` = outcome (§2)                                  |
 
-A crash between D1 and D3 is the lease-expiry case of ADR-001a §3 (attempt exists →
-`UNKNOWN` + reconcile). A repeated delivery of the same claim after D1 is skipped and keeps
-the job claimed (#59 at 728e043).
+- `beginDispatch` of #59 reads the draft inside its transaction; LEV-003a changes it to take
+  `draftRead` as an argument (the claim and snapshot checks stay inside T1). The read is taken
+  before the lock: an edit between D1 and D3 is not detected at dispatch, but the verifier's
+  content hash catches it (§1.3).
+- A crash between D2 and D4 is the lease-expiry case of ADR-001a §3 (attempt exists →
+  `UNKNOWN` + reconcile). A repeated delivery of the same claim after D2 is skipped and keeps
+  the job claimed (#59).
 
-### 1.2 Reconcile job (read-only; ADR-001 §6, ADR-001a §3)
+### 1.2 Reconcile job (read-only; ADR-001c §1)
 
-| Step | Transaction                                                                                                                                                                                                                     | Events                                                                              |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| R1   | No transaction. `CmsReader.readPost(site, postId)` (`context=edit`). Never `publishPost`: the reconcile path has no `CmsWriter` in scope (the function signature takes only a reader; a test asserts the fake's write counter). | –                                                                                   |
-| R2   | **T** `recordReconcile(job, read, now)`: `assert_job_claim(reconcile)`; decide (below); `finish_job(reconcile, 'done')`; on `SUCCEEDED` add a `verify` job.                                                                     | `execution UNKNOWN → SUCCEEDED` or `UNKNOWN → FAILED` (source `reconcile`), or none |
+| Phase | Database scope                                                                                                                                                                                            | Events                                                       |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| R1    | **No transaction.** `CmsReader.readPost(site, postId)` (`context=edit`). The reconcile code path has no `CmsWriter` in scope (its function takes only a reader; a test asserts the fake's write counter). | –                                                            |
+| R2    | **T** `withOrg` → `recordReconcile(tx, job, read, now)`: `assert_job_claim(reconcile)`; decide (below); `finish_job(reconcile, 'done')`; next job.                                                        | `execution UNKNOWN → SUCCEEDED` (source `reconcile`) or none |
 
-Decision on the read:
+Decision on the read (ADR-001c §1):
 
-| Read result                                                                                     | Outcome                                                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `status = publish` and `cmsContentHash(title, content)` = hash of the snapshot's title/content  | `UNKNOWN → SUCCEEDED`, reason `reconciled_published`; queue `verify`                                                                                                                                                     |
-| `status = draft`, `modified_gmt = draft_version` and digest = `source_draft_digest` (untouched) | `UNKNOWN → FAILED`, reason `not_written`; re-dispatch only by a recorded operator decision                                                                                                                               |
-| anything else (published with other content, trashed, other status, edited draft)               | no event; execution stays `UNKNOWN`; job done; receipt shows `manual_check_required`                                                                                                                                     |
-| read failed (network, 5xx, timeout, auth)                                                       | no event; job **not** finished: the lease expires and `claim_jobs` claims the same reconcile job again (reads are safe to repeat). After `claims ≥ 5`, finish it `done` and leave `UNKNOWN` with `manual_check_required` |
+| Read result                                                                                    | Outcome                                                                                          |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `status = publish` and `cmsContentHash(title, content)` = hash of the snapshot's title/content | `UNKNOWN → SUCCEEDED`, reason `reconciled_published`; queue `verify`                             |
+| untouched draft (`status = draft`, same `modified_gmt` and digest)                             | **no event; stays `UNKNOWN`.** The first write may still land. Next `reconcile` job with backoff |
+| anything else (other content, trashed, other status, edited draft)                             | no event; stays `UNKNOWN`; next `reconcile` job with backoff                                     |
+| read failed (network, 5xx, timeout, auth)                                                      | no event; stays `UNKNOWN`; next `reconcile` job with backoff                                     |
 
-### 1.3 Verify job (read-only; ADR-001 §8)
+Backoff: at most 5 `reconcile` jobs per action, `run_after` 1, 5, 15, 60, 240 minutes after the
+previous one. After the fifth without a conclusion, no job remains: the receipt shows
+`manual_check_required` ("cần kiểm tra thủ công"). `UNKNOWN → FAILED` happens only by a recorded
+operator decision (`source = 'operator'`, user actor, reason `confirmed_not_written`); migration
+`0014` makes the database refuse it from any other source.
 
-| Step | Transaction                                                                                                                                                                      | Events                                                                                                    |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| V1   | No transaction. `rest_readback`: `CmsReader.readPost` with the technical account.                                                                                                | –                                                                                                         |
-| V2   | No transaction. `public_url`: anonymous `GET` of `link` from V1 (rules of ADR-001 §8 and ADR-001b).                                                                              | –                                                                                                         |
-| V3   | **T** `recordVerification(job, checks, now)`: `assert_job_claim(verify)`; insert one `verification_results` row per check; one verification event; `finish_job(verify, 'done')`. | `verification <current> → VERIFIED / FAILED / UNKNOWN` (source `verifier`), `data` = `{ results: [ids] }` |
+### 1.3 Verify job (read-only; ADR-001 §8, ADR-001c §3)
 
-`VERIFIED` only if both checks pass and both rows are stored. `FAILED` if either check proves
-wrong post, wrong content or not published. Otherwise `UNKNOWN`. A re-verify (operator, later
-ticket) queues a new `verify` job; it never touches execution. Verification events are allowed
-after `closed_at` (ADR-001 §3).
+| Phase | Database scope                                                                                                                                                                            | Events                                                                                                    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| V1    | **No transaction.** `rest_readback`: `CmsReader.readPost` with the technical account.                                                                                                     | –                                                                                                         |
+| V2    | **No transaction.** `public_url`: anonymous `GET` of `link` from V1 (ADR-001 §8, ADR-001c §4).                                                                                            | –                                                                                                         |
+| V3    | **T** `withOrg` → `recordVerification(tx, job, checks, now)`: `assert_job_claim(verify)`; one `verification_results` row per check; one verification event; `finish_job(verify, 'done')`. | `verification <current> → VERIFIED / FAILED / UNKNOWN` (source `verifier`), `data` = `{ results: [ids] }` |
+
+- `VERIFIED`: both checks `pass` and both rows stored.
+- `FAILED` (positive evidence): read-back `status ≠ publish`, read-back content hash ≠ snapshot,
+  or a public page whose marker names **another** post id.
+- `UNKNOWN` (could not decide): any check error, an error status on the public link, a page
+  **without** the marker, or read-back data too incomplete to compare.
+- Execution and verification are independent in every case. A re-verify (operator, later ticket)
+  queues a new `verify` job; it never touches execution. Verification events are allowed after
+  `closed_at` (ADR-001 §3).
 
 ## 2. Adapter outcome → execution
 
@@ -86,7 +105,7 @@ attempt's outcome is the `data.outcome` of this event (`publish_attempts` is app
 
 ## 3. `verification_results.evidence`
 
-Migration `0014_verification` adds `verification_results` as sketched in ADR-001 §4: `id`,
+Migration `0015_verification` (LEV-003b) adds `verification_results` as sketched in ADR-001 §4: `id`,
 `org_id`, `action_id` (same-org trigger), `job_id`, `check` (`rest_readback` | `public_url`),
 `result` (`pass` | `fail` | `unknown`), `evidence jsonb`, `checked_at`, `recorded_at`; RLS via
 `app_org_visible`; append-only; no secrets or bodies in `evidence`.
@@ -126,9 +145,12 @@ Migration `0014_verification` adds `verification_results` as sketched in ADR-001
 }
 ```
 
-Result: `pass` when every `checks`/`markers` value is true and `error` is null; `fail` when the
-read completed and proves a wrong post, a non-published status, different content or a missing
-marker; `unknown` when `error` is not null.
+Result per row (ADR-001c §3): `pass` when every `checks`/`markers` value is true and `error` is
+null; `fail` only on positive evidence — `status ≠ publish`, content hash ≠ expected, or a
+`postid-<n>` marker naming another post (`markers.postid_class = "other"`); `unknown` when
+`error` is not null, the public link answers an error status, the marker is missing
+(`markers.postid_class = false`) or data is too incomplete to compare. `markers.postid_class` is
+`true` (this post), `false` (absent) or `"other"` (another post id).
 
 ## 4. Local WordPress over HTTP vs `cms_sites.base_url` HTTPS
 
@@ -149,41 +171,61 @@ addresses in the public check.
 
 **Decision: B.** No schema change, the HTTPS CHECK stays for every environment, and the only
 exception is an exact host list that cannot be set in staging or production. Recorded in
-ADR-001b. Codex: proxy and CA in `infra/` (`LEV-003 tests` PR); Claude: the startup check and the
-allowance in the verifier and the adapter's site guard.
+ADR-001b, **amended by ADR-001c §4**: development mode only for `LEVYRAIL_ENV=development` exactly
+(unknown values refuse to start, unset = production); HTTPS and certificate checks always on,
+also after redirects; link-local always blocked; development CA only in development. Codex:
+proxy and CA in `infra/` (#80) and the adapter guard (#77); Claude: the startup check in API
+and worker and the verifier.
 
 ## 5. Tests
 
-### 5.1 Claude
+LEV-003 is split: **LEV-003a** = worker dispatch and reconcile, migration `0014_unknown_exits`;
+**LEV-003b** = verifier and `0015_verification`.
+
+### 5.1 agentA (Claude)
 
 `packages/db/test/` (PGlite + real-Postgres group, two tenants, two sites each):
 
-- `jobs-outcome.test.ts`: each `CmsWriteResult` kind → event, job, next job (§2); T2 with a lost
-  lease writes nothing; dispatch job finished together with the outcome only.
-- `jobs-reconcile.test.ts`: the four read results of §1.2; a failed read keeps the job and is
-  re-claimed; `claims ≥ 5` stops with `manual_check_required`; no path calls a writer.
-- `jobs-verify.test.ts`: `VERIFIED` only with two `pass` rows; `FAILED` and `UNKNOWN` cases;
-  verification after `closed_at`; rows of tenant A invisible to B.
-- `0014` schema: RLS, append-only, same-org trigger, two-tenant visibility.
+- `jobs-outcome.test.ts` (003a): each `CmsWriteResult` kind → event, job, next job (§2); T2 with
+  a lost lease writes nothing; the dispatch job ends only together with the outcome.
+- `jobs-reconcile.test.ts` (003a): every row of the §1.2 table; an untouched draft keeps
+  `UNKNOWN` and schedules the next reconcile; after five, `manual_check_required`; no path calls
+  a writer.
+- `unknown-exits.pg.test.ts` (003a, migration 0014): `UNKNOWN → FAILED` with source `reconcile`
+  or `dispatch`, or without a user actor, is refused; with an operator user and
+  `confirmed_not_written` it commits; `UNKNOWN → SUCCEEDED` from a source other than `reconcile`
+  is refused.
+- `jobs-verify.test.ts` (003b): `VERIFIED` only with two `pass` rows; `FAILED` only on positive
+  evidence; missing marker → `UNKNOWN`; verification after `closed_at`; tenant B cannot see A's
+  rows. `0015` schema: RLS, append-only, same-org trigger.
 
-`apps/worker/test/` (with `packages/wordpress-fake`):
+`apps/worker/test/` (003a, `packages/wordpress-fake` with two sites, real Postgres):
 
-- main flow on two sites of two tenants: one write per action, `SUCCEEDED` + `VERIFIED`;
-- worker killed between D1 and D3 (fake clock) → `UNKNOWN`, reconcile, `SUCCEEDED`, verify; the
-  fake's write counter stays 1;
-- startup refuses a lease shorter than 3 × CMS timeout and refuses
-  `LEVYRAIL_DEV_PRIVATE_HOSTS` with `LEVYRAIL_ENV=production|staging`.
+- write then timeout → `UNKNOWN` → reconcile → `SUCCEEDED`; write counter 1;
+- **held write** (Codex, #73): the fake holds the first write; reconcile sees the untouched
+  draft → still `UNKNOWN`, no `FAILED`; release the write; the next reconcile sees the post →
+  `SUCCEEDED`; write counter 1;
+- definite pre-write rejection → `FAILED`; write counter unchanged;
+- lease expires while `DISPATCHING` → `UNKNOWN` + reconcile; no second write;
+- a second connection sees the `publish_attempts` row before the writer is called;
+- startup refuses a lease shorter than 3 × CMS timeout, an unknown `LEVYRAIL_ENV`, and
+  `LEVYRAIL_DEV_PRIVATE_HOSTS` or `NODE_EXTRA_CA_CERTS` outside `development`.
 
-### 5.2 Codex
+### 5.2 agentB (Codex)
 
 - `tests/adversarial/publish-timeout.test.ts`: fake writes then times out; fake writes then
-  resets; worker restart mid-dispatch; duplicate job delivery; slow CMS beyond the lease — in
-  all cases the write counter is 1 and execution ends `SUCCEEDED` or stays `UNKNOWN`
-  (blueprint §7 "CMS đã publish nhưng timeout hoặc worker khởi động lại").
-- `tests/adversarial/verifier.test.ts`: publish OK but public page 404/500; wrong post id in the
-  page; content changed after publish; redirect to a host off the allowlist; redirect chain > 3;
-  body > 2 MB; DNS answer private/loopback without the dev allowance; re-verify never calls the
-  writer (blueprint §7 "Publication response thành công, verifier thấy trang lỗi").
+  resets; **fake holds the write past one or more reconciles, then releases it**; worker restart
+  mid-dispatch; duplicate job delivery; slow CMS beyond the lease — in all cases the write
+  counter is 1, execution ends `SUCCEEDED` or stays `UNKNOWN`, never `FAILED` without an
+  operator event (blueprint §7 "CMS đã publish nhưng timeout hoặc worker khởi động lại").
+- `tests/adversarial/verifier.test.ts` (003b): publish OK but public page 404/500 (`UNKNOWN`);
+  page marker of another post (`FAILED`); page without marker (`UNKNOWN`); content changed after
+  publish (`FAILED`); redirect off the allowlist; redirect to `http://`; redirect chain > 3;
+  body > 2 MB; private/loopback DNS answer without the dev allowance; link-local answer **with**
+  the dev allowance (blocked); re-verify never calls the writer (blueprint §7 "Publication
+  response thành công, verifier thấy trang lỗi").
+- `packages/cms-wordpress` tests (#77): the adapter refuses an explicit `ca` and dev hosts
+  outside `LEVYRAIL_ENV=development`; link-local blocked for a dev host.
 - Smoke in compose: one post published and verified on each of the two sites.
 
 ## 6. Not in LEV-003
