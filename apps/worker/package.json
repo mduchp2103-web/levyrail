@@ -1,0 +1,20 @@
+{
+  "name": "@levyrail/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Levyrail worker: dispatch and read-only reconciliation of action jobs (LEV-003a).",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/db": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16"
+  }
+}

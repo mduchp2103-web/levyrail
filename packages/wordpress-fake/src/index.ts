@@ -6,6 +6,14 @@ import { URL } from "node:url";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((finish) => {
+    resolve = finish;
+  });
+  return { promise, resolve };
+}
+
 function matchesCredential(header: string | undefined, expected: Buffer) {
   const supplied = Buffer.from(header ?? "");
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
@@ -45,12 +53,35 @@ function postBody(post: Post, origin: string) {
  */
 type Post = { id: number; title: string; content: string; status: string; modifiedGmt: string };
 type PublicMode =
-  "normal" | "not-found" | "different-content" | "missing-marker" | "foreign-redirect";
+  | "normal"
+  | "not-found"
+  | "different-content"
+  | "missing-marker"
+  | "foreign-redirect"
+  | "oversized"
+  | "four-redirects"
+  | "loopback-redirect"
+  | "http-redirect"
+  | "wrong-marker"
+  | "different-title"
+  | "server-error";
+type WriteMode =
+  | "normal"
+  | "drop"
+  | "reject"
+  | "applied-500"
+  | "reset"
+  | { delayMs: number }
+  | { wait: Promise<boolean>; received: () => void; applied: () => void };
+type RestReadMode = "normal" | "draft" | "server-error" | "reset" | "drop";
+type RequestEntry = Readonly<{ method: string; path: string }>;
 type SiteState = {
   posts: Map<number, Post>;
   credential: Buffer;
   writes: number;
-  nextWrite: "normal" | "drop" | "reject";
+  nextWrite: WriteMode;
+  requests: RequestEntry[];
+  restReadMode: RestReadMode;
   publicMode: PublicMode;
 };
 type SiteSeed = {
@@ -68,7 +99,7 @@ function escapeHtml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-function servePublic(response: ServerResponse, site: SiteState, postId: number): void {
+function servePublic(response: ServerResponse, site: SiteState, postId: number, url: URL): void {
   const post = site.posts.get(postId);
   if (post?.status !== "publish" || site.publicMode === "not-found") {
     response.writeHead(404).end();
@@ -78,11 +109,30 @@ function servePublic(response: ServerResponse, site: SiteState, postId: number):
     response.writeHead(302, { location: "https://foreign.example.invalid/" }).end();
     return;
   }
-  const marker = site.publicMode === "missing-marker" ? "" : ` class="postid-${post.id}"`;
-  const title = escapeHtml(post.title);
+  if (site.publicMode === "server-error") {
+    response.writeHead(500).end();
+    return;
+  }
+  if (site.publicMode === "loopback-redirect" || site.publicMode === "http-redirect") {
+    const target =
+      site.publicMode === "loopback-redirect" ? "https://127.0.0.2" : "http://localhost";
+    response.writeHead(302, { location: target + url.pathname }).end();
+    return;
+  }
+  if (site.publicMode === "four-redirects") {
+    const hop = Number(url.searchParams.get("fixture-hop"));
+    if (Number.isInteger(hop) && hop >= 0 && hop < 4) {
+      response.writeHead(302, { location: `${url.pathname}?fixture-hop=${hop + 1}` }).end();
+      return;
+    }
+  }
+  const markerId = site.publicMode === "wrong-marker" ? post.id + 1 : post.id;
+  const marker = site.publicMode === "missing-marker" ? "" : ` class="postid-${markerId}"`;
+  const title = site.publicMode === "different-title" ? "Different title" : escapeHtml(post.title);
   const content =
     site.publicMode === "different-content" ? "Different content" : escapeHtml(post.content);
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  if (site.publicMode === "oversized") response.write("x".repeat(2 * 1024 * 1024 + 1));
   response.end(
     `<!doctype html><html><head><title>${title}</title></head><body${marker}><h1>${title}</h1><article>${content}</article></body></html>`,
   );
@@ -112,27 +162,30 @@ export async function startWordPressFake({
       posts,
       credential: Buffer.from(`Basic ${credentials}`),
       writes: 0,
+      requests: [],
+      restReadMode: "normal",
       nextWrite: "normal",
       publicMode: "normal",
     });
   }
 
   let origin = "";
+  const closing = deferred<false>();
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const path = new URL(request.url ?? "/", origin).pathname;
+    const url = new URL(request.url ?? "/", origin);
+    const path = url.pathname;
+    const siteId = path.split("/")[1] ?? "";
+    const state = states.get(siteId);
+    state?.requests.push({ method: request.method ?? "", path });
     const publicPath = /^\/([a-z0-9-]+)\/published\/(\d+)\/$/.exec(path);
-    if (request.method === "GET" && publicPath?.[1] !== undefined) {
-      const publicSite = states.get(publicPath[1]);
-      if (publicSite) {
-        servePublic(response, publicSite, Number(publicPath[2]));
-        return;
-      }
+    if (request.method === "GET" && publicPath && state) {
+      servePublic(response, state, Number(publicPath[2]), url);
+      return;
     }
     const match = /^\/([a-z0-9-]+)\/(?:wp-json\/)?wp\/v2\/posts\/(\d+)\/?$/.exec(path);
-    const siteId = match?.[1];
-    const state = siteId === undefined ? undefined : states.get(siteId);
     const post = state?.posts.get(Number(match?.[2]));
-    if (!state || !post) {
+    const editRead = request.method === "GET" && url.searchParams.get("context") === "edit";
+    if (!match || !state || (!post && !editRead)) {
       send(response, 404, { code: "rest_post_invalid_id" });
       return;
     }
@@ -140,9 +193,31 @@ export async function startWordPressFake({
       send(response, 401, { code: "incorrect_password" });
       return;
     }
+    if (!post) {
+      send(response, 404, { code: "rest_post_invalid_id" });
+      return;
+    }
     const siteOrigin = `${origin}/${siteId}`;
     if (request.method === "GET") {
-      send(response, 200, postBody(post, siteOrigin));
+      switch (state.restReadMode) {
+        case "server-error":
+          send(response, 500, { code: "fixture_read_response_error" });
+          break;
+        case "reset":
+          response.socket?.resetAndDestroy();
+          break;
+        case "drop":
+          break;
+        default:
+          send(
+            response,
+            200,
+            postBody(
+              state.restReadMode === "draft" ? { ...post, status: "draft" } : post,
+              siteOrigin,
+            ),
+          );
+      }
       return;
     }
     if (request.method !== "POST") {
@@ -175,6 +250,10 @@ export async function startWordPressFake({
       send(response, 403, { code: "rest_cannot_edit" });
       return;
     }
+    if (typeof mode === "object" && "wait" in mode) {
+      mode.received();
+      if (!(await Promise.race([mode.wait, closing.promise]))) return;
+    }
     Object.assign(post, {
       title: payload.title ?? post.title,
       content: payload.content ?? post.content,
@@ -182,8 +261,27 @@ export async function startWordPressFake({
       modifiedGmt: now().toISOString().slice(0, 19),
     });
     state.writes++;
+    if (typeof mode === "object" && "applied" in mode) mode.applied();
     if (mode === "drop") return;
-    send(response, 200, postBody(post, siteOrigin));
+    if (mode === "reset") {
+      response.socket?.resetAndDestroy();
+      return;
+    }
+    if (mode === "applied-500") {
+      send(response, 500, { code: "fixture_write_response_error" });
+      return;
+    }
+    const result = postBody(post, siteOrigin);
+    if (typeof mode === "object" && "delayMs" in mode) {
+      const timer = setTimeout(() => {
+        send(response, 200, result);
+      }, mode.delayMs);
+      response.once("close", () => {
+        clearTimeout(timer);
+      });
+      return;
+    }
+    if (!response.destroyed) send(response, 200, result);
   }
 
   const server = createServer((request, response) => {
@@ -216,10 +314,46 @@ export async function startWordPressFake({
     rejectNextWrite(id: string) {
       siteState(id).nextWrite = "reject";
     },
+    setNextWriteMode(id: string, mode: "applied-500" | "reset" | { delayMs: number }) {
+      siteState(id).nextWrite = mode;
+    },
+    holdNextWrite(id: string) {
+      const gate = deferred<boolean>();
+      const start = deferred<undefined>();
+      const finish = deferred<undefined>();
+      siteState(id).nextWrite = {
+        wait: gate.promise,
+        received: () => {
+          start.resolve(undefined);
+        },
+        applied: () => {
+          finish.resolve(undefined);
+        },
+      };
+      return {
+        received: start.promise,
+        release: () => {
+          gate.resolve(true);
+        },
+        applied: finish.promise,
+      };
+    },
+    setRestReadMode(id: string, mode: RestReadMode) {
+      siteState(id).restReadMode = mode;
+    },
+    editPostInSameSecond(id: string, postId: number, content: string) {
+      const post = siteState(id).posts.get(postId);
+      if (!post) throw new Error("Unknown fixture post");
+      post.content = content;
+    },
+    // Snapshot only methods and paths. Never capture credentials, queries or content.
+    requestLog: (id: string): readonly RequestEntry[] =>
+      siteState(id).requests.map((entry) => ({ ...entry })),
     setPublicMode(id: string, mode: PublicMode) {
       siteState(id).publicMode = mode;
     },
     async close() {
+      closing.resolve(false);
       const closed = once(server, "close");
       server.close();
       server.closeAllConnections();

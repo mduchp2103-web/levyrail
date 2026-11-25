@@ -109,3 +109,173 @@ test("definitely rejected writes preserve the draft and counters", async () => {
     assert.equal(server.writeCount(site), 0);
   }
 });
+
+test.each(["applied-500", "reset", "delay"] as const)(
+  "applies one write before a %s response without affecting the other site",
+  async (mode) => {
+    const { server, call } = await fixture();
+    server.setNextWriteMode("tenant-a", mode === "delay" ? { delayMs: 10_000 } : mode);
+    const body = { status: "publish", content: "Applied" };
+    if (mode === "reset") {
+      await assert.rejects(call("tenant-a", { body }), { name: "TypeError" });
+    } else if (mode === "delay") {
+      await assert.rejects(call("tenant-a", { body, signal: AbortSignal.timeout(750) }), {
+        name: "TimeoutError",
+      });
+    } else {
+      assert.equal((await call("tenant-a", { body })).status, 500);
+    }
+    const a = (await (await call("tenant-a")).json()) as PostResponse;
+    assert.equal(a.status, "publish");
+    assert.equal(a.content.raw, "Applied");
+    assert.equal(server.writeCount("tenant-a"), 1);
+    assert.deepEqual(server.requestLog("tenant-a"), [
+      { method: "POST", path: "/tenant-a/wp-json/wp/v2/posts/1" },
+      { method: "GET", path: "/tenant-a/wp-json/wp/v2/posts/1" },
+    ]);
+    assert.equal(server.writeCount("tenant-b"), 0);
+    assert.deepEqual(server.requestLog("tenant-b"), []);
+    assert.equal((await call("tenant-b", { body })).status, 200);
+    assert.equal((await call("tenant-a", { body })).status, 200);
+  },
+);
+
+test("holds the first write across read-back until released", async () => {
+  const { server, call } = await fixture();
+  const hold = server.holdNextWrite("tenant-a");
+  const connection = new AbortController();
+  const write = assert.rejects(
+    call("tenant-a", { body: { status: "publish" }, signal: connection.signal }),
+    { name: "AbortError" },
+  );
+  await hold.received;
+  connection.abort();
+  await write;
+  for (let i = 0; i < 2; i++) {
+    const draft = (await (await call("tenant-a")).json()) as PostResponse;
+    assert.equal(draft.status, "draft");
+    assert.equal(server.writeCount("tenant-a"), 0);
+  }
+  assert.equal((await call("tenant-b", { body: { status: "publish" } })).status, 200);
+  hold.release();
+  await hold.applied;
+  const published = (await (await call("tenant-a")).json()) as PostResponse;
+  assert.equal(published.status, "publish");
+  assert.equal(server.writeCount("tenant-a"), 1);
+  assert.equal(server.writeCount("tenant-b"), 1);
+});
+
+test("can return a draft on read-back or edit content without changing modified_gmt", async () => {
+  const { server, call } = await fixture();
+  const body = { status: "publish", content: "Original" };
+  server.setRestReadMode("tenant-a", "draft");
+  for (const site of ["tenant-a", "tenant-b"]) {
+    const written = (await (await call(site, { body })).json()) as PostResponse;
+    const read = (await (await call(site)).json()) as PostResponse;
+    assert.equal(written.status, "publish");
+    assert.equal(read.status, site === "tenant-a" ? "draft" : "publish");
+  }
+  server.setRestReadMode("tenant-a", "normal");
+  const before = (await (await call("tenant-a")).json()) as PostResponse;
+  server.editPostInSameSecond("tenant-a", 1, "Edited");
+  const after = (await (await call("tenant-a")).json()) as PostResponse;
+  const other = (await (await call("tenant-b")).json()) as PostResponse;
+  assert.equal(after.status, "publish");
+  assert.equal(after.modified_gmt, before.modified_gmt);
+  assert.equal(after.content.raw, "Edited");
+  assert.equal(other.content.raw, "Original");
+  assert.equal(server.writeCount("tenant-a"), 1);
+});
+
+test("scopes additional public verification modes to one site", async () => {
+  const { server, call } = await fixture();
+  const a = (await (
+    await call("tenant-a", { body: { status: "publish", title: "A" } })
+  ).json()) as PostResponse;
+  const b = (await (
+    await call("tenant-b", { body: { status: "publish", title: "B" } })
+  ).json()) as PostResponse;
+  const modes = [
+    "oversized",
+    "four-redirects",
+    "loopback-redirect",
+    "http-redirect",
+    "wrong-marker",
+    "different-title",
+    "server-error",
+  ] as const;
+  for (const mode of modes) {
+    server.setPublicMode("tenant-a", mode);
+    const response = await fetch(a.link, { redirect: "manual" });
+    switch (mode) {
+      case "oversized":
+        assert.ok((await response.arrayBuffer()).byteLength > 2 * 1024 * 1024);
+        break;
+      case "four-redirects": {
+        let hop = response;
+        for (let i = 0; i < 4; i++) {
+          assert.equal(hop.status, 302);
+          const location = hop.headers.get("location");
+          assert.ok(location);
+          hop = await fetch(new URL(location, a.link), { redirect: "manual" });
+        }
+        assert.equal(hop.status, 200);
+        await hop.text();
+        break;
+      }
+      case "loopback-redirect":
+        assert.equal(response.status, 302);
+        assert.match(response.headers.get("location") ?? "", /^https:\/\/127\.0\.0\.2\//);
+        break;
+      case "http-redirect":
+        assert.equal(response.status, 302);
+        assert.match(response.headers.get("location") ?? "", /^http:\/\/localhost\//);
+        break;
+      case "wrong-marker":
+        assert.match(await response.text(), /class="postid-2"/);
+        break;
+      case "different-title":
+        assert.match(await response.text(), /<title>Different title<\/title>/);
+        break;
+      case "server-error":
+        assert.equal(response.status, 500);
+        break;
+    }
+    const other = await fetch(b.link, { redirect: "manual" });
+    assert.equal(other.status, 200);
+    assert.match(await other.text(), /class="postid-1".*<h1>B<\/h1>/);
+  }
+  assert.equal(server.writeCount("tenant-a"), 1);
+  assert.equal(server.writeCount("tenant-b"), 1);
+});
+
+test("authenticates edit-context reads before revealing whether a post exists", async () => {
+  const { server } = await fixture();
+  for (const site of ["tenant-a", "tenant-b"]) {
+    const base = `${server.siteUrl(site)}/wp-json/wp/v2/posts`;
+    assert.equal((await fetch(`${base}/1?context=edit`)).status, 401);
+    assert.equal((await fetch(`${base}/999?context=edit`)).status, 401);
+    const authorization = `Basic ${Buffer.from(`technical:${site}`).toString("base64")}`;
+    assert.equal(
+      (await fetch(`${base}/999?context=edit`, { headers: { authorization } })).status,
+      404,
+    );
+  }
+});
+
+test("isolates REST read failures without applying any writes", async () => {
+  const { server, call } = await fixture();
+  server.setRestReadMode("tenant-a", "server-error");
+  assert.equal((await call("tenant-a")).status, 500);
+  assert.equal((await call("tenant-b")).status, 200);
+  server.setRestReadMode("tenant-a", "reset");
+  await assert.rejects(call("tenant-a"), { name: "TypeError" });
+  assert.equal((await call("tenant-b")).status, 200);
+  server.setRestReadMode("tenant-a", "drop");
+  await assert.rejects(call("tenant-a", { signal: AbortSignal.timeout(750) }), {
+    name: "TimeoutError",
+  });
+  assert.equal((await call("tenant-b")).status, 200);
+  assert.equal(server.writeCount("tenant-a"), 0);
+  assert.equal(server.writeCount("tenant-b"), 0);
+});
