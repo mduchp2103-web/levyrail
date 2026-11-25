@@ -1,11 +1,67 @@
 # Levyrail local integration stack
 
-Copy `.env.example` to `.env` in this directory and fill in the three database passwords. Run `docker compose up -d --wait` and `./seed-wordpress.sh 3`. The seed adds three empty-content drafts per site and writes post IDs and per-site credentials into a private, Git-ignored directory printed at the end. Re-running adds fresh drafts and application passwords. Revoke old application passwords when they are no longer needed.
+From `infra/`, copy `.env.example` to `.env` and fill in the three database passwords.
+Set `LEVYRAIL_DEV_CA_PATH` to the absolute path of `.seed/https/ca.crt` in
+this directory. Run `pwd` from `infra/` to get the absolute directory. The setup
+uses Docker Compose and OpenSSL.
 
-Site A and site B use separate WordPress volumes and table prefixes within the local MariaDB service. Post IDs can overlap across sites. The technical users have the Author role and own their draft pools. PostgreSQL 17 is exposed to the host on loopback for app development. Use a separate, restricted runtime role once application migrations are installed.
+```sh
+./setup-https.sh
+docker compose up -d --wait
+./seed-wordpress.sh 3
+```
 
-The default endpoints use loopback HTTP for local development. WordPress enables Application Passwords in its local environment. To use local HTTPS, put a reverse proxy with trusted development certificates in front of both sites, set `WORDPRESS_A_URL` and `WORDPRESS_B_URL` to their HTTPS origins before seeding, and configure WordPress to recognize HTTPS behind the trusted proxy. Ensure the host and worker can resolve both origins, and trust the same development CA. Keep the loopback ports private.
+The proxy serves site A at `https://wp-a.localhost:8443` and site B at
+`https://wp-b.localhost:8444`. All published ports bind to `127.0.0.1`.
+The setup script keeps the development CA and site certificates under Git-ignored
+`.seed/https/`. The proxy mounts only the two site certificates and their keys.
 
-The `action-control` profile reserves API and worker service names for LEV-002/003 images. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and `LEVYRAIL_DATABASE_URL` before enabling it. The Postgres hostname from those containers is `postgres`. Supply CMS credentials through the server credential resolver using distinct references for each site.
+The seed sets both WordPress URL options to the site's HTTPS origin, including on
+existing volumes. Each site has its own volume, table prefix, Author account and
+draft pool. The seed adds three drafts per site and saves their IDs and each
+site's credentials in the private `.seed/run.*` directory it prints. It also
+creates one public smoke-check post per site. Re-running adds fresh drafts and
+Application Passwords. Revoke old Application Passwords when they are no longer
+needed.
 
-Staging and production must use HTTPS. Loopback HTTP works only because `WP_ENVIRONMENT_TYPE=local` enables Application Passwords locally.
+Before launching the API or worker with Node on the host, export the following
+from `infra/`. The Compose profile sets the same development variables and
+mounts the host file at the absolute container path in `NODE_EXTRA_CA_CERTS`.
+The Compose network resolves both site
+names to the proxy. For a host Node process, if your system resolver does not
+resolve these names to loopback, add this entry to your local hosts file.
+
+```text
+127.0.0.1 wp-a.localhost wp-b.localhost
+```
+
+```sh
+export NODE_EXTRA_CA_CERTS="$PWD/.seed/https/ca.crt"
+export LEVYRAIL_ENV=development
+export LEVYRAIL_DEV_PRIVATE_HOSTS=wp-a.localhost,wp-b.localhost
+```
+
+Staging and production must use HTTPS with their own trust configuration.
+Keep the development CA and these development settings local.
+
+## Verify both sites
+
+Run the check from `infra/` with curl and Node installed. Pass the directory
+printed by the seed. The REST
+request reads a private draft with that site's Application Password. The public
+request fetches the smoke-check permalink anonymously. The script uses
+`curl --cacert .seed/https/ca.crt` for both reads and exits non-zero if a check fails.
+
+```sh
+./check-stack.sh .seed/run.REPLACE_ME
+```
+
+## API and worker
+
+The `action-control` profile reserves API and worker service names for
+LEV-002/003 images. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and
+`LEVYRAIL_DATABASE_URL` before enabling it. The PostgreSQL hostname inside
+Compose is `postgres`. Compose validates required development variables when
+reading the file, including for the default stack. Use a separate, restricted runtime role once
+the application migrations are installed. Supply CMS credentials through the
+server credential resolver using distinct references for each site.

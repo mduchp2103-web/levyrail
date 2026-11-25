@@ -160,6 +160,8 @@ describe("dispatch", () => {
     expect(await run).toBe("claim_lost");
     expect(await execution(a)).toBe("UNKNOWN");
     expect(await db.select().from(publishAttempts)).toHaveLength(1);
-    expect(cms.writes).toBe(1);
+    // The stale worker re-checks its claim before the write and does not write at all
+    // (this expected 1 before: that write after a lost lease was the bug #105 found).
+    expect(cms.writes).toBe(0);
   });
 });

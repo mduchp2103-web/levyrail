@@ -7,6 +7,17 @@ export type Env = { Variables: { auth: VerifiedApiKey } };
 
 /** `Authorization: Bearer <key>` with the given scope; every failure to authenticate is 401. */
 export function requireScope(deps: ApiDeps, scope: ApiKeyScope): MiddlewareHandler<Env> {
+  return requireScopeFor(deps, () => scope);
+}
+
+/**
+ * Like `requireScope`, but the scope depends on the key (e.g. cancel: `actions:write` for an
+ * agent key, `approvals:decide` for a human key). `null` → 403 for this key.
+ */
+export function requireScopeFor(
+  deps: ApiDeps,
+  scopeOf: (key: VerifiedApiKey) => ApiKeyScope | null,
+): MiddlewareHandler<Env> {
   return async (c, next) => {
     const m = /^Bearer (\S+)$/.exec(c.req.header("Authorization") ?? "");
     if (m?.[1] === undefined)
@@ -19,8 +30,11 @@ export function requireScope(deps: ApiDeps, scope: ApiKeyScope): MiddlewareHandl
         return problemResponse(c, "unauthorized", {}, { "WWW-Authenticate": "Bearer" });
       throw e;
     }
-    if (!key.scopes.includes(scope))
-      return problemResponse(c, "forbidden_scope", { detail: `requires scope ${scope}` });
+    const scope = scopeOf(key);
+    if (scope === null || !key.scopes.includes(scope))
+      return problemResponse(c, "forbidden_scope", {
+        detail: scope === null ? "this key cannot use this route" : `requires scope ${scope}`,
+      });
     c.set("auth", key);
     await next();
     return undefined;
