@@ -22,10 +22,11 @@
      like every event.
 - Every other reconciliation result — untouched draft, edited draft, other content, other
   status, failed read — leaves `UNKNOWN` unchanged and appends no execution event.
-- Reconciliation repeats read-only with backoff while the outcome is open: at most **5**
-  `reconcile` jobs per action (`run_after` = 1, 5, 15, 60, 240 minutes after the previous
-  one); each later job is created when the previous one finishes without a conclusion. After
-  the fifth, no job remains and the action waits for the operator.
+- Reconciliation repeats read-only with backoff while the outcome is open: the first
+  `reconcile` job runs at once, then at most **five** more (`run_after` = 1, 5, 15, 60, 240
+  minutes after the previous one); each later job is created when the previous one finishes
+  without a conclusion. After the last, no job remains and the action waits for the operator.
+  (Wording clarified 2026-11-25; the earlier "at most 5 jobs" contradicted the five delays.)
 - **Re-dispatch** after `FAILED` stays as ADR-001 §3: only through a recorded operator
   decision, never automatically, never from `UNKNOWN`. Its route and how it interacts with
   `closed_at` are decided with the operator routes (dashboard ticket); until then the database
