@@ -12,7 +12,38 @@ x-wordpress: &wordpress
     mariadb:
       condition: service_healthy
 
+x-action-control-env: &action-control-env
+  DATABASE_URL: ${LEVYRAIL_DATABASE_URL:-}
+  NODE_EXTRA_CA_CERTS: /run/levyrail/dev-ca.crt
+  LEVYRAIL_ENV: ${LEVYRAIL_ENV:-development}
+  LEVYRAIL_DEV_PRIVATE_HOSTS: ${LEVYRAIL_DEV_PRIVATE_HOSTS:-wp-a.localhost,wp-b.localhost}
+
 services:
+  proxy:
+    image: caddy:2-alpine
+    environment:
+      NO_PROXY: wordpress-a,wordpress-b
+      no_proxy: wordpress-a,wordpress-b
+    depends_on:
+      - wordpress-a
+      - wordpress-b
+    ports:
+      - "127.0.0.1:8443:8443"
+      - "127.0.0.1:8444:8444"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - type: bind
+        source: ./.seed/https/sites
+        target: /certs
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      default:
+        aliases:
+          - wp-a.localhost
+          - wp-b.localhost
+
   postgres:
     image: postgres:17
     environment:
@@ -49,8 +80,6 @@ services:
     environment:
       <<: *wordpress-env
       WORDPRESS_TABLE_PREFIX: wp_a_
-    ports:
-      - "127.0.0.1:${WORDPRESS_A_PORT:-8081}:80"
     volumes:
       - wordpress-a:/var/www/html
 
@@ -59,36 +88,43 @@ services:
     environment:
       <<: *wordpress-env
       WORDPRESS_TABLE_PREFIX: wp_b_
-    ports:
-      - "127.0.0.1:${WORDPRESS_B_PORT:-8082}:80"
     volumes:
       - wordpress-b:/var/www/html
 
   cli-a:
     image: wordpress:cli-php8.3
+    # Match the owner of the shared volume in the Apache image.
+    user: "33:33"
     profiles: [seed]
     environment:
       <<: *wordpress-env
       WORDPRESS_TABLE_PREFIX: wp_a_
-      SITE_URL: ${WORDPRESS_A_URL:-http://localhost:8081}
+      SITE_URL: https://wp-a.localhost:8443
     volumes:
       - wordpress-a:/var/www/html
 
   cli-b:
     image: wordpress:cli-php8.3
+    user: "33:33"
     profiles: [seed]
     environment:
       <<: *wordpress-env
       WORDPRESS_TABLE_PREFIX: wp_b_
-      SITE_URL: ${WORDPRESS_B_URL:-http://localhost:8082}
+      SITE_URL: https://wp-b.localhost:8444
     volumes:
       - wordpress-b:/var/www/html
 
   api:
     profiles: [action-control]
     image: ${LEVYRAIL_API_IMAGE:-levyrail-api:dev}
-    environment:
-      DATABASE_URL: ${LEVYRAIL_DATABASE_URL:-}
+    environment: *action-control-env
+    volumes:
+      - type: bind
+        source: ./.seed/https/ca.crt
+        target: /run/levyrail/dev-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       postgres:
         condition: service_healthy
@@ -96,8 +132,14 @@ services:
   worker:
     profiles: [action-control]
     image: ${LEVYRAIL_WORKER_IMAGE:-levyrail-worker:dev}
-    environment:
-      DATABASE_URL: ${LEVYRAIL_DATABASE_URL:-}
+    environment: *action-control-env
+    volumes:
+      - type: bind
+        source: ./.seed/https/ca.crt
+        target: /run/levyrail/dev-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       postgres:
         condition: service_healthy
