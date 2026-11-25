@@ -1,13 +1,14 @@
 # LEV-002b — Action and approval API (spec)
 
-- Status: **Agreed for implementation** (Brief 22). Code changes that deviate from this file
-  change this file first, in a docs PR.
+- Status: **Agreed for implementation** (Brief 22; revised in Brief 25 after the Codex review
+  of #72). Code changes that deviate from this file change this file first, in a docs PR.
 - Sources: blueprint `docs/LEVYRAIL_FINAL_VI.md` §3, §4, §5.1, §7; ADR-001 §2, §3, §5, §7, §9,
   §10; ADR-001a; ADR-002 (dashboard uses the generated client).
 - Built on the LEV-002a data layer (`packages/db/src/actions/*`, #58/#59): `openWorkflow`,
-  `proposeAction`, `decideApproval`, `cancelAction`, `readReceipt`. The routes are thin: they
-  authenticate, validate, call one of these inside `withOrg(db, key.orgId, …)` and map the
-  result. No new table or migration.
+  `proposeAction`, `decideApproval`, `cancelAction`, `readReceipt`. The routes authenticate,
+  validate, call one of these inside `withOrg(db, key.orgId, …)` and map the result. The
+  helpers change in LEV-002b where this spec requires it (§1.4 ownership, §1.5 replay order,
+  §2.5/§2.6 natural replay, §2.6 expiry), with their own tests. No new table or migration.
 
 ## 1. Common rules
 
@@ -20,20 +21,38 @@
 3. **Key kind.** _Agent key_ = `agent_id` set; _human key_ = `user_id` set (ADR-001 §10). A
    route that needs the other kind → `403 wrong_principal_kind`, checked **after** the scope.
    Tax-era keys (neither set) never pass an action route.
-4. **Tenant.** Every id in a path or body is looked up under the key's org through RLS. An id of
-   another org, or one that does not exist → `404 not_found`; the two cases are indistinguishable.
-   Same org but another agent's workflow or action (agent keys) → also `404 not_found`.
+4. **Tenant and ownership.** RLS (`app_org_visible`) is the second line, not the rule: an agency
+   (parent) org sees its client orgs through it. Every lookup therefore uses **exact
+   predicates in SQL, in the same transaction as the work**:
+   - all keys: `org_id = key.org_id` (equality, not visibility);
+   - agent keys, additionally: `agent_id = key.agent_id` for workflows and actions — status
+     (2.3), receipt (2.4), cancel (2.5) and propose (2.2, on the workflow);
+   - human keys: every action of `key.org_id` (the client org the key belongs to).
+
+   An id of another org, of another agent of the same org (agent keys), or one that does not
+   exist → `404 not_found`, and nothing is written. **Agency keys** (a key of a parent org)
+   see **no** resource of a client org through these routes: a client's resource requested with
+   an agency key → `404`. Agency access to client resources comes with dashboard sessions and
+   memberships (LEV-006), not with API keys.
+   The 404 body is **generic and identical** in all these cases (§3, "Generic 404").
+
 5. **Idempotency.** Routes that create a resource from agent input require `Idempotency-Key`
    (RFC 9651 string, `parseIdempotencyKey` from contracts). The key is scoped to
    `(org, agent, route)` and stored on the resource itself (ADR-001 §5); the fingerprint covers
    only the stable input (ADR-001 §5, implemented in `openWorkflow` / `proposeAction`).
+   - **Order.** Schema validation (400) → key lookup → only for a **new** key: business checks
+     (expiry window 422, workflow, draft, pool). A replay is answered from the stored resource
+     before any business check, so it returns the original body even after the original
+     offer has expired or with a different, syntactically valid `expires_at`
+     (`expires_at` is not part of the fingerprint, ADR-001 §5).
    - first request → `201` + body;
    - same key, same fingerprint → `200` + **the same body** as the 201 (byte-equal JSON after
      JCS). Response bodies of create routes therefore hold only fields fixed at creation;
      current status is read with `GET`;
    - same key, other fingerprint → `409 idempotency_key_mismatch`, nothing written.
      Decision and cancel are idempotent by their natural key (the action); they take no
-     `Idempotency-Key` and ignore one if sent.
+     `Idempotency-Key` and ignore one if sent. They look up the existing record **first**
+     (§2.5, §2.6); two concurrent identical requests produce one record and one event.
 6. **Errors.** RFC 9457 `application/problem+json`, built with `problem()` from contracts. Map
    from `ActionError.code` in one place (`apps/api/src/problems.ts`), never by message text.
 7. **JSON.** `snake_case`. Times are RFC 3339 UTC strings. Money is a **string** of integer
@@ -156,6 +175,11 @@ Response `200`: `{ "action_id", "authorization_status": "CANCELLED", "cancelled_
 `cancelled_at` is the `occurred_at` of the `CANCELLED` event. Repeating the call on a cancelled
 action returns `200` with the same body (read from that event), no new event.
 
+Order inside one transaction: lock the action (`lockAction`, as `stopBeforeDispatch` does) →
+look it up with the §1.4 predicates (404) → if authorization is already `CANCELLED`, return the
+body built from the existing `CANCELLED` event (replay) → otherwise `stopBeforeDispatch`. Two
+concurrent cancels serialise on the action lock: one appends the event, the other replays it.
+
 | Status | Problem / case                                                                                                                                                                                   |
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 200    | cancelled now, or already cancelled                                                                                                                                                              |
@@ -174,6 +198,25 @@ Request:
 Response `201` (decision recorded) / `200` (same user, same decision, same hash already
 recorded):
 
+Order:
+
+1. Look up the action with the §1.4 predicates → `404`.
+2. **Existing approval first.** If an `approvals` row exists: same `approver_user_id`,
+   `decision` and `snapshot_hash` → `200` with the body built from that row (replay, nothing
+   written); otherwise → `409 not_pending`.
+3. Authorization not `PENDING` → `409 not_pending`.
+4. Offer expired → the helper commits `EXPIRED` in its own transaction and **returns** a typed
+   result `{ outcome: "expired" }` (it does not throw: a throw inside `withOrg` would roll the
+   expiry back). The route maps it to `409 action_expired` after `withOrg` has committed. A
+   new request then reads `EXPIRED`.
+5. `snapshot_hash` ≠ the action's → `409 snapshot_mismatch`, nothing written.
+6. Insert the approval and events (one transaction). Two concurrent identical decisions: the
+   unique `approvals(action_id)` lets one commit; the other gets the unique violation, re-runs
+   step 2 and answers `200` replay. One approval, one set of events.
+
+The helper result is a typed union (`recorded` | `replayed` | `expired` | `mismatch` |
+`not_pending` | `not_found`), never an exception for these cases.
+
 | Field           | Type     | Notes                       |
 | --------------- | -------- | --------------------------- |
 | `action_id`     | uuid     |                             |
@@ -182,11 +225,11 @@ recorded):
 | `approver`      | object   | `{ user_id, display_name }` |
 | `decided_at`    | RFC 3339 |                             |
 
-| Status | Problem / case                                                                                                                                                                                                                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 403    | `forbidden_scope` (agent keys never hold `approvals:decide`, ADR-001 §10), `wrong_principal_kind`                                                                                                                                              |
-| 404    | `not_found`                                                                                                                                                                                                                                    |
-| 409    | `snapshot_mismatch` (hash differs: **no approval row**, state unchanged); `not_pending` (already decided otherwise, cancelled, invalidated); `action_expired` (offer ended: the action is moved to `EXPIRED` in its own transaction, then 409) |
+| Status | Problem / case                                                                                                                                                                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 403    | `forbidden_scope` (agent keys never hold `approvals:decide`, ADR-001 §10), `wrong_principal_kind`                                                                                                                                                 |
+| 404    | `not_found`                                                                                                                                                                                                                                       |
+| 409    | `snapshot_mismatch` (hash differs: **no approval row**, state unchanged); `not_pending` (already decided otherwise, cancelled, invalidated); `action_expired` (offer ended: `EXPIRED` is committed first, then 409; a fresh read shows `EXPIRED`) |
 
 ## 3. Problem types
 
@@ -219,6 +262,23 @@ called the code existing; the existing contracts code is `idempotency_key_reused
 follow ADR-001 (`409`) with the new code `idempotency_key_mismatch`; the tax routes keep
 `idempotency_key_reused` until they are archived (LEV-005). `idempotency_key_in_flight` is not
 used: the key is stored with the resource in one transaction, so there is no in-flight state.
+
+**Generic 404.** Every `404` of the action routes has exactly this body, whatever the route,
+the id or the reason (other org, other agent, agency key, nonexistent):
+
+```json
+{
+  "type": "https://levyrail.com/problems/not_found",
+  "title": "Not found",
+  "status": 404,
+  "code": "not_found",
+  "retryable": false,
+  "detail": "The resource does not exist or is not visible to this key."
+}
+```
+
+No `instance`, no id, no route-specific `detail`. Tests compare the full JSON bodies for "id of
+another tenant" and "random id" with `toEqual`.
 
 `ActionError.code` → problem: `not_found` → `not_found`; `forbidden` → `not_found` (§1.4);
 `idempotency_conflict` → `idempotency_key_mismatch`; `expired` → `invalid_expiry` in 2.2 and
@@ -255,7 +315,8 @@ used: the key is stored with the resource in one transaction, so there is no in-
   "execution": {
     "status": "UNKNOWN",
     "closed_at": null,
-    "manual_check_required": true, // execution UNKNOWN and no open reconcile job
+    "reconciliation_pending": false, // UNKNOWN and a reconcile job queued or claimed (ADR-001c §1)
+    "manual_check_required": true, // UNKNOWN and no reconcile job left: "cần kiểm tra thủ công"
     "attempts": [{ "attempt_no": 1, "started_at": "…", "outcome": null }],
   },
   "verification": {
@@ -323,16 +384,39 @@ used: the key is stored with the resource in one transaction, so there is no in-
 The public projection is built by **copying allowlisted fields**, never by deleting fields from
 the private receipt.
 
-| Allowed in the public receipt                                                                                   | Never public                                                                                           |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `schema` (`levyrail.public_receipt.v1`), `action_id`, `type`                                                    | `org_id`, `client_id`, `agent_id`, `workflow_id`, `site_id`, `user_id`, key ids                        |
-| site public host (from `cms_sites.base_url`, host only), `post_id`, published `link` from verification evidence | `credential_ref`, any credential, request headers                                                      |
-| `snapshot.hash`, `snapshot.schema`, snapshot `title`                                                            | snapshot `content` body (the public article is linked instead), `draft_version`, `source_draft_digest` |
-| `authorization.status`, `approval.decision`, `approval.decided_at`, `approved_by: "client_approver"`            | approver `display_name`, `user_id`; idempotency keys, fingerprints                                     |
-| `execution.status`, `closed_at`, number of attempts, each attempt `started_at` and `outcome`                    | HTTP status, `error_class`, raw CMS responses                                                          |
-| `verification.status`, each result: `check`, `result`, `fetched_at`, checked URL, matched hashes (yes/no)       | raw response bodies, IPs, redirect internals                                                           |
-| `cost.currency`, each line `kind`, `cost_status`, `amount` (§4.2), `total`                                      | `provider_request_id`, raw usage, price table internals, reservation ids, budget limits                |
-| events: `seq`, `axis`, `from`, `to`, `actor.kind`, `source`, `reason` (enumerated codes only), `occurred_at`    | `actor.id`, free-text reasons (cancel `reason` entered by a person), event `data`                      |
+**Eligibility.** A public receipt exists only for an action that **all** of these hold for:
+
+1. an operator of that client **selected it for publication** (recorded, with user and time;
+   the selection table and route come with LEV-005);
+2. execution `SUCCEEDED` and verification `VERIFIED`;
+3. the `VERIFIED` event rests on a `rest_readback` row and a `public_url` row with
+   `result = pass` and `address_class = "public"`. Evidence with `address_class =
+"dev_allowed"` (ADR-001b/001c) is never public, and an action whose only passing evidence is
+   `dev_allowed` is not eligible.
+
+Anything else → the public route answers the generic 404.
+
+**URLs.** Every URL in the projection (site host, published link, checked URL) is taken from
+`public_url` evidence of the eligible run, parsed with the WHATWG URL parser and rebuilt from
+`https:` + host + port (if not 443) + path only: no userinfo, no query, no fragment. A URL that
+is not `https:` or whose host is not the site's host → the field is omitted.
+
+**Provenance.** A derived field (e.g. "approved by a client approver", attempt count, matched
+hashes yes/no, title) is published only when computed from rows of the eligible action that are
+themselves allowed (the approval row, `publish_attempts`, `pass` evidence rows). The public
+`title` is the snapshot title **and** must equal the title read back in the passing
+`rest_readback` evidence (content hash match); otherwise it is omitted.
+
+| Allowed in the public receipt                                                                                      | Never public                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `schema` (`levyrail.public_receipt.v1`), `action_id`, `type`                                                       | `org_id`, `client_id`, `agent_id`, `workflow_id`, `site_id`, `user_id`, key ids                          |
+| site public host, `post_id`, published `link` — all from `public` evidence, sanitised as above                     | `credential_ref`, any credential, request headers                                                        |
+| `snapshot.hash`, `snapshot.schema`, snapshot `title`                                                               | snapshot `content` body (the public article is linked instead), `draft_version`, `source_draft_digest`   |
+| `authorization.status`, `approval.decision`, `approval.decided_at`, `approved_by: "client_approver"`               | approver `display_name`, `user_id`; idempotency keys, fingerprints                                       |
+| `execution.status`, `closed_at`, number of attempts, each attempt `started_at` and `outcome`                       | HTTP status, `error_class`, raw CMS responses                                                            |
+| `verification.status`, each `pass` result: `check`, `result`, `fetched_at`, sanitised URL, matched hashes (yes/no) | raw response bodies, IPs, redirect internals, `dev_allowed` evidence, query strings, fragments, userinfo |
+| `cost.currency`, each line `kind`, `cost_status`, `amount` (§4.2), `total`                                         | `provider_request_id`, raw usage, price table internals, reservation ids, budget limits                  |
+| events: `seq`, `axis`, `from`, `to`, `actor.kind`, `source`, `reason` (enumerated codes only), `occurred_at`       | `actor.id`, free-text reasons (cancel `reason` entered by a person), event `data`                        |
 
 ## 5. OpenAPI
 
@@ -352,25 +436,41 @@ the private receipt.
 
 ## 6. Tests
 
-### 6.1 agentA (`apps/api/test/actions-api.test.ts`, `app.request`, PGlite + real-Postgres group)
+### 6.1 agentA (Claude)
 
-Two orgs (A, B), two sites each, agent and human keys for both. Cases of Brief 22 A4: missing
-scope → 403; B's key on A's action, receipt and decision → 404; replay → same body, no new
-row; same key other payload → 409; agent key on decision → 403; old `snapshot_hash` → 409 and
-no approval row; cancel after claim → 409 `too_late`; receipt pending cost is not `"0"` and
-money fields are strings (serializer unit test with a pending generation line).
+`apps/api/test/actions-api.test.ts` (`app.request`; PGlite for most cases, the real-Postgres
+group for concurrency). Fixture: orgs A and B, two sites each, **two agents in org A** (A1, A2),
+an agent and a human key per org, and an agency org P with child A and a P key.
+
+- missing scope or wrong key kind → 403; agent key on decision → 403;
+- B's key on A's action, receipt and decision → 404 whose JSON equals the 404 for a random id;
+- agent A2 on A1's action: status, receipt, cancel → 404 (same body); A1's action unchanged;
+- agency key P on A's action → 404 (§1.4);
+- replay with the same key and payload → original body, no new row — also after the test clock
+  passes the original `expires_at` and with another valid `expires_at`; other payload → 409;
+- decision with a stale `snapshot_hash` → 409, no approval row;
+- decision after expiry → 409 `action_expired`; a new GET shows `EXPIRED`;
+- two concurrent identical decisions → one approval, one `AUTHORIZED` event, both answers
+  equal (one 201, one 200) — real Postgres;
+- repeated cancel → same body, one `CANCELLED` event; cancel after the claim → 409 `too_late`;
+- receipt: money fields are strings; a pending line never shows `"0"` (serializer unit test
+  with a pending generation line).
+
+`packages/db/test/actions.test.ts` (helpers changed by this spec): ownership predicates,
+expiry returned as a result and committed, replay lookup before business checks, decision and
+cancel lookup-first. `apps/api/test/openapi-routes.test.ts`: §5.
 
 ### 6.2 agentB (`tests/adversarial/api-*.test.ts`, each with two tenants and two sites)
 
-| File                           | Blueprint §7 case                                          | Must show                                                                                                                                                          |
-| ------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `api-idempotency.test.ts`      | "Hai request mở cùng một workflow", "Cùng idempotency key" | concurrent same-key `POST /v1/workflows` and `/v1/actions`: one resource, identical bodies; other payload → 409; key of agent A1 reused by agent A2 is independent |
-| `api-tenant-isolation.test.ts` | "Tenant A có ID tài nguyên của tenant B"                   | every route with B's ids under A's key → 404 with an identical body to a random id; `site_id`/`workflow_id` of B in a body → 404; no write in B                    |
-| `api-approval-binding.test.ts` | "Payload, draft hoặc target đổi sau duyệt"                 | decision with a stale hash → 409, no approval; draft edited after approval → receipt shows `INVALIDATED` with reason                                               |
-| `api-authz.test.ts`            | (ADR-001 §10)                                              | each route × each missing scope → 403; agent key on decision and human key on create → 403; tax-era key → 403                                                      |
-| `api-cancel-race.test.ts`      | §4.2 cancel vs claim                                       | cancel concurrent with `claim_jobs`: exactly one of {cancelled, dispatched}; after claim → 409 `too_late`                                                          |
-| `api-receipt.test.ts`          | F01, §5.2 display                                          | four axes present and independent; money fields strings; no pending amount rendered `"0"`; events in `seq` order                                                   |
-| `api-expiry.test.ts`           | "Approval hết hạn khi còn giữ chỗ" (approval part)         | decision after `expires_at` → 409 `action_expired`, receipt `EXPIRED`, no job                                                                                      |
+| File                           | Blueprint §7 case                                          | Must show                                                                                                                                                                                                                                                                   |
+| ------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api-idempotency.test.ts`      | "Hai request mở cùng một workflow", "Cùng idempotency key" | concurrent same-key `POST /v1/workflows` and `/v1/actions`: one resource, identical bodies; other payload → 409; key of agent A1 reused by agent A2 is independent; replay after the original expiry → original body; concurrent identical decisions or cancels → one event |
+| `api-tenant-isolation.test.ts` | "Tenant A có ID tài nguyên của tenant B"                   | every route with B's ids under A's key → 404 with a body equal to a random id's; `site_id`/`workflow_id` of B in a body → 404; no write in B; second agent of the same org → 404, state unchanged; agency key on a client resource → 404                                    |
+| `api-approval-binding.test.ts` | "Payload, draft hoặc target đổi sau duyệt"                 | decision with a stale hash → 409, no approval; draft edited after approval → receipt shows `INVALIDATED` with reason                                                                                                                                                        |
+| `api-authz.test.ts`            | (ADR-001 §10)                                              | each route × each missing scope → 403; agent key on decision and human key on create → 403; tax-era key → 403                                                                                                                                                               |
+| `api-cancel-race.test.ts`      | §4.2 cancel vs claim                                       | cancel concurrent with `claim_jobs`: exactly one of {cancelled, dispatched}; after claim → 409 `too_late`                                                                                                                                                                   |
+| `api-receipt.test.ts`          | F01, §5.2 display                                          | four axes present and independent; money fields strings; no pending amount rendered `"0"`; events in `seq` order                                                                                                                                                            |
+| `api-expiry.test.ts`           | "Approval hết hạn khi còn giữ chỗ" (approval part)         | decision after `expires_at` → 409 `action_expired`; a **new** request reads `EXPIRED`; no job                                                                                                                                                                               |
 
 ## 7. Not in LEV-002b
 

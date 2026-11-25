@@ -22,6 +22,10 @@ export interface ApiKeyOptions {
   /** Secret pepper (at least 32 characters). Defaults to LEVYRAIL_API_KEY_PEPPER. */
   readonly pepper?: string;
   readonly mode?: "test" | "live";
+  /** Make an agent key (ADR-001 §2). */
+  readonly agentId?: string;
+  /** Make a human key (approver). */
+  readonly userId?: string;
 }
 
 function pepperOf(o: ApiKeyOptions | undefined): string {
@@ -58,7 +62,14 @@ export async function createApiKey(
   const secret = randomBytes(32).toString("base64url");
   const [row] = await db
     .insert(apiKeys)
-    .values({ orgId, prefix, secretHash: hashSecret(pepper, secret), scopes: unique })
+    .values({
+      orgId,
+      prefix,
+      secretHash: hashSecret(pepper, secret),
+      scopes: unique,
+      agentId: options?.agentId ?? null,
+      userId: options?.userId ?? null,
+    })
     .returning({ id: apiKeys.id });
   if (row === undefined) throw new Error("api key insert returned no row");
   return { id: row.id, prefix, key: `${prefix}_${secret}` };
@@ -68,6 +79,10 @@ export interface VerifiedApiKey {
   readonly orgId: string;
   readonly keyId: string;
   readonly scopes: readonly ApiKeyScope[];
+  /** Agent keys only (ADR-001 §2); absent on human and tax-era keys. */
+  readonly agentId?: string;
+  /** Human keys only (approvers); absent on agent and tax-era keys. */
+  readonly userId?: string;
 }
 
 const DUMMY_HASH = "0".repeat(64);
@@ -86,7 +101,7 @@ export async function verifyApiKey(
   const m = KEY_RE.exec(presented);
   if (m?.[1] === undefined || m[2] === undefined) throw new ApiKeyError("malformed");
   const result: unknown = await db.execute(
-    sql`select id, org_id, secret_hash, scopes, revoked_at from find_api_key(${m[1]})`,
+    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id from find_api_key(${m[1]})`,
   );
   const row = (
     result as {
@@ -96,6 +111,8 @@ export async function verifyApiKey(
         secret_hash: string;
         scopes: string[];
         revoked_at: Date | string | null;
+        agent_id: string | null;
+        user_id: string | null;
       }[];
     }
   ).rows[0];
@@ -105,7 +122,13 @@ export async function verifyApiKey(
   if (row === undefined) throw new ApiKeyError("unknown");
   if (!equal) throw new ApiKeyError("bad_secret");
   if (row.revoked_at !== null) throw new ApiKeyError("revoked");
-  return { orgId: row.org_id, keyId: row.id, scopes: row.scopes as ApiKeyScope[] };
+  return {
+    orgId: row.org_id,
+    keyId: row.id,
+    scopes: row.scopes as ApiKeyScope[],
+    ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
+    ...(row.user_id === null ? {} : { userId: row.user_id }),
+  };
 }
 
 /** Revokes a key of an org the caller may see (logged in api_key_events). */
