@@ -60,6 +60,13 @@ export async function startHttpsSite(fakeOrigin: string, siteOf: Record<string, 
       return;
     }
     if (path === "/hang") return; // never answers
+    if (path === "/text-mention") {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(
+        '<html><head><title>Title</title></head><body class="home"><p>see postid-1 here</p></body></html>',
+      );
+      return;
+    }
     if (path === "/other-marker") {
       res.writeHead(200, { "content-type": "text/html" });
       res.end('<html><head><title>Title</title></head><body class="postid-999"></body></html>');
@@ -102,6 +109,8 @@ export const testLookup = (host: string) => {
     "b.example": "127.0.0.1",
     "linklocal.example": "169.254.169.254",
     "private.example": "10.0.0.5",
+    "metadata.example": "169.254.169.254",
+    "metadata6.example": "fd00:ec2::254",
   };
   const address = table[host];
   return Promise.resolve(address === undefined ? [] : [{ address, family: 4 }]);

@@ -7,6 +7,13 @@ import type { CheckOutcome } from "@levyrail/db";
  * snapshot's; fail = proven not published or different content; unknown = the read failed or
  * returned too little to compare. The link for the public check comes from this read.
  */
+/** Origin and path only; null when the link is not an absolute URL. */
+const cleanLink = (link: unknown) => {
+  if (typeof link !== "string" || !URL.canParse(link)) return null;
+  const u = new URL(link);
+  return `${u.protocol}//${u.host}${u.pathname}`;
+};
+
 export async function restReadback(
   reader: CmsReader,
   site: CmsSiteRef,
@@ -22,9 +29,9 @@ export async function restReadback(
   let post;
   try {
     post = await reader.readPost(site, postId);
-  } catch (e) {
-    const error =
-      e instanceof Error && /^[a-z_0-9]{1,40}$/.test(e.message) ? e.message : "read_failed";
+  } catch {
+    // A fixed code: nothing from the reader's exception goes into stored evidence.
+    const error = "read_failed";
     return {
       outcome: {
         check: "rest_readback",
@@ -40,6 +47,28 @@ export async function restReadback(
       link: null,
     };
   }
+  // Too little to compare → unknown, never a pass or a fail (ADR-001c §3).
+  const complete =
+    typeof post.status === "string" &&
+    post.status !== "" &&
+    typeof post.title === "string" &&
+    typeof post.content === "string" &&
+    typeof post.postId === "string";
+  if (!complete)
+    return {
+      outcome: {
+        check: "rest_readback",
+        result: "unknown",
+        evidence: {
+          ...base,
+          fetched_at: now().toISOString(),
+          expected_content_hash: expectedHash,
+          error: "incomplete_readback",
+        },
+        checkedAt: now(),
+      },
+      link: null,
+    };
   const contentHash = cmsContentHash(post.title, post.content);
   const checks = {
     post_id: post.postId === postId,
@@ -59,11 +88,11 @@ export async function restReadback(
         content_hash: contentHash,
         expected_content_hash: expectedHash,
         checks,
-        link: post.link,
+        link: cleanLink(post.link),
         error: null,
       },
       checkedAt: now(),
     },
-    link: result === "pass" ? post.link : null,
+    link: result === "pass" ? cleanLink(post.link) : null,
   };
 }

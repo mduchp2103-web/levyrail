@@ -3,7 +3,7 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
 import type { CheckOutcome } from "@levyrail/db";
-import { classifyAddress } from "./address.js";
+import { classifyAddress, isMetadataAddress } from "./address.js";
 
 export interface PublicCheckOptions {
   /** Hosts the public page may be on (the site's own host); every redirect is re-checked. */
@@ -32,6 +32,15 @@ class Stop extends Error {
   constructor(readonly code: Failure) {
     super(code);
   }
+}
+
+/** Class tokens of the first <body> start tag; [] when there is none or it has no class. */
+export function bodyClassTokens(html: string): string[] {
+  const tag = /<body\b([^>]*)>/i.exec(html)?.[1];
+  if (tag === undefined) return [];
+  const m = /(?:^|\s)class\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+  const value = m?.[1] ?? m?.[2] ?? m?.[3] ?? "";
+  return value.split(/\s+/).filter((t) => t !== "");
 }
 
 /** Origin and path only: no userinfo, query or fragment ever goes into evidence. */
@@ -88,10 +97,25 @@ export async function checkPublicPage(
       const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
       if (url.protocol !== "https:" || url.username || url.password || !opts.allowedHosts.has(host))
         throw new Stop("blocked_host");
-      const addresses = await lookup(host);
+      // The lookup counts against the same deadline as the request and the body.
+      const addresses = await Promise.race([
+        lookup(host),
+        new Promise<never>((_, reject) => {
+          if (signal.aborted) reject(new Stop("timeout"));
+          signal.addEventListener(
+            "abort",
+            () => {
+              reject(new Stop("timeout"));
+            },
+            { once: true },
+          );
+        }),
+      ]);
       const first = addresses[0];
       if (first === undefined) throw new Stop("blocked_address");
       for (const { address } of addresses) {
+        // ADR-001c §4: metadata endpoints are refused first, whatever the host or environment.
+        if (isMetadataAddress(address)) throw new Stop("blocked_address");
         const c = classifyAddress(address);
         if (c === "public") continue;
         if (
@@ -157,7 +181,12 @@ export async function checkPublicPage(
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks).toString("utf8");
-      const ids = [...body.matchAll(/\bpostid-(\d+)\b/g)].map((m) => m[1]);
+      // The identity marker counts only as a class token of the <body> element; text elsewhere
+      // that mentions a post id proves nothing (Codex, #110).
+      const ids = bodyClassTokens(body).flatMap((t) => {
+        const m = /^postid-(\d+)$/.exec(t);
+        return m?.[1] === undefined ? [] : [m[1]];
+      });
       const postidClass = ids.includes(expected.postId)
         ? true
         : ids.length > 0

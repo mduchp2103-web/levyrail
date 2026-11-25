@@ -37,3 +37,55 @@ CREATE TRIGGER verification_results_append_only BEFORE UPDATE OR DELETE ON "veri
 --> statement-breakpoint
 CREATE TRIGGER verification_results_same_org BEFORE INSERT ON "verification_results"
   FOR EACH ROW EXECUTE FUNCTION check_refs_same_org('action_id:actions');
+--> statement-breakpoint
+-- A verification event must cite the evidence rows of its run (rule 6; Codex review of #110).
+-- Checked at commit, so rows and event may be written in either order in one transaction:
+--   * data.results is a non-empty array of verification_results ids, all of this action and org;
+--   * the cited rows all belong to one job, which is a 'verify' job of the same action and org;
+--   * VERIFIED needs a passing rest_readback AND a passing public_url among them;
+--   * FAILED needs at least one 'fail' row; UNKNOWN needs no 'fail' and not both passes.
+CREATE OR REPLACE FUNCTION check_verification_event() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+  ids uuid[];
+  cited integer;
+  jobs_cited integer;
+  job uuid;
+  rest_pass boolean;
+  public_pass boolean;
+  any_fail boolean;
+  ok boolean;
+BEGIN
+  IF NEW.axis <> 'verification' THEN RETURN NULL; END IF;
+  IF jsonb_typeof(NEW.data->'results') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'action %: verification event without its evidence rows', NEW.action_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT coalesce(array_agg(DISTINCT v::uuid), '{}') INTO ids
+    FROM jsonb_array_elements_text(NEW.data->'results') v;
+  SELECT count(*), count(DISTINCT r.job_id), min(r.job_id::text)::uuid,
+         bool_or(r.check = 'rest_readback' AND r.result = 'pass'),
+         bool_or(r.check = 'public_url' AND r.result = 'pass'),
+         bool_or(r.result = 'fail')
+    INTO cited, jobs_cited, job, rest_pass, public_pass, any_fail
+    FROM verification_results r
+    WHERE r.id = ANY(ids) AND r.action_id = NEW.action_id AND r.org_id = NEW.org_id
+      AND r.job_id IS NOT NULL;
+  ok := cited > 0 AND cited = cardinality(ids) AND jobs_cited = 1
+    AND EXISTS (SELECT 1 FROM jobs j WHERE j.id = job AND j.kind = 'verify'
+                AND j.action_id = NEW.action_id AND j.org_id = NEW.org_id)
+    AND CASE NEW.to_status
+      WHEN 'VERIFIED' THEN rest_pass AND public_pass AND NOT any_fail
+      WHEN 'FAILED' THEN any_fail
+      WHEN 'UNKNOWN' THEN NOT any_fail AND NOT (rest_pass AND public_pass)
+      ELSE false END;
+  IF ok IS NOT TRUE THEN
+    RAISE EXCEPTION 'action %: verification % is not supported by its evidence rows', NEW.action_id, NEW.to_status
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER action_events_verification_evidence AFTER INSERT ON "action_events"
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_verification_event();

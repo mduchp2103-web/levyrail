@@ -11,6 +11,7 @@ import {
   jobs,
   publishAttempts,
   users,
+  verificationResults,
 } from "../src/index.js";
 import {
   T0,
@@ -93,8 +94,42 @@ describe("action state machine", () => {
       occurredAt: T0,
     });
     expect((await state(a.id))[3]).toBe("closed");
-    // After closing, only verification may follow.
-    await move(db, A.org, a.id, "verification", "NOT_CHECKED", "VERIFIED");
+    // After closing, only verification may follow — and only with its stored evidence
+    // (migration 0015; "Approved test change" by Codex on #110).
+    expect(await failure(move(db, A.org, a.id, "verification", "NOT_CHECKED", "VERIFIED"))).toMatch(
+      /verification event without its evidence rows/,
+    );
+    const [verify] = await db
+      .insert(jobs)
+      .values({ orgId: A.org, kind: "verify", actionId: a.id, runAfter: T0 })
+      .returning();
+    const results = await db
+      .insert(verificationResults)
+      .values(
+        (["rest_readback", "public_url"] as const).map((check) => ({
+          orgId: A.org,
+          actionId: a.id,
+          jobId: verify?.id ?? null,
+          check,
+          result: "pass",
+          addressClass: check === "public_url" ? "public" : null,
+          evidence: {},
+          checkedAt: T0,
+        })),
+      )
+      .returning();
+    await db.insert(actionEvents).values({
+      orgId: A.org,
+      actionId: a.id,
+      axis: "verification",
+      fromStatus: "NOT_CHECKED",
+      toStatus: "VERIFIED",
+      actorKind: "system",
+      source: "verifier",
+      data: { results: results.map((r) => r.id) },
+      occurredAt: T0,
+    });
+    expect(await state(a.id)).toEqual(["AUTHORIZED", "SUCCEEDED", "VERIFIED", "closed"]);
     expect(
       await failure(move(db, A.org, a.id, "authorization", "AUTHORIZED", "CANCELLED")),
     ).toMatch(/closed/);

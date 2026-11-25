@@ -1,6 +1,7 @@
 import { BlockList, isIP } from "node:net";
 
-export type AddressClass = "public" | "private" | "loopback" | "link_local" | "reserved";
+export type AddressClass =
+  "public" | "private" | "loopback" | "link_local" | "metadata" | "reserved";
 
 const ranges = (pairs: [string, number, "ipv4" | "ipv6"][]) => {
   const list = new BlockList();
@@ -35,6 +36,19 @@ const RESERVED = ranges([
   ["2001:db8::", 32, "ipv6"],
   ["ff00::", 8, "ipv6"],
 ]);
+
+/**
+ * Cloud instance-metadata endpoints (AWS/GCP/Azure 169.254.169.254, AWS ECS 169.254.170.2, AWS
+ * IPv6 fd00:ec2::254, Alibaba 100.100.100.200). ADR-001c §4: always refused, development hosts
+ * included, before any other rule.
+ */
+const METADATA = new Set(["169.254.169.254", "169.254.170.2", "fd00:ec2::254", "100.100.100.200"]);
+
+/** True for a cloud metadata address (IPv4-mapped forms included). Checked before any allowance. */
+export function isMetadataAddress(address: string): boolean {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  return METADATA.has((mapped?.[1] ?? address).toLowerCase());
+}
 
 /** Classifies a resolved address; IPv4-mapped IPv6 is judged as its IPv4 address. */
 export function classifyAddress(address: string): AddressClass {
