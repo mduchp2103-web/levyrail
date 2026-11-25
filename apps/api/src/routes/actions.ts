@@ -1,0 +1,280 @@
+// Action control routes, write side (docs/lev-002/api-spec.md §2.1, §2.2, §2.5, §2.6).
+import {
+  CancelActionRequest,
+  type CancelActionResponse,
+  type CmsPost,
+  type CmsReader,
+  type CmsSiteRef,
+  DecisionRequest,
+  type DecisionResponse,
+  OpenWorkflowRequest,
+  type OpenWorkflowResponse,
+  PROBLEM_CONTENT_TYPE,
+  type ProblemCode,
+  ProposeActionRequest,
+  type ProposeActionResponse,
+  parseIdempotencyKey,
+  problem,
+  validationProblem,
+} from "@levyrail/contracts";
+import {
+  ActionError,
+  type RoutePrincipal,
+  type VerifiedApiKey,
+  actions,
+  cancelActionOutcome,
+  decideApprovalOutcome,
+  openWorkflow,
+  proposeAction,
+  withOrg,
+} from "@levyrail/db";
+import { and, eq } from "drizzle-orm";
+import type { z } from "zod";
+import type { Context, Hono } from "hono";
+import { type Env, requireScope, requireScopeFor } from "../auth.js";
+import type { ApiDeps } from "../deps.js";
+import { problemResponse } from "../problems.js";
+
+const MAX_BODY = 512 * 1024;
+const MAX_OFFER_MS = 7 * 24 * 3_600_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * The one 404 body of the action routes (api-spec §3 "Generic 404"): no instance, no id, the
+ * same for another tenant's id, another agent's id, an agency key and a nonexistent id.
+ */
+export const GENERIC_NOT_FOUND = problem("not_found", {
+  detail: "The resource does not exist or is not visible to this key.",
+});
+
+export function notFound(): Response {
+  return new Response(JSON.stringify(GENERIC_NOT_FOUND), {
+    status: 404,
+    headers: { "Content-Type": PROBLEM_CONTENT_TYPE },
+  });
+}
+
+/** Thrown by the wrapped reader so a CMS failure is told apart from a database error. */
+class CmsUnavailable extends Error {}
+
+function guardedReader(reader: CmsReader | undefined): CmsReader {
+  return {
+    async readPost(site: CmsSiteRef, postId: string): Promise<CmsPost> {
+      if (reader === undefined) throw new CmsUnavailable("no CMS reader configured");
+      try {
+        return await reader.readPost(site, postId);
+      } catch {
+        throw new CmsUnavailable("the CMS read failed");
+      }
+    },
+  };
+}
+
+const principalOf = (key: VerifiedApiKey): RoutePrincipal => ({
+  orgId: key.orgId,
+  ...(key.agentId !== undefined ? { agentId: key.agentId } : {}),
+  ...(key.userId !== undefined ? { userId: key.userId } : {}),
+});
+
+const iso = (d: Date) => d.toISOString();
+
+const hasConstraint = (e: unknown, name: string): boolean => {
+  for (let x: unknown = e; x instanceof Error; x = x.cause)
+    if (x.message.includes(name)) return true;
+  return false;
+};
+
+/** JSON body under the size limit, parsed with a strict schema; a Response on failure. */
+async function parseBody<T>(
+  c: Context<Env>,
+  schema: z.ZodType<T>,
+  emptyAs?: unknown,
+): Promise<T | Response> {
+  const declared = Number(c.req.header("Content-Length") ?? "0");
+  if (declared > MAX_BODY)
+    return problemResponse(c, "validation_failed", { detail: "body too large" });
+  const text = await c.req.raw.text();
+  if (new TextEncoder().encode(text).length > MAX_BODY)
+    return problemResponse(c, "validation_failed", { detail: "body too large" });
+  let json: unknown = emptyAs;
+  if (text.trim() !== "" || emptyAs === undefined) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return problemResponse(c, "validation_failed", { detail: "body is not JSON" });
+    }
+  }
+  const r = schema.safeParse(json);
+  if (!r.success) {
+    const p = validationProblem(r.error);
+    return new Response(JSON.stringify(p), {
+      status: p.status,
+      headers: { "Content-Type": PROBLEM_CONTENT_TYPE },
+    });
+  }
+  return r.data;
+}
+
+const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
+  problemResponse(c, code, detail === undefined ? {} : { detail });
+
+export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
+  const now = () => (deps.now ?? (() => new Date()))();
+
+  // 2.1 Open a workflow (agent key, workflows:write, Idempotency-Key required).
+  app.post("/v1/workflows", requireScope(deps, "workflows:write"), async (c) => {
+    const key = c.get("auth");
+    if (key.agentId === undefined) return fail(c, "wrong_principal_kind", "needs an agent key");
+    const body = await parseBody(c, OpenWorkflowRequest);
+    if (body instanceof Response) return body;
+    const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+    if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
+    const agentId = key.agentId;
+    try {
+      const w = await withOrg(deps.db, key.orgId, (tx) =>
+        openWorkflow(
+          tx,
+          { orgId: key.orgId, agentId },
+          { idempotencyKey: idem.key, siteId: body.site_id },
+          now(),
+        ),
+      );
+      const out: OpenWorkflowResponse = {
+        workflow_id: w.workflowId,
+        site_id: w.siteId,
+        post_id: w.postId,
+      };
+      return c.json(out, w.created ? 201 : 200);
+    } catch (e) {
+      if (!(e instanceof ActionError)) throw e;
+      if (e.code === "not_found") return notFound();
+      if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
+      if (e.code === "no_draft_available") return fail(c, "no_draft_available");
+      throw e;
+    }
+  });
+
+  // 2.2 Propose cms.publish_post (agent key, actions:write, Idempotency-Key required).
+  app.post("/v1/actions", requireScope(deps, "actions:write"), async (c) => {
+    const key = c.get("auth");
+    if (key.agentId === undefined) return fail(c, "wrong_principal_kind", "needs an agent key");
+    const body = await parseBody(c, ProposeActionRequest);
+    if (body instanceof Response) return body;
+    const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+    if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
+    const agentId = key.agentId;
+    const t = now();
+    try {
+      const out = await withOrg(deps.db, key.orgId, async (tx) => {
+        const p = await proposeAction(
+          tx,
+          guardedReader(deps.cmsReader),
+          { orgId: key.orgId, agentId },
+          {
+            idempotencyKey: idem.key,
+            workflowId: body.workflow_id,
+            title: body.title,
+            content: body.content,
+            expiresAt: new Date(body.expires_at),
+            maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+          },
+          t,
+        );
+        const [a] = await tx
+          .select()
+          .from(actions)
+          .where(and(eq(actions.orgId, key.orgId), eq(actions.id, p.actionId)));
+        if (a === undefined) throw new Error("proposed action not found");
+        const res: ProposeActionResponse = {
+          action_id: a.id,
+          workflow_id: a.workflowId,
+          type: "cms.publish_post",
+          site_id: a.siteId,
+          post_id: a.postId,
+          snapshot_schema: a.snapshotSchema,
+          snapshot_hash: a.snapshotHash,
+          expires_at: iso(a.expiresAt),
+        };
+        return { res, created: p.created };
+      });
+      return c.json(out.res, out.created ? 201 : 200);
+    } catch (e) {
+      if (e instanceof CmsUnavailable) return fail(c, "cms_unavailable");
+      if (hasConstraint(e, "actions_one_open_per_post")) return fail(c, "action_already_open");
+      if (!(e instanceof ActionError)) throw e;
+      if (e.code === "not_found" || e.code === "forbidden") return notFound();
+      if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
+      if (e.code === "expired") return fail(c, "invalid_expiry");
+      if (e.code === "draft_not_editable") return fail(c, "draft_not_editable");
+      throw e;
+    }
+  });
+
+  // 2.5 Cancel before dispatch (agent key: actions:write, own actions; human key: approvals:decide).
+  app.post(
+    "/v1/actions/:id/cancel",
+    requireScopeFor(deps, (k) =>
+      k.agentId !== undefined
+        ? "actions:write"
+        : k.userId !== undefined
+          ? "approvals:decide"
+          : null,
+    ),
+    async (c) => {
+      const key = c.get("auth");
+      const id = c.req.param("id");
+      const body = await parseBody(c, CancelActionRequest, {});
+      if (body instanceof Response) return body;
+      if (!UUID.test(id)) return notFound();
+      const r = await withOrg(deps.db, key.orgId, (tx) =>
+        cancelActionOutcome(tx, principalOf(key), id, now(), body.reason ?? null),
+      );
+      if (r.outcome === "not_found") return notFound();
+      if (r.outcome === "too_late") return fail(c, "too_late", `the action is ${r.state}`);
+      const out: CancelActionResponse = {
+        action_id: id,
+        authorization_status: "CANCELLED",
+        cancelled_at: iso(r.cancelledAt),
+      };
+      return c.json(out, 200);
+    },
+  );
+
+  // 2.6 Decide (human key, approvals:decide).
+  app.post(
+    "/v1/approvals/:action_id/decision",
+    requireScope(deps, "approvals:decide"),
+    async (c) => {
+      const key = c.get("auth");
+      if (key.userId === undefined) return fail(c, "wrong_principal_kind", "needs a human key");
+      const id = c.req.param("action_id");
+      const body = await parseBody(c, DecisionRequest);
+      if (body instanceof Response) return body;
+      if (!UUID.test(id)) return notFound();
+      const userId = key.userId;
+      // The expiry, if any, commits with this transaction before the 409 is sent.
+      const r = await withOrg(deps.db, key.orgId, (tx) =>
+        decideApprovalOutcome(
+          tx,
+          { orgId: key.orgId, userId },
+          id,
+          { decision: body.decision, snapshotHash: body.snapshot_hash },
+          now(),
+        ),
+      );
+      if (r.outcome === "not_found") return notFound();
+      if (r.outcome === "expired") return fail(c, "action_expired");
+      if (r.outcome === "mismatch") return fail(c, "snapshot_mismatch");
+      if (!("approval" in r)) return fail(c, "not_pending");
+      const a = r.approval;
+      const out: DecisionResponse = {
+        action_id: a.actionId,
+        decision: a.decision,
+        snapshot_hash: a.snapshotHash,
+        approver: { user_id: a.approverUserId, display_name: a.approverName },
+        decided_at: iso(a.decidedAt),
+      };
+      return c.json(out, r.outcome === "recorded" ? 201 : 200);
+    },
+  );
+}

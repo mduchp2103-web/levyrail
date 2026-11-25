@@ -19,6 +19,11 @@ export interface ProposeInput {
   readonly content: string;
   /** When the approval offer ends. */
   readonly expiresAt: Date;
+  /**
+   * Latest allowed `expiresAt` for a NEW proposal (the API passes now + 7 days). Checked only
+   * after the replay lookup, so a replay answers with the original action whatever it sends.
+   */
+  readonly maxExpiresAt?: Date;
 }
 
 export interface ProposedAction {
@@ -70,6 +75,8 @@ export async function proposeAction(
   if (before !== undefined) return before;
   if (input.expiresAt.getTime() <= now.getTime())
     throw new ActionError("expired", "expires_at must be in the future");
+  if (input.maxExpiresAt !== undefined && input.expiresAt.getTime() > input.maxExpiresAt.getTime())
+    throw new ActionError("expired", "expires_at is too far ahead");
 
   const [w] = await db
     .select({

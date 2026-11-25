@@ -18,6 +18,7 @@ import type { ApiDeps } from "./deps.js";
 import { idempotent } from "./idempotent.js";
 import { problemAnswer, problemResponse } from "./problems.js";
 import { loadReceipt } from "./receipts.js";
+import { registerActionWriteRoutes } from "./routes/actions.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -167,6 +168,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     const orgId = c.get("auth").orgId;
     return ingestResponse(c, deps, orgId, () => ingest(deps.db, orgId, genericJsonConnector, text));
   });
+
+  registerActionWriteRoutes(app, deps);
 
   app.notFound((c) => problemResponse(c, "not_found"));
   app.onError((e, c) => {
