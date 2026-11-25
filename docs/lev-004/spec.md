@@ -148,9 +148,21 @@ api-spec §4.2 (`known` with a micro-unit string, `pending` without an amount, o
   duplicated or above the cap → counted once, overage recorded, further charged calls blocked.
 - Both files: two tenants and two sites; real PostgreSQL; fake clock.
 
-## 8. Founder questions
+## 8. Founder answers (2026-11-25) and what stays open
 
-1. Has the Anthropic API credit been bought, and on which account (organisation, data
-   settings)? Needed before the live demo run, not before LEV-004 code.
-2. Which model, and the published input/output prices with the link and date, to fill §1.1.
-3. Beta budget per client per month (`limit_micros`) for the demo client.
+1. **API credit.** No API credit bought yet. The founder moves to Claude Max in December and
+   reports that it comes with **USD 100 of API credit**. Before the live demo run: confirm in the
+   Anthropic Console that this credit is spendable with an API key (`ANTHROPIC_API_KEY`) on the
+   account Levyrail will use, and note the account's data settings. LEV-004 code needs no key
+   (fake model, §6).
+2. **Budget.** **300–500 PLN per month in total, the lower the better.** This covers hosting
+   (Render, about USD 36/month per ADR-003) **and** model usage. Consequences:
+   - the model budget is what remains after hosting; the demo client's `limit_micros` is set
+     from it at configuration time;
+   - budgets stay in one currency equal to the price table's (USD, the provider's currency); the
+     PLN target is converted once, at a rate the founder confirms when the value is set, and
+     recorded next to it;
+   - the hard cap (§2) and the budget gate (§3) apply to every charged call, so the monthly
+     model spend cannot exceed the configured limit.
+3. **Still open:** which model, and its published input/output prices (link and date) for
+   §1.1 — needed before the first real call, not for LEV-004 code.
