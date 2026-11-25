@@ -3,7 +3,7 @@ import pg from "pg";
 import type { Db } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import { ConfigError, loadConfig } from "./config.js";
+import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { runLoop } from "./loop.js";
 import { wordPressFactory } from "./wordpress.js";
@@ -49,7 +49,7 @@ export async function main(
         reader: cms,
         writer: cms,
         now: () => new Date(),
-        publicCheck: { devPrivateHosts: new Set(config.devPrivateHosts), env },
+        publicCheck: publicCheckSettings(config, env),
       },
       config,
       stop.signal,
@@ -57,6 +57,14 @@ export async function main(
   } finally {
     await pool.end();
   }
+}
+
+/** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */
+export function publicCheckSettings(
+  config: WorkerConfig,
+  env: Readonly<Record<string, string | undefined>>,
+) {
+  return { devPrivateHosts: new Set(config.devPrivateHosts), env, timeoutMs: config.cmsTimeoutMs };
 }
 
 if (import.meta.url === `file://${process.argv[1] ?? ""}`) {

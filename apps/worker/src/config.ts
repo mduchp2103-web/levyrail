@@ -10,9 +10,18 @@ export interface WorkerConfig {
   readonly pollMs: number;
   readonly batch: number;
   readonly cmsTimeoutMs: number;
+  /** The longest single CMS or public-page request the worker can make: max(timeout, adapter). */
+  readonly cmsDeadlineMs: number;
   /** Exact host names allowed to resolve to private/loopback addresses (development only). */
   readonly devPrivateHosts: readonly string[];
 }
+
+/**
+ * The WordPress adapter's own deadline per request (`packages/cms-wordpress/src/https.ts`, fixed
+ * at 10 s; not configurable there). The lease check uses the longer of this and the configured
+ * CMS timeout, so it compares the lease with the deadlines that actually run (Codex, #121).
+ */
+export const ADAPTER_DEADLINE_MS = 10_000;
 
 export class ConfigError extends Error {
   override readonly name = "ConfigError";
@@ -38,9 +47,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     pollMs: int(env, "LEVYRAIL_WORKER_POLL_MS", 1000),
     batch: int(env, "LEVYRAIL_WORKER_BATCH", 10),
     cmsTimeoutMs: int(env, "LEVYRAIL_CMS_TIMEOUT_MS", 15_000),
+    cmsDeadlineMs: 0,
     devPrivateHosts: runtime.devPrivateHosts,
   };
-  if (config.leaseSeconds * 1000 < 3 * config.cmsTimeoutMs)
+  // The public-page check runs with the configured timeout; the adapter with its own deadline.
+  // A dispatch makes two CMS calls (read, write) and a verify job two requests (read-back,
+  // public page): three of the longest deadline leave room for both plus the database phases.
+  const cmsDeadlineMs = Math.max(config.cmsTimeoutMs, ADAPTER_DEADLINE_MS);
+  if (config.leaseSeconds * 1000 < 3 * cmsDeadlineMs)
     throw new ConfigError("the lease must be at least three CMS timeouts long");
-  return config;
+  return { ...config, cmsDeadlineMs };
 }

@@ -283,6 +283,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
     const t = ten.B;
     const a = await propose(t);
     await approve(t, a);
+    const writes = fake.writeCount(t.fakeSite);
     fake.setPublicMode(t.fakeSite, "missing-marker");
     try {
       await work(async () => (await statusOf(t, a.id)) === "SUCCEEDED/UNKNOWN");
@@ -295,5 +296,6 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
       "public_url:unknown",
       "rest_readback:pass",
     ]);
+    expect(fake.writeCount(t.fakeSite) - writes).toBe(1); // published once; verifying wrote nothing
   }, 60_000);
 });
