@@ -14,10 +14,12 @@
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
     "drizzle-orm": "^0.45.4",
+    "parse5": "8.0.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16",
+    "@levyrail/wordpress-fake": "workspace:*",
     "@types/pg": "^8.23.1"
   }
 }

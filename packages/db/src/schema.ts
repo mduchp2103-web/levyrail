@@ -1676,6 +1676,44 @@ export const jobs = pgTable(
 );
 
 /** One row per publish attempt, written before the CMS call (ADR-001 §6). */
+export const VERIFICATION_CHECKS = ["rest_readback", "public_url"] as const;
+export const VERIFICATION_RESULTS = ["pass", "fail", "unknown"] as const;
+export const ADDRESS_CLASSES = ["public", "dev_allowed"] as const;
+
+/**
+ * One row per check per verifier run (LEV-003 spec §3, ADR-001 §8). Append-only; evidence holds
+ * no secret and no page body. The verification event of the run cites these rows' ids.
+ */
+export const verificationResults = pgTable(
+  "verification_results",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    jobId: uuid("job_id"),
+    check: text("check").notNull(),
+    result: text("result").notNull(),
+    /** public_url only: whether the page was reached on a public or a dev-allowed address. */
+    addressClass: text("address_class"),
+    evidence: jsonb("evidence").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    oneOf("verification_results", t.check, "check", VERIFICATION_CHECKS),
+    oneOf("verification_results", t.result, "result", VERIFICATION_RESULTS),
+    check(
+      "verification_results_address_class_known",
+      sql`${t.addressClass} IS NULL OR ${t.addressClass} IN ('public', 'dev_allowed')`,
+    ),
+    index("verification_results_action_idx").on(t.actionId, t.recordedAt),
+  ],
+);
+
 export const publishAttempts = pgTable(
   "publish_attempts",
   {
