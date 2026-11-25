@@ -1,0 +1,17 @@
+{
+  "name": "@levyrail/cms-wordpress",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "ipaddr.js": "2.3.0"
+  },
+  "devDependencies": {
+    "@levyrail/wordpress-fake": "workspace:*"
+  }
+}
