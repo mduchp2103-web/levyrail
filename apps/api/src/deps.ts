@@ -29,6 +29,8 @@ export interface ApiDeps {
    * credential on the server from its `credentialRef`. Absent → proposals answer 502.
    */
   readonly cmsReader?: CmsReader;
+  /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
+  readonly costCurrency?: string;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
 }
