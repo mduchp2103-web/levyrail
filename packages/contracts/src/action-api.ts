@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeText } from "./cms-snapshot.js";
 
 /**
  * Request and response bodies of the action routes (docs/lev-002/api-spec.md §2). Strict: a
@@ -7,6 +8,15 @@ import { z } from "zod";
 const Uuid = z.uuid();
 const Rfc3339 = z.iso.datetime({ offset: true });
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
+
+const normalizedLength = (min: number, max: number) =>
+  z.string().refine(
+    (s) => {
+      const n = Array.from(normalizeText(s)).length; // code points
+      return n >= min && n <= max;
+    },
+    { message: `must be ${String(min)}–${String(max)} characters after NFC/LF normalisation` },
+  );
 
 export const OpenWorkflowRequest = z.object({ site_id: Uuid }).strict();
 export type OpenWorkflowRequest = z.infer<typeof OpenWorkflowRequest>;
@@ -19,8 +29,10 @@ export type OpenWorkflowResponse = z.infer<typeof OpenWorkflowResponse>;
 export const ProposeActionRequest = z
   .object({
     workflow_id: Uuid,
-    title: z.string().min(1).max(500),
-    content: z.string().min(1).max(200_000),
+    // Lengths count after NFC/LF normalisation (api-spec §1.8), the form that is hashed and
+    // published; the raw request size is capped separately by the API's byte limit.
+    title: normalizedLength(1, 500),
+    content: normalizedLength(1, 200_000),
     expires_at: Rfc3339,
   })
   .strict();
