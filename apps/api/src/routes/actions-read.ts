@@ -1,6 +1,6 @@
 // Action control routes, read side (docs/lev-002/api-spec.md §2.3, §2.4, §4).
 import type { ActionStatusResponse } from "@levyrail/contracts";
-import { type VerifiedApiKey, findOwnedAction, withOrg } from "@levyrail/db";
+import { type VerifiedApiKey, findOwnedAction, withOrg, withOrgSnapshot } from "@levyrail/db";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
@@ -50,7 +50,8 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const id = c.req.param("id");
     const principal = principalOf(key);
     if (principal === null || !UUID.test(id)) return notFound();
-    const receipt = await withOrg(deps.db, key.orgId, async (tx) =>
+    // One read-only REPEATABLE READ snapshot for the ownership check and every receipt read.
+    const receipt = await withOrgSnapshot(deps.db, key.orgId, async (tx) =>
       (await findOwnedAction(tx, principal, id)) === undefined
         ? null
         : buildReceipt(tx, key.orgId, id, currency),
