@@ -28,6 +28,7 @@
 
 None.
 
-Both full local workspace runs used PostgreSQL 17 and stopped at the existing
+The initial full local workspace runs used PostgreSQL 17 and stopped at the existing
 allocation property-test timeout in `packages/db/test/supply.test.ts:170`. The same timeout
-also reproduced on a baseline in B-Review. GitHub checks are linked from the code PRs.
+also reproduced on a baseline in B-Review. The adapter rerun at `c3ac068` passed all 1,143
+workspace tests. [The fake's exact-head CI passed](https://github.com/mduchp2103-web/levyrail/actions/runs/45622938799).
