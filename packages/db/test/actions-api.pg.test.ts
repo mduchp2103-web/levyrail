@@ -58,10 +58,9 @@ describePg("route helpers under concurrency (real Postgres)", () => {
       );
     const results = await Promise.all([decide(), decide()]);
     expect(results.map((r) => r.outcome).sort()).toEqual(["recorded", "replayed"]);
-    const [x, y] = results;
-    expect(x && "approval" in x ? x.approval : null).toEqual(
-      y && "approval" in y ? y.approval : undefined,
-    );
+    const approvalsSeen = results.map((r) => ("approval" in r ? r.approval : null));
+    expect(approvalsSeen[0]).not.toBeNull();
+    expect(approvalsSeen[1]).toEqual(approvalsSeen[0]);
     await withOrg(app, ten.A.org, async (tx) => {
       expect(await tx.select().from(approvals).where(eq(approvals.actionId, a.id))).toHaveLength(1);
       const ev = await tx
