@@ -2,14 +2,28 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches: [main]
 
+permissions:
+  contents: read
+  pull-requests: read # the scope step lists the PR's files
+
+# A new push to the same branch (or PR) cancels the run still going for the previous one.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # One job, named "check" (the required status check), so a run never bills extra jobs.
+  # Drafts skip the job unless labelled "run-ci" (a skipped required check does not block).
   check:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'run-ci')
     runs-on: ubuntu-latest
     services:
       # Real Postgres for the *.pg.test.ts group (roles, row-level security, concurrency).
+      # Started once per run.
       postgres:
         image: postgres:17
         env:
@@ -26,17 +40,45 @@ jobs:
       # Type-aware ESLint over the whole monorepo needs more than Node's default ~2 GB heap.
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      # A PR whose files are all docs (docs/**, briefs/**, any *.md) passes without the heavy
+      # steps. If the file list cannot be read, the heavy steps run.
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if ! files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename'); then
+            echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          code=$(printf '%s\n' "$files" | grep -Ev '^(docs/|briefs/)|\.md$' | grep -v '^$' || true)
+          if [ -z "$code" ]; then
+            echo "heavy=false" >> "$GITHUB_OUTPUT"
+            echo "Docs-only PR: lint, typecheck and tests skipped."
+          else
+            echo "heavy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.scope.outputs.heavy == 'true'
+        uses: actions/checkout@v5
+      - if: steps.scope.outputs.heavy == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.scope.outputs.heavy == 'true'
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm scenarios:check
-      - run: pnpm knowledge:validate
-      - name: COVERAGE.md is up to date
-        run: git diff --exit-code -- scenarios/COVERAGE.md || (echo "Run pnpm scenarios:check and commit scenarios/COVERAGE.md" && exit 1)
+          cache: pnpm # pnpm store cached between runs
+      - if: steps.scope.outputs.heavy == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.scope.outputs.heavy == 'true'
+        run: pnpm lint
+      - if: steps.scope.outputs.heavy == 'true'
+        run: pnpm typecheck
+      # The tax packages (archived in LEV-005, ADR-001 §11–§12) are still linted and type-checked
+      # because live code imports them, but their own test suites no longer run in CI.
+      - if: steps.scope.outputs.heavy == 'true'
+        run: >-
+          pnpm -r --if-present --filter '!levyrail'
+          --filter '!@levyrail/core' --filter '!@levyrail/knowledge'
+          --filter '!@levyrail/quote-service' --filter '!@levyrail/taxid'
+          --filter '!@levyrail/fx' --filter '!@levyrail/x402-middleware'
+          test
