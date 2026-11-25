@@ -1,0 +1,89 @@
+# PostgreSQL 17 backup and restore
+
+## Schedule and storage
+
+Proposed schedule is one encrypted backup every night and one immediately before
+a migration. Keep 14 daily and 8 weekly copies in access-controlled off-host
+storage. Store both the dump and its SHA-256 sidecar together. Run a restore
+drill weekly and before relying on a new backup key or changing PostgreSQL
+versions. Quiesce writes during the drill so the source row counts describe the
+backed-up state.
+
+Keep the GPG private key in the operations secret store and provision it only
+to the recovery environment. The backup host needs only the trusted public key
+and its full fingerprint. Never store keys, passphrases, connection credentials
+or database artifacts in Git. Treat the checksum as corruption detection and
+keep it in the same trusted storage as the archive.
+
+## Backup
+
+Use PostgreSQL 17 client tools, Bash, `sha256sum` and GPG. Set libpq connection
+variables in the execution environment (`PGHOST`, `PGPORT`, `PGUSER`,
+`PGDATABASE`, and `PGPASSFILE` when needed). Use an approved maintenance role
+that can read every table, including rows protected by RLS. Set
+`BACKUP_GPG_RECIPIENT` to the full fingerprint of the trusted public key and
+run from the repository root.
+
+```sh
+./infra/backup/backup.sh
+```
+
+The script prints the path under Git-ignored `infra/.backups/`. The archive
+and its sidecar have mode 600. `BACKUP_ALLOW_PLAINTEXT=1` permits plaintext
+for disposable local tests, including restore. Leave it unset for real data.
+
+## Restore and roles
+
+Use the checkout corresponding to the source database's applied migrations.
+Connect to an isolated PostgreSQL 17 recovery cluster with a restricted network
+and an approved maintenance login that can create databases and restore required
+extensions. Use `PGHOST`, `PGPORT`, `PGUSER` and `PGPASSFILE` for that cluster.
+The maintenance database is `postgres`. Provision the existing runtime group
+before restoring to a fresh cluster.
+
+```sql
+CREATE ROLE levyrail_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
+```
+
+Preserve any additional approved ACL roles referenced by the backup. The dump
+restores object grants and revocations, including the grants to `levyrail_app`.
+Objects and security-definer functions are owned by the restoring maintenance
+role. Keep that login separate from runtime logins. Database-level permissions
+are set separately. The new database revokes access from `PUBLIC`. After checks
+pass, grant `CONNECT` only to approved logins and grant `levyrail_app` membership
+to the runtime login. Recreate any approved database-level settings separately.
+
+Import the recovery key into the recovery user's GPG keyring. Use a private
+temporary filesystem for `TMPDIR` with room for the encrypted and decrypted
+archive. Use an unused target name and keep the archive with its sidecar.
+
+```sh
+./infra/backup/restore.sh "$backup" levyrail_recovered
+```
+
+The script validates the checksum and completes decryption before creating the
+database. It uses a single restore transaction and refuses existing databases.
+It attempts to remove a newly created database if restoration fails.
+
+## Verify a restore
+
+Use Node.js in addition to the backup tools. Set `PGDATABASE` to the source
+database on the same cluster as the scratch restore. Stop source writes before
+taking the backup, and keep them paused through verification. A historical
+backup needs a reference source at its recovery point for row-count comparison.
+
+```sh
+./infra/backup/verify-restore.sh "$backup"
+```
+
+The script creates and cleans up a disposable database. It compares the entire
+applied Drizzle migration history with the repository's migration journal and
+file hashes, then compares table row counts, RLS flags and append-only trigger
+definitions and enabled states with the source.
+
+If verification fails, keep the recovery database out of service. Preserve the
+archive and checksum and record the failure. Check storage integrity, recipient
+keys, PostgreSQL versions, required roles and migration checkout. If counts
+differ, confirm the source stayed quiescent. Repeat with a new scratch database
+and a known-good backup. Escalate missing protections or unexplained differences
+to the database owner before restoring service.
