@@ -19,8 +19,10 @@ export async function transition(
   source: string,
   at: Date,
   reason: string | null = null,
+  data: Record<string, unknown> = {},
 ): Promise<void> {
   await db.insert(actionEvents).values({
+    data,
     orgId,
     actionId,
     axis,
