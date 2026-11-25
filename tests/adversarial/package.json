@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@levyrail/contracts": "workspace:*",
-    "@levyrail/db": "workspace:*"
+    "@levyrail/db": "workspace:*",
+    "@levyrail/wordpress-fake": "workspace:*"
   }
 }
