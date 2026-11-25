@@ -1,5 +1,6 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
+import type { CmsReader } from "@levyrail/contracts";
 import type { QuoteServiceDeps } from "@levyrail/quote-service";
 
 /** Standard Webhooks secrets (`whsec_…`) of an org, current first; empty = unknown org. */
@@ -23,4 +24,11 @@ export interface ApiDeps {
    */
   readonly onPaymentStored?: (orgId: string, transactionId: string) => void;
   readonly logger?: { error(message: string, error?: unknown): void };
+  /**
+   * Reads CMS posts for the action routes (draft check at proposal). Resolves each site's
+   * credential on the server from its `credentialRef`. Absent → proposals answer 502.
+   */
+  readonly cmsReader?: CmsReader;
+  /** Clock of the action routes; default: the system clock. */
+  readonly now?: () => Date;
 }

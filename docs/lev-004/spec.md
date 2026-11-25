@@ -1,0 +1,169 @@
+# LEV-004 — Model gateway, budget and cost on the receipt (spec)
+
+- Status: **Agreed for implementation** (Brief 28 A5). Code that deviates changes this file first.
+- Sources: blueprint §3 step 2, §5.2, §7 (S7-04 budget race, S7-09 expiry with reservation,
+  S7-10 late/duplicate/over-cap usage), F03; ADR-001 §4, §9, §12; ADR-004 (receipt cost values);
+  `docs/lev-002/api-spec.md` §4.
+- Not in this spec: billing (LEV-011), per-customer quotas (LEV-008), dashboard screens.
+
+## 1. Model gateway
+
+- **Provider and model.** Anthropic API, **one model**, **one price table**, **one currency**
+  (founder decision, ADR-001 §12). The model id is configuration
+  (`LEVYRAIL_MODEL_ID`), never a code constant; the gateway refuses any other model.
+- **API key.** `ANTHROPIC_API_KEY` from the environment, read only by the worker/API process
+  that calls the model; never logged, never returned, never stored in the database.
+- **Package.** `packages/model-gateway` (Claude): `generate(operation, input)` → one HTTPS call
+  to the Messages API, **no automatic retry** of a call whose outcome is unknown (CLAUDE.md
+  rule 5). Rate limits / 5xx **before** the request was accepted may be retried only when the
+  provider says the request was not processed; anything ambiguous → `PENDING` (§4.3).
+
+### 1.1 Price table (versioned)
+
+Table `price_versions` (ADR-004): `id`, `provider = 'anthropic'`, `model`, `currency`,
+`max_prompt_tokens` (upper bound of the prompt-length tier, null = no bound),
+`input_micros_per_mtok`, `output_micros_per_mtok` (bigint micro-units per million tokens),
+`effective_from`, `source_url`, `checked_at`, `checked_by`. Append-only; a price change is a new
+version; one row per tier. Every operation records the version row it was capped and metered
+with.
+
+First version — **model `claude-haiku-5-5`**, prices given by the founder from the published
+pricing page ([source](https://platform.claude.com/docs/en/about-claude/pricing), checked
+2026-11-25). Not written from memory; re-check the page when the row is inserted.
+
+| tier (prompt tokens) | input USD / MTok | output USD / MTok | `input_micros_per_mtok` | `output_micros_per_mtok` |
+| -------------------- | ---------------- | ----------------- | ----------------------- | ------------------------ |
+| ≤ 100 000            | 0.10             | 0.50              | 100 000                 | 500 000                  |
+| > 100 000            | 0.50             | 2.50              | 500 000                 | 2 500 000                |
+
+## 2. Server-side cost cap
+
+- **Limits** (configuration, per operation kind `generate`):
+  `LEVYRAIL_GEN_MAX_INPUT_TOKENS` (input measured by the server before the call with the
+  provider's token-counting endpoint; agent estimates are only informative) and
+  `LEVYRAIL_GEN_MAX_OUTPUT_TOKENS` (sent as `max_tokens`). Input above the limit → refused
+  before any call.
+- **Tier.** `LEVYRAIL_GEN_MAX_INPUT_TOKENS` is set **below 100 000** (default 90 000), so every
+  allowed prompt is in the ≤ 100K tier and the cap uses that tier's prices. If the measured
+  prompt length is not known for certain, the cap uses the **> 100K** tier's prices (never the
+  cheaper one). A configured limit at or above 100 000 makes the gateway use the > 100K tier for
+  every cap.
+- **Cap.** In `packages/money`, bigint only, with the prices of the tier above:
+  `cap_micros = ceil((input_tokens × input_micros_per_mtok + max_tokens × output_micros_per_mtok) / 1_000_000)`.
+  Rounded **up**, only here (CLAUDE.md rule 1).
+- **Hard cap.** If the cap cannot be computed reliably — no price version for the model, token
+  count unavailable, unknown pricing dimension (e.g. a tool or cache feature not enabled for the
+  demo) — the operation is **refused before the call**.
+
+## 3. Budget and reservation
+
+- **Budget** (`budgets`, ADR-001 §4): one per client org, `currency`, `limit_micros`, `period`
+  (calendar month, UTC). Exactly one currency per budget, equal to the price table's.
+- **Reserve** — one transaction:
+  1. `SELECT … FROM budgets WHERE id = $1 FOR UPDATE`;
+  2. `spent` = sum of `cost_entries` of the period; `held` = sum of reservations with status
+     `RESERVED` or `PENDING` whose `expires_at > now` (expired `RESERVED` ones do not count;
+     `PENDING` ones always count, §4.3);
+  3. insert the reservation **only if** `spent + held + cap ≤ limit_micros`, else refuse
+     (`budget_exceeded`, nothing written, no model call).
+     The row lock serialises concurrent reservations: at the limit, at most one is granted (S7-04).
+- **Lifecycle** (`cost_reservations.status`):
+  `RESERVED` (before the call; for a paid action, before waiting for approval) → `PENDING`
+  (request sent) → `METERED` (usage recorded) → `RECONCILED` (billing source); or
+  `RESERVED → RELEASED` on deny, reject, cancel or expiry. Release happens **exactly once**:
+  `UPDATE … SET status = 'RELEASED', released_at = now WHERE id = $1 AND released_at IS NULL`;
+  the event and the update commit together.
+- Approval expiry with a live reservation (S7-09): the expiry transaction releases the
+  unspent part once; usage already metered for an earlier step stays on the receipt.
+
+## 4. Usage
+
+1. **Once per provider request id.** `usage_records` unique `(provider, provider_request_id)`;
+   `cost_entries` unique `(operation_id, kind, source_ref)`. A duplicate or late delivery of
+   the same usage inserts nothing new (`ON CONFLICT DO NOTHING`, then compare and alert if the
+   numbers differ).
+2. **Metered cost** = usage × the operation's price version, rounded up to the micro-unit,
+   `kind = 'metered'`, `source = 'provider_usage'`. Reservation `PENDING → METERED`; the
+   difference between cap and metered cost is released in the same transaction.
+3. **Unknown outcome** (timeout, connection reset after sending, ambiguous 5xx): reservation
+   stays `PENDING` with its full cap held; **no automatic re-call**. Recovery is read-only:
+   look up the request id if the provider returned one; otherwise the operation waits for the
+   billing reconciliation or an operator decision. The workflow's draft stays assigned.
+4. **Overage.** Metered > cap: record the full metered cost, add an `overage` entry for the
+   difference, mark the operation "over estimate", and block new charged calls of that budget
+   until an operator clears it.
+5. **Reconciled** = from a provider billing source only (usage/cost report), at the level it
+   gives (e.g. per day or per project); `kind = 'reconciled'`, `basis = 'provider_billing'`,
+   with `level`. Never invented from metered numbers.
+
+## 5. Receipt (ADR-004)
+
+Each generation cost line carries the four values **separately**, each a money amount of
+api-spec §4.2 (`known` with a micro-unit string, `pending` without an amount, or
+`not_applicable`):
+
+```jsonc
+{
+  "kind": "generation",
+  "operation_id": "…",
+  "cost_status": "METERED",
+  "estimated": { "state": "known", "amount_micros": "120000", "basis": "server_cap" },
+  "reserved": { "state": "known", "amount_micros": "120000" },
+  "metered": { "state": "known", "amount_micros": "8341", "basis": "provider_usage" },
+  "reconciled": { "state": "pending" },
+  "amount": { "state": "known", "amount_micros": "8341", "basis": "provider_usage" },
+}
+```
+
+- `amount` keeps its api-spec meaning (the best known value: reconciled, else metered); it is
+  `pending` while neither exists. **Pending is never `"0"`.** The total follows api-spec §4.2.
+- Publish lines stay `not_applicable` ("no per-post fee").
+
+## 6. Fake model and the real key
+
+- Tests use `FakeAnthropic` (in `packages/model-gateway/test`): deterministic text, usage and
+  request ids; modes `ok`, `usage_late`, `usage_duplicate`, `over_cap`, `timeout_after_send`,
+  `rejected_before_processing`. No test calls the real API.
+- The real key is needed only for the live demo run (LEV-005 release evidence). It uses the
+  Claude Max monthly API credit (§8); until a key is configured, `ANTHROPIC_API_KEY` is unset and
+  the gateway refuses to start a real call.
+
+## 7. Tests
+
+### 7.1 agentA (Claude)
+
+- `packages/money`: cap rounding up; bigint only; no `number` path.
+- `packages/db/test/budget.test.ts` + `budget.pg.test.ts` (two tenants, two sites): reserve
+  under the limit; refuse over it; expired `RESERVED` not counted, `PENDING` counted; release
+  exactly once (two concurrent releases → one row change); RLS and same-org triggers on the new
+  tables.
+- `packages/db/test/usage.test.ts`: once per request id; duplicate and late usage; overage
+  entry and block; reconciled only with a billing source.
+- `packages/model-gateway/test`: no retry on ambiguous outcome; refusal without a price
+  version, without a token count or above the input limit; the key never appears in logs or
+  errors.
+- `apps/api/test/actions-read.test.ts` (extended): receipt generation line shows estimated,
+  reserved, metered and reconciled separately; pending never `"0"`.
+
+### 7.2 agentB (Codex), `tests/adversarial/`
+
+- `budget-concurrency.test.ts` (S7-04): N concurrent reservations at the limit → at most one
+  granted; spent + held never above the limit.
+- `usage-reconcile.test.ts` (S7-09, S7-10): approval expiry releases once; usage late,
+  duplicated or above the cap → counted once, overage recorded, further charged calls blocked.
+- Both files: two tenants and two sites; real PostgreSQL; fake clock.
+
+## 8. Founder answers (2026-11-25, corrected the same day)
+
+1. **API credit.** Levyrail uses the **USD 100 monthly API credit that comes with Claude Max**
+   (the founder upgrades on 2–3 December and links the Anthropic Console organisation to receive
+   it). If the credit is not available in time for a real call, the founder tops up a few USD on
+   the Console. LEV-004 code needs no key (fake model, §6).
+2. **Model and prices.** `claude-haiku-5-5`, prices in §1.1 (founder-supplied, source and date
+   given).
+3. **Budgets.**
+   - **Inside Levyrail:** the demo client's budget is **USD 10 per month**
+     (`limit_micros = 10 000 000`, `currency = USD`, `period` = calendar month UTC).
+   - **Outside Levyrail:** 300–500 PLN per month is the founder's total beta spend, enforced as
+     a spend limit in the Anthropic Console. It is not a Levyrail budget and is not modelled in
+     the database.
