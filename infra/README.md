@@ -9,3 +9,19 @@ The default endpoints use loopback HTTP for local development. WordPress enables
 The `action-control` profile reserves API and worker service names for LEV-002/003 images. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and `LEVYRAIL_DATABASE_URL` before enabling it. The Postgres hostname from those containers is `postgres`. Supply CMS credentials through the server credential resolver using distinct references for each site.
 
 Staging and production must use HTTPS. Loopback HTTP works only because `WP_ENVIRONMENT_TYPE=local` enables Application Passwords locally.
+
+## HTTPS for the local LEV-003 smoke
+
+Run `./setup-wordpress-https.sh` once from `infra/` to generate a local CA and server certificate under the ignored `.https/` directory. To rotate the certificate, stop the proxy and move that directory aside before rerunning the script.
+
+For a fresh local stack, set these values in the ignored `.env` before seeding:
+
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+WORDPRESS_A_URL=https://wp-a.localhost:8443
+WORDPRESS_B_URL=https://wp-b.localhost:8444
+```
+
+Run `docker compose up -d --wait` followed by `./seed-wordpress.sh 3`. If the OS resolver does not resolve the two names, map them to `127.0.0.1` in your local hosts file. Verify each TLS endpoint with `curl --cacert .https/ca.pem https://wp-a.localhost:8443/wp-json/` and the equivalent command for site B.
+
+For API and worker processes on the host, set `NODE_EXTRA_CA_CERTS` to the absolute path of `.https/ca.pem`, `LEVYRAIL_ENV=development`, and `LEVYRAIL_DEV_PRIVATE_HOSTS=wp-a.localhost,wp-b.localhost`. The Compose override mounts the CA read-only for the API and worker, sets the development environment variables, and adds both names as proxy aliases on the Compose network.
