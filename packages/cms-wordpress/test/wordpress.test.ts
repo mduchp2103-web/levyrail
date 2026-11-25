@@ -185,7 +185,10 @@ it("requires an exact development hostname allowance before connecting to loopba
 
 it("refuses link-local DNS results even for an allowed development host", async () => {
   const resolver: {
-    lookup(host: string, options: { all: true }): Promise<{ address: string; family: number }[]>;
+    lookup: (
+      host: string,
+      options: { all: true },
+    ) => Promise<{ address: string; family: number }[]>;
   } = dns;
   vi.mocked(resolver.lookup).mockResolvedValueOnce([{ address: "169.254.1.10", family: 4 }]);
   const { site, adapter } = client(a);
