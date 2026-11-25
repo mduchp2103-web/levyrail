@@ -50,6 +50,7 @@ export interface GatewayConfig {
 export type Prepared =
   | {
       readonly ok: true;
+      /** Input tokens reserved for: an upper bound of the billable input (see `prepare`). */
       readonly inputTokens: number;
       readonly maxTokens: number;
       readonly capMicros: bigint;
@@ -95,14 +96,22 @@ export class ModelGateway {
 
   async prepare(model: string, req: GenerateRequest): Promise<Prepared> {
     if (model !== this.config.model) return { ok: false, reason: "model_not_allowed" };
-    let inputTokens: number;
+    // One copy, taken before anything asynchronous: the same text is bounded, counted, stored
+    // and later sent, whatever happens to the caller's object meanwhile (Codex, #115).
+    const snapshot: GenerateRequest = { system: req.system, prompt: req.prompt };
+    let counted: number;
     try {
-      inputTokens = await this.provider.countTokens(model, req);
+      counted = await this.provider.countTokens(model, snapshot);
     } catch {
       return { ok: false, reason: "token_count_unavailable" };
     }
-    if (!Number.isSafeInteger(inputTokens) || inputTokens < 0)
+    if (!Number.isSafeInteger(counted) || counted < 0)
       return { ok: false, reason: "token_count_unavailable" };
+    // The provider's count is an estimate, so the reservation uses an upper bound that does not
+    // depend on it: every token consumes at least one byte of the UTF-8 text, plus a fixed
+    // allowance for the message framing. The larger of the two is reserved, the limit applies to
+    // it, and the tier follows it, so an underestimated count can never pick the cheaper tier.
+    const inputTokens = Math.max(counted, inputUpperBound(snapshot));
     if (inputTokens > this.config.maxInputTokens) return { ok: false, reason: "input_too_long" };
     const prepared = {
       ok: true as const,
@@ -117,7 +126,7 @@ export class ModelGateway {
       priceVersion: this.config.prices.id,
     };
     this.#issued.set(prepared, {
-      req: { system: req.system, prompt: req.prompt },
+      req: snapshot,
       maxTokens: this.config.maxOutputTokens,
     });
     return prepared;
@@ -182,4 +191,18 @@ function assertBelowLowTier(prices: PriceVersion, maxInputTokens: number, name =
   const lowTier = prices.tiers[0]?.maxPromptTokens;
   if (lowTier !== null && lowTier !== undefined && maxInputTokens >= lowTier)
     throw new Error(`${name} must stay below ${String(lowTier)}`);
+}
+
+/** Tokens allowed for the message framing around system and prompt (roles, separators). */
+export const FRAMING_TOKENS = 256;
+
+/**
+ * Upper bound of the billable input tokens of a text-only request: UTF-8 bytes of system and
+ * prompt (a token covers at least one byte) plus `FRAMING_TOKENS`. Independent of the
+ * provider's estimate.
+ */
+export function inputUpperBound(req: GenerateRequest): number {
+  return (
+    Buffer.byteLength(req.system, "utf8") + Buffer.byteLength(req.prompt, "utf8") + FRAMING_TOKENS
+  );
 }

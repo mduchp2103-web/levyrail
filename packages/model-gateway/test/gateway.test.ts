@@ -146,7 +146,7 @@ describe("Anthropic provider outcome mapping", () => {
       new Headers({ "request-id": "req_x" }),
     );
 
-  it("timeouts and lost connections are unknown; 4xx and 529 are certain failures; other 5xx unknown", () => {
+  it("timeouts and lost connections are unknown; documented 4xx rejections are certain failures; 529 and other 5xx unknown", () => {
     expect(classify(new Anthropic.APIConnectionTimeoutError())).toMatchObject({
       kind: "unknown",
       reason: "timeout",
@@ -164,8 +164,8 @@ describe("Anthropic provider outcome mapping", () => {
       httpStatus: 429,
     });
     expect(classify(apiError(529, "overloaded_error"))).toMatchObject({
-      kind: "failed",
-      httpStatus: 529,
+      kind: "unknown",
+      reason: "http_529",
     });
     expect(classify(apiError(500, "api_error"))).toMatchObject({
       kind: "unknown",

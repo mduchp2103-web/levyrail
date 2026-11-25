@@ -6,8 +6,11 @@ import {
   HAIKU_5_5_V1,
   type ModelProvider,
   ModelGateway,
+  FRAMING_TOKENS,
   type ProviderResult,
   classify,
+  costCapMicros,
+  inputUpperBound,
   loadGatewayConfig,
 } from "../src/index.js";
 
@@ -108,5 +111,67 @@ describe("outcome mapping", () => {
         kind: "unknown",
         reason: `http_${String(status)}`,
       });
+  });
+});
+
+// Second review (at 1cf8043).
+describe("the measured request is the sent request", () => {
+  it("a change to the caller's object while counting changes neither the count nor the call", async () => {
+    const live = { system: "Write a short post.", prompt: "Topic: tea" };
+    const counted: GenerateRequest[] = [];
+    const p = new Recorder();
+    const slow: ModelProvider = {
+      countTokens: async (_m, r) => {
+        counted.push(r);
+        live.prompt = `${live.prompt} — plus a much longer text added during the count`;
+        await Promise.resolve();
+        return 10;
+      },
+      generate: (m, max, r) => p.generate(m, max, r),
+    };
+    const g = new ModelGateway(slow, config);
+    const prepared = await g.prepare("claude-haiku-5-5", live);
+    if (!prepared.ok) throw new Error("not prepared");
+    expect(counted).toEqual([req]);
+    // The mutated object is not the prepared request.
+    expect((await g.send(prepared, live)).kind).toBe("failed");
+    expect((await g.send(prepared, req)).kind).toBe("succeeded");
+    expect(p.sent).toEqual([{ maxTokens: 4_000, req }]);
+  });
+});
+
+describe("a conservative input bound", () => {
+  const under = (n: number): ModelProvider => ({
+    countTokens: () => Promise.resolve(n), // an underestimating count
+    generate: () => Promise.reject(new Error("must not be called")),
+  });
+
+  it("an underestimated count never lowers the reserved input or its tier", async () => {
+    const prompt = "é".repeat(2_500); // 5 000 UTF-8 bytes
+    const r = await new ModelGateway(under(10), config).prepare("claude-haiku-5-5", {
+      system: "s",
+      prompt,
+    });
+    const bound = inputUpperBound({ system: "s", prompt });
+    expect(bound).toBe(1 + 5_000 + FRAMING_TOKENS);
+    expect(r).toMatchObject({ ok: true, inputTokens: bound });
+    if (!r.ok) throw new Error("not prepared");
+    expect(r.capMicros).toBe(costCapMicros(HAIKU_5_5_V1, bound, 4_000, 90_000));
+  });
+
+  it("near the tier boundary: refused when the bound could cross the input limit", async () => {
+    const tight = new ModelGateway(under(10), { ...config, maxInputTokens: 99_999 });
+    const r = await tight.prepare("claude-haiku-5-5", { system: "", prompt: "x".repeat(99_800) });
+    expect(r).toEqual({ ok: false, reason: "input_too_long" });
+  });
+
+  it("529 overloaded keeps its request id and is unknown", () => {
+    const e = Anthropic.APIError.generate(
+      529,
+      { type: "error", error: { type: "overloaded_error", message: "x" } },
+      "x",
+      new Headers({ "request-id": "req_529" }),
+    );
+    expect(classify(e)).toEqual({ kind: "unknown", requestId: "req_529", reason: "http_529" });
   });
 });

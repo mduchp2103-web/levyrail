@@ -24,11 +24,10 @@ export class AnthropicProvider implements ModelProvider {
   }
 
   /**
-   * The provider's token count is documented as an estimate. It is used (a) to refuse prompts
-   * above the input limit, which sits 10 000 tokens below the 100K tier boundary, so a small
-   * underestimate still stays in the lower tier, and (b) for the cap. A request that uses more
-   * than its cap is caught on metering: the full metered cost is recorded with an overage entry
-   * and the budget is blocked (spec §4.4); the cap is a reservation, not a guarantee.
+   * The provider documents this count as an estimate. The gateway never relies on it alone: it
+   * reserves for the larger of this count and a byte-based upper bound (`inputUpperBound`), so
+   * the reserved quantity and its price tier are conservative. A call that still uses more is
+   * caught when metered: full metered cost, an overage entry and a blocked budget (spec §4.4).
    */
   async countTokens(model: string, req: GenerateRequest): Promise<number> {
     const r = await this.#client.messages.countTokens({
@@ -90,9 +89,7 @@ export function classify(e: unknown): ProviderResult {
   if (e instanceof Anthropic.APIError) {
     const status: number | null = typeof e.status === "number" ? e.status : null;
     const requestId: string | null = typeof e.requestID === "string" ? e.requestID : null;
-    // 529 stays `failed` until the approved test change lands (Codex review of #115, pending).
-    const rejection =
-      status === null ? undefined : status === 529 ? "overloaded" : REJECTIONS.get(status);
+    const rejection = status === null ? undefined : REJECTIONS.get(status);
     if (status !== null && rejection !== undefined)
       return { kind: "failed", requestId, errorClass: rejection, httpStatus: status };
     return {
