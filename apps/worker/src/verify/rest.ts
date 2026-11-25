@@ -7,7 +7,8 @@ import type { CheckOutcome } from "@levyrail/db";
  * snapshot's; fail = proven not published or different content; unknown = the read failed or
  * returned too little to compare. The link for the public check comes from this read.
  */
-/** Origin and path only; null when the link is not an absolute URL. */
+
+/** Origin and path only, for evidence; null when the link is not an absolute URL. */
 const cleanLink = (link: unknown) => {
   if (typeof link !== "string" || !URL.canParse(link)) return null;
   const u = new URL(link);
@@ -20,7 +21,13 @@ export async function restReadback(
   postId: string,
   expected: { readonly title: string; readonly content: string },
   now: () => Date,
-): Promise<{ readonly outcome: CheckOutcome; readonly link: string | null }> {
+): Promise<{
+  readonly outcome: CheckOutcome;
+  /** Origin and path of the post's link (evidence form); null unless the read-back passed. */
+  readonly link: string | null;
+  /** The link exactly as the CMS gave it, for the public check only; never stored. */
+  readonly permalink: string | null;
+}> {
   const expectedHash = cmsContentHash(expected.title, expected.content);
   const base = {
     request: { method: "GET", path: `posts/${postId}`, context: "edit" },
@@ -45,6 +52,7 @@ export async function restReadback(
         checkedAt: now(),
       },
       link: null,
+      permalink: null,
     };
   }
   // Too little to compare → unknown, never a pass or a fail (ADR-001c §3).
@@ -68,6 +76,7 @@ export async function restReadback(
         checkedAt: now(),
       },
       link: null,
+      permalink: null,
     };
   const contentHash = cmsContentHash(post.title, post.content);
   const checks = {
@@ -94,5 +103,11 @@ export async function restReadback(
       checkedAt: now(),
     },
     link: result === "pass" ? cleanLink(post.link) : null,
+    // The real permalink (query routing included) for the guarded public check, which re-checks
+    // scheme, host and userinfo itself; only the cleaned `link` is ever stored (Codex, #110).
+    permalink:
+      result === "pass" && typeof post.link === "string" && URL.canParse(post.link)
+        ? post.link
+        : null,
   };
 }

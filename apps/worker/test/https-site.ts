@@ -72,6 +72,28 @@ export async function startHttpsSite(fakeOrigin: string, siteOf: Record<string, 
       res.end('<html><head><title>Title</title></head><body class="postid-999"></body></html>');
       return;
     }
+    // A query-routed permalink (WordPress "plain" permalinks): the post is chosen by ?p=, and
+    // the test may name the page title with &t=. Without the query the page is not found.
+    const q = new URL(path, "https://front.invalid");
+    if (q.pathname === "/" && q.searchParams.has("p")) {
+      const id = (q.searchParams.get("p") ?? "").replace(/\D/g, "");
+      const title = (q.searchParams.get("t") ?? "Title").replace(/[<>&]/g, "");
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(
+        `<html><head><title>${title}</title></head><body class="single postid-${id}"></body></html>`,
+      );
+      return;
+    }
+    if (path === "/body-lookalikes") {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(
+        '<html><head><title>Title</title><!-- <body class="postid-1"> --></head><body>' +
+          "<script>document.write('<body class=\"postid-1\">')</script>" +
+          '<textarea><body class="postid-1"></textarea>' +
+          '<template><body class="postid-1"></template></body></html>',
+      );
+      return;
+    }
     const site = siteOf[host];
     if (site === undefined) {
       res.writeHead(421).end();

@@ -45,11 +45,11 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
   const snap = t.snapshot as { title: string; content: string };
   const rest = await restReadback(deps.reader, site, t.postId, snap, deps.now);
   const checks = [rest.outcome];
-  if (rest.link !== null) {
+  if (rest.permalink !== null) {
     const host = new URL(t.baseUrl).hostname.toLowerCase();
     checks.push(
       await checkPublicPage(
-        rest.link,
+        rest.permalink,
         { postId: t.postId, title: snap.title },
         { ...deps.publicCheck, allowedHosts: new Set([host]) },
         deps.now,

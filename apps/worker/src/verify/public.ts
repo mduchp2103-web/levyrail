@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import { request } from "node:https";
+import { type DefaultTreeAdapterTypes, parse } from "parse5";
 import type { CheckOutcome } from "@levyrail/db";
 import { classifyAddress, isMetadataAddress } from "./address.js";
 
@@ -34,14 +35,40 @@ class Stop extends Error {
   }
 }
 
-/** Class tokens of the first <body> start tag; [] when there is none or it has no class. */
-export function bodyClassTokens(html: string): string[] {
-  const tag = /<body\b([^>]*)>/i.exec(html)?.[1];
-  if (tag === undefined) return [];
-  const m = /(?:^|\s)class\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
-  const value = m?.[1] ?? m?.[2] ?? m?.[3] ?? "";
-  return value.split(/\s+/).filter((t) => t !== "");
+type Element = DefaultTreeAdapterTypes.Element;
+type ParentNode = DefaultTreeAdapterTypes.ParentNode;
+
+const isElement = (n: DefaultTreeAdapterTypes.ChildNode): n is Element => "tagName" in n;
+
+/**
+ * The page as a browser builds it (WHATWG parsing via parse5): comments, raw-text elements
+ * (script, style, textarea, title) and template contents are not elements, so text that only
+ * looks like a tag never counts. `bodyClasses` are the class tokens of the parsed <body>
+ * element ([] when it has none); `headings` are the text of every <title> and <h1> element.
+ */
+export function pageMarkers(html: string): { bodyClasses: string[]; headings: string[] } {
+  const doc = parse(html);
+  const root = doc.childNodes.find(isElement);
+  const body = root?.childNodes.find((n): n is Element => isElement(n) && n.tagName === "body");
+  const cls = body?.attrs.find((a) => a.name === "class")?.value ?? "";
+  const headings: string[] = [];
+  const text = (n: ParentNode): string =>
+    n.childNodes
+      .map((c) => (isElement(c) ? text(c) : c.nodeName === "#text" ? c.value : ""))
+      .join("");
+  const walk = (n: ParentNode) => {
+    for (const c of n.childNodes) {
+      if (!isElement(c)) continue;
+      if (c.tagName === "title" || c.tagName === "h1") headings.push(text(c));
+      walk(c);
+    }
+  };
+  walk(doc);
+  return { bodyClasses: cls.split(/[\t\n\f\r ]+/).filter((t) => t !== ""), headings };
 }
+
+/** Class tokens of the parsed <body> element; [] when it has none. */
+export const bodyClassTokens = (html: string) => pageMarkers(html).bodyClasses;
 
 /** Origin and path only: no userinfo, query or fragment ever goes into evidence. */
 const clean = (u: URL) => `${u.protocol}//${u.host}${u.pathname}`;
@@ -181,9 +208,10 @@ export async function checkPublicPage(
         chunks.push(chunk);
       }
       const body = Buffer.concat(chunks).toString("utf8");
-      // The identity marker counts only as a class token of the <body> element; text elsewhere
-      // that mentions a post id proves nothing (Codex, #110).
-      const ids = bodyClassTokens(body).flatMap((t) => {
+      // The identity marker counts only as a class token of the parsed <body> element; text
+      // elsewhere that mentions a post id proves nothing (Codex, #110).
+      const markers = pageMarkers(body);
+      const ids = markers.bodyClasses.flatMap((t) => {
         const m = /^postid-(\d+)$/.exec(t);
         return m?.[1] === undefined ? [] : [m[1]];
       });
@@ -193,9 +221,7 @@ export async function checkPublicPage(
           ? ("other" as const)
           : false;
       const title = decode(expected.title).trim();
-      const titles = [...body.matchAll(/<(title|h1)[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) =>
-        decode(m[2] ?? "").trim(),
-      );
+      const titles = markers.headings.map((t) => t.trim());
       const titleOk = title !== "" && titles.some((t) => t.includes(title));
       const result = postidClass === "other" ? "fail" : postidClass && titleOk ? "pass" : "unknown";
       return {

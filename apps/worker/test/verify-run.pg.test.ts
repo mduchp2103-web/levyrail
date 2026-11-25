@@ -160,6 +160,31 @@ describePg("verify job (real Postgres)", () => {
     }
   });
 
+  it("query-routed permalink on two sites → VERIFIED; stored evidence has no query", async () => {
+    for (const [t, host] of [
+      [ten.A, "a.example"],
+      [ten.B, "b.example"],
+    ] as const) {
+      const { id, verify } = await published(t);
+      // The CMS reports a "plain" permalink (?p=) with an extra sensitive parameter.
+      const reader = {
+        readPost: async (site: Parameters<typeof cms.readPost>[0], postId: string) => {
+          const post = await cms.readPost(site, postId);
+          const q = `/?p=${postId}&t=${encodeURIComponent(post.title)}&preview_token=s3cret`;
+          return { ...post, link: front.url(host, q) };
+        },
+      };
+      expect(await runVerify({ ...deps(), reader }, verify)).toBe("VERIFIED");
+      const rows = await queryRows<{ e: unknown }>(
+        pgx.admin,
+        sql`select evidence as e from verification_results where action_id = ${id}`,
+      );
+      expect(rows).toHaveLength(2);
+      const stored = JSON.stringify(rows);
+      for (const secret of ["s3cret", "p=", "?"]) expect(stored).not.toContain(secret);
+    }
+  });
+
   it("public page without the marker → verification UNKNOWN, execution stays SUCCEEDED", async () => {
     const { id, verify } = await published(ten.A);
     fake.setPublicMode("a", "missing-marker");
