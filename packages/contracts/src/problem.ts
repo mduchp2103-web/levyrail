@@ -45,6 +45,42 @@ export const PROBLEMS = {
   forbidden_scope: { status: 403, title: "Credentials lack the required scope", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
   not_found: { status: 404, title: "Not found", retryable: false },
+  // Action control (docs/lev-002/api-spec.md §3).
+  wrong_principal_kind: {
+    status: 403,
+    title: "This route needs another kind of key (agent or human)",
+    retryable: false,
+  },
+  idempotency_key_mismatch: {
+    status: 409,
+    title: "Idempotency-Key was used with a different request",
+    retryable: false,
+  },
+  no_draft_available: { status: 409, title: "The site has no free draft", retryable: false },
+  draft_not_editable: {
+    status: 409,
+    title: "The target post is no longer a draft",
+    retryable: false,
+  },
+  action_already_open: {
+    status: 409,
+    title: "Another open publish action targets this post",
+    retryable: false,
+  },
+  snapshot_mismatch: {
+    status: 409,
+    title: "The decision was made on another version of the content",
+    retryable: false,
+  },
+  not_pending: { status: 409, title: "The action is no longer pending", retryable: false },
+  action_expired: { status: 409, title: "The approval offer has expired", retryable: false },
+  too_late: { status: 409, title: "The action can no longer be cancelled", retryable: false },
+  invalid_expiry: {
+    status: 422,
+    title: "expires_at must be in the future and at most 7 days ahead",
+    retryable: false,
+  },
+  cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 
