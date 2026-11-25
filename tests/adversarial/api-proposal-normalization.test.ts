@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProposeActionRequest, normalizeText } from "../../packages/contracts/src/index.ts";
+import { ProposeActionRequest, normalizeText } from "@levyrail/contracts";
 
 const proposal = {
   workflow_id: "0190f5d2-0000-7000-8000-000000000001",
