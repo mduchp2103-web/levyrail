@@ -88,10 +88,16 @@ export async function proposeAction(
     .from(workflows)
     .innerJoin(cmsDrafts, eq(cmsDrafts.id, workflows.draftId))
     .innerJoin(cmsSites, eq(cmsSites.id, workflows.siteId))
-    .where(and(eq(workflows.orgId, principal.orgId), eq(workflows.id, input.workflowId)));
+    .where(
+      // Exact org and agent in the lookup itself (api-spec §1.4): another agent's workflow is
+      // simply not found.
+      and(
+        eq(workflows.orgId, principal.orgId),
+        eq(workflows.agentId, principal.agentId),
+        eq(workflows.id, input.workflowId),
+      ),
+    );
   if (w === undefined) throw new ActionError("not_found", "workflow not found");
-  if (w.w.agentId !== principal.agentId)
-    throw new ActionError("forbidden", "the workflow belongs to another agent");
 
   const draft = await cms.readPost(
     { id: w.w.siteId, baseUrl: w.baseUrl, credentialRef: w.credentialRef },

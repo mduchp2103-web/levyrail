@@ -8,11 +8,13 @@ import {
   actionEvents,
   approvals,
   cancelActionOutcome,
+  claimJobs,
+  jobs,
   decideApprovalOutcome,
   findOwnedAction,
   withOrg,
 } from "../src/index.js";
-import { T0, type Tenant, action, tenant, workflow } from "./action-fixtures.js";
+import { T0, type Tenant, action, authorize, queue, tenant, workflow } from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
 import { first } from "./pglite.js";
@@ -28,7 +30,7 @@ describePg("route helpers under concurrency (real Postgres)", () => {
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
-      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 4, org));
+      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 20, org));
     }
     agent2 = first(
       await withOrg(app, ten.A.org, (tx) =>
@@ -100,5 +102,35 @@ describePg("route helpers under concurrency (real Postgres)", () => {
       findOwnedAction(tx, { orgId: ten.A.org, agentId: ten.A.agent }, b.id),
     );
     expect(still?.authorizationStatus).toBe("PENDING");
+  });
+  it("cancel racing the dispatch claim: never CANCELLED with a claimed job (Codex, #91)", async () => {
+    for (let i = 0; i < 25; i++) {
+      const t = i % 2 === 0 ? ten.A : ten.B;
+      const a = await newAction(t, `race-${String(i)}`);
+      await withOrg(app, t.org, async (tx) => {
+        await authorize(tx, t, a);
+        await queue(tx, t, a);
+      });
+      const at = new Date(T0.getTime() + 60_000 * (i + 1));
+      const [cancel] = await Promise.all([
+        withOrg(app, t.org, (tx) =>
+          cancelActionOutcome(tx, { orgId: t.org, userId: t.user }, a.id, at, null),
+        ),
+        claimJobs(app, at, 60, 50),
+      ]);
+      const state = await withOrg(app, t.org, async (tx) => ({
+        action: await findOwnedAction(tx, { orgId: t.org, userId: t.user }, a.id),
+        jobs: await tx.select().from(jobs).where(eq(jobs.actionId, a.id)),
+      }));
+      const claimed = state.jobs.some((j) => j.status === "claimed");
+      if (cancel.outcome === "cancelled") {
+        expect(claimed).toBe(false);
+        expect(state.action?.authorizationStatus).toBe("CANCELLED");
+      } else {
+        expect(cancel.outcome).toBe("too_late");
+        expect(claimed).toBe(true);
+        expect(state.action?.authorizationStatus).toBe("AUTHORIZED");
+      }
+    }
   });
 });
