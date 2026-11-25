@@ -1,7 +1,9 @@
 # Levyrail local integration stack
 
 From `infra/`, copy `.env.example` to `.env` and fill in the three database passwords.
-The setup uses Docker Compose and OpenSSL.
+Set `LEVYRAIL_DEV_CA_PATH` to the absolute path of `.seed/https/ca.crt` in
+this directory. Run `pwd` from `infra/` to get the absolute directory. The setup
+uses Docker Compose and OpenSSL.
 
 ```sh
 ./setup-https.sh
@@ -24,7 +26,8 @@ needed.
 
 Before launching the API or worker with Node on the host, export the following
 from `infra/`. The Compose profile sets the same development variables and
-mounts the CA for its Node processes. The Compose network resolves both site
+mounts the host file at the absolute container path in `NODE_EXTRA_CA_CERTS`.
+The Compose network resolves both site
 names to the proxy. For a host Node process, if your system resolver does not
 resolve these names to loopback, add this entry to your local hosts file.
 
@@ -58,6 +61,7 @@ request fetches the smoke-check permalink anonymously. The script uses
 The `action-control` profile reserves API and worker service names for
 LEV-002/003 images. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and
 `LEVYRAIL_DATABASE_URL` before enabling it. The PostgreSQL hostname inside
-Compose is `postgres`. Use a separate, restricted runtime role once the
-application migrations are installed. Supply CMS credentials through the
+Compose is `postgres`. Compose validates required development variables when
+reading the file, including for the default stack. Use a separate, restricted runtime role once
+the application migrations are installed. Supply CMS credentials through the
 server credential resolver using distinct references for each site.

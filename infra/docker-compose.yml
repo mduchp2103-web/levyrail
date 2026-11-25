@@ -14,9 +14,9 @@ x-wordpress: &wordpress
 
 x-action-control-env: &action-control-env
   DATABASE_URL: ${LEVYRAIL_DATABASE_URL:-}
-  NODE_EXTRA_CA_CERTS: /run/levyrail/dev-ca.crt
-  LEVYRAIL_ENV: ${LEVYRAIL_ENV:-development}
-  LEVYRAIL_DEV_PRIVATE_HOSTS: ${LEVYRAIL_DEV_PRIVATE_HOSTS:-wp-a.localhost,wp-b.localhost}
+  NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:?set absolute container CA path in .env}
+  LEVYRAIL_ENV: ${LEVYRAIL_ENV:?set development explicitly in .env}
+  LEVYRAIL_DEV_PRIVATE_HOSTS: ${LEVYRAIL_DEV_PRIVATE_HOSTS:?set development hostnames explicitly in .env}
 
 services:
   proxy:
@@ -120,8 +120,8 @@ services:
     environment: *action-control-env
     volumes:
       - type: bind
-        source: ./.seed/https/ca.crt
-        target: /run/levyrail/dev-ca.crt
+        source: ${LEVYRAIL_DEV_CA_PATH:?set absolute host CA path in .env}
+        target: ${NODE_EXTRA_CA_CERTS:?set absolute container CA path in .env}
         read_only: true
         bind:
           create_host_path: false
@@ -135,8 +135,8 @@ services:
     environment: *action-control-env
     volumes:
       - type: bind
-        source: ./.seed/https/ca.crt
-        target: /run/levyrail/dev-ca.crt
+        source: ${LEVYRAIL_DEV_CA_PATH:?set absolute host CA path in .env}
+        target: ${NODE_EXTRA_CA_CERTS:?set absolute container CA path in .env}
         read_only: true
         bind:
           create_host_path: false
