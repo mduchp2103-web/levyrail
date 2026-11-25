@@ -171,11 +171,13 @@ it("requires an exact development hostname allowance before connecting to loopba
     ["development", ""],
     [undefined, "localhost"],
     ["production", "localhost"],
+    ["staging", "localhost"],
+    ["test", "localhost"],
   ]) {
     vi.stubEnv("LEVYRAIL_ENV", env);
     vi.stubEnv("LEVYRAIL_DEV_PRIVATE_HOSTS", hosts);
     if (env !== "development") {
-      expect(() => client(a)).toThrow("development_ca_only");
+      expect(() => client(a)).toThrow("dev_ca_outside_development");
     }
     const withoutCustomCA = new WordPressAdapter({ ...a, site, allowedHosts: ["localhost"] });
     await expect(withoutCustomCA.readPost(site, "1")).rejects.toThrow("blocked_address");

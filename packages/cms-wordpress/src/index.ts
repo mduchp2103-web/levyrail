@@ -59,7 +59,7 @@ export class WordPressAdapter implements CmsReader, CmsWriter {
 
   constructor({ site, allowedHosts, username, applicationPassword, ca }: WordPressOptions) {
     if (ca !== undefined && process.env.LEVYRAIL_ENV !== "development") {
-      throw new WordPressError("development_ca_only");
+      throw new WordPressError("dev_ca_outside_development");
     }
     this.#site = { ...site };
     const credential = Buffer.from(`${username}:${applicationPassword.replaceAll(" ", "")}`);
