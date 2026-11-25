@@ -19,12 +19,12 @@ ADR-001 §4 sketches `model_operations.price_version` but no table holding the p
    (`basis: provider_usage`) and `reconciled` (`basis: provider_billing`, with `level`). A value
    that does not exist yet is `pending` (never `"0"`); a value that cannot exist for the line is
    `not_applicable`. Publish lines are unchanged.
-2. **Prices.** New append-only table `price_versions` (provider, model, currency, input and
-   output micro-units per million tokens, `effective_from`, `source_url`, `checked_at`,
-   `checked_by`), RLS-free reference data readable by `levyrail_app`, written only by the
+2. **Prices.** New append-only table `price_versions` (provider, model, currency,
+   `max_prompt_tokens` for the prompt-length tier — one row per tier — input and output
+   micro-units per million tokens, `effective_from`, `source_url`, `checked_at`, `checked_by`), RLS-free reference data readable by `levyrail_app`, written only by the
    migration/operator role. Operations reference the version used for their cap and metering.
 3. Prices enter the table from the provider's published page with source and date; none is
-   written from memory.
+   written from memory. When the prompt tier is uncertain, the cap uses the most expensive tier.
 
 ## Consequences
 

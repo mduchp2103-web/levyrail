@@ -21,20 +21,20 @@
 ### 1.1 Price table (versioned)
 
 Table `price_versions` (ADR-004): `id`, `provider = 'anthropic'`, `model`, `currency`,
+`max_prompt_tokens` (upper bound of the prompt-length tier, null = no bound),
 `input_micros_per_mtok`, `output_micros_per_mtok` (bigint micro-units per million tokens),
 `effective_from`, `source_url`, `checked_at`, `checked_by`. Append-only; a price change is a new
-version. Every operation records the version it was capped and metered with.
+version; one row per tier. Every operation records the version row it was capped and metered
+with.
 
-**Prices are not written here from memory.** The first row is filled by the founder (or by
-Claude with the founder's confirmation) from the provider's published pricing page on the day
-the key is bought:
+First version — **model `claude-haiku-5-5`**, prices given by the founder from the published
+pricing page ([source](https://platform.claude.com/docs/en/about-claude/pricing), checked
+2026-11-25). Not written from memory; re-check the page when the row is inserted.
 
-| model | currency | input / MTok | output / MTok | source | checked_at |
-| ----- | -------- | ------------ | ------------- | ------ | ---------- |
-| _TBD_ | USD      | _TBD_        | _TBD_         | _TBD_  | _TBD_      |
-
-Founder question: which model, and confirm the prices on the pricing page (link and date) —
-see §8.
+| tier (prompt tokens) | input USD / MTok | output USD / MTok | `input_micros_per_mtok` | `output_micros_per_mtok` |
+| -------------------- | ---------------- | ----------------- | ----------------------- | ------------------------ |
+| ≤ 100 000            | 0.10             | 0.50              | 100 000                 | 500 000                  |
+| > 100 000            | 0.50             | 2.50              | 500 000                 | 2 500 000                |
 
 ## 2. Server-side cost cap
 
@@ -43,7 +43,12 @@ see §8.
   provider's token-counting endpoint; agent estimates are only informative) and
   `LEVYRAIL_GEN_MAX_OUTPUT_TOKENS` (sent as `max_tokens`). Input above the limit → refused
   before any call.
-- **Cap.** In `packages/money`, bigint only:
+- **Tier.** `LEVYRAIL_GEN_MAX_INPUT_TOKENS` is set **below 100 000** (default 90 000), so every
+  allowed prompt is in the ≤ 100K tier and the cap uses that tier's prices. If the measured
+  prompt length is not known for certain, the cap uses the **> 100K** tier's prices (never the
+  cheaper one). A configured limit at or above 100 000 makes the gateway use the > 100K tier for
+  every cap.
+- **Cap.** In `packages/money`, bigint only, with the prices of the tier above:
   `cap_micros = ceil((input_tokens × input_micros_per_mtok + max_tokens × output_micros_per_mtok) / 1_000_000)`.
   Rounded **up**, only here (CLAUDE.md rule 1).
 - **Hard cap.** If the cap cannot be computed reliably — no price version for the model, token
@@ -119,9 +124,9 @@ api-spec §4.2 (`known` with a micro-unit string, `pending` without an amount, o
 - Tests use `FakeAnthropic` (in `packages/model-gateway/test`): deterministic text, usage and
   request ids; modes `ok`, `usage_late`, `usage_duplicate`, `over_cap`, `timeout_after_send`,
   `rejected_before_processing`. No test calls the real API.
-- The real key is needed only for the live demo run (LEV-005 release evidence). **The founder
-  buys API credit before that run**; until then `ANTHROPIC_API_KEY` is unset and the gateway
-  refuses to start a real call.
+- The real key is needed only for the live demo run (LEV-005 release evidence). It uses the
+  Claude Max monthly API credit (§8); until a key is configured, `ANTHROPIC_API_KEY` is unset and
+  the gateway refuses to start a real call.
 
 ## 7. Tests
 
@@ -148,21 +153,17 @@ api-spec §4.2 (`known` with a micro-unit string, `pending` without an amount, o
   duplicated or above the cap → counted once, overage recorded, further charged calls blocked.
 - Both files: two tenants and two sites; real PostgreSQL; fake clock.
 
-## 8. Founder answers (2026-11-25) and what stays open
+## 8. Founder answers (2026-11-25, corrected the same day)
 
-1. **API credit.** No API credit bought yet. The founder moves to Claude Max in December and
-   reports that it comes with **USD 100 of API credit**. Before the live demo run: confirm in the
-   Anthropic Console that this credit is spendable with an API key (`ANTHROPIC_API_KEY`) on the
-   account Levyrail will use, and note the account's data settings. LEV-004 code needs no key
-   (fake model, §6).
-2. **Budget.** **300–500 PLN per month in total, the lower the better.** This covers hosting
-   (Render, about USD 36/month per ADR-003) **and** model usage. Consequences:
-   - the model budget is what remains after hosting; the demo client's `limit_micros` is set
-     from it at configuration time;
-   - budgets stay in one currency equal to the price table's (USD, the provider's currency); the
-     PLN target is converted once, at a rate the founder confirms when the value is set, and
-     recorded next to it;
-   - the hard cap (§2) and the budget gate (§3) apply to every charged call, so the monthly
-     model spend cannot exceed the configured limit.
-3. **Still open:** which model, and its published input/output prices (link and date) for
-   §1.1 — needed before the first real call, not for LEV-004 code.
+1. **API credit.** Levyrail uses the **USD 100 monthly API credit that comes with Claude Max**
+   (the founder upgrades on 2–3 December and links the Anthropic Console organisation to receive
+   it). If the credit is not available in time for a real call, the founder tops up a few USD on
+   the Console. LEV-004 code needs no key (fake model, §6).
+2. **Model and prices.** `claude-haiku-5-5`, prices in §1.1 (founder-supplied, source and date
+   given).
+3. **Budgets.**
+   - **Inside Levyrail:** the demo client's budget is **USD 10 per month**
+     (`limit_micros = 10 000 000`, `currency = USD`, `period` = calendar month UTC).
+   - **Outside Levyrail:** 300–500 PLN per month is the founder's total beta spend, enforced as
+     a spend limit in the Anthropic Console. It is not a Levyrail budget and is not modelled in
+     the database.
