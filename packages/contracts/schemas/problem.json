@@ -41,6 +41,17 @@
         "forbidden_scope",
         "rate_limited",
         "not_found",
+        "wrong_principal_kind",
+        "idempotency_key_mismatch",
+        "no_draft_available",
+        "draft_not_editable",
+        "action_already_open",
+        "snapshot_mismatch",
+        "not_pending",
+        "action_expired",
+        "too_late",
+        "invalid_expiry",
+        "cms_unavailable",
         "internal"
       ]
     },

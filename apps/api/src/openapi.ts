@@ -7,9 +7,20 @@ import {
   QuoteBindResult,
   QuoteRequest,
   QuoteResponse,
+  ActionReceipt,
+  ActionStatusResponse,
+  CancelActionRequest,
+  CancelActionResponse,
+  DecisionRequest,
+  DecisionResponse,
+  OpenWorkflowRequest,
+  OpenWorkflowResponse,
+  ProposeActionRequest,
+  ProposeActionResponse,
 } from "@levyrail/contracts";
 import { PaymentSettledEvent } from "@levyrail/contracts";
 import { z } from "zod";
+import { actionPaths } from "./openapi-actions.js";
 
 const schema = (s: z.ZodType): Record<string, unknown> => {
   const out = z.toJSONSchema(s, {
@@ -144,6 +155,7 @@ export function buildOpenApi(): Record<string, unknown> {
           },
         },
       },
+      ...actionPaths,
       "/health": {
         get: { operationId: "health", responses: { "200": { description: "Alive" } } },
       },
@@ -158,6 +170,16 @@ export function buildOpenApi(): Record<string, unknown> {
         QuoteBindResult: schema(QuoteBindResult),
         EvidenceReceipt: schema(EvidenceReceipt),
         PaymentSettledEvent: schema(PaymentSettledEvent),
+        ActionStatusResponse: schema(ActionStatusResponse),
+        ActionReceipt: schema(ActionReceipt),
+        OpenWorkflowRequest: schema(OpenWorkflowRequest),
+        OpenWorkflowResponse: schema(OpenWorkflowResponse),
+        ProposeActionRequest: schema(ProposeActionRequest),
+        ProposeActionResponse: schema(ProposeActionResponse),
+        CancelActionRequest: schema(CancelActionRequest),
+        CancelActionResponse: schema(CancelActionResponse),
+        DecisionRequest: schema(DecisionRequest),
+        DecisionResponse: schema(DecisionResponse),
       },
     },
   };

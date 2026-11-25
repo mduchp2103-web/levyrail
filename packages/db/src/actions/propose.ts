@@ -19,6 +19,11 @@ export interface ProposeInput {
   readonly content: string;
   /** When the approval offer ends. */
   readonly expiresAt: Date;
+  /**
+   * Latest allowed `expiresAt` for a NEW proposal (the API passes now + 7 days). Checked only
+   * after the replay lookup, so a replay answers with the original action whatever it sends.
+   */
+  readonly maxExpiresAt?: Date;
 }
 
 export interface ProposedAction {
@@ -70,6 +75,8 @@ export async function proposeAction(
   if (before !== undefined) return before;
   if (input.expiresAt.getTime() <= now.getTime())
     throw new ActionError("expired", "expires_at must be in the future");
+  if (input.maxExpiresAt !== undefined && input.expiresAt.getTime() > input.maxExpiresAt.getTime())
+    throw new ActionError("expired", "expires_at is too far ahead");
 
   const [w] = await db
     .select({
@@ -81,10 +88,16 @@ export async function proposeAction(
     .from(workflows)
     .innerJoin(cmsDrafts, eq(cmsDrafts.id, workflows.draftId))
     .innerJoin(cmsSites, eq(cmsSites.id, workflows.siteId))
-    .where(and(eq(workflows.orgId, principal.orgId), eq(workflows.id, input.workflowId)));
+    .where(
+      // Exact org and agent in the lookup itself (api-spec §1.4): another agent's workflow is
+      // simply not found.
+      and(
+        eq(workflows.orgId, principal.orgId),
+        eq(workflows.agentId, principal.agentId),
+        eq(workflows.id, input.workflowId),
+      ),
+    );
   if (w === undefined) throw new ActionError("not_found", "workflow not found");
-  if (w.w.agentId !== principal.agentId)
-    throw new ActionError("forbidden", "the workflow belongs to another agent");
 
   const draft = await cms.readPost(
     { id: w.w.siteId, baseUrl: w.baseUrl, credentialRef: w.credentialRef },

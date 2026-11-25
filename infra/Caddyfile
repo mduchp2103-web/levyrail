@@ -1,0 +1,14 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+
+https://wp-a.localhost:8443 {
+	tls /certs/wp-a.localhost.crt /certs/wp-a.localhost.key
+	reverse_proxy wordpress-a:80
+}
+
+https://wp-b.localhost:8444 {
+	tls /certs/wp-b.localhost.crt /certs/wp-b.localhost.key
+	reverse_proxy wordpress-b:80
+}
