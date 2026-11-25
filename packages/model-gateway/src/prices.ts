@@ -1,0 +1,56 @@
+/**
+ * Versioned price table (docs/lev-004/spec.md §1.1, ADR-004). Bigint micro-units (1e-6) of the
+ * currency per million tokens. One entry per prompt-length tier; the tier's price applies to the
+ * whole request. Never edited in place: a price change is a new version.
+ */
+export interface PriceTier {
+  /** Upper bound of the prompt length (input tokens) for this tier, inclusive; null = no bound. */
+  readonly maxPromptTokens: number | null;
+  readonly inputMicrosPerMTok: bigint;
+  readonly outputMicrosPerMTok: bigint;
+}
+
+export interface PriceVersion {
+  readonly id: string;
+  readonly provider: "anthropic";
+  readonly model: string;
+  readonly currency: "USD";
+  /** Ordered by maxPromptTokens ascending; the last tier has no bound. */
+  readonly tiers: readonly PriceTier[];
+  readonly sourceUrl: string;
+  readonly checkedAt: string;
+  readonly checkedBy: string;
+}
+
+/**
+ * Founder-supplied from the published pricing page, checked 2026-11-25 and confirmed by an
+ * independent check the same day (Brief 29-A). Re-check the page before inserting the
+ * database row in LEV-004b.
+ */
+export const HAIKU_5_5_V1: PriceVersion = {
+  id: "anthropic/claude-haiku-5-5/2026-11-25",
+  provider: "anthropic",
+  model: "claude-haiku-5-5",
+  currency: "USD",
+  tiers: [
+    { maxPromptTokens: 100_000, inputMicrosPerMTok: 100_000n, outputMicrosPerMTok: 500_000n },
+    { maxPromptTokens: null, inputMicrosPerMTok: 500_000n, outputMicrosPerMTok: 2_500_000n },
+  ],
+  sourceUrl: "https://platform.claude.com/docs/en/about-claude/pricing",
+  checkedAt: "2026-11-25",
+  checkedBy: "founder",
+};
+
+/**
+ * The tier for a prompt of `inputTokens`. Unknown length → the most expensive tier (the last),
+ * never a cheaper one (spec §2).
+ */
+export function tierFor(prices: PriceVersion, inputTokens: number | undefined): PriceTier {
+  const last = prices.tiers[prices.tiers.length - 1];
+  if (last === undefined || last.maxPromptTokens !== null)
+    throw new Error("price version must end with an unbounded tier");
+  if (inputTokens === undefined) return last;
+  return (
+    prices.tiers.find((t) => t.maxPromptTokens === null || inputTokens <= t.maxPromptTokens) ?? last
+  );
+}

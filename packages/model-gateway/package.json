@@ -1,0 +1,16 @@
+{
+  "name": "@levyrail/model-gateway",
+  "version": "0.0.0",
+  "private": true,
+  "description": "LEV-004a: the one-model gateway (Anthropic), versioned prices and the server cost cap.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
+    "@levyrail/money": "workspace:*"
+  }
+}
