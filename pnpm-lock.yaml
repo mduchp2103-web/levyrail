@@ -398,6 +398,9 @@ importers:
       '@levyrail/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@levyrail/wordpress-fake':
+        specifier: workspace:*
+        version: link:../../packages/wordpress-fake
 
 packages:
 
