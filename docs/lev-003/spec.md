@@ -62,8 +62,9 @@ Decision on the read (ADR-001c §1):
 | anything else (other content, trashed, other status, edited draft)                             | no event; stays `UNKNOWN`; next `reconcile` job with backoff                                     |
 | read failed (network, 5xx, timeout, auth)                                                      | no event; stays `UNKNOWN`; next `reconcile` job with backoff                                     |
 
-Backoff: at most 5 `reconcile` jobs per action, `run_after` 1, 5, 15, 60, 240 minutes after the
-previous one. After the fifth without a conclusion, no job remains: the receipt shows
+Backoff: the first `reconcile` job runs at once; at most five more follow, each `run_after` 1, 5,
+15, 60 and 240 minutes after the previous one finished (six reads in all). After the last
+without a conclusion, no job remains: the receipt shows
 `manual_check_required` ("cần kiểm tra thủ công"). `UNKNOWN → FAILED` happens only by a recorded
 operator decision (`source = 'operator'`, user actor, reason `confirmed_not_written`); migration
 `0014` makes the database refuse it from any other source.
