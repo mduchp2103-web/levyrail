@@ -317,6 +317,28 @@ describe("decide → dispatch", () => {
     expect(await db.select().from(publishAttempts)).toHaveLength(1);
   });
 
+  it("the same live claim delivered twice keeps the dispatch job, so its expiry still reconciles", async () => {
+    // Codex, #59 at 78eead2: claim at +1s for 5s, dispatch at +2s, again at +3s, claim at +7s.
+    const { p } = await proposed();
+    await decideApproval(
+      db,
+      user(),
+      p.actionId,
+      { decision: "approve", snapshotHash: p.snapshotHash },
+      T0,
+    );
+    const [j] = await claimJobs(db, at(1000), 5);
+    expect((await beginDispatch(db, cms, j as never, at(2000))).outcome).toBe("dispatch");
+    expect((await beginDispatch(db, cms, j as never, at(3000))).outcome).toBe("skipped");
+    expect((await db.select().from(jobs)).map((x) => `${x.kind}:${x.status}`)).toEqual([
+      "dispatch:claimed",
+    ]);
+    const again = await claimJobs(db, at(7000), 5);
+    expect(again.map((x) => x.kind)).toEqual(["reconcile"]);
+    expect((await readReceipt(db, A.org, p.actionId)).status.execution).toBe("UNKNOWN");
+    expect(await db.select().from(publishAttempts)).toHaveLength(1);
+  });
+
   it("a lost dispatch lease before the attempt: dispatched again; the stale token is fenced off", async () => {
     const { p } = await proposed();
     await decideApproval(
@@ -335,6 +357,26 @@ describe("decide → dispatch", () => {
     expect(await db.select().from(publishAttempts)).toEqual([]);
     expect((await beginDispatch(db, cms, fresh as never, at(63_000))).outcome).toBe("dispatch");
     expect(await db.select().from(publishAttempts)).toHaveLength(1);
+  });
+
+  it("a valid claim of one action cannot dispatch another action of the same client", async () => {
+    const one = await proposed("one", "x1");
+    const two = await proposed("two", "x2");
+    for (const x of [one, two])
+      await decideApproval(
+        db,
+        user(),
+        x.p.actionId,
+        { decision: "approve", snapshotHash: x.p.snapshotHash },
+        T0,
+      );
+    const claims = await claimJobs(db, at(1000), 60);
+    const c1 = claims.find((c) => c.actionId === one.p.actionId);
+    if (c1 === undefined) throw new Error("no claim");
+    expect(
+      await causes(beginDispatch(db, cms, { ...c1, actionId: two.p.actionId }, at(1000))),
+    ).toMatch(/not a live dispatch claim/);
+    expect(await db.select().from(publishAttempts)).toEqual([]);
   });
 
   it("the draft content changed within the same second (same modified_gmt) → INVALIDATED", async () => {

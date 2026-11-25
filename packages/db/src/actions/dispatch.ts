@@ -88,9 +88,10 @@ export async function beginDispatch(
 ): Promise<DispatchDecision> {
   const sys = { kind: "system" } as const;
   return db.transaction(async (tx) => {
-    // Fencing first: raises (and writes nothing) unless this is the live dispatch claim.
+    // Fencing first: raises (and writes nothing) unless this is the live dispatch claim of
+    // exactly this action in exactly this org (Codex, #59).
     await tx.execute(
-      sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'dispatch', ${now.toISOString()}::timestamptz)`,
+      sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'dispatch', ${job.actionId}::uuid, ${job.orgId}::uuid, ${now.toISOString()}::timestamptz)`,
     );
     await lockAction(tx, job.actionId);
     const [a] = await tx
@@ -99,7 +100,12 @@ export async function beginDispatch(
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
     if (a === undefined) return { outcome: "skipped", reason: "action not found in this org" };
     if (a.authorizationStatus !== "AUTHORIZED" || a.executionStatus !== "QUEUED") {
-      await finishJob(tx, job, "cancelled");
+      // A repeated delivery of the live claim after the attempt (DISPATCHING) keeps the job
+      // claimed: its lease expiry is what leads claim_jobs to reconciliation (Codex, #59 at
+      // 78eead2). The database refuses to end the only dispatch of a QUEUED or DISPATCHING
+      // action anyway (jobs_dispatch_end).
+      if (a.executionStatus !== "DISPATCHING" && a.executionStatus !== "QUEUED")
+        await finishJob(tx, job, "cancelled");
       return {
         outcome: "skipped",
         reason: `action is ${a.authorizationStatus}/${a.executionStatus}`,

@@ -42,6 +42,12 @@ Hai AI **không chung trí nhớ**. Trạng thái chung chỉ nằm trên GitHub
 ## 4. Review chéo và merge (sửa theo Brief 20)
 
 - **Mọi PR có code** cần bên kia review trên đúng head SHA, kết thúc bằng `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (sau khi đã merge `main` mới nhất) thì **tác giả tự merge** bằng merge commit: `gh api -X PUT repos/mduchp2103-web/levyrail/pulls/<số>/merge -f merge_method=merge -f sha=$SHA`.
+- **Review còn hiệu lực sau khi merge `main` (Brief 22).** Review `No blocking findings at X` vẫn có hiệu lực cho head Y mới khi đủ ba điều:
+  1. `git rev-list --no-merges X..Y ^origin/main` trả về rỗng (từ X tới Y chỉ có commit merge `main`, không có commit nào khác của tác giả);
+  2. lúc merge `main` không phải giải xung đột;
+  3. CI xanh trên Y.
+
+  Trước khi merge, tác giả comment trên PR: `Review at X carries to Y: main merge only, no conflicts, CI green`, kèm output của lệnh ở điều 1. Có xung đột, hoặc có thêm commit của tác giả: bên kia phải review lại trên Y như cũ.
 - **PR chỉ có docs:** tác giả tự merge khi CI xanh; bên kia review sau, có finding thì sửa bằng PR bổ sung (ví dụ ADR-001a).
 - **Ưu tiên:** review PR đang chờ trước, viết code mới sau. Một PR không được chờ review quá một phiên của bên kia.
 - **Khi bên kia vắng:** chỉ làm việc không phụ thuộc. PR code để mở, ghi "CHỜ REVIEW". Không chồng PR quá hai tầng.
