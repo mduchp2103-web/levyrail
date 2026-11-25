@@ -2,7 +2,7 @@
  * Startup checks shared by the API and the worker (ADR-001b, ADR-001c §4). Configuration comes
  * only from environment variables (CLAUDE.md rule 16).
  */
-export const RUNTIME_ENVS = ["development", "test", "staging", "production"] as const;
+export const RUNTIME_ENVS = ["development", "staging", "production"] as const;
 export type RuntimeEnv = (typeof RUNTIME_ENVS)[number];
 
 export class RuntimeEnvError extends Error {
@@ -23,7 +23,8 @@ export interface RuntimeSettings {
 }
 
 /**
- * - `LEVYRAIL_ENV` unset or empty → production; a value outside the list → refuse to start.
+ * - `LEVYRAIL_ENV` unset → production; any other value outside development / staging /
+ *   production (including an empty string) → refuse to start.
  * - `LEVYRAIL_DEV_PRIVATE_HOSTS` or a development CA (`NODE_EXTRA_CA_CERTS`) outside
  *   `development` → refuse to start.
  * Messages name the variable, never its value.
@@ -32,7 +33,9 @@ export function checkRuntimeEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): RuntimeSettings {
   const raw = env.LEVYRAIL_ENV;
-  const name = raw === undefined || raw === "" ? "production" : raw;
+  // Unset → production. Anything set must be one of the three names exactly; an explicit empty
+  // value is a misconfiguration, not "unset" (Codex review of #106).
+  const name = raw === undefined ? "production" : raw;
   if (!(RUNTIME_ENVS as readonly string[]).includes(name))
     throw new RuntimeEnvError(
       "unknown_levyrail_env",

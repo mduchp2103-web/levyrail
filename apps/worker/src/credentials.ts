@@ -28,9 +28,17 @@ export interface CredentialResolver {
   resolveCredential(credentialRef: string): SiteCredential;
 }
 
-/** `wp_demo-a` → `LEVYRAIL_CRED_WP_DEMO_A`. */
-export const credentialVariable = (ref: string) =>
-  `LEVYRAIL_CRED_${ref.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+/**
+ * One canonical form, so one reference names exactly one secret: `credential_ref` must already
+ * be `[A-Z0-9_]{1,64}` (e.g. `WP_DEMO_A`) and maps to `LEVYRAIL_CRED_<ref>` unchanged. Any other
+ * spelling is refused before lookup, never normalised (Codex review of #106).
+ */
+export const CREDENTIAL_REF = /^[A-Z0-9_]{1,64}$/;
+
+export const credentialVariable = (ref: string) => {
+  if (!CREDENTIAL_REF.test(ref)) throw new CredentialError("invalid_credential_ref", "?");
+  return `LEVYRAIL_CRED_${ref}`;
+};
 
 /**
  * First resolver (LEV-003b): `LEVYRAIL_CRED_<REF>` = `username:application password`. The
@@ -41,8 +49,6 @@ export function envCredentialResolver(
 ): CredentialResolver {
   return {
     resolveCredential(ref) {
-      if (!/^[A-Za-z0-9_-]{1,64}$/.test(ref))
-        throw new CredentialError("invalid_credential_ref", "?");
       const raw = env[credentialVariable(ref)];
       if (raw === undefined || raw === "") throw new CredentialError("credential_not_found", ref);
       const colon = raw.indexOf(":");

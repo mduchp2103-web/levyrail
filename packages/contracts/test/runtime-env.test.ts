@@ -12,20 +12,20 @@ const code = (env: Record<string, string | undefined>) => {
 };
 
 describe("checkRuntimeEnv", () => {
-  it("unset or empty LEVYRAIL_ENV means production", () => {
+  it("unset LEVYRAIL_ENV means production; an explicit empty value refuses", () => {
     expect(checkRuntimeEnv({}).env).toBe("production");
-    expect(checkRuntimeEnv({ LEVYRAIL_ENV: "" }).env).toBe("production");
+    expect(code({ LEVYRAIL_ENV: "" })).toBe("unknown_levyrail_env");
   });
 
   it("refuses any value outside the list, including near misses", () => {
-    for (const v of ["dev", "Development", "prod", "staging ", "local"])
+    for (const v of ["dev", "Development", "prod", "staging ", "local", "test"])
       expect(code({ LEVYRAIL_ENV: v })).toBe("unknown_levyrail_env");
-    for (const v of ["development", "test", "staging", "production"])
+    for (const v of ["development", "staging", "production"])
       expect(code({ LEVYRAIL_ENV: v })).toBe("ok");
   });
 
   it("dev hosts and a dev CA only in development", () => {
-    for (const v of [undefined, "test", "staging", "production"]) {
+    for (const v of [undefined, "staging", "production"]) {
       const base = v === undefined ? {} : { LEVYRAIL_ENV: v };
       expect(code({ ...base, LEVYRAIL_DEV_PRIVATE_HOSTS: "wp-a.localhost" })).toBe(
         "dev_hosts_outside_development",

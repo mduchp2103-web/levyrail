@@ -77,8 +77,9 @@
 ## 4. Development mode (amends ADR-001b)
 
 1. Development mode is on only when `LEVYRAIL_ENV` is exactly `development`. Allowed values:
-   `development`, `test`, `staging`, `production`; any other value → API and worker refuse to
-   start. Unset → `production`.
+   `development`, `staging`, `production` (`test` removed, founder requirement of Brief 29-B);
+   any other value, an explicit empty string included → API and worker refuse to start.
+   Unset → `production`.
 2. HTTPS and certificate verification are always on, for CMS and public-URL requests and for
    every redirected request. There is no switch to turn them off.
 3. Link-local addresses (169.254.0.0/16, fe80::/10) and the cloud metadata addresses are always

@@ -2,9 +2,21 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import type { Db } from "@levyrail/db";
 import * as schema from "@levyrail/db";
-import { loadConfig } from "./config.js";
-import { type CmsFactory, envCredentialResolver, siteCms } from "./credentials.js";
+import { RuntimeEnvError } from "@levyrail/contracts";
+import { ConfigError, loadConfig } from "./config.js";
+import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { runLoop } from "./loop.js";
+
+/**
+ * What the entry point prints when it stops: the message only for error types whose messages are
+ * fixed and secret-free (configuration, environment, credential reference); otherwise a fixed
+ * line (Codex review of #106).
+ */
+export function startupDiagnostic(e: unknown): string {
+  if (e instanceof ConfigError || e instanceof RuntimeEnvError || e instanceof CredentialError)
+    return `${e.name}: ${e.message}`;
+  return "worker stopped: unexpected error (details withheld)";
+}
 
 /**
  * Process entry. Refuses to start on a bad environment (ADR-001c §4) before touching the
@@ -17,9 +29,9 @@ export async function main(
 ): Promise<void> {
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
-  if (url === undefined || url === "") throw new Error("DATABASE_URL is required");
+  if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
   if (cmsFactory === undefined)
-    throw new Error("no CMS adapter wired yet (LEV-003b: wire @levyrail/cms-wordpress after #77)");
+    throw new ConfigError("no CMS adapter wired yet (LEV-003d wires @levyrail/cms-wordpress)");
   const pool = new pg.Pool({ connectionString: url });
   const db = drizzle(pool, { schema }) as unknown as Db;
   const cms = siteCms(envCredentialResolver(env), cmsFactory);
@@ -39,8 +51,7 @@ export async function main(
 
 if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
   main().catch((e: unknown) => {
-    // Only the error's message: config and credential errors never carry a secret value.
-    console.error(e instanceof Error ? `${e.name}: ${e.message}` : "worker failed");
+    console.error(startupDiagnostic(e));
     process.exit(1);
   });
 }
