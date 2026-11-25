@@ -1,12 +1,26 @@
 import { serve } from "@hono/node-server";
+import { type RuntimeSettings, checkRuntimeEnv } from "@levyrail/contracts";
 
 /**
  * Entry point for a real process. Wiring a database, the rule packs and the signing key
  * (LEVYRAIL_QUOTE_SIGNING_JWK) is a deployment decision (where the API runs is a founder
  * question), so this refuses to start until it is wired.
  */
-export function listen(app: { fetch: (r: Request) => Response | Promise<Response> }, port = 8787) {
+export function listen(
+  app: { fetch: (r: Request) => Response | Promise<Response> },
+  port = 8787,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) {
+  apiRuntime(env);
   return serve({ fetch: app.fetch, port });
+}
+
+/**
+ * The API's startup check (ADR-001b, ADR-001c §4), the same as the worker's: LEVYRAIL_ENV unset
+ * → production, an unknown value → refuse; dev hosts or a dev CA outside development → refuse.
+ */
+export function apiRuntime(env: Readonly<Record<string, string | undefined>>): RuntimeSettings {
+  return checkRuntimeEnv(env);
 }
 
 if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
