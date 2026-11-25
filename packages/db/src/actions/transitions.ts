@@ -49,6 +49,9 @@ export async function lockAction(db: Db, actionId: string): Promise<void> {
  * Cancels the open jobs of an action. A queued job is cancelled directly; a claimed job only
  * with its current claim token. Returns false when a claimed job exists and no matching token was
  * given: a worker holds the dispatch, so it is too late to stop the action from outside.
+ * The guarded update in `finish_job` decides, not the earlier read: a claim that wins between
+ * the read and the update makes `finish_job` change no row, and this returns false (Codex, #91).
+ * The caller must then roll back what it already did in the transaction.
  */
 export async function cancelOpenJobs(db: Db, actionId: string, claim?: ClaimRef): Promise<boolean> {
   const open = await db
@@ -56,12 +59,17 @@ export async function cancelOpenJobs(db: Db, actionId: string, claim?: ClaimRef)
     .from(jobs)
     .where(and(eq(jobs.actionId, actionId), inArray(jobs.status, ["queued", "claimed"])));
   if (open.some((j) => j.status === "claimed" && j.id !== claim?.jobId)) return false;
-  for (const j of open)
-    await db.execute(
-      sql`select finish_job(${j.id}::uuid, 'cancelled', ${j.id === claim?.jobId ? claim.claimToken : null}::uuid)`,
+  for (const j of open) {
+    const r: unknown = await db.execute(
+      sql`select finish_job(${j.id}::uuid, 'cancelled', ${j.id === claim?.jobId ? claim.claimToken : null}::uuid) as ok`,
     );
+    if ((r as { rows: { ok: boolean }[] }).rows[0]?.ok !== true) return false;
+  }
   return true;
 }
+
+/** Thrown inside `stopBeforeDispatch`'s transaction to roll back a cancellation that lost. */
+class LostToClaim extends Error {}
 
 /** The worker's proof of its claim (ADR-001a §2). */
 export interface ClaimRef {
@@ -85,6 +93,25 @@ export async function stopBeforeDispatch(
   reason: string | null,
   claim?: ClaimRef,
 ): Promise<boolean> {
+  try {
+    return await stopBeforeDispatchTx(db, orgId, actionId, to, actor, source, at, reason, claim);
+  } catch (e) {
+    if (e instanceof LostToClaim) return false;
+    throw e;
+  }
+}
+
+async function stopBeforeDispatchTx(
+  db: Db,
+  orgId: string,
+  actionId: string,
+  to: "CANCELLED" | "EXPIRED" | "INVALIDATED",
+  actor: Actor,
+  source: string,
+  at: Date,
+  reason: string | null,
+  claim?: ClaimRef,
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lockAction(tx, actionId);
     const [a] = await tx
@@ -95,7 +122,8 @@ export async function stopBeforeDispatch(
     if (!["NOT_STARTED", "QUEUED"].includes(a.executionStatus)) return false;
     if (!["PENDING", "AUTHORIZED"].includes(a.authorizationStatus)) return false;
     // Only before the worker's claim (blueprint §4.2), unless the claimant itself stops it.
-    if (!(await cancelOpenJobs(tx, actionId, claim))) return false;
+    // A job cancelled earlier in this loop is rolled back with the savepoint.
+    if (!(await cancelOpenJobs(tx, actionId, claim))) throw new LostToClaim();
     if (a.executionStatus === "QUEUED")
       await transition(
         tx,
