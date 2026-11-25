@@ -84,6 +84,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@levyrail/cms-wordpress':
+        specifier: workspace:*
+        version: link:../../packages/cms-wordpress
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

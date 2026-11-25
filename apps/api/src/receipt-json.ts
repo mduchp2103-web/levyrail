@@ -9,6 +9,7 @@ import {
   jobs,
   publishAttempts,
   users,
+  verificationResults,
 } from "@levyrail/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
@@ -120,6 +121,21 @@ export async function buildReceipt(
     )
       outcomeOf.set(d.attempt_no, d.outcome as "succeeded" | "failed" | "unknown");
   }
+  // Verification results: the rows cited by the latest verification event (LEV-003 §3), i.e.
+  // the evidence behind the current verification status. Evidence is stored sanitised.
+  const lastVerification = events.filter((e) => e.axis === "verification").at(-1);
+  const cited = (lastVerification?.data as { results?: unknown } | undefined)?.results;
+  const citedIds = Array.isArray(cited) ? cited.filter((x) => typeof x === "string") : [];
+  const results =
+    citedIds.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(verificationResults)
+          .where(
+            and(eq(verificationResults.actionId, a.id), inArray(verificationResults.id, citedIds)),
+          )
+          .orderBy(asc(verificationResults.check));
   const unknown = a.executionStatus === "UNKNOWN";
   return {
     schema: "levyrail.receipt.v1",
@@ -152,7 +168,16 @@ export async function buildReceipt(
         outcome: outcomeOf.get(x.attemptNo) ?? null,
       })),
     },
-    verification: { status: a.verificationStatus, results: [] },
+    verification: {
+      status: a.verificationStatus,
+      results: results.map((r) => ({
+        result_id: r.id,
+        check: r.check,
+        result: r.result,
+        checked_at: iso(r.checkedAt),
+        evidence: r.evidence,
+      })),
+    },
     cost: costSection(currency, [
       {
         kind: "publish",

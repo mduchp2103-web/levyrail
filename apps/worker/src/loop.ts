@@ -1,5 +1,5 @@
 import { claimJobs } from "@levyrail/db";
-import { type WorkerDeps, WORKER_KINDS, runDispatch, runReconcile } from "./run.js";
+import { type WorkerDeps, kindsFor, runJob } from "./run.js";
 
 export interface LoopSettings {
   readonly leaseSeconds: number;
@@ -48,12 +48,11 @@ export async function runLoop(
       deps.now(),
       settings.leaseSeconds,
       settings.batch,
-      WORKER_KINDS,
+      kindsFor(deps),
     );
     for (const job of claimed) {
       if (stopped()) break;
-      if (job.kind === "dispatch") await runDispatch(deps, job);
-      else await runReconcile(deps, job);
+      await runJob(deps, job);
       jobs++;
     }
     if (claimed.length === 0) await wait(settings.pollMs, signal);

@@ -6,6 +6,7 @@ import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { runLoop } from "./loop.js";
+import { wordPressFactory } from "./wordpress.js";
 
 /**
  * What the entry point prints when it stops: the message only for error types whose messages are
@@ -20,18 +21,17 @@ export function startupDiagnostic(e: unknown): string {
 
 /**
  * Process entry. Refuses to start on a bad environment (ADR-001c §4) before touching the
- * database. The CMS client of a site comes from `cmsFactory`: the WordPress adapter is wired
- * here when #77 is merged; until then this entry cannot publish and says so.
+ * database. The CMS client of a site is the WordPress adapter with the credential its
+ * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
+ * runs dispatch, reconcile and verify jobs.
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
-  cmsFactory?: CmsFactory,
+  cmsFactory: CmsFactory = wordPressFactory(),
 ): Promise<void> {
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
-  if (cmsFactory === undefined)
-    throw new ConfigError("no CMS adapter wired yet (LEV-003d wires @levyrail/cms-wordpress)");
   const pool = new pg.Pool({ connectionString: url });
   const db = drizzle(pool, { schema }) as unknown as Db;
   const cms = siteCms(envCredentialResolver(env), cmsFactory);
@@ -43,7 +43,17 @@ export async function main(
     stop.abort();
   });
   try {
-    await runLoop({ db, reader: cms, writer: cms, now: () => new Date() }, config, stop.signal);
+    await runLoop(
+      {
+        db,
+        reader: cms,
+        writer: cms,
+        now: () => new Date(),
+        publicCheck: { devPrivateHosts: new Set(config.devPrivateHosts), env },
+      },
+      config,
+      stop.signal,
+    );
   } finally {
     await pool.end();
   }
