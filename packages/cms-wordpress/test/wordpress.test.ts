@@ -1,13 +1,17 @@
 import { execFileSync } from "node:child_process";
+import * as dns from "node:dns/promises";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { cmsContentHash } from "@levyrail/contracts";
 import { startWordPressFake } from "@levyrail/wordpress-fake";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WordPressAdapter } from "../src/index.js";
+
+vi.mock("node:dns/promises", { spy: true });
 
 function seed(id: string) {
   return {
@@ -120,6 +124,9 @@ it("reads and publishes both sites and keeps credentials site-scoped", async () 
     await expect(adapter.publishPost(site, payload)).resolves.toMatchObject({ kind: "succeeded" });
     const published = await adapter.readPost(site, "1");
     expect(published).toMatchObject({ ...payload, status: "publish" });
+    expect(cmsContentHash(published.title, published.content)).toBe(
+      cmsContentHash("Café", "line\nbreak"),
+    );
     expect(fake.writeCount(site.id)).toBe(1);
   }
 });
@@ -167,9 +174,23 @@ it("requires an exact development hostname allowance before connecting to loopba
   ]) {
     vi.stubEnv("LEVYRAIL_ENV", env);
     vi.stubEnv("LEVYRAIL_DEV_PRIVATE_HOSTS", hosts);
-    await expect(client(a).adapter.readPost(site, "1")).rejects.toThrow("blocked_address");
+    if (env !== "development") {
+      expect(() => client(a)).toThrow("development_ca_only");
+    }
+    const withoutCustomCA = new WordPressAdapter({ ...a, site, allowedHosts: ["localhost"] });
+    await expect(withoutCustomCA.readPost(site, "1")).rejects.toThrow("blocked_address");
   }
   expect(requests).toHaveLength(1);
+});
+
+it("refuses link-local DNS results even for an allowed development host", async () => {
+  const resolver: {
+    lookup(host: string, options: { all: true }): Promise<{ address: string; family: number }[]>;
+  } = dns;
+  vi.mocked(resolver.lookup).mockResolvedValueOnce([{ address: "169.254.1.10", family: 4 }]);
+  const { site, adapter } = client(a);
+  await expect(adapter.readPost(site, "1")).rejects.toThrow("blocked_address");
+  expect(requests).toHaveLength(0);
 });
 
 it("keeps the password out of thrown errors, results and console output", async () => {
