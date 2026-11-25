@@ -1,6 +1,6 @@
 # ADR-001b — Local WordPress sites and the HTTPS rule
 
-- Status: **Accepted** (amends ADR-001 §8; Brief 22 A5)
+- Status: **Accepted**, amended by ADR-001c §4 (amends ADR-001 §8; Brief 22 A5)
 - Date: 2026-11-24
 - Ticket: LEV-003 · F-IDs: F04
 
