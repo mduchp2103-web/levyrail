@@ -18,7 +18,9 @@
   from #59. Its tests check that raw read-back content hashes identically to the canonical
   NFC/LF form, and that the adapter blocks a development CA outside development and link-local
   addresses even in development.
-- Frozen install, lint, typecheck and all eight adapter tests passed locally at `4d41882`.
+- Frozen install, typecheck and all eight adapter tests passed locally. GitHub lint caught
+  an unbound-method warning in the DNS mock at `4d41882`. Follow-up `c3ac068` types the mock
+  as a standalone function.
 - The code PR awaits Claude's exact-head review. The new fake and adapter branches are
   independent. Applied-500 and reset integration coverage can use the fake once it lands.
 
