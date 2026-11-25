@@ -27,6 +27,34 @@ const common = {
 };
 
 export const actionPaths = {
+  "/v1/actions/{id}": {
+    get: {
+      operationId: "getAction",
+      summary: "Current state of an action (agent key: own actions; human key: the org's)",
+      security: [{ apiKey: ["actions:read"] }],
+      parameters: [pathId("id")],
+      responses: {
+        "200": { description: "State", content: json("ActionStatusResponse") },
+        "401": common["401"],
+        "403": common["403"],
+        "404": common["404"],
+      },
+    },
+  },
+  "/v1/actions/{id}/receipt": {
+    get: {
+      operationId: "getActionReceipt",
+      summary: "Receipt: four separate axes, events, approver; money as micro-unit strings",
+      security: [{ apiKey: ["receipts:read"] }],
+      parameters: [pathId("id")],
+      responses: {
+        "200": { description: "Receipt", content: json("ActionReceipt") },
+        "401": common["401"],
+        "403": common["403"],
+        "404": common["404"],
+      },
+    },
+  },
   "/v1/workflows": {
     post: {
       operationId: "openWorkflow",
