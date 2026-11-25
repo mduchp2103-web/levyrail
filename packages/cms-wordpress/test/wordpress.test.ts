@@ -24,7 +24,7 @@ let proxy: ReturnType<typeof createServer>;
 let port: number;
 let ca: string;
 let requests: string[];
-let mode: "forward" | "redirect" | "unavailable" | "malformed";
+let mode: "forward" | "redirect" | "unavailable" | "malformed" | "ambiguous-403" | "accepted-draft";
 
 beforeEach(async () => {
   vi.stubEnv("LEVYRAIL_ENV", "development");
@@ -51,6 +51,19 @@ beforeEach(async () => {
         return outgoing.writeHead(302, { location: "https://foreign.invalid/" }).end();
       if (mode === "unavailable") return outgoing.writeHead(503).end();
       if (mode === "malformed") return outgoing.writeHead(200).end("{");
+      if (mode === "ambiguous-403") return outgoing.writeHead(403).end("proxy rejection");
+      if (mode === "accepted-draft") {
+        return outgoing.writeHead(200).end(
+          JSON.stringify({
+            id: 1,
+            status: "draft",
+            modified_gmt: "2026-11-24T00:00:00",
+            title: { raw: "Draft" },
+            content: { raw: "" },
+            link: "https://localhost/?p=1",
+          }),
+        );
+      }
       const upstream = request(
         new URL(incoming.url ?? "/", fake.siteUrl("a")),
         {
@@ -177,4 +190,20 @@ it("keeps the password out of thrown errors, results and console output", async 
   expect(diagnostics).not.toContain(
     Buffer.from(`${a.username}:${a.applicationPassword}`).toString("base64"),
   );
+});
+
+it("keeps an unconfirmed 4xx ambiguous and leaves accepted content verification to the verifier", async () => {
+  const { site, adapter } = client(a);
+  mode = "ambiguous-403";
+  await expect(adapter.publishPost(site, payload)).resolves.toEqual({
+    kind: "unknown",
+    reason: "http_403",
+  });
+  mode = "accepted-draft";
+  await expect(adapter.publishPost(site, payload)).resolves.toMatchObject({
+    kind: "succeeded",
+    post: { status: "draft" },
+  });
+  expect(requests).toHaveLength(2);
+  expect([fake.writeCount("a"), fake.writeCount("b")]).toEqual([0, 0]);
 });

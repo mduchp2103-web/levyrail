@@ -38,7 +38,19 @@ function parsePost(value: unknown, postId: string): CmsPost {
   return { postId, status, version, link, title: rawTitle, content: rawContent };
 }
 
-const rejected = new Set([400, 401, 403, 404, 409, 422]);
+const preWriteRejections: ReadonlyMap<number, readonly string[]> = new Map([
+  [400, ["rest_invalid_param", "rest_invalid_json", "rest_post_invalid_id"]],
+  [401, ["incorrect_password", "invalid_username", "rest_not_logged_in", "rest_cannot_edit"]],
+  [403, ["application_passwords_disabled", "rest_cannot_edit", "rest_cannot_publish"]],
+  [404, ["rest_post_invalid_id", "rest_no_route"]],
+]);
+
+function wasRejected(status: number, data: unknown): boolean {
+  if (typeof data !== "object" || data === null || !("code" in data)) return false;
+  return (
+    typeof data.code === "string" && (preWriteRejections.get(status)?.includes(data.code) ?? false)
+  );
+}
 
 export class WordPressAdapter implements CmsReader, CmsWriter {
   readonly #site: CmsSiteRef;
@@ -100,10 +112,10 @@ export class WordPressAdapter implements CmsReader, CmsWriter {
       );
       const httpStatus = response.status;
       const code = `http_${httpStatus}`;
-      if (rejected.has(httpStatus)) return { kind: "failed", errorClass: code, httpStatus };
+      if (wasRejected(httpStatus, response.data))
+        return { kind: "failed", errorClass: code, httpStatus };
       if (httpStatus < 200 || httpStatus >= 300) return { kind: "unknown", reason: code };
       const post = parsePost(response.data, postId);
-      if (post.status !== "publish") return { kind: "unknown", reason: "malformed" };
       return { kind: "succeeded", post };
     } catch (error) {
       const reason = error instanceof WordPressError ? error.message : "transport";

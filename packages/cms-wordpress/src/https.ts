@@ -70,7 +70,8 @@ async function exchange(
     req.end(body);
   });
   const reply = { status: res.statusCode ?? 0, location: res.headers.location };
-  if (reply.status < 200 || reply.status >= 300) {
+  const readRejection = body !== undefined && reply.status >= 400 && reply.status < 500;
+  if (!readRejection && (reply.status < 200 || reply.status >= 300)) {
     res.destroy();
     return reply;
   }
@@ -86,6 +87,7 @@ async function exchange(
     const data: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     return { ...reply, data };
   } catch {
+    if (readRejection) return reply;
     throw new WordPressError("malformed");
   }
 }
