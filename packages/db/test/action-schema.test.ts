@@ -79,7 +79,19 @@ describe("action state machine", () => {
     await move(db, A.org, a.id, "execution", "QUEUED", "DISPATCHING");
     await move(db, A.org, a.id, "execution", "DISPATCHING", "UNKNOWN");
     expect(await state(a.id)).toEqual(["AUTHORIZED", "UNKNOWN", "NOT_CHECKED", "open"]);
-    await move(db, A.org, a.id, "execution", "UNKNOWN", "SUCCEEDED");
+    // Since migration 0014 only reconciliation concludes UNKNOWN → SUCCEEDED (ADR-001c §1);
+    // this lifecycle step is therefore a reconcile event (Codex review of #92).
+    await db.insert(actionEvents).values({
+      orgId: A.org,
+      actionId: a.id,
+      axis: "execution",
+      fromStatus: "UNKNOWN",
+      toStatus: "SUCCEEDED",
+      actorKind: "system",
+      source: "reconcile",
+      reason: "reconciled_published",
+      occurredAt: T0,
+    });
     expect((await state(a.id))[3]).toBe("closed");
     // After closing, only verification may follow.
     await move(db, A.org, a.id, "verification", "NOT_CHECKED", "VERIFIED");

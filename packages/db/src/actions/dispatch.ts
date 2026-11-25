@@ -30,9 +30,13 @@ export async function claimJobs(
   now: Date,
   leaseSeconds: number,
   limit = 10,
+  kinds?: readonly ClaimedJob["kind"][],
 ): Promise<ClaimedJob[]> {
+  // `kinds`: only these job kinds are claimed (migration 0014); default every kind.
   const r: unknown = await db.execute(
-    sql`select job_id, org_id, kind, action_id, claims, claim_token from claim_jobs(${limit}, ${now.toISOString()}::timestamptz, ${leaseSeconds})`,
+    kinds === undefined
+      ? sql`select job_id, org_id, kind, action_id, claims, claim_token from claim_jobs(${limit}, ${now.toISOString()}::timestamptz, ${leaseSeconds})`
+      : sql`select job_id, org_id, kind, action_id, claims, claim_token from claim_jobs(${limit}, ${now.toISOString()}::timestamptz, ${leaseSeconds}, ${`{${kinds.join(",")}}`}::text[])`,
   );
   return (
     r as {

@@ -2,7 +2,7 @@
 // decision of a user of the action's org. Two tenants.
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { type Db, actionEvents, actions } from "../src/index.js";
+import { type Db, actionEvents, actions, claimJobs, jobs } from "../src/index.js";
 import {
   T0,
   type Tenant,
@@ -34,6 +34,7 @@ const event = (
     actorId: string | null;
     source: string;
     reason: string | null;
+    data: Record<string, unknown>;
   }> = {},
 ) =>
   db.insert(actionEvents).values({
@@ -46,6 +47,7 @@ const event = (
     actorId: over.actorId ?? null,
     source: over.source ?? "reconcile",
     reason: over.reason ?? null,
+    data: over.data ?? {},
     occurredAt: T0,
   });
 
@@ -75,9 +77,39 @@ describe("exits from UNKNOWN (0014)", () => {
     expect(await execution(a.id)).toBe("UNKNOWN");
   });
 
+  it("an operator decision needs its reason, note and evidence; a NULL refuses (Codex, #92)", async () => {
+    const a = await unknownAction(A, "a");
+    const op = { source: "operator", actorKind: "user", actorId: A.user };
+    const evidence = { note: "CMS access log: no POST for post 100", evidence: { log: "excerpt" } };
+    for (const over of [
+      { ...op, reason: null, data: evidence }, // NULL reason must not pass
+      { ...op, reason: "confirmed_not_written" }, // no note, no evidence
+      { ...op, reason: "confirmed_not_written", data: { note: "checked" } },
+      { ...op, reason: "confirmed_not_written", data: { note: "", evidence: { log: "x" } } },
+      { ...op, reason: "confirmed_not_written", data: { note: "checked", evidence: {} } },
+      { ...op, reason: "confirmed_not_written", data: { note: "checked", evidence: null } },
+    ])
+      expect(await failure(event(A, a.id, "UNKNOWN", "FAILED", over))).toMatch(/is not allowed/);
+    expect(await execution(a.id)).toBe("UNKNOWN");
+  });
+
+  it("SUCCEEDED from UNKNOWN only by reconciliation", async () => {
+    const a = await unknownAction(B, "b2");
+    for (const source of ["dispatch", "operator", "test", "claim_jobs"])
+      expect(await failure(event(B, a.id, "UNKNOWN", "SUCCEEDED", { source }))).toMatch(
+        /is not allowed/,
+      );
+    expect(await execution(a.id)).toBe("UNKNOWN");
+  });
+
   it("a user of another org cannot conclude it either", async () => {
     const a = await unknownAction(A, "a");
-    const op = { source: "operator", reason: "confirmed_not_written", actorKind: "user" };
+    const op = {
+      source: "operator",
+      reason: "confirmed_not_written",
+      actorKind: "user",
+      data: { note: "CMS access log: no POST for post 100", evidence: { log: "excerpt" } },
+    };
     expect(await failure(event(A, a.id, "UNKNOWN", "FAILED", { ...op, actorId: B.user }))).toMatch(
       /is not allowed/,
     );
@@ -93,5 +125,21 @@ describe("exits from UNKNOWN (0014)", () => {
       await failure(event(B, b.id, "UNKNOWN", "SUCCEEDED", { reason: "reconciled_published" })),
     ).toBe("succeeded");
     expect(await execution(b.id)).toBe("SUCCEEDED");
+  });
+});
+
+describe("claim_jobs by kind (0014)", () => {
+  it("a worker that runs dispatch and reconcile never leases a verify job", async () => {
+    const a = await action(db, A, await workflow(db, A, "v"), "v");
+    const b = await action(db, B, await workflow(db, B, "v"), "v");
+    await db.insert(jobs).values([
+      { orgId: A.org, kind: "verify", actionId: a.id, runAfter: T0 },
+      { orgId: B.org, kind: "verify", actionId: b.id, runAfter: T0 },
+    ]);
+    expect(await claimJobs(db, T0, 60, 10, ["dispatch", "reconcile"])).toEqual([]);
+    expect((await claimJobs(db, T0, 60, 10, ["verify"])).map((j) => j.kind)).toEqual([
+      "verify",
+      "verify",
+    ]);
   });
 });

@@ -113,14 +113,16 @@ export async function runReconcile(
   return withOrg(deps.db, job.orgId, (tx) => recordReconcile(tx, job, read, deps.now()));
 }
 
-/** One poll: claim due jobs and run each. Verify jobs wait for LEV-003b. */
+/** Job kinds this worker runs. Verify jobs stay queued until the verifier lands (LEV-003c). */
+export const WORKER_KINDS = ["dispatch", "reconcile"] as const;
+
+/** One poll: claim due jobs of the kinds this worker runs, and run each. */
 export async function tick(deps: WorkerDeps, leaseSeconds: number, batch: number) {
-  const claimed = await claimJobs(deps.db, deps.now(), leaseSeconds, batch);
+  const claimed = await claimJobs(deps.db, deps.now(), leaseSeconds, batch, WORKER_KINDS);
   const out: { job: ClaimedJob; result: string }[] = [];
   for (const job of claimed) {
     if (job.kind === "dispatch") out.push({ job, result: await runDispatch(deps, job) });
-    else if (job.kind === "reconcile") out.push({ job, result: await runReconcile(deps, job) });
-    else out.push({ job, result: "verify_pending_lev003b" });
+    else out.push({ job, result: await runReconcile(deps, job) });
   }
   return out;
 }
