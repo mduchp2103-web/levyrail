@@ -390,6 +390,15 @@ importers:
         specifier: 2.58.0
         version: 2.58.0(typescript@6.0.3)(zod@4.6.7)
 
+  tests/adversarial:
+    dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+
 packages:
 
   '@adraffy/ens-normalize@1.11.1':
