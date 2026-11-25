@@ -15,4 +15,5 @@ export * from "./receipt.js";
 export * from "./payment-settled.js";
 export * from "./schemas.js";
 export * from "./settings.js";
+export * from "./cms-snapshot.js";
 export * from "./cms-ports.js";
