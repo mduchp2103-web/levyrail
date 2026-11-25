@@ -82,6 +82,22 @@ importers:
         specifier: 6.2.17
         version: 6.2.17
 
+  apps/worker:
+    dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.3.16
+        version: 0.3.16
+
   packages/assets:
     dependencies:
       yaml:

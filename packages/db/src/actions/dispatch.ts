@@ -1,4 +1,10 @@
-import { type CmsReader, cmsContentHash, cmsPublishSnapshot } from "@levyrail/contracts";
+import {
+  type CmsPost,
+  type CmsReader,
+  type CmsSiteRef,
+  cmsContentHash,
+  cmsPublishSnapshot,
+} from "@levyrail/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, approvals, cmsSites, publishAttempts } from "../schema.js";
@@ -86,6 +92,29 @@ export async function beginDispatch(
   job: Pick<ClaimedJob, "jobId" | "orgId" | "actionId" | "claimToken">,
   now: Date,
 ): Promise<DispatchDecision> {
+  return beginDispatchWith(db, job, (site, postId) => cms.readPost(site, postId), now);
+}
+
+/**
+ * `beginDispatch` with a draft read taken BEFORE the transaction (ADR-001c §2, LEV-003 spec
+ * §1.1 D1–D2): the worker reads the draft with no transaction open and passes the result here;
+ * the claim, approval and snapshot checks stay inside the transaction.
+ */
+export async function beginDispatchWithRead(
+  db: Db,
+  job: Pick<ClaimedJob, "jobId" | "orgId" | "actionId" | "claimToken">,
+  draftRead: CmsPost,
+  now: Date,
+): Promise<DispatchDecision> {
+  return beginDispatchWith(db, job, () => Promise.resolve(draftRead), now);
+}
+
+async function beginDispatchWith(
+  db: Db,
+  job: Pick<ClaimedJob, "jobId" | "orgId" | "actionId" | "claimToken">,
+  readDraft: (site: CmsSiteRef, postId: string) => Promise<CmsPost>,
+  now: Date,
+): Promise<DispatchDecision> {
   const sys = { kind: "system" } as const;
   return db.transaction(async (tx) => {
     // Fencing first: raises (and writes nothing) unless this is the live dispatch claim of
@@ -149,7 +178,7 @@ export async function beginDispatch(
       return stop("INVALIDATED", "content_changed");
     if (content.site_id !== a.siteId || content.post_id !== a.postId)
       return stop("INVALIDATED", "target_changed");
-    const draft = await cms.readPost(
+    const draft = await readDraft(
       { id: site.id, baseUrl: site.baseUrl, credentialRef: site.credentialRef },
       a.postId,
     );
