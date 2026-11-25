@@ -16,7 +16,7 @@ import {
   recordReconcile,
   withOrg,
 } from "@levyrail/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 /**
  * One job at a time, one short transaction per database phase (ADR-001c §2, LEV-003 spec §1):
@@ -55,7 +55,22 @@ async function target(
 export type DispatchRun =
   "published" | "failed" | "unknown" | "stopped" | "skipped" | "claim_lost" | "read_failed";
 
-/** D1 read → T1 attempt (committed) → D3 one write → T2 outcome. */
+async function claimIsLive(deps: WorkerDeps, job: ClaimedJob): Promise<boolean> {
+  try {
+    await withOrg(deps.db, job.orgId, (tx) =>
+      tx.execute(
+        sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'dispatch', ${job.actionId}::uuid, ${job.orgId}::uuid, ${deps.now().toISOString()}::timestamptz)`,
+      ),
+    );
+    return true;
+  } catch (e) {
+    for (let x: unknown = e; x instanceof Error; x = x.cause)
+      if (x.message.includes("not a live")) return false;
+    throw e;
+  }
+}
+
+/** D1 read → T1 attempt (committed) → claim re-check → D3 one write → T2 outcome. */
 export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<DispatchRun> {
   const t = await target(deps, job);
   if (t === null) return "skipped";
@@ -79,6 +94,10 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
   if (decision.outcome !== "dispatch") return decision.outcome;
   const snap = decision.snapshot as { title: string; content: string };
   if (deps.beforeWrite !== undefined) await deps.beforeWrite(job);
+  // Last check before the write, in its own short transaction: if the lease was reclaimed
+  // since T1 (claim_jobs has turned the action UNKNOWN), this worker must not write
+  // (Codex adversarial test, #105). The CMS call below then runs with no transaction open.
+  if (!(await claimIsLive(deps, job))) return "claim_lost";
   let result: CmsWriteResult;
   try {
     result = await deps.writer.publishPost(t.site, {
