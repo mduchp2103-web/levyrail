@@ -84,6 +84,34 @@ const hasConstraint = (e: unknown, name: string): boolean => {
   return false;
 };
 
+/**
+ * The body as UTF-8 text, reading at most `limit` bytes: the stream is cancelled as soon as it
+ * goes over, so a rejected request never sits in memory whole (Codex, #91). Null when too large.
+ */
+export async function readBounded(req: Request, limit: number): Promise<string | null> {
+  if (req.body === null) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const ch of chunks) {
+    all.set(ch, at);
+    at += ch.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 /** JSON body under the size limit, parsed with a strict schema; a Response on failure. */
 async function parseBody<T>(
   c: Context<Env>,
@@ -93,9 +121,8 @@ async function parseBody<T>(
   const declared = Number(c.req.header("Content-Length") ?? "0");
   if (declared > MAX_BODY)
     return problemResponse(c, "validation_failed", { detail: "body too large" });
-  const text = await c.req.raw.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY)
-    return problemResponse(c, "validation_failed", { detail: "body too large" });
+  const text = await readBounded(c.req.raw, MAX_BODY);
+  if (text === null) return problemResponse(c, "validation_failed", { detail: "body too large" });
   let json: unknown = emptyAs;
   if (text.trim() !== "" || emptyAs === undefined) {
     try {
