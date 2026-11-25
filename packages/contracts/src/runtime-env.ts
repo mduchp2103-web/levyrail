@@ -9,9 +9,7 @@ export class RuntimeEnvError extends Error {
   override readonly name = "RuntimeEnvError";
   constructor(
     readonly code:
-      | "unknown_levyrail_env"
-      | "dev_hosts_outside_development"
-      | "dev_ca_outside_development",
+      "unknown_levyrail_env" | "dev_hosts_outside_development" | "dev_ca_outside_development",
     message: string,
   ) {
     super(message);
@@ -30,7 +28,9 @@ export interface RuntimeSettings {
  *   `development` → refuse to start.
  * Messages name the variable, never its value.
  */
-export function checkRuntimeEnv(env: Readonly<Record<string, string | undefined>>): RuntimeSettings {
+export function checkRuntimeEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): RuntimeSettings {
   const raw = env.LEVYRAIL_ENV;
   const name = raw === undefined || raw === "" ? "production" : raw;
   if (!(RUNTIME_ENVS as readonly string[]).includes(name))

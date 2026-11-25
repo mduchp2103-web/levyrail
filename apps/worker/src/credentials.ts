@@ -41,7 +41,8 @@ export function envCredentialResolver(
 ): CredentialResolver {
   return {
     resolveCredential(ref) {
-      if (!/^[A-Za-z0-9_-]{1,64}$/.test(ref)) throw new CredentialError("invalid_credential_ref", "?");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(ref))
+        throw new CredentialError("invalid_credential_ref", "?");
       const raw = env[credentialVariable(ref)];
       if (raw === undefined || raw === "") throw new CredentialError("credential_not_found", ref);
       const colon = raw.indexOf(":");
@@ -61,11 +62,13 @@ export type CmsFactory = (site: CmsSiteRef, credential: SiteCredential) => CmsRe
  * throws before any request, so a dispatch stops at the draft read, before its attempt.
  */
 export function siteCms(resolver: CredentialResolver, factory: CmsFactory): CmsReader & CmsWriter {
-  const client = (site: CmsSiteRef) => factory(site, resolver.resolveCredential(site.credentialRef));
+  const client = (site: CmsSiteRef) =>
+    factory(site, resolver.resolveCredential(site.credentialRef));
   return {
-    readPost: (site: CmsSiteRef, postId: string): Promise<CmsPost> =>
+    // async: a credential error becomes a rejection, like any other read or write failure.
+    readPost: async (site: CmsSiteRef, postId: string): Promise<CmsPost> =>
       client(site).readPost(site, postId),
-    publishPost: (site: CmsSiteRef, r: CmsPublishRequest): Promise<CmsWriteResult> =>
+    publishPost: async (site: CmsSiteRef, r: CmsPublishRequest): Promise<CmsWriteResult> =>
       client(site).publishPost(site, r),
   };
 }
