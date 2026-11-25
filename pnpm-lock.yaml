@@ -97,6 +97,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
+      '@levyrail/wordpress-fake':
+        specifier: workspace:*
+        version: link:../../packages/wordpress-fake
 
   packages/assets:
     dependencies:

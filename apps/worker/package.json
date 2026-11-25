@@ -15,6 +15,7 @@
     "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.3.16"
+    "@electric-sql/pglite": "^0.3.16",
+    "@levyrail/wordpress-fake": "workspace:*"
   }
 }
