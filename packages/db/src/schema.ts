@@ -1742,8 +1742,8 @@ export const publishAttempts = pgTable(
 );
 
 // ---------------------------------------------------------------------------------------------
-// LEV-004b-1a (ADR-004, ADR-004a): versioned prices and budgets. Money is bigint micro-units of
-// one currency (numeric, integer-checked).
+// LEV-004b-1a (ADR-004, ADR-004a §1): versioned prices. Money is bigint micro-units of one
+// currency (numeric, integer-checked).
 
 /** Versioned price table: reference data, append-only, no RLS (ADR-004a §1). */
 export const priceVersions = pgTable(
@@ -1808,34 +1808,5 @@ export const priceTiers = pgTable(
       sql`${t.inputMicrosPerMtok} >= 0 AND ${t.outputMicrosPerMtok} >= 0
         AND ${t.inputMicrosPerMtok} < 'Infinity' AND ${t.outputMicrosPerMtok} < 'Infinity'`,
     ),
-  ],
-);
-
-/** One budget per client org, currency and period (calendar month, UTC). */
-export const budgets = pgTable(
-  "budgets",
-  {
-    id: pk(),
-    orgId: uuid("org_id")
-      .notNull()
-      .references(() => organizations.id),
-    currency: text("currency").notNull(),
-    limitMicros: bigNumeric("limit_micros").notNull(),
-    period: text("period").notNull().default("month"),
-    /** Set with an overage; only the operator role clears it (ADR-004a §4). */
-    blockedAt: tstz("blocked_at"),
-    blockedReason: text("blocked_reason"),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
-    integerCheck("budgets", t.limitMicros, "limit_micros"),
-    check(
-      "budgets_limit_nonnegative",
-      sql`${t.limitMicros} >= 0 AND ${t.limitMicros} < 'Infinity'`,
-    ),
-    oneOf("budgets", t.period, "period", ["month"]),
-    check("budgets_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
-    check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
   ],
 );

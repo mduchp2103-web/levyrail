@@ -1,14 +1,14 @@
-// REAL POSTGRES: migration 0016 (LEV-004b-1a, ADR-004a §1, §4) under role levyrail_app.
-// Price versions are reference data; budgets are operator data, one per org, currency, period.
+// REAL POSTGRES: migration 0016 (LEV-004b-1a, ADR-004a §1) under role levyrail_app.
+// Price versions are reference data: sealed at commit, append-only, read-only for the app.
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, budgets, cmsSites, priceTiers, priceVersions, withOrg } from "../src/index.js";
+import { type Db, cmsSites, priceTiers, priceVersions, withOrg } from "../src/index.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
 
 const PRICE = "anthropic/claude-haiku-5-5/2026-11-25";
 
-describePg("price versions and budgets (real Postgres)", () => {
+describePg("price versions (real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   const org = {} as Record<"A" | "B", string>;
@@ -18,7 +18,7 @@ describePg("price versions and budgets (real Postgres)", () => {
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       org[k] = await createOrg(pgx.admin, k);
-      // Two sites per tenant (CLAUDE.md rule 16), though budgets are per org.
+      // Two sites per tenant (CLAUDE.md rule 16), though prices are not tenant data.
       for (const n of [1, 2])
         await pgx.admin.insert(cmsSites).values({
           orgId: org[k],
@@ -26,9 +26,6 @@ describePg("price versions and budgets (real Postgres)", () => {
           baseUrl: `https://${k.toLowerCase()}${String(n)}.example`,
           credentialRef: `WP_${k}_${String(n)}`,
         });
-      await pgx.admin
-        .insert(budgets)
-        .values({ orgId: org[k], currency: "USD", limitMicros: k === "A" ? 10_000_000n : 5n });
     }
   });
   afterAll(async () => {
@@ -238,14 +235,8 @@ describePg("price versions and budgets (real Postgres)", () => {
       );
   });
 
-  it("NaN and Infinity are not money", async () => {
+  it("NaN and Infinity are not prices", async () => {
     for (const v of ["NaN", "Infinity"]) {
-      await expectDbError(
-        pgx.admin.execute(
-          sql`insert into budgets (id, org_id, currency, limit_micros) values (gen_random_uuid(), ${org.B}, 'SEK', ${v}::numeric)`,
-        ),
-        /budgets_limit/,
-      );
       await expectDbError(
         pgx.admin.transaction(async (tx) => {
           await tx.execute(sql`insert into price_versions (id, provider, model, currency, effective_from, source_url, checked_at, checked_by)
@@ -256,46 +247,5 @@ describePg("price versions and budgets (real Postgres)", () => {
         /price_tiers_prices_nonnegative|integer/,
       );
     }
-  });
-
-  it("each tenant reads only its own budget; the app cannot create, change or unblock one", async () => {
-    for (const k of ["A", "B"] as const) {
-      const rows = await withOrg(app, org[k], (tx) => tx.select().from(budgets));
-      expect(rows.map((r) => [r.orgId, r.limitMicros])).toEqual([
-        [org[k], k === "A" ? 10_000_000n : 5n],
-      ]);
-    }
-    await expectDbError(
-      withOrg(app, org.A, (tx) =>
-        tx.insert(budgets).values({ orgId: org.A, currency: "EUR", limitMicros: 1n }),
-      ),
-      /permission denied/,
-    );
-    await expectDbError(
-      withOrg(app, org.A, (tx) =>
-        tx.update(budgets).set({ limitMicros: 1n }).where(eq(budgets.orgId, org.A)),
-      ),
-      /permission denied/,
-    );
-    await expectDbError(
-      withOrg(app, org.A, (tx) =>
-        tx
-          .update(budgets)
-          .set({ blockedAt: null, blockedReason: null })
-          .where(eq(budgets.orgId, org.B)),
-      ),
-      /permission denied/,
-    );
-  });
-
-  it("budget constraints: one per org, currency and period; integer, non-negative; block has a reason", async () => {
-    const add = (over: Record<string, unknown>) =>
-      pgx.admin.insert(budgets).values({ orgId: org.B, currency: "EUR", limitMicros: 1n, ...over });
-    await add({});
-    await expectDbError(add({}), /budgets_org_currency_period_key/);
-    await expectDbError(add({ currency: "PLN", limitMicros: -1n }), /budgets_limit_nonnegative/);
-    await expectDbError(add({ currency: "pln" }), /budgets_currency_code/);
-    await expectDbError(add({ currency: "CZK", period: "week" }), /budgets_period_known/);
-    await expectDbError(add({ currency: "CHF", blockedAt: new Date() }), /budgets_block_reason/);
   });
 });
