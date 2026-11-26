@@ -127,6 +127,13 @@
       "when": 1795683682795,
       "tag": "0017_budgets",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795700050467,
+      "tag": "0018_model_operations",
+      "breakpoints": true
     }
   ]
 }
