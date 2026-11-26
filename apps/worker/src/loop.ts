@@ -1,5 +1,12 @@
 import { claimJobs } from "@levyrail/db";
-import { type WorkerDeps, WORKER_KINDS, runDispatch, runReconcile } from "./run.js";
+import {
+  type WorkerDeps,
+  WORKER_KINDS,
+  assertJobBudget,
+  enoughLeaseLeft,
+  runDispatch,
+  runReconcile,
+} from "./run.js";
 
 export interface LoopSettings {
   readonly leaseSeconds: number;
@@ -39,19 +46,24 @@ export async function runLoop(
   signal: AbortSignal,
   wait: (ms: number, signal: AbortSignal) => Promise<void> = pause,
 ): Promise<{ readonly jobs: number }> {
+  assertJobBudget(deps, settings.leaseSeconds);
   let jobs = 0;
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;
   while (!stopped()) {
+    const claimedAt = deps.now();
     const claimed = await claimJobs(
       deps.db,
-      deps.now(),
+      claimedAt,
       settings.leaseSeconds,
       settings.batch,
       WORKER_KINDS,
     );
     for (const job of claimed) {
       if (stopped()) break;
+      // Not enough lease left for this job: leave it untouched; it is handed out again when the
+      // lease ends (no attempt was made).
+      if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
       if (job.kind === "dispatch") await runDispatch(deps, job);
       else await runReconcile(deps, job);
       jobs++;
