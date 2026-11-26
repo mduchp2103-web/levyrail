@@ -16,6 +16,7 @@ import {
   jobs,
   publishAttempts,
   users,
+  verificationResults,
 } from "@levyrail/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
@@ -299,6 +300,30 @@ export async function buildReceipt(
     )
       outcomeOf.set(d.attempt_no, d.outcome as "succeeded" | "failed" | "unknown");
   }
+  // Verification results: the rows cited by the latest verification event (LEV-003 §3), i.e.
+  // the evidence behind the current verification status, rebuilt by verificationItem().
+  const lastVerification = events.filter((e) => e.axis === "verification").at(-1);
+  const cited = (lastVerification?.data as { results?: unknown } | undefined)?.results;
+  // Only uuid-shaped ids reach the query (the trigger guarantees it; this keeps a bad row from
+  // turning a read into a 500).
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const citedIds = Array.isArray(cited)
+    ? cited.filter((x): x is string => typeof x === "string" && UUID.test(x))
+    : [];
+  const results =
+    citedIds.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(verificationResults)
+          .where(
+            and(
+              eq(verificationResults.orgId, a.orgId),
+              eq(verificationResults.actionId, a.id),
+              inArray(verificationResults.id, citedIds),
+            ),
+          )
+          .orderBy(asc(verificationResults.check), asc(verificationResults.id));
   const unknown = a.executionStatus === "UNKNOWN";
   return {
     schema: "levyrail.receipt.v1",
@@ -331,7 +356,10 @@ export async function buildReceipt(
         outcome: outcomeOf.get(x.attemptNo) ?? null,
       })),
     },
-    verification: { status: a.verificationStatus, results: [] },
+    verification: {
+      status: a.verificationStatus,
+      results: results.flatMap((r) => verificationItem(r, iso(r.checkedAt))),
+    },
     cost: costSection(currency, [
       {
         kind: "publish",

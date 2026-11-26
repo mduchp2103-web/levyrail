@@ -160,12 +160,35 @@ copies stored text). The receipt reads `address_class` from the
 `verification_results.address_class` column, never from the JSON. Stored-only fields, never in a
 receipt: `request` and `http_status` of `rest_readback`.
 
+`verification_results.address_class` (`public` | `dev_allowed`) is stored on **every**
+`public_url` outcome once a hop's addresses all passed the checks — pass, fail and unknown alike
+(e.g. a dev-allowed page answering 404, or a redirect blocked after a dev-allowed hop) — and the
+evidence JSON carries the same `address_class`. It is `dev_allowed` if any such hop used the
+development allowance (it never goes back to `public`); a refused hop never changes it. It is
+**null** when no hop passed the checks: invalid URL, blocked first host, empty DNS answer, first
+hop refused or timed out, or no link from the read-back. Null never means "public".
+
 Result per row (ADR-001c §3): `pass` when every `checks`/`markers` value is true and `error` is
 null; `fail` only on positive evidence — `status ≠ publish`, content hash ≠ expected, or a
 `postid-<n>` marker naming another post (`markers.postid_class = "other"`); `unknown` when
 `error` is not null, the public link answers an error status, the marker is missing
 (`markers.postid_class = false`) or data is too incomplete to compare. `markers.postid_class` is
 `true` (this post), `false` (absent) or `"other"` (another post id).
+
+**In the receipt** (`GET /v1/actions/{id}/receipt`, api-spec §4.1 `verification.results`, LEV-003d):
+the rows cited by the latest verification event (`data.results`), ordered by `check` then
+`result_id`, each as `{ result_id, check, result, checked_at, evidence }`. `evidence` is never the
+stored JSON: it is rebuilt from an **allowlist** per check (`RestReadbackEvidence` /
+`PublicUrlEvidence` in `packages/contracts`), each field typed and bounded, URLs reduced to origin
+and path (http/https only), error codes only from the verifier's known set per check (else
+`"unrecognised"`), `address_class` from the persisted `verification_results.address_class`
+column (never the JSON); unknown fields and
+malformed values are dropped (Codex review of #128). Stored-only fields (kept in the database,
+never in the receipt): `request` and `http_status` of `rest_readback`. CMS strings are checked by
+pattern (`post_id` digits, `status` `[a-z0-9_-]`, `modified_gmt` `YYYY-MM-DDTHH:MM:SS`), HTTP
+statuses must be 100–599, and a redirect hop whose location is not an http(s) URL is kept with
+`location: null`. No verification event yet → `[]`. The public
+receipt (LEV-005) keeps its own, narrower field list (api-spec §4.3).
 
 ## 4. Local WordPress over HTTP vs `cms_sites.base_url` HTTPS
 

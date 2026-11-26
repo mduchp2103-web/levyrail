@@ -42,6 +42,27 @@ were left open and must be fixed before migration `0016`:
    `PENDING → RELEASED` is only for a provider answer that proves nothing was processed
    (`failed`, spec §4). A `released_at` that is already set never changes (release exactly
    once).
+   **Operations are capped at the documented ceiling (LEV-004b-1b, Codex review of #145).** A
+   new `model_limits` reference table (provider, model, context window, output limit; written
+   only by migrations, append-only) holds the §6 bound. An operation's `max_input_tokens` must
+   be at least the model's context window and its `max_output_tokens` at most the model's output
+   limit; its cap must cover both at the tier that input falls in (`≥`; Haiku with 4 000 output
+   tokens: 510 000 micro-USD). Its price version must be the current one; `created_at` is the
+   transaction time. The app gets INSERT on operations only together with reservations and the
+   reserve step (0019), so no write path ever lacks the budget check.
+   **Reserve in the database (LEV-004b-1b2).** The insert of a reservation _is_ the reserve step
+   of spec §3, enforced by its trigger whoever inserts it: it locks the budget row `FOR UPDATE`
+   **and writes it** (a no-op update), so a REPEATABLE READ or SERIALIZABLE caller whose
+   snapshot predates the lock fails with a serialization error instead of summing stale holds;
+   it refuses a blocked budget (`budget_blocked`) and admits the cap only if
+   `spent + held + cap ≤ limit_micros` (`budget_exceeded`). `held` uses the wall clock for
+   expiry; `PENDING` always counts. Until `cost_entries` exists (LEV-004b-3, which computes
+   `spent` by the month of each entry's `occurred_at`), `spent` is the full cap of every
+   `METERED`/`RECONCILED` reservation whatever the month, an upper bound. An app session that
+   cannot see the row's org is refused before any trigger reads, locks or writes anything. `created_at` is the transaction
+   time; `expires_at` must be in the future. The app's INSERT grant on operations and
+   reservations arrives with this step, and an operation without its reservation fails at
+   commit.
 3. **Spent.** For a budget and a period (calendar month, UTC, of the entry's `occurred_at`):
    per operation, the `reconciled` amount if one exists, otherwise the `metered` amount, plus
    any `adjustment` entries. `overage` entries are annotations of the metered amount ("over
