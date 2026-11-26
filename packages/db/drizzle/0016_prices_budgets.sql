@@ -40,6 +40,7 @@ CREATE TABLE "price_versions" (
 	"checked_at" timestamp with time zone NOT NULL,
 	"checked_by" text NOT NULL,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_xact" text DEFAULT (pg_current_xact_id())::text NOT NULL,
 	CONSTRAINT "price_versions_model_from_key" UNIQUE("provider","model","effective_from"),
 	CONSTRAINT "price_versions_provider_known" CHECK ("price_versions"."provider" IN ('anthropic')),
 	CONSTRAINT "price_versions_currency_code" CHECK ("price_versions"."currency" ~ '^[A-Z]{3}$'),
@@ -67,12 +68,28 @@ CREATE TRIGGER price_tiers_no_truncate BEFORE TRUNCATE ON "price_tiers"
   FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change();
 --> statement-breakpoint
 -- A price version is sealed once its transaction commits: tiers may be added only in the same
--- transaction that created the version (independent review of LEV-004b-1a, F1).
+-- top-level transaction that created the version (independent reviews of LEV-004b-1a; Codex
+-- review of #127). The trigger forces created_xact to pg_current_xact_id() — the top-level
+-- transaction id, the same inside savepoints and unique per transaction (unlike now(), which
+-- several transactions sent in one message share) — and recorded_at to now().
+CREATE OR REPLACE FUNCTION stamp_price_version() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  NEW.recorded_at := now();
+  NEW.created_xact := pg_current_xact_id()::text;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER price_versions_stamp BEFORE INSERT ON "price_versions"
+  FOR EACH ROW EXECUTE FUNCTION stamp_price_version();
+--> statement-breakpoint
 CREATE OR REPLACE FUNCTION check_price_tier_insert() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM price_versions v
-                 WHERE v.id = NEW.price_version_id AND v.xmin = pg_current_xact_id()::xid) THEN
+                 WHERE v.id = NEW.price_version_id
+                   AND v.created_xact = pg_current_xact_id()::text) THEN
     RAISE EXCEPTION 'price_tiers: version % is sealed; a price change is a new version', NEW.price_version_id
       USING ERRCODE = 'check_violation';
   END IF;

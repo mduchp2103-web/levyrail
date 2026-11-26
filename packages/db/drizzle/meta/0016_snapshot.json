@@ -1,5 +1,5 @@
 {
-  "id": "39f7d510-e843-4364-8d55-cce32308150a",
+  "id": "76f25652-f3c3-4f78-ab00-6f89a117c8d0",
   "prevId": "f9456ecf-fdf3-4b59-b6a6-46b05aeff16c",
   "version": "7",
   "dialect": "postgresql",
@@ -4009,6 +4009,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "created_xact": {
+          "name": "created_xact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "(pg_current_xact_id())::text"
         }
       },
       "indexes": {},

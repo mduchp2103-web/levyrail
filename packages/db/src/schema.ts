@@ -1757,7 +1757,16 @@ export const priceVersions = pgTable(
     sourceUrl: text("source_url").notNull(),
     checkedAt: tstz("checked_at").notNull(),
     checkedBy: text("checked_by").notNull(),
+    /** Set by the database (trigger), whatever the caller sends: the insert's transaction time. */
     recordedAt: recordedAt(),
+    /**
+     * Set by the database (trigger): the top-level transaction id that created the version
+     * (`pg_current_xact_id()`, the same inside savepoints, unique per transaction). Tiers are
+     * accepted only in that transaction — the version is sealed at commit (ADR-004a §1).
+     */
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
   },
   (t) => [
     unique("price_versions_model_from_key").on(t.provider, t.model, t.effectiveFrom),

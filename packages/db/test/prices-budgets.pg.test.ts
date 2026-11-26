@@ -2,7 +2,7 @@
 // Price versions are reference data; budgets are operator data, one per org, currency, period.
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { type Db, budgets, priceTiers, priceVersions, withOrg } from "../src/index.js";
+import { type Db, budgets, cmsSites, priceTiers, priceVersions, withOrg } from "../src/index.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
 
@@ -18,6 +18,14 @@ describePg("price versions and budgets (real Postgres)", () => {
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       org[k] = await createOrg(pgx.admin, k);
+      // Two sites per tenant (CLAUDE.md rule 16), though budgets are per org.
+      for (const n of [1, 2])
+        await pgx.admin.insert(cmsSites).values({
+          orgId: org[k],
+          kind: "wordpress",
+          baseUrl: `https://${k.toLowerCase()}${String(n)}.example`,
+          credentialRef: `WP_${k}_${String(n)}`,
+        });
       await pgx.admin
         .insert(budgets)
         .values({ orgId: org[k], currency: "USD", limitMicros: k === "A" ? 10_000_000n : 5n });
@@ -131,6 +139,82 @@ describePg("price versions and budgets (real Postgres)", () => {
       .from(priceTiers)
       .where(eq(priceTiers.priceVersionId, PRICE));
     expect(tiers).toHaveLength(2);
+  });
+
+  it("a version and its tiers may be written under savepoints of one transaction; a later transaction cannot add a tier, even with a forged recorded_at", async () => {
+    await pgx.admin.transaction(async (tx) => {
+      await tx.transaction(async (sp) => {
+        await sp.execute(sql`insert into price_versions (id, provider, model, currency, effective_from, source_url, checked_at, checked_by)
+          values ('sp', 'anthropic', 'm-sp', 'USD', now(), 'https://example.com/p', now(), 'test')`);
+      });
+      await tx.transaction(async (sp) => {
+        await sp.insert(priceTiers).values({
+          priceVersionId: "sp",
+          maxPromptTokens: null,
+          inputMicrosPerMtok: 1n,
+          outputMicrosPerMtok: 1n,
+        });
+      });
+    });
+    await expectDbError(
+      pgx.admin.insert(priceTiers).values({
+        priceVersionId: "sp",
+        maxPromptTokens: 5,
+        inputMicrosPerMtok: 0n,
+        outputMicrosPerMtok: 0n,
+      }),
+      /is sealed/,
+    );
+    // recorded_at is stamped by the database: a forged value cannot keep a version open.
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`insert into price_versions (id, provider, model, currency, effective_from, source_url, checked_at, checked_by, recorded_at)
+        values ('forged', 'anthropic', 'm-forged', 'USD', now(), 'https://example.com/p', now(), 'test', '2099-01-01T00:00:00Z')`);
+      await tx.insert(priceTiers).values({
+        priceVersionId: "forged",
+        maxPromptTokens: null,
+        inputMicrosPerMtok: 1n,
+        outputMicrosPerMtok: 1n,
+      });
+    });
+    const [v] = await pgx.admin.select().from(priceVersions).where(eq(priceVersions.id, "forged"));
+    expect(v?.recordedAt.getUTCFullYear()).not.toBe(2099);
+  });
+
+  it("two transactions sent in one message cannot share a seal: the second cannot add a tier", async () => {
+    // A simple-query message with several transactions gives them all the same now(); the seal
+    // is the top-level transaction id, which differs (independent review of f7a2e6e).
+    await expectDbError(
+      pgx.adminPool.query(`
+        begin;
+        insert into price_versions (id, provider, model, currency, effective_from, source_url, checked_at, checked_by)
+          values ('msg', 'anthropic', 'm-msg', 'USD', now(), 'https://example.com/p', now(), 'test');
+        insert into price_tiers (id, price_version_id, max_prompt_tokens, input_micros_per_mtok, output_micros_per_mtok)
+          values (gen_random_uuid(), 'msg', null, 9, 9);
+        commit;
+        begin;
+        insert into price_tiers (id, price_version_id, max_prompt_tokens, input_micros_per_mtok, output_micros_per_mtok)
+          values (gen_random_uuid(), 'msg', 10, 0, 0);
+        commit;`),
+      /is sealed/,
+    );
+    const tiers = await pgx.admin
+      .select()
+      .from(priceTiers)
+      .where(eq(priceTiers.priceVersionId, "msg"));
+    expect(tiers.map((t) => t.maxPromptTokens)).toEqual([null]);
+    // A forged created_xact is replaced by the database.
+    await expectDbError(
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`insert into price_versions (id, provider, model, currency, effective_from, source_url, checked_at, checked_by, created_xact)
+          values ('fx', 'anthropic', 'm-fx', 'USD', now(), 'https://example.com/p', now(), 'test', '1')`);
+        await tx.execute(sql`insert into price_tiers (id, price_version_id, max_prompt_tokens, input_micros_per_mtok, output_micros_per_mtok)
+          values (gen_random_uuid(), 'fx', null, 1, 1)`);
+        const [v] = await tx.select().from(priceVersions).where(eq(priceVersions.id, "fx"));
+        if (v?.createdXact === "1") throw new Error("forged created_xact kept");
+        throw new Error("rollback-ok");
+      }),
+      /rollback-ok/,
+    );
   });
 
   it("version metadata: one per provider, model and start; ISO currency; https source; names set", async () => {
