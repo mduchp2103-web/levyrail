@@ -103,6 +103,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
+      '@levyrail/cms-wordpress':
+        specifier: workspace:*
+        version: link:../../packages/cms-wordpress
       '@levyrail/wordpress-fake':
         specifier: workspace:*
         version: link:../../packages/wordpress-fake
@@ -296,6 +299,12 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+
+  packages/model-gateway:
+    dependencies:
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../money
 
   packages/money: {}
 

@@ -77,3 +77,6 @@ finding. Items grow from `docs/escapes.md`.
       against this diff?
 - [ ] Before reporting a PR as "waiting", has every comment starting with `Review of` on it been
       read and its SHA compared with the current head (both agents post as one GitHub account)?
+- [ ] After resolving a conflict in any `package.json` or `pnpm-lock.yaml`, was `pnpm install`
+      run (never a hand edit) and then `pnpm install --frozen-lockfile` locally before pushing?
+- [ ] Is CI green on the exact head before "CHỜ REVIEW" is written?
