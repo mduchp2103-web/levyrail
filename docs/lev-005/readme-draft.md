@@ -2,7 +2,7 @@
 
 Levyrail is an action control layer for AI agents that publish to WordPress. It ties a human approval to a specific draft and proposed text, then records execution, independent verification, and metered model usage in a receipt.
 
-**Portfolio draft.** This describes the planned LEV-005 release. Local WordPress and PostgreSQL scaffolding is available. The end-to-end demo depends on the action API, worker, verifier, model gateway, and dashboard described in the [recording runbook](demo-runbook.md).
+**Portfolio draft.** This describes the planned LEV-005 release. The local LEV-003 smoke passed on two WordPress sites. Each published once, independently verified and served its permalink. A draft edited after approval was invalidated with zero worker writes. The public demo and model-cost evidence are tracked in the [recording runbook](demo-runbook.md). [Smoke record](../lev-003/smoke-2026-11-26.md)
 
 **Propose → approve → publish once → independently verify → receipt with cost**
 
@@ -30,7 +30,8 @@ Use Node.js 24 or newer, pnpm 10.28.0, and Docker Compose. From the root, prepar
 ```sh
 cd infra
 cp .env.example .env
-# Fill in the three local database passwords in .env before starting.
+# Fill in the local database passwords and CA paths per infra/README.md.
+./setup-https.sh
 docker compose up -d --wait
 ./seed-wordpress.sh 3
 cd ..

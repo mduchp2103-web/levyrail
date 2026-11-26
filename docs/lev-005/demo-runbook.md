@@ -1,16 +1,16 @@
 # LEV-005 demo recording runbook
 
-This runbook describes a planned recording. Compose can start and seed WordPress and PostgreSQL today. The full action-control take requires the release components below. Use the release SHA for the public deployment and the isolated local recording stack.
+This runbook describes the planned LEV-005 recording. The local LEV-003 smoke already exercised the action API and worker against two real WordPress sites. The release take still requires the components below. Use the release SHA for the public deployment and the isolated local recording stack.
 
 ## Before recording
 
-| Dependency                                                                     | Required evidence                                                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Available on main** — base Compose and draft seeding                         | Two distinct local WordPress sites, private seed output, and PostgreSQL 17. Confirm site plus post ID for each draft because the sites may assign the same numeric post ID.                                                                                                                                                   |
-| **Planned / unmerged at draft baseline** — LEV-002b action routes and receipts | Real API and generated client support opening a workflow, proposing, human approval, and reading state and the private receipt. See [#91](https://github.com/mduchp2103-web/levyrail/pull/91) for the write routes.                                                                                                           |
-| **Planned / unmerged** — LEV-003 adapter, worker and verifier                  | Compatible API/worker images and migrations, credential resolver, worker polling, verified HTTPS to each site, and both stored verifier results. See [adapter #77](https://github.com/mduchp2103-web/levyrail/pull/77), [worker #92](https://github.com/mduchp2103-web/levyrail/pull/92), and [the spec](../lev-003/spec.md). |
-| **Planned** — LEV-004 model gateway and metering                               | A configured model, budget and price version, real usage from the provider, and a traceable metered cost. An estimate or pending value cannot substitute for the release evidence.                                                                                                                                            |
-| **Planned** — LEV-005 dashboard, public receipt and deployment                 | Signed-in review with an authorized approver, a scoped private receipt, and a public release projection that loads signed out. The public receipt links to the real published article. Keep development-allowance evidence out of the public projection.                                                                      |
+| Dependency                                                     | Required evidence                                                                                                                                                                                                                                           |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Available on main** — base Compose and draft seeding         | Two distinct local WordPress sites, private seed output, and PostgreSQL 17. Confirm site plus post ID for each draft because the sites may assign the same numeric post ID.                                                                                 |
+| **Available on main** — LEV-002b action routes                 | The smoke used the real HTTP API for workflow creation, proposal, human approval and private receipt reads. [Smoke record](../lev-003/smoke-2026-11-26.md)                                                                                                  |
+| **Available on main** — LEV-003 adapter, worker and verifier   | On both sites the real worker wrote once, the private receipt was `VERIFIED`, and the permalink returned HTTP 200. The draft edited after approval stayed a draft with `INVALIDATED` and zero worker writes. [Smoke record](../lev-003/smoke-2026-11-26.md) |
+| **Planned** — LEV-004 model gateway and metering               | A configured model, budget and price version, real usage from the provider, and a traceable metered cost. An estimate or pending value cannot substitute for the release evidence.                                                                          |
+| **Planned** — LEV-005 dashboard, public receipt and deployment | Signed-in review with an authorized approver, a scoped private receipt, and a public release projection that loads signed out. The public receipt links to the real published article. Keep development-allowance evidence out of the public projection.    |
 
 Use one isolated Compose project with dedicated data for the recording. Agree on the release SHA, deployed URLs, CI URL and operator access before the take. Pick simple synthetic text and a WordPress theme that exposes the post identity marker. No production credentials, private receipts from other runs, or database passwords should appear in the capture.
 
@@ -21,11 +21,12 @@ Use one isolated Compose project with dedicated data for the recording. Agree on
    ```sh
    cd infra
    cp .env.example .env
-   # Fill in the three local database passwords in .env.
+   # Fill in the local database passwords and CA paths per infra/README.md.
+   ./setup-https.sh
    docker compose up -d --wait
    ```
 
-2. For action-control takes, configure the reverse proxy and trusted development certificates according to the integration README. Set `WORDPRESS_A_URL` and `WORDPRESS_B_URL` to their HTTPS origins before seeding, ensure the worker resolves both, and restart any service that consumes the changed configuration. Use `LEVYRAIL_ENV=development` only on the isolated local stack and list only the required exact hosts in `LEVYRAIL_DEV_PRIVATE_HOSTS` if they resolve privately. Keep HTTPS and certificate checks enabled. The public take uses the deployed site and ordinary trusted HTTPS. [ADR-001b](../adr/ADR-001b-local-https-sites.md) · [ADR-001c](../adr/ADR-001c-unknown-exits-and-dev-mode.md)
+2. For action-control takes, configure the reverse proxy and trusted development certificates according to the integration README. Confirm the worker can resolve both seeded HTTPS origins, `wp-a.localhost:8443` and `wp-b.localhost:8444`. Use `LEVYRAIL_ENV=development` only on the isolated local stack and list only the required exact hosts in `LEVYRAIL_DEV_PRIVATE_HOSTS` if they resolve privately. Keep HTTPS and certificate checks enabled. The public take uses the deployed site and ordinary trusted HTTPS. [ADR-001b](../adr/ADR-001b-local-https-sites.md) · [ADR-001c](../adr/ADR-001c-unknown-exits-and-dev-mode.md)
 
 3. Seed from `infra/`:
 
@@ -35,18 +36,18 @@ Use one isolated Compose project with dedicated data for the recording. Agree on
 
    The seed reports a private directory with per-site credentials and draft IDs. Prepare separate unused drafts for success and invalidation.
 
-4. **Depends on unmerged work.** Apply release migrations and provision the demo tenant, agent, human approver, site, draft records and distinct server-resolved credential references using the release provisioning instructions. Use a restricted runtime Postgres role. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and `LEVYRAIL_DATABASE_URL` for the optional `action-control` profile. From the API and worker containers the database host is `postgres`. Once the images and all required configuration are available, start the profile from `infra/`:
+4. **Release setup.** Apply release migrations and provision the demo tenant, agent, human approver, site, draft records and distinct server-resolved credential references using the release provisioning instructions. Use a restricted runtime Postgres role. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and `LEVYRAIL_DATABASE_URL` for the optional `action-control` profile. From the API and worker containers the database host is `postgres`. Once the images and all required configuration are available, start the profile from `infra/`:
 
    ```sh
    docker compose --profile action-control up -d --wait
    ```
 
-   Verify the deployed demo separately. The local Compose profile reserves service names and does not supply a complete release deployment or dashboard.
+   Verify the deployed demo separately. The local Compose profile reserves service names. The smoke used a temporary harness to start the API over HTTP and the worker on the Compose network. Use the release deployment for the dashboard, public receipt and model-cost evidence.
 
 ## Record the two takes
 
-1. **Success — depends on LEV-002b/003/004/005.** On the release deployment, open a fresh workflow, generate content and propose it for the assigned demo draft. Use fresh idempotency keys for the two create operations. In the dashboard, verify the target and text and approve the displayed snapshot while it is valid. Record one attempt, a published post at the expected ID, both verifier results, and the real metered model line on the same workflow receipt. Open the article and public receipt signed out. Capture the public view separately from the scoped private receipt.
-2. **Invalidation — depends on LEV-002b/003/005.** On the isolated Compose stack, stop the worker before approval so it cannot claim the dispatch. From `infra/`, use `docker compose --profile action-control stop worker`. Approve a fresh proposal with time left before expiry. Save a change to the assigned WordPress draft before the worker's fresh read, keeping the post in draft status. Restart the worker with `docker compose --profile action-control start worker`. Capture authorization `INVALIDATED`, execution `NOT_STARTED`, the reason in the receipt, and the draft still unpublished. Verify there is no publish attempt. If this order cannot be reproduced, discard the take and start with a fresh draft.
+1. **Release success.** On the release deployment, open a fresh workflow, generate content and propose it for the assigned demo draft. Use fresh idempotency keys for the two create operations. In the dashboard, verify the target and text and approve the displayed snapshot while it is valid. Record one attempt, a published post at the expected ID, both verifier results, and the real metered model line on the same workflow receipt. Open the article and public receipt signed out. Capture the public view separately from the scoped private receipt.
+2. **Local invalidation.** On the isolated Compose stack, stop the worker before approval so it cannot claim the dispatch. From `infra/`, use `docker compose --profile action-control stop worker`. Approve a fresh proposal with time left before expiry. Save a change to the assigned WordPress draft before the worker's fresh read, keeping the post in draft status. Restart the worker with `docker compose --profile action-control start worker`. Capture authorization `INVALIDATED`, execution `NOT_STARTED`, the reason in the receipt, and the draft still unpublished. Verify there is no publish attempt. If this order cannot be reproduced, discard the take and start with a fresh draft.
 3. Capture the exact release CI run and related PRs. Save the recording in the order in the [video script](video-script.md).
 
 ## Reset between takes
