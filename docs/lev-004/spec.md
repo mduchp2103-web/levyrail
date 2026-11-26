@@ -56,13 +56,11 @@ pricing page ([source](https://platform.claude.com/docs/en/about-claude/pricing)
   For Haiku 5.5 and `max_tokens` 4 000: 1 000 000 × 0.50 + 4 000 × 2.50 USD/MTok =
   **510 000 micro-USD (USD 0.51) held per call**, released down to the metered cost (typically a
   few hundredths of a cent) once usage is recorded.
-- **Budget consequence (founder to confirm).** With the demo budget of USD 10/month at most
-  19 calls can be held at once; a call whose outcome stays unknown keeps its USD 0.51 held until
-  reconciliation or an operator decision (§4.3). Raising the demo budget, or a provider-supported
-  tighter bound, would change this; until then the gateway follows this rule.
-- **Hard cap.** If the cap cannot be computed reliably — no price version for the model, token
-  count unavailable, unknown pricing dimension (e.g. a tool or cache feature not enabled for the
-  demo) — the operation is **refused before the call**.
+- **Budget consequence (founder decision 26/11/2026, ADR-004a §6).** The demo budget stays at
+  USD 10/month: at most 19 calls can be held at once. A hold is not spend; the real cost is
+  unchanged. A call whose outcome stays unknown keeps its USD 0.51 held until reconciliation or
+  an operator decision (§4.3). Per-customer free quotas (LEV-008) need a tighter, documented
+  bound via a new ADR before beta.
 
 ## 3. Budget and reservation
 
