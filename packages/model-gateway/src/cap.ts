@@ -1,5 +1,12 @@
-import { rational, roundToScale } from "@levyrail/money";
-import { type ModelLimits, type PriceVersion, assertModelLimits, tierFor } from "./prices.js";
+import { type Rational, rational, roundToScale } from "@levyrail/money";
+import {
+  type ModelLimits,
+  type PriceVersion,
+  assertModelLimits,
+  pinnedLimits,
+  pinnedPrices,
+  tierFor,
+} from "./prices.js";
 
 const PER_MTOK = 1_000_000n;
 
@@ -43,24 +50,48 @@ export function reservationCapMicros(
   limits: ModelLimits,
   maxOutputTokens: number,
 ): bigint {
-  assertModelLimits(limits);
-  if (limits.model !== prices.model) throw new Error("limits are for another model");
+  // Read the caller's values once, then trust only the pinned ones (independent review of
+  // 5a54fb0: a getter could change a value between check and use).
+  const snap: ModelLimits = {
+    model: limits.model,
+    contextWindowTokens: limits.contextWindowTokens,
+    maxOutputTokens: limits.maxOutputTokens,
+    sourceUrl: limits.sourceUrl,
+    checkedAt: limits.checkedAt,
+  };
+  const { model, contextWindowTokens: window, maxOutputTokens: outMax } = snap;
+  const priceId = prices.id;
+  assertModelLimits(snap);
+  const pinned = pinnedLimits(model);
+  const pinnedVersion = pinnedPrices(priceId);
+  if (pinned === undefined) throw new Error("no documented limits for this model");
+  if (pinnedVersion === undefined) throw new Error("not a pinned price version");
+  if (pinnedVersion.model !== model) throw new Error("limits are for another model");
+  // Only pinned, documented limits are trusted (Codex review of #131): a caller's limits may
+  // never understate the context window or exceed the published output maximum.
+  if (window < pinned.contextWindowTokens || outMax > pinned.maxOutputTokens)
+    throw new Error("limits disagree with the model's documented limits");
   if (
     !Number.isSafeInteger(maxOutputTokens) ||
     maxOutputTokens <= 0 ||
-    maxOutputTokens > limits.maxOutputTokens
+    maxOutputTokens > pinned.maxOutputTokens
   )
     throw new Error("maxOutputTokens must be positive and within the model's maximum");
-  return costCapMicros(prices, limits.contextWindowTokens, maxOutputTokens);
+  // The cap is computed from the pinned price version and the pinned window only.
+  return costCapMicros(pinnedVersion, pinned.contextWindowTokens, maxOutputTokens);
 }
 
-/** Metered cost from provider usage, same rounding; the tier follows the actual prompt length. */
+/**
+ * Metered cost from provider usage, **exact** (CLAUDE.md rule 1: rounding happens only for a
+ * cost cap and for display; spec §4.2, ADR-004a §7): an exact rational number of micro-units,
+ * never rounded. The tier follows the actual prompt length.
+ */
 export function meteredMicros(
   prices: PriceVersion,
   usage: { readonly inputTokens: number; readonly outputTokens: number },
-): bigint {
+): Rational {
   const input = tokens(usage.inputTokens, "inputTokens");
   const output = tokens(usage.outputTokens, "outputTokens");
   const tier = tierFor(prices, usage.inputTokens);
-  return ceilDiv(input * tier.inputMicrosPerMTok + output * tier.outputMicrosPerMTok, PER_MTOK);
+  return rational(input * tier.inputMicrosPerMTok + output * tier.outputMicrosPerMTok, PER_MTOK);
 }

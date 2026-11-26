@@ -1,3 +1,12 @@
+/** Freezes an object and everything it holds, so pinned data cannot change at runtime. */
+function deepFreeze<T>(o: T): T {
+  if (typeof o === "object" && o !== null && !Object.isFrozen(o)) {
+    Object.freeze(o);
+    for (const v of Object.values(o)) deepFreeze(v);
+  }
+  return o;
+}
+
 /**
  * Versioned price table (docs/lev-004/spec.md §1.1, ADR-004). Bigint micro-units (1e-6) of the
  * currency per million tokens. One entry per prompt-length tier; the tier's price applies to the
@@ -27,7 +36,7 @@ export interface PriceVersion {
  * independent check the same day (Brief 29-A). Re-check the page before inserting the
  * database row in LEV-004b.
  */
-export const HAIKU_5_5_V1: PriceVersion = {
+export const HAIKU_5_5_V1: PriceVersion = deepFreeze({
   id: "anthropic/claude-haiku-5-5/2026-11-25",
   provider: "anthropic",
   model: "claude-haiku-5-5",
@@ -39,7 +48,7 @@ export const HAIKU_5_5_V1: PriceVersion = {
   sourceUrl: "https://platform.claude.com/docs/en/about-claude/pricing",
   checkedAt: "2026-11-25",
   checkedBy: "founder",
-};
+});
 
 /**
  * The tier for a prompt of `inputTokens`. Unknown length → the most expensive tier (the last),
@@ -70,13 +79,29 @@ export interface ModelLimits {
  * page ("If the input alone already exceeds the model's context window, the API returns a 400
  * invalid_request_error … on every model"), both read on 2026-11-26.
  */
-export const HAIKU_5_5_LIMITS: ModelLimits = {
+export const HAIKU_5_5_LIMITS: ModelLimits = deepFreeze({
   model: "claude-haiku-5-5",
   contextWindowTokens: 1_000_000,
   maxOutputTokens: 128_000,
   sourceUrl: "https://platform.claude.com/docs/en/build-with-claude/context-windows",
   checkedAt: "2026-11-26",
-};
+});
+
+/**
+ * The allowlist: the documented limits of every model the gateway may use, and the price
+ * versions it may cap with. Private; read through the lookups below, which return frozen values
+ * (independent review of 5a54fb0).
+ */
+const PINNED_LIMITS = new Map<string, ModelLimits>([[HAIKU_5_5_LIMITS.model, HAIKU_5_5_LIMITS]]);
+const PINNED_PRICES = new Map<string, PriceVersion>([[HAIKU_5_5_V1.id, HAIKU_5_5_V1]]);
+
+/** The documented limits of an allowlisted model; undefined for any other name. */
+export const pinnedLimits = (model: string): ModelLimits | undefined =>
+  Object.hasOwn(Object.fromEntries(PINNED_LIMITS), model) ? PINNED_LIMITS.get(model) : undefined;
+
+/** A pinned price version by id; undefined for any other id. */
+export const pinnedPrices = (id: string): PriceVersion | undefined =>
+  Object.hasOwn(Object.fromEntries(PINNED_PRICES), id) ? PINNED_PRICES.get(id) : undefined;
 
 /**
  * Refuses a malformed version: named, ISO currency, https source; tiers ascending by bound,
