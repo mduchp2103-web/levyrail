@@ -1971,10 +1971,84 @@ export const costEvents = pgTable(
     data: jsonb("data").notNull().default({}),
     occurredAt: tstz("occurred_at").notNull(),
     recordedAt: recordedAt(),
+    /** ADR-004b §3: who decided. `user` only for an operator settling an unknown outcome. */
+    actorKind: text("actor_kind").notNull().default("system"),
+    actorUserId: uuid("actor_user_id").references(() => users.id),
   },
   (t) => [
     unique("cost_events_operation_seq_key").on(t.operationId, t.seq),
+    oneOf("cost_events", t.actorKind, "actor_kind", ["system", "user"]),
+    check(
+      "cost_events_actor_user",
+      sql`(${t.actorKind} = 'user') = (${t.actorUserId} IS NOT NULL)`,
+    ),
     oneOf("cost_events", t.fromStatus, "from_status", COST_STATUSES),
     oneOf("cost_events", t.toStatus, "to_status", COST_STATUSES),
+  ],
+);
+
+// LEV-004b-2 (ADR-004b §1): usage once per provider request id; exact cost entries.
+export const COST_ENTRY_KINDS = ["metered", "reconciled", "adjustment", "overage"] as const;
+
+/** The provider's usage of one request, recorded once (unique provider request id). */
+export const usageRecords = pgTable(
+  "usage_records",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .references(() => modelOperations.id),
+    provider: text("provider").notNull(),
+    providerRequestId: text("provider_request_id").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("usage_records_provider_request_key").on(t.provider, t.providerRequestId),
+    unique("usage_records_operation_key").on(t.operationId),
+    check(
+      "usage_records_tokens",
+      sql`${t.inputTokens} >= 0 AND ${t.outputTokens} >= 0 AND ${t.providerRequestId} <> ''`,
+    ),
+  ],
+);
+
+/** Exact cost entries of an operation (ADR-004a §7): numerator and reduced denominator. */
+export const costEntries = pgTable(
+  "cost_entries",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .references(() => modelOperations.id),
+    kind: text("kind").notNull(),
+    amountNum: bigNumeric("amount_num").notNull(),
+    amountDen: bigNumeric("amount_den").notNull(),
+    currency: text("currency").notNull(),
+    /** Usage record id, billing reference or operator decision id. */
+    sourceRef: text("source_ref").notNull(),
+    /** Reconciled only: the billing source's level (e.g. day, project). */
+    level: text("level"),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("cost_entries_operation_kind_source_key").on(t.operationId, t.kind, t.sourceRef),
+    oneOf("cost_entries", t.kind, "kind", COST_ENTRY_KINDS),
+    ...rationalChecks("cost_entries", "amount", t.amountNum, t.amountDen),
+    check(
+      "cost_entries_amount_reduced",
+      sql`gcd(${t.amountNum}, ${t.amountDen}) = 1 OR ${t.amountNum} = 0`,
+    ),
+    check("cost_entries_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("cost_entries_level", sql`(${t.kind} = 'reconciled') = (${t.level} IS NOT NULL)`),
+    check("cost_entries_source", sql`${t.sourceRef} <> ''`),
   ],
 );

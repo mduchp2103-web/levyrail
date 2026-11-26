@@ -20,11 +20,12 @@ rational amounts (ADR-004a §7). Four questions remain open before code:
 
 ## Decision
 
-### 1. Usage and cost entries (migration 0021)
+### 1. Usage and cost entries (migration 0022)
 
 - `usage_records` (tenant table, append-only): `operation_id`, `provider`,
-  `provider_request_id`, `input_tokens`, `output_tokens`, `raw_usage` (jsonb, the provider's
-  usage object, fixed allowlist of keys), `recorded_at`. **Unique `(provider,
+  `provider_request_id`, `input_tokens`, `output_tokens`, `recorded_at` (only the priced
+  dimensions: any other dimension is refused upstream as `unpriced_usage`, #146). One usage per
+  operation. **Unique `(provider,
 provider_request_id)`**: a duplicate or late delivery of the same usage inserts nothing. If the
   numbers differ from the stored row, the write path records a `usage_mismatch` alert event and
   changes nothing else.
@@ -43,9 +44,9 @@ source_ref)`.**
 - **Spent** (ADR-004a §3) becomes exact: per operation of the period (month UTC of the entry's
   `occurred_at`), the reconciled amount if any, otherwise the metered amount, plus adjustments.
   The reserve step compares `spent + held + cap ≤ limit` as exact rationals. The upper bound of
-  0019 (full cap of METERED/RECONCILED) is replaced in the same migration.
+  0019 (full cap of METERED/RECONCILED) is replaced with the write paths (0023).
 
-### 2. Write paths (migration 0022, SECURITY DEFINER, EXECUTE granted to `levyrail_app`)
+### 2. Write paths (migration 0023, SECURITY DEFINER, EXECUTE granted to `levyrail_app`)
 
 `start_call(operation)` (RESERVED → PENDING), `release_hold(operation, reason)`
 (RESERVED → RELEASED), `record_provider_rejection(operation, http_status, error_class)`
@@ -115,7 +116,7 @@ a settlement.
 
 ## Consequences
 
-- Migrations 0021 (entries, usage, evidence, exact spent, actor columns) and 0022 (write paths),
+- Migrations 0022 (entries, usage, evidence, actor columns) and 0023 (write paths, exact spent),
   then the receipt change (contracts, OpenAPI, serializer), then LEV-004c (route, job kind
   `generate`, worker handler, end-to-end tests with a fake provider). Each PR under R2.
 - `JOB_KINDS` gains `generate`; the worker gets a model gateway from configuration
