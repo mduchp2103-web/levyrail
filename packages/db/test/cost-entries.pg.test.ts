@@ -210,11 +210,11 @@ describePg("usage records, cost entries and their evidence (real Postgres)", () 
     );
     await expectDbError(
       settle({ actorKind: "user", actorUserId: ten.B.user, data: { note: "x" } }),
-      /cross-tenant reference/,
+      /not allowed|cross-tenant reference/,
     );
     await expectDbError(
       settle({ actorKind: "user", data: { note: "x" } }),
-      /cost_events_actor_user/,
+      /cost_events_actor_user|not allowed/,
     );
     await expectDbError(
       event("A", a, "PENDING", "RELEASED", {
@@ -231,5 +231,106 @@ describePg("usage records, cost entries and their evidence (real Postgres)", () 
       data: { note: "no charge in console" },
     });
     expect(await statusOf(a)).toBe("RELEASED");
+  });
+
+  // Independent review of 0022 at 13d5854.
+  it("evidence is written in the same transaction, while the operation is in the right state", async () => {
+    const a = await pending("A");
+    await entry("A", a); // committed before the event: no longer evidence
+    await expectDbError(event("A", a, "PENDING", "METERED"), /not allowed/);
+    // A metered entry on a RESERVED operation, a reconciled one on a PENDING operation: refused.
+    const r = await withOrg(app, ten.A.org, async (tx) => {
+      const [o] = await tx
+        .insert(modelOperations)
+        .values({
+          orgId: ten.A.org,
+          workflowId: ten.A.wf[used.A++] ?? "",
+          provider: "anthropic",
+          model: "claude-haiku-5-5",
+          priceVersionId: PRICE,
+          maxInputTokens: 1_000_000,
+          maxOutputTokens: 4_000,
+          costCapMicros: HOLD,
+        })
+        .returning();
+      await tx.insert(costReservations).values({
+        orgId: ten.A.org,
+        budgetId: ten.A.budget,
+        operationId: o?.id ?? "",
+        amountMicros: HOLD,
+        expiresAt: new Date(Date.now() + HOUR),
+      });
+      return o?.id ?? "";
+    });
+    await expectDbError(entry("A", r, { sourceRef: "early" }), /does not fit/);
+    const p = await pending("A");
+    await expectDbError(
+      entry("A", p, { kind: "reconciled", level: "day", sourceRef: "bill:early" }),
+      /does not fit/,
+    );
+  });
+
+  it("only the operation's own org settles; a user actor only on operator transitions", async () => {
+    const parent = await createOrg(pgx.admin, "Agency", "platform");
+    await pgx.admin.execute(
+      sql`update organizations set parent_org_id = ${parent} where id = ${ten.B.org}`,
+    );
+    const [agencyUser] = await queryRows<{ id: string }>(
+      pgx.admin,
+      sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${parent}, 'Agency')
+          returning id`,
+    );
+    const b = await pending("B");
+    await expectDbError(
+      event("B", b, "PENDING", "RELEASED", {
+        reason: "operator_not_charged",
+        actorKind: "user",
+        actorUserId: agencyUser?.id,
+        data: { note: "agency says no charge" },
+      }),
+      /not allowed/,
+    );
+    const asUser = { actorKind: "user", actorUserId: ten.A.user };
+    const r = await pending("A");
+    for (const [from, to, over] of [
+      ["PENDING", "RELEASED", { reason: "cancelled" }],
+      ["PENDING", "RECONCILED", {}],
+    ] as const)
+      await expectDbError(event("A", r, from, to, { ...asUser, ...over }), /not allowed/);
+    // Blank or non-string notes: Unicode spaces, an object.
+    for (const note of ["\u00a0\u3000", { x: 1 }])
+      await expectDbError(
+        event("A", r, "PENDING", "RELEASED", {
+          ...asUser,
+          reason: "operator_not_charged",
+          data: { note },
+        }),
+        /not allowed/,
+      );
+  });
+
+  it("zero is 0/1; usage matches the operation's provider and needs a request id", async () => {
+    const a = await pending("A");
+    for (const over of [
+      { amountNum: 0n, amountDen: 5n },
+      { amountNum: 3n, amountDen: 0n },
+    ])
+      await expectDbError(
+        entry("A", a, { kind: "adjustment", sourceRef: "z", ...over }),
+        /check constraint/,
+      );
+    await entry("A", a, { kind: "adjustment", amountNum: 0n, amountDen: 1n, sourceRef: "zero" });
+    await expectDbError(
+      pgx.admin.insert(usageRecords).values({
+        orgId: ten.A.org,
+        operationId: a,
+        provider: "other",
+        providerRequestId: "req_p",
+        inputTokens: 1,
+        outputTokens: 1,
+      }),
+      /same provider/,
+    );
+    await expectDbError(usage("A", a, "  "), /usage_records_tokens/);
   });
 });

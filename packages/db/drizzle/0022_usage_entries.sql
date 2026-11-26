@@ -15,10 +15,12 @@ CREATE TABLE "cost_entries" (
 	CONSTRAINT "cost_entries_amount_num_integer" CHECK ("cost_entries"."amount_num" = trunc("cost_entries"."amount_num")),
 	CONSTRAINT "cost_entries_amount_den_integer" CHECK ("cost_entries"."amount_den" = trunc("cost_entries"."amount_den")),
 	CONSTRAINT "cost_entries_amount_den_positive" CHECK ("cost_entries"."amount_den" > 0),
-	CONSTRAINT "cost_entries_amount_reduced" CHECK (gcd("cost_entries"."amount_num", "cost_entries"."amount_den") = 1 OR "cost_entries"."amount_num" = 0),
+	CONSTRAINT "cost_entries_amount_canonical" CHECK ("cost_entries"."amount_num" > '-Infinity' AND "cost_entries"."amount_num" < 'Infinity' AND "cost_entries"."amount_den" < 'Infinity'
+        AND (("cost_entries"."amount_num" = 0 AND "cost_entries"."amount_den" = 1)
+          OR ("cost_entries"."amount_num" <> 0 AND gcd("cost_entries"."amount_num", "cost_entries"."amount_den") = 1))),
 	CONSTRAINT "cost_entries_currency_code" CHECK ("cost_entries"."currency" ~ '^[A-Z]{3}$'),
 	CONSTRAINT "cost_entries_level" CHECK (("cost_entries"."kind" = 'reconciled') = ("cost_entries"."level" IS NOT NULL)),
-	CONSTRAINT "cost_entries_source" CHECK ("cost_entries"."source_ref" <> '')
+	CONSTRAINT "cost_entries_text" CHECK (btrim("cost_entries"."source_ref") <> '' AND ("cost_entries"."level" IS NULL OR btrim("cost_entries"."level") <> ''))
 );
 --> statement-breakpoint
 CREATE TABLE "usage_records" (
@@ -32,7 +34,7 @@ CREATE TABLE "usage_records" (
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "usage_records_provider_request_key" UNIQUE("provider","provider_request_id"),
 	CONSTRAINT "usage_records_operation_key" UNIQUE("operation_id"),
-	CONSTRAINT "usage_records_tokens" CHECK ("usage_records"."input_tokens" >= 0 AND "usage_records"."output_tokens" >= 0 AND "usage_records"."provider_request_id" <> '')
+	CONSTRAINT "usage_records_tokens" CHECK ("usage_records"."input_tokens" >= 0 AND "usage_records"."output_tokens" >= 0 AND btrim("usage_records"."provider_request_id") <> '')
 );
 --> statement-breakpoint
 ALTER TABLE "cost_events" ADD COLUMN "actor_kind" text DEFAULT 'system' NOT NULL;--> statement-breakpoint
@@ -84,14 +86,30 @@ CREATE TRIGGER cost_entries_no_truncate BEFORE TRUNCATE ON "cost_entries"
 -- the currency is the operation's price currency.
 CREATE OR REPLACE FUNCTION stamp_cost_rows() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE cur text;
+DECLARE
+  cur text;
+  prov text;
+  st text;
 BEGIN
   NEW.recorded_at := now();
-  IF TG_TABLE_NAME = 'cost_entries' THEN
-    SELECT pv.currency INTO cur FROM model_operations o JOIN price_versions pv ON pv.id = o.price_version_id
-      WHERE o.id = NEW.operation_id;
+  SELECT pv.currency, o.provider, o.cost_status INTO cur, prov, st
+    FROM model_operations o JOIN price_versions pv ON pv.id = o.price_version_id
+    WHERE o.id = NEW.operation_id;
+  IF TG_TABLE_NAME = 'usage_records' THEN
+    IF NEW.provider IS DISTINCT FROM prov OR st IS DISTINCT FROM 'PENDING' THEN
+      RAISE EXCEPTION 'usage_records: usage belongs to a PENDING operation of the same provider'
+        USING ERRCODE = 'check_violation';
+    END IF;
+  ELSE
     IF NEW.currency IS DISTINCT FROM cur THEN
       RAISE EXCEPTION 'cost_entries: the currency is not the operation''s price currency'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    -- Metering and its overage happen while the call is PENDING; reconciliation once METERED; an
+    -- adjustment at any time, a released operation included (ADR-004b §3).
+    IF (CASE NEW.kind WHEN 'metered' THEN st = 'PENDING' WHEN 'overage' THEN st = 'PENDING'
+                      WHEN 'reconciled' THEN st = 'METERED' ELSE true END) IS NOT TRUE THEN
+      RAISE EXCEPTION 'cost_entries: a % entry does not fit an operation that is %', NEW.kind, st
         USING ERRCODE = 'check_violation';
     END IF;
   END IF;
@@ -106,16 +124,19 @@ CREATE TRIGGER cost_entries_stamp BEFORE INSERT ON "cost_entries"
   FOR EACH ROW EXECUTE FUNCTION stamp_cost_rows();
 --> statement-breakpoint
 -- The cost axis with its evidence (amends 0020, ADR-004b §1, §3):
---   PENDING → METERED     only with a metered entry of the operation;
---   METERED → RECONCILED  only with a reconciled entry;
+--   PENDING → METERED     only with a metered entry of the operation written in this transaction
+--                         (by the system from usage, or by an operator at the cap);
+--   METERED → RECONCILED  only with a reconciled entry written in this transaction;
 --   PENDING → RELEASED    by the system only for a documented provider rejection, or by a user of
---                         the operation's org with reason operator_not_charged and a note.
+--                         the operation's own org with reason operator_not_charged and a note.
+-- Every other transition is the system's (independent review of 0022 at 13d5854).
 CREATE OR REPLACE FUNCTION apply_cost_event() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   r cost_reservations%ROWTYPE;
   b budgets%ROWTYPE;
   ok boolean;
+  note text;
 BEGIN
   SELECT bu.* INTO b FROM budgets bu JOIN cost_reservations cr ON cr.budget_id = bu.id
     WHERE cr.operation_id = NEW.operation_id AND cr.org_id = NEW.org_id FOR UPDATE OF bu;
@@ -130,25 +151,32 @@ BEGIN
       USING ERRCODE = 'check_violation'; -- not 40001: a stale event is not worth retrying
   END IF;
   -- IS NOT TRUE: a NULL anywhere refuses instead of slipping through.
-  ok := (r.status = 'RESERVED' AND NEW.to_status = 'PENDING'
-           AND r.expires_at > clock_timestamp() AND b.blocked_at IS NULL)
-     OR (r.status = 'RESERVED' AND NEW.to_status = 'RELEASED' AND btrim(coalesce(NEW.reason, '')) <> '')
-     OR (r.status = 'PENDING' AND NEW.to_status = 'RELEASED' AND NEW.actor_kind = 'system'
-           AND NEW.reason IS NOT DISTINCT FROM 'provider_rejected'
-           AND (NEW.data->>'http_status') IN ('400', '401', '403', '404', '413', '429')
-           AND btrim(coalesce(NEW.data->>'error_class', '')) <> '')
-     -- ADR-004b §3: only a user of the operation's org settles an unknown outcome.
+  -- The note of an operator decision: a JSON string with a non-space character (Unicode spaces too).
+  note := CASE WHEN jsonb_typeof(NEW.data->'note') = 'string' THEN NEW.data->>'note' END;
+  ok := (NEW.actor_kind = 'system' AND (
+          (r.status = 'RESERVED' AND NEW.to_status = 'PENDING'
+             AND r.expires_at > clock_timestamp() AND b.blocked_at IS NULL)
+       OR (r.status = 'RESERVED' AND NEW.to_status = 'RELEASED' AND btrim(coalesce(NEW.reason, '')) <> '')
+       OR (r.status = 'PENDING' AND NEW.to_status = 'RELEASED'
+             AND NEW.reason IS NOT DISTINCT FROM 'provider_rejected'
+             AND (NEW.data->>'http_status') IN ('400', '401', '403', '404', '413', '429')
+             AND btrim(coalesce(NEW.data->>'error_class', '')) <> '')
+       OR (r.status = 'METERED' AND NEW.to_status = 'RECONCILED'
+             AND EXISTS (SELECT 1 FROM cost_entries e WHERE e.operation_id = NEW.operation_id
+                           AND e.kind = 'reconciled' AND e.recorded_at = now()))))
+     -- Metering: by the system from usage, or by an operator charging an unknown call at its cap.
+     -- The entry is written in this transaction, before the event (ADR-004b §1).
+     OR (r.status = 'PENDING' AND NEW.to_status = 'METERED'
+           AND EXISTS (SELECT 1 FROM cost_entries e WHERE e.operation_id = NEW.operation_id
+                         AND e.kind = 'metered' AND e.recorded_at = now()))
+     -- ADR-004b §3: only a user of the operation's own org settles an unknown outcome.
      OR (r.status = 'PENDING' AND NEW.to_status = 'RELEASED' AND NEW.actor_kind = 'user'
            AND NEW.reason IS NOT DISTINCT FROM 'operator_not_charged'
-           AND btrim(coalesce(NEW.data->>'note', '')) <> '')
-     -- ADR-004b §1: metering and reconciliation need their entry, written in this transaction
-     -- before the event.
-     OR (r.status = 'PENDING' AND NEW.to_status = 'METERED'
-           AND EXISTS (SELECT 1 FROM cost_entries e
-                        WHERE e.operation_id = NEW.operation_id AND e.kind = 'metered'))
-     OR (r.status = 'METERED' AND NEW.to_status = 'RECONCILED'
-           AND EXISTS (SELECT 1 FROM cost_entries e
-                        WHERE e.operation_id = NEW.operation_id AND e.kind = 'reconciled'));
+           AND regexp_replace(coalesce(note, ''), '[[:space:]\u00a0\u2000-\u200b\u3000]', '', 'g') <> '');
+  IF NEW.actor_kind = 'user' AND (SELECT u.org_id FROM users u WHERE u.id = NEW.actor_user_id)
+       IS DISTINCT FROM NEW.org_id THEN
+    ok := false;
+  END IF;
   IF ok IS NOT TRUE THEN
     RAISE EXCEPTION 'cost event: % → % is not allowed here', r.status, NEW.to_status
       USING ERRCODE = 'check_violation';

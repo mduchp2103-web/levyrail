@@ -1,5 +1,5 @@
 {
-  "id": "36bcab14-509b-4558-9773-06b4ca46d5a5",
+  "id": "0645f390-782b-4a1f-b8f3-35abdf23349d",
   "prevId": "29b03ff5-2b39-4723-88d3-990bc9715e0e",
   "version": "7",
   "dialect": "postgresql",
@@ -1663,9 +1663,9 @@
           "name": "cost_entries_amount_den_positive",
           "value": "\"cost_entries\".\"amount_den\" > 0"
         },
-        "cost_entries_amount_reduced": {
-          "name": "cost_entries_amount_reduced",
-          "value": "gcd(\"cost_entries\".\"amount_num\", \"cost_entries\".\"amount_den\") = 1 OR \"cost_entries\".\"amount_num\" = 0"
+        "cost_entries_amount_canonical": {
+          "name": "cost_entries_amount_canonical",
+          "value": "\"cost_entries\".\"amount_num\" > '-Infinity' AND \"cost_entries\".\"amount_num\" < 'Infinity' AND \"cost_entries\".\"amount_den\" < 'Infinity'\n        AND ((\"cost_entries\".\"amount_num\" = 0 AND \"cost_entries\".\"amount_den\" = 1)\n          OR (\"cost_entries\".\"amount_num\" <> 0 AND gcd(\"cost_entries\".\"amount_num\", \"cost_entries\".\"amount_den\") = 1))"
         },
         "cost_entries_currency_code": {
           "name": "cost_entries_currency_code",
@@ -1675,9 +1675,9 @@
           "name": "cost_entries_level",
           "value": "(\"cost_entries\".\"kind\" = 'reconciled') = (\"cost_entries\".\"level\" IS NOT NULL)"
         },
-        "cost_entries_source": {
-          "name": "cost_entries_source",
-          "value": "\"cost_entries\".\"source_ref\" <> ''"
+        "cost_entries_text": {
+          "name": "cost_entries_text",
+          "value": "btrim(\"cost_entries\".\"source_ref\") <> '' AND (\"cost_entries\".\"level\" IS NULL OR btrim(\"cost_entries\".\"level\") <> '')"
         }
       },
       "isRLSEnabled": false
@@ -7522,7 +7522,7 @@
       "checkConstraints": {
         "usage_records_tokens": {
           "name": "usage_records_tokens",
-          "value": "\"usage_records\".\"input_tokens\" >= 0 AND \"usage_records\".\"output_tokens\" >= 0 AND \"usage_records\".\"provider_request_id\" <> ''"
+          "value": "\"usage_records\".\"input_tokens\" >= 0 AND \"usage_records\".\"output_tokens\" >= 0 AND btrim(\"usage_records\".\"provider_request_id\") <> ''"
         }
       },
       "isRLSEnabled": false

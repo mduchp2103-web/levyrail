@@ -2012,7 +2012,7 @@ export const usageRecords = pgTable(
     unique("usage_records_operation_key").on(t.operationId),
     check(
       "usage_records_tokens",
-      sql`${t.inputTokens} >= 0 AND ${t.outputTokens} >= 0 AND ${t.providerRequestId} <> ''`,
+      sql`${t.inputTokens} >= 0 AND ${t.outputTokens} >= 0 AND btrim(${t.providerRequestId}) <> ''`,
     ),
   ],
 );
@@ -2044,11 +2044,16 @@ export const costEntries = pgTable(
     oneOf("cost_entries", t.kind, "kind", COST_ENTRY_KINDS),
     ...rationalChecks("cost_entries", "amount", t.amountNum, t.amountDen),
     check(
-      "cost_entries_amount_reduced",
-      sql`gcd(${t.amountNum}, ${t.amountDen}) = 1 OR ${t.amountNum} = 0`,
+      "cost_entries_amount_canonical",
+      sql`${t.amountNum} > '-Infinity' AND ${t.amountNum} < 'Infinity' AND ${t.amountDen} < 'Infinity'
+        AND ((${t.amountNum} = 0 AND ${t.amountDen} = 1)
+          OR (${t.amountNum} <> 0 AND gcd(${t.amountNum}, ${t.amountDen}) = 1))`,
     ),
     check("cost_entries_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("cost_entries_level", sql`(${t.kind} = 'reconciled') = (${t.level} IS NOT NULL)`),
-    check("cost_entries_source", sql`${t.sourceRef} <> ''`),
+    check(
+      "cost_entries_text",
+      sql`btrim(${t.sourceRef}) <> '' AND (${t.level} IS NULL OR btrim(${t.level}) <> '')`,
+    ),
   ],
 );
