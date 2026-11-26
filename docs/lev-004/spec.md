@@ -39,18 +39,27 @@ pricing page ([source](https://platform.claude.com/docs/en/about-claude/pricing)
 ## 2. Server-side cost cap
 
 - **Limits** (configuration, per operation kind `generate`):
-  `LEVYRAIL_GEN_MAX_INPUT_TOKENS` (input measured by the server before the call with the
-  provider's token-counting endpoint; agent estimates are only informative) and
-  `LEVYRAIL_GEN_MAX_OUTPUT_TOKENS` (sent as `max_tokens`). Input above the limit → refused
-  before any call.
-- **Tier.** `LEVYRAIL_GEN_MAX_INPUT_TOKENS` is set **below 100 000** (default 90 000), so every
-  allowed prompt is in the ≤ 100K tier and the cap uses that tier's prices. If the measured
-  prompt length is not known for certain, the cap uses the **> 100K** tier's prices (never the
-  cheaper one). A configured limit at or above 100 000 makes the gateway use the > 100K tier for
-  every cap.
-- **Cap.** In `packages/money`, bigint only, with the prices of the tier above:
-  `cap_micros = ceil((input_tokens × input_micros_per_mtok + max_tokens × output_micros_per_mtok) / 1_000_000)`.
-  Rounded **up**, only here (CLAUDE.md rule 1).
+  `LEVYRAIL_GEN_MAX_INPUT_TOKENS` (default 90 000; the prompt length measured by the server
+  before the call with the provider's token-counting endpoint; agent estimates are only
+  informative) and `LEVYRAIL_GEN_MAX_OUTPUT_TOKENS` (default 4 000, sent as `max_tokens`, at
+  most the model's published maximum output). Input above the limit → refused before any call.
+- **Input bound of the cap** (changed 26/11/2026, Codex review of #115). The provider documents
+  its token count as an **estimate**, so it cannot bound what a call costs. The only supported
+  bound is the model's **context window**: the API refuses, with a 400 before any processing, a
+  request whose input exceeds it (platform docs "Context windows", read 2026-11-26;
+  `claude-haiku-5-5`: 1 000 000 tokens, 128 000 output). The cap therefore assumes
+  `input = context window`, priced at that length's tier (> 100K for Haiku 5.5). The input limit
+  above only refuses long prompts; it no longer sets the cap.
+- **Cap.** In `packages/money`, bigint only:
+  `cap_micros = ceil((context_window × input_micros_per_mtok + max_tokens × output_micros_per_mtok) / 1_000_000)`
+  with the prices of the context window's tier. Rounded **up**, only here (CLAUDE.md rule 1).
+  For Haiku 5.5 and `max_tokens` 4 000: 1 000 000 × 0.50 + 4 000 × 2.50 USD/MTok =
+  **510 000 micro-USD (USD 0.51) held per call**, released down to the metered cost (typically a
+  few hundredths of a cent) once usage is recorded.
+- **Budget consequence (founder to confirm).** With the demo budget of USD 10/month at most
+  19 calls can be held at once; a call whose outcome stays unknown keeps its USD 0.51 held until
+  reconciliation or an operator decision (§4.3). Raising the demo budget, or a provider-supported
+  tighter bound, would change this; until then the gateway follows this rule.
 - **Hard cap.** If the cap cannot be computed reliably — no price version for the model, token
   count unavailable, unknown pricing dimension (e.g. a tool or cache feature not enabled for the
   demo) — the operation is **refused before the call**.
@@ -107,8 +116,8 @@ api-spec §4.2 (`known` with a micro-unit string, `pending` without an amount, o
   "kind": "generation",
   "operation_id": "…",
   "cost_status": "METERED",
-  "estimated": { "state": "known", "amount_micros": "120000", "basis": "server_cap" },
-  "reserved": { "state": "known", "amount_micros": "120000" },
+  "estimated": { "state": "known", "amount_micros": "510000", "basis": "server_cap" },
+  "reserved": { "state": "known", "amount_micros": "510000" },
   "metered": { "state": "known", "amount_micros": "8341", "basis": "provider_usage" },
   "reconciled": { "state": "pending" },
   "amount": { "state": "known", "amount_micros": "8341", "basis": "provider_usage" },
