@@ -73,6 +73,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] After any merge or `package.json` change, did `pnpm install --frozen-lockfile` pass, with
       its exit code read (not hidden), before the push?
 
+- [ ] In every trigger or check condition with a part that can be NULL, is the whole condition
+      NULL-safe (`IS NOT TRUE` / `IS TRUE`), and is each tenant reference tested with a peer tenant
+      that has no parent org?
+
 ## 10. Known bug patterns
 
 - [ ] Has every pattern under "Mẫu lỗi đã bắt trong review" in `docs/escapes.md` been checked
