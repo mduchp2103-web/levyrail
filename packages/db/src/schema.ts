@@ -1928,3 +1928,31 @@ export const costReservations = pgTable(
     index("cost_reservations_budget_idx").on(t.budgetId, t.status),
   ],
 );
+
+// LEV-004b-1c (ADR-004a §2): the cost axis.
+/** Append-only log of the cost axis (ADR-004a §2). */
+export const costEvents = pgTable(
+  "cost_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .references(() => modelOperations.id),
+    /** 1, 2, 3… per operation, set by the trigger. */
+    seq: integer("seq").notNull().default(0),
+    fromStatus: text("from_status").notNull(),
+    toStatus: text("to_status").notNull(),
+    reason: text("reason"),
+    data: jsonb("data").notNull().default({}),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("cost_events_operation_seq_key").on(t.operationId, t.seq),
+    oneOf("cost_events", t.fromStatus, "from_status", COST_STATUSES),
+    oneOf("cost_events", t.toStatus, "to_status", COST_STATUSES),
+  ],
+);

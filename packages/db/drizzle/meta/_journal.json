@@ -134,6 +134,13 @@
       "when": 1795696436581,
       "tag": "0018_model_operations",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795696528049,
+      "tag": "0019_cost_events",
+      "breakpoints": true
     }
   ]
 }
