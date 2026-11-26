@@ -95,3 +95,10 @@ it("a job with too little lease left is not started: no read, no attempt; it run
   expect(cms.writes).toBe(2);
   expect(await Promise.all(ids.map(execution))).toEqual(["SUCCEEDED", "SUCCEEDED"]);
 });
+
+it("a job budget larger than the lease is refused instead of deferring every job forever", async () => {
+  await approved(A, "c");
+  const deps = { db, reader: cms, writer: cms, now: () => now, jobBudgetMs: 61_000 };
+  await expect(tick(deps, 60, 10)).rejects.toThrow("job budget must fit in the lease");
+  expect(cms.writes).toBe(0);
+});

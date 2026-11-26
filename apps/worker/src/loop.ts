@@ -1,5 +1,5 @@
 import { claimJobs } from "@levyrail/db";
-import { type WorkerDeps, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
+import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
 export interface LoopSettings {
   readonly leaseSeconds: number;
@@ -39,6 +39,7 @@ export async function runLoop(
   signal: AbortSignal,
   wait: (ms: number, signal: AbortSignal) => Promise<void> = pause,
 ): Promise<{ readonly jobs: number }> {
+  assertJobBudget(deps, settings.leaseSeconds);
   let jobs = 0;
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;

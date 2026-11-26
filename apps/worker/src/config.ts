@@ -55,6 +55,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   // public page): three of the longest deadline leave room for both plus the database phases.
   const cmsDeadlineMs = Math.max(config.cmsTimeoutMs, ADAPTER_DEADLINE_MS);
   if (config.leaseSeconds * 1000 < 3 * cmsDeadlineMs)
-    throw new ConfigError("the lease must be at least three CMS timeouts long");
+    throw new ConfigError(
+      `the lease must be at least three CMS timeouts long: 3 × max(LEVYRAIL_CMS_TIMEOUT_MS, the adapter's ${String(ADAPTER_DEADLINE_MS)} ms) = ${String(3 * cmsDeadlineMs)} ms`,
+    );
   return { ...config, cmsDeadlineMs };
 }

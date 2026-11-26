@@ -52,6 +52,12 @@ export const DEFAULT_JOB_BUDGET_MS = 25_000;
  * claimed with. Checked before any read, so a deferred dispatch has no attempt and is simply
  * handed out again (ADR-001a §3).
  */
+/** Refuses a job budget the lease can never hold: every job would be deferred forever. */
+export function assertJobBudget(deps: WorkerDeps, leaseSeconds: number): void {
+  if ((deps.jobBudgetMs ?? DEFAULT_JOB_BUDGET_MS) > leaseSeconds * 1000)
+    throw new Error("the job budget must fit in the lease");
+}
+
 export function enoughLeaseLeft(deps: WorkerDeps, claimedAt: Date, leaseSeconds: number) {
   const leaseEnd = claimedAt.getTime() + leaseSeconds * 1000;
   return deps.now().getTime() + (deps.jobBudgetMs ?? DEFAULT_JOB_BUDGET_MS) <= leaseEnd;
@@ -174,6 +180,7 @@ export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string>
 
 /** One poll: claim due jobs of the kinds this worker runs, and run each that still has time. */
 export async function tick(deps: WorkerDeps, leaseSeconds: number, batch: number) {
+  assertJobBudget(deps, leaseSeconds);
   const claimedAt = deps.now();
   const claimed = await claimJobs(deps.db, claimedAt, leaseSeconds, batch, kindsFor(deps));
   const out: { job: ClaimedJob; result: string }[] = [];
