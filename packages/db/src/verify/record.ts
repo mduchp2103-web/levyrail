@@ -8,7 +8,10 @@ import type { HeldJob } from "../jobs/outcome.js";
 export interface CheckOutcome {
   readonly check: "rest_readback" | "public_url";
   readonly result: "pass" | "fail" | "unknown";
-  /** public_url only: the class of the address the page was reached on. */
+  /**
+   * public_url only: "dev_allowed" if any hop whose addresses all passed used the development
+   * allowance, else "public"; absent when no hop passed the address checks.
+   */
   readonly addressClass?: "public" | "dev_allowed";
   /** No secret, no page body: hashes, statuses, URL, markers, error code. */
   readonly evidence: Record<string, unknown>;

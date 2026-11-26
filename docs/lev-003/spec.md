@@ -154,6 +154,14 @@ Migration `0015_verification` (LEV-003b) adds `verification_results` as sketched
 }
 ```
 
+`verification_results.address_class` (`public` | `dev_allowed`) is stored on **every**
+`public_url` outcome once a hop's addresses all passed the checks — pass, fail and unknown alike
+(e.g. a dev-allowed page answering 404, or a redirect blocked after a dev-allowed hop) — and the
+evidence JSON carries the same `address_class`. It is `dev_allowed` if any such hop used the
+development allowance (it never goes back to `public`); a refused hop never changes it. It is
+**null** when no hop passed the checks: invalid URL, blocked first host, empty DNS answer, first
+hop refused or timed out, or no link from the read-back. Null never means "public".
+
 Result per row (ADR-001c §3): `pass` when every `checks`/`markers` value is true and `error` is
 null; `fail` only on positive evidence — `status ≠ publish`, content hash ≠ expected, or a
 `postid-<n>` marker naming another post (`markers.postid_class = "other"`); `unknown` when
