@@ -132,3 +132,49 @@ it("an unknown check is never disclosed", () => {
     ),
   ).toEqual([]);
 });
+
+it("dates: years 0001–0099 are real; impossible WordPress times are null; offsets never leave 0001–9999", () => {
+  expect(item("public_url", { fetched_at: "0050-06-01T00:00:00Z" })?.evidence).toMatchObject({
+    fetched_at: "0050-06-01T00:00:00.000Z",
+  });
+  expect(item("public_url", { fetched_at: "0001-01-01T00:30:00+01:00" })?.evidence).toMatchObject({
+    fetched_at: T, // would be year 0000 after the offset → the row time
+  });
+  expect(item("rest_readback", { modified_gmt: "2027-13-45T99:99:99" })?.evidence).toMatchObject({
+    modified_gmt: null,
+  });
+  expect(item("rest_readback", { modified_gmt: "2028-02-29T23:59:59" })?.evidence).toMatchObject({
+    modified_gmt: "2028-02-29T23:59:59",
+  });
+});
+
+it("only own properties are read: nothing inherited reaches the receipt", () => {
+  const inherited = Object.create({ error: "timeout", url: "https://a1.example/x" }) as object;
+  expect(item("public_url", inherited)?.evidence).toMatchObject({ error: null, url: null });
+});
+
+it("the contract itself refuses what the serializer never produces (OpenAPI is generated from it)", () => {
+  const evidence = item("public_url", {})?.evidence as Record<string, unknown>;
+  const schema = ActionReceipt.shape.verification.shape.results.element;
+  const ok = (e: Record<string, unknown>) =>
+    schema.safeParse({
+      result_id: ID,
+      check: "public_url",
+      result: "unknown",
+      checked_at: T,
+      evidence: e,
+    }).success;
+  expect(ok(evidence)).toBe(true);
+  for (const url of [
+    "javascript:alert(1)",
+    "https://u:pw@a.example/x",
+    "https://a.example/x?token=1",
+    "https://a.example/x#f",
+    "",
+    "file:///etc/passwd",
+  ])
+    expect(ok({ ...evidence, url })).toBe(false);
+  expect(ok({ ...evidence, redirects: [{ status: 301, location: "file:///etc/passwd" }] })).toBe(
+    false,
+  );
+});

@@ -75,3 +75,5 @@ finding. Items grow from `docs/escapes.md`.
 
 - [ ] Has every pattern under "Mẫu lỗi đã bắt trong review" in `docs/escapes.md` been checked
       against this diff?
+- [ ] Before reporting a PR as "waiting", has every comment starting with `Review of` on it been
+      read and its SHA compared with the current head (both agents post as one GitHub account)?

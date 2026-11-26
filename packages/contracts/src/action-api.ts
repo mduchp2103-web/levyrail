@@ -146,7 +146,11 @@ export type ActionStatusResponse = z.infer<typeof ActionStatusResponse>;
  * Anything else in the stored row is never sent.
  */
 const VerificationResultValue = z.enum(["pass", "fail", "unknown"]);
-const EvidenceUrl = z.string().max(2048);
+/** Origin and path only: http(s), no userinfo, query or fragment. */
+const EvidenceUrl = z
+  .string()
+  .max(2048)
+  .regex(/^https?:\/\/[^/?#@\s]+(\/[^?#\s]*)?$/);
 const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
 /** The verifier's error codes per check; anything else is reported as "unrecognised". */
 export const REST_READBACK_ERRORS = ["read_failed", "incomplete_readback"] as const;
@@ -174,7 +178,7 @@ export const RestReadbackEvidence = z
       .nullable(),
     modified_gmt: z
       .string()
-      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+      .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/)
       .nullable(),
     content_hash: Hex64.nullable(),
     expected_content_hash: Hex64.nullable(),
