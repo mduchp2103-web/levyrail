@@ -69,3 +69,38 @@ it("a redirect blocked after a dev-allowed hop keeps dev_allowed; a hop never cl
   );
   expect([early.evidence.error, early.addressClass]).toEqual(["blocked_host", undefined]);
 });
+
+it("a hop's class is decided over all its addresses: order never matters, a refused hop changes nothing", async () => {
+  const { classifyHop } = await import("../src/verify/public.js");
+  const dev = new Set(["dev.example"]);
+  const cases: [string[], string, boolean, string][] = [
+    [["10.0.0.1", "169.254.169.254"], "dev.example", true, "refused"],
+    [["169.254.169.254", "10.0.0.1"], "dev.example", true, "refused"],
+    [["10.0.0.1", "240.0.0.1"], "dev.example", true, "refused"],
+    [["93.184.216.34", "10.0.0.1"], "dev.example", true, "dev_allowed"],
+    [["10.0.0.1", "93.184.216.34"], "dev.example", true, "dev_allowed"],
+    [["93.184.216.34"], "dev.example", true, "public"],
+    [["10.0.0.1"], "dev.example", false, "refused"], // not in development
+    [["10.0.0.1"], "other.example", true, "refused"], // not a dev host
+    [[], "dev.example", true, "refused"],
+  ];
+  for (const [addrs, host, development, want] of cases)
+    expect(
+      classifyHop(
+        addrs.map((address) => ({ address })),
+        host,
+        development,
+        dev,
+      ),
+    ).toBe(want);
+});
+
+it("on an unknown outcome after a classified hop, the evidence carries the same address class as the column", async () => {
+  const r = await checkPublicPage(
+    front.url("a.example", "/to-http"),
+    { postId: "1", title: "T" },
+    { ...opts, ca: front.ca },
+    now,
+  );
+  expect([r.addressClass, r.evidence.address_class]).toEqual(["dev_allowed", "dev_allowed"]);
+});

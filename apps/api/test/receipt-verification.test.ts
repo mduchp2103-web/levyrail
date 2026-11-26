@@ -184,3 +184,67 @@ it("two sites: each action lists only its own rows; ties on check are ordered by
   const other = await receipt(await t.agentKey(t.A, t.A.agent2), one);
   expect([other.status, await json(other)]).toEqual([404, GENERIC_NOT_FOUND]);
 });
+
+it("route level: malformed or unexpected stored evidence is never disclosed; the receipt stays schema-valid", async () => {
+  // Codex review at 26cf066: a DB-backed, authenticated case with unexpected stored fields and
+  // non-object evidence, read through GET /v1/actions/:id/receipt.
+  const odd = await approved(0, "k1");
+  const notObject = await approved(1, "k2");
+  const j1 = await verifyJob(odd);
+  const j2 = await verifyJob(notObject);
+  await run(
+    odd,
+    j1,
+    "NOT_CHECKED",
+    "UNKNOWN",
+    [
+      ["public_url", "unknown"],
+      ["rest_readback", "unknown"],
+    ],
+    {
+      url: "https://user:pw@a1.example/p/?token=leak#frag",
+      redirects: "not-a-list",
+      markers: [1, 2, 3],
+      error: "TypeError: secret stack at /srv/app.js:12",
+      http_status: "200",
+      request: { headers: { authorization: "Bearer leak" } },
+      internal_note: "never in a receipt",
+    },
+  );
+  await run(
+    notObject,
+    j2,
+    "NOT_CHECKED",
+    "UNKNOWN",
+    [["rest_readback", "unknown"]],
+    ["an", "array"],
+  );
+  const human = await t.humanKey(t.A);
+  for (const id of [odd, notObject]) {
+    const res = await receipt(human, id);
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(ActionReceipt.safeParse(body).success).toBe(true);
+    const text = JSON.stringify(body);
+    for (const leak of [
+      "user:pw",
+      "token=leak",
+      "#frag",
+      "secret stack",
+      "TypeError",
+      "Bearer leak",
+      "internal_note",
+      "never in a receipt",
+      "not-a-list",
+    ])
+      expect(text).not.toContain(leak);
+    const results = (body as { verification: { results: { result_id: string }[] } }).verification
+      .results;
+    expect(results.length).toBeGreaterThan(0);
+  }
+  // Unauthorized callers still get the same generic 404.
+  for (const key of [await t.humanKey(t.B), await t.agentKey(t.A, t.A.agent2)]) {
+    const other = await receipt(key, odd);
+    expect([other.status, await json(other)]).toEqual([404, GENERIC_NOT_FOUND]);
+  }
+});

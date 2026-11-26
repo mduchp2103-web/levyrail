@@ -1740,3 +1740,213 @@ export const publishAttempts = pgTable(
     index("publish_attempts_post_idx").on(t.siteId, t.postId),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// LEV-004b-1a (ADR-004, ADR-004a §1): versioned prices. Money is bigint micro-units of one
+// currency (numeric, integer-checked).
+
+/** Versioned price table: reference data, append-only, no RLS (ADR-004a §1). */
+export const priceVersions = pgTable(
+  "price_versions",
+  {
+    id: text("id").primaryKey(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    currency: text("currency").notNull(),
+    effectiveFrom: tstz("effective_from").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    checkedBy: text("checked_by").notNull(),
+    /** Set by the database (trigger), whatever the caller sends: the insert's transaction time. */
+    recordedAt: recordedAt(),
+    /**
+     * Set by the database (trigger): the top-level transaction id that created the version
+     * (`pg_current_xact_id()`, the same inside savepoints, unique per transaction). Tiers are
+     * accepted only in that transaction — the version is sealed at commit (ADR-004a §1).
+     */
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
+  },
+  (t) => [
+    unique("price_versions_model_from_key").on(t.provider, t.model, t.effectiveFrom),
+    oneOf("price_versions", t.provider, "provider", ["anthropic"]),
+    check("price_versions_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("price_versions_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+    check("price_versions_named", sql`${t.model} <> '' AND ${t.checkedBy} <> ''`),
+  ],
+);
+
+/** One row per prompt-length tier; exactly one unbounded tier per version. */
+export const priceTiers = pgTable(
+  "price_tiers",
+  {
+    id: pk(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    /** Inclusive upper bound of the prompt length; null = no bound. */
+    maxPromptTokens: integer("max_prompt_tokens"),
+    inputMicrosPerMtok: bigNumeric("input_micros_per_mtok").notNull(),
+    outputMicrosPerMtok: bigNumeric("output_micros_per_mtok").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("price_tiers_version_bound_key").on(t.priceVersionId, t.maxPromptTokens),
+    uniqueIndex("price_tiers_one_unbounded")
+      .on(t.priceVersionId)
+      .where(sql`${t.maxPromptTokens} IS NULL`),
+    integerCheck("price_tiers", t.inputMicrosPerMtok, "input_micros_per_mtok"),
+    integerCheck("price_tiers", t.outputMicrosPerMtok, "output_micros_per_mtok"),
+    check(
+      "price_tiers_bound_positive",
+      sql`${t.maxPromptTokens} IS NULL OR ${t.maxPromptTokens} > 0`,
+    ),
+    // NaN and Infinity pass an integer check; refuse them explicitly (finite, ≥ 0).
+    check(
+      "price_tiers_prices_nonnegative",
+      sql`${t.inputMicrosPerMtok} >= 0 AND ${t.outputMicrosPerMtok} >= 0
+        AND ${t.inputMicrosPerMtok} < 'Infinity' AND ${t.outputMicrosPerMtok} < 'Infinity'`,
+    ),
+  ],
+);
+
+// LEV-004b-1a2 (ADR-004a §4): budgets, operator data.
+/** One budget per client org, currency and period (calendar month, UTC). */
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    currency: text("currency").notNull(),
+    limitMicros: bigNumeric("limit_micros").notNull(),
+    period: text("period").notNull().default("month"),
+    /** Set with an overage; only the operator role clears it (ADR-004a §4). */
+    blockedAt: tstz("blocked_at"),
+    blockedReason: text("blocked_reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
+    integerCheck("budgets", t.limitMicros, "limit_micros"),
+    check(
+      "budgets_limit_nonnegative",
+      sql`${t.limitMicros} >= 0 AND ${t.limitMicros} < 'Infinity'`,
+    ),
+    oneOf("budgets", t.period, "period", ["month"]),
+    check("budgets_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
+  ],
+);
+
+// LEV-004b-1b (ADR-004a §2, §6): model operations, capped at the documented ceiling.
+// Reservations and the reserve step: 0019. The cost axis (cost_events): 0020.
+
+/**
+ * The documented limits of a model (ADR-004a §6), reference data like price_versions: written
+ * only by migrations, append-only. The reservation bound is the context window, not a count.
+ */
+export const modelLimits = pgTable(
+  "model_limits",
+  {
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    contextWindowTokens: integer("context_window_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.model] }),
+    check("model_limits_positive", sql`${t.contextWindowTokens} > 0 AND ${t.maxOutputTokens} > 0`),
+    check("model_limits_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+  ],
+);
+
+export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
+
+/** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
+export const modelOperations = pgTable(
+  "model_operations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    kind: text("kind").notNull().default("generate"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    /** Input tokens the cap was computed for: an upper bound of the billable input. */
+    maxInputTokens: integer("max_input_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    costCapMicros: bigNumeric("cost_cap_micros").notNull(),
+    providerRequestId: text("provider_request_id"),
+    /** Mirrors the reservation; changed only through cost_events. */
+    costStatus: text("cost_status").notNull().default("RESERVED"),
+    overEstimate: boolean("over_estimate").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("model_operations_workflow_kind_key").on(t.workflowId, t.kind),
+    uniqueIndex("model_operations_provider_request_key")
+      .on(t.provider, t.providerRequestId)
+      .where(sql`${t.providerRequestId} IS NOT NULL`),
+    oneOf("model_operations", t.kind, "kind", ["generate"]),
+    oneOf("model_operations", t.costStatus, "cost_status", COST_STATUSES),
+    integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
+    check(
+      "model_operations_sizes",
+      sql`${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0
+        AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
+    ),
+  ],
+);
+/** The amount held on a budget for one operation; status changes only via cost_events. */
+export const costReservations = pgTable(
+  "cost_reservations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .unique()
+      .references(() => modelOperations.id),
+    amountMicros: bigNumeric("amount_micros").notNull(),
+    status: text("status").notNull().default("RESERVED"),
+    expiresAt: tstz("expires_at").notNull(),
+    releasedAt: tstz("released_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    integerCheck("cost_reservations", t.amountMicros, "amount_micros"),
+    check(
+      "cost_reservations_amount_nonnegative",
+      sql`${t.amountMicros} >= 0 AND ${t.amountMicros} < 'Infinity'`,
+    ),
+    oneOf("cost_reservations", t.status, "status", COST_STATUSES),
+    check(
+      "cost_reservations_released",
+      sql`(${t.status} = 'RELEASED') = (${t.releasedAt} IS NOT NULL)`,
+    ),
+    check(
+      "cost_reservations_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} < 'infinity'
+        AND (${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt})`,
+    ),
+    index("cost_reservations_budget_idx").on(t.budgetId, t.status),
+  ],
+);
