@@ -180,7 +180,24 @@ export const ActionReceipt = z
         ),
       })
       .strict(),
-    verification: z.object({ status: z.string(), results: z.array(z.unknown()) }).strict(),
+    verification: z
+      .object({
+        status: z.string(),
+        // The rows cited by the latest verification event (LEV-003 spec §3), ordered by check
+        // then result_id; [] before any verification. Evidence is stored sanitised.
+        results: z.array(
+          z
+            .object({
+              result_id: Uuid,
+              check: z.enum(["public_url", "rest_readback"]),
+              result: z.enum(["pass", "fail", "unknown"]),
+              checked_at: Rfc3339,
+              evidence: z.record(z.string(), z.unknown()),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
     cost: z.object({ currency: z.string(), lines: z.array(CostLine), total: CostTotal }).strict(),
     events: z.array(
       z

@@ -125,7 +125,12 @@ export async function buildReceipt(
   // the evidence behind the current verification status. Evidence is stored sanitised.
   const lastVerification = events.filter((e) => e.axis === "verification").at(-1);
   const cited = (lastVerification?.data as { results?: unknown } | undefined)?.results;
-  const citedIds = Array.isArray(cited) ? cited.filter((x) => typeof x === "string") : [];
+  // Only uuid-shaped ids reach the query (the trigger guarantees it; this keeps a bad row from
+  // turning a read into a 500).
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const citedIds = Array.isArray(cited)
+    ? cited.filter((x): x is string => typeof x === "string" && UUID.test(x))
+    : [];
   const results =
     citedIds.length === 0
       ? []
@@ -133,9 +138,13 @@ export async function buildReceipt(
           .select()
           .from(verificationResults)
           .where(
-            and(eq(verificationResults.actionId, a.id), inArray(verificationResults.id, citedIds)),
+            and(
+              eq(verificationResults.orgId, a.orgId),
+              eq(verificationResults.actionId, a.id),
+              inArray(verificationResults.id, citedIds),
+            ),
           )
-          .orderBy(asc(verificationResults.check));
+          .orderBy(asc(verificationResults.check), asc(verificationResults.id));
   const unknown = a.executionStatus === "UNKNOWN";
   return {
     schema: "levyrail.receipt.v1",
@@ -172,10 +181,10 @@ export async function buildReceipt(
       status: a.verificationStatus,
       results: results.map((r) => ({
         result_id: r.id,
-        check: r.check,
-        result: r.result,
+        check: r.check as "public_url" | "rest_readback",
+        result: r.result as "pass" | "fail" | "unknown",
         checked_at: iso(r.checkedAt),
-        evidence: r.evidence,
+        evidence: r.evidence as Record<string, unknown>,
       })),
     },
     cost: costSection(currency, [

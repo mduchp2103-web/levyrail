@@ -1,0 +1,77 @@
+# Review checklist (R1, docs/WORKING_AGREEMENT.md §4a)
+
+The author answers every item before "CHỜ REVIEW": ✅, or N/A with a reason. The independent
+subagent and Codex review against the same list. Every item is a yes/no question; "no" is a
+finding. Items grow from `docs/escapes.md`.
+
+## 1. Tenant
+
+- [ ] Does tenant scope (org, agent) come only from the key/credential, never from the body?
+- [ ] Does every SQL statement filter by the right org (and the right agent where ownership
+      matters)?
+- [ ] Does every new table have RLS and a same-tenant trigger for each parent reference?
+- [ ] Do the tests use two tenants and two sites, including a cross-tenant attempt?
+- [ ] Are all "not yours / does not exist" answers the same generic 404, byte for byte?
+
+## 2. Transactions
+
+- [ ] Do a state change, its event and its job/outbox row commit in one transaction?
+- [ ] Is no transaction open while the network is called?
+- [ ] Is the attempt committed before the external call is made?
+- [ ] Is idempotency checked before the business rules?
+
+## 3. External calls
+
+- [ ] Is a mutating call never resent automatically?
+- [ ] Does an uncertain outcome end as UNKNOWN (never a guessed success or failure)?
+- [ ] Does every network call have a bounded timeout?
+- [ ] Is every lease at least as long as the real deadlines of the adapters it covers?
+- [ ] Does every write by the worker go through a live claim token?
+
+## 4. Evidence
+
+- [ ] Is VERIFIED set only with stored evidence from an independent read?
+- [ ] Does missing or inconclusive evidence end as UNKNOWN?
+- [ ] Is every development exception (private host, dev CA) marked in the evidence and refused
+      outside development?
+
+## 5. Money
+
+- [ ] Are all amounts bigint micro-units through `packages/money`, with no `number` arithmetic?
+- [ ] Is a cost cap rounded up, and only there?
+- [ ] Is a pending cost never shown or stored as 0?
+- [ ] Is usage recorded once per provider request id?
+
+## 6. Input
+
+- [ ] Is input normalised with the contracts functions, and are length limits applied after
+      normalisation?
+- [ ] Is every body read with a size limit?
+- [ ] Are URLs sanitised before they are stored (no userinfo, query or fragment in evidence)?
+- [ ] Are private, loopback, link-local and metadata addresses blocked (SSRF)?
+
+## 7. Secrets and configuration
+
+- [ ] Do secrets and configuration come only from environment variables (`credential_ref` for
+      site secrets)?
+- [ ] Is no secret ever logged or put in an error or a stored row?
+- [ ] Are error codes fixed strings (no provider or exception text copied)?
+- [ ] Is `LEVYRAIL_ENV` matched exactly (development, staging, production)?
+
+## 8. Schema and API
+
+- [ ] Is the migration additive and numbered after the latest one on `main`?
+- [ ] Does every change of API, schema or receipt meaning have an ADR first?
+- [ ] Does the OpenAPI document match the routes?
+
+## 9. Tests
+
+- [ ] Does every fix have a test that was red before and green after?
+- [ ] Is no existing test changed without "Approved test change" from the other AI?
+- [ ] Do concurrency tests run on real PostgreSQL?
+- [ ] Is a fake clock used instead of fixed sleeps?
+
+## 10. Known bug patterns
+
+- [ ] Has every pattern under "Mẫu lỗi đã bắt trong review" in `docs/escapes.md` been checked
+      against this diff?
