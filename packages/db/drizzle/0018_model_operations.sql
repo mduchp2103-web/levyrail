@@ -180,14 +180,25 @@ CREATE CONSTRAINT TRIGGER model_operations_reserved AFTER INSERT ON "model_opera
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_operation_reserved();
 --> statement-breakpoint
 -- Guards (as guard_actions in 0013): rows are never deleted; only the cost-event trigger (0019)
--- may change the status columns, and nothing else ever changes, even for the owner role.
+-- may change the status columns, from inside that trigger (depth > 1), for the event's operation
+-- and to its status (levyrail.cost_apply = '<operation_id>:<to_status>'; set_config alone cannot
+-- forge it, a direct UPDATE runs at depth 1), and nothing else ever changes, even for the owner role.
 CREATE OR REPLACE FUNCTION guard_cost_rows() RETURNS trigger
 LANGUAGE plpgsql AS $$
-DECLARE mutable text[];
+DECLARE
+  mutable text[];
+  op uuid;
+  next_status text;
 BEGIN
   mutable := CASE TG_TABLE_NAME WHEN 'cost_reservations' THEN ARRAY['status', 'released_at']
                                 ELSE ARRAY['cost_status'] END;
-  IF TG_OP <> 'UPDATE' OR current_setting('levyrail.cost_apply', true) IS DISTINCT FROM 'on'
+  IF TG_OP = 'UPDATE' THEN
+    op := CASE TG_TABLE_NAME WHEN 'cost_reservations' THEN (to_jsonb(OLD)->>'operation_id')::uuid
+                             ELSE (to_jsonb(OLD)->>'id')::uuid END;
+    next_status := coalesce(to_jsonb(NEW)->>'status', to_jsonb(NEW)->>'cost_status');
+  END IF;
+  IF TG_OP <> 'UPDATE' OR pg_trigger_depth() < 2
+     OR current_setting('levyrail.cost_apply', true) IS DISTINCT FROM op::text || ':' || next_status
      OR (to_jsonb(NEW) - mutable) IS DISTINCT FROM (to_jsonb(OLD) - mutable)
      -- RELEASED is final; released_at is set once (as closed_at in guard_actions, 0013).
      OR to_jsonb(OLD)->>'status' = 'RELEASED' OR to_jsonb(OLD)->>'cost_status' = 'RELEASED' THEN
