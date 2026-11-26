@@ -153,6 +153,12 @@ null; `fail` only on positive evidence — `status ≠ publish`, content hash �
 (`markers.postid_class = false`) or data is too incomplete to compare. `markers.postid_class` is
 `true` (this post), `false` (absent) or `"other"` (another post id).
 
+**In the receipt** (`GET /v1/actions/{id}/receipt`, api-spec §4.1 `verification.results`, LEV-003d):
+the rows cited by the latest verification event (`data.results`), ordered by `check`, each as
+`{ result_id, check, result, checked_at, evidence }` with the stored (already sanitised)
+evidence. No verification event yet → `[]`. The public receipt (LEV-005) keeps its own, narrower
+field list (api-spec §4.3).
+
 ## 4. Local WordPress over HTTP vs `cms_sites.base_url` HTTPS
 
 The compose stack of `infra/` (Codex, #62) serves both sites on `http://localhost:8081/8082`;

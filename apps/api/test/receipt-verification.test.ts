@@ -1,0 +1,146 @@
+// LEV-003d: the receipt's verification.results (LEV-003 spec §3 "In the receipt"): the rows cited
+// by the latest verification event, with their stored evidence; [] before any verification.
+// Two tenants (A, B) from the action harness; rows written as the verifier would (job, rows,
+// event in one transaction).
+import { actionEvents, jobs, verificationResults } from "@levyrail/db";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { GENERIC_NOT_FOUND } from "../src/routes/actions.js";
+import { HOUR, T0, call, setupActions } from "./actions-harness.js";
+
+let t: Awaited<ReturnType<typeof setupActions>>;
+beforeEach(async () => {
+  t = await setupActions();
+});
+afterEach(async () => {
+  await t.client.close();
+});
+
+const json = async (r: Response) => (await r.json()) as Record<string, unknown>;
+
+async function approved() {
+  const agent = await t.agentKey(t.A);
+  const w = await json(
+    await call(t.app, "POST", "/v1/workflows", agent, { site_id: t.A.sites[0] }, "w"),
+  );
+  const a = await json(
+    await call(
+      t.app,
+      "POST",
+      "/v1/actions",
+      agent,
+      {
+        workflow_id: w.workflow_id,
+        title: "Title",
+        content: "Body",
+        expires_at: new Date(T0.getTime() + HOUR).toISOString(),
+      },
+      "k",
+    ),
+  );
+  await call(
+    t.app,
+    "POST",
+    `/v1/approvals/${String(a.action_id)}/decision`,
+    await t.humanKey(t.A),
+    {
+      decision: "approve",
+      snapshot_hash: a.snapshot_hash,
+    },
+  );
+  return a.action_id as string;
+}
+
+/** A verify job (jobs start queued; the runs below cite rows of this one job). */
+async function verifyJob(actionId: string) {
+  const [job] = await t.db
+    .insert(jobs)
+    .values({ orgId: t.A.org, kind: "verify", actionId, runAfter: T0 })
+    .returning();
+  if (job === undefined) throw new Error("no job");
+  return job.id;
+}
+
+/** One verifier run: its result rows and the verification event, in one transaction. */
+async function run(
+  actionId: string,
+  jobId: string,
+  from: string,
+  to: string,
+  results: [string, string][],
+) {
+  return t.db.transaction(async (tx) => {
+    const rows = await tx
+      .insert(verificationResults)
+      .values(
+        results.map(([check, result]) => ({
+          orgId: t.A.org,
+          actionId,
+          jobId,
+          check,
+          result,
+          addressClass: check === "public_url" && result === "pass" ? "public" : null,
+          evidence: { check, result, url: "https://a1.example/p/" },
+          checkedAt: T0,
+        })),
+      )
+      .returning();
+    await tx.insert(actionEvents).values({
+      orgId: t.A.org,
+      actionId,
+      axis: "verification",
+      fromStatus: from,
+      toStatus: to,
+      actorKind: "system",
+      source: "verifier",
+      data: { results: rows.map((r) => r.id) },
+      occurredAt: T0,
+    });
+    return rows.map((r) => r.id);
+  });
+}
+
+const receipt = async (key: string, id: string) =>
+  call(t.app, "GET", `/v1/actions/${id}/receipt`, key);
+
+it("before any verification: results is []", async () => {
+  const id = await approved();
+  const r = (await json(await receipt(await t.humanKey(t.A), id))) as {
+    verification: unknown;
+  };
+  expect(r.verification).toEqual({ status: "NOT_CHECKED", results: [] });
+});
+
+it("lists only the rows of the latest verification event, with their evidence; other tenants get the generic 404", async () => {
+  const id = await approved();
+  const job = await verifyJob(id);
+  await run(id, job, "NOT_CHECKED", "UNKNOWN", [
+    ["rest_readback", "pass"],
+    ["public_url", "unknown"],
+  ]);
+  const latest = await run(id, job, "UNKNOWN", "VERIFIED", [
+    ["rest_readback", "pass"],
+    ["public_url", "pass"],
+  ]);
+  const r = (await json(await receipt(await t.humanKey(t.A), id))) as {
+    verification: { status: string; results: Record<string, unknown>[] };
+  };
+  expect(r.verification.status).toBe("VERIFIED");
+  expect(r.verification.results.map((x) => x.result_id)).toEqual([latest[1], latest[0]]);
+  expect(r.verification.results.map((x) => [x.check, x.result])).toEqual([
+    ["public_url", "pass"],
+    ["rest_readback", "pass"],
+  ]);
+  expect(r.verification.results[0]).toEqual({
+    result_id: latest[1],
+    check: "public_url",
+    result: "pass",
+    checked_at: T0.toISOString(),
+    evidence: { check: "public_url", result: "pass", url: "https://a1.example/p/" },
+  });
+  // Another tenant, and the agency (parent) org, see the generic 404 and nothing of the evidence.
+  for (const key of [await t.humanKey(t.B), await t.humanKey(t.P)]) {
+    const other = await receipt(key, id);
+    expect(other.status).toBe(404);
+    expect(await json(other)).toEqual(GENERIC_NOT_FOUND);
+  }
+});
