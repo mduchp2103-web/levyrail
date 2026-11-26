@@ -1882,7 +1882,7 @@ export const modelOperations = pgTable(
     integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
     check(
       "model_operations_sizes",
-      sql`${t.maxInputTokens} >= 0 AND ${t.maxOutputTokens} > 0
+      sql`${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0
         AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
     ),
   ],

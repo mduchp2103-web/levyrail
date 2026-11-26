@@ -42,6 +42,15 @@ were left open and must be fixed before migration `0016`:
    `PENDING → RELEASED` is only for a provider answer that proves nothing was processed
    (`failed`, spec §4). A `released_at` that is already set never changes (release exactly
    once).
+   **Reserve in the database (LEV-004b-1b, independent review of 0018).** The insert of a
+   reservation _is_ the reserve step of spec §3, enforced by its trigger whoever inserts it:
+   it locks the budget row (`FOR UPDATE`), refuses a blocked budget (`budget_blocked`) and
+   admits the cap only if `spent + held + cap ≤ limit_micros` (`budget_exceeded`). Until
+   `cost_entries` exists, `spent` is the full cap of the month's `METERED`/`RECONCILED`
+   reservations, an upper bound. Both rows are stamped `created_at = now()`; a reservation must
+   expire after `now()`. An operation's price version must be the current one for its model,
+   and its cap must cover its token limits at that version's tier prices (`≥`, never `=`, so a
+   larger documented bound such as §6 stays valid); `max_input_tokens > 0`.
 3. **Spent.** For a budget and a period (calendar month, UTC, of the entry's `occurred_at`):
    per operation, the `reconciled` amount if one exists, otherwise the `metered` amount, plus
    any `adjustment` entries. `overage` entries are annotations of the metered amount ("over
