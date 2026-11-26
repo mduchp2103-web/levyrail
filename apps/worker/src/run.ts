@@ -29,6 +29,32 @@ export interface WorkerDeps {
   readonly now: () => Date;
   /** Called after T1 committed and right before the writer (tests observe the attempt here). */
   readonly beforeWrite?: (job: ClaimedJob) => Promise<void>;
+  /**
+   * Time one job may still need when it starts (two CMS requests plus database phases). A job
+   * claimed in a batch starts only if this much of its lease is left; otherwise it is left
+   * untouched and handed out again when the lease ends (independent review of #121, B1).
+   * Default: 2 × the adapter deadline + 5 s.
+   */
+  readonly jobBudgetMs?: number;
+}
+
+/** Default time budget of one job: two adapter deadlines (10 s each) plus 5 s for the database. */
+export const DEFAULT_JOB_BUDGET_MS = 25_000;
+
+/**
+ * True when the job may start: at least the job budget is left on the lease the batch was
+ * claimed with. Checked before any read, so a deferred dispatch has no attempt and is simply
+ * handed out again (ADR-001a §3).
+ */
+/** Refuses a job budget the lease can never hold: every job would be deferred forever. */
+export function assertJobBudget(deps: WorkerDeps, leaseSeconds: number): void {
+  if ((deps.jobBudgetMs ?? DEFAULT_JOB_BUDGET_MS) > leaseSeconds * 1000)
+    throw new Error("the job budget must fit in the lease");
+}
+
+export function enoughLeaseLeft(deps: WorkerDeps, claimedAt: Date, leaseSeconds: number) {
+  const leaseEnd = claimedAt.getTime() + leaseSeconds * 1000;
+  return deps.now().getTime() + (deps.jobBudgetMs ?? DEFAULT_JOB_BUDGET_MS) <= leaseEnd;
 }
 
 async function target(
@@ -135,12 +161,15 @@ export async function runReconcile(
 /** Job kinds this worker runs. Verify jobs stay queued until the verifier lands (LEV-003c). */
 export const WORKER_KINDS = ["dispatch", "reconcile"] as const;
 
-/** One poll: claim due jobs of the kinds this worker runs, and run each. */
+/** One poll: claim due jobs of the kinds this worker runs, and run each that still has time. */
 export async function tick(deps: WorkerDeps, leaseSeconds: number, batch: number) {
-  const claimed = await claimJobs(deps.db, deps.now(), leaseSeconds, batch, WORKER_KINDS);
+  assertJobBudget(deps, leaseSeconds);
+  const claimedAt = deps.now();
+  const claimed = await claimJobs(deps.db, claimedAt, leaseSeconds, batch, WORKER_KINDS);
   const out: { job: ClaimedJob; result: string }[] = [];
   for (const job of claimed) {
-    if (job.kind === "dispatch") out.push({ job, result: await runDispatch(deps, job) });
+    if (!enoughLeaseLeft(deps, claimedAt, leaseSeconds)) out.push({ job, result: "deferred" });
+    else if (job.kind === "dispatch") out.push({ job, result: await runDispatch(deps, job) });
     else out.push({ job, result: await runReconcile(deps, job) });
   }
   return out;

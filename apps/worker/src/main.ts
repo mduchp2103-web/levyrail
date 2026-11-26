@@ -43,7 +43,18 @@ export async function main(
     stop.abort();
   });
   try {
-    await runLoop({ db, reader: cms, writer: cms, now: () => new Date() }, config, stop.signal);
+    await runLoop(
+      {
+        db,
+        reader: cms,
+        writer: cms,
+        now: () => new Date(),
+        // Two of the longest deadlines (read + write) plus 5 s.
+        jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
+      },
+      config,
+      stop.signal,
+    );
   } finally {
     await pool.end();
   }
