@@ -321,7 +321,17 @@ another tenant" and "random id" with `toEqual`.
   },
   "verification": {
     "status": "NOT_CHECKED",
-    "results": [], // filled from verification_results in LEV-003
+    // the rows cited by the latest verification event, ordered by check then result_id
+    // (LEV-003 spec §3); [] before any verification
+    "results": [
+      {
+        "result_id": "…",
+        "check": "public_url", // or "rest_readback"
+        "result": "pass", // or "fail" | "unknown"
+        "checked_at": "…",
+        "evidence": {/* the stored, sanitised evidence row (LEV-003 spec §3) */},
+      },
+    ],
   },
   "cost": {
     "currency": "USD",
@@ -376,7 +386,8 @@ another tenant" and "random id" with `toEqual`.
    receipt is the earlier one plus events.
 5. **Approver identity** = `users.id` and `users.display_name` of `approvals.approver_user_id`
    (F06).
-6. In LEV-002b, `verification.results` is always `[]`, `cost.lines` holds the one `publish`
+6. In LEV-002b, `verification.results` was always `[]`; from LEV-003d it lists the rows cited
+   by the latest verification event (§4.1, LEV-003 spec §3). `cost.lines` holds the one `publish`
    line, `attempts[].outcome` is null unless set by LEV-003.
 
 ### 4.3 Public receipt allowlist (implemented in LEV-005, fixed now)

@@ -2,6 +2,7 @@
 // by the latest verification event, with their stored evidence; [] before any verification.
 // Two tenants (A, B) from the action harness; rows written as the verifier would (job, rows,
 // event in one transaction).
+import { ActionReceipt } from "@levyrail/contracts";
 import { actionEvents, jobs, verificationResults } from "@levyrail/db";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { GENERIC_NOT_FOUND } from "../src/routes/actions.js";
@@ -17,10 +18,10 @@ afterEach(async () => {
 
 const json = async (r: Response) => (await r.json()) as Record<string, unknown>;
 
-async function approved() {
+async function approved(site = 0, key = "k") {
   const agent = await t.agentKey(t.A);
   const w = await json(
-    await call(t.app, "POST", "/v1/workflows", agent, { site_id: t.A.sites[0] }, "w"),
+    await call(t.app, "POST", "/v1/workflows", agent, { site_id: t.A.sites[site] }, `w-${key}`),
   );
   const a = await json(
     await call(
@@ -34,7 +35,7 @@ async function approved() {
         content: "Body",
         expires_at: new Date(T0.getTime() + HOUR).toISOString(),
       },
-      "k",
+      key,
     ),
   );
   await call(
@@ -143,4 +144,30 @@ it("lists only the rows of the latest verification event, with their evidence; o
     expect(other.status).toBe(404);
     expect(await json(other)).toEqual(GENERIC_NOT_FOUND);
   }
+});
+
+it("two sites: each action lists only its own rows; ties on check are ordered by result_id; the receipt matches the contract", async () => {
+  const one = await approved(0, "k1");
+  const two = await approved(1, "k2");
+  const j1 = await verifyJob(one);
+  const j2 = await verifyJob(two);
+  // Two rows of the same check in one run (the trigger allows it): the order must be stable.
+  const r1 = await run(one, j1, "NOT_CHECKED", "UNKNOWN", [
+    ["rest_readback", "pass"],
+    ["rest_readback", "unknown"],
+  ]);
+  const r2 = await run(two, j2, "NOT_CHECKED", "UNKNOWN", [["public_url", "unknown"]]);
+  const human = await t.humanKey(t.A);
+  const a = (await json(await receipt(human, one))) as {
+    verification: { results: { result_id: string }[] };
+  };
+  const b = (await json(await receipt(human, two))) as {
+    verification: { results: { result_id: string }[] };
+  };
+  expect(a.verification.results.map((x) => x.result_id)).toEqual([...r1].sort());
+  expect(b.verification.results.map((x) => x.result_id)).toEqual(r2);
+  expect(ActionReceipt.safeParse(a).success).toBe(true);
+  // Another agent of the same org gets the generic 404.
+  const other = await receipt(await t.agentKey(t.A, t.A.agent2), one);
+  expect([other.status, await json(other)]).toEqual([404, GENERIC_NOT_FOUND]);
 });

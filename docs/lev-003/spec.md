@@ -154,7 +154,7 @@ null; `fail` only on positive evidence — `status ≠ publish`, content hash �
 `true` (this post), `false` (absent) or `"other"` (another post id).
 
 **In the receipt** (`GET /v1/actions/{id}/receipt`, api-spec §4.1 `verification.results`, LEV-003d):
-the rows cited by the latest verification event (`data.results`), ordered by `check`, each as
+the rows cited by the latest verification event (`data.results`), ordered by `check` then `result_id`, each as
 `{ result_id, check, result, checked_at, evidence }` with the stored (already sanitised)
 evidence. No verification event yet → `[]`. The public receipt (LEV-005) keeps its own, narrower
 field list (api-spec §4.3).
