@@ -34,7 +34,10 @@ export function boundedFetch(limit = MAX_RESPONSE_BYTES, base: typeof fetch = fe
     const keep = { status: res.status, statusText: res.statusText, headers: res.headers };
     const declared = Number(res.headers.get("content-length") ?? "0");
     if (!Number.isFinite(declared) || declared > limit) {
-      await res.body.cancel();
+      // Discard the source without waiting for it: a failing or hanging cancellation must not
+      // cost the caller the status and headers already received. Its error is dropped (never
+      // logged: it may carry transport details).
+      void res.body.cancel().catch(() => undefined);
       return new Response(refusedBody(), keep);
     }
     let bytes = 0;
