@@ -140,6 +140,64 @@ export const ActionStatusResponse = z
   .strict();
 export type ActionStatusResponse = z.infer<typeof ActionStatusResponse>;
 
+/**
+ * Verification evidence as the private receipt discloses it (LEV-003 spec §3, Codex review of
+ * #128): only these documented fields, each typed and bounded; URLs are origin + path only.
+ * Anything else in the stored row is never sent.
+ */
+const VerificationResultValue = z.enum(["pass", "fail", "unknown"]);
+const EvidenceUrl = z.string().max(2048);
+const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
+const EvidenceCode = z.string().regex(/^[a-z0-9_]{1,64}$/);
+export const RestReadbackEvidence = z
+  .object({
+    fetched_at: Rfc3339,
+    post_id: z
+      .string()
+      .regex(/^\d{1,20}$/)
+      .nullable(),
+    status: z
+      .string()
+      .regex(/^[a-z0-9_-]{1,32}$/)
+      .nullable(),
+    modified_gmt: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+      .nullable(),
+    content_hash: Hex64.nullable(),
+    expected_content_hash: Hex64.nullable(),
+    checks: z
+      .object({ post_id: z.boolean(), published: z.boolean(), content: z.boolean() })
+      .strict()
+      .nullable(),
+    link: EvidenceUrl.nullable(),
+    error: EvidenceCode.nullable(),
+  })
+  .strict();
+export const PublicUrlEvidence = z
+  .object({
+    fetched_at: Rfc3339,
+    url: EvidenceUrl.nullable(),
+    final_url: EvidenceUrl.nullable(),
+    redirects: z
+      .array(
+        z
+          .object({ status: z.number().int().min(100).max(599), location: EvidenceUrl.nullable() })
+          .strict(),
+      )
+      .max(5),
+    http_status: z.number().int().min(100).max(599).nullable(),
+    address_class: z.enum(["public", "dev_allowed"]).nullable(),
+    body_bytes: z.number().int().nonnegative().nullable(),
+    body_sha256: Hex64.nullable(),
+    markers: z
+      .object({ postid_class: z.union([z.boolean(), z.literal("other")]), title: z.boolean() })
+      .strict()
+      .nullable(),
+    error: EvidenceCode.nullable(),
+  })
+  .strict();
+
 export const ActionReceipt = z
   .object({
     schema: z.literal("levyrail.receipt.v1"),
@@ -184,17 +242,29 @@ export const ActionReceipt = z
       .object({
         status: z.string(),
         // The rows cited by the latest verification event (LEV-003 spec §3), ordered by check
-        // then result_id; [] before any verification. Evidence is stored sanitised.
+        // then result_id; [] before any verification. Evidence is rebuilt from the allowlists above,
+        // never the stored JSON.
         results: z.array(
-          z
-            .object({
-              result_id: Uuid,
-              check: z.enum(["public_url", "rest_readback"]),
-              result: z.enum(["pass", "fail", "unknown"]),
-              checked_at: Rfc3339,
-              evidence: z.record(z.string(), z.unknown()),
-            })
-            .strict(),
+          z.discriminatedUnion("check", [
+            z
+              .object({
+                result_id: Uuid,
+                check: z.literal("rest_readback"),
+                result: VerificationResultValue,
+                checked_at: Rfc3339,
+                evidence: RestReadbackEvidence,
+              })
+              .strict(),
+            z
+              .object({
+                result_id: Uuid,
+                check: z.literal("public_url"),
+                result: VerificationResultValue,
+                checked_at: Rfc3339,
+                evidence: PublicUrlEvidence,
+              })
+              .strict(),
+          ]),
         ),
       })
       .strict(),
