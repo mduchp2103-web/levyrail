@@ -148,6 +148,37 @@ describe("the first event (issue #160)", () => {
   });
 });
 
+describe("binding a quote that never reached issued (independent review of 0023)", () => {
+  it("a quote with options but no events cannot be bound", async () => {
+    const q = await storedQuoteInput(db, org);
+    await recordQuote(db, org, signed(q));
+    const fresh = `${q.quote_id.slice(0, -12)}bbbbbbbbbbbb`;
+    const copy = (table: string) =>
+      client.query(
+        `insert into ${table}
+           select (jsonb_populate_record(null::${table},
+                     to_jsonb(t) || jsonb_build_object('quote_id', $2::text, 'id', gen_random_uuid()))).*
+           from ${table} t where t.quote_id = $1`,
+        [q.quote_id, fresh],
+      );
+    await copy("tax_quotes");
+    await copy("tax_quote_options");
+    const p = await usdcPayment(db, org, "p-fresh");
+    expect(
+      await failure(
+        db.insert(quoteBindings).values({
+          orgId: org,
+          quoteId: fresh,
+          optionIndex: 0,
+          transactionId: p,
+          result: "bound",
+          checkedAt: IN_TIME,
+        }),
+      ),
+    ).toMatch(/cannot be bound \(state \(none\)/);
+  });
+});
+
 describe("binding", () => {
   it("binds once; the second payment on a single_use quote is already_bound", async () => {
     const q = await storedQuoteInput(db, org);
