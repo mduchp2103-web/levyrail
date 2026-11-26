@@ -2,6 +2,7 @@
 // Carried over from #115 (split per Codex) and adapted to the reservation cap of LEV-004a-1:
 // the cap covers the context window, so the byte-bound cases of #115 no longer exist.
 import Anthropic from "@anthropic-ai/sdk";
+import { rational } from "@levyrail/money";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AnthropicProvider,
@@ -81,6 +82,80 @@ describe("prepare", () => {
       });
       expect(provider.sent).toEqual([]);
     }
+  });
+
+  it("the request is copied before counting: a change during the count is neither counted nor sent", async () => {
+    const live = { ...req };
+    const p = new Recorder();
+    const slow: ModelProvider = {
+      countTokens: async (m, r) => {
+        const n = await p.countTokens(m, r);
+        live.prompt = `${live.prompt} — and much more`;
+        return n;
+      },
+      generate: (m, max, r) => p.generate(m, max, r),
+    };
+    const g = new ModelGateway(slow, config);
+    const prepared = await g.prepare("claude-haiku-5-5", live);
+    if (!prepared.ok) throw new Error("not prepared");
+    expect(p.counted).toEqual([req]);
+    expect((await g.send(prepared, live)).kind).toBe("refused");
+    expect((await g.send(prepared, req)).kind).toBe("succeeded");
+    expect(p.sent).toEqual([{ maxTokens: 4_000, req }]);
+  });
+});
+
+describe("send", () => {
+  it("one call with the prepared request; usage, request id and metered cost recorded", async () => {
+    const p = new Recorder();
+    const g = new ModelGateway(p, config);
+    const prepared = await g.prepare("claude-haiku-5-5", req);
+    if (!prepared.ok) throw new Error("not prepared");
+    expect(await g.send(prepared, req)).toMatchObject({
+      kind: "succeeded",
+      requestId: "req_fake_1",
+      usage: { inputTokens: 1_000, outputTokens: 2_000 },
+      meteredMicros: rational(1_100n),
+    });
+    expect(p.sent).toHaveLength(1);
+  });
+
+  it("another prompt, a forged limit, a foreign or reused preparation → refused, nothing sent", async () => {
+    const p = new Recorder();
+    const g = new ModelGateway(p, config);
+    const other = new ModelGateway(p, config);
+    const prepared = await g.prepare("claude-haiku-5-5", req);
+    if (!prepared.ok) throw new Error("not prepared");
+    const refused = { kind: "refused", reason: "not_prepared" };
+    expect(await g.send(prepared, { ...req, prompt: `${req.prompt}!` })).toEqual(refused);
+    expect(await g.send(prepared, { ...req, system: "x" })).toEqual(refused);
+    expect(await g.send({ ...prepared, maxTokens: 64_000 }, req)).toEqual(refused);
+    expect(await other.send(prepared, req)).toEqual(refused);
+    expect(p.sent).toEqual([]);
+    expect((await g.send(prepared, req)).kind).toBe("succeeded");
+    expect(await g.send(prepared, req)).toEqual({ kind: "refused", reason: "already_sent" });
+    expect(p.sent).toHaveLength(1);
+  });
+
+  it("an unknown outcome is returned once and never called again; a provider throw is unknown", async () => {
+    const p = new Recorder(1_000, { kind: "unknown", requestId: null, reason: "timeout" });
+    const g = new ModelGateway(p, config);
+    const prepared = await g.prepare("claude-haiku-5-5", req);
+    if (!prepared.ok) throw new Error("not prepared");
+    expect(await g.send(prepared, req)).toEqual({
+      kind: "unknown",
+      requestId: null,
+      reason: "timeout",
+    });
+    expect(p.sent).toHaveLength(1);
+    const throwing: ModelProvider = {
+      countTokens: () => Promise.resolve(1),
+      generate: () => Promise.reject(new Error("boom")),
+    };
+    const g2 = new ModelGateway(throwing, config);
+    const p2 = await g2.prepare("claude-haiku-5-5", req);
+    if (!p2.ok) throw new Error("not prepared");
+    expect((await g2.send(p2, req)).kind).toBe("unknown");
   });
 });
 

@@ -1,7 +1,8 @@
 import { MAX_NONSTREAMING_OUTPUT_TOKENS } from "./anthropic.js";
-import { reservationCapMicros } from "./cap.js";
+import type { Rational } from "@levyrail/money";
+import { meteredMicros, reservationCapMicros } from "./cap.js";
 import { type ModelLimits, type PriceVersion, pinnedLimits, pinnedPrices } from "./prices.js";
-import type { GenerateRequest, ModelProvider } from "./provider.js";
+import type { GenerateRequest, ModelProvider, ProviderResult } from "./provider.js";
 
 export interface GatewayConfig {
   readonly model: string;
@@ -29,13 +30,26 @@ export type Prepared =
         "model_not_allowed" | "token_count_unavailable" | "input_too_long" | "request_invalid";
     };
 
+export type Generated =
+  | (Extract<ProviderResult, { kind: "succeeded" }> & { readonly meteredMicros: Rational })
+  | Exclude<ProviderResult, { kind: "succeeded" }>
+  /**
+   * Decided here, never by the provider (Codex review of #147 at 8d1f121): `not_prepared` — this
+   * gateway did not issue it for this request, nothing was sent; `already_sent` — its one call has
+   * already started, and this says nothing about that call's outcome. Never a release signal.
+   */
+  | { readonly kind: "refused"; readonly reason: "not_prepared" | "already_sent" };
+
 /**
  * The model gateway (LEV-004a). `prepare` copies the request, measures it and computes the
- * server cap before any charged call — the budget layer (LEV-004b) reserves that cap. Sending a
- * prepared request (exactly one call, never repeated) follows in LEV-004a-2b2.
+ * server cap before any charged call — the budget layer (LEV-004b) reserves that cap, then calls
+ * `send`. `send` accepts only an unused preparation of this gateway with that same request and
+ * makes exactly one call, never repeated.
  */
 export class ModelGateway {
   /** What each issued preparation covers: the exact request and output limit. */
+  /** Preparations whose one call has started (in flight, unknown or finished). */
+  readonly #sent = new WeakSet<object>();
   readonly #issued = new WeakMap<
     object,
     {
@@ -125,6 +139,42 @@ export class ModelGateway {
       priceVersion: prepared.priceVersion,
     });
     return prepared;
+  }
+
+  async send(prepared: Extract<Prepared, { ok: true }>, req: GenerateRequest): Promise<Generated> {
+    if (this.#sent.has(prepared)) return { kind: "refused", reason: "already_sent" };
+    const issued = this.#issued.get(prepared);
+    // Not issued here, or another request/limit than the one capped: refused before any call.
+    if (
+      issued === undefined ||
+      issued.req.system !== req.system ||
+      issued.req.prompt !== req.prompt ||
+      issued.maxTokens !== prepared.maxTokens ||
+      issued.capMicros !== prepared.capMicros ||
+      issued.priceVersion !== prepared.priceVersion
+    )
+      return { kind: "refused", reason: "not_prepared" };
+    // One preparation, one call: marked before the call, so a concurrent or later send of it is
+    // refused as already_sent whatever happens to this call.
+    this.#sent.add(prepared);
+    this.#issued.delete(prepared);
+    let result: ProviderResult;
+    try {
+      result = await this.provider.generate(this.#cfg.model, issued.maxTokens, issued.req);
+      // A provider answering something that is not a result: the request may have gone out.
+      if (typeof result !== "object" || (result as unknown) === null)
+        return { kind: "unknown", requestId: null, reason: "provider_error" };
+      if (result.kind !== "succeeded") return result;
+    } catch {
+      // A provider that throws instead of classifying: the request may have gone out.
+      return { kind: "unknown", requestId: null, reason: "provider_error" };
+    }
+    try {
+      return { ...result, meteredMicros: meteredMicros(this.#cfg.prices, result.usage) };
+    } catch {
+      // The call went out and may be billed: never throw it away.
+      return { kind: "unknown", requestId: result.requestId, reason: "usage_invalid" };
+    }
   }
 }
 
