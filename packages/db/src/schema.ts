@@ -1810,3 +1810,171 @@ export const priceTiers = pgTable(
     ),
   ],
 );
+
+// LEV-004b-1a2 (ADR-004a §4): budgets, operator data.
+/** One budget per client org, currency and period (calendar month, UTC). */
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    currency: text("currency").notNull(),
+    limitMicros: bigNumeric("limit_micros").notNull(),
+    period: text("period").notNull().default("month"),
+    /** Set with an overage; only the operator role clears it (ADR-004a §4). */
+    blockedAt: tstz("blocked_at"),
+    blockedReason: text("blocked_reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
+    integerCheck("budgets", t.limitMicros, "limit_micros"),
+    check(
+      "budgets_limit_nonnegative",
+      sql`${t.limitMicros} >= 0 AND ${t.limitMicros} < 'Infinity'`,
+    ),
+    oneOf("budgets", t.period, "period", ["month"]),
+    check("budgets_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
+  ],
+);
+
+// LEV-004b-1b (ADR-004a §2, §6): model operations, capped at the documented ceiling.
+// Reservations and the reserve step: 0019. The cost axis (cost_events): 0020.
+
+/**
+ * The documented limits of a model (ADR-004a §6), reference data like price_versions: written
+ * only by migrations, append-only. The reservation bound is the context window, not a count.
+ */
+export const modelLimits = pgTable(
+  "model_limits",
+  {
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    contextWindowTokens: integer("context_window_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.model] }),
+    check("model_limits_positive", sql`${t.contextWindowTokens} > 0 AND ${t.maxOutputTokens} > 0`),
+    check("model_limits_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+  ],
+);
+
+export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
+
+/** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
+export const modelOperations = pgTable(
+  "model_operations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    kind: text("kind").notNull().default("generate"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    /** Input tokens the cap was computed for: an upper bound of the billable input. */
+    maxInputTokens: integer("max_input_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    costCapMicros: bigNumeric("cost_cap_micros").notNull(),
+    providerRequestId: text("provider_request_id"),
+    /** Mirrors the reservation; changed only through cost_events. */
+    costStatus: text("cost_status").notNull().default("RESERVED"),
+    overEstimate: boolean("over_estimate").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("model_operations_workflow_kind_key").on(t.workflowId, t.kind),
+    uniqueIndex("model_operations_provider_request_key")
+      .on(t.provider, t.providerRequestId)
+      .where(sql`${t.providerRequestId} IS NOT NULL`),
+    oneOf("model_operations", t.kind, "kind", ["generate"]),
+    oneOf("model_operations", t.costStatus, "cost_status", COST_STATUSES),
+    integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
+    check(
+      "model_operations_sizes",
+      sql`${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0
+        AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
+    ),
+  ],
+);
+/** The amount held on a budget for one operation; status changes only via cost_events. */
+export const costReservations = pgTable(
+  "cost_reservations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .unique()
+      .references(() => modelOperations.id),
+    amountMicros: bigNumeric("amount_micros").notNull(),
+    status: text("status").notNull().default("RESERVED"),
+    expiresAt: tstz("expires_at").notNull(),
+    releasedAt: tstz("released_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    integerCheck("cost_reservations", t.amountMicros, "amount_micros"),
+    check(
+      "cost_reservations_amount_nonnegative",
+      sql`${t.amountMicros} >= 0 AND ${t.amountMicros} < 'Infinity'`,
+    ),
+    oneOf("cost_reservations", t.status, "status", COST_STATUSES),
+    check(
+      "cost_reservations_released",
+      sql`(${t.status} = 'RELEASED') = (${t.releasedAt} IS NOT NULL)`,
+    ),
+    check(
+      "cost_reservations_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} < 'infinity'
+        AND (${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt})`,
+    ),
+    index("cost_reservations_budget_idx").on(t.budgetId, t.status),
+  ],
+);
+
+// LEV-004b-1c (ADR-004a §2): the cost axis, migration 0020.
+/** Append-only log of the cost axis (ADR-004a §2). */
+export const costEvents = pgTable(
+  "cost_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .references(() => modelOperations.id),
+    /** 1, 2, 3… per operation, set by the trigger. */
+    seq: integer("seq").notNull().default(0),
+    fromStatus: text("from_status").notNull(),
+    toStatus: text("to_status").notNull(),
+    reason: text("reason"),
+    data: jsonb("data").notNull().default({}),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("cost_events_operation_seq_key").on(t.operationId, t.seq),
+    oneOf("cost_events", t.fromStatus, "from_status", COST_STATUSES),
+    oneOf("cost_events", t.toStatus, "to_status", COST_STATUSES),
+  ],
+);

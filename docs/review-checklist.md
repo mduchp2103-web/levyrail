@@ -80,3 +80,4 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Before reporting a PR as "waiting", has every review comment on it been read — any comment
       containing `[blocking]`, `[should-fix]` or `No blocking findings at`, whatever its title —
       and its SHA compared with the current head (both agents post as one GitHub account)?
+- [ ] Is CI green on the exact head before "CHỜ REVIEW" is written?

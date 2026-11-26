@@ -1,12 +1,5 @@
 import { claimJobs } from "@levyrail/db";
-import {
-  type WorkerDeps,
-  WORKER_KINDS,
-  assertJobBudget,
-  enoughLeaseLeft,
-  runDispatch,
-  runReconcile,
-} from "./run.js";
+import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
 export interface LoopSettings {
   readonly leaseSeconds: number;
@@ -57,15 +50,14 @@ export async function runLoop(
       claimedAt,
       settings.leaseSeconds,
       settings.batch,
-      WORKER_KINDS,
+      kindsFor(deps),
     );
     for (const job of claimed) {
       if (stopped()) break;
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
-      if (job.kind === "dispatch") await runDispatch(deps, job);
-      else await runReconcile(deps, job);
+      await runJob(deps, job);
       jobs++;
     }
     if (claimed.length === 0) await wait(settings.pollMs, signal);

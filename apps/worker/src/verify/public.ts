@@ -82,6 +82,34 @@ const decode = (s: string) =>
     .replace(/&amp;/g, "&");
 
 /**
+ * One hop's resolved addresses (ADR-001c §3–§4): "refused" if any address is a metadata endpoint
+ * or is neither public nor an allowed development address; otherwise "dev_allowed" if any
+ * address used the development allowance, else "public". Decided over all addresses at once, so
+ * the result never depends on their order.
+ */
+export function classifyHop(
+  addresses: readonly { readonly address: string }[],
+  host: string,
+  development: boolean,
+  devPrivateHosts: ReadonlySet<string>,
+): "public" | "dev_allowed" | "refused" {
+  if (addresses.length === 0) return "refused";
+  let dev = false;
+  for (const { address } of addresses) {
+    // ADR-001c §4: metadata endpoints are refused first, whatever the host or environment.
+    if (isMetadataAddress(address)) return "refused";
+    const c = classifyAddress(address);
+    if (c === "public") continue;
+    if ((c === "private" || c === "loopback") && development && devPrivateHosts.has(host)) {
+      dev = true;
+      continue;
+    }
+    return "refused";
+  }
+  return dev ? "dev_allowed" : "public";
+}
+
+/**
  * V2 `public_url` (ADR-001 §8, ADR-001b, ADR-001c §3–§4): anonymous HTTPS GET of the link, at
  * most 3 redirects each re-checked (https, no userinfo, allowlisted host, resolved addresses),
  * 10 s for the whole check, body ≤ 2 MB, certificate always verified. Private and loopback
@@ -103,6 +131,9 @@ export async function checkPublicPage(
   const lookup = opts.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
   const redirects: { status: number; location: string }[] = [];
   let addressClass: "public" | "dev_allowed" = "public";
+  // True once a hop's addresses passed the checks: from then on every outcome, unknown included,
+  // records the address class in its column, so a dev exception is never lost (review of #128).
+  let classified = false;
   const start: URL | null = URL.canParse(link) ? new URL(link) : null;
   const evidence = (extra: Record<string, unknown>) => ({
     fetched_at: now().toISOString(),
@@ -114,8 +145,13 @@ export async function checkPublicPage(
     ({
       check: "public_url",
       result: "unknown",
-      evidence: evidence({ error, ...extra }),
+      evidence: evidence({
+        error,
+        ...(classified ? { address_class: addressClass } : {}),
+        ...extra,
+      }),
       checkedAt: now(),
+      ...(classified ? { addressClass } : {}),
     }) satisfies CheckOutcome;
   if (start === null) return unknown("invalid_url");
   let url: URL = start;
@@ -139,22 +175,11 @@ export async function checkPublicPage(
         }),
       ]);
       const first = addresses[0];
-      if (first === undefined) throw new Stop("blocked_address");
-      for (const { address } of addresses) {
-        // ADR-001c §4: metadata endpoints are refused first, whatever the host or environment.
-        if (isMetadataAddress(address)) throw new Stop("blocked_address");
-        const c = classifyAddress(address);
-        if (c === "public") continue;
-        if (
-          (c === "private" || c === "loopback") &&
-          development &&
-          opts.devPrivateHosts.has(host)
-        ) {
-          addressClass = "dev_allowed";
-          continue;
-        }
-        throw new Stop("blocked_address");
-      }
+      const hopClass = classifyHop(addresses, host, development, opts.devPrivateHosts);
+      if (first === undefined || hopClass === "refused") throw new Stop("blocked_address");
+      // Only a hop whose addresses all passed may change the recorded class (review of #138).
+      if (hopClass === "dev_allowed") addressClass = "dev_allowed";
+      classified = true;
       signal.throwIfAborted();
       const target: URL = url;
       const res = await new Promise<IncomingMessage>((resolve, reject) => {

@@ -84,6 +84,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@levyrail/cms-wordpress':
+        specifier: workspace:*
+        version: link:../../packages/cms-wordpress
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -103,9 +106,6 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
-      '@levyrail/cms-wordpress':
-        specifier: workspace:*
-        version: link:../../packages/cms-wordpress
       '@levyrail/wordpress-fake':
         specifier: workspace:*
         version: link:../../packages/wordpress-fake
@@ -302,6 +302,9 @@ importers:
 
   packages/model-gateway:
     dependencies:
+      '@anthropic-ai/sdk':
+        specifier: 1.8.0
+        version: 1.8.0(zod@4.6.7)
       '@levyrail/money':
         specifier: workspace:*
         version: link:../money
@@ -440,6 +443,15 @@ packages:
 
   '@adraffy/ens-normalize@1.11.1':
     resolution: {integrity: sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ==}
+
+  '@anthropic-ai/sdk@1.8.0':
+    resolution: {integrity: sha512-yDOArk2+Qpd/djEKmZjrv7JZ+pn5iBHARJ9PAdvfhGf4H5wNqTgY/2K0/yDKdQdm8G8hrNQchMlBAHpPK7yBfg==}
+    hasBin: true
+    peerDependencies:
+      zod: ^3.25.0 || ^4.0.0
+    peerDependenciesMeta:
+      zod:
+        optional: true
 
   '@anthropic-ai/sdk@1.9.0':
     resolution: {integrity: sha512-xDu4za3B+rK+5ZI8wLLoosiIuwi1ktZk/3L3KKNahwO50O34H+622hly8JdXzaEerLQDhsqwVzp81Nrw80BYHg==}
@@ -2662,6 +2674,14 @@ packages:
 snapshots:
 
   '@adraffy/ens-normalize@1.11.1': {}
+
+  '@anthropic-ai/sdk@1.8.0(zod@4.6.7)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      json-schema-to-ts: 3.1.1
+      standardwebhooks: 1.1.1
+    optionalDependencies:
+      zod: 4.6.7
 
   '@anthropic-ai/sdk@1.9.0(zod@4.6.7)':
     dependencies:
