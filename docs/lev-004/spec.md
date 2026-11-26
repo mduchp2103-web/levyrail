@@ -175,3 +175,42 @@ api-spec §4.2 (`known` with a micro-unit string, `pending` without an amount, o
    - **Outside Levyrail:** 300–500 PLN per month is the founder's total beta spend, enforced as
      a spend limit in the Anthropic Console. It is not a Levyrail budget and is not modelled in
      the database.
+
+## 9. Remaining work after the schema slices (Brief 33-A, ADR-004b)
+
+On `main` (26/11): prices and tiers (0016), budgets (0017), operations at the documented ceiling
+(0018), reservations and the reserve step (0019), the cost axis without METERED/RECONCILED
+(0020); the gateway with exact metering and one call per preparation (#140, #146, #147, #151,
+#157).
+
+Missing, in this order (ADR-004b):
+
+1. **0021**: `usage_records` (unique per provider request id), `cost_entries` (exact num/den),
+   evidence for METERED/RECONCILED, overage (entry, `over_estimate`, budget block), exact spent
+   in the reserve step, `actor_kind` / `actor_user_id` on `cost_events`.
+2. **0022**: SECURITY DEFINER write paths (`start_call`, `release_hold`,
+   `record_provider_rejection`, `record_usage`, `record_reconciliation`,
+   `operator_settle_unknown`).
+3. **Receipt**: the four values per generation line, `exact` for fractional amounts,
+   `server_cap` basis, one snapshot.
+4. **LEV-004c**: `POST /v1/workflows/{id}/generations`, `GET /v1/workflows/{id}/generation`, job
+   kind `generate` and its worker handler.
+
+Required tests (real PostgreSQL, two tenants, two sites; fake provider only):
+
+- usage with the same provider request id recorded once; a differing duplicate raises the
+  mismatch alert and changes nothing;
+- usage arriving after the reservation's `expires_at` (PENDING) is metered normally;
+- metered above the cap → full metered entry, exact overage entry, budget blocked, a next
+  reservation refused with `budget_blocked`;
+- two concurrent releases → one event, one `released_at`;
+- unknown outcome → the hold stays PENDING and counted; only `operator_settle_unknown` with a
+  user actor settles it;
+- receipt read in one snapshot: estimated, reserved, metered, reconciled shown separately;
+  pending never `"0"`; a fractional amount rounded up with `exact`;
+- end to end through the API: happy path (four values, traceable to the usage record); over
+  budget → zero provider requests (count included); timeout or 529 → no second call, hold kept,
+  receipt pending; duplicate usage → one record; generated content → propose → approve → publish
+  on `wordpress-fake`.
+
+Done when all of the above is on `main`: **LEV-004 milestone ("Chi phí đúng")**.
