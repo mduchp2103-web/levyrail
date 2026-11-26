@@ -1840,3 +1840,73 @@ export const budgets = pgTable(
     check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
   ],
 );
+
+// LEV-004b-1b (ADR-004a §2, §6): model operations, capped at the documented ceiling.
+// Reservations follow in 0019, the cost axis (cost_events) in 0020.
+
+/**
+ * The documented limits of a model (ADR-004a §6), reference data like price_versions: written
+ * only by migrations, append-only. The reservation bound is the context window, not a count.
+ */
+export const modelLimits = pgTable(
+  "model_limits",
+  {
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    contextWindowTokens: integer("context_window_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.model] }),
+    check("model_limits_positive", sql`${t.contextWindowTokens} > 0 AND ${t.maxOutputTokens} > 0`),
+    check("model_limits_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+  ],
+);
+
+export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
+
+/** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
+export const modelOperations = pgTable(
+  "model_operations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    kind: text("kind").notNull().default("generate"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    /** Input tokens the cap was computed for: an upper bound of the billable input. */
+    maxInputTokens: integer("max_input_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    costCapMicros: bigNumeric("cost_cap_micros").notNull(),
+    providerRequestId: text("provider_request_id"),
+    /** Mirrors the reservation; changed only through cost_events. */
+    costStatus: text("cost_status").notNull().default("RESERVED"),
+    overEstimate: boolean("over_estimate").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("model_operations_workflow_kind_key").on(t.workflowId, t.kind),
+    uniqueIndex("model_operations_provider_request_key")
+      .on(t.provider, t.providerRequestId)
+      .where(sql`${t.providerRequestId} IS NOT NULL`),
+    oneOf("model_operations", t.kind, "kind", ["generate"]),
+    oneOf("model_operations", t.costStatus, "cost_status", COST_STATUSES),
+    integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
+    check(
+      "model_operations_sizes",
+      sql`${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0
+        AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
+    ),
+  ],
+);
