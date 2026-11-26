@@ -183,18 +183,10 @@ describePg("the cost axis (real Postgres)", () => {
   });
 
   it("an expired reservation or a blocked budget cannot start a call", async () => {
-    const expired = await withOrg(app, ten.B.org, async (tx) => {
-      const [op] = await tx.insert(modelOperations).values(opValues("B")).returning();
-      await tx.insert(costReservations).values({
-        orgId: ten.B.org,
-        budgetId: ten.B.budget,
-        operationId: op?.id ?? "",
-        amountMicros: 2_100n,
-        createdAt: new Date("2020-01-01T00:00:00Z"),
-        expiresAt: new Date("2020-01-02T00:00:00Z"),
-      });
-      return op?.id ?? "";
-    });
+    // The database stamps created_at and requires a future expiry (0018): let a short hold lapse
+    // on the database clock (a fake clock cannot move now()).
+    const expired = await reserved("B", { expiresAt: new Date(Date.now() + 1_000) });
+    await new Promise((r) => setTimeout(r, 1_200));
     await expectDbError(event("B", expired, "RESERVED", "PENDING"), /not allowed/);
     const live = await reserved("B");
     await pgx.admin
