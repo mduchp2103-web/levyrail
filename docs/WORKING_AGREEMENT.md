@@ -57,9 +57,9 @@ Hai AI **không chung trí nhớ**. Trạng thái chung chỉ nằm trên GitHub
   ```
   SHA=$(git rev-parse HEAD); R=repos/mduchp2103-web/levyrail/commits/$SHA/check-runs; for i in $(seq 1 50); do T=$(gh api $R -q .total_count); P=$(gh api $R -q '[.check_runs[]|select(.status!="completed")]|length'); [ "$T" != "0" ] && [ "$P" = "0" ] && break; sleep 30; done; gh api $R -q '.check_runs[]|"\(.name) \(.conclusion)"'
   ```
-- **Tìm review (cả hai agent đăng bằng cùng một tài khoản GitHub).** Không lọc theo tác giả hay theo giờ. Đọc mọi comment bắt đầu bằng `Review of` (hoặc `Draft review of`) và so SHA trong đó với head hiện tại:
+- **Tìm review (cả hai agent đăng bằng cùng một tài khoản GitHub).** Không lọc theo tác giả hay theo giờ, và không chỉ theo tiêu đề. Đọc mọi comment có `[blocking]`, `[should-fix]` hoặc `No blocking findings at` (tiêu đề có thể là `Review of`, `Draft review of`, `Conflict-resolution preflight`…) và so SHA trong đó với head hiện tại:
   ```
-  N=<số PR>; HEAD=$(gh api repos/mduchp2103-web/levyrail/pulls/$N -q .head.sha); gh api "repos/mduchp2103-web/levyrail/issues/$N/comments?per_page=100" -q '.[]|select(.body|test("^(Draft )?Review of"))|.created_at+" "+(.body|split("\n")[0])+" | "+((.body|test("No blocking findings at "))|tostring)'; echo "head $HEAD"
+  N=<số PR>; HEAD=$(gh api repos/mduchp2103-web/levyrail/pulls/$N -q .head.sha); gh api "repos/mduchp2103-web/levyrail/issues/$N/comments?per_page=100" -q '.[]|select(.body|test("\\[blocking\\]|\\[should-fix\\]|No blocking findings at|^(Draft )?Review of"))|.created_at+" "+(.body|split("\n")[0])'; echo "head $HEAD"
   ```
 - Người review: checkout đúng head SHA, chạy lại lint, typecheck và test, đọc diff, đối chiếu bản final, ADR và luật cứng, rồi đăng review theo mẫu ở mục 6. Tác giả sửa theo finding, cập nhật head SHA trong handoff và trả lời từng finding. Người review kiểm lại trên head mới.
 - Nếu test đối kháng đỏ trên `main`, đó là bug: chủ vùng của source sửa; không ai sửa test cho khớp.

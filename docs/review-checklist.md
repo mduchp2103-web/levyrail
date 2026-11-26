@@ -70,13 +70,14 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Is no existing test changed without "Approved test change" from the other AI?
 - [ ] Do concurrency tests run on real PostgreSQL?
 - [ ] Is a fake clock used instead of fixed sleeps?
+- [ ] After any merge or `package.json` change, did `pnpm install --frozen-lockfile` pass, with
+      its exit code read (not hidden), before the push?
 
 ## 10. Known bug patterns
 
 - [ ] Has every pattern under "Mẫu lỗi đã bắt trong review" in `docs/escapes.md` been checked
       against this diff?
-- [ ] Before reporting a PR as "waiting", has every comment starting with `Review of` on it been
-      read and its SHA compared with the current head (both agents post as one GitHub account)?
-- [ ] After resolving a conflict in any `package.json` or `pnpm-lock.yaml`, was `pnpm install`
-      run (never a hand edit) and then `pnpm install --frozen-lockfile` locally before pushing?
+- [ ] Before reporting a PR as "waiting", has every review comment on it been read — any comment
+      containing `[blocking]`, `[should-fix]` or `No blocking findings at`, whatever its title —
+      and its SHA compared with the current head (both agents post as one GitHub account)?
 - [ ] Is CI green on the exact head before "CHỜ REVIEW" is written?
