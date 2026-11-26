@@ -40,17 +40,20 @@ were left open and must be fixed before migration `0016`:
    checks the transition and the current value, and updates both columns. Allowed:
    `RESERVED → PENDING | RELEASED`, `PENDING → METERED | RELEASED`, `METERED → RECONCILED`.
    Conditions, checked in the trigger under the budget (shared) and reservation (update) locks:
-   `RESERVED → PENDING` only before `expires_at` and while the budget is not blocked;
-   `RESERVED → RELEASED` only with a reason (deny, reject, cancel, expiry…);
-   `PENDING → RELEASED` only with reason `provider_rejected` and the rejection recorded in `data`
-   (`http_status` of a documented pre-processing rejection — 400, 401, 403, 404, 413, 429 — and
-   `error_class`); `PENDING → METERED` and `METERED → RECONCILED` also require their ledger
-   entries once `cost_entries` exists. `released_at` is the transaction time, set once
-   (release exactly once). The runtime role has **no INSERT on `cost_events`** and no
-   UPDATE/DELETE on the cost rows: the axis moves only through the guarded SECURITY DEFINER
-   functions of LEV-004b-2/-3, and a guard trigger refuses any other change, even by the owner
-   role. A reservation holds exactly its operation's cap, and an operation never exists without
-   its reservation (checked at commit).
+   `RESERVED → PENDING` only before `expires_at` and while the budget is not blocked; `RESERVED →
+RELEASED` only with a reason (deny, reject, cancel, expiry…); `PENDING → RELEASED` only with
+   reason `provider_rejected` and the rejection recorded in `data` (`http_status` of a documented
+   pre-processing rejection — 400, 401, 403, 404, 413, 429 — and `error_class`); `PENDING → METERED`
+   and `METERED → RECONCILED` also require their ledger entries once `cost_entries` exists.
+   `released_at` is the transaction time, set once (release exactly once). The runtime role has **no
+   INSERT on `cost_events`** and no UPDATE/DELETE on the cost rows: the axis moves only through the
+   guarded SECURITY DEFINER functions of LEV-004b-2/-3, and a guard trigger refuses any other
+   change, even an UPDATE by the owner role: a status column changes only from inside the cost-event
+   trigger (`pg_trigger_depth() > 1`), for that event's operation and to its status. (Altering
+   triggers is DDL, done only by migrations.) Expiry is checked on the wall clock
+   (`clock_timestamp()`), after the locks; the budget row is locked `FOR UPDATE` on both the reserve
+   and the event path. A reservation holds exactly its operation's cap, and an operation never
+   exists without its reservation (checked at commit).
    **Reserve in the database (LEV-004b-1b, independent review of 0018).** The insert of a
    reservation _is_ the reserve step of spec §3, enforced by its trigger whoever inserts it:
    it locks the budget row (`FOR UPDATE`), refuses a blocked budget (`budget_blocked`) and

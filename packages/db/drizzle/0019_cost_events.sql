@@ -34,7 +34,11 @@ CREATE TRIGGER cost_events_no_truncate BEFORE TRUNCATE ON "cost_events"
 --> statement-breakpoint
 -- The cost axis (ADR-004a §2). Inserting an event locks the budget (shared) and then the
 -- reservation (the same order the reserve path uses), checks from_status, the transition and its
--- conditions, numbers it, and applies it. Times come from the transaction, never the caller.
+-- conditions, numbers it, and applies it. seq, recorded_at and released_at come from the database;
+-- occurred_at is the caller's account of when it happened. Expiry is checked on the wall clock
+-- (clock_timestamp), after the locks: a transaction begun before expiry cannot revive the hold.
+-- The budget is locked FOR UPDATE (as the reserve step does), so release-then-reserve in one
+-- transaction never upgrades a shared lock (no deadlock).
 --   RESERVED → PENDING   only before expires_at and while the budget is not blocked;
 --   RESERVED → RELEASED  with a reason;
 --   PENDING  → METERED   (its ledger evidence is checked once cost entries exist);
@@ -50,7 +54,7 @@ DECLARE
   ok boolean;
 BEGIN
   SELECT bu.* INTO b FROM budgets bu JOIN cost_reservations cr ON cr.budget_id = bu.id
-    WHERE cr.operation_id = NEW.operation_id AND cr.org_id = NEW.org_id FOR SHARE OF bu;
+    WHERE cr.operation_id = NEW.operation_id AND cr.org_id = NEW.org_id FOR UPDATE OF bu;
   SELECT * INTO r FROM cost_reservations
     WHERE operation_id = NEW.operation_id AND org_id = NEW.org_id FOR UPDATE;
   IF NOT FOUND THEN
@@ -59,30 +63,31 @@ BEGIN
   END IF;
   IF NEW.from_status IS DISTINCT FROM r.status THEN
     RAISE EXCEPTION 'cost event: operation % is %, not %', NEW.operation_id, r.status, NEW.from_status
-      USING ERRCODE = 'serialization_failure';
+      USING ERRCODE = 'check_violation'; -- not 40001: a stale event is not worth retrying
   END IF;
   -- IS NOT TRUE: a NULL anywhere refuses instead of slipping through.
   ok := (r.status = 'RESERVED' AND NEW.to_status = 'PENDING'
-           AND r.expires_at > now() AND b.blocked_at IS NULL)
-     OR (r.status = 'RESERVED' AND NEW.to_status = 'RELEASED' AND coalesce(NEW.reason, '') <> '')
+           AND r.expires_at > clock_timestamp() AND b.blocked_at IS NULL)
+     OR (r.status = 'RESERVED' AND NEW.to_status = 'RELEASED' AND btrim(coalesce(NEW.reason, '')) <> '')
      OR (r.status = 'PENDING' AND NEW.to_status = 'METERED')
      OR (r.status = 'PENDING' AND NEW.to_status = 'RELEASED'
            AND NEW.reason IS NOT DISTINCT FROM 'provider_rejected'
            AND (NEW.data->>'http_status') IN ('400', '401', '403', '404', '413', '429')
-           AND coalesce(NEW.data->>'error_class', '') <> '')
+           AND btrim(coalesce(NEW.data->>'error_class', '')) <> '')
      OR (r.status = 'METERED' AND NEW.to_status = 'RECONCILED');
   IF ok IS NOT TRUE THEN
     RAISE EXCEPTION 'cost event: % → % is not allowed here', r.status, NEW.to_status
       USING ERRCODE = 'check_violation';
   END IF;
+  NEW.recorded_at := now();
   NEW.seq := coalesce((SELECT max(seq) FROM cost_events WHERE operation_id = NEW.operation_id), 0) + 1;
-  PERFORM set_config('levyrail.cost_apply', 'on', true);
+  PERFORM set_config('levyrail.cost_apply', NEW.operation_id::text || ':' || NEW.to_status, true);
   UPDATE cost_reservations SET
     status = NEW.to_status,
     released_at = CASE WHEN NEW.to_status = 'RELEASED' THEN now() ELSE NULL END
   WHERE id = r.id AND released_at IS NULL;
   UPDATE model_operations SET cost_status = NEW.to_status WHERE id = NEW.operation_id;
-  PERFORM set_config('levyrail.cost_apply', 'off', true);
+  PERFORM set_config('levyrail.cost_apply', '', true);
   RETURN NEW;
 END
 $$;

@@ -30,9 +30,9 @@ describePg("the cost axis (real Postgres)", () => {
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
-      const t = await withOrg(app, org, (tx) => tenant(tx, k, 16, org));
+      const t = await withOrg(app, org, (tx) => tenant(tx, k, 32, org));
       const wf: string[] = [];
-      for (let i = 0; i < 16; i++)
+      for (let i = 0; i < 32; i++)
         wf.push((await withOrg(app, org, (tx) => workflow(tx, t, `w${String(i)}`))).id);
       const [b] = await pgx.admin
         .insert(budgets)
@@ -95,7 +95,7 @@ describePg("the cost axis (real Postgres)", () => {
       await queryRows<{ r: string; o: string; released: boolean; after: boolean }>(
         pgx.admin,
         sql`select r.status as r, o.cost_status as o, r.released_at is not null as released,
-                   coalesce(r.released_at >= r.created_at, false) as after
+                   coalesce(r.released_at > now() - interval '1 minute', false) as after
             from cost_reservations r join model_operations o on o.id = r.operation_id
             where o.id = ${op}`,
       )
@@ -167,7 +167,8 @@ describePg("the cost axis (real Postgres)", () => {
     });
     const seqs = await pgx.admin.select().from(costEvents).where(eq(costEvents.operationId, op));
     expect(seqs.map((e) => e.seq).sort()).toEqual([1, 2, 3]);
-    // A release dated 1990 by the caller is stamped with the transaction time instead.
+    // occurred_at is the caller's account (1990 here); released_at still comes from the database
+    // clock (recent), never from the caller.
     const op2 = await reserved("A");
     await expectDbError(event("A", op2, "RESERVED", "RELEASED"), /not allowed/); // no reason
     await event("A", op2, "RESERVED", "RELEASED", {
@@ -235,5 +236,89 @@ describePg("the cost axis (real Postgres)", () => {
       sql`select count(*)::int as n from cost_events where operation_id = ${op}`,
     );
     expect(n[0]?.n).toBe(1);
+  });
+
+  it("expiry is checked on the wall clock: a transaction begun before expiry cannot start the call after it", async () => {
+    const op = await reserved("A", { expiresAt: new Date(Date.now() + 1_000) });
+    await expectDbError(
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`select now()`); // the transaction's now() is fixed here
+        await new Promise((r) => setTimeout(r, 1_300));
+        await tx.insert(costEvents).values({
+          orgId: ten.A.org,
+          operationId: op,
+          fromStatus: "RESERVED",
+          toStatus: "PENDING",
+          occurredAt: new Date(),
+        });
+      }),
+      /not allowed/,
+    );
+    expect((await statusOf(op))?.r).toBe("RESERVED");
+  });
+
+  it("the owner cannot move a status without an event, even with the apply flag set", async () => {
+    const op = await reserved("A");
+    for (const q of [
+      sql`update cost_reservations set status = 'PENDING' where operation_id = ${op}`,
+      sql`update model_operations set cost_status = 'PENDING' where id = ${op}`,
+    ])
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql`select set_config('levyrail.cost_apply', 'on', true)`);
+          await tx.execute(q);
+        }),
+        /changes only through cost_events/,
+      );
+    expect(await statusOf(op)).toMatchObject({ r: "RESERVED", o: "RESERVED" });
+  });
+
+  it("recorded_at comes from the database; a blank reason is no reason", async () => {
+    const op = await reserved("A");
+    await expectDbError(event("A", op, "RESERVED", "RELEASED", { reason: "  " }), /not allowed/);
+    await pgx.admin.insert(costEvents).values({
+      orgId: ten.A.org,
+      operationId: op,
+      fromStatus: "RESERVED",
+      toStatus: "RELEASED",
+      reason: "cancelled",
+      occurredAt: new Date(),
+      recordedAt: new Date("1990-01-01T00:00:00Z"),
+    });
+    const [row] = await queryRows<{ fresh: boolean }>(
+      pgx.admin,
+      sql`select recorded_at > now() - interval '1 minute' as fresh
+          from cost_events where operation_id = ${op}`,
+    );
+    expect(row?.fresh).toBe(true);
+  });
+
+  it("release then reserve in one transaction, twice concurrently on one budget: no deadlock", async () => {
+    const ops = [await reserved("B"), await reserved("B")];
+    const results = await Promise.allSettled(
+      ops.map((op) =>
+        // One transaction (as the b-2 functions will run): event first, then a new reserve.
+        pgx.admin.transaction(async (tx) => {
+          await tx.insert(costEvents).values({
+            orgId: ten.B.org,
+            operationId: op,
+            fromStatus: "RESERVED",
+            toStatus: "RELEASED",
+            reason: "cancelled",
+            occurredAt: new Date(),
+          });
+          await tx.execute(sql`select pg_sleep(0.2)`);
+          const [o] = await tx.insert(modelOperations).values(opValues("B")).returning();
+          await tx.insert(costReservations).values({
+            orgId: ten.B.org,
+            budgetId: ten.B.budget,
+            operationId: o?.id ?? "",
+            amountMicros: 2_100n,
+            expiresAt: new Date(Date.now() + HOUR),
+          });
+        }),
+      ),
+    );
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
   });
 });
