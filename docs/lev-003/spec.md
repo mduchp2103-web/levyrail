@@ -148,9 +148,8 @@ Migration `0015_verification` (LEV-003b) adds `verification_results` as sketched
 
 These error lists are closed: they are the contract's `REST_READBACK_ERRORS` and
 `PUBLIC_URL_ERRORS`. A receipt reports any other stored value as `"unrecognised"` (it never
-copies stored text). `address_class` is stored in the `verification_results.address_class`
-column on every `public_url` outcome once a hop's addresses were checked (also for `unknown`),
-and the receipt reads it from the column, never from the JSON. Stored-only fields, never in a
+copies stored text). The receipt reads `address_class` from the
+`verification_results.address_class` column, never from the JSON. Stored-only fields, never in a
 receipt: `request` and `http_status` of `rest_readback`.
 
 Result per row (ADR-001c §3): `pass` when every `checks`/`markers` value is true and `error` is
