@@ -2,6 +2,7 @@
 // server — never the real API. Each case counts the requests the server received.
 import { once } from "node:events";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AnthropicProvider, type GenerateRequest, generationDeadlineMs } from "../src/index.js";
 
@@ -235,5 +236,39 @@ describe("Codex review of #146 at f417e76", () => {
       reason: "response_unusable",
     });
     expect(hits).toHaveLength(1);
+  });
+});
+
+describe("independent review of #151 at 3499534", () => {
+  it("a final status outside 200–599 is unknown with the received request id, one hit", async () => {
+    let hits600 = 0;
+    const raw = createNetServer((sock) => {
+      sock.once("data", () => {
+        hits600 += 1;
+        sock.end(
+          "HTTP/1.1 600 Weird\r\nrequest-id: req_600\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",
+        );
+      });
+    });
+    raw.listen(0, "127.0.0.1");
+    await once(raw, "listening");
+    try {
+      const p = new AnthropicProvider(
+        {
+          ANTHROPIC_API_KEY: KEY,
+          ANTHROPIC_BASE_URL: `http://127.0.0.1:${String((raw.address() as AddressInfo).port)}`,
+          LEVYRAIL_ENV: "development",
+        },
+        () => 1_000,
+      );
+      expect(await p.generate("claude-haiku-5-5", 16, req)).toEqual({
+        kind: "unknown",
+        requestId: "req_600",
+        reason: "http_600",
+      });
+      expect(hits600).toBe(1);
+    } finally {
+      raw.close();
+    }
   });
 });

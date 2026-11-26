@@ -1,5 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { MAX_RESPONSE_BYTES, ResponseTooLarge, boundedFetch } from "./bounded-fetch.js";
+import {
+  MAX_RESPONSE_BYTES,
+  ResponseTooLarge,
+  UnexpectedStatus,
+  boundedFetch,
+} from "./bounded-fetch.js";
 import type { GenerateRequest, ModelProvider, ProviderResult } from "./provider.js";
 
 /** The SDK's own estimate of non-streaming generation time: 60 min per 128 000 output tokens. */
@@ -178,8 +183,17 @@ const REJECTIONS: ReadonlyMap<number, string> = new Map([
 export function classify(e: unknown): ProviderResult {
   if (e instanceof Anthropic.APIConnectionTimeoutError)
     return { kind: "unknown", requestId: null, reason: "timeout" };
-  if (e instanceof Anthropic.APIConnectionError)
+  if (e instanceof Anthropic.APIConnectionError) {
+    // A status the transport cannot carry: the SDK wraps it as a connection error; keep its id.
+    const cause = (e as { cause?: unknown }).cause;
+    if (cause instanceof UnexpectedStatus)
+      return {
+        kind: "unknown",
+        requestId: cause.requestId,
+        reason: `http_${String(cause.status)}`,
+      };
     return { kind: "unknown", requestId: null, reason: "connection_error" };
+  }
   if (e instanceof Anthropic.APIError) {
     const status: number | null = typeof e.status === "number" ? e.status : null;
     const requestId: string | null = typeof e.requestID === "string" ? e.requestID : null;
