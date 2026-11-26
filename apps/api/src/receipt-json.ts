@@ -1,5 +1,12 @@
 // Receipt JSON (docs/lev-002/api-spec.md §4.1–§4.2). Money: bigint micro-units in, strings out.
-import type { ActionReceipt, CostLine, CostTotal, MoneyAmount } from "@levyrail/contracts";
+import {
+  type ActionReceipt,
+  type CostLine,
+  type CostTotal,
+  type MoneyAmount,
+  PUBLIC_URL_ERRORS,
+  REST_READBACK_ERRORS,
+} from "@levyrail/contracts";
 import {
   type Db,
   actionEvents,
@@ -71,12 +78,18 @@ const obj = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 const int = (v: unknown) => (Number.isSafeInteger(v) ? (v as number) : null);
 const hex64 = (v: unknown) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : null);
-const code = (v: unknown) =>
+/** The error codes the verifier writes, per check (apps/worker/src/verify); anything else is
+ *  "unrecognised", even when it looks like a code (Codex review of #128 at ad0ede8). */
+type RestError = (typeof REST_READBACK_ERRORS)[number];
+type PublicError = (typeof PUBLIC_URL_ERRORS)[number];
+const known = <C extends string>(codes: readonly C[], v: unknown): C | "unrecognised" | null =>
   v === null || v === undefined
     ? null
-    : typeof v === "string" && /^[a-z0-9_]{1,64}$/.test(v)
-      ? v
+    : typeof v === "string" && (codes as readonly string[]).includes(v)
+      ? (v as C)
       : "unrecognised";
+const restCode = (v: unknown) => known<RestError>(REST_READBACK_ERRORS, v);
+const publicCode = (v: unknown) => known<PublicError>(PUBLIC_URL_ERRORS, v);
 /** Origin and path only, http(s) only, bounded; anything else → null. */
 const url = (v: unknown) => {
   if (typeof v !== "string" || !URL.canParse(v)) return null;
@@ -124,8 +137,15 @@ const pattern = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v)
 const resultValue = (v: string) => (v === "pass" || v === "fail" ? v : "unknown");
 
 /** One receipt item from a stored row: documented fields only, typed, bounded, sanitised. */
-function verificationItem(
-  r: { id: string; check: string; result: string; evidence: unknown },
+export function verificationItem(
+  r: {
+    id: string;
+    check: string;
+    result: string;
+    evidence: unknown;
+    /** The persisted classification (verification_results.address_class), never the JSON. */
+    addressClass: string | null;
+  },
   checkedAt: string,
 ): Item[] {
   const e = obj(r.evidence);
@@ -151,7 +171,7 @@ function verificationItem(
           expected_content_hash: hex64(e.expected_content_hash),
           checks,
           link: url(e.link),
-          error: code(e.error),
+          error: restCode(e.error),
         },
       },
     ];
@@ -174,7 +194,7 @@ function verificationItem(
         return st === null ? [] : [{ status: st, location: url(rr.location) }];
       })
       .slice(0, 5);
-    const ac = e.address_class;
+    const ac = r.addressClass;
     const bytes = int(e.body_bytes);
     return [
       {
@@ -190,7 +210,7 @@ function verificationItem(
           body_bytes: bytes !== null && bytes >= 0 ? bytes : null,
           body_sha256: hex64(e.body_sha256),
           markers,
-          error: code(e.error),
+          error: publicCode(e.error),
         },
       },
     ];

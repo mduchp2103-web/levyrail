@@ -148,7 +148,19 @@ export type ActionStatusResponse = z.infer<typeof ActionStatusResponse>;
 const VerificationResultValue = z.enum(["pass", "fail", "unknown"]);
 const EvidenceUrl = z.string().max(2048);
 const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
-const EvidenceCode = z.string().regex(/^[a-z0-9_]{1,64}$/);
+/** The verifier's error codes per check; anything else is reported as "unrecognised". */
+export const REST_READBACK_ERRORS = ["read_failed", "incomplete_readback"] as const;
+export const PUBLIC_URL_ERRORS = [
+  "blocked_host",
+  "blocked_address",
+  "redirect_limit",
+  "timeout",
+  "too_large",
+  "http_error",
+  "transport",
+  "invalid_url",
+  "no_link_from_readback",
+] as const;
 export const RestReadbackEvidence = z
   .object({
     fetched_at: Rfc3339,
@@ -171,7 +183,7 @@ export const RestReadbackEvidence = z
       .strict()
       .nullable(),
     link: EvidenceUrl.nullable(),
-    error: EvidenceCode.nullable(),
+    error: z.enum([...REST_READBACK_ERRORS, "unrecognised"]).nullable(),
   })
   .strict();
 export const PublicUrlEvidence = z
@@ -194,7 +206,7 @@ export const PublicUrlEvidence = z
       .object({ postid_class: z.union([z.boolean(), z.literal("other")]), title: z.boolean() })
       .strict()
       .nullable(),
-    error: EvidenceCode.nullable(),
+    error: z.enum([...PUBLIC_URL_ERRORS, "unrecognised"]).nullable(),
   })
   .strict();
 

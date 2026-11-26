@@ -1960,7 +1960,7 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "pattern": "^[a-z0-9_]{1,64}$"
+                                  "enum": ["read_failed", "incomplete_readback", "unrecognised"]
                                 },
                                 {
                                   "type": "null"
@@ -2141,7 +2141,18 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "pattern": "^[a-z0-9_]{1,64}$"
+                                  "enum": [
+                                    "blocked_host",
+                                    "blocked_address",
+                                    "redirect_limit",
+                                    "timeout",
+                                    "too_large",
+                                    "http_error",
+                                    "transport",
+                                    "invalid_url",
+                                    "no_link_from_readback",
+                                    "unrecognised"
+                                  ]
                                 },
                                 {
                                   "type": "null"

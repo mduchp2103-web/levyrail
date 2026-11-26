@@ -158,7 +158,9 @@ the rows cited by the latest verification event (`data.results`), ordered by `ch
 `result_id`, each as `{ result_id, check, result, checked_at, evidence }`. `evidence` is never the
 stored JSON: it is rebuilt from an **allowlist** per check (`RestReadbackEvidence` /
 `PublicUrlEvidence` in `packages/contracts`), each field typed and bounded, URLs reduced to origin
-and path (http/https only), error codes `[a-z0-9_]` or `"unrecognised"`; unknown fields and
+and path (http/https only), error codes only from the verifier's known set per check (else
+`"unrecognised"`), `address_class` from the persisted `verification_results.address_class`
+column (never the JSON); unknown fields and
 malformed values are dropped (Codex review of #128). Stored-only fields (kept in the database,
 never in the receipt): `request` and `http_status` of `rest_readback`. CMS strings are checked by
 pattern (`post_id` digits, `status` `[a-z0-9_-]`, `modified_gmt` `YYYY-MM-DDTHH:MM:SS`), HTTP
