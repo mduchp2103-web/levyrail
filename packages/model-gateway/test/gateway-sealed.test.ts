@@ -49,8 +49,8 @@ describe("the preparation is sealed", () => {
     const p = await g.prepare("claude-haiku-5-5", req);
     if (!p.ok) throw new Error("not prepared");
     expect(Object.isFrozen(p)).toBe(true);
-    expect((await g.send({ ...p, capMicros: 0n }, req)).kind).toBe("failed");
-    expect((await g.send({ ...p, priceVersion: "forged" }, req)).kind).toBe("failed");
+    expect((await g.send({ ...p, capMicros: 0n }, req)).kind).toBe("refused");
+    expect((await g.send({ ...p, priceVersion: "forged" }, req)).kind).toBe("refused");
     expect(calls).toBe(0);
   });
 

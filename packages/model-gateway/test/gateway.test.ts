@@ -99,7 +99,7 @@ describe("prepare", () => {
     const prepared = await g.prepare("claude-haiku-5-5", live);
     if (!prepared.ok) throw new Error("not prepared");
     expect(p.counted).toEqual([req]);
-    expect((await g.send(prepared, live)).kind).toBe("failed");
+    expect((await g.send(prepared, live)).kind).toBe("refused");
     expect((await g.send(prepared, req)).kind).toBe("succeeded");
     expect(p.sent).toEqual([{ maxTokens: 4_000, req }]);
   });
@@ -126,19 +126,14 @@ describe("send", () => {
     const other = new ModelGateway(p, config);
     const prepared = await g.prepare("claude-haiku-5-5", req);
     if (!prepared.ok) throw new Error("not prepared");
-    const refused = {
-      kind: "failed",
-      requestId: null,
-      errorClass: "request_not_prepared",
-      httpStatus: null,
-    };
+    const refused = { kind: "refused", reason: "not_prepared" };
     expect(await g.send(prepared, { ...req, prompt: `${req.prompt}!` })).toEqual(refused);
     expect(await g.send(prepared, { ...req, system: "x" })).toEqual(refused);
     expect(await g.send({ ...prepared, maxTokens: 64_000 }, req)).toEqual(refused);
     expect(await other.send(prepared, req)).toEqual(refused);
     expect(p.sent).toEqual([]);
     expect((await g.send(prepared, req)).kind).toBe("succeeded");
-    expect(await g.send(prepared, req)).toEqual(refused);
+    expect(await g.send(prepared, req)).toEqual({ kind: "refused", reason: "already_sent" });
     expect(p.sent).toHaveLength(1);
   });
 

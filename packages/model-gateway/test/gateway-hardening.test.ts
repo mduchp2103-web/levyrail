@@ -108,7 +108,7 @@ describe("send never throws after the call went out", () => {
         requestId: null,
         reason: "provider_error",
       });
-      expect(await g.send(p, req)).toMatchObject({ kind: "failed" });
+      expect(await g.send(p, req)).toEqual({ kind: "refused", reason: "already_sent" });
       expect(calls).toHaveLength(1);
     }
   });

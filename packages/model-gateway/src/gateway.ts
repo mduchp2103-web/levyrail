@@ -32,7 +32,13 @@ export type Prepared =
 
 export type Generated =
   | (Extract<ProviderResult, { kind: "succeeded" }> & { readonly meteredMicros: Rational })
-  | Exclude<ProviderResult, { kind: "succeeded" }>;
+  | Exclude<ProviderResult, { kind: "succeeded" }>
+  /**
+   * Decided here, never by the provider (Codex review of #147 at 8d1f121): `not_prepared` — this
+   * gateway did not issue it for this request, nothing was sent; `already_sent` — its one call has
+   * already started, and this says nothing about that call's outcome. Never a release signal.
+   */
+  | { readonly kind: "refused"; readonly reason: "not_prepared" | "already_sent" };
 
 /**
  * The model gateway (LEV-004a). `prepare` copies the request, measures it and computes the
@@ -42,6 +48,8 @@ export type Generated =
  */
 export class ModelGateway {
   /** What each issued preparation covers: the exact request and output limit. */
+  /** Preparations whose one call has started (in flight, unknown or finished). */
+  readonly #sent = new WeakSet<object>();
   readonly #issued = new WeakMap<
     object,
     {
@@ -134,9 +142,9 @@ export class ModelGateway {
   }
 
   async send(prepared: Extract<Prepared, { ok: true }>, req: GenerateRequest): Promise<Generated> {
+    if (this.#sent.has(prepared)) return { kind: "refused", reason: "already_sent" };
     const issued = this.#issued.get(prepared);
-    // Not issued here, already used, or another request/limit than the one capped: refused
-    // before any call, so nothing was processed.
+    // Not issued here, or another request/limit than the one capped: refused before any call.
     if (
       issued === undefined ||
       issued.req.system !== req.system ||
@@ -145,13 +153,11 @@ export class ModelGateway {
       issued.capMicros !== prepared.capMicros ||
       issued.priceVersion !== prepared.priceVersion
     )
-      return {
-        kind: "failed",
-        requestId: null,
-        errorClass: "request_not_prepared",
-        httpStatus: null,
-      };
-    this.#issued.delete(prepared); // one preparation, one call
+      return { kind: "refused", reason: "not_prepared" };
+    // One preparation, one call: marked before the call, so a concurrent or later send of it is
+    // refused as already_sent whatever happens to this call.
+    this.#sent.add(prepared);
+    this.#issued.delete(prepared);
     let result: ProviderResult;
     try {
       result = await this.provider.generate(this.#cfg.model, issued.maxTokens, issued.req);
