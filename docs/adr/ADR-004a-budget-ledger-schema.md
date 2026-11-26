@@ -28,7 +28,11 @@ were left open and must be fixed before migration `0016`:
    per version. Both tables are reference data without RLS, readable by `levyrail_app`, written
    only by migrations or the operator role, append-only. The first version
    (`anthropic/claude-haiku-5-5/2026-11-25`, source and date from `docs/lev-004/spec.md` §1.1) is
-   inserted by migration `0016`.
+   inserted by migration `0016`. A version is **sealed at commit**: tiers can be added only in
+   the top-level transaction that created it (savepoints allowed), checked against
+   `price_versions.created_xact`, which the database stamps with `pg_current_xact_id()`; at
+   commit a version has exactly one unbounded tier and prices that never fall as the bound
+   grows. `recorded_at` and `created_xact` are always set by the database.
 2. **Cost events.** A new append-only `cost_events` table (`operation_id`, `seq`,
    `from_status`, `to_status`, `reason`, `data`, `occurred_at`), tenant-scoped like every other
    table. As with `action_events` (0013), inserting an event is the **only** way to change
