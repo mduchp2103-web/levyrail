@@ -3,7 +3,12 @@
 import { once } from "node:events";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { AnthropicProvider, type GenerateRequest, generationDeadlineMs } from "../src/index.js";
+import {
+  AnthropicProvider,
+  type GenerateRequest,
+  boundedFetch,
+  generationDeadlineMs,
+} from "../src/index.js";
 
 const req: GenerateRequest = { system: "s", prompt: "p" };
 const KEY = "sk-ant-api03-test-secret-value";
@@ -168,5 +173,71 @@ describe("configuration the transport can honour", () => {
   it("the deadline grows with max_tokens", () => {
     expect(generationDeadlineMs(100)).toBe(60_000);
     expect(generationDeadlineMs(4_000)).toBe(142_500);
+  });
+});
+
+describe("Codex review of #146 at f417e76", () => {
+  it("usage with an unpriced speed or region is unknown, never a metered success", async () => {
+    for (const usage of [
+      { input_tokens: 10, output_tokens: 5, speed: "fast" },
+      { input_tokens: 10, output_tokens: 5, inference_geo: "us" },
+    ]) {
+      handler = (_r, res) => {
+        json(res, 200, ok(usage));
+      };
+      expect(await provider().generate("claude-haiku-5-5", 16, req)).toEqual({
+        kind: "unknown",
+        requestId: "req_1",
+        reason: "unpriced_usage",
+      });
+    }
+    for (const usage of [
+      { input_tokens: 10, output_tokens: 5, speed: "standard", inference_geo: "global" },
+      { input_tokens: 10, output_tokens: 5, speed: null, inference_geo: null },
+    ]) {
+      handler = (_r, res) => {
+        json(res, 200, ok(usage));
+      };
+      expect((await provider().generate("claude-haiku-5-5", 16, req)).kind).toBe("succeeded");
+    }
+  });
+
+  it("an oversized token-count or error body is bounded before the SDK parses it", async () => {
+    const big = `{"x":"${"a".repeat(5 * 1024 * 1024)}"}`;
+    handler = (_r, res) => {
+      res.writeHead(200, { "content-type": "application/json" }).end(big);
+    };
+    await expect(provider().countTokens("claude-haiku-5-5", req)).rejects.toThrow();
+    // The class still comes from the status alone (a 400 is a documented rejection); nothing
+    // from the oversized body reaches the result.
+    for (const [status, kind] of [
+      [400, "failed"],
+      [500, "unknown"],
+    ] as const) {
+      handler = (_r, res) => {
+        json(res, status, big, "req_big");
+      };
+      hits.length = 0;
+      const r = await provider().generate("claude-haiku-5-5", 16, req);
+      expect(r.kind).toBe(kind);
+      expect(JSON.stringify(r)).not.toContain("aaaa");
+      expect(hits).toHaveLength(1);
+    }
+    // Without a declared length, the stream is cut at the limit.
+    let seen = 0;
+    const base = (() =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(c) {
+              seen += 1;
+              c.enqueue(new Uint8Array(1024 * 1024));
+              if (seen > 8) c.close();
+            },
+          }),
+        ),
+      )) as unknown as typeof fetch;
+    const res = await boundedFetch(4 * 1024 * 1024, base)("http://x.invalid/");
+    await expect(res.text()).rejects.toThrow("too large");
   });
 });

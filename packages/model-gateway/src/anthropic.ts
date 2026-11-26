@@ -33,6 +33,38 @@ async function readBody(res: Response): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/**
+ * fetch for the SDK with the body limit applied to **every** response — generation, token count
+ * and errors — before the SDK parses it (Codex review of #146 at f417e76). A larger body errors
+ * the stream: the SDK's parse fails, and the call ends as unusable or unknown, never as data.
+ */
+export function boundedFetch(limit = MAX_BODY_BYTES, base: typeof fetch = fetch): typeof fetch {
+  return async (input, init) => {
+    const res = await base(input, init);
+    const declared = Number(res.headers.get("content-length") ?? "0");
+    if (res.body === null) return res;
+    if (declared > limit) {
+      await res.body.cancel();
+      throw new Unusable("too large");
+    }
+    let bytes = 0;
+    const bounded = res.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, ctl) {
+          bytes += chunk.byteLength;
+          if (bytes > limit) ctl.error(new Unusable("too large"));
+          else ctl.enqueue(chunk);
+        },
+      }),
+    );
+    return new Response(bounded, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    });
+  };
+}
+
 const tokenCount = (v: unknown) =>
   Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null;
 const zeroOrAbsent = (v: unknown) => v === undefined || v === null || v === 0;
@@ -43,7 +75,10 @@ const zeroOrAbsent = (v: unknown) => v === undefined || v === null || v === 0;
  * - no retry (`maxRetries: 0`) and **no redirect** (`redirect: "error"`): one request at most;
  * - every call has one deadline covering headers **and** body (an AbortSignal per request);
  * - `service_tier: "standard_only"`, no tools, no caching, no beta headers, no telemetry: only
- *   the dimensions the price table prices; a response showing any other one is `unknown`;
+ *   the dimensions the price table prices; a response showing any other one is `unknown` —
+ *   including a speed other than "standard" or an inference region other than "global", which
+ *   a workspace default could apply (Codex review of #146 at f417e76);
+ * - every response body is bounded before the SDK parses it (`boundedFetch`);
  * - the request id is read from the headers before the body, so an unusable body keeps it.
  */
 export class AnthropicProvider implements ModelProvider {
@@ -71,6 +106,7 @@ export class AnthropicProvider implements ModelProvider {
       logLevel: "off",
       openTelemetry: false,
       fetchOptions: { redirect: "error" },
+      fetch: boundedFetch(),
     });
   }
 
@@ -124,7 +160,11 @@ export class AnthropicProvider implements ModelProvider {
         (tools !== undefined &&
           tools !== null &&
           Object.values(tools).some((v) => !zeroOrAbsent(v))) ||
-        (u.service_tier !== undefined && u.service_tier !== null && u.service_tier !== "standard")
+        (u.service_tier !== undefined &&
+          u.service_tier !== null &&
+          u.service_tier !== "standard") ||
+        (u.speed !== undefined && u.speed !== null && u.speed !== "standard") ||
+        (u.inference_geo !== undefined && u.inference_geo !== null && u.inference_geo !== "global")
       )
         return { kind: "unknown", requestId, reason: "unpriced_usage" };
       const text = data.content
