@@ -27,14 +27,14 @@ export function startupDiagnostic(e: unknown): string {
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
-  cmsFactory: CmsFactory = wordPressFactory(),
+  cmsFactory?: CmsFactory,
 ): Promise<void> {
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
   const pool = new pg.Pool({ connectionString: url });
   const db = drizzle(pool, { schema }) as unknown as Db;
-  const cms = siteCms(envCredentialResolver(env), cmsFactory);
+  const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
   const stop = new AbortController();
   process.once("SIGTERM", () => {
     stop.abort();
@@ -50,6 +50,8 @@ export async function main(
         writer: cms,
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
+        // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
+        jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },
       config,
       stop.signal,

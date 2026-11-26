@@ -6,6 +6,7 @@ import { startWordPressFake } from "@levyrail/wordpress-fake";
 import { type Db, actionAgents, cmsDrafts, cmsSites, createApiKey, users } from "@levyrail/db";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../../api/src/index.js";
+import { GENERIC_NOT_FOUND } from "../../api/src/routes/actions.js";
 import { envCredentialResolver, runLoop, siteCms, wordPressFactory } from "../src/index.js";
 import { first } from "../../../packages/db/test/pglite.js";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
@@ -237,7 +238,8 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
       expect(fake.writeCount(t.fakeSite)).toBe(writes + 1);
       // The other tenant cannot read this action.
       const other = t === ten.A ? ten.B : ten.A;
-      expect((await call("GET", `/v1/actions/${a.id}/receipt`, other.humanKey)).status).toBe(404);
+      const denied = await call("GET", `/v1/actions/${a.id}/receipt`, other.humanKey);
+      expect([denied.status, denied.body]).toEqual([404, GENERIC_NOT_FOUND]);
     }
   }, 60_000);
 
@@ -247,6 +249,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
     await approve(t, a);
     fake.editPostInSameSecond(t.fakeSite, a.postId, "edited by someone else");
     const writes = fake.writeCount(t.fakeSite);
+    const otherWrites = fake.writeCount("a");
     await work(async () => (await receipt(t, a.id)).authorization.status === "INVALIDATED");
     const r = await receipt(t, a.id);
     expect([r.authorization.status, r.execution.status, r.execution.attempts]).toEqual([
@@ -255,6 +258,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
       [],
     ]);
     expect(fake.writeCount(t.fakeSite) - writes).toBe(0);
+    expect(fake.writeCount("a")).toBe(otherWrites); // the other tenant's site saw nothing
   }, 60_000);
 
   it("timeout after the write → UNKNOWN → reconcile → SUCCEEDED → VERIFIED; one write", async () => {
@@ -262,6 +266,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
     const a = await propose(t);
     await approve(t, a);
     const writes = fake.writeCount(t.fakeSite);
+    const otherWrites = fake.writeCount("b");
     fake.dropNextWriteResponse(t.fakeSite); // the write is applied, the response never comes
     await work(async () => (await statusOf(t, a.id)) === "SUCCEEDED/VERIFIED");
     const r = await receipt(t, a.id);
@@ -277,6 +282,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
       "UNKNOWN>SUCCEEDED:reconcile",
     ]);
     expect(fake.writeCount(t.fakeSite) - writes).toBe(1);
+    expect(fake.writeCount("b")).toBe(otherWrites);
   }, 60_000);
 
   it("public page without the postid marker → SUCCEEDED, verification UNKNOWN", async () => {
@@ -284,6 +290,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
     const a = await propose(t);
     await approve(t, a);
     const writes = fake.writeCount(t.fakeSite);
+    const otherWrites = fake.writeCount("a");
     fake.setPublicMode(t.fakeSite, "missing-marker");
     try {
       await work(async () => (await statusOf(t, a.id)) === "SUCCEEDED/UNKNOWN");
@@ -297,5 +304,6 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
       "rest_readback:pass",
     ]);
     expect(fake.writeCount(t.fakeSite) - writes).toBe(1); // published once; verifying wrote nothing
+    expect(fake.writeCount("a")).toBe(otherWrites);
   }, 60_000);
 });

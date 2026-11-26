@@ -1,5 +1,5 @@
 import { claimJobs } from "@levyrail/db";
-import { type WorkerDeps, kindsFor, runJob } from "./run.js";
+import { type WorkerDeps, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
 export interface LoopSettings {
   readonly leaseSeconds: number;
@@ -43,15 +43,19 @@ export async function runLoop(
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;
   while (!stopped()) {
+    const claimedAt = deps.now();
     const claimed = await claimJobs(
       deps.db,
-      deps.now(),
+      claimedAt,
       settings.leaseSeconds,
       settings.batch,
       kindsFor(deps),
     );
     for (const job of claimed) {
       if (stopped()) break;
+      // Not enough lease left for this job: leave it untouched; it is handed out again when the
+      // lease ends (no attempt was made).
+      if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
       await runJob(deps, job);
       jobs++;
     }

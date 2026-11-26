@@ -6,7 +6,14 @@ import type { CmsFactory } from "./credentials.js";
  * credential, allowed to reach only the host of the site's own `base_url`. A development CA
  * comes from `ca` (tests) or `NODE_EXTRA_CA_CERTS` (local stack); both only in development.
  */
-export function wordPressFactory(ca?: string): CmsFactory {
+export function wordPressFactory(
+  ca?: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): CmsFactory {
+  // The worker decides development mode from its own environment; the adapter checks
+  // process.env too. Both must agree, so refuse here first (independent review of #121, S4).
+  if (ca !== undefined && env.LEVYRAIL_ENV !== "development")
+    throw new Error("dev_ca_outside_development");
   return (site, credential) =>
     new WordPressAdapter({
       site,
