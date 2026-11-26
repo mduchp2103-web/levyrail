@@ -1,4 +1,5 @@
 import { MAX_NONSTREAMING_OUTPUT_TOKENS } from "./anthropic.js";
+import type { Rational } from "@levyrail/money";
 import { meteredMicros, reservationCapMicros } from "./cap.js";
 import type { ModelLimits, PriceVersion } from "./prices.js";
 import type { GenerateRequest, ModelProvider, ProviderResult } from "./provider.js";
@@ -29,7 +30,7 @@ export type Prepared =
     };
 
 export type Generated =
-  | (Extract<ProviderResult, { kind: "succeeded" }> & { readonly meteredMicros: bigint })
+  | (Extract<ProviderResult, { kind: "succeeded" }> & { readonly meteredMicros: Rational })
   | Exclude<ProviderResult, { kind: "succeeded" }>;
 
 /**

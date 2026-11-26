@@ -2,6 +2,7 @@
 // Carried over from #115 (split per Codex) and adapted to the reservation cap of LEV-004a-1:
 // the cap covers the context window, so the byte-bound cases of #115 no longer exist.
 import Anthropic from "@anthropic-ai/sdk";
+import { rational } from "@levyrail/money";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AnthropicProvider,
@@ -114,7 +115,7 @@ describe("send", () => {
       kind: "succeeded",
       requestId: "req_fake_1",
       usage: { inputTokens: 1_000, outputTokens: 2_000 },
-      meteredMicros: 1_100n,
+      meteredMicros: rational(1_100n),
     });
     expect(p.sent).toHaveLength(1);
   });
