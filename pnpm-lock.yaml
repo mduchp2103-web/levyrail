@@ -103,6 +103,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
+      '@levyrail/cms-wordpress':
+        specifier: workspace:*
+        version: link:../../packages/cms-wordpress
       '@levyrail/wordpress-fake':
         specifier: workspace:*
         version: link:../../packages/wordpress-fake
