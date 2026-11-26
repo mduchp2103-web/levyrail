@@ -196,9 +196,7 @@ describePg("model operations and reservations (real Postgres)", () => {
     const both = await Promise.allSettled([capped("C", 3_000_000n), capped("C", 3_000_000n)]);
     expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const lost = both.find((r) => r.status === "rejected");
-    expect(String((lost as PromiseRejectedResult).reason?.cause ?? lost)).toMatch(
-      /budget_exceeded/,
-    );
+    await expectDbError(Promise.reject(lost?.reason as Error), /budget_exceeded/);
     await capped("D", 3_000_000n);
     await expectDbError(capped("C", 2_000_001n), /budget_exceeded/);
     await capped("C", 2_000_000n); // exactly at the limit
