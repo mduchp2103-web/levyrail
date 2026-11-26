@@ -66,7 +66,7 @@ describe("the configuration is read once and the prices are the pinned ones", ()
       ...HAIKU_5_5_V1,
       tiers: [{ maxPromptTokens: null, inputMicrosPerMTok: 0n, outputMicrosPerMTok: 0n }],
     };
-    const g = new ModelGateway(provider, { ...config(), prices: forged as typeof HAIKU_5_5_V1 });
+    const g = new ModelGateway(provider, { ...config(), prices: forged });
     const p = await g.prepare("claude-haiku-5-5", req);
     if (!p.ok) throw new Error("not prepared");
     expect(await g.send(p, req)).toMatchObject({
