@@ -1840,3 +1840,91 @@ export const budgets = pgTable(
     check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
   ],
 );
+
+// LEV-004b-1b (ADR-004a §2): model operations and reservations. The cost axis (cost_events)
+// follows in 0019.
+export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
+
+/** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
+export const modelOperations = pgTable(
+  "model_operations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    kind: text("kind").notNull().default("generate"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    /** Input tokens the cap was computed for: an upper bound of the billable input. */
+    maxInputTokens: integer("max_input_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    costCapMicros: bigNumeric("cost_cap_micros").notNull(),
+    providerRequestId: text("provider_request_id"),
+    /** Mirrors the reservation; changed only through cost_events. */
+    costStatus: text("cost_status").notNull().default("RESERVED"),
+    overEstimate: boolean("over_estimate").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("model_operations_workflow_kind_key").on(t.workflowId, t.kind),
+    uniqueIndex("model_operations_provider_request_key")
+      .on(t.provider, t.providerRequestId)
+      .where(sql`${t.providerRequestId} IS NOT NULL`),
+    oneOf("model_operations", t.kind, "kind", ["generate"]),
+    oneOf("model_operations", t.costStatus, "cost_status", COST_STATUSES),
+    integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
+    check(
+      "model_operations_sizes",
+      sql`${t.maxInputTokens} >= 0 AND ${t.maxOutputTokens} > 0
+        AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
+    ),
+  ],
+);
+
+/** The amount held on a budget for one operation; status changes only via cost_events. */
+export const costReservations = pgTable(
+  "cost_reservations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .unique()
+      .references(() => modelOperations.id),
+    amountMicros: bigNumeric("amount_micros").notNull(),
+    status: text("status").notNull().default("RESERVED"),
+    expiresAt: tstz("expires_at").notNull(),
+    releasedAt: tstz("released_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    integerCheck("cost_reservations", t.amountMicros, "amount_micros"),
+    check(
+      "cost_reservations_amount_nonnegative",
+      sql`${t.amountMicros} >= 0 AND ${t.amountMicros} < 'Infinity'`,
+    ),
+    oneOf("cost_reservations", t.status, "status", COST_STATUSES),
+    check(
+      "cost_reservations_released",
+      sql`(${t.status} = 'RELEASED') = (${t.releasedAt} IS NOT NULL)`,
+    ),
+    check(
+      "cost_reservations_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} < 'infinity'
+        AND (${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt})`,
+    ),
+    index("cost_reservations_budget_idx").on(t.budgetId, t.status),
+  ],
+);
