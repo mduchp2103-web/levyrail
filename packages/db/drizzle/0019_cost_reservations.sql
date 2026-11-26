@@ -34,6 +34,34 @@ CREATE POLICY cost_reservations_tenant ON "cost_reservations" TO levyrail_app
 CREATE TRIGGER cost_reservations_same_org BEFORE INSERT ON "cost_reservations"
   FOR EACH ROW EXECUTE FUNCTION check_refs_same_org('budget_id:budgets', 'operation_id:model_operations');
 --> statement-breakpoint
+-- Row-level security is checked after BEFORE triggers. So that no trigger reads, locks or writes
+-- anything of a tenant the caller cannot see (a budget's state or an operation's cap would leak
+-- through the error, and the budget row lock would disturb that tenant), an app session is refused
+-- first, with the error row-level security would give (independent review of 0019 at 8b46ac6).
+-- An app session runs as levyrail_app (SET ROLE, or a login role that is a member of it without
+-- bypassing RLS); the owner and migrations are not app sessions.
+CREATE OR REPLACE FUNCTION check_insert_visible() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF (current_setting('role') = 'levyrail_app'
+      OR EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = session_user
+                   AND NOT r.rolsuper AND NOT r.rolbypassrls
+                   AND pg_has_role(session_user, 'levyrail_app', 'MEMBER')))
+     AND app_org_visible(NEW.org_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'new row violates row-level security policy for table "%"', TG_TABLE_NAME
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+-- "0_visible" sorts before every other trigger name on these tables, so it fires first.
+CREATE TRIGGER model_operations_0_visible BEFORE INSERT ON "model_operations"
+  FOR EACH ROW EXECUTE FUNCTION check_insert_visible();
+--> statement-breakpoint
+CREATE TRIGGER cost_reservations_0_visible BEFORE INSERT ON "cost_reservations"
+  FOR EACH ROW EXECUTE FUNCTION check_insert_visible();
+--> statement-breakpoint
 -- The reserve step (spec §3), enforced whoever inserts the reservation. It starts RESERVED, stamped
 -- with the transaction time, expiring in the future, and holds exactly its operation's cap in the
 -- budget's currency (= the price currency). Under the budget row lock it refuses a blocked budget
@@ -79,13 +107,13 @@ BEGIN
     RAISE EXCEPTION 'budget_blocked: the budget is blocked'
       USING ERRCODE = 'check_violation';
   END IF;
-  -- spent: until cost entries exist, the full cap of every METERED or RECONCILED reservation of
-  -- this month (UTC) — an upper bound of the real spend, never below it.
+  -- spent: METERED and RECONCILED cannot be reached yet (0020 refuses them until LEV-004b-3,
+  -- which computes spent from cost entries by the month of their occurred_at, ADR-004a §3).
+  -- Until then their full cap counts whatever the month: an upper bound, never below the spend.
   -- held: RESERVED before expiry (wall clock), and every PENDING one: an ambiguous outcome keeps
   -- its full hold after expiry (spec §3, §4.3).
   SELECT
-    coalesce(sum(amount_micros) FILTER (WHERE status IN ('METERED', 'RECONCILED')
-      AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), 0),
+    coalesce(sum(amount_micros) FILTER (WHERE status IN ('METERED', 'RECONCILED')), 0),
     coalesce(sum(amount_micros) FILTER (WHERE (status = 'RESERVED' AND expires_at > clock_timestamp())
       OR status = 'PENDING'), 0)
     INTO spent, held

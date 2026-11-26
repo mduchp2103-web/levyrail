@@ -255,4 +255,39 @@ describePg("reservations and the reserve step (real Postgres)", () => {
     await expectDbError(pgx.admin.execute(sql`truncate cost_reservations cascade`), /./);
     expect(await statusOf(op)).toBe("RESERVED");
   });
+
+  it("another tenant's full budget leaks nothing: refused as RLS before any trigger reads it", async () => {
+    // C's budget is full (tests above). A probes it with C's ids: whatever the amount, the answer
+    // is the RLS error, never budget_exceeded or the cap, and C's budget row is not touched.
+    const [c] = await queryRows<{ op: string; xmin: string }>(
+      pgx.admin,
+      sql`select r.operation_id as op, b.xmin::text as xmin
+          from cost_reservations r join budgets b on b.id = r.budget_id
+          where r.budget_id = ${ten.C.budget} limit 1`,
+    );
+    for (const amount of [HOLD, 1n])
+      await expectDbError(
+        withOrg(app, ten.A.org, (tx) =>
+          tx.insert(costReservations).values({
+            orgId: ten.C.org,
+            budgetId: ten.C.budget,
+            operationId: c?.op ?? "",
+            amountMicros: amount,
+            expiresAt: new Date(Date.now() + HOUR),
+          }),
+        ),
+        /^(?![\s\S]*(budget_exceeded|operation's cap))[\s\S]*row-level security/,
+      );
+    await expectDbError(
+      withOrg(app, ten.A.org, (tx) =>
+        tx.insert(modelOperations).values({ ...opValues("C"), orgId: ten.C.org }),
+      ),
+      /row-level security/,
+    );
+    const [after] = await queryRows<{ xmin: string }>(
+      pgx.admin,
+      sql`select xmin::text as xmin from budgets where id = ${ten.C.budget}`,
+    );
+    expect(after?.xmin).toBe(c?.xmin);
+  });
 });

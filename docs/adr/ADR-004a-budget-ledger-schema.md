@@ -56,8 +56,10 @@ were left open and must be fixed before migration `0016`:
    snapshot predates the lock fails with a serialization error instead of summing stale holds;
    it refuses a blocked budget (`budget_blocked`) and admits the cap only if
    `spent + held + cap ≤ limit_micros` (`budget_exceeded`). `held` uses the wall clock for
-   expiry; `PENDING` always counts. Until `cost_entries` exists, `spent` is the full cap of the
-   month's `METERED`/`RECONCILED` reservations, an upper bound. `created_at` is the transaction
+   expiry; `PENDING` always counts. Until `cost_entries` exists (LEV-004b-3, which computes
+   `spent` by the month of each entry's `occurred_at`), `spent` is the full cap of every
+   `METERED`/`RECONCILED` reservation whatever the month, an upper bound. An app session that
+   cannot see the row's org is refused before any trigger reads, locks or writes anything. `created_at` is the transaction
    time; `expires_at` must be in the future. The app's INSERT grant on operations and
    reservations arrives with this step, and an operation without its reservation fails at
    commit.
