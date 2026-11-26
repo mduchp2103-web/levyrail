@@ -42,15 +42,14 @@ were left open and must be fixed before migration `0016`:
    `PENDING → RELEASED` is only for a provider answer that proves nothing was processed
    (`failed`, spec §4). A `released_at` that is already set never changes (release exactly
    once).
-   **Reserve in the database (LEV-004b-1b, independent review of 0018).** The insert of a
-   reservation _is_ the reserve step of spec §3, enforced by its trigger whoever inserts it:
-   it locks the budget row (`FOR UPDATE`), refuses a blocked budget (`budget_blocked`) and
-   admits the cap only if `spent + held + cap ≤ limit_micros` (`budget_exceeded`). Until
-   `cost_entries` exists, `spent` is the full cap of the month's `METERED`/`RECONCILED`
-   reservations, an upper bound. Both rows are stamped `created_at = now()`; a reservation must
-   expire after `now()`. An operation's price version must be the current one for its model,
-   and its cap must cover its token limits at that version's tier prices (`≥`, never `=`, so a
-   larger documented bound such as §6 stays valid); `max_input_tokens > 0`.
+   **Operations are capped at the documented ceiling (LEV-004b-1b, Codex review of #145).** A
+   new `model_limits` reference table (provider, model, context window, output limit; written
+   only by migrations, append-only) holds the §6 bound. An operation's `max_input_tokens` must
+   be at least the model's context window and its `max_output_tokens` at most the model's output
+   limit; its cap must cover both at the tier that input falls in (`≥`; Haiku with 4 000 output
+   tokens: 510 000 micro-USD). Its price version must be the current one; `created_at` is the
+   transaction time. The app gets INSERT on operations only together with reservations and the
+   reserve step (0019), so no write path ever lacks the budget check.
 3. **Spent.** For a budget and a period (calendar month, UTC, of the entry's `occurred_at`):
    per operation, the `reconciled` amount if one exists, otherwise the `metered` amount, plus
    any `adjustment` entries. `overage` entries are annotations of the metered amount ("over

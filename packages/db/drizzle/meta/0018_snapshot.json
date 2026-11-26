@@ -1,5 +1,5 @@
 {
-  "id": "90dca20e-3efb-4f22-8f76-546cc4826b41",
+  "id": "6373b18e-7f7c-4659-b6ea-066daab78a02",
   "prevId": "005aeb0e-84c1-4a33-b13a-e7596719b4df",
   "version": "7",
   "dialect": "postgresql",
@@ -1532,166 +1532,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.cost_reservations": {
-      "name": "cost_reservations",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "budget_id": {
-          "name": "budget_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "operation_id": {
-          "name": "operation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "amount_micros": {
-          "name": "amount_micros",
-          "type": "numeric",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'RESERVED'"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "released_at": {
-          "name": "released_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "cost_reservations_budget_idx": {
-          "name": "cost_reservations_budget_idx",
-          "columns": [
-            {
-              "expression": "budget_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "cost_reservations_org_id_organizations_id_fk": {
-          "name": "cost_reservations_org_id_organizations_id_fk",
-          "tableFrom": "cost_reservations",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "cost_reservations_budget_id_budgets_id_fk": {
-          "name": "cost_reservations_budget_id_budgets_id_fk",
-          "tableFrom": "cost_reservations",
-          "tableTo": "budgets",
-          "columnsFrom": [
-            "budget_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "cost_reservations_operation_id_model_operations_id_fk": {
-          "name": "cost_reservations_operation_id_model_operations_id_fk",
-          "tableFrom": "cost_reservations",
-          "tableTo": "model_operations",
-          "columnsFrom": [
-            "operation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "cost_reservations_operation_id_unique": {
-          "name": "cost_reservations_operation_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "operation_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "cost_reservations_amount_micros_integer": {
-          "name": "cost_reservations_amount_micros_integer",
-          "value": "\"cost_reservations\".\"amount_micros\" = trunc(\"cost_reservations\".\"amount_micros\")"
-        },
-        "cost_reservations_amount_nonnegative": {
-          "name": "cost_reservations_amount_nonnegative",
-          "value": "\"cost_reservations\".\"amount_micros\" >= 0 AND \"cost_reservations\".\"amount_micros\" < 'Infinity'"
-        },
-        "cost_reservations_status_known": {
-          "name": "cost_reservations_status_known",
-          "value": "\"cost_reservations\".\"status\" IN ('RESERVED', 'PENDING', 'METERED', 'RECONCILED', 'RELEASED')"
-        },
-        "cost_reservations_released": {
-          "name": "cost_reservations_released",
-          "value": "(\"cost_reservations\".\"status\" = 'RELEASED') = (\"cost_reservations\".\"released_at\" IS NOT NULL)"
-        },
-        "cost_reservations_times": {
-          "name": "cost_reservations_times",
-          "value": "\"cost_reservations\".\"expires_at\" > \"cost_reservations\".\"created_at\" AND \"cost_reservations\".\"expires_at\" < 'infinity'\n        AND (\"cost_reservations\".\"released_at\" IS NULL OR \"cost_reservations\".\"released_at\" >= \"cost_reservations\".\"created_at\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.evidence": {
       "name": "evidence",
       "schema": "",
@@ -2887,6 +2727,79 @@
         "legal_holds_range": {
           "name": "legal_holds_range",
           "value": "\"legal_holds\".\"held_until\" IS NULL OR \"legal_holds\".\"held_until\" > \"legal_holds\".\"held_from\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.model_limits": {
+      "name": "model_limits",
+      "schema": "",
+      "columns": {
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "context_window_tokens": {
+          "name": "context_window_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_output_tokens": {
+          "name": "max_output_tokens",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "model_limits_provider_model_pk": {
+          "name": "model_limits_provider_model_pk",
+          "columns": [
+            "provider",
+            "model"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "model_limits_positive": {
+          "name": "model_limits_positive",
+          "value": "\"model_limits\".\"context_window_tokens\" > 0 AND \"model_limits\".\"max_output_tokens\" > 0"
+        },
+        "model_limits_source_https": {
+          "name": "model_limits_source_https",
+          "value": "\"model_limits\".\"source_url\" LIKE 'https://%'"
         }
       },
       "isRLSEnabled": false

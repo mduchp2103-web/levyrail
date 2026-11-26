@@ -1841,8 +1841,31 @@ export const budgets = pgTable(
   ],
 );
 
-// LEV-004b-1b (ADR-004a §2): model operations and reservations. The cost axis (cost_events)
-// follows in 0019.
+// LEV-004b-1b (ADR-004a §2, §6): model operations, capped at the documented ceiling.
+// Reservations follow in 0019, the cost axis (cost_events) in 0020.
+
+/**
+ * The documented limits of a model (ADR-004a §6), reference data like price_versions: written
+ * only by migrations, append-only. The reservation bound is the context window, not a count.
+ */
+export const modelLimits = pgTable(
+  "model_limits",
+  {
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    contextWindowTokens: integer("context_window_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.provider, t.model] }),
+    check("model_limits_positive", sql`${t.contextWindowTokens} > 0 AND ${t.maxOutputTokens} > 0`),
+    check("model_limits_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+  ],
+);
+
 export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
 
 /** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
@@ -1885,46 +1908,5 @@ export const modelOperations = pgTable(
       sql`${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0
         AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
     ),
-  ],
-);
-
-/** The amount held on a budget for one operation; status changes only via cost_events. */
-export const costReservations = pgTable(
-  "cost_reservations",
-  {
-    id: pk(),
-    orgId: uuid("org_id")
-      .notNull()
-      .references(() => organizations.id),
-    budgetId: uuid("budget_id")
-      .notNull()
-      .references(() => budgets.id),
-    operationId: uuid("operation_id")
-      .notNull()
-      .unique()
-      .references(() => modelOperations.id),
-    amountMicros: bigNumeric("amount_micros").notNull(),
-    status: text("status").notNull().default("RESERVED"),
-    expiresAt: tstz("expires_at").notNull(),
-    releasedAt: tstz("released_at"),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    integerCheck("cost_reservations", t.amountMicros, "amount_micros"),
-    check(
-      "cost_reservations_amount_nonnegative",
-      sql`${t.amountMicros} >= 0 AND ${t.amountMicros} < 'Infinity'`,
-    ),
-    oneOf("cost_reservations", t.status, "status", COST_STATUSES),
-    check(
-      "cost_reservations_released",
-      sql`(${t.status} = 'RELEASED') = (${t.releasedAt} IS NOT NULL)`,
-    ),
-    check(
-      "cost_reservations_times",
-      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} < 'infinity'
-        AND (${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt})`,
-    ),
-    index("cost_reservations_budget_idx").on(t.budgetId, t.status),
   ],
 );
