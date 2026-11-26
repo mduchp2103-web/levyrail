@@ -3076,7 +3076,7 @@
         },
         "model_operations_sizes": {
           "name": "model_operations_sizes",
-          "value": "\"model_operations\".\"max_input_tokens\" >= 0 AND \"model_operations\".\"max_output_tokens\" > 0\n        AND \"model_operations\".\"cost_cap_micros\" > 0 AND \"model_operations\".\"cost_cap_micros\" < 'Infinity'"
+          "value": "\"model_operations\".\"max_input_tokens\" > 0 AND \"model_operations\".\"max_output_tokens\" > 0\n        AND \"model_operations\".\"cost_cap_micros\" > 0 AND \"model_operations\".\"cost_cap_micros\" < 'Infinity'"
         }
       },
       "isRLSEnabled": false
