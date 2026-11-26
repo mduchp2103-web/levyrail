@@ -1,5 +1,12 @@
 // Receipt JSON (docs/lev-002/api-spec.md §4.1–§4.2). Money: bigint micro-units in, strings out.
-import type { ActionReceipt, CostLine, CostTotal, MoneyAmount } from "@levyrail/contracts";
+import {
+  type ActionReceipt,
+  type CostLine,
+  type CostTotal,
+  type MoneyAmount,
+  PUBLIC_URL_ERRORS,
+  REST_READBACK_ERRORS,
+} from "@levyrail/contracts";
 import {
   type Db,
   actionEvents,
@@ -9,6 +16,7 @@ import {
   jobs,
   publishAttempts,
   users,
+  verificationResults,
 } from "@levyrail/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
@@ -63,7 +71,179 @@ export function costSection(
 }
 
 const iso = (d: Date) => d.toISOString();
+
 const outcomes = new Set(["succeeded", "failed", "unknown"]);
+
+// --- Verification evidence (Codex review of #128): an allowlist, never the stored JSON. ---------
+type Item = ActionReceipt["verification"]["results"][number];
+/** Own enumerable properties only, on a null-prototype copy (nothing inherited is ever read). */
+const obj = (v: unknown): Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (Object.assign(Object.create(null), Object.fromEntries(Object.entries(v))) as Record<
+        string,
+        unknown
+      >)
+    : {};
+/** True for a real calendar date and time (years 0001–9999). */
+const realDate = (y: number, mo: number, d: number, h: number, mi: number, se: number) => {
+  const day = new Date(0);
+  day.setUTCFullYear(y, mo - 1, d);
+  return (
+    y >= 1 &&
+    day.getUTCFullYear() === y &&
+    day.getUTCMonth() === mo - 1 &&
+    day.getUTCDate() === d &&
+    h <= 23 &&
+    mi <= 59 &&
+    se <= 59
+  );
+};
+const int = (v: unknown) => (Number.isSafeInteger(v) ? (v as number) : null);
+const hex64 = (v: unknown) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : null);
+/** The error codes the verifier writes, per check (apps/worker/src/verify); anything else is
+ *  "unrecognised", even when it looks like a code (Codex review of #128 at ad0ede8). */
+type RestError = (typeof REST_READBACK_ERRORS)[number];
+type PublicError = (typeof PUBLIC_URL_ERRORS)[number];
+const known = <C extends string>(codes: readonly C[], v: unknown): C | "unrecognised" | null =>
+  v === null || v === undefined
+    ? null
+    : typeof v === "string" && (codes as readonly string[]).includes(v)
+      ? (v as C)
+      : "unrecognised";
+const restCode = (v: unknown) => known<RestError>(REST_READBACK_ERRORS, v);
+const publicCode = (v: unknown) => known<PublicError>(PUBLIC_URL_ERRORS, v);
+/** Origin and path only, http(s) only, bounded; anything else → null. */
+const url = (v: unknown) => {
+  if (typeof v !== "string" || !URL.canParse(v)) return null;
+  const u = new URL(v);
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const clean = `${u.protocol}//${u.host}${u.pathname}`;
+  return clean.length <= 2048 ? clean : null;
+};
+/** RFC 3339 with a real calendar date, years 0001–9999; otherwise the fallback (row time). */
+const time = (v: unknown, fallback: string) => {
+  if (typeof v !== "string") return fallback;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/.exec(
+    v,
+  );
+  if (m === null) return fallback;
+  const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  if (!realDate(y, mo, d, h, mi, se)) return fallback;
+  const t = Date.parse(v);
+  if (Number.isNaN(t)) return fallback;
+  const out = new Date(t).toISOString();
+  return /^(?!0000)\d{4}-/.test(out) ? out : fallback; // after the offset, still 0001–9999
+};
+const status = (v: unknown) => {
+  const n = int(v);
+  return n !== null && n >= 100 && n <= 599 ? n : null;
+};
+/** WordPress `modified_gmt` (YYYY-MM-DDTHH:MM:SS, UTC) that is a real date and time. */
+const wpTime = (v: unknown) => {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/.exec(v);
+  if (m === null) return null;
+  const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  return realDate(y, mo, d, h, mi, se) ? v : null;
+};
+const pattern = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : null);
+const resultValue = (v: string) => (v === "pass" || v === "fail" ? v : "unknown");
+
+/** One receipt item from a stored row: documented fields only, typed, bounded, sanitised. */
+export function verificationItem(
+  r: {
+    id: string;
+    check: string;
+    result: string;
+    evidence: unknown;
+    /** The persisted classification (verification_results.address_class), never the JSON. */
+    addressClass: string | null;
+  },
+  checkedAt: string,
+): Item[] {
+  const e = obj(r.evidence);
+  const base = { result_id: r.id, result: resultValue(r.result), checked_at: checkedAt } as const;
+  if (r.check === "rest_readback") {
+    const c = obj(e.checks);
+    const checks =
+      typeof c.post_id === "boolean" &&
+      typeof c.published === "boolean" &&
+      typeof c.content === "boolean"
+        ? { post_id: c.post_id, published: c.published, content: c.content }
+        : null;
+    return [
+      {
+        ...base,
+        check: "rest_readback",
+        evidence: {
+          fetched_at: time(e.fetched_at, checkedAt),
+          post_id: pattern(e.post_id, /^\d{1,20}$/),
+          status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
+          modified_gmt: wpTime(e.modified_gmt),
+          content_hash: hex64(e.content_hash),
+          expected_content_hash: hex64(e.expected_content_hash),
+          checks,
+          link: url(e.link),
+          error: restCode(e.error),
+        },
+      },
+    ];
+  }
+  if (r.check === "public_url") {
+    const m = obj(e.markers);
+    const pc = m.postid_class;
+    const postidClass: boolean | "other" | null =
+      typeof pc === "boolean" ? pc : pc === "other" ? "other" : null;
+    const markers =
+      postidClass !== null && typeof m.title === "boolean"
+        ? { postid_class: postidClass, title: m.title }
+        : null;
+    // Filter first, then keep at most 5 hops in their order. A hop whose location is not a
+    // http(s) URL stays, with location null: it is the hop that explains a blocked redirect.
+    const redirects = (Array.isArray(e.redirects) ? e.redirects : [])
+      .flatMap((x) => {
+        const rr = obj(x);
+        const st = status(rr.status);
+        return st === null ? [] : [{ status: st, location: url(rr.location) }];
+      })
+      .slice(0, 5);
+    const ac = r.addressClass;
+    const bytes = int(e.body_bytes);
+    return [
+      {
+        ...base,
+        check: "public_url",
+        evidence: {
+          fetched_at: time(e.fetched_at, checkedAt),
+          url: url(e.url),
+          final_url: url(e.final_url),
+          redirects,
+          http_status: status(e.http_status),
+          address_class: ac === "public" || ac === "dev_allowed" ? ac : null,
+          body_bytes: bytes !== null && bytes >= 0 ? bytes : null,
+          body_sha256: hex64(e.body_sha256),
+          markers,
+          error: publicCode(e.error),
+        },
+      },
+    ];
+  }
+  return []; // an unknown check is never disclosed
+}
 
 /**
  * The receipt of an action the caller may see; the caller has checked ownership (§1.4) in the
@@ -120,6 +300,30 @@ export async function buildReceipt(
     )
       outcomeOf.set(d.attempt_no, d.outcome as "succeeded" | "failed" | "unknown");
   }
+  // Verification results: the rows cited by the latest verification event (LEV-003 §3), i.e.
+  // the evidence behind the current verification status, rebuilt by verificationItem().
+  const lastVerification = events.filter((e) => e.axis === "verification").at(-1);
+  const cited = (lastVerification?.data as { results?: unknown } | undefined)?.results;
+  // Only uuid-shaped ids reach the query (the trigger guarantees it; this keeps a bad row from
+  // turning a read into a 500).
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const citedIds = Array.isArray(cited)
+    ? cited.filter((x): x is string => typeof x === "string" && UUID.test(x))
+    : [];
+  const results =
+    citedIds.length === 0
+      ? []
+      : await tx
+          .select()
+          .from(verificationResults)
+          .where(
+            and(
+              eq(verificationResults.orgId, a.orgId),
+              eq(verificationResults.actionId, a.id),
+              inArray(verificationResults.id, citedIds),
+            ),
+          )
+          .orderBy(asc(verificationResults.check), asc(verificationResults.id));
   const unknown = a.executionStatus === "UNKNOWN";
   return {
     schema: "levyrail.receipt.v1",
@@ -152,7 +356,10 @@ export async function buildReceipt(
         outcome: outcomeOf.get(x.attemptNo) ?? null,
       })),
     },
-    verification: { status: a.verificationStatus, results: [] },
+    verification: {
+      status: a.verificationStatus,
+      results: results.flatMap((r) => verificationItem(r, iso(r.checkedAt))),
+    },
     cost: costSection(currency, [
       {
         kind: "publish",

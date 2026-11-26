@@ -1,8 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
+import {
+  MAX_RESPONSE_BYTES,
+  ResponseTooLarge,
+  UnexpectedStatus,
+  boundedFetch,
+} from "./bounded-fetch.js";
 import type { GenerateRequest, ModelProvider, ProviderResult } from "./provider.js";
 
-/** Largest response body read from the API (bytes). */
-const MAX_BODY_BYTES = 4 * 1024 * 1024;
 /** The SDK's own estimate of non-streaming generation time: 60 min per 128 000 output tokens. */
 const MS_PER_OUTPUT_TOKEN = (60 * 60 * 1000) / 128_000;
 /** Above this, the SDK requires streaming (10 minutes); the gateway refuses such limits. */
@@ -24,7 +28,7 @@ async function readBody(res: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > MAX_BODY_BYTES) {
+    if (bytes > MAX_RESPONSE_BYTES) {
       await reader.cancel();
       throw new Unusable("too large");
     }
@@ -43,7 +47,10 @@ const zeroOrAbsent = (v: unknown) => v === undefined || v === null || v === 0;
  * - no retry (`maxRetries: 0`) and **no redirect** (`redirect: "error"`): one request at most;
  * - every call has one deadline covering headers **and** body (an AbortSignal per request);
  * - `service_tier: "standard_only"`, no tools, no caching, no beta headers, no telemetry: only
- *   the dimensions the price table prices; a response showing any other one is `unknown`;
+ *   the dimensions the price table prices; a response showing any other one is `unknown` —
+ *   including a speed other than "standard" or an inference region other than "global", which
+ *   a workspace default could apply (Codex review of #146 at f417e76);
+ * - every response body is bounded before the SDK parses it (`boundedFetch`);
  * - the request id is read from the headers before the body, so an unusable body keeps it.
  */
 export class AnthropicProvider implements ModelProvider {
@@ -71,6 +78,7 @@ export class AnthropicProvider implements ModelProvider {
       logLevel: "off",
       openTelemetry: false,
       fetchOptions: { redirect: "error" },
+      fetch: boundedFetch(),
     });
   }
 
@@ -124,7 +132,11 @@ export class AnthropicProvider implements ModelProvider {
         (tools !== undefined &&
           tools !== null &&
           Object.values(tools).some((v) => !zeroOrAbsent(v))) ||
-        (u.service_tier !== undefined && u.service_tier !== null && u.service_tier !== "standard")
+        (u.service_tier !== undefined &&
+          u.service_tier !== null &&
+          u.service_tier !== "standard") ||
+        (u.speed !== undefined && u.speed !== null && u.speed !== "standard") ||
+        (u.inference_geo !== undefined && u.inference_geo !== null && u.inference_geo !== "global")
       )
         return { kind: "unknown", requestId, reason: "unpriced_usage" };
       const text = data.content
@@ -138,7 +150,7 @@ export class AnthropicProvider implements ModelProvider {
         usage: { inputTokens, outputTokens },
       };
     } catch (e) {
-      if (e instanceof Unusable || e instanceof SyntaxError)
+      if (e instanceof Unusable || e instanceof ResponseTooLarge || e instanceof SyntaxError)
         return { kind: "unknown", requestId, reason: "response_unusable" };
       if (signal.aborted) return { kind: "unknown", requestId, reason: "timeout" };
       const r = classify(e);
@@ -171,8 +183,17 @@ const REJECTIONS: ReadonlyMap<number, string> = new Map([
 export function classify(e: unknown): ProviderResult {
   if (e instanceof Anthropic.APIConnectionTimeoutError)
     return { kind: "unknown", requestId: null, reason: "timeout" };
-  if (e instanceof Anthropic.APIConnectionError)
+  if (e instanceof Anthropic.APIConnectionError) {
+    // A status the transport cannot carry: the SDK wraps it as a connection error; keep its id.
+    const cause = (e as { cause?: unknown }).cause;
+    if (cause instanceof UnexpectedStatus)
+      return {
+        kind: "unknown",
+        requestId: cause.requestId,
+        reason: `http_${String(cause.status)}`,
+      };
     return { kind: "unknown", requestId: null, reason: "connection_error" };
+  }
   if (e instanceof Anthropic.APIError) {
     const status: number | null = typeof e.status === "number" ? e.status : null;
     const requestId: string | null = typeof e.requestID === "string" ? e.requestID : null;

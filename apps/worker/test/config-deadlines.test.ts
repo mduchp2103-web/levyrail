@@ -1,10 +1,12 @@
-// LEV-003d (Codex and independent reviews of #121): the lease is checked against the deadlines
-// that really run — the WordPress adapter's fixed 10 s and the configured CMS timeout.
+// LEV-003d (Codex review of #121): the lease is checked against the deadlines that really run —
+// the WordPress adapter's fixed 10 s and the public check's configured timeout.
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { WordPressAdapter } from "@levyrail/cms-wordpress";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ADAPTER_DEADLINE_MS, loadConfig } from "../src/config.js";
+import { publicCheckSettings } from "../src/main.js";
+import { wordPressFactory } from "../src/wordpress.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -19,6 +21,11 @@ describe("lease against the real deadlines", () => {
     const ok = loadConfig({ LEVYRAIL_WORKER_LEASE_SECONDS: "30", LEVYRAIL_CMS_TIMEOUT_MS: "1000" });
     expect([ok.cmsTimeoutMs, ok.cmsDeadlineMs]).toEqual([1_000, 10_000]);
     expect(loadConfig({ LEVYRAIL_CMS_TIMEOUT_MS: "20000" }).cmsDeadlineMs).toBe(20_000);
+  });
+
+  it("the public-page check runs with the configured CMS timeout", () => {
+    const config = loadConfig({ LEVYRAIL_CMS_TIMEOUT_MS: "12000" });
+    expect(publicCheckSettings(config, {}).timeoutMs).toBe(12_000);
   });
 });
 
@@ -45,4 +52,12 @@ describe("the adapter's real deadline", () => {
     expect(took).toBeGreaterThanOrEqual(ADAPTER_DEADLINE_MS - 500);
     expect(took).toBeLessThan(ADAPTER_DEADLINE_MS + 2_000);
   }, 20_000);
+
+  it("a development CA is refused unless the worker's own environment is development", () => {
+    expect(() => wordPressFactory("CA", { LEVYRAIL_ENV: "production" })).toThrow(
+      "dev_ca_outside_development",
+    );
+    expect(() => wordPressFactory("CA", {})).toThrow("dev_ca_outside_development");
+    expect(() => wordPressFactory("CA", { LEVYRAIL_ENV: "development" })).not.toThrow();
+  });
 });

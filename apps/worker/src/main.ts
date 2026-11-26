@@ -3,9 +3,10 @@ import pg from "pg";
 import type { Db } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import { ConfigError, loadConfig } from "./config.js";
+import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { runLoop } from "./loop.js";
+import { wordPressFactory } from "./wordpress.js";
 
 /**
  * What the entry point prints when it stops: the message only for error types whose messages are
@@ -20,8 +21,9 @@ export function startupDiagnostic(e: unknown): string {
 
 /**
  * Process entry. Refuses to start on a bad environment (ADR-001c §4) before touching the
- * database. The CMS client of a site comes from `cmsFactory`: the WordPress adapter is wired
- * here when #77 is merged; until then this entry cannot publish and says so.
+ * database. The CMS client of a site is the WordPress adapter with the credential its
+ * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
+ * runs dispatch, reconcile and verify jobs.
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
@@ -30,11 +32,9 @@ export async function main(
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
-  if (cmsFactory === undefined)
-    throw new ConfigError("no CMS adapter wired yet (LEV-003d wires @levyrail/cms-wordpress)");
   const pool = new pg.Pool({ connectionString: url });
   const db = drizzle(pool, { schema }) as unknown as Db;
-  const cms = siteCms(envCredentialResolver(env), cmsFactory);
+  const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
   const stop = new AbortController();
   process.once("SIGTERM", () => {
     stop.abort();
@@ -49,7 +49,8 @@ export async function main(
         reader: cms,
         writer: cms,
         now: () => new Date(),
-        // Two of the longest deadlines (read + write) plus 5 s.
+        publicCheck: publicCheckSettings(config, env),
+        // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },
       config,
@@ -58,6 +59,14 @@ export async function main(
   } finally {
     await pool.end();
   }
+}
+
+/** Public-page check settings: the configured CMS timeout is its deadline (Codex, #121). */
+export function publicCheckSettings(
+  config: WorkerConfig,
+  env: Readonly<Record<string, string | undefined>>,
+) {
+  return { devPrivateHosts: new Set(config.devPrivateHosts), env, timeoutMs: config.cmsTimeoutMs };
 }
 
 if (import.meta.url === `file://${process.argv[1] ?? ""}`) {

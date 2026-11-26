@@ -2,6 +2,7 @@
 // server — never the real API. Each case counts the requests the server received.
 import { once } from "node:events";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
+import { type AddressInfo, createServer as createNetServer } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AnthropicProvider, type GenerateRequest, generationDeadlineMs } from "../src/index.js";
 
@@ -168,5 +169,106 @@ describe("configuration the transport can honour", () => {
   it("the deadline grows with max_tokens", () => {
     expect(generationDeadlineMs(100)).toBe(60_000);
     expect(generationDeadlineMs(4_000)).toBe(142_500);
+  });
+});
+
+describe("Codex review of #146 at f417e76", () => {
+  it("usage with an unpriced speed or region is unknown, never a metered success", async () => {
+    for (const usage of [
+      { input_tokens: 10, output_tokens: 5, speed: "fast" },
+      { input_tokens: 10, output_tokens: 5, inference_geo: "us" },
+    ]) {
+      handler = (_r, res) => {
+        json(res, 200, ok(usage));
+      };
+      expect(await provider().generate("claude-haiku-5-5", 16, req)).toEqual({
+        kind: "unknown",
+        requestId: "req_1",
+        reason: "unpriced_usage",
+      });
+    }
+    for (const usage of [
+      { input_tokens: 10, output_tokens: 5, speed: "standard", inference_geo: "global" },
+      { input_tokens: 10, output_tokens: 5, speed: null, inference_geo: null },
+    ]) {
+      handler = (_r, res) => {
+        json(res, 200, ok(usage));
+      };
+      expect((await provider().generate("claude-haiku-5-5", 16, req)).kind).toBe("succeeded");
+    }
+  });
+
+  it("an oversized token-count or error body is bounded before the SDK parses it", async () => {
+    const big = `{"x":"${"a".repeat(5 * 1024 * 1024)}"}`;
+    handler = (_r, res) => {
+      res.writeHead(200, { "content-type": "application/json" }).end(big);
+    };
+    await expect(provider().countTokens("claude-haiku-5-5", req)).rejects.toThrow();
+    // The class still comes from the status alone (a 400 is a documented rejection); nothing
+    // from the oversized body reaches the result.
+    for (const [status, kind] of [
+      [400, "failed"],
+      [500, "unknown"],
+    ] as const) {
+      handler = (_r, res) => {
+        json(res, status, big, "req_big");
+      };
+      hits.length = 0;
+      const r = await provider().generate("claude-haiku-5-5", 16, req);
+      expect(r.kind).toBe(kind);
+      expect(JSON.stringify(r)).not.toContain("aaaa");
+      expect(hits).toHaveLength(1);
+    }
+    // A declared length over the limit: the body is refused, the request id is kept, no resend.
+    handler = (_r, res) => {
+      res
+        .writeHead(200, {
+          "content-type": "application/json",
+          "content-length": String(Buffer.byteLength(big)),
+          "request-id": "req_declared",
+        })
+        .end(big);
+    };
+    hits.length = 0;
+    expect(await provider().generate("claude-haiku-5-5", 16, req)).toEqual({
+      kind: "unknown",
+      requestId: "req_declared",
+      reason: "response_unusable",
+    });
+    expect(hits).toHaveLength(1);
+  });
+});
+
+describe("independent review of #151 at 3499534", () => {
+  it("a final status outside 200–599 is unknown with the received request id, one hit", async () => {
+    let hits600 = 0;
+    const raw = createNetServer((sock) => {
+      sock.once("data", () => {
+        hits600 += 1;
+        sock.end(
+          "HTTP/1.1 600 Weird\r\nrequest-id: req_600\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",
+        );
+      });
+    });
+    raw.listen(0, "127.0.0.1");
+    await once(raw, "listening");
+    try {
+      const p = new AnthropicProvider(
+        {
+          ANTHROPIC_API_KEY: KEY,
+          ANTHROPIC_BASE_URL: `http://127.0.0.1:${String((raw.address() as AddressInfo).port)}`,
+          LEVYRAIL_ENV: "development",
+        },
+        () => 1_000,
+      );
+      expect(await p.generate("claude-haiku-5-5", 16, req)).toEqual({
+        kind: "unknown",
+        requestId: "req_600",
+        reason: "http_600",
+      });
+      expect(hits600).toBe(1);
+    } finally {
+      raw.close();
+    }
   });
 });
