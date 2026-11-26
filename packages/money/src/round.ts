@@ -3,9 +3,8 @@ import { type Rational, pow10, rational } from "./rational.js";
 export type RoundingMode = "half_up" | "half_even" | "down" | "up" | "half_down";
 
 /**
- * The ONLY rounding function in Levyrail. Use only where CLAUDE.md rule 1 allows rounding: up
- * when computing a cost cap (LEV-004), and for display. Metered and reconciled costs are never
- * rounded (ADR-004a §7).
+ * The ONLY rounding function in Levyrail. Use only for document-level figures
+ * (invoice and tax return totals).
  *  - down: toward zero; up: away from zero
  *  - half_up: ties away from zero; half_down: ties toward zero; half_even: ties to even
  */

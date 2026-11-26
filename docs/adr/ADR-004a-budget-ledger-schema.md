@@ -71,25 +71,6 @@ were left open and must be fixed before migration `0016`:
      an enforced prompt size limit that the provider guarantees, or another provider-documented
      ceiling — decided in a new ADR. Until then the context-window bound applies everywhere.
 
-7. **Metered cost is exact (Codex review of #131).** Hard rule 1 allows rounding only for a cost
-   cap and for display. The metered cost of a call — usage × the operation's price version — is
-   therefore an **exact rational number of micro-units** (e.g. one input token at USD 0.10/MTok =
-   1/10 micro-USD), never rounded; the cap stays rounded up. Rule 1's "bigint micro-units" holds
-   as a bigint numerator and denominator (`packages/money` `Rational`). Consequences that the
-   rest of LEV-004b must follow — this item **amends ADR-001 §4** where it says
-   `cost_entries.amount_micros`:
-   - `cost_entries` stores `metered`, `reconciled`, `adjustment` and `overage` amounts exactly,
-     as numerator and denominator (like `ledger_entries`), not as an integer;
-   - budget arithmetic (`spent + held + cap ≤ limit`, spec §3) and the overage test
-     (`metered > cap`, §4.4) compare exact rationals; the overage entry is the exact difference;
-   - a reservation's `amount_micros` stays the integer cap; it is never set to a fractional
-     metered value ("released down to metered" is a status change plus the metered ledger
-     entry, not an update of the amount);
-   - the receipt's representation of a fractional amount (api-spec §4.2 requires integer
-     strings today; whether to round per line, how the total is formed, whether num/den is
-     carried) is decided in a **new ADR before LEV-004b-4 code**; until then no fractional value
-     reaches a receipt.
-
 ## Consequences
 
 - `model_operations.price_version_id` references `price_versions.id` (text, e.g.

@@ -89,10 +89,9 @@ pricing page ([source](https://platform.claude.com/docs/en/about-claude/pricing)
    `cost_entries` unique `(operation_id, kind, source_ref)`. A duplicate or late delivery of
    the same usage inserts nothing new (`ON CONFLICT DO NOTHING`, then compare and alert if the
    numbers differ).
-2. **Metered cost** = usage × the operation's price version, **exact** — a rational number of
-   micro-units, never rounded (CLAUDE.md rule 1; ADR-004a §7) — `kind = 'metered'`,
-   `source = 'provider_usage'`. Reservation `PENDING → METERED`; the difference between cap and
-   metered cost is released in the same transaction.
+2. **Metered cost** = usage × the operation's price version, rounded up to the micro-unit,
+   `kind = 'metered'`, `source = 'provider_usage'`. Reservation `PENDING → METERED`; the
+   difference between cap and metered cost is released in the same transaction.
 3. **Unknown outcome** (timeout, connection reset after sending, ambiguous 5xx): reservation
    stays `PENDING` with its full cap held; **no automatic re-call**. Recovery is read-only:
    look up the request id if the provider returned one; otherwise the operation waits for the

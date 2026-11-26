@@ -1,4 +1,4 @@
-import { type Rational, rational, roundToScale } from "@levyrail/money";
+import { rational, roundToScale } from "@levyrail/money";
 import {
   type ModelLimits,
   type PriceVersion,
@@ -79,19 +79,4 @@ export function reservationCapMicros(
     throw new Error("maxOutputTokens must be positive and within the model's maximum");
   // The cap is computed from the pinned price version and the pinned window only.
   return costCapMicros(pinnedVersion, pinned.contextWindowTokens, maxOutputTokens);
-}
-
-/**
- * Metered cost from provider usage, **exact** (CLAUDE.md rule 1: rounding happens only for a
- * cost cap and for display; spec §4.2, ADR-004a §7): an exact rational number of micro-units,
- * never rounded. The tier follows the actual prompt length.
- */
-export function meteredMicros(
-  prices: PriceVersion,
-  usage: { readonly inputTokens: number; readonly outputTokens: number },
-): Rational {
-  const input = tokens(usage.inputTokens, "inputTokens");
-  const output = tokens(usage.outputTokens, "outputTokens");
-  const tier = tierFor(prices, usage.inputTokens);
-  return rational(input * tier.inputMicrosPerMTok + output * tier.outputMicrosPerMTok, PER_MTOK);
 }
