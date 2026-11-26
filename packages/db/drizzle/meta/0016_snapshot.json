@@ -1,5 +1,5 @@
 {
-  "id": "5562c545-c48d-4cab-8071-a3f575a06d39",
+  "id": "39f7d510-e843-4364-8d55-cce32308150a",
   "prevId": "f9456ecf-fdf3-4b59-b6a6-46b05aeff16c",
   "version": "7",
   "dialect": "postgresql",
@@ -1310,7 +1310,7 @@
         },
         "budgets_limit_nonnegative": {
           "name": "budgets_limit_nonnegative",
-          "value": "\"budgets\".\"limit_micros\" >= 0"
+          "value": "\"budgets\".\"limit_micros\" >= 0 AND \"budgets\".\"limit_micros\" < 'Infinity'"
         },
         "budgets_period_known": {
           "name": "budgets_period_known",
@@ -3877,6 +3877,13 @@
           "type": "numeric",
           "primaryKey": false,
           "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
@@ -3939,7 +3946,7 @@
         },
         "price_tiers_prices_nonnegative": {
           "name": "price_tiers_prices_nonnegative",
-          "value": "\"price_tiers\".\"input_micros_per_mtok\" >= 0 AND \"price_tiers\".\"output_micros_per_mtok\" >= 0"
+          "value": "\"price_tiers\".\"input_micros_per_mtok\" >= 0 AND \"price_tiers\".\"output_micros_per_mtok\" >= 0\n        AND \"price_tiers\".\"input_micros_per_mtok\" < 'Infinity' AND \"price_tiers\".\"output_micros_per_mtok\" < 'Infinity'"
         }
       },
       "isRLSEnabled": false
@@ -4007,9 +4014,23 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "price_versions_model_from_key": {
+          "name": "price_versions_model_from_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "provider",
+            "model",
+            "effective_from"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
+        "price_versions_provider_known": {
+          "name": "price_versions_provider_known",
+          "value": "\"price_versions\".\"provider\" IN ('anthropic')"
+        },
         "price_versions_currency_code": {
           "name": "price_versions_currency_code",
           "value": "\"price_versions\".\"currency\" ~ '^[A-Z]{3}$'"
@@ -4017,6 +4038,10 @@
         "price_versions_source_https": {
           "name": "price_versions_source_https",
           "value": "\"price_versions\".\"source_url\" LIKE 'https://%'"
+        },
+        "price_versions_named": {
+          "name": "price_versions_named",
+          "value": "\"price_versions\".\"model\" <> '' AND \"price_versions\".\"checked_by\" <> ''"
         }
       },
       "isRLSEnabled": false

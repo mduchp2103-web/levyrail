@@ -1760,8 +1760,11 @@ export const priceVersions = pgTable(
     recordedAt: recordedAt(),
   },
   (t) => [
+    unique("price_versions_model_from_key").on(t.provider, t.model, t.effectiveFrom),
+    oneOf("price_versions", t.provider, "provider", ["anthropic"]),
     check("price_versions_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("price_versions_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+    check("price_versions_named", sql`${t.model} <> '' AND ${t.checkedBy} <> ''`),
   ],
 );
 
@@ -1777,6 +1780,7 @@ export const priceTiers = pgTable(
     maxPromptTokens: integer("max_prompt_tokens"),
     inputMicrosPerMtok: bigNumeric("input_micros_per_mtok").notNull(),
     outputMicrosPerMtok: bigNumeric("output_micros_per_mtok").notNull(),
+    recordedAt: recordedAt(),
   },
   (t) => [
     unique("price_tiers_version_bound_key").on(t.priceVersionId, t.maxPromptTokens),
@@ -1789,9 +1793,11 @@ export const priceTiers = pgTable(
       "price_tiers_bound_positive",
       sql`${t.maxPromptTokens} IS NULL OR ${t.maxPromptTokens} > 0`,
     ),
+    // NaN and Infinity pass an integer check; refuse them explicitly (finite, ≥ 0).
     check(
       "price_tiers_prices_nonnegative",
-      sql`${t.inputMicrosPerMtok} >= 0 AND ${t.outputMicrosPerMtok} >= 0`,
+      sql`${t.inputMicrosPerMtok} >= 0 AND ${t.outputMicrosPerMtok} >= 0
+        AND ${t.inputMicrosPerMtok} < 'Infinity' AND ${t.outputMicrosPerMtok} < 'Infinity'`,
     ),
   ],
 );
@@ -1815,7 +1821,10 @@ export const budgets = pgTable(
   (t) => [
     unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
     integerCheck("budgets", t.limitMicros, "limit_micros"),
-    check("budgets_limit_nonnegative", sql`${t.limitMicros} >= 0`),
+    check(
+      "budgets_limit_nonnegative",
+      sql`${t.limitMicros} >= 0 AND ${t.limitMicros} < 'Infinity'`,
+    ),
     oneOf("budgets", t.period, "period", ["month"]),
     check("budgets_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
