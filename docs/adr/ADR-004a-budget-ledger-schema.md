@@ -1,6 +1,6 @@
 # ADR-004a — Budget, reservation and usage ledger: schema details
 
-- Status: **Accepted** (Brief 30-A A5; amends ADR-004 and ADR-001 §4/§9 where they were silent)
+- Status: **Accepted** (Brief 30-A A5; amends ADR-004 and ADR-001 §4/§9 where they were silent; §6 founder decision 26/11/2026)
 - Date: 2026-11-25
 - Ticket: LEV-004b · F-IDs: F03
 - Builds on: ADR-001 §3, §4, §9; ADR-004; `docs/lev-004/spec.md` §3–§5
@@ -55,6 +55,25 @@ were left open and must be fixed before migration `0016`:
    append-only rules, the seed price version); b-2 reserve and release (`FOR UPDATE`, expiry,
    concurrency on real PostgreSQL); b-3 usage, metering, overage and reconciliation; b-4 the
    receipt's four values (ADR-004 §1). Wiring into content generation comes after.
+
+6. **Reservation bound (founder decision, 26/11/2026).** The provider documents its token
+   count as an estimate, so it cannot bound a call's cost. The reservation uses the only
+   documented bound: the model's **context window** (the API refuses larger input with a 400
+   before any processing), priced at that length's tier, plus `max_tokens` at that tier's output
+   price (`docs/lev-004/spec.md` §2). For `claude-haiku-5-5` (1 000 000-token window, > 100K
+   tier: USD 0.50 / 2.50 per MTok) and `max_tokens` 4 000: **510 000 micro-USD (USD 0.51) held
+   per call**.
+   - A hold is not spend: once usage is recorded the reservation is released down to the
+     metered cost (typically a fraction of a cent). Real cost is unchanged.
+   - The demo budget **stays at USD 10/month** (`limit_micros = 10 000 000`): at most
+     **19 calls can be held at once** (19 × 510 000 = 9 690 000 ≤ 10 000 000; a 20th is refused
+     with `budget_exceeded` until a hold is released or metered).
+   - A call whose outcome is **unknown keeps its full hold** (`PENDING`) until reconciliation or
+     an operator decision (spec §4.3); it is never released by guess.
+   - **Note for LEV-008 (per-customer quotas).** Small free per-customer quotas cannot carry a
+     USD 0.51 hold per call. Before beta they need a tighter, **documented** bound — for example
+     an enforced prompt size limit that the provider guarantees, or another provider-documented
+     ceiling — decided in a new ADR. Until then the context-window bound applies everywhere.
 
 ## Consequences
 

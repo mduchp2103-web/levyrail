@@ -25,8 +25,16 @@ loop:
 
 Configuration (environment only): `LEVYRAIL_WORKER_LEASE_SECONDS` (default 60),
 `LEVYRAIL_WORKER_POLL_MS` (1000), `LEVYRAIL_WORKER_BATCH` (10),
-`LEVYRAIL_CMS_TIMEOUT_MS` (15000). Startup refuses `LEASE_SECONDS * 1000 < 3 * CMS_TIMEOUT_MS`,
-so a CMS call ends well before its lease, and applies the `LEVYRAIL_ENV` checks of ADR-001c §4.
+`LEVYRAIL_CMS_TIMEOUT_MS` (15000). The longest single request
+is `DEADLINE = max(CMS_TIMEOUT_MS, 10 000)`, the WordPress adapter having its own fixed 10 s.
+Startup refuses `LEASE_SECONDS * 1000 < 3 * DEADLINE` and applies the `LEVYRAIL_ENV` checks of
+ADR-001c §4. A job of a claimed batch starts only if `2 * DEADLINE + 5 s` of its lease is left;
+otherwise it is left untouched (no read, no attempt) and handed out again when the lease ends.
+On SIGTERM the running job finishes, so the stop grace period must be at least the job budget,
+`2 * DEADLINE + 5 s` (35 s with the defaults; the container setting is infra's). The remaining-lease
+check uses the worker's clock, which `claim_jobs` and `assert_job_claim` also use: workers' clocks
+must be synchronised (NTP). Skew cannot cause a second write (the claim token fences it), but it
+can turn a deferred job into a lost claim and an UNKNOWN that needs reconciliation.
 
 ### 1.1 Dispatch job
 
