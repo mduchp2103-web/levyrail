@@ -17,6 +17,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq, sql } from "drizzle-orm";
+import { type VerifyDeps, runVerify } from "./verify/run.js";
 
 /**
  * One job at a time, one short transaction per database phase (ADR-001c §2, LEV-003 spec §1):
@@ -30,9 +31,14 @@ export interface WorkerDeps {
   /** Called after T1 committed and right before the writer (tests observe the attempt here). */
   readonly beforeWrite?: (job: ClaimedJob) => Promise<void>;
   /**
-   * Time one job may still need when it starts (two CMS requests plus database phases). A job
-   * claimed in a batch starts only if this much of its lease is left; otherwise it is left
-   * untouched and handed out again when the lease ends (independent review of #121, B1).
+   * Settings of the public-page check (LEV-003c). A worker without them does not claim `verify`
+   * jobs, which then wait for one that has them; the entry point always sets them.
+   */
+  readonly publicCheck?: VerifyDeps["publicCheck"];
+  /**
+   * Time one job may still need when it starts (two CMS/public requests plus database phases).
+   * A job claimed in a batch starts only if this much of its lease is left; otherwise it is
+   * left untouched and handed out again when the lease ends (independent review of #121, B1).
    * Default: 2 × the adapter deadline + 5 s.
    */
   readonly jobBudgetMs?: number;
@@ -158,19 +164,30 @@ export async function runReconcile(
   return withOrg(deps.db, job.orgId, (tx) => recordReconcile(tx, job, read, deps.now()));
 }
 
-/** Job kinds this worker runs. Verify jobs stay queued until the verifier lands (LEV-003c). */
-export const WORKER_KINDS = ["dispatch", "reconcile"] as const;
+/** Job kinds a worker runs: `verify` too once it has the public-check settings (LEV-003d). */
+export const WORKER_KINDS = ["dispatch", "reconcile", "verify"] as const;
+
+export const kindsFor = (deps: WorkerDeps) =>
+  deps.publicCheck === undefined ? WORKER_KINDS.filter((k) => k !== "verify") : [...WORKER_KINDS];
+
+/** Runs one claimed job of any kind; the verify job is read-only towards the CMS. */
+export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string> {
+  if (job.kind === "dispatch") return runDispatch(deps, job);
+  if (job.kind === "reconcile") return runReconcile(deps, job);
+  if (deps.publicCheck === undefined) return "skipped"; // never claimed without the settings
+  return runVerify({ ...deps, publicCheck: deps.publicCheck }, job);
+}
 
 /** One poll: claim due jobs of the kinds this worker runs, and run each that still has time. */
 export async function tick(deps: WorkerDeps, leaseSeconds: number, batch: number) {
   assertJobBudget(deps, leaseSeconds);
   const claimedAt = deps.now();
-  const claimed = await claimJobs(deps.db, claimedAt, leaseSeconds, batch, WORKER_KINDS);
+  const claimed = await claimJobs(deps.db, claimedAt, leaseSeconds, batch, kindsFor(deps));
   const out: { job: ClaimedJob; result: string }[] = [];
-  for (const job of claimed) {
-    if (!enoughLeaseLeft(deps, claimedAt, leaseSeconds)) out.push({ job, result: "deferred" });
-    else if (job.kind === "dispatch") out.push({ job, result: await runDispatch(deps, job) });
-    else out.push({ job, result: await runReconcile(deps, job) });
-  }
+  for (const job of claimed)
+    out.push({
+      job,
+      result: enoughLeaseLeft(deps, claimedAt, leaseSeconds) ? await runJob(deps, job) : "deferred",
+    });
   return out;
 }
