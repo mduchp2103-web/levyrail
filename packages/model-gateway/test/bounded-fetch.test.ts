@@ -1,6 +1,14 @@
 // LEV-004a-2: response bodies bounded before parsing; status and headers always kept.
-import { describe, expect, it } from "vitest";
-import { ResponseTooLarge, boundedFetch } from "../src/index.js";
+import { once } from "node:events";
+import { type Server, createServer } from "node:http";
+import {
+  type AddressInfo,
+  type Server as NetServer,
+  createServer as createNetServer,
+} from "node:net";
+import { gzipSync } from "node:zlib";
+import { afterAll, describe, expect, it } from "vitest";
+import { ResponseTooLarge, UnexpectedStatus, boundedFetch } from "../src/index.js";
 
 const MiB = 1024 * 1024;
 /** A fake fetch answering one response built by make; counts calls. */
@@ -105,5 +113,57 @@ describe("boundedFetch", () => {
     );
     const res = await boundedFetch(4 * MiB, f)("http://x.invalid/");
     expect((await res.arrayBuffer()).byteLength).toBe(4 * MiB);
+  });
+});
+
+// Through the real network stack (undici + local servers), independent review at 3499534.
+describe("boundedFetch over a real connection", () => {
+  const servers: { close: () => void }[] = [];
+  afterAll(() => {
+    for (const s of servers) s.close();
+  });
+  const listen = async (srv: Server | NetServer) => {
+    srv.listen(0, "127.0.0.1");
+    await once(srv, "listening");
+    servers.push(srv);
+    return `http://127.0.0.1:${String((srv.address() as AddressInfo).port)}/`;
+  };
+
+  it("a final status outside 200–599 throws UnexpectedStatus with the status and request id", async () => {
+    const url = await listen(
+      createNetServer((sock) => {
+        sock.once("data", () => {
+          sock.end(
+            "HTTP/1.1 600 Weird\r\nrequest-id: req_600\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok",
+          );
+        });
+      }),
+    );
+    const err = await boundedFetch()(url).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(UnexpectedStatus);
+    expect(err).toMatchObject({ status: 600, requestId: "req_600" });
+  });
+
+  it("a gzip body is bounded by its decompressed size; the request id is kept", async () => {
+    const bomb = gzipSync(Buffer.alloc(64 * MiB));
+    const url = await listen(
+      createServer((_req, res) => {
+        res
+          .writeHead(200, {
+            "content-type": "application/json",
+            "content-encoding": "gzip",
+            "content-length": String(bomb.byteLength),
+            "request-id": "req_gz",
+          })
+          .end(bomb);
+      }),
+    );
+    const res = await boundedFetch(4 * MiB)(url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("request-id")).toBe("req_gz");
+    await expect(res.arrayBuffer()).rejects.toBeInstanceOf(ResponseTooLarge);
   });
 });

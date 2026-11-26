@@ -13,6 +13,21 @@ export class ResponseTooLarge extends Error {
   }
 }
 
+/**
+ * The provider answered a final status `Response` cannot carry (outside 200–599). The body is
+ * dropped; the status and request id are kept here so an unknown outcome can still be reconciled
+ * (independent review of #151 at 3499534).
+ */
+export class UnexpectedStatus extends Error {
+  constructor(
+    readonly status: number,
+    readonly requestId: string | null,
+  ) {
+    super(`unexpected response status ${String(status)}`);
+    this.name = "UnexpectedStatus";
+  }
+}
+
 /** A body that fails on first read, for a response whose declared length is over the limit. */
 const refusedBody = () =>
   new ReadableStream<Uint8Array>({
@@ -30,6 +45,10 @@ const refusedBody = () =>
 export function boundedFetch(limit = MAX_RESPONSE_BYTES, base: typeof fetch = fetch): typeof fetch {
   return async (input, init) => {
     const res = await base(input, init);
+    if (res.status < 200 || res.status > 599) {
+      void res.body?.cancel().catch(() => undefined);
+      throw new UnexpectedStatus(res.status, res.headers.get("request-id"));
+    }
     if (res.body === null) return res;
     const keep = { status: res.status, statusText: res.statusText, headers: res.headers };
     const declared = Number(res.headers.get("content-length") ?? "0");
