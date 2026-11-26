@@ -46,9 +46,9 @@ export const HAIKU_5_5_V1: PriceVersion = {
  * never a cheaper one (spec §2).
  */
 export function tierFor(prices: PriceVersion, inputTokens: number | undefined): PriceTier {
+  assertPriceVersion(prices);
   const last = prices.tiers[prices.tiers.length - 1];
-  if (last === undefined || last.maxPromptTokens !== null)
-    throw new Error("price version must end with an unbounded tier");
+  if (last === undefined) throw new Error("price version must end with an unbounded tier");
   if (inputTokens === undefined) return last;
   return (
     prices.tiers.find((t) => t.maxPromptTokens === null || inputTokens <= t.maxPromptTokens) ?? last
@@ -79,11 +79,16 @@ export const HAIKU_5_5_LIMITS: ModelLimits = {
 };
 
 /**
- * Refuses a malformed version: tiers ascending by bound, exactly one unbounded tier (the last),
- * prices that never fall as the bound grows (so the last tier is the most expensive), all
- * non-negative — the same shape migration 0016 enforces in the database.
+ * Refuses a malformed version: named, ISO currency, https source; tiers ascending by bound,
+ * bounds positive integers that fit the database column (int4), exactly one unbounded tier (the
+ * last), prices that never fall as the bound grows (so the last tier is the most expensive), all
+ * non-negative — the shape the price tables enforce in the database (LEV-004b-1a).
  */
 export function assertPriceVersion(prices: PriceVersion): void {
+  if (prices.id === "" || prices.model === "" || prices.checkedBy === "")
+    throw new Error("price version must be named");
+  if (!/^[A-Z]{3}$/.test(prices.currency) || !prices.sourceUrl.startsWith("https://"))
+    throw new Error("price version needs an ISO currency and an https source");
   const t = prices.tiers;
   const last = t[t.length - 1];
   if (last === undefined || last.maxPromptTokens !== null)
@@ -94,8 +99,9 @@ export function assertPriceVersion(prices: PriceVersion): void {
     if (cur === undefined) continue;
     if (cur.inputMicrosPerMTok < 0n || cur.outputMicrosPerMTok < 0n)
       throw new Error("price version has a negative price");
-    if (i < t.length - 1 && (cur.maxPromptTokens === null || cur.maxPromptTokens <= 0))
-      throw new Error("only the last tier may be unbounded; bounds are positive");
+    const b = cur.maxPromptTokens;
+    if (i < t.length - 1 && (b === null || !Number.isSafeInteger(b) || b <= 0 || b > 2_147_483_647))
+      throw new Error("only the last tier may be unbounded; bounds are positive int4 integers");
     if (prev !== undefined) {
       if ((prev.maxPromptTokens ?? Infinity) >= (cur.maxPromptTokens ?? Infinity))
         throw new Error("tiers must be ascending by bound");
@@ -106,4 +112,13 @@ export function assertPriceVersion(prices: PriceVersion): void {
         throw new Error("prices must not fall as the bound grows");
     }
   }
+}
+
+/** Refuses limits that could make the cap smaller than a real request: positive safe integers. */
+export function assertModelLimits(limits: ModelLimits): void {
+  const ok = (n: number) => Number.isSafeInteger(n) && n > 0;
+  if (limits.model === "" || !ok(limits.contextWindowTokens) || !ok(limits.maxOutputTokens))
+    throw new Error("model limits must name a model and be positive integers");
+  if (!limits.sourceUrl.startsWith("https://") || limits.checkedAt === "")
+    throw new Error("model limits need an https source and a check date");
 }

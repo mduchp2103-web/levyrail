@@ -79,3 +79,50 @@ describe("cost cap", () => {
     expect(meteredMicros(HAIKU_5_5_V1, { inputTokens: 100_001, outputTokens: 0 })).toBe(50_001n);
   });
 });
+
+describe("validation (independent review of ca589d6)", () => {
+  const t = (b: number | null, i: bigint, o: bigint) => ({
+    maxPromptTokens: b,
+    inputMicrosPerMTok: i,
+    outputMicrosPerMTok: o,
+  });
+  it("tier bounds are positive int4 integers; versions are named, ISO currency, https source", () => {
+    for (const bound of [Number.NaN, 100_000.5, 2 ** 60, 0, -5])
+      expect(() => {
+        assertPriceVersion({ ...HAIKU_5_5_V1, tiers: [t(bound, 1n, 1n), t(null, 1n, 1n)] });
+      }).toThrow();
+    for (const over of [
+      { id: "" },
+      { model: "" },
+      { checkedBy: "" },
+      { currency: "usd" },
+      { sourceUrl: "http://x" },
+    ])
+      expect(() => {
+        assertPriceVersion({ ...HAIKU_5_5_V1, ...over } as PriceVersion);
+      }).toThrow();
+  });
+
+  it("tierFor refuses an unsorted table instead of picking a cheaper tier", () => {
+    const unsorted = {
+      ...HAIKU_5_5_V1,
+      tiers: [t(200, 99n, 99n), t(100, 1n, 1n), t(null, 99n, 99n)],
+    };
+    expect(() => tierFor(unsorted, 150)).toThrow();
+  });
+
+  it("model limits must be positive integers: a window of 0 can never shrink the cap", () => {
+    for (const over of [
+      { contextWindowTokens: 0 },
+      { contextWindowTokens: Number.NaN },
+      { maxOutputTokens: -1 },
+      { model: "" },
+      { sourceUrl: "http://x" },
+    ])
+      expect(() =>
+        reservationCapMicros(HAIKU_5_5_V1, { ...HAIKU_5_5_LIMITS, ...over }, 4_000),
+      ).toThrow();
+    for (const n of [Number.NaN, 1.5, Number.POSITIVE_INFINITY])
+      expect(() => reservationCapMicros(HAIKU_5_5_V1, HAIKU_5_5_LIMITS, n)).toThrow();
+  });
+});
