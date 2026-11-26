@@ -290,4 +290,30 @@ describePg("reservations and the reserve step (real Postgres)", () => {
     );
     expect(after?.xmin).toBe(c?.xmin);
   });
+
+  it("a hold that expires while waiting for the budget lock is refused; its operation rolls back", async () => {
+    const count = async () =>
+      (
+        await queryRows<{ n: number }>(
+          pgx.admin,
+          sql`select count(*)::int as n from model_operations where org_id = ${ten.A.org}`,
+        )
+      )[0]?.n;
+    const before = await count();
+    let release: () => void = () => undefined;
+    const holding = new Promise<void>((r) => {
+      release = r;
+    });
+    const locker = pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from budgets where id = ${ten.A.budget} for update`);
+      await holding;
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const attempt = reserved("A", HOLD, { expiresAt: new Date(Date.now() + 500) });
+    await new Promise((r) => setTimeout(r, 900)); // the hold expires while the insert waits
+    release();
+    await locker;
+    await expectDbError(attempt, /expires in the future/);
+    expect(await count()).toBe(before);
+  });
 });

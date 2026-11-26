@@ -81,14 +81,11 @@ DECLARE
   pv_currency text;
   spent numeric;
   held numeric;
+  t timestamptz;
 BEGIN
   NEW.created_at := now();
   IF NEW.status <> 'RESERVED' OR NEW.released_at IS NOT NULL THEN
     RAISE EXCEPTION 'cost_reservations: a new reservation starts RESERVED'
-      USING ERRCODE = 'check_violation';
-  END IF;
-  IF (NEW.expires_at > clock_timestamp()) IS NOT TRUE THEN
-    RAISE EXCEPTION 'cost_reservations: a new reservation expires in the future'
       USING ERRCODE = 'check_violation';
   END IF;
   SELECT * INTO op FROM model_operations WHERE id = NEW.operation_id;
@@ -98,6 +95,14 @@ BEGIN
   END IF;
   SELECT * INTO b FROM budgets WHERE id = NEW.budget_id FOR UPDATE;
   UPDATE budgets SET limit_micros = limit_micros WHERE id = b.id;
+  -- One wall-clock instant, taken after the lock (a lock wait may outlast a short hold): the new
+  -- hold must still be live then, and existing holds are counted live as of the same instant
+  -- (Codex review at 46453f1).
+  t := clock_timestamp();
+  IF (NEW.expires_at > t) IS NOT TRUE THEN
+    RAISE EXCEPTION 'cost_reservations: a new reservation expires in the future'
+      USING ERRCODE = 'check_violation';
+  END IF;
   SELECT currency INTO pv_currency FROM price_versions WHERE id = op.price_version_id;
   IF b.currency IS DISTINCT FROM pv_currency THEN
     RAISE EXCEPTION 'cost_reservations: the budget currency differs from the price currency'
@@ -114,7 +119,7 @@ BEGIN
   -- its full hold after expiry (spec §3, §4.3).
   SELECT
     coalesce(sum(amount_micros) FILTER (WHERE status IN ('METERED', 'RECONCILED')), 0),
-    coalesce(sum(amount_micros) FILTER (WHERE (status = 'RESERVED' AND expires_at > clock_timestamp())
+    coalesce(sum(amount_micros) FILTER (WHERE (status = 'RESERVED' AND expires_at > t)
       OR status = 'PENDING'), 0)
     INTO spent, held
     FROM cost_reservations WHERE budget_id = b.id;
