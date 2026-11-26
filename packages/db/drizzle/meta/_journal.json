@@ -162,6 +162,13 @@
       "when": 1795733815828,
       "tag": "0022_usage_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795733887037,
+      "tag": "0023_quote_event_null",
+      "breakpoints": true
     }
   ]
 }
