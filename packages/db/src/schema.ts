@@ -1740,3 +1740,103 @@ export const publishAttempts = pgTable(
     index("publish_attempts_post_idx").on(t.siteId, t.postId),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// LEV-004b-1a (ADR-004, ADR-004a §1): versioned prices. Money is bigint micro-units of one
+// currency (numeric, integer-checked).
+
+/** Versioned price table: reference data, append-only, no RLS (ADR-004a §1). */
+export const priceVersions = pgTable(
+  "price_versions",
+  {
+    id: text("id").primaryKey(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    currency: text("currency").notNull(),
+    effectiveFrom: tstz("effective_from").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    checkedBy: text("checked_by").notNull(),
+    /** Set by the database (trigger), whatever the caller sends: the insert's transaction time. */
+    recordedAt: recordedAt(),
+    /**
+     * Set by the database (trigger): the top-level transaction id that created the version
+     * (`pg_current_xact_id()`, the same inside savepoints, unique per transaction). Tiers are
+     * accepted only in that transaction — the version is sealed at commit (ADR-004a §1).
+     */
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
+  },
+  (t) => [
+    unique("price_versions_model_from_key").on(t.provider, t.model, t.effectiveFrom),
+    oneOf("price_versions", t.provider, "provider", ["anthropic"]),
+    check("price_versions_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("price_versions_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+    check("price_versions_named", sql`${t.model} <> '' AND ${t.checkedBy} <> ''`),
+  ],
+);
+
+/** One row per prompt-length tier; exactly one unbounded tier per version. */
+export const priceTiers = pgTable(
+  "price_tiers",
+  {
+    id: pk(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    /** Inclusive upper bound of the prompt length; null = no bound. */
+    maxPromptTokens: integer("max_prompt_tokens"),
+    inputMicrosPerMtok: bigNumeric("input_micros_per_mtok").notNull(),
+    outputMicrosPerMtok: bigNumeric("output_micros_per_mtok").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("price_tiers_version_bound_key").on(t.priceVersionId, t.maxPromptTokens),
+    uniqueIndex("price_tiers_one_unbounded")
+      .on(t.priceVersionId)
+      .where(sql`${t.maxPromptTokens} IS NULL`),
+    integerCheck("price_tiers", t.inputMicrosPerMtok, "input_micros_per_mtok"),
+    integerCheck("price_tiers", t.outputMicrosPerMtok, "output_micros_per_mtok"),
+    check(
+      "price_tiers_bound_positive",
+      sql`${t.maxPromptTokens} IS NULL OR ${t.maxPromptTokens} > 0`,
+    ),
+    // NaN and Infinity pass an integer check; refuse them explicitly (finite, ≥ 0).
+    check(
+      "price_tiers_prices_nonnegative",
+      sql`${t.inputMicrosPerMtok} >= 0 AND ${t.outputMicrosPerMtok} >= 0
+        AND ${t.inputMicrosPerMtok} < 'Infinity' AND ${t.outputMicrosPerMtok} < 'Infinity'`,
+    ),
+  ],
+);
+
+// LEV-004b-1a2 (ADR-004a §4): budgets, operator data.
+/** One budget per client org, currency and period (calendar month, UTC). */
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    currency: text("currency").notNull(),
+    limitMicros: bigNumeric("limit_micros").notNull(),
+    period: text("period").notNull().default("month"),
+    /** Set with an overage; only the operator role clears it (ADR-004a §4). */
+    blockedAt: tstz("blocked_at"),
+    blockedReason: text("blocked_reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
+    integerCheck("budgets", t.limitMicros, "limit_micros"),
+    check(
+      "budgets_limit_nonnegative",
+      sql`${t.limitMicros} >= 0 AND ${t.limitMicros} < 'Infinity'`,
+    ),
+    oneOf("budgets", t.period, "period", ["month"]),
+    check("budgets_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
+  ],
+);
