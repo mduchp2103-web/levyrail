@@ -1842,7 +1842,7 @@ export const budgets = pgTable(
 );
 
 // LEV-004b-1b (ADR-004a §2, §6): model operations, capped at the documented ceiling.
-// Reservations follow in 0019, the cost axis (cost_events) in 0020.
+// Reservations and the reserve step: 0019. The cost axis (cost_events): 0020.
 
 /**
  * The documented limits of a model (ADR-004a §6), reference data like price_versions: written
@@ -1908,5 +1908,45 @@ export const modelOperations = pgTable(
       sql`${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0
         AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
     ),
+  ],
+);
+/** The amount held on a budget for one operation; status changes only via cost_events. */
+export const costReservations = pgTable(
+  "cost_reservations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .unique()
+      .references(() => modelOperations.id),
+    amountMicros: bigNumeric("amount_micros").notNull(),
+    status: text("status").notNull().default("RESERVED"),
+    expiresAt: tstz("expires_at").notNull(),
+    releasedAt: tstz("released_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    integerCheck("cost_reservations", t.amountMicros, "amount_micros"),
+    check(
+      "cost_reservations_amount_nonnegative",
+      sql`${t.amountMicros} >= 0 AND ${t.amountMicros} < 'Infinity'`,
+    ),
+    oneOf("cost_reservations", t.status, "status", COST_STATUSES),
+    check(
+      "cost_reservations_released",
+      sql`(${t.status} = 'RELEASED') = (${t.releasedAt} IS NOT NULL)`,
+    ),
+    check(
+      "cost_reservations_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} < 'infinity'
+        AND (${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt})`,
+    ),
+    index("cost_reservations_budget_idx").on(t.budgetId, t.status),
   ],
 );
