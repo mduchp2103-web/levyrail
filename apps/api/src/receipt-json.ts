@@ -75,8 +75,28 @@ const outcomes = new Set(["succeeded", "failed", "unknown"]);
 
 // --- Verification evidence (Codex review of #128): an allowlist, never the stored JSON. ---------
 type Item = ActionReceipt["verification"]["results"][number];
+/** Own enumerable properties only, on a null-prototype copy (nothing inherited is ever read). */
 const obj = (v: unknown): Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (Object.assign(Object.create(null), Object.fromEntries(Object.entries(v))) as Record<
+        string,
+        unknown
+      >)
+    : {};
+/** True for a real calendar date and time (years 0001–9999). */
+const realDate = (y: number, mo: number, d: number, h: number, mi: number, se: number) => {
+  const day = new Date(0);
+  day.setUTCFullYear(y, mo - 1, d);
+  return (
+    y >= 1 &&
+    day.getUTCFullYear() === y &&
+    day.getUTCMonth() === mo - 1 &&
+    day.getUTCDate() === d &&
+    h <= 23 &&
+    mi <= 59 &&
+    se <= 59
+  );
+};
 const int = (v: unknown) => (Number.isSafeInteger(v) ? (v as number) : null);
 const hex64 = (v: unknown) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : null);
 /** The error codes the verifier writes, per check (apps/worker/src/verify); anything else is
@@ -114,25 +134,30 @@ const time = (v: unknown, fallback: string) => {
     number,
     number,
   ];
-  const day = new Date(Date.UTC(y, mo - 1, d));
-  if (
-    y < 1 ||
-    day.getUTCFullYear() !== y ||
-    day.getUTCMonth() !== mo - 1 ||
-    day.getUTCDate() !== d ||
-    h > 23 ||
-    mi > 59 ||
-    se > 59
-  )
-    return fallback;
+  if (!realDate(y, mo, d, h, mi, se)) return fallback;
   const t = Date.parse(v);
   if (Number.isNaN(t)) return fallback;
   const out = new Date(t).toISOString();
-  return /^\d{4}-/.test(out) ? out : fallback; // the shift by an offset must stay in 0001–9999
+  return /^(?!0000)\d{4}-/.test(out) ? out : fallback; // after the offset, still 0001–9999
 };
 const status = (v: unknown) => {
   const n = int(v);
   return n !== null && n >= 100 && n <= 599 ? n : null;
+};
+/** WordPress `modified_gmt` (YYYY-MM-DDTHH:MM:SS, UTC) that is a real date and time. */
+const wpTime = (v: unknown) => {
+  if (typeof v !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/.exec(v);
+  if (m === null) return null;
+  const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  return realDate(y, mo, d, h, mi, se) ? v : null;
 };
 const pattern = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : null);
 const resultValue = (v: string) => (v === "pass" || v === "fail" ? v : "unknown");
@@ -167,7 +192,7 @@ export function verificationItem(
           fetched_at: time(e.fetched_at, checkedAt),
           post_id: pattern(e.post_id, /^\d{1,20}$/),
           status: pattern(e.status, /^[a-z0-9_-]{1,32}$/),
-          modified_gmt: pattern(e.modified_gmt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/),
+          modified_gmt: wpTime(e.modified_gmt),
           content_hash: hex64(e.content_hash),
           expected_content_hash: hex64(e.expected_content_hash),
           checks,

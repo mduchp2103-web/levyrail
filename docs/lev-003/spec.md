@@ -125,7 +125,7 @@ Migration `0015_verification` (LEV-003b) adds `verification_results` as sketched
   "expected_content_hash": "<cmsContentHash of the snapshot title/content>",
   "checks": { "post_id": true, "published": true, "content": true },
   "link": "https://site.example/hello-world/",
-  "error": null, // or "timeout" | "http_error" | "auth" | "malformed"
+  "error": null, // or "read_failed" | "incomplete_readback" (the codes the verifier writes)
 }
 ```
 
@@ -142,9 +142,16 @@ Migration `0015_verification` (LEV-003b) adds `verification_results` as sketched
   "body_bytes": 18234,
   "body_sha256": "<hex>",
   "markers": { "postid_class": true, "title": true },
-  "error": null, // or "timeout" | "blocked_host" | "blocked_address" | "too_large" | "redirect_limit" | "http_error"
+  "error": null, // or "blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url" | "no_link_from_readback"
 }
 ```
+
+These error lists are closed: they are the contract's `REST_READBACK_ERRORS` and
+`PUBLIC_URL_ERRORS`. A receipt reports any other stored value as `"unrecognised"` (it never
+copies stored text). `address_class` is stored in the `verification_results.address_class`
+column on every `public_url` outcome once a hop's addresses were checked (also for `unknown`),
+and the receipt reads it from the column, never from the JSON. Stored-only fields, never in a
+receipt: `request` and `http_status` of `rest_readback`.
 
 Result per row (ADR-001c §3): `pass` when every `checks`/`markers` value is true and `error` is
 null; `fail` only on positive evidence — `status ≠ publish`, content hash ≠ expected, or a

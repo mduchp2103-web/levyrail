@@ -1893,7 +1893,7 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}$"
+                                  "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d$"
                                 },
                                 {
                                   "type": "null"
@@ -1949,7 +1949,8 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "maxLength": 2048
+                                  "maxLength": 2048,
+                                  "pattern": "^https?:\\/\\/[^/?#@\\s]+(\\/[^?#\\s]*)?$"
                                 },
                                 {
                                   "type": "null"
@@ -2018,7 +2019,8 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "maxLength": 2048
+                                  "maxLength": 2048,
+                                  "pattern": "^https?:\\/\\/[^/?#@\\s]+(\\/[^?#\\s]*)?$"
                                 },
                                 {
                                   "type": "null"
@@ -2029,7 +2031,8 @@
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "maxLength": 2048
+                                  "maxLength": 2048,
+                                  "pattern": "^https?:\\/\\/[^/?#@\\s]+(\\/[^?#\\s]*)?$"
                                 },
                                 {
                                   "type": "null"
@@ -2051,7 +2054,8 @@
                                     "anyOf": [
                                       {
                                         "type": "string",
-                                        "maxLength": 2048
+                                        "maxLength": 2048,
+                                        "pattern": "^https?:\\/\\/[^/?#@\\s]+(\\/[^?#\\s]*)?$"
                                       },
                                       {
                                         "type": "null"
