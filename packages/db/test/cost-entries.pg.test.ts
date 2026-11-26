@@ -314,6 +314,8 @@ describePg("usage records, cost entries and their evidence (real Postgres)", () 
     for (const over of [
       { amountNum: 0n, amountDen: 5n },
       { amountNum: 3n, amountDen: 0n },
+      { amountNum: 2n ** 63n, amountDen: 1n }, // beyond bigint (ADR-004a §7)
+      { amountNum: 1n, amountDen: 2n ** 63n + 1n },
     ])
       await expectDbError(
         entry("A", a, { kind: "adjustment", sourceRef: "z", ...over }),

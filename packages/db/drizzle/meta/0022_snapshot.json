@@ -1,5 +1,5 @@
 {
-  "id": "0645f390-782b-4a1f-b8f3-35abdf23349d",
+  "id": "e2e68a5b-9c8f-47ab-8938-09f341937966",
   "prevId": "29b03ff5-2b39-4723-88d3-990bc9715e0e",
   "version": "7",
   "dialect": "postgresql",
@@ -1665,7 +1665,7 @@
         },
         "cost_entries_amount_canonical": {
           "name": "cost_entries_amount_canonical",
-          "value": "\"cost_entries\".\"amount_num\" > '-Infinity' AND \"cost_entries\".\"amount_num\" < 'Infinity' AND \"cost_entries\".\"amount_den\" < 'Infinity'\n        AND ((\"cost_entries\".\"amount_num\" = 0 AND \"cost_entries\".\"amount_den\" = 1)\n          OR (\"cost_entries\".\"amount_num\" <> 0 AND gcd(\"cost_entries\".\"amount_num\", \"cost_entries\".\"amount_den\") = 1))"
+          "value": "\"cost_entries\".\"amount_num\" BETWEEN -9223372036854775808 AND 9223372036854775807\n        AND \"cost_entries\".\"amount_den\" <= 9223372036854775807\n        AND ((\"cost_entries\".\"amount_num\" = 0 AND \"cost_entries\".\"amount_den\" = 1)\n          OR (\"cost_entries\".\"amount_num\" <> 0 AND gcd(\"cost_entries\".\"amount_num\", \"cost_entries\".\"amount_den\") = 1))"
         },
         "cost_entries_currency_code": {
           "name": "cost_entries_currency_code",

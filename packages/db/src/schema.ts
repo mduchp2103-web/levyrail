@@ -2045,7 +2045,8 @@ export const costEntries = pgTable(
     ...rationalChecks("cost_entries", "amount", t.amountNum, t.amountDen),
     check(
       "cost_entries_amount_canonical",
-      sql`${t.amountNum} > '-Infinity' AND ${t.amountNum} < 'Infinity' AND ${t.amountDen} < 'Infinity'
+      sql`${t.amountNum} BETWEEN -9223372036854775808 AND 9223372036854775807
+        AND ${t.amountDen} <= 9223372036854775807
         AND ((${t.amountNum} = 0 AND ${t.amountDen} = 1)
           OR (${t.amountNum} <> 0 AND gcd(${t.amountNum}, ${t.amountDen}) = 1))`,
     ),

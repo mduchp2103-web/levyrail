@@ -15,7 +15,8 @@ CREATE TABLE "cost_entries" (
 	CONSTRAINT "cost_entries_amount_num_integer" CHECK ("cost_entries"."amount_num" = trunc("cost_entries"."amount_num")),
 	CONSTRAINT "cost_entries_amount_den_integer" CHECK ("cost_entries"."amount_den" = trunc("cost_entries"."amount_den")),
 	CONSTRAINT "cost_entries_amount_den_positive" CHECK ("cost_entries"."amount_den" > 0),
-	CONSTRAINT "cost_entries_amount_canonical" CHECK ("cost_entries"."amount_num" > '-Infinity' AND "cost_entries"."amount_num" < 'Infinity' AND "cost_entries"."amount_den" < 'Infinity'
+	CONSTRAINT "cost_entries_amount_canonical" CHECK ("cost_entries"."amount_num" BETWEEN -9223372036854775808 AND 9223372036854775807
+        AND "cost_entries"."amount_den" <= 9223372036854775807
         AND (("cost_entries"."amount_num" = 0 AND "cost_entries"."amount_den" = 1)
           OR ("cost_entries"."amount_num" <> 0 AND gcd("cost_entries"."amount_num", "cost_entries"."amount_den") = 1))),
 	CONSTRAINT "cost_entries_currency_code" CHECK ("cost_entries"."currency" ~ '^[A-Z]{3}$'),
