@@ -141,6 +141,13 @@
       "when": 1795700148041,
       "tag": "0019_cost_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795715033671,
+      "tag": "0020_cost_events",
+      "breakpoints": true
     }
   ]
 }
