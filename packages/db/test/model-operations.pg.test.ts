@@ -299,20 +299,23 @@ describePg("model operations and reservations (real Postgres)", () => {
       await expectDbError(pgx.admin.execute(sql.raw(`truncate ${t} cascade`)), /./);
   });
 
-  it("RELEASED is final even on the cost-event path: released_at is set once", async () => {
+  it("the owner cannot change a status directly, even with a well-formed apply flag", async () => {
     const op = await reserved("A");
-    const apply = (q: ReturnType<typeof sql>) =>
-      pgx.admin.transaction(async (tx) => {
-        await tx.execute(sql`select set_config('levyrail.cost_apply', 'on', true)`);
-        await tx.execute(q);
-      });
-    await apply(
-      sql`update cost_reservations set status = 'RELEASED', released_at = now() where operation_id = ${op}`,
-    );
-    for (const q of [
-      sql`update cost_reservations set status = 'RECONCILED', released_at = null where operation_id = ${op}`,
-      sql`update cost_reservations set released_at = now() + interval '1 day' where operation_id = ${op}`,
-    ])
-      await expectDbError(apply(q), /changes only through cost_events/);
+    for (const [flag, q] of [
+      [
+        `${op}:RELEASED`,
+        sql`update cost_reservations set status = 'RELEASED', released_at = now() where operation_id = ${op}`,
+      ],
+      [`${op}:PENDING`, sql`update model_operations set cost_status = 'PENDING' where id = ${op}`],
+      ["on", sql`update cost_reservations set status = 'PENDING' where operation_id = ${op}`],
+    ] as const)
+      await expectDbError(
+        pgx.admin.transaction(async (tx) => {
+          await tx.execute(sql`select set_config('levyrail.cost_apply', ${flag}, true)`);
+          await tx.execute(q);
+        }),
+        /changes only through cost_events/,
+      );
+    expect((await statusOf(op))?.r).toBe("RESERVED");
   });
 });
