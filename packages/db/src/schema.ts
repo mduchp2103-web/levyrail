@@ -1740,3 +1740,84 @@ export const publishAttempts = pgTable(
     index("publish_attempts_post_idx").on(t.siteId, t.postId),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// LEV-004b-1a (ADR-004, ADR-004a): versioned prices and budgets. Money is bigint micro-units of
+// one currency (numeric, integer-checked).
+
+/** Versioned price table: reference data, append-only, no RLS (ADR-004a §1). */
+export const priceVersions = pgTable(
+  "price_versions",
+  {
+    id: text("id").primaryKey(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    currency: text("currency").notNull(),
+    effectiveFrom: tstz("effective_from").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    checkedBy: text("checked_by").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    check("price_versions_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("price_versions_source_https", sql`${t.sourceUrl} LIKE 'https://%'`),
+  ],
+);
+
+/** One row per prompt-length tier; exactly one unbounded tier per version. */
+export const priceTiers = pgTable(
+  "price_tiers",
+  {
+    id: pk(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    /** Inclusive upper bound of the prompt length; null = no bound. */
+    maxPromptTokens: integer("max_prompt_tokens"),
+    inputMicrosPerMtok: bigNumeric("input_micros_per_mtok").notNull(),
+    outputMicrosPerMtok: bigNumeric("output_micros_per_mtok").notNull(),
+  },
+  (t) => [
+    unique("price_tiers_version_bound_key").on(t.priceVersionId, t.maxPromptTokens),
+    uniqueIndex("price_tiers_one_unbounded")
+      .on(t.priceVersionId)
+      .where(sql`${t.maxPromptTokens} IS NULL`),
+    integerCheck("price_tiers", t.inputMicrosPerMtok, "input_micros_per_mtok"),
+    integerCheck("price_tiers", t.outputMicrosPerMtok, "output_micros_per_mtok"),
+    check(
+      "price_tiers_bound_positive",
+      sql`${t.maxPromptTokens} IS NULL OR ${t.maxPromptTokens} > 0`,
+    ),
+    check(
+      "price_tiers_prices_nonnegative",
+      sql`${t.inputMicrosPerMtok} >= 0 AND ${t.outputMicrosPerMtok} >= 0`,
+    ),
+  ],
+);
+
+/** One budget per client org, currency and period (calendar month, UTC). */
+export const budgets = pgTable(
+  "budgets",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    currency: text("currency").notNull(),
+    limitMicros: bigNumeric("limit_micros").notNull(),
+    period: text("period").notNull().default("month"),
+    /** Set with an overage; only the operator role clears it (ADR-004a §4). */
+    blockedAt: tstz("blocked_at"),
+    blockedReason: text("blocked_reason"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("budgets_org_currency_period_key").on(t.orgId, t.currency, t.period),
+    integerCheck("budgets", t.limitMicros, "limit_micros"),
+    check("budgets_limit_nonnegative", sql`${t.limitMicros} >= 0`),
+    oneOf("budgets", t.period, "period", ["month"]),
+    check("budgets_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
+  ],
+);
