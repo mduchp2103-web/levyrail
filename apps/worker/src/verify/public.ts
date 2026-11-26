@@ -103,6 +103,9 @@ export async function checkPublicPage(
   const lookup = opts.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
   const redirects: { status: number; location: string }[] = [];
   let addressClass: "public" | "dev_allowed" = "public";
+  // True once a hop's addresses passed the checks: from then on every outcome, unknown included,
+  // records the address class in its column, so a dev exception is never lost (review of #128).
+  let classified = false;
   const start: URL | null = URL.canParse(link) ? new URL(link) : null;
   const evidence = (extra: Record<string, unknown>) => ({
     fetched_at: now().toISOString(),
@@ -116,6 +119,7 @@ export async function checkPublicPage(
       result: "unknown",
       evidence: evidence({ error, ...extra }),
       checkedAt: now(),
+      ...(classified ? { addressClass } : {}),
     }) satisfies CheckOutcome;
   if (start === null) return unknown("invalid_url");
   let url: URL = start;
@@ -155,6 +159,7 @@ export async function checkPublicPage(
         }
         throw new Stop("blocked_address");
       }
+      classified = true;
       signal.throwIfAborted();
       const target: URL = url;
       const res = await new Promise<IncomingMessage>((resolve, reject) => {

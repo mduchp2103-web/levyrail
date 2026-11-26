@@ -329,7 +329,9 @@ another tenant" and "random id" with `toEqual`.
         "check": "public_url", // or "rest_readback"
         "result": "pass", // or "fail" | "unknown"
         "checked_at": "…",
-        "evidence": {/* the stored, sanitised evidence row (LEV-003 spec §3) */},
+        "evidence": {
+          /* allowlisted fields only (contracts RestReadbackEvidence / PublicUrlEvidence, LEV-003 spec §3) — never the stored JSON */
+        },
       },
     ],
   },

@@ -68,6 +68,7 @@ async function run(
   from: string,
   to: string,
   results: [string, string][],
+  evidence?: unknown,
 ) {
   return t.db.transaction(async (tx) => {
     const rows = await tx
@@ -80,7 +81,7 @@ async function run(
           check,
           result,
           addressClass: check === "public_url" && result === "pass" ? "public" : null,
-          evidence: { check, result, url: "https://a1.example/p/" },
+          evidence: evidence ?? { check, result, url: "https://a1.example/p/" },
           checkedAt: T0,
         })),
       )
@@ -131,12 +132,24 @@ it("lists only the rows of the latest verification event, with their evidence; o
     ["public_url", "pass"],
     ["rest_readback", "pass"],
   ]);
+  // Only documented evidence fields are disclosed (allowlist), typed and sanitised.
   expect(r.verification.results[0]).toEqual({
     result_id: latest[1],
     check: "public_url",
     result: "pass",
     checked_at: T0.toISOString(),
-    evidence: { check: "public_url", result: "pass", url: "https://a1.example/p/" },
+    evidence: {
+      fetched_at: T0.toISOString(),
+      url: "https://a1.example/p/",
+      final_url: null,
+      redirects: [],
+      http_status: null,
+      address_class: "public", // the persisted column (Codex review at ad0ede8), not the JSON
+      body_bytes: null,
+      body_sha256: null,
+      markers: null,
+      error: null,
+    },
   });
   // Another tenant, and the agency (parent) org, see the generic 404 and nothing of the evidence.
   for (const key of [await t.humanKey(t.B), await t.humanKey(t.P)]) {

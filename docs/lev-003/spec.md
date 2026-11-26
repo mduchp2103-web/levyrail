@@ -133,7 +133,7 @@ Migration `0015_verification` (LEV-003b) adds `verification_results` as sketched
   "expected_content_hash": "<cmsContentHash of the snapshot title/content>",
   "checks": { "post_id": true, "published": true, "content": true },
   "link": "https://site.example/hello-world/",
-  "error": null, // or "timeout" | "http_error" | "auth" | "malformed"
+  "error": null, // or "read_failed" | "incomplete_readback" (the codes the verifier writes)
 }
 ```
 
@@ -150,9 +150,16 @@ Migration `0015_verification` (LEV-003b) adds `verification_results` as sketched
   "body_bytes": 18234,
   "body_sha256": "<hex>",
   "markers": { "postid_class": true, "title": true },
-  "error": null, // or "timeout" | "blocked_host" | "blocked_address" | "too_large" | "redirect_limit" | "http_error"
+  "error": null, // or "blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url" | "no_link_from_readback"
 }
 ```
+
+These error lists are closed: they are the contract's `REST_READBACK_ERRORS` and
+`PUBLIC_URL_ERRORS`. A receipt reports any other stored value as `"unrecognised"` (it never
+copies stored text). `address_class` is stored in the `verification_results.address_class`
+column on every `public_url` outcome once a hop's addresses were checked (also for `unknown`),
+and the receipt reads it from the column, never from the JSON. Stored-only fields, never in a
+receipt: `request` and `http_status` of `rest_readback`.
 
 Result per row (ADR-001c §3): `pass` when every `checks`/`markers` value is true and `error` is
 null; `fail` only on positive evidence — `status ≠ publish`, content hash ≠ expected, or a
@@ -162,10 +169,19 @@ null; `fail` only on positive evidence — `status ≠ publish`, content hash �
 `true` (this post), `false` (absent) or `"other"` (another post id).
 
 **In the receipt** (`GET /v1/actions/{id}/receipt`, api-spec §4.1 `verification.results`, LEV-003d):
-the rows cited by the latest verification event (`data.results`), ordered by `check` then `result_id`, each as
-`{ result_id, check, result, checked_at, evidence }` with the stored (already sanitised)
-evidence. No verification event yet → `[]`. The public receipt (LEV-005) keeps its own, narrower
-field list (api-spec §4.3).
+the rows cited by the latest verification event (`data.results`), ordered by `check` then
+`result_id`, each as `{ result_id, check, result, checked_at, evidence }`. `evidence` is never the
+stored JSON: it is rebuilt from an **allowlist** per check (`RestReadbackEvidence` /
+`PublicUrlEvidence` in `packages/contracts`), each field typed and bounded, URLs reduced to origin
+and path (http/https only), error codes only from the verifier's known set per check (else
+`"unrecognised"`), `address_class` from the persisted `verification_results.address_class`
+column (never the JSON); unknown fields and
+malformed values are dropped (Codex review of #128). Stored-only fields (kept in the database,
+never in the receipt): `request` and `http_status` of `rest_readback`. CMS strings are checked by
+pattern (`post_id` digits, `status` `[a-z0-9_-]`, `modified_gmt` `YYYY-MM-DDTHH:MM:SS`), HTTP
+statuses must be 100–599, and a redirect hop whose location is not an http(s) URL is kept with
+`location: null`. No verification event yet → `[]`. The public
+receipt (LEV-005) keeps its own, narrower field list (api-spec §4.3).
 
 ## 4. Local WordPress over HTTP vs `cms_sites.base_url` HTTPS
 
