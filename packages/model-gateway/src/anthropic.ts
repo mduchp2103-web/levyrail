@@ -1,8 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { MAX_RESPONSE_BYTES, ResponseTooLarge, boundedFetch } from "./bounded-fetch.js";
 import type { GenerateRequest, ModelProvider, ProviderResult } from "./provider.js";
 
-/** Largest response body read from the API (bytes). */
-const MAX_BODY_BYTES = 4 * 1024 * 1024;
 /** The SDK's own estimate of non-streaming generation time: 60 min per 128 000 output tokens. */
 const MS_PER_OUTPUT_TOKEN = (60 * 60 * 1000) / 128_000;
 /** Above this, the SDK requires streaming (10 minutes); the gateway refuses such limits. */
@@ -24,45 +23,13 @@ async function readBody(res: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > MAX_BODY_BYTES) {
+    if (bytes > MAX_RESPONSE_BYTES) {
       await reader.cancel();
       throw new Unusable("too large");
     }
     chunks.push(value);
   }
   return Buffer.concat(chunks).toString("utf8");
-}
-
-/**
- * fetch for the SDK with the body limit applied to **every** response — generation, token count
- * and errors — before the SDK parses it (Codex review of #146 at f417e76). A larger body errors
- * the stream: the SDK's parse fails, and the call ends as unusable or unknown, never as data.
- */
-export function boundedFetch(limit = MAX_BODY_BYTES, base: typeof fetch = fetch): typeof fetch {
-  return async (input, init) => {
-    const res = await base(input, init);
-    const declared = Number(res.headers.get("content-length") ?? "0");
-    if (res.body === null) return res;
-    if (declared > limit) {
-      await res.body.cancel();
-      throw new Unusable("too large");
-    }
-    let bytes = 0;
-    const bounded = res.body.pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, ctl) {
-          bytes += chunk.byteLength;
-          if (bytes > limit) ctl.error(new Unusable("too large"));
-          else ctl.enqueue(chunk);
-        },
-      }),
-    );
-    return new Response(bounded, {
-      status: res.status,
-      statusText: res.statusText,
-      headers: res.headers,
-    });
-  };
 }
 
 const tokenCount = (v: unknown) =>
@@ -178,7 +145,7 @@ export class AnthropicProvider implements ModelProvider {
         usage: { inputTokens, outputTokens },
       };
     } catch (e) {
-      if (e instanceof Unusable || e instanceof SyntaxError)
+      if (e instanceof Unusable || e instanceof ResponseTooLarge || e instanceof SyntaxError)
         return { kind: "unknown", requestId, reason: "response_unusable" };
       if (signal.aborted) return { kind: "unknown", requestId, reason: "timeout" };
       const r = classify(e);

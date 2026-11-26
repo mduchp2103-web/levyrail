@@ -3,12 +3,7 @@
 import { once } from "node:events";
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import {
-  AnthropicProvider,
-  type GenerateRequest,
-  boundedFetch,
-  generationDeadlineMs,
-} from "../src/index.js";
+import { AnthropicProvider, type GenerateRequest, generationDeadlineMs } from "../src/index.js";
 
 const req: GenerateRequest = { system: "s", prompt: "p" };
 const KEY = "sk-ant-api03-test-secret-value";
@@ -223,21 +218,22 @@ describe("Codex review of #146 at f417e76", () => {
       expect(JSON.stringify(r)).not.toContain("aaaa");
       expect(hits).toHaveLength(1);
     }
-    // Without a declared length, the stream is cut at the limit.
-    let seen = 0;
-    const base = (() =>
-      Promise.resolve(
-        new Response(
-          new ReadableStream<Uint8Array>({
-            pull(c) {
-              seen += 1;
-              c.enqueue(new Uint8Array(1024 * 1024));
-              if (seen > 8) c.close();
-            },
-          }),
-        ),
-      )) as unknown as typeof fetch;
-    const res = await boundedFetch(4 * 1024 * 1024, base)("http://x.invalid/");
-    await expect(res.text()).rejects.toThrow("too large");
+    // A declared length over the limit: the body is refused, the request id is kept, no resend.
+    handler = (_r, res) => {
+      res
+        .writeHead(200, {
+          "content-type": "application/json",
+          "content-length": String(Buffer.byteLength(big)),
+          "request-id": "req_declared",
+        })
+        .end(big);
+    };
+    hits.length = 0;
+    expect(await provider().generate("claude-haiku-5-5", 16, req)).toEqual({
+      kind: "unknown",
+      requestId: "req_declared",
+      reason: "response_unusable",
+    });
+    expect(hits).toHaveLength(1);
   });
 });
