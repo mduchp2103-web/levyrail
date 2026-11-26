@@ -1,3 +1,4 @@
+import { MAX_NONSTREAMING_OUTPUT_TOKENS } from "./anthropic.js";
 import { meteredMicros, reservationCapMicros } from "./cap.js";
 import type { ModelLimits, PriceVersion } from "./prices.js";
 
@@ -78,7 +79,12 @@ export class ModelGateway {
   /** What each issued preparation covers: the exact request and output limit. */
   readonly #issued = new WeakMap<
     object,
-    { readonly req: GenerateRequest; readonly maxTokens: number }
+    {
+      readonly req: GenerateRequest;
+      readonly maxTokens: number;
+      readonly capMicros: bigint;
+      readonly priceVersion: string;
+    }
   >();
 
   constructor(
@@ -95,8 +101,8 @@ export class ModelGateway {
       throw new Error("maxInputTokens must be a positive integer within the context window");
     // Throws when the output limit is not positive or above the model's maximum.
     reservationCapMicros(config.prices, config.limits, config.maxOutputTokens);
-    if (!Number.isSafeInteger(config.maxOutputTokens))
-      throw new Error("maxOutputTokens must be an integer");
+    if (config.maxOutputTokens > MAX_NONSTREAMING_OUTPUT_TOKENS)
+      throw new Error("maxOutputTokens must fit a non-streaming call (≤ 21 333)");
   }
 
   async prepare(model: string, req: GenerateRequest): Promise<Prepared> {
@@ -113,7 +119,7 @@ export class ModelGateway {
     if (!Number.isSafeInteger(counted) || counted < 0)
       return { ok: false, reason: "token_count_unavailable" };
     if (counted > this.config.maxInputTokens) return { ok: false, reason: "input_too_long" };
-    const prepared = {
+    const prepared = Object.freeze({
       ok: true as const,
       inputTokens: counted,
       capInputTokens: this.config.limits.contextWindowTokens,
@@ -124,8 +130,13 @@ export class ModelGateway {
         this.config.maxOutputTokens,
       ),
       priceVersion: this.config.prices.id,
-    };
-    this.#issued.set(prepared, { req: snapshot, maxTokens: this.config.maxOutputTokens });
+    });
+    this.#issued.set(prepared, {
+      req: snapshot,
+      maxTokens: prepared.maxTokens,
+      capMicros: prepared.capMicros,
+      priceVersion: prepared.priceVersion,
+    });
     return prepared;
   }
 
@@ -137,7 +148,9 @@ export class ModelGateway {
       issued === undefined ||
       issued.req.system !== req.system ||
       issued.req.prompt !== req.prompt ||
-      issued.maxTokens !== prepared.maxTokens
+      issued.maxTokens !== prepared.maxTokens ||
+      issued.capMicros !== prepared.capMicros ||
+      issued.priceVersion !== prepared.priceVersion
     )
       return {
         kind: "failed",
@@ -154,7 +167,12 @@ export class ModelGateway {
       return { kind: "unknown", requestId: null, reason: "provider_error" };
     }
     if (result.kind !== "succeeded") return result;
-    return { ...result, meteredMicros: meteredMicros(this.config.prices, result.usage) };
+    try {
+      return { ...result, meteredMicros: meteredMicros(this.config.prices, result.usage) };
+    } catch {
+      // The call went out and may be billed: never throw it away.
+      return { kind: "unknown", requestId: result.requestId, reason: "usage_invalid" };
+    }
   }
 }
 

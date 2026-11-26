@@ -244,8 +244,12 @@ describe("Anthropic provider outcome mapping", () => {
     expect(() => new AnthropicProvider({})).toThrow("ANTHROPIC_API_KEY is not set");
     // A closed local port: the call fails without leaving the machine.
     const provider = new AnthropicProvider(
-      { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: "http://127.0.0.1:9" },
-      2_000,
+      {
+        ANTHROPIC_API_KEY: KEY,
+        ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
+        LEVYRAIL_ENV: "development",
+      },
+      () => 2_000,
     );
     const r = await provider.generate("claude-haiku-5-5", 16, req);
     expect(r.kind).toBe("unknown");
