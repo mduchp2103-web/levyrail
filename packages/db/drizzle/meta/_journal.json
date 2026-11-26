@@ -120,6 +120,13 @@
       "when": 1795652143471,
       "tag": "0016_prices_budgets",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795652431722,
+      "tag": "0017_cost_axis",
+      "breakpoints": true
     }
   ]
 }

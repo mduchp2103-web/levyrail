@@ -1821,3 +1821,107 @@ export const budgets = pgTable(
     check("budgets_block_reason", sql`(${t.blockedAt} IS NULL) = (${t.blockedReason} IS NULL)`),
   ],
 );
+
+// LEV-004b-1b (ADR-004a §2): model operations, reservations and the cost axis.
+export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
+
+/** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
+export const modelOperations = pgTable(
+  "model_operations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    workflowId: uuid("workflow_id")
+      .notNull()
+      .references(() => workflows.id),
+    kind: text("kind").notNull().default("generate"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    priceVersionId: text("price_version_id")
+      .notNull()
+      .references(() => priceVersions.id),
+    inputTokens: integer("input_tokens").notNull(),
+    maxOutputTokens: integer("max_output_tokens").notNull(),
+    costCapMicros: bigNumeric("cost_cap_micros").notNull(),
+    providerRequestId: text("provider_request_id"),
+    /** Mirrors the reservation; changed only through cost_events. */
+    costStatus: text("cost_status").notNull().default("RESERVED"),
+    overEstimate: boolean("over_estimate").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("model_operations_workflow_kind_key").on(t.workflowId, t.kind),
+    uniqueIndex("model_operations_provider_request_key")
+      .on(t.provider, t.providerRequestId)
+      .where(sql`${t.providerRequestId} IS NOT NULL`),
+    oneOf("model_operations", t.kind, "kind", ["generate"]),
+    oneOf("model_operations", t.costStatus, "cost_status", COST_STATUSES),
+    integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
+    check(
+      "model_operations_sizes",
+      sql`${t.inputTokens} >= 0 AND ${t.maxOutputTokens} > 0 AND ${t.costCapMicros} >= 0`,
+    ),
+  ],
+);
+
+/** The amount held on a budget for one operation; status changes only via cost_events. */
+export const costReservations = pgTable(
+  "cost_reservations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    budgetId: uuid("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .unique()
+      .references(() => modelOperations.id),
+    amountMicros: bigNumeric("amount_micros").notNull(),
+    status: text("status").notNull().default("RESERVED"),
+    expiresAt: tstz("expires_at").notNull(),
+    releasedAt: tstz("released_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    integerCheck("cost_reservations", t.amountMicros, "amount_micros"),
+    check("cost_reservations_amount_nonnegative", sql`${t.amountMicros} >= 0`),
+    oneOf("cost_reservations", t.status, "status", COST_STATUSES),
+    check(
+      "cost_reservations_released",
+      sql`(${t.status} = 'RELEASED') = (${t.releasedAt} IS NOT NULL)`,
+    ),
+    index("cost_reservations_budget_idx").on(t.budgetId, t.status),
+  ],
+);
+
+/** Append-only log of the cost axis (ADR-004a §2). */
+export const costEvents = pgTable(
+  "cost_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .references(() => modelOperations.id),
+    /** 1, 2, 3… per operation, set by the trigger. */
+    seq: integer("seq").notNull().default(0),
+    fromStatus: text("from_status").notNull(),
+    toStatus: text("to_status").notNull(),
+    reason: text("reason"),
+    data: jsonb("data").notNull().default({}),
+    occurredAt: tstz("occurred_at").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("cost_events_operation_seq_key").on(t.operationId, t.seq),
+    oneOf("cost_events", t.fromStatus, "from_status", COST_STATUSES),
+    oneOf("cost_events", t.toStatus, "to_status", COST_STATUSES),
+  ],
+);
