@@ -74,4 +74,36 @@ describe("boundedFetch", () => {
     const { f: empty } = fake(() => new Response(null, { status: 204, headers: headers() }));
     expect((await boundedFetch(4 * MiB, empty)("http://x.invalid/")).status).toBe(204);
   });
+
+  it("a declared oversized body whose cancellation fails or hangs still yields status and request id", async () => {
+    for (const cancel of [
+      () => Promise.reject(new Error("transport detail")),
+      () => new Promise<void>(() => undefined), // never settles
+    ]) {
+      const source = new ReadableStream<Uint8Array>({ cancel });
+      const { f, calls } = fake(
+        () =>
+          new Response(source, {
+            status: 200,
+            headers: headers({ "content-length": String(5 * MiB) }),
+          }),
+      );
+      const res = await boundedFetch(4 * MiB, f)("http://x.invalid/");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("request-id")).toBe("req_big");
+      await expect(res.text()).rejects.toBeInstanceOf(ResponseTooLarge);
+      expect(calls.n).toBe(1);
+    }
+  });
+
+  it("a declared length of exactly the limit is accepted", async () => {
+    const { f } = fake(
+      () =>
+        new Response(chunks(4, MiB), {
+          headers: headers({ "content-length": String(4 * MiB) }),
+        }),
+    );
+    const res = await boundedFetch(4 * MiB, f)("http://x.invalid/");
+    expect((await res.arrayBuffer()).byteLength).toBe(4 * MiB);
+  });
 });
