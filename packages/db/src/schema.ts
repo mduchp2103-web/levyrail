@@ -1851,7 +1851,8 @@ export const modelOperations = pgTable(
     priceVersionId: text("price_version_id")
       .notNull()
       .references(() => priceVersions.id),
-    inputTokens: integer("input_tokens").notNull(),
+    /** Input tokens the cap was computed for: an upper bound of the billable input. */
+    maxInputTokens: integer("max_input_tokens").notNull(),
     maxOutputTokens: integer("max_output_tokens").notNull(),
     costCapMicros: bigNumeric("cost_cap_micros").notNull(),
     providerRequestId: text("provider_request_id"),
@@ -1870,7 +1871,8 @@ export const modelOperations = pgTable(
     integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
     check(
       "model_operations_sizes",
-      sql`${t.inputTokens} >= 0 AND ${t.maxOutputTokens} > 0 AND ${t.costCapMicros} >= 0`,
+      sql`${t.maxInputTokens} >= 0 AND ${t.maxOutputTokens} > 0
+        AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
     ),
   ],
 );
@@ -1898,11 +1900,19 @@ export const costReservations = pgTable(
   },
   (t) => [
     integerCheck("cost_reservations", t.amountMicros, "amount_micros"),
-    check("cost_reservations_amount_nonnegative", sql`${t.amountMicros} >= 0`),
+    check(
+      "cost_reservations_amount_nonnegative",
+      sql`${t.amountMicros} >= 0 AND ${t.amountMicros} < 'Infinity'`,
+    ),
     oneOf("cost_reservations", t.status, "status", COST_STATUSES),
     check(
       "cost_reservations_released",
       sql`(${t.status} = 'RELEASED') = (${t.releasedAt} IS NOT NULL)`,
+    ),
+    check(
+      "cost_reservations_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} < 'infinity'
+        AND (${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt})`,
     ),
     index("cost_reservations_budget_idx").on(t.budgetId, t.status),
   ],
