@@ -127,6 +127,58 @@ describe("lifecycle transitions", () => {
   });
 });
 
+describe("the first event (issue #160)", () => {
+  it("a quote without events accepts only created first, whatever the state", async () => {
+    const q = await storedQuoteInput(db, org);
+    await recordQuote(db, org, signed(q));
+    // A second quote row with no events yet: a copy of the first under a new quote id.
+    const fresh = `${q.quote_id.slice(0, -12)}aaaaaaaaaaaa`;
+    const event = (quoteId: string, state: string) =>
+      db.insert(quoteEvents).values({ orgId: org, quoteId, state, occurredAt: IN_TIME });
+    await client.query(
+      `insert into tax_quotes
+         select (jsonb_populate_record(null::tax_quotes,
+                   to_jsonb(t) || jsonb_build_object('quote_id', $2::text, 'id', gen_random_uuid()))).*
+         from tax_quotes t where t.quote_id = $1`,
+      [q.quote_id, fresh],
+    );
+    for (const s of ["validated", "issued", "bound", "consumed", "expired", "voided"])
+      expect(await failure(event(fresh, s))).toMatch(/\(none\) → .* is not allowed/);
+    expect(await failure(event(fresh, "created"))).toBe("succeeded");
+  });
+});
+
+describe("binding a quote that never reached issued (independent review of 0023)", () => {
+  it("a quote with options but no events cannot be bound", async () => {
+    const q = await storedQuoteInput(db, org);
+    await recordQuote(db, org, signed(q));
+    const fresh = `${q.quote_id.slice(0, -12)}bbbbbbbbbbbb`;
+    const copy = (table: string) =>
+      client.query(
+        `insert into ${table}
+           select (jsonb_populate_record(null::${table},
+                     to_jsonb(t) || jsonb_build_object('quote_id', $2::text, 'id', gen_random_uuid()))).*
+           from ${table} t where t.quote_id = $1`,
+        [q.quote_id, fresh],
+      );
+    await copy("tax_quotes");
+    await copy("tax_quote_options");
+    const p = await usdcPayment(db, org, "p-fresh");
+    expect(
+      await failure(
+        db.insert(quoteBindings).values({
+          orgId: org,
+          quoteId: fresh,
+          optionIndex: 0,
+          transactionId: p,
+          result: "bound",
+          checkedAt: IN_TIME,
+        }),
+      ),
+    ).toMatch(/cannot be bound \(state \(none\)/);
+  });
+});
+
 describe("binding", () => {
   it("binds once; the second payment on a single_use quote is already_bound", async () => {
     const q = await storedQuoteInput(db, org);
