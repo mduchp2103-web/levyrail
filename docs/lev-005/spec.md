@@ -63,15 +63,30 @@ first-party and no CORS is needed.
 
 **Never set in production** (development allowances, ADR-001b/001c): `LEVYRAIL_DEV_PRIVATE_HOSTS`,
 `NODE_EXTRA_CA_CERTS`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`. With
-`LEVYRAIL_ENV=production` the API and worker **refuse to start** if any of them is set (the
-worker already does for the first two; LEV-005 adds the same start-up check to the API and to
-the gateway configuration, with tests). Tax-era variables (`LEVYRAIL_QUOTE_SIGNING_JWK`,
+`LEVYRAIL_ENV=production` the API and worker **refuse to start** if any of them is set, **even
+to an empty string**. Today `apiRuntime` (API) and the worker already refuse
+`LEVYRAIL_DEV_PRIVATE_HOSTS` and `NODE_EXTRA_CA_CERTS` (WordPress host and CA settings); LEV-005
+adds the provider settings `ANTHROPIC_BASE_URL` and `ANTHROPIC_CUSTOM_HEADERS` to the worker's
+gateway configuration and to the API. Tests: each forbidden variable × each production entry
+point (API start, worker start, migration job), set to a value and set but empty → exit non-zero
+before any connection. Tax-era variables (`LEVYRAIL_QUOTE_SIGNING_JWK`,
 `LEVYRAIL_KNOWLEDGE_*`, `LEVYRAIL_PII_KEK`) disappear with the archive (LEV-005a).
 
 ### 1.5 Secrets without commits
 
-Secrets are entered by the founder in the Render dashboard (environment group `levyrail-prod`,
-"secret file" off). Nothing secret is in `render.yaml`, the repository, CI or logs. The
+Secrets are entered by the founder in the Render dashboard, in **three environment groups, each
+attached only to the service that needs it** (no shared secret group):
+
+| Group              | Attached to        | Variables                                                                           |
+| ------------------ | ------------------ | ----------------------------------------------------------------------------------- |
+| `levyrail-api`     | `api`              | `DATABASE_URL` (runtime role), `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET` |
+| `levyrail-worker`  | `worker`           | `DATABASE_URL` (runtime role), `LEVYRAIL_CRED_<REF>`, `ANTHROPIC_API_KEY`           |
+| `levyrail-migrate` | migration job only | `MIGRATION_DATABASE_URL` (owner role)                                               |
+
+Non-secret settings (`LEVYRAIL_ENV`, model and limits, worker timings) are plain variables on
+each service. The migration URL therefore never reaches the API or the worker, and the WordPress
+and provider credentials never reach the API. Nothing secret is in `render.yaml`, the repository,
+CI or logs. The
 Anthropic key and the WordPress Application Passwords are created by the founder and pasted
 directly into Render; the agents never see them. `render.yaml` lists the variable **names** with
 `sync: false`.
@@ -80,8 +95,12 @@ directly into Render; the agents never see them. `render.yaml` lists the variabl
 
 - `api`: `GET /health` → `200 {"status":"ok"}` without touching the database (liveness); a new
   `GET /ready` → `200` only when a `select 1` as the runtime role succeeds within 2 s and the
-  latest migration in `drizzle.__drizzle_migrations` equals the build's last migration
-  (readiness; Render health check path).
+  latest migration hash equals the build's last migration (readiness; Render health check path).
+  The runtime role reads it through a SECURITY DEFINER function `levyrail_schema_version()`
+  (owner-defined, `EXECUTE` granted to `levyrail_app`) that returns only the newest migration's
+  hash and time; the role gets no other access to the `drizzle` schema. Tests: readiness succeeds
+  as the runtime role, fails on a mismatched hash, and the runtime role cannot run DDL (`CREATE
+TABLE`, `ALTER`, `DROP` → permission denied).
 - `worker`: no HTTP port. It writes a heartbeat (`worker_heartbeats`: worker id, release SHA,
   `seen_at`) every poll; `/ready` of the API reports the newest heartbeat age (not a gate). A
   stale heartbeat (> 3 polls) is an alert in LEV-009.
@@ -124,8 +143,13 @@ Claude owns `apps/web` (R6). Code starts only after this spec is merged.
 
 - `GET /v1/actions?state=&site_id=&cursor=` (list for the work queue; same tenant rules as
   `GET /v1/actions/{id}`).
-- `GET /public/receipts/{public_id}` (no auth; `public_id` is a random 128-bit id issued when
-  the action is VERIFIED with public evidence; allowlist of api-spec §4.3).
+- `GET /public/receipts/{public_id}` (no auth; allowlist of api-spec §4.3). A `public_id` (random
+  128-bit) exists only when **all** gates of api-spec §4.3 hold: execution SUCCEEDED, the verified
+  run has passing **public** evidence (never `dev_allowed`), and an **operator of that client has
+  recorded the selection for publication** (user and time stored, append-only). An eligible but
+  unselected receipt, a withdrawn selection or an unknown id all answer the **same generic 404**.
+  ADR-005 states these gates and its acceptance tests cover each one (selection by another
+  client's user refused; unselected → 404; dev-allowed → never public).
 - `POST /v1/session` / `DELETE /v1/session` (§3.3).
 - These change the API: **ADR-005 (public receipt id and projection, session for the demo) is
   written and merged before their code.**
@@ -133,13 +157,18 @@ Claude owns `apps/web` (R6). Code starts only after this spec is merged.
 ### 3.3 Sign-in for the demo (before LEV-006)
 
 **Proposal (recommended):** one or two seeded operator accounts (`users` rows of the demo
-client org, with a password hash in a new `user_credentials` table, scrypt N=2^15, r=8, p=1).
-`POST /v1/session` checks email + password (rate-limited, generic 401) and sets an
+client org, with a password hash in a new `user_credentials` table). The hash is **salted and
+versioned**: `scrypt$v1$N=131072,r=8,p=1$<16-byte salt, base64>$<32-byte key, base64>`; the
+version lets the work factor rise later (re-hash on next sign-in). `POST /v1/session` checks
+email + password with a constant-time comparison (generic 401) and is **throttled in the
+database** (`sign_in_attempts`: per account and per client IP, e.g. 5 failures per 15 minutes
+then refusal), so the limit survives restarts and applies across replicas. It sets an
 **HTTP-only, Secure, SameSite=Strict, signed session cookie** (`LEVYRAIL_SESSION_SECRET`,
 8 h absolute expiry, server-side `sessions` row so it can be revoked). Every write needs the
 cookie **and** a CSRF token header (double submit). The session's user is the approval actor;
 tenant scope comes from the user's org (hard rule 2). Accounts are created by a one-off script
-run by the migration job; no sign-up screen.
+run by the migration job; no sign-up screen. The chosen sign-in design is written in ADR-005
+before any session code.
 
 Alternatives (founder question 1): (b) HTTP Basic auth in front of the dashboard plus the
 approver's API key held server-side — simpler, but the approver identity would be the key, not a
