@@ -10,6 +10,7 @@ CREATE TABLE "cost_entries" (
 	"level" text,
 	"occurred_at" timestamp with time zone NOT NULL,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_xact" text DEFAULT (pg_current_xact_id())::text NOT NULL,
 	CONSTRAINT "cost_entries_operation_kind_source_key" UNIQUE("operation_id","kind","source_ref"),
 	CONSTRAINT "cost_entries_kind_known" CHECK ("cost_entries"."kind" IN ('metered', 'reconciled', 'adjustment', 'overage')),
 	CONSTRAINT "cost_entries_amount_num_integer" CHECK ("cost_entries"."amount_num" = trunc("cost_entries"."amount_num")),
@@ -33,6 +34,7 @@ CREATE TABLE "usage_records" (
 	"input_tokens" integer NOT NULL,
 	"output_tokens" integer NOT NULL,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_xact" text DEFAULT (pg_current_xact_id())::text NOT NULL,
 	CONSTRAINT "usage_records_provider_request_key" UNIQUE("provider","provider_request_id"),
 	CONSTRAINT "usage_records_operation_key" UNIQUE("operation_id"),
 	CONSTRAINT "usage_records_tokens" CHECK ("usage_records"."input_tokens" >= 0 AND "usage_records"."output_tokens" >= 0 AND btrim("usage_records"."provider_request_id") <> '')
@@ -93,6 +95,9 @@ DECLARE
   st text;
 BEGIN
   NEW.recorded_at := now();
+  -- The writing transaction, never the caller's: evidence is "written by this transaction"
+  -- (Codex review of #162 at 2e88b7b: equal start times do not identify a transaction).
+  NEW.created_xact := pg_current_xact_id()::text;
   SELECT pv.currency, o.provider, o.cost_status INTO cur, prov, st
     FROM model_operations o JOIN price_versions pv ON pv.id = o.price_version_id
     WHERE o.id = NEW.operation_id;
@@ -125,9 +130,11 @@ CREATE TRIGGER cost_entries_stamp BEFORE INSERT ON "cost_entries"
   FOR EACH ROW EXECUTE FUNCTION stamp_cost_rows();
 --> statement-breakpoint
 -- The cost axis with its evidence (amends 0020, ADR-004b §1, §3):
---   PENDING → METERED     only with a metered entry of the operation written in this transaction
---                         (by the system from usage, or by an operator at the cap);
---   METERED → RECONCILED  only with a reconciled entry written in this transaction;
+--   PENDING → METERED     by the system: a usage record and its metered entry ('usage:<id>'), both
+--                         written by this transaction; by a user of the operation's org: reason
+--                         operator_charged_at_cap, a note, and a metered entry of this
+--                         transaction equal to the cap, sourced 'operator:<event id>';
+--   METERED → RECONCILED  only with a reconciled entry written by this transaction;
 --   PENDING → RELEASED    by the system only for a documented provider rejection, or by a user of
 --                         the operation's own org with reason operator_not_charged and a note.
 -- Every other transition is the system's (independent review of 0022 at 13d5854).
@@ -138,6 +145,7 @@ DECLARE
   b budgets%ROWTYPE;
   ok boolean;
   note text;
+  xact text := pg_current_xact_id()::text;
 BEGIN
   SELECT bu.* INTO b FROM budgets bu JOIN cost_reservations cr ON cr.budget_id = bu.id
     WHERE cr.operation_id = NEW.operation_id AND cr.org_id = NEW.org_id FOR UPDATE OF bu;
@@ -164,12 +172,23 @@ BEGIN
              AND btrim(coalesce(NEW.data->>'error_class', '')) <> '')
        OR (r.status = 'METERED' AND NEW.to_status = 'RECONCILED'
              AND EXISTS (SELECT 1 FROM cost_entries e WHERE e.operation_id = NEW.operation_id
-                           AND e.kind = 'reconciled' AND e.recorded_at = now()))))
-     -- Metering: by the system from usage, or by an operator charging an unknown call at its cap.
-     -- The entry is written in this transaction, before the event (ADR-004b §1).
-     OR (r.status = 'PENDING' AND NEW.to_status = 'METERED'
+                           AND e.kind = 'reconciled' AND e.created_xact = xact))
+       -- Metering from usage: the usage record and its metered entry, both of this transaction.
+       OR (r.status = 'PENDING' AND NEW.to_status = 'METERED'
+             AND EXISTS (SELECT 1 FROM usage_records u JOIN cost_entries e
+                           ON e.operation_id = u.operation_id AND e.source_ref = 'usage:' || u.id::text
+                         WHERE u.operation_id = NEW.operation_id AND u.created_xact = xact
+                           AND e.kind = 'metered' AND e.created_xact = xact))))
+     -- ADR-004b §3, charged at the cap: a user of the operation's own org, reason
+     -- operator_charged_at_cap, a note, and a metered entry of this transaction equal to the cap
+     -- whose source is this decision ('operator:<event id>').
+     OR (r.status = 'PENDING' AND NEW.to_status = 'METERED' AND NEW.actor_kind = 'user'
+           AND NEW.reason IS NOT DISTINCT FROM 'operator_charged_at_cap'
+           AND regexp_replace(coalesce(note, ''), '[[:space:]\u00a0\u2000-\u200b\u3000]', '', 'g') <> ''
            AND EXISTS (SELECT 1 FROM cost_entries e WHERE e.operation_id = NEW.operation_id
-                         AND e.kind = 'metered' AND e.recorded_at = now()))
+                         AND e.kind = 'metered' AND e.created_xact = xact
+                         AND e.source_ref = 'operator:' || NEW.id::text
+                         AND e.amount_num = r.amount_micros AND e.amount_den = 1))
      -- ADR-004b §3: only a user of the operation's own org settles an unknown outcome.
      OR (r.status = 'PENDING' AND NEW.to_status = 'RELEASED' AND NEW.actor_kind = 'user'
            AND NEW.reason IS NOT DISTINCT FROM 'operator_not_charged'

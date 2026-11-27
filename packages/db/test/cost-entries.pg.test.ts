@@ -33,9 +33,9 @@ describePg("usage records, cost entries and their evidence (real Postgres)", () 
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
-      const t = await withOrg(app, org, (tx) => tenant(tx, k, 16, org));
+      const t = await withOrg(app, org, (tx) => tenant(tx, k, 32, org));
       const wf: string[] = [];
-      for (let i = 0; i < 16; i++)
+      for (let i = 0; i < 32; i++)
         wf.push((await withOrg(app, org, (tx) => workflow(tx, t, `w${String(i)}`))).id);
       const [b] = await pgx.admin
         .insert(budgets)
@@ -185,7 +185,18 @@ describePg("usage records, cost entries and their evidence (real Postgres)", () 
     const a = await pending("A");
     await expectDbError(event("A", a, "PENDING", "METERED"), /not allowed/);
     await pgx.admin.transaction(async (tx) => {
-      await entry("A", a, {}, tx);
+      const [u] = await tx
+        .insert(usageRecords)
+        .values({
+          orgId: ten.A.org,
+          operationId: a,
+          provider: "anthropic",
+          providerRequestId: `req_meter_${a}`,
+          inputTokens: 1_000,
+          outputTokens: 2_000,
+        })
+        .returning();
+      await entry("A", a, { sourceRef: `usage:${u?.id ?? ""}` }, tx);
       await event("A", a, "PENDING", "METERED", {}, tx);
     });
     await expectDbError(event("A", a, "METERED", "RECONCILED"), /not allowed/);
@@ -334,5 +345,94 @@ describePg("usage records, cost entries and their evidence (real Postgres)", () 
       /same provider/,
     );
     await expectDbError(usage("A", a, "  "), /usage_records_tokens/);
+  });
+
+  // Codex review of #162 at 2e88b7b.
+  it("system metering needs its usage record and the entry sourced to it, both of this transaction", async () => {
+    const a = await pending("A");
+    const usageIn = (tx: Db, id: string) =>
+      tx
+        .insert(usageRecords)
+        .values({
+          orgId: ten.A.org,
+          operationId: a,
+          provider: "anthropic",
+          providerRequestId: id,
+          inputTokens: 1_000,
+          outputTokens: 2_000,
+        })
+        .returning();
+    // Usage committed by an earlier transaction: not evidence for a later one.
+    const [early] = await usageIn(pgx.admin, "req_early");
+    await expectDbError(
+      pgx.admin.transaction(async (tx) => {
+        await entry("A", a, { sourceRef: `usage:${early?.id ?? ""}` }, tx);
+        await event("A", a, "PENDING", "METERED", {}, tx);
+      }),
+      /not allowed/,
+    );
+    // An entry not sourced to the usage record: refused.
+    const b = await pending("A");
+    await expectDbError(
+      pgx.admin.transaction(async (tx) => {
+        await tx.insert(usageRecords).values({
+          orgId: ten.A.org,
+          operationId: b,
+          provider: "anthropic",
+          providerRequestId: "req_b",
+          inputTokens: 1,
+          outputTokens: 1,
+        });
+        await entry("A", b, { sourceRef: "usage:someone-else" }, tx);
+        await event("A", b, "PENDING", "METERED", {}, tx);
+      }),
+      /not allowed/,
+    );
+  });
+
+  it("an operator charges an unknown call only at its exact cap, with a note, sourced to the decision", async () => {
+    const charge = async (
+      op: string,
+      over: { amount?: bigint; reason?: string; note?: unknown; source?: string },
+    ) =>
+      pgx.admin.transaction(async (tx) => {
+        const id = crypto.randomUUID();
+        await entry(
+          "A",
+          op,
+          {
+            amountNum: over.amount ?? HOLD,
+            amountDen: 1n,
+            sourceRef: over.source ?? `operator:${id}`,
+          },
+          tx,
+        );
+        await event(
+          "A",
+          op,
+          "PENDING",
+          "METERED",
+          {
+            id,
+            actorKind: "user",
+            actorUserId: ten.A.user,
+            reason: over.reason ?? "operator_charged_at_cap",
+            data: { note: over.note ?? "console shows a charge" },
+          },
+          tx,
+        );
+      });
+    for (const over of [
+      { amount: HOLD - 1n },
+      { reason: "operator_not_charged" },
+      { note: "  " },
+      { source: "operator:another-decision" },
+    ]) {
+      const op = await pending("A");
+      await expectDbError(charge(op, over), /not allowed/);
+    }
+    const ok = await pending("A");
+    await charge(ok, {});
+    expect(await statusOf(ok)).toBe("METERED");
   });
 });
