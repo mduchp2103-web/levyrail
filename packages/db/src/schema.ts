@@ -2006,6 +2006,10 @@ export const usageRecords = pgTable(
     inputTokens: integer("input_tokens").notNull(),
     outputTokens: integer("output_tokens").notNull(),
     recordedAt: recordedAt(),
+    /** The writing transaction (pg_current_xact_id), set by the database: same-transaction evidence. */
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
   },
   (t) => [
     unique("usage_records_provider_request_key").on(t.provider, t.providerRequestId),
@@ -2038,6 +2042,10 @@ export const costEntries = pgTable(
     level: text("level"),
     occurredAt: tstz("occurred_at").notNull(),
     recordedAt: recordedAt(),
+    /** The writing transaction (pg_current_xact_id), set by the database: same-transaction evidence. */
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
   },
   (t) => [
     unique("cost_entries_operation_kind_source_key").on(t.operationId, t.kind, t.sourceRef),

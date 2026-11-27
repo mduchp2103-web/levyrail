@@ -1,5 +1,5 @@
 {
-  "id": "e2e68a5b-9c8f-47ab-8938-09f341937966",
+  "id": "adc2dab1-e4d9-4f5f-8269-aee323873641",
   "prevId": "29b03ff5-2b39-4723-88d3-990bc9715e0e",
   "version": "7",
   "dialect": "postgresql",
@@ -1602,6 +1602,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "created_xact": {
+          "name": "created_xact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "(pg_current_xact_id())::text"
         }
       },
       "indexes": {},
@@ -7469,6 +7476,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "created_xact": {
+          "name": "created_xact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "(pg_current_xact_id())::text"
         }
       },
       "indexes": {},
