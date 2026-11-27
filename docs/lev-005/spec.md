@@ -1,0 +1,183 @@
+# LEV-005 — Live demo: deploy, public WordPress site, minimal dashboard (spec)
+
+- Status: draft for review (Brief 33-A A5; docs only, rule 8: agreed before code)
+- Sources: ADR-003 (hosting), ADR-002 (dashboard stack), ADR-001b/001c (development
+  allowances), `docs/lev-005/dashboard-screens.md`, `docs/lev-005/demo-runbook.md`,
+  `docs/lev-002/api-spec.md` §4.3 (public receipt allowlist), blueprint §8 (release conditions)
+- Not in this spec: sign-up, memberships and invitations (LEV-006), the encrypted credential
+  store (LEV-007), quotas (LEV-008).
+
+## 1. Deploy on Render (ADR-003)
+
+### 1.1 Services
+
+| Service    | Render type                    | Plan / size               | Start command                   | Port |
+| ---------- | ------------------------------ | ------------------------- | ------------------------------- | ---- |
+| `api`      | web service                    | Starter (0.5 CPU, 512 MB) | `node apps/api/dist/main.js`    | 8080 |
+| `worker`   | background worker              | Starter                   | `node apps/worker/dist/main.js` | none |
+| `web`      | static site (built `apps/web`) | free static               | — (Vite build output)           | —    |
+| `postgres` | Render Postgres 17             | Basic-1gb, Frankfurt      | —                               | —    |
+
+All in region **Frankfurt**, workspace Hobby. `web` and `api` are served under **one origin**
+(ADR-002): the static site rewrites `/v1/*` and `/public/*` to the API service, so cookies are
+first-party and no CORS is needed.
+
+### 1.2 Release by SHA
+
+- **Auto-deploy off** on every service. A release is one commit SHA of `main` with CI green.
+- Order of a release: (1) run migrations with the migration role (§1.3) as a Render one-off job
+  from that SHA; (2) deploy `api` and `worker` from the same SHA; (3) deploy `web` from the same
+  SHA. The SHA is recorded in the release evidence (blueprint §8) with the date and the results
+  of the ADR-003 checks.
+- `render.yaml` (infrastructure as code) is committed in the first LEV-005 PR; it names the SHA
+  only through the deploy action, never a branch.
+
+### 1.3 Database roles
+
+- **Owner / migration role** `levyrail_owner`: owns the schema, runs `drizzle` migrations, is
+  used only by the one-off migration job. Its URL is the secret `MIGRATION_DATABASE_URL`, set on
+  the job only.
+- **Runtime login role** `levyrail_runtime`: `LOGIN`, member of `levyrail_app` only; no owner,
+  no `BYPASSRLS`, no `CREATEROLE`. Its URL is `DATABASE_URL` on `api` and `worker`.
+- If Render Postgres cannot create this split, LEV-005 stops at ADR-003 check 1 and the founder
+  decides (reopen ADR-003).
+
+### 1.4 Environment variables
+
+| Variable                                                                            | Services         | Secret | Value / rule                                                             |
+| ----------------------------------------------------------------------------------- | ---------------- | ------ | ------------------------------------------------------------------------ |
+| `LEVYRAIL_ENV`                                                                      | api, worker, job | no     | `production` (exact match; anything else refuses to start in production) |
+| `DATABASE_URL`                                                                      | api, worker      | yes    | runtime role (§1.3)                                                      |
+| `MIGRATION_DATABASE_URL`                                                            | migration job    | yes    | owner role                                                               |
+| `LEVYRAIL_API_KEY_PEPPER`                                                           | api              | yes    | 32 random bytes, base64; rotating it invalidates every API key           |
+| `LEVYRAIL_SESSION_SECRET`                                                           | api              | yes    | 32 random bytes, base64; signs the dashboard session cookie (§3.3)       |
+| `LEVYRAIL_CRED_<REF>`                                                               | worker           | yes    | WordPress Application Password per `credential_ref` (until LEV-007)      |
+| `ANTHROPIC_API_KEY`                                                                 | worker           | yes    | founder's key; only the worker calls the model (ADR-004b §5)             |
+| `LEVYRAIL_MODEL_ID`                                                                 | worker           | no     | `claude-haiku-5-5` (pinned price version)                                |
+| `LEVYRAIL_GEN_MAX_INPUT_TOKENS`                                                     | worker           | no     | 90000 (spec LEV-004 §2)                                                  |
+| `LEVYRAIL_GEN_MAX_OUTPUT_TOKENS`                                                    | worker           | no     | 4000                                                                     |
+| `LEVYRAIL_COST_CURRENCY`                                                            | api              | no     | `USD`                                                                    |
+| `LEVYRAIL_CMS_TIMEOUT_MS`                                                           | worker           | no     | default                                                                  |
+| `LEVYRAIL_WORKER_POLL_MS`, `LEVYRAIL_WORKER_BATCH`, `LEVYRAIL_WORKER_LEASE_SECONDS` | worker           | no     | defaults                                                                 |
+| `PORT`                                                                              | api              | no     | set by Render                                                            |
+
+**Never set in production** (development allowances, ADR-001b/001c): `LEVYRAIL_DEV_PRIVATE_HOSTS`,
+`NODE_EXTRA_CA_CERTS`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`. With
+`LEVYRAIL_ENV=production` the API and worker **refuse to start** if any of them is set (the
+worker already does for the first two; LEV-005 adds the same start-up check to the API and to
+the gateway configuration, with tests). Tax-era variables (`LEVYRAIL_QUOTE_SIGNING_JWK`,
+`LEVYRAIL_KNOWLEDGE_*`, `LEVYRAIL_PII_KEK`) disappear with the archive (LEV-005a).
+
+### 1.5 Secrets without commits
+
+Secrets are entered by the founder in the Render dashboard (environment group `levyrail-prod`,
+"secret file" off). Nothing secret is in `render.yaml`, the repository, CI or logs. The
+Anthropic key and the WordPress Application Passwords are created by the founder and pasted
+directly into Render; the agents never see them. `render.yaml` lists the variable **names** with
+`sync: false`.
+
+### 1.6 Health checks
+
+- `api`: `GET /health` → `200 {"status":"ok"}` without touching the database (liveness); a new
+  `GET /ready` → `200` only when a `select 1` as the runtime role succeeds within 2 s and the
+  latest migration in `drizzle.__drizzle_migrations` equals the build's last migration
+  (readiness; Render health check path).
+- `worker`: no HTTP port. It writes a heartbeat (`worker_heartbeats`: worker id, release SHA,
+  `seen_at`) every poll; `/ready` of the API reports the newest heartbeat age (not a gate). A
+  stale heartbeat (> 3 polls) is an alert in LEV-009.
+
+## 2. Public WordPress site for the demo
+
+- **Where:** self-hosted by the founder (founder decision), on a small VPS or managed WordPress
+  host in the EU, one site, own domain or subdomain (e.g. `demo-blog.<domain>`).
+- **HTTPS:** a real publicly trusted certificate (Let's Encrypt). No development CA anywhere in
+  the chain; the worker connects with default certificate verification (ADR-003 check 4).
+- **Technical account:** a dedicated WordPress user `levyrail-bot` with the **Author** role (can
+  publish its own posts, no plugin/theme/user rights). Its **Application Password** is created
+  by the founder and stored only as `LEVYRAIL_CRED_<REF>` in Render.
+- **Draft pool:** drafts owned by `levyrail-bot`, seeded with `infra/seed-wordpress.sh`
+  adapted to the public site; post IDs registered in `cms_drafts` by a one-off SQL script run by
+  the migration job (until LEV-007 automates it).
+- **Theme:** any theme whose single-post `<body>` carries the core `postid-<n>` class
+  (Twenty Twenty-Four/Five do); the verifier's public marker check (ADR-001c) needs it. Checked
+  once with a published test post before the demo.
+- **Hardening:** XML-RPC off, REST API on, comments off, automatic minor updates on, admin login
+  rate-limited; backups by the host.
+
+## 3. Minimal dashboard (`apps/web`, ADR-002)
+
+Claude owns `apps/web` (R6). Code starts only after this spec is merged.
+
+### 3.1 Screens (from `dashboard-screens.md`)
+
+1. **Work queue**: pending and recent actions of the operator's client(s); filter by site and
+   state.
+2. **Action detail + review**: exact snapshot (title, content, site, post id, draft version,
+   snapshot hash), requester, expiry; approve/reject sends the displayed `snapshot_hash`.
+3. **Private receipt**: the four axes separately (authorization, execution, verification,
+   cost with the four values of ADR-004b §4; pending never "0").
+4. **Public receipt** (signed out): `GET /public/receipts/{public_id}` returning the
+   api-spec §4.3 allowlist projection only. Development-allowed evidence (`dev_allowed`) is never
+   public and never makes a receipt eligible.
+
+### 3.2 API additions
+
+- `GET /v1/actions?state=&site_id=&cursor=` (list for the work queue; same tenant rules as
+  `GET /v1/actions/{id}`).
+- `GET /public/receipts/{public_id}` (no auth; `public_id` is a random 128-bit id issued when
+  the action is VERIFIED with public evidence; allowlist of api-spec §4.3).
+- `POST /v1/session` / `DELETE /v1/session` (§3.3).
+- These change the API: **ADR-005 (public receipt id and projection, session for the demo) is
+  written and merged before their code.**
+
+### 3.3 Sign-in for the demo (before LEV-006)
+
+**Proposal (recommended):** one or two seeded operator accounts (`users` rows of the demo
+client org, with a password hash in a new `user_credentials` table, scrypt N=2^15, r=8, p=1).
+`POST /v1/session` checks email + password (rate-limited, generic 401) and sets an
+**HTTP-only, Secure, SameSite=Strict, signed session cookie** (`LEVYRAIL_SESSION_SECRET`,
+8 h absolute expiry, server-side `sessions` row so it can be revoked). Every write needs the
+cookie **and** a CSRF token header (double submit). The session's user is the approval actor;
+tenant scope comes from the user's org (hard rule 2). Accounts are created by a one-off script
+run by the migration job; no sign-up screen.
+
+Alternatives (founder question 1): (b) HTTP Basic auth in front of the dashboard plus the
+approver's API key held server-side — simpler, but the approver identity would be the key, not a
+person, and Basic auth cannot be revoked per session; (c) magic links by e-mail — needs an
+e-mail provider, out of scope.
+
+### 3.4 Tests required for the dashboard
+
+- Two clients and two sites in fixtures; a tenant switch with a delayed response discards the
+  old response; a direct link to another client's action shows the API's 404.
+- Approve sends exactly the displayed snapshot hash; a changed snapshot shows INVALIDATED and
+  requires a new review.
+- Pending cost is shown as pending, never 0; fractional amounts shown from the server's
+  rounded-up value with the exact value on hover.
+- Public receipt: signed-out request returns only allowlisted fields; a dev-allowed receipt is
+  not public.
+- Build output contains no secret (grep the bundle for the session secret, keys, `LEVYRAIL_CRED`).
+
+## 4. PR order for LEV-005 and the tests each needs
+
+| #   | PR                                                                                   | Owner  | Required tests                                                                                          |
+| --- | ------------------------------------------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------- |
+| 1   | LEV-005a: tax packages to `archive/`, tax CI steps removed (Brief 33-A A4)           | Claude | CI green without tax steps; no import from running code into `archive/`; migrations untouched           |
+| 2   | ADR-005: public receipt id + projection, demo session, `GET /v1/actions` list (docs) | Claude | —                                                                                                       |
+| 3   | API start-up refusal of development variables in production (api + gateway)          | Claude | start with each forbidden variable and `LEVYRAIL_ENV=production` → exit non-zero                        |
+| 4   | `/ready`, worker heartbeat (migration + worker)                                      | Claude | ready fails on wrong migration / no DB; heartbeat written per poll; two-tenant N/A (no tenant data)     |
+| 5   | Sessions: `user_credentials`, `sessions`, `POST/DELETE /v1/session`, CSRF            | Claude | wrong password generic 401; rate limit; cookie flags; CSRF required on writes; two tenants cannot cross |
+| 6   | `GET /v1/actions` list + public receipt route and `public_id`                        | Claude | two tenants and two sites; allowlist exact; dev_allowed never public                                    |
+| 7   | `apps/web` scaffold, generated client, work queue + action detail                    | Claude | §3.4 tenant-switch, direct-link and snapshot-hash tests                                                 |
+| 8   | `apps/web` receipts (private + public)                                               | Claude | §3.4 cost and public tests; bundle secret scan                                                          |
+| 9   | `render.yaml`, migration job, seed scripts for the demo client and drafts            | Codex  | dry-run render blueprint validation; seed idempotent                                                    |
+| 10  | Release evidence: ADR-003 checks 1–5 on the deployed SHA, demo runbook executed      | Codex  | recorded results; a failed check blocks the demo                                                        |
+
+Each code PR follows R1–R3 (independent subagent review for core areas; Codex review gate).
+
+## 5. Founder questions
+
+1. Sign-in for the demo: the session-cookie proposal of §3.3, or one of the alternatives?
+2. Domain names for the dashboard (`app.<domain>`) and the demo blog (`demo-blog.<domain>`).
+3. Where the public WordPress site runs (VPS or managed host) — founder's choice, needed before
+   PR 9.
