@@ -32,6 +32,9 @@ finding. Items grow from `docs/escapes.md`.
 
 - [ ] Is VERIFIED set only with stored evidence from an independent read?
 - [ ] Does missing or inconclusive evidence end as UNKNOWN?
+- [ ] Can a status axis that depends on another (verification on execution, evidence level on
+      both) change only when the axis it depends on allows it? Test it on an action that never
+      executed (escape of 29/11/2026, issue #193).
 - [ ] Is every development exception (private host, dev CA) marked in the evidence and refused
       outside development?
 
