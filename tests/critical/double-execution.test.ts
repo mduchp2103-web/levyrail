@@ -80,11 +80,29 @@ describePg("double execution — managed mode, job to CMS write", () => {
   });
 });
 
-describe("double execution — delegated mode (LEV-012, ADR-006 to ADR-008)", () => {
-  it.todo("an execution token that was already used is refused; the first result stands");
-  it.todo("concurrent token requests for one approved action grant exactly one token");
+// Delegated mode does not exist yet. Each todo names the acceptance test of the ADR it comes from;
+// C4 turns it into a real test when the PR that adds the feature merges.
+describe("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
   it.todo(
-    "after an UNKNOWN result, a new token request is refused until reconciliation or an operator decision",
+    "§5.1 a token used twice: same key and body → stored answer; another key → 409; same key, other body → 409",
   );
-  it.todo("a result reported twice for one token is recorded once (same response on replay)");
+  it.todo(
+    "§5.3 two concurrent token requests with different keys → one token row, one DISPATCHING event, one PENDING cost event",
+  );
+  it.todo(
+    "§5.4 replay of the token request with the same key → the same token string; only its hash is stored",
+  );
+  it.todo(
+    "§5.5 token expired with no report → UNKNOWN; no path issues a second token, also not after FAILED",
+  );
+  it.todo(
+    "§5.6 a late report is stored but leaves execution UNKNOWN: it never re-opens the action",
+  );
+  it.todo("§5.7 two identical reports at the same time → one report row, one execution event");
+  it.todo(
+    "§5.13 a delegated action never gets a dispatch job or a publish attempt; a managed action never gets a token",
+  );
+  it.todo(
+    "ADR-008 §5.8 kill switch on: a managed QUEUED action is not dispatched (write counter 0), and is dispatched once after it is off",
+  );
 });
