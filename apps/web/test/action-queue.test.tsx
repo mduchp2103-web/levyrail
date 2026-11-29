@@ -52,7 +52,7 @@ describe("work queue (spec LEV-005 §3.1, §3.4)", () => {
       expect(rows()).toHaveLength(2);
     });
     const cells = [...(rows()[1]?.querySelectorAll("td") ?? [])].map((td) => td.textContent);
-    expect(cells.slice(3, 6)).toEqual(["AUTHORIZED", "NOT_STARTED", "NOT_CHECKED"]);
+    expect(cells.slice(3, 6)).toEqual(["AUTHORIZED", "QUEUED", "NOT_CHECKED"]);
     expect(rows()[1]?.querySelector("a")?.getAttribute("href")).toBe(`/actions/${ACTION_A2}`);
   });
 
