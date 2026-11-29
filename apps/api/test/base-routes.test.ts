@@ -39,10 +39,26 @@ it("the archived tax routes are gone (404, no key needed to find out)", async ()
     ["POST", "/v1/connectors/x402/webhooks"],
     ["POST", "/v1/connectors/generic/events"],
   ];
-  for (const [method, path] of gone) {
-    const res = await t.app.request(path, { method, body: method === "POST" ? "{}" : null });
-    expect([method, path, res.status]).toEqual([method, path, 404]);
-    await expectNotFound(res);
+  // Every method, not only the one each route had: nothing may still answer under these paths.
+  for (const [, path] of gone)
+    for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+      const res = await t.app.request(path, {
+        method,
+        body: method === "GET" || method === "DELETE" ? null : "{}",
+      });
+      expect([method, path, res.status]).toEqual([method, path, 404]);
+      await expectNotFound(res);
+    }
+});
+
+it("an action route without a key, or with an unknown well-formed key, is 401 with WWW-Authenticate", async () => {
+  const url = "/v1/actions/01900000-0000-7000-8000-000000000000";
+  const unknown = `lr_test_abcd1234_${"A".repeat(43)}`;
+  for (const headers of [{}, { Authorization: `Bearer ${unknown}` }] as Record<string, string>[]) {
+    const res = await t.app.request(url, { headers });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toBe("Bearer");
+    expect(Problem.parse(await res.json()).code).toBe("unauthorized");
   }
 });
 
