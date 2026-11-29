@@ -44,8 +44,8 @@ export async function createMagicLink(db: Db, link: NewMagicLink): Promise<boole
  * "Once" holds at COMMIT: if the caller's transaction rolls back, the token is live again. So the
  * verify route sets no cookie and reveals nothing derived from the address before its commit
  * succeeded, and maps a serialization failure (40001, 40P01) to the same `invalid_token`.
- * The address returned here is not, by itself, proof of mailbox control to the database: any
- * runtime-role session can create a token for an address (see the decision on PR for #191).
+ * Both functions of this file are executable by the database role `levyrail_auth` only
+ * (ADR-005a): pass the auth routes' own connection, never the tenant pool.
  */
 export async function consumeMagicLink(db: Db, tokenHash: string): Promise<string | null> {
   const [r] = await rows<{ email: string }>(
