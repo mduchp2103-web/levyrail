@@ -1,0 +1,186 @@
+// C4 adversarial cases for migration 0024 (LEV-012 S1, PR #183; ADR-006 §2.7, ADR-007 §2.1/§2.8).
+// A generic action exists only in the database until the delegated routes ship. None of the four
+// failures may open through it: the managed routes treat it as missing, it can never be queued or
+// written, and the states it can reach carry no evidence it did not earn. Real Postgres, two
+// tenants, two sites.
+import { createHash, randomUUID } from "node:crypto";
+import { actionEvents, actions, approvals, jobs, publishAttempts, withOrg } from "@levyrail/db";
+import { expect, it } from "vitest";
+import { at, describePg } from "../adversarial/fixture.js";
+import { missingId, useApiFixture } from "./api-fixture.js";
+
+type F = ReturnType<ReturnType<typeof useApiFixture>>;
+const hex = (s: string) => createHash("sha256").update(s).digest("hex");
+
+/** A generic delegated action of tenant `side`, written as the app role. */
+async function generic(f: F, side: "A" | "B", over: Record<string, unknown> = {}) {
+  const t = side === "A" ? f.A : f.B;
+  const key = randomUUID();
+  const [row] = await withOrg(f.pg.app, t.org, (tx) =>
+    tx
+      .insert(actions)
+      .values({
+        orgId: t.org,
+        type: "http.request",
+        agentId: t.agent,
+        idempotencyKey: key,
+        fingerprint: hex(key),
+        targetKind: "generic",
+        executionMode: "delegated",
+        snapshotSchema: "levyrail.action.v1",
+        snapshotHash: hex(`snap:${key}`),
+        expiresAt: at(3600),
+        ...over,
+      })
+      .returning(),
+  );
+  if (row === undefined) throw new Error("generic action missing");
+  return row;
+}
+
+const rowOf = async (f: F, id: string) =>
+  (await f.pg.admin.select().from(actions)).find((r) => r.id === id);
+
+const get = (f: F, bearer: string, path: string) =>
+  Promise.resolve(f.app.request(path, { headers: { Authorization: `Bearer ${bearer}` } }));
+
+describePg("generic actions (0024) — the managed routes never serve one", () => {
+  const fixture = useApiFixture();
+
+  it("its own agent gets the generic 404 of a missing id on status and receipt", async () => {
+    const f = fixture();
+    const g = await generic(f, "A");
+    const readKey = await f.key(f.A.org, ["actions:read", "receipts:read"], { agentId: f.A.agent });
+    for (const path of ["/v1/actions/{id}", "/v1/actions/{id}/receipt"]) {
+      const absent = await get(f, readKey, path.replace("{id}", missingId));
+      const mine = await get(f, readKey, path.replace("{id}", g.id));
+      expect(absent.status, path).toBe(404);
+      expect(mine.status, path).toBe(404);
+      expect(await mine.text(), path).toBe(await absent.text());
+    }
+  });
+
+  it("a human approval through the managed route queues nothing and writes nothing", async () => {
+    const f = fixture();
+    const g = await generic(f, "A");
+    const r = await f.decide(f.keys.humanA, g.id, g.snapshotHash);
+    expect(r.status).not.toBe(201);
+    expect(r.status).not.toBe(200);
+    expect(await f.pg.admin.select().from(approvals)).toEqual([]);
+    expect(await f.pg.admin.select().from(jobs)).toEqual([]);
+    const row = await rowOf(f, g.id);
+    expect(row).toMatchObject({ authorizationStatus: "PENDING", executionStatus: "NOT_STARTED" });
+  });
+
+  it("tenant B's keys get the 404 of a missing id for A's generic action, on every route", async () => {
+    const f = fixture();
+    const g = await generic(f, "A");
+    const bRead = await f.key(f.B.org, ["actions:read", "receipts:read"], { agentId: f.B.agent });
+    const pairs = [
+      [await get(f, bRead, `/v1/actions/${g.id}`), await get(f, bRead, `/v1/actions/${missingId}`)],
+      [await f.cancel(f.keys.agentB, g.id), await f.cancel(f.keys.agentB, missingId)],
+      [
+        await f.decide(f.keys.humanB, g.id, g.snapshotHash),
+        await f.decide(f.keys.humanB, missingId, g.snapshotHash),
+      ],
+    ] as const;
+    for (const [foreign, absent] of pairs) {
+      expect(foreign.status).toBe(404);
+      expect(await foreign.text()).toBe(await absent.text());
+    }
+  });
+});
+
+describePg("generic actions (0024) — nothing executes, nothing is forged", () => {
+  const fixture = useApiFixture();
+
+  it("cannot be queued, dispatched or given an attempt, even with an approval and a job", async () => {
+    const f = fixture();
+    const g = await generic(f, "A");
+    const run = (fn: Parameters<typeof withOrg>[2]) => withOrg(f.pg.app, f.A.org, fn);
+    // An approval on the right hash and AUTHORIZED commit (the managed rule of 0013) ...
+    await run(async (tx) => {
+      await tx.insert(approvals).values({
+        orgId: f.A.org,
+        actionId: g.id,
+        approverUserId: f.A.user,
+        decision: "approve",
+        snapshotHash: g.snapshotHash,
+        decidedAt: at(1),
+      });
+      await tx.insert(actionEvents).values({
+        orgId: f.A.org,
+        actionId: g.id,
+        axis: "authorization",
+        fromStatus: "PENDING",
+        toStatus: "AUTHORIZED",
+        actorKind: "user",
+        actorId: f.A.user,
+        source: "approval",
+        occurredAt: at(1),
+      });
+    });
+    // ... but no path leads to QUEUED or DISPATCHING, with or without a dispatch job.
+    for (const [from, to] of [
+      ["NOT_STARTED", "QUEUED"],
+      ["NOT_STARTED", "DISPATCHING"],
+    ] as const)
+      await expect(
+        run(async (tx) => {
+          await tx
+            .insert(jobs)
+            .values({ orgId: f.A.org, kind: "dispatch", actionId: g.id, runAfter: at(1) });
+          await tx.insert(actionEvents).values({
+            orgId: f.A.org,
+            actionId: g.id,
+            axis: "execution",
+            fromStatus: from,
+            toStatus: to,
+            actorKind: "system",
+            source: "dispatch",
+            occurredAt: at(1),
+          });
+        }),
+      ).rejects.toThrow();
+    await expect(
+      run((tx) =>
+        tx.insert(publishAttempts).values({
+          orgId: f.A.org,
+          actionId: g.id,
+          attemptNo: 1,
+          siteId: f.A.site,
+          postId: "100",
+          snapshotHash: g.snapshotHash,
+          startedAt: at(1),
+        }),
+      ),
+    ).rejects.toThrow();
+    const row = await rowOf(f, g.id);
+    expect(row).toMatchObject({ executionStatus: "NOT_STARTED", evidenceLevel: null });
+    expect(await f.pg.admin.select().from(publishAttempts)).toEqual([]);
+  });
+
+  it("cannot be written with an evidence level, a site, or another tenant's workflow", async () => {
+    const f = fixture();
+    const a = await f.prepare("A");
+    for (const over of [
+      { evidenceLevel: "verified" },
+      { evidenceLevel: "self_reported" },
+      { siteId: f.A.site },
+      { siteId: f.B.site },
+      { postId: "100" },
+      { executionMode: "managed", targetKind: "cms_post" },
+    ])
+      await expect(generic(f, "A", over), JSON.stringify(over)).rejects.toThrow();
+    // Another tenant's workflow: refused as a cross-tenant reference.
+    await expect(generic(f, "B", { workflowId: a.workflow_id })).rejects.toThrow();
+    const rows = await f.pg.admin.select().from(actions);
+    expect(rows.filter((r) => r.targetKind === "generic")).toEqual([]);
+  });
+
+  // Red at ac94cd3: the verification axis has no execution precondition (since 0015). Becomes a
+  // real test when issue #193 is fixed; the full body is in the review of #183.
+  it.todo(
+    "issue #193: an action that never executed never reaches VERIFIED or a verified evidence level",
+  );
+});
