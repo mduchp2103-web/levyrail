@@ -1426,14 +1426,72 @@ export const actionAgents = pgTable(
 );
 
 /** A person who may approve (F06). Dashboard login comes in LEV-005. */
-export const users = pgTable("users", {
-  id: pk(),
-  orgId: uuid("org_id")
-    .notNull()
-    .references(() => organizations.id),
-  displayName: text("display_name").notNull(),
-  createdAt: createdAt(),
-});
+/** ADR-005 §2.1: trimmed, lower case, at most 254 characters, exactly one `@`, no whitespace. */
+const emailCheck = (table: string, col: AnyPgColumn) =>
+  check(
+    `${table}_email_format`,
+    sql`${col} = lower(btrim(${col})) AND char_length(${col}) BETWEEN 3 AND 254 AND ${col} ~ '^[^@[:space:]]+@[^@[:space:]]+$'`,
+  );
+
+/**
+ * A human being who signs in (ADR-005 §2.2, §2.8): the e-mail address and sign-in times, nothing
+ * else. No `org_id`: one person may have users in several orgs. The runtime role has no grant;
+ * it goes through SECURITY DEFINER functions only.
+ */
+export const people = pgTable(
+  "people",
+  {
+    id: pk(),
+    email: text("email").notNull().unique(),
+    createdAt: createdAt(),
+    lastSignInAt: tstz("last_sign_in_at"),
+    deletedAt: tstz("deleted_at"),
+  },
+  (t) => [emailCheck("people", t.email)],
+);
+
+export const users = pgTable(
+  "users",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    displayName: text("display_name").notNull(),
+    createdAt: createdAt(),
+    /** Set only by account provisioning (ADR-005 §2.2); null for users created before it. */
+    personId: uuid("person_id").references(() => people.id),
+  },
+  (t) => [unique("users_person_id_org_id_key").on(t.personId, t.orgId)],
+);
+
+/**
+ * One sign-in link (ADR-005 §2.1). Only the SHA-256 of the token is stored. Function only: the
+ * runtime role has no grant on the table.
+ */
+export const magicLinkTokens = pgTable(
+  "magic_link_tokens",
+  {
+    id: pk(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** HMAC of the requesting IP (never the IP), hex. */
+    ipHmac: text("ip_hmac").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    consumedAt: tstz("consumed_at"),
+  },
+  (t) => [
+    emailCheck("magic_link_tokens", t.email),
+    hexSha256Check("magic_link_tokens", t.tokenHash, "token_hash"),
+    hexSha256Check("magic_link_tokens", t.ipHmac, "ip_hmac"),
+    check(
+      "magic_link_tokens_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '1 hour' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
+    ),
+    index("magic_link_tokens_email_idx").on(t.email, t.createdAt),
+  ],
+);
 
 export const cmsSites = pgTable(
   "cms_sites",
