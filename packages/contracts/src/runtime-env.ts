@@ -5,11 +5,25 @@
 export const RUNTIME_ENVS = ["development", "staging", "production"] as const;
 export type RuntimeEnv = (typeof RUNTIME_ENVS)[number];
 
+/**
+ * Variables that may exist only with `LEVYRAIL_ENV=development` (LEV-005 §1.4, issue #192):
+ * private hosts, a development CA, and the two that redirect or alter provider calls.
+ */
+export const DEV_ONLY_VARIABLES = [
+  "LEVYRAIL_DEV_PRIVATE_HOSTS",
+  "NODE_EXTRA_CA_CERTS",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_CUSTOM_HEADERS",
+] as const;
+
 export class RuntimeEnvError extends Error {
   override readonly name = "RuntimeEnvError";
   constructor(
     readonly code:
-      "unknown_levyrail_env" | "dev_hosts_outside_development" | "dev_ca_outside_development",
+      | "unknown_levyrail_env"
+      | "dev_hosts_outside_development"
+      | "dev_ca_outside_development"
+      | "dev_variable_outside_development",
     message: string,
   ) {
     super(message);
@@ -25,8 +39,9 @@ export interface RuntimeSettings {
 /**
  * - `LEVYRAIL_ENV` unset → production; any other value outside development / staging /
  *   production (including an empty string) → refuse to start.
- * - `LEVYRAIL_DEV_PRIVATE_HOSTS` or a development CA (`NODE_EXTRA_CA_CERTS`) outside
- *   `development` → refuse to start.
+ * - Any of `DEV_ONLY_VARIABLES` **present** outside `development` → refuse to start, also when
+ *   its value is empty: a variable that is set at all shows a development configuration reached
+ *   this environment. (Non-empty private hosts and a non-empty CA keep their own codes.)
  * Messages name the variable, never its value.
  */
 export function checkRuntimeEnv(
@@ -56,5 +71,12 @@ export function checkRuntimeEnv(
       "dev_ca_outside_development",
       "NODE_EXTRA_CA_CERTS is allowed only with LEVYRAIL_ENV=development",
     );
+  if (mode !== "development")
+    for (const name of DEV_ONLY_VARIABLES)
+      if (env[name] !== undefined)
+        throw new RuntimeEnvError(
+          "dev_variable_outside_development",
+          `${name} is allowed only with LEVYRAIL_ENV=development (remove the variable; an empty value is refused too)`,
+        );
   return { env: mode, devPrivateHosts };
 }
