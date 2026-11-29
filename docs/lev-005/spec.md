@@ -156,6 +156,9 @@ Claude owns `apps/web` (R6). Code starts only after this spec is merged.
 
 ### 3.3 Sign-in for the demo (before LEV-006)
 
+> **Superseded by ADR-005** (Brief 34): sign-in is by magic link, with self sign-up, sessions,
+> CSRF, self-service keys and the Free tier as written there. The text below is kept for history.
+
 **Proposal (recommended):** one or two seeded operator accounts (`users` rows of the demo
 client org, with a password hash in a new `user_credentials` table). The hash is **salted and
 versioned**: `scrypt$v1$N=131072,r=8,p=1$<16-byte salt, base64>$<32-byte key, base64>`; the
