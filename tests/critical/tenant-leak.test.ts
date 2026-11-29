@@ -136,15 +136,15 @@ describePg("tenant leak — database", () => {
   });
 });
 
-describe("tenant leak — new beta routes (ADR-005 to ADR-008)", () => {
+describe("tenant leak — new beta routes (ADR-005, ADR-007, ADR-008)", () => {
   it.todo(
-    "LEV-012: execution token, result report and policy routes give another tenant the generic 404",
+    "LEV-012 (ADR-007, ADR-008): execution token, result report and policy routes give another tenant the generic 404",
   );
   it.todo(
-    "LEV-006: session, API key and workspace routes never return another org's keys or members",
+    "LEV-006 (ADR-005): session, API key and workspace routes never return another org's keys or members",
   );
   it.todo("LEV-008: usage and quota routes show only the caller's own org");
-  it.todo("LEV-009: the kill switch of one tenant stops nothing for another tenant");
+  it.todo("LEV-009 (ADR-008): the kill switch of one tenant stops nothing for another tenant");
   it.todo(
     "LEV-005: GET /v1/actions (list) returns only the caller's client and agent scope, on both sites",
   );

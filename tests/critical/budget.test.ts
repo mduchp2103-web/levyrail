@@ -112,14 +112,12 @@ describePg("budget — concurrent reservations at the limit", () => {
 });
 
 describe("budget — delegated mode and the remaining LEV-004 write paths", () => {
+  it.todo("LEV-012 (ADR-007): concurrent proposals at the limit hold at most the budget");
   it.todo(
-    "LEV-012 (ADR-006 to ADR-008): concurrent proposals at the limit hold at most the budget",
+    "LEV-012 (ADR-007 §2.6): a reported cost above the reservation is recorded in full, raises the overage and blocks the budget",
   );
   it.todo(
-    "LEV-012 (ADR-006 to ADR-008): a reported cost above the reservation is recorded in full, raises the overage and blocks the budget",
-  );
-  it.todo(
-    "LEV-012 (ADR-006 to ADR-008): a blocked or exhausted budget refuses the proposal before any token is issued",
+    "LEV-012 (ADR-007): a blocked or exhausted budget refuses the proposal before any token is issued",
   );
   it.todo(
     "LEV-004 (ADR-004b §2): usage with one provider request id is charged once; a differing duplicate changes nothing",
