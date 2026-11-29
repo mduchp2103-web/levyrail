@@ -1,5 +1,6 @@
 // REAL POSTGRES: migration 0029 (issue #191 slice B1; ADR-005 §2.5, §2.10). Two tenants.
 // rate_limit_buckets holds no tenant data; org_daily_usage is per org.
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -24,7 +25,11 @@ describePg("rate limits and the daily action quota (0029, real Postgres)", () =>
   let A: string;
   let B: string;
   let n = 0;
-  const bucket = (cls = "ip") => `${cls}:test-${String(++n)}`;
+  /** A bucket id has the shape of a hash or of a uuid; nothing else is storable. */
+  const bucket = (cls = "ip") =>
+    cls === "key"
+      ? `key:00000000-0000-7000-8000-${String(++n).padStart(12, "0")}`
+      : `${cls}:${createHash("sha256").update(String(++n)).digest("hex")}`;
 
   beforeAll(async () => {
     pgx = await freshPostgres();
@@ -85,40 +90,102 @@ describePg("rate limits and the daily action quota (0029, real Postgres)", () =>
       sql`update rate_limit_buckets set window_start = window_start - interval '1 hour' where bucket = ${one}`,
     );
     expect(await rateLimitHit(app, one, 60, 2)).toMatchObject({ allowed: true, remaining: 1 });
-    // With no tenant (before authentication) and inside any tenant session: one shared counter.
+    // One counter whoever asks: it holds no tenant data and is hit before authentication.
     const shared = bucket();
     expect((await rateLimitHit(app, shared, 60, 2)).remaining).toBe(1);
-    expect((await withOrg(app, A, (tx) => rateLimitHit(tx, shared, 60, 2))).remaining).toBe(0);
-    expect((await withOrg(app, B, (tx) => rateLimitHit(tx, shared, 60, 2))).allowed).toBe(false);
+    expect((await rateLimitHit(app, shared, 60, 2)).remaining).toBe(0);
+    expect((await rateLimitHit(app, shared, 60, 2)).allowed).toBe(false);
     // The auth role keeps exactly its sign-in functions (ADR-005a §2.2): it cannot count hits.
     await expectDbError(rateLimitHit(auth, shared, 60, 2), /permission denied for function/);
+  });
+
+  it("one bucket name with two window lengths is two counters, also when their windows start together", async () => {
+    // ADR-005 §2.5 has one class with two windows (per address: 3 per hour and 10 per day);
+    // every hour and every day they start at the same instant.
+    const b = bucket("email");
+    for (let i = 0; i < 3; i++) expect((await rateLimitHit(app, b, 3600, 3)).allowed).toBe(true);
+    expect((await rateLimitHit(app, b, 3600, 3)).allowed).toBe(false);
+    // Make the hour window start where today's day window starts, as at 00:00 UTC.
+    await pgx.admin.execute(
+      sql`update rate_limit_buckets
+          set window_start = date_trunc('day', clock_timestamp() at time zone 'UTC') at time zone 'UTC'
+          where bucket = ${b}`,
+    );
+    const day = await rateLimitHit(app, b, 86_400, 10);
+    expect(day).toMatchObject({ allowed: true, remaining: 9 });
+    const stored = await queryRows<{ window_seconds: number; count: number }>(
+      pgx.admin,
+      sql`select window_seconds, count from rate_limit_buckets where bucket = ${b} order by 1`,
+    );
+    expect(stored).toEqual([
+      { window_seconds: 3600, count: 4 },
+      { window_seconds: 86_400, count: 1 },
+    ]);
+  });
+
+  it("why a hit is made on the pool, never inside a transaction: a rollback uncounts it and its lock blocks others", async () => {
+    const b = bucket();
+    const holder = await pgx.adminPool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("set local role levyrail_app");
+      await holder.query("select * from rate_limit_hit($1, 60, 5)", [b]);
+      // Another request on the same bucket waits for that transaction.
+      const waiter = await pgx.adminPool.connect();
+      try {
+        await waiter.query("set lock_timeout = 300");
+        await expect(waiter.query("select * from rate_limit_hit($1, 60, 5)", [b])).rejects.toThrow(
+          /lock timeout/,
+        );
+      } finally {
+        await waiter.query("reset lock_timeout");
+        waiter.release();
+      }
+      await holder.query("rollback");
+    } finally {
+      holder.release();
+    }
+    // The rolled-back hit was never counted.
+    expect((await rateLimitHit(app, b, 60, 5)).remaining).toBe(4);
   });
 
   it("no runtime role reaches rate_limit_buckets directly; bad arguments and names are refused", async () => {
     for (const db of [app, auth])
       for (const q of [
         sql`select * from rate_limit_buckets`,
-        sql`insert into rate_limit_buckets (bucket, window_start, count) values ('ip:x', now(), 1)`,
+        sql`insert into rate_limit_buckets (bucket, window_seconds, window_start, count) values (${`ip:${"b".repeat(64)}`}, 60, now(), 1)`,
         sql`update rate_limit_buckets set count = 1`,
         sql`delete from rate_limit_buckets`,
       ])
         await expectDbError(db.execute(q), /permission denied/);
+    const valid = bucket();
     for (const [b, w, m] of [
-      ["ip:x", 0, 1],
-      ["ip:x", 86_401, 1],
-      ["ip:x", 60, 0],
+      [valid, 0, 1],
+      [valid, 86_401, 1],
+      [valid, 60, 0],
     ] as const)
       await expectDbError(rateLimitHit(app, b, w, m), /invalid argument/);
+    const hash = "a".repeat(64);
     for (const b of [
       "no-class",
-      "IP:x",
+      `IP:${hash}`,
       "ip:",
       "ip:has space",
-      "ip:1.2.3.4/x",
-      `ip:${"a".repeat(161)}`,
+      // Never an address or another readable id in clear (ADR-005 §2.5, §2.8).
+      "ip:203.0.113.7",
+      "ip:2001:db8::1",
+      "email:alice.example.com",
+      "key:not-a-uuid",
+      `ip:${"a".repeat(63)}`,
+      `ip:${"A".repeat(64)}`,
       "",
     ])
       await expectDbError(rateLimitHit(app, b, 60, 1), /bucket_format/);
+    // A hash-shaped id and a uuid are the two accepted shapes, for any class name.
+    expect((await rateLimitHit(app, `ip_public:${hash}`, 60, 1)).allowed).toBe(true);
+    expect(
+      (await rateLimitHit(app, "session:00000000-0000-7000-8000-00000000abcd", 60, 1)).allowed,
+    ).toBe(true);
     // A counter at the integer maximum stays there instead of failing the request.
     const full = bucket();
     await rateLimitHit(app, full, 86_400, 1);
@@ -175,6 +242,34 @@ describePg("rate limits and the daily action quota (0029, real Postgres)", () =>
       sql`select actions from org_daily_usage where org_id = ${org}`,
     );
     expect(row?.actions).toBe(10);
+  });
+
+  it("a unit taken inside a savepoint goes back with it; one taken before it is kept (where the propose code must call)", async () => {
+    const org = await createOrg(pgx.admin, "Savepoint");
+    const used = async () =>
+      (
+        await queryRows<{ actions: number }>(
+          pgx.admin,
+          sql`select actions from org_daily_usage where org_id = ${org}`,
+        )
+      )[0]?.actions ?? 0;
+    // As the propose code will do: quota and the action insert in one nested transaction; a
+    // raced replay (unique violation) rolls the savepoint back and the unit with it.
+    await withOrg(app, org, async (tx) => {
+      await tx
+        .transaction(async (inner) => {
+          expect(await takeActionQuota(inner, 5)).toBe(true);
+          throw new Error("unique violation: a concurrent replay created the action");
+        })
+        .catch(() => undefined);
+    });
+    expect(await used()).toBe(0);
+    // Taken before the savepoint, the unit survives the savepoint's rollback: a replay would pay.
+    await withOrg(app, org, async (tx) => {
+      expect(await takeActionQuota(tx, 5)).toBe(true);
+      await tx.transaction(() => Promise.reject(new Error("replay"))).catch(() => undefined);
+    });
+    expect(await used()).toBe(1);
   });
 
   it("a proposal that rolls back gives its unit back; a limit of zero admits nothing", async () => {

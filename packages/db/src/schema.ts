@@ -1464,15 +1464,20 @@ export const rateLimitBuckets = pgTable(
   "rate_limit_buckets",
   {
     bucket: text("bucket").notNull(),
+    /** Part of the key: one name with two window lengths is two counters. */
+    windowSeconds: integer("window_seconds").notNull(),
     windowStart: tstz("window_start").notNull(),
     count: integer("count").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.bucket, t.windowStart] }),
+    primaryKey({ columns: [t.bucket, t.windowSeconds, t.windowStart] }),
+    // `<class>:<id>` where the id has the shape of a hash (64 hex) or of a uuid: an address or
+    // any other readable identifier cannot be stored (ADR-005 §2.5, §2.8).
     check(
       "rate_limit_buckets_bucket_format",
-      sql`${t.bucket} ~ '^[a-z][a-z_]{0,31}:[A-Za-z0-9._:-]{1,160}$'`,
+      sql`${t.bucket} ~ '^[a-z][a-z_]{0,31}:([0-9a-f]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'`,
     ),
+    check("rate_limit_buckets_window_seconds_range", sql`${t.windowSeconds} BETWEEN 1 AND 86400`),
     check("rate_limit_buckets_count_positive", sql`${t.count} >= 1`),
     index("rate_limit_buckets_window_idx").on(t.windowStart),
   ],

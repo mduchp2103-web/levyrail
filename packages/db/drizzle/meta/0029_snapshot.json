@@ -1,5 +1,5 @@
 {
-  "id": "7f4a2b43-eb36-4983-be0e-16c3a83fb5e0",
+  "id": "081bf73f-a778-467e-95aa-420230d93d8a",
   "prevId": "62c411e5-5efe-447f-9310-1e408066a3d8",
   "version": "7",
   "dialect": "postgresql",
@@ -5442,6 +5442,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "window_seconds": {
+          "name": "window_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
         "window_start": {
           "name": "window_start",
           "type": "timestamp with time zone",
@@ -5474,10 +5480,11 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {
-        "rate_limit_buckets_bucket_window_start_pk": {
-          "name": "rate_limit_buckets_bucket_window_start_pk",
+        "rate_limit_buckets_bucket_window_seconds_window_start_pk": {
+          "name": "rate_limit_buckets_bucket_window_seconds_window_start_pk",
           "columns": [
             "bucket",
+            "window_seconds",
             "window_start"
           ]
         }
@@ -5487,7 +5494,11 @@
       "checkConstraints": {
         "rate_limit_buckets_bucket_format": {
           "name": "rate_limit_buckets_bucket_format",
-          "value": "\"rate_limit_buckets\".\"bucket\" ~ '^[a-z][a-z_]{0,31}:[A-Za-z0-9._:-]{1,160}$'"
+          "value": "\"rate_limit_buckets\".\"bucket\" ~ '^[a-z][a-z_]{0,31}:([0-9a-f]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'"
+        },
+        "rate_limit_buckets_window_seconds_range": {
+          "name": "rate_limit_buckets_window_seconds_range",
+          "value": "\"rate_limit_buckets\".\"window_seconds\" BETWEEN 1 AND 86400"
         },
         "rate_limit_buckets_count_positive": {
           "name": "rate_limit_buckets_count_positive",

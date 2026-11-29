@@ -16,10 +16,12 @@ CREATE TABLE "org_daily_usage" (
 --> statement-breakpoint
 CREATE TABLE "rate_limit_buckets" (
 	"bucket" text NOT NULL,
+	"window_seconds" integer NOT NULL,
 	"window_start" timestamp with time zone NOT NULL,
 	"count" integer NOT NULL,
-	CONSTRAINT "rate_limit_buckets_bucket_window_start_pk" PRIMARY KEY("bucket","window_start"),
-	CONSTRAINT "rate_limit_buckets_bucket_format" CHECK ("rate_limit_buckets"."bucket" ~ '^[a-z][a-z_]{0,31}:[A-Za-z0-9._:-]{1,160}$'),
+	CONSTRAINT "rate_limit_buckets_bucket_window_seconds_window_start_pk" PRIMARY KEY("bucket","window_seconds","window_start"),
+	CONSTRAINT "rate_limit_buckets_bucket_format" CHECK ("rate_limit_buckets"."bucket" ~ '^[a-z][a-z_]{0,31}:([0-9a-f]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'),
+	CONSTRAINT "rate_limit_buckets_window_seconds_range" CHECK ("rate_limit_buckets"."window_seconds" BETWEEN 1 AND 86400),
 	CONSTRAINT "rate_limit_buckets_count_positive" CHECK ("rate_limit_buckets"."count" >= 1)
 );
 --> statement-breakpoint
@@ -38,9 +40,15 @@ CREATE POLICY org_daily_usage_tenant ON "org_daily_usage" FOR SELECT TO levyrail
   USING (app_org_visible(org_id));
 --> statement-breakpoint
 -- rate_limit_hit: one hit on a fixed window. The window is aligned on the epoch by its length,
--- on the database clock. One INSERT … ON CONFLICT DO UPDATE takes the row lock, so N concurrent
--- hits at the limit allow exactly `p_max`. The counter stops at the integer maximum instead of
--- overflowing. Callers put the limit's class in the bucket name, so two limits never share a row.
+-- on the database clock; the length is part of the key, so one bucket name with two limits (per
+-- hour and per day) is two counters even when both windows start at the same instant.
+-- One INSERT … ON CONFLICT DO UPDATE takes the row lock, so N concurrent hits at the limit allow
+-- exactly `p_max`. The counter stops at the integer maximum instead of overflowing.
+-- Callers run it as its own statement, on the pool: inside a transaction the row lock would be
+-- held until the caller commits (every request of that IP or key would queue behind it) and a
+-- rollback would uncount the hit. The database cannot tell an explicit transaction from a single
+-- statement reliably (with the extended query protocol the statement and transaction timestamps
+-- always differ), so this is the caller's duty, stated in packages/db/src/api/limits.ts.
 CREATE FUNCTION rate_limit_hit(p_bucket text, p_window_seconds integer, p_max integer)
 RETURNS TABLE(allowed boolean, max_hits integer, remaining integer, reset_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -54,9 +62,9 @@ BEGIN
     RAISE EXCEPTION 'rate_limit_hit: invalid argument' USING ERRCODE = 'invalid_parameter_value';
   END IF;
   w := to_timestamp(floor(extract(epoch FROM t) / p_window_seconds) * p_window_seconds);
-  INSERT INTO public.rate_limit_buckets AS b (bucket, window_start, count)
-    VALUES (p_bucket, w, 1)
-    ON CONFLICT (bucket, window_start)
+  INSERT INTO public.rate_limit_buckets AS b (bucket, window_seconds, window_start, count)
+    VALUES (p_bucket, p_window_seconds, w, 1)
+    ON CONFLICT (bucket, window_seconds, window_start)
       DO UPDATE SET count = CASE WHEN b.count < 2147483647 THEN b.count + 1 ELSE b.count END
     RETURNING b.count INTO n;
   RETURN QUERY SELECT n <= p_max, p_max, greatest(p_max - n, 0),
@@ -66,9 +74,14 @@ $$;
 --> statement-breakpoint
 -- take_action_quota: one unit of today's quota for the session's org, or false when the day is
 -- full. The org is app.org_id (never an argument), the day is the UTC date of the database clock.
--- It is the first write of the propose transaction: when that transaction rolls back (refused
--- body, replay, over budget), the unit comes back with it. The row lock of the UPDATE makes
--- concurrent proposals at the limit take exactly the units that are left.
+-- The propose code calls it in the same nested transaction (savepoint) as the insert of the
+-- action, immediately before it: a unit is then tied to one action row. A replay, which inserts
+-- nothing, takes none; a raced replay or a refused proposal rolls the savepoint back and the unit
+-- with it; and the org's usage row is not locked while the CMS is read. A unit taken BEFORE that
+-- savepoint would survive its rollback. The row lock of the UPDATE makes concurrent proposals at
+-- the limit take exactly the units that are left. READ COMMITTED callers only see no error; under
+-- REPEATABLE READ or SERIALIZABLE a concurrent taker raises 40001 (fail closed), never a stale
+-- success.
 CREATE FUNCTION take_action_quota(p_max integer) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE

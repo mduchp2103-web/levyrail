@@ -15,9 +15,15 @@ export interface RateLimitHit {
 
 /**
  * Counts one request in a fixed window (ADR-005 §2.5) and says whether it is inside the limit.
- * `bucket` is `<class>:<opaque id>` and never holds an address in clear (`ip:<hmac>`,
- * `key:<api key id>`). Put the limit's class in the name: two limits must not share a bucket.
- * A database error must fail the request (fail closed); the caller never treats it as "allowed".
+ *
+ * - `bucket` is `<class>:<id>` where the id is a 64-hex HMAC or a uuid (`ip:<hmac>`,
+ *   `key:<api key id>`, `session:<session id>`); the database refuses anything else, so an
+ *   address is never stored in clear. The window length is part of the counter's key.
+ * - Call it on the pool, **outside any transaction** (never inside `withOrg`). Inside a
+ *   transaction the hit holds its row lock until commit, so every request of that IP or key
+ *   queues behind it, and a rollback uncounts it. The database cannot enforce this.
+ * - A database error must fail the request (fail closed, `503`); never treat it as "allowed".
+ * - Only the tenant pool (`levyrail_app`) may call it; the auth pool cannot (ADR-005a).
  */
 export async function rateLimitHit(
   db: Db,
@@ -42,9 +48,17 @@ export async function rateLimitHit(
 
 /**
  * Takes one unit of today's action quota for the org of this transaction (ADR-005 §2.10), or
- * returns false when the day is full. Call it inside `withOrg`, as the FIRST write of the
- * propose transaction: a rollback gives the unit back, so a refused or replayed proposal costs
- * nothing. The org comes from the session and the day from the database clock.
+ * returns false when the day is full (→ `429 quota_exceeded`).
+ *
+ * Where to call it: in the SAME nested transaction (savepoint) as the insert of the action,
+ * immediately before that insert. Then a replay (no insert) takes no unit, a raced replay or a
+ * refused proposal returns its unit with the savepoint, and the org's usage row is not locked
+ * while the CMS is read. Taken earlier, in the outer transaction, the unit would survive the
+ * savepoint's rollback and a replay would pay.
+ *
+ * The org comes from the session and the day from the database clock (UTC). Run it under
+ * `withOrg` (READ COMMITTED), never under `withOrgSnapshot`; map SQLSTATE 40001 to a retry or
+ * `503`, not to `500`.
  */
 export async function takeActionQuota(tx: Db, max: number): Promise<boolean> {
   const [r] = await rows<{ taken: boolean }>(tx, sql`select take_action_quota(${max}) as taken`);
