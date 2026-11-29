@@ -21,13 +21,21 @@ it("the production bundle carries no secret and no server variable", async () =>
     LEVYRAIL_CRED_DEMO: "wp-app-password-canary-91d4",
     ANTHROPIC_API_KEY: "sk-ant-canary-5e6f",
   };
+  const names = [...Object.keys(secrets), "VITE_TURNSTILE_SITE_KEY"];
+  const before = new Map(names.map((n) => [n, process.env[n]]));
   Object.assign(process.env, secrets, { VITE_TURNSTILE_SITE_KEY: "public-site-key" });
   const outDir = mkdtempSync(join(tmpdir(), "levyrail-web-"));
-  await build({
-    root: new URL("..", import.meta.url).pathname,
-    logLevel: "silent",
-    build: { outDir, emptyOutDir: true },
-  });
+  try {
+    await build({
+      root: new URL("..", import.meta.url).pathname,
+      logLevel: "silent",
+      build: { outDir, emptyOutDir: true },
+    });
+  } finally {
+    for (const [n, v] of before)
+      if (v === undefined) Reflect.deleteProperty(process.env, n);
+      else process.env[n] = v;
+  }
   const text = files(outDir)
     .map((f) => readFileSync(f, "utf8"))
     .join("\n");
