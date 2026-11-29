@@ -1,18 +1,18 @@
-# Levyrail – Quy tắc làm việc chung (v3: bốn phiên Claude và Codex)
+# Levyrail – Quy tắc làm việc chung (v3.1: bốn phiên Claude và Codex)
 
-**Bản v3 (Brief 34, founder duyệt 29/11/2026).** Thay bản v2 (Brief 20, 22, 31). File này trong repo là bản chuẩn cho bốn phiên Claude (C1–C4) và Codex; brief nào khác với file này thì file này đúng, trừ khi brief ghi rõ là sửa nó.
+**Bản v3 (Brief 34, founder duyệt 29/11/2026); v3.1: C4 là cổng review của PR `core` (founder quyết 29/11/2026, §4b).** Thay bản v2 (Brief 20, 22, 31). File này trong repo là bản chuẩn cho bốn phiên Claude (C1–C4) và Codex; brief nào khác với file này thì file này đúng, trừ khi brief ghi rõ là sửa nó.
 
 ## 1. Ai làm gì (Brief 34)
 
-Bốn phiên Claude chạy song song, mỗi phiên một vùng. Codex chỉ review (cổng cho PR nhãn `core`), không còn giữ vùng nào. Đức là chủ sản phẩm: chốt scope, ADR còn tranh cãi, deploy, credentials, tiền, và duyệt thay đổi CI. Founder không làm thao tác tay giữa phiên: việc thật sự cần founder thì ghi vào file progress cuối phiên, rồi làm tiếp việc khác.
+Bốn phiên Claude chạy song song, mỗi phiên một vùng. C4 là cổng review của mọi PR code (§4). Codex không giữ vùng nào; Codex audit sau merge theo đợt (§4b). Đức là chủ sản phẩm: chốt scope, ADR còn tranh cãi, deploy, credentials, tiền, và duyệt thay đổi CI. Founder không làm thao tác tay giữa phiên: việc thật sự cần founder thì ghi vào file progress cuối phiên, rồi làm tiếp việc khác.
 
 | Phiên | Vùng (một vùng một chủ) |
 |---|---|
 | **C1 Lõi** | `packages/db/**` và **mọi** migration; `packages/contracts/**` trừ phần của C3; `packages/actions-core/**`; `apps/worker/**`; verifier; budget; `packages/model-gateway/**`; `apps/api/src/routes/actions*.ts` và route thực thi / kết quả / policy / kill switch mới; `packages/cms-wordpress/**` và `packages/wordpress-fake/**` (nhận từ Codex); `docs/adr/ADR-006`, `ADR-007`, `ADR-008` |
 | **C2 Nền tảng** | `apps/api/src/auth/**` và route session, signup, API key, usage/quota, rate limit, Turnstile; khởi động / ready; `apps/web/**`; `render.yaml` và script deploy; `infra/**` (nhận từ Codex); archive phần thuế (LEV-005a); `docs/adr/ADR-005` |
 | **C3 Kết nối** | `packages/contracts/src/api/**` (schema request/response công khai); `apps/api/src/openapi*.ts`; `apps/api/openapi.json`; `docs/api-spec-v1.md`; `docs/integrations/**`; `tests/contract/**`; sau 8/12: `sdks/python/**`, `packages/sdk-ts/**`, `packages/mcp-server/**`, `integrations/n8n/**`, `templates/**` |
-| **C4 Reviewer** | `tests/critical/**`, `tests/e2e/**`, `tests/load/**`, `scripts/video/**`, `docs/BETA_SCOPE.md`, `docs/WORKING_AGREEMENT.md`, `CLAUDE.md`, `AGENTS.md`, `docs/review-checklist.md`, `docs/escapes.md`. **Không viết code sản phẩm** |
-| **Codex** | Không giữ vùng nào. Review là cổng cho PR nhãn `core` (§4); ghi mục "Adversarial cases" trong review PR lõi |
+| **C4 Reviewer** | Cổng review của mọi PR code, nhãn `core` lẫn `c4-review` (§4, §4b). `tests/critical/**`, `tests/e2e/**`, `tests/load/**`, `scripts/video/**`, `docs/BETA_SCOPE.md`, `docs/WORKING_AGREEMENT.md`, `CLAUDE.md`, `AGENTS.md`, `docs/review-checklist.md`, `docs/escapes.md`. **Không viết code sản phẩm** |
+| **Codex** | Không giữ vùng nào. Audit sau merge theo đợt mọi PR `core` (§4b) khi có hạn mức |
 
 - `apps/api/src/app.ts` (đăng ký route): ai cần thì thêm đúng dòng của mình; PR merge sau tự giải xung đột.
 - `.github/workflows/**`: PR riêng, ghi **"CẦN ĐỨC DUYỆT"**. Riêng việc gỡ bước CI phần thuế ở LEV-005a: founder đã duyệt trước (24/11).
@@ -38,7 +38,7 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 - Nhánh: `claude/c1-…`, `claude/c2-…`, `claude/c3-…`, `claude/c4-…`; Codex: `codex/…`.
 - Tiêu đề PR có ID: `LEV-0xx: …` hoặc `ADR-00x: …`.
 - Bốn phiên và Codex dùng chung một tài khoản GitHub: **mọi** comment, review và mô tả PR mở đầu bằng `[C1]`, `[C2]`, `[C3]` hoặc `[C4]` (Codex: `[Codex]`).
-- Nhãn: `core` (cổng là Codex), `c4-review` (cổng là C4), `need-migration` (issue xin C1 viết migration), `api-v1-freeze` (PR hoặc issue đụng hợp đồng API v1 đã đóng băng).
+- Nhãn: `core` (vùng lõi; cổng là C4 với điều kiện §4b, Codex audit sau merge), `c4-review` (cổng là C4), `need-migration` (issue xin C1 viết migration), `api-v1-freeze` (PR hoặc issue đụng hợp đồng API v1 đã đóng băng).
 - Một mối quan tâm một PR, dưới khoảng 400 dòng viết tay (§4a, R2). Chồng PR tối đa hai tầng.
 
 **Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. PR đụng hợp đồng sau mốc này gắn nhãn `api-v1-freeze`.
@@ -49,11 +49,11 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 | PR | Nhãn | Cổng review |
 |---|---|---|
-| Mọi PR code của C1; PR của C2 đụng xác thực, session, API key, rate limit hoặc phạm vi tenant | `core` | **Codex** |
+| Mọi PR code của C1; PR của C2 đụng xác thực, session, API key, rate limit hoặc phạm vi tenant | `core` | **C4**, theo điều kiện §4b; Codex audit sau merge |
 | Mọi PR code khác của C2 và C3 | `c4-review` | **C4** |
 | PR chỉ có docs hoặc test thuần (gồm PR của C4: test, e2e, load, script video) | — | Tác giả tự merge khi CI xanh; người review đọc sau, finding vào PR bổ sung |
 
-- Tác giả gắn nhãn khi mở PR. PR của C2 đụng xác thực hoặc tenant mà thiếu nhãn `core`: C4 gắn `core` và ghi finding; cổng của PR đó là Codex.
+- Tác giả gắn nhãn khi mở PR. PR của C2 đụng xác thực hoặc tenant mà thiếu nhãn `core`: C4 gắn `core` và ghi finding; PR đó theo điều kiện §4b.
 - "Test thuần": PR chỉ thêm hoặc đổi file test, fixture và cấu hình của bộ test, không đổi code sản phẩm. Sửa một test **đã có** không bao giờ là test thuần tự merge (luật 9): phải hỏi trước.
 - **Có cổng:** review trên đúng head SHA, kết thúc bằng `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (sau khi đã merge `main` mới nhất) thì **tác giả tự merge** bằng merge commit (không squash, không rebase).
 - **Review còn hiệu lực sau khi merge `main`.** Review `No blocking findings at X` vẫn có hiệu lực cho head Y mới khi đủ ba điều:
@@ -72,9 +72,19 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
   ```
   N=<số PR>; HEAD=$(gh api repos/mduchp2103-web/levyrail/pulls/$N -q .head.sha); gh api "repos/mduchp2103-web/levyrail/issues/$N/comments?per_page=100" -q '.[]|select(.body|test("\\[blocking\\]|\\[should-fix\\]|No blocking findings at|^(Draft )?Review of"))|.created_at+" "+(.body|split("\n")[0])'; echo "head $HEAD"
   ```
-- **Người review (Codex hoặc C4):** checkout đúng head SHA, chạy lại lint, typecheck và test, đọc diff, đối chiếu bản final, ADR, `docs/api-spec-v1.md` (khi đã có) và luật cứng, rồi đăng review theo mẫu ở mục 6. Tác giả sửa theo finding, cập nhật head SHA trong handoff và trả lời từng finding. Người review kiểm lại trên head mới.
+- **Người review (C4):** checkout đúng head SHA, chạy lại lint, typecheck và test, đọc diff, đối chiếu bản final, ADR, `docs/api-spec-v1.md` (khi đã có) và luật cứng, rồi đăng review theo mẫu ở mục 6. Tác giả sửa theo finding, cập nhật head SHA trong handoff và trả lời từng finding. Người review kiểm lại trên head mới.
 - **Bốn lỗi không được có (mọi PR):** thực thi hai lần; lộ dữ liệu giữa tenant; vượt ngân sách; lách bước duyệt. Finding thuộc một trong bốn loại này luôn là blocking.
 - Nếu test trong `tests/critical` hoặc `tests/adversarial` đỏ trên `main`, đó là bug: chủ vùng của source sửa; không ai sửa test cho khớp.
+
+## 4b. Cổng của PR `core` từ 29/11/2026 (founder quyết)
+
+Codex hết hạn mức tới 1/12 08:58 và gói Plus không đủ cho cổng `core`, nên **C4 là cổng review của PR nhãn `core`**, thay Codex. Điều kiện, đủ cả năm:
+
+1. **Model khác.** Phiên C4 chạy model khác phiên tác giả (ví dụ C1 chạy Fable thì C4 chạy Opus). Review ghi model của C4 và của tác giả.
+2. **Đúng head, đủ bộ.** C4 checkout đúng head SHA và chạy `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, bộ test của CI, cùng `tests/adversarial` và `tests/critical` trên **PostgreSQL 17**. Review ghi kết quả từng lệnh.
+3. **Adversarial cases.** Review có mục "Adversarial cases" (kịch bản + kết quả mong đợi). C4 tự viết thành test trong `tests/critical` và chạy trên đúng head trước khi kết luận; ca đỏ là finding. PR test đó merge sau PR được review.
+4. **Kết luận.** `No blocking findings at <SHA>` chỉ khi đúng; luật còn hiệu lực sau khi merge `main` (§4) giữ nguyên.
+5. **Codex audit sau merge.** Khi có hạn mức, Codex audit theo đợt mọi PR `core` đã merge từ lần audit trước. Finding blocking: C1 (hoặc chủ vùng) sửa ngay, C4 ghi `docs/escapes.md`. **Trước khi deploy staging (từ 18/12), mọi PR `core` phải đã qua Codex audit.** C4 giữ danh sách PR `core` chưa audit trong file progress của mình.
 
 ## 4a. Quy tắc review (R1–R6)
 
@@ -89,13 +99,13 @@ Mục tiêu: không để một lỗi nào lọt vào `main`.
 
 **R2. PR nhỏ.** Dưới ~400 dòng viết tay (không tính snapshot drizzle, lockfile, file sinh tự động). Một mối quan tâm cho mỗi PR, tách theo lớp: migration và schema → hàm trong db → route API → nối dây. PR nào cũng tự đứng được, CI xanh, không để `main` dở dang. Chồng tối đa hai tầng.
 
-**R3. Review của cổng là bắt buộc** (§4: Codex cho `core`, C4 cho `c4-review`). Luật 14 giữ nguyên (`No blocking findings at <SHA>`, CI xanh, merge commit). Người review theo cùng checklist, tập trung vùng lõi và mục rủi ro; chạy test của package bị đổi; PR có đồng thời, migration, worker hoặc tiền thì chạy thêm `tests/critical` và `tests/adversarial` trên Postgres thật. Bộ test đầy đủ do CI chạy.
+**R3. Review của cổng là bắt buộc** (§4: C4 cho cả `core` và `c4-review`; `core` thêm điều kiện §4b). Luật 14 giữ nguyên (`No blocking findings at <SHA>`, CI xanh, merge commit). Người review theo cùng checklist, tập trung vùng lõi và mục rủi ro; chạy test của package bị đổi; PR có đồng thời, migration, worker hoặc tiền thì chạy thêm `tests/critical` và `tests/adversarial` trên Postgres thật. Bộ test đầy đủ do CI chạy.
 
 **R4. Không mất finding nào.** Mọi finding, kể cả should-fix, sửa trong PR trước khi merge. Chỉ hoãn khi reviewer ghi rõ `defer to issue #N`; issue đó gắn ID ticket và phải đóng trước khi ticket xong. Finding đụng một trong 16 luật cứng luôn là blocking.
 
 **R5. Sổ lỗi lọt** (`docs/escapes.md`, C4 giữ). Mọi lỗi phát hiện **sau** khi merge (smoke, review sau, test sau, e2e, load, founder báo) được ghi: ngày, PR gốc, nguyên nhân, test mới, mục mới thêm vào checklist. Phiên tìm ra lỗi mở issue; C4 ghi sổ và thêm mục checklist.
 
-**R6. Giữ độc lập của test.** Khi review PR lõi, Codex ghi mục **"Adversarial cases"** (kịch bản + kết quả mong đợi, bằng chữ). C4 biến từng mục thành test trong `tests/critical` ở PR sau. Test cho tính năng chưa có là `it.todo` kèm tham chiếu ADR, chuyển thành test thật khi PR tương ứng merge.
+**R6. Giữ độc lập của test.** Khi review PR lõi, C4 ghi mục **"Adversarial cases"** (kịch bản + kết quả mong đợi, bằng chữ) và tự biến từng mục thành test trong `tests/critical` ở PR sau. Test cho tính năng chưa có là `it.todo` kèm tham chiếu ADR, chuyển thành test thật khi PR tương ứng merge.
 
 ## 5. Khi vắng, và cuối phiên
 
