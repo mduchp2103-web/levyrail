@@ -525,15 +525,20 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
 org). While one applies: propose and token requests answer `403 kill_switch_active` (the problem
-carries a `scope` member, `global`, `org` or `api_key`, and never a reason); issued tokens are revoked and their actions reach `UNKNOWN`
-(`token_revoked`); result reports are **still accepted**; approve, reject, cancel and every read
-are unchanged (ADR-008 §2.5).
+carries a `scope` member, `global`, `org` or `api_key`, and never a reason); issued tokens are
+revoked and their actions reach `UNKNOWN` (`token_revoked`); result reports are **still
+accepted**; approve, reject, cancel and every read are unchanged (ADR-008 §2.5).
 
 - `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
-  `{ "scope": "org" | "api_key", "api_key_id"?: uuid, "state": "on" | "off", "reason": string }`
-  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `reason` is text a person can read (below).
-- `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": {state, since}, "api_keys":
-[...], "global": { "state": "on" | "off" } }`. A tenant sees "global on", never the reason.
+  `{ "scope": "org" | "api_key", "api_key_id"?: uuid | null, "state": "on" | "off", "reason": string }`
+  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
+  for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
+  read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
+  500 characters, under the rule of §4.7.
+- `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": { "state", "since" },
+"api_keys": [{ "api_key_id", "state", "since" }], "global": { "state": "on" | "off" } }`. A
+  tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of
+  the latest row (UTC); it is `null` only for an `off` switch that never had a row.
 
 ### 4.7 `POST /v1/actions/{id}/resolution` — settle an `UNKNOWN` (proposal)
 
