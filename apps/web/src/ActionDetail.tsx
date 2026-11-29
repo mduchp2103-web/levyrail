@@ -130,6 +130,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       </dl>
       <h2>Proposed content</h2>
       <Content value={snapshot.content} />
+      <p>
+        <Link to={`/actions/${encodeURIComponent(id)}/receipt`}>Receipt</Link>
+      </p>
       {!consistent && (
         <p role="alert">
           This action changed while it was loading.{" "}

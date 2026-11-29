@@ -4,6 +4,7 @@ import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
+import { ReceiptPage } from "./Receipt.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
@@ -148,13 +149,14 @@ export function App({ client, humanCheck }: AppProps) {
   );
 }
 
-/** More screens arrive in the next PRs (receipt, keys, usage). */
+/** More screens arrive in the next PRs (onboarding, keys, usage). */
 function route(path: string, api: LevyrailApi & PlannedApi): ReactNode {
   if (path === "/") return <ActionQueue api={api} />;
-  const id = /^\/actions\/([^/]+)$/.exec(path)?.[1];
+  const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
       const actionId = decodeURIComponent(id);
+      if (receipt !== undefined) return <ReceiptPage key={actionId} api={api} id={actionId} />;
       return <ActionDetail key={actionId} api={api} id={actionId} />;
     } catch {
       // A malformed escape is not an action id: fall through to "not found".
