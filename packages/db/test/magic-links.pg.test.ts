@@ -40,7 +40,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
     authPool.on("connect", (client) => {
       void client.query("set role levyrail_auth");
     });
-    auth = drizzle(authPool, { schema }) as unknown as Db;
+    auth = drizzle(authPool, { schema });
     A = await createOrg(pgx.admin, "A");
     B = await createOrg(pgx.admin, "B");
   });
