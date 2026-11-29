@@ -230,7 +230,11 @@ describePg("worker heartbeat (real Postgres)", () => {
     stop.abort();
     const ended = await Promise.race([
       done.then(() => "ended"),
-      new Promise((r) => setTimeout(() => r("still running"), 1_000)),
+      new Promise((r) => {
+        setTimeout(() => {
+          r("still running");
+        }, 1_000);
+      }),
     ]);
     expect(ended).toBe("ended");
   });
