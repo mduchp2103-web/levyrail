@@ -79,7 +79,7 @@ async function target(
       .innerJoin(cmsSites, eq(cmsSites.id, actions.siteId))
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
   );
-  return r === undefined
+  return r?.postId == null
     ? null
     : { site: { id: r.id, baseUrl: r.baseUrl, credentialRef: r.credentialRef }, postId: r.postId };
 }
