@@ -1,0 +1,98 @@
+// LEV-014: invariants of the public OpenAPI document that every SDK generator relies on.
+import { describe, expect, it } from "vitest";
+import { type Schema, loadDoc, operations, reachableSchemas, refsIn } from "./doc.js";
+
+const doc = loadDoc();
+const v1 = operations(doc, { legacy: false });
+const schemaOf = (name: string): unknown => doc.components.schemas[name];
+
+/** Every `[name, schema]` property declared anywhere under `node`. */
+function properties(node: unknown, out: [string, Schema][] = []): [string, Schema][] {
+  if (Array.isArray(node)) for (const n of node) properties(n, out);
+  else if (typeof node === "object" && node !== null) {
+    const props = (node as { properties?: unknown }).properties;
+    if (typeof props === "object" && props !== null)
+      for (const [name, s] of Object.entries(props)) out.push([name, s as Schema]);
+    for (const v of Object.values(node)) properties(v, out);
+  }
+  return out;
+}
+
+describe("the OpenAPI document", () => {
+  it("is OpenAPI 3.1 with a bearer security scheme", () => {
+    expect(doc.openapi).toMatch(/^3\.1\./);
+    expect(doc.components.securitySchemes).toHaveProperty("apiKey");
+  });
+
+  it("resolves every $ref to a component schema", () => {
+    for (const ref of refsIn(doc)) {
+      const name = /^#\/components\/schemas\/(.+)$/.exec(ref)?.[1];
+      expect(name, `unsupported $ref ${ref}`).toBeDefined();
+      expect(doc.components.schemas, `dangling $ref ${ref}`).toHaveProperty(name ?? "");
+    }
+  });
+
+  it("gives every operation a unique camelCase operationId", () => {
+    const ids = operations(doc, { legacy: true }).map((o) => o.op.operationId);
+    for (const id of ids) expect(id).toMatch(/^[a-z][A-Za-z0-9]*$/);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("documents 401 and 403 on every secured v1 operation, and only as problem+json", () => {
+    for (const { method, path, op } of v1) {
+      const where = `${method} ${path}`;
+      if ((op.security ?? []).length > 0)
+        for (const status of ["401", "403"])
+          expect(op.responses, `${where} documents ${status}`).toHaveProperty(status);
+      for (const [status, res] of Object.entries(op.responses ?? {}))
+        if (Number(status) >= 400)
+          expect(res.content, `${where} ${status}`).toEqual({
+            "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } },
+          });
+    }
+  });
+
+  it("holds every amount as an integer string, never a JSON number (CLAUDE.md rule 1)", () => {
+    const MONEY_NAME = /(amount|price|cost|total|balance|spent|held|reserved|remaining)$/;
+    for (const name of reachableSchemas(
+      doc,
+      v1.map((o) => o.op),
+    ))
+      for (const [prop, s] of properties(schemaOf(name))) {
+        const where = `${name}.${prop}`;
+        if (prop.endsWith("_micros"))
+          expect(s, where).toMatchObject({ type: "string", pattern: "^-?[0-9]+$" });
+        else if (MONEY_NAME.test(prop)) expect(["number", "integer"], where).not.toContain(s.type);
+      }
+  });
+
+  it("rejects unknown fields in every request body (strict objects)", () => {
+    const strict = (node: unknown, where: string): void => {
+      if (Array.isArray(node)) {
+        for (const n of node) strict(n, where);
+        return;
+      }
+      if (typeof node !== "object" || node === null) return;
+      const s = node as Schema;
+      if (s.type === "object" && s.properties !== undefined)
+        expect(s.additionalProperties, `${where} must set additionalProperties:false`).toBe(false);
+      for (const v of Object.values(s)) strict(v, where);
+    };
+    const request = reachableSchemas(
+      doc,
+      v1.map((o) => o.op.requestBody),
+    );
+    expect(request.size).toBeGreaterThan(0);
+    for (const name of request) strict(schemaOf(name), name);
+  });
+
+  it("names no principal in any request body (tenant scope comes from the key)", () => {
+    const PRINCIPAL = ["org_id", "client_id", "agent_id", "user_id"];
+    for (const name of reachableSchemas(
+      doc,
+      v1.map((o) => o.op.requestBody),
+    ))
+      for (const [prop] of properties(schemaOf(name)))
+        expect(PRINCIPAL, `request body schema ${name}.${prop}`).not.toContain(prop);
+  });
+});

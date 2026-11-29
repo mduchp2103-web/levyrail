@@ -102,11 +102,24 @@ describePg("approval bypass — content changed after approval", () => {
   );
 });
 
-describe("approval bypass — delegated mode (LEV-012, ADR-006 to ADR-008)", () => {
+describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR-008)", () => {
+  it.todo("ADR-006 §5.6 an approval of hash H does not authorise a generic snapshot with hash H′");
   it.todo(
-    "a payload changed after approval invalidates the approval: no execution token is issued",
+    "ADR-006 §5.5 a changed value, target, estimate, verification check or expires_at gives another hash",
   );
-  it.todo("a token issued for one snapshot is refused for a result that names another snapshot");
-  it.todo("a policy decision of REQUIRE_APPROVAL never yields a token without a recorded approval");
-  it.todo("a policy change after approval cannot turn a pending action into an executable one");
+  it.todo(
+    "ADR-007 §2.3 no token for an action that is PENDING, REJECTED, CANCELLED, EXPIRED or DENIED",
+  );
+  it.todo(
+    "ADR-007 §5.2 a token of another action or another snapshot is refused with the generic 404",
+  );
+  it.todo("ADR-008 §5.1 no policy → REQUIRE_APPROVAL: a token needs a recorded approval");
+  it.todo(
+    "ADR-008 §5.2 an AUTHORIZED event with source policy is refused unless the stored decision is ALLOW",
+  );
+  it.todo("ADR-008 §5.3 DENY is final: approving a denied action is refused and no hold exists");
+  it.todo(
+    "ADR-008 §5.5 publishing a new policy version never changes the decision of an existing action",
+  );
+  it.todo("ADR-007 §2.1 a customer key proposing managed mode is refused");
 });
