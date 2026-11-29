@@ -141,7 +141,21 @@ describe("policy document", () => {
     expect(cost({ lte_micros: "500000", gte_micros: "0" })).toBe(true);
     expect(cost({ lte_micros: "5", gte_micros: "5" })).toBe(true);
     expect(cost({ gte_micros: "1000" })).toBe(true);
-    expect(cost({})).toBe(true); // "has a USD estimate"
+    // A cost condition that names no bound matches every amount in that currency: on an ALLOW
+    // rule it reads as "small requests" and allows them all (C4 review of #229).
+    expect(cost({})).toBe(false);
+    expect(cond({ estimated_cost: { currency: "USD" } })).toBe(false);
+    const allowCostOnly = { id: "a", effect: "ALLOW", when: { action_type: ["http.request"] } };
+    const costOnly = {
+      ...allowCostOnly,
+      when: { ...allowCostOnly.when, estimated_cost: { currency: "USD" } },
+    };
+    expect(withRule(costOnly)).toBe(false);
+    const bounded = {
+      ...costOnly,
+      when: { ...costOnly.when, estimated_cost: { currency: "USD", lte_micros: "1" } },
+    };
+    expect(withRule(bounded)).toBe(true);
     for (const bad of [500000, "-1", "05", "1e3", "9".repeat(31), "", " 1"]) {
       expect(cost({ lte_micros: bad }), `lte ${String(bad)}`).toBe(false);
       expect(cost({ gte_micros: bad }), `gte ${String(bad)}`).toBe(false);
@@ -199,6 +213,11 @@ describe("policy document", () => {
     bad.push("https://x.example:/", "https://x.example:99999999/");
     for (const b of bad) expect(prefix([b]), JSON.stringify(b)).toBe(false);
     expect(prefix([])).toBe(false);
+    // An empty path segment ("//") would need its own normalisation rule on both sides: refused.
+    for (const b of ["https://a.com//admin", "https://a.com/a//b", "https://a.com//"])
+      expect(prefix([b]), b).toBe(false);
+    for (const g of ["https://a.com/", "https://a.com/a/", "https://a.com/a/b/c"])
+      expect(prefix([g]), g).toBe(true);
     const long = `https://x.example/${"a".repeat(2030)}`;
     expect(long).toHaveLength(2048);
     expect(prefix([long])).toBe(true);

@@ -30,7 +30,8 @@ const HostPattern = z
  * `scheme://host[:port]/path` and nothing else. The server compares scheme, host and path of the
  * normalised URL, so any other part of a prefix would be thrown away and a prefix that reads
  * narrow would match broadly: userinfo (`good@evil`), a query, a fragment, a backslash, a `*`,
- * an empty host, `.` and `..` segments, and the encodings of `.`, `/` and `\`.
+ * an empty host, `.` and `..` segments, the encodings of `.`, `/` and `\`, and an empty path
+ * segment (`//`), which would need its own normalisation rule on both sides.
  */
 const SEGMENT = "[A-Za-z0-9._~%!$&'()+,;=:@-]";
 const NO_DOT_SEGMENTS = "(?!.*/\\.{1,2}(/|$))";
@@ -40,7 +41,7 @@ const UrlPrefix = z
   .max(2048)
   .regex(
     new RegExp(
-      `^${NO_DOT_SEGMENTS}${NO_ENCODED_DOT_OR_SLASH}https?://${LABEL}(\\.${LABEL})*(:[0-9]{1,5})?(/${SEGMENT}*)*$`,
+      `^${NO_DOT_SEGMENTS}${NO_ENCODED_DOT_OR_SLASH}https?://${LABEL}(\\.${LABEL})*(:[0-9]{1,5})?(/${SEGMENT}+)*/?$`,
     ),
   );
 
@@ -51,6 +52,11 @@ const EstimatedCost = z
     gte_micros: NonNegativeMicros.optional(),
   })
   .strict()
+  // A condition that names no bound matches every amount in that currency: on an ALLOW rule it
+  // reads as "small requests" and allows them all.
+  .refine((c) => c.lte_micros !== undefined || c.gte_micros !== undefined, {
+    message: "a cost condition names lte_micros or gte_micros",
+  })
   // A window with gte above lte matches nothing: on a DENY rule that is a silent hole.
   .refine(
     (c) =>

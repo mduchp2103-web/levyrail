@@ -213,4 +213,23 @@ Required tests (real PostgreSQL, two tenants, two sites; fake provider only):
   receipt pending; duplicate usage → one record; generated content → propose → approve → publish
   on `wordpress-fake`.
 
-Done when all of the above is on `main`: **LEV-004 milestone ("Chi phí đúng")**.
+### 9.1 Change of scope for the beta (Brief 34, docs/BETA_SCOPE.md v2)
+
+- **LEV-004c is deferred until after the beta.** Item 4 above (the generation routes, the
+  `generate` job and its worker handler) and the tests that need it — the end-to-end list of the
+  last bullet, and "over budget → zero provider requests" — are not built now: in the beta
+  Levyrail makes no model call on a customer's behalf (delegated mode only).
+- **Migration numbers moved.** The usage ledger of item 1 is on `main` as `0022`. The write paths
+  of item 2 are slice S5 of `docs/lev-012/spec.md` §1 (expected `0028` or later), where they also
+  gain the `self_reported` source and the `action` operation of ADR-007 §2.6.
+- **The receipt of item 3** is built for the `action` cost line of a delegated action (ADR-007
+  §2.6) and, unchanged in rule, for a generation line when LEV-004c returns: four values, `exact`
+  for a fractional amount, pending never `"0"`, one snapshot.
+- Still required for the beta, on real PostgreSQL with two tenants: every test of the list above
+  that does not need a provider call — usage once per provider request id (per org for
+  self-reported usage), late usage metered normally, metered above the cap → overage and budget
+  block, two concurrent releases → one event, unknown outcome keeps its hold until an operator
+  settles it, and the receipt bullet.
+
+Done when items 1–3 are on `main` with those tests: **LEV-004 milestone ("Chi phí đúng") for the
+beta**. LEV-004c reopens the remaining tests after the beta.
