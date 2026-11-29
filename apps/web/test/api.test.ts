@@ -68,3 +68,36 @@ describe("api client (ADR-005 §2.3)", () => {
     expect(readCsrfCookie("__Host-levyrail_csrf=a=b")).toBe("a=b");
   });
 });
+
+describe("api client: a body that is not JSON (C4 review of #197)", () => {
+  const html = (status: number) =>
+    new Response("<html>bad gateway</html>", { status, headers: { "Content-Type": "text/html" } });
+
+  it("a failed request with an HTML body is an ApiProblem with its status", async () => {
+    const api = createApiClient(fakeFetch([() => html(502)], []), () => "");
+    await expect(api.request("GET", "/v1/session")).rejects.toMatchObject({
+      name: "ApiProblem",
+      problem: { status: 502, code: "unknown" },
+    });
+  });
+
+  it("a 200 with an HTML body is an ApiProblem invalid_response, never data", async () => {
+    const api = createApiClient(fakeFetch([() => html(200)], []), () => "");
+    await expect(api.request("GET", "/v1/session")).rejects.toMatchObject({
+      name: "ApiProblem",
+      problem: { status: 200, code: "invalid_response" },
+    });
+  });
+
+  it("a malformed CSRF cookie sends no header instead of throwing", async () => {
+    const calls: Call[] = [];
+    const api = createApiClient(
+      fakeFetch([() => json(403, { code: "csrf_failed" })], calls),
+      () => "__Host-levyrail_csrf=%E0%A4%A",
+    );
+    await expect(api.request("POST", "/v1/api-keys", {})).rejects.toMatchObject({
+      problem: { code: "csrf_failed" },
+    });
+    expect(calls.map((c) => header(c, "X-CSRF-Token"))).toEqual([undefined]);
+  });
+});

@@ -28,7 +28,14 @@ const READS = new Set(["GET", "HEAD"]);
 export function readCsrfCookie(cookie: string): string | null {
   for (const part of cookie.split(";")) {
     const [name, ...rest] = part.trim().split("=");
-    if (name === CSRF_COOKIE) return decodeURIComponent(rest.join("="));
+    if (name === CSRF_COOKIE) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        // Malformed value: send no header; the server then refuses the write (csrf_failed).
+        return null;
+      }
+    }
   }
   return null;
 }
@@ -64,7 +71,15 @@ export function createApiClient(
       });
       const text = await res.text();
       if (issuedIn !== scope) throw new StaleResponse(path);
-      const json: unknown = text === "" ? null : JSON.parse(text);
+      let json: unknown = null;
+      let parsed = true;
+      try {
+        if (text !== "") json = JSON.parse(text);
+      } catch {
+        // Not JSON: a proxy's error page, or the static site answering for an API path.
+        parsed = false;
+      }
+      if (res.ok && !parsed) throw new ApiProblem({ status: res.status, code: "invalid_response" });
       if (!res.ok) {
         const p = (json ?? {}) as Partial<Problem>;
         throw new ApiProblem({
