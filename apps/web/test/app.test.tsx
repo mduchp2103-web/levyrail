@@ -28,17 +28,19 @@ function server(script: Record<string, (() => Response)[]>) {
     const next = script[key]?.shift();
     return next ? Promise.resolve(next()) : Promise.reject(new TypeError("network"));
   };
-  return { calls, client: createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a") };
+  // What the shell itself sends; the screens it shows make their own requests.
+  const auth = () => calls.filter((c) => /\/v1\/(session|auth\/)/.test(c.key));
+  return { auth, client: createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a") };
 }
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
 describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
   it("asks GET /v1/session on load and shows the user and the org", async () => {
-    const { client, calls } = server({ "GET /v1/session": [() => json(200, SESSION_A)] });
+    const { client, auth } = server({ "GET /v1/session": [() => json(200, SESSION_A)] });
     render(<App client={client} humanCheck={noHumanCheck} />);
     expect(screen.getByRole("status").textContent).toBe("Loading…");
     await screen.findByText("Signed in as anna@a.example · Client A");
-    expect(calls.map((c) => c.key)).toEqual(["GET /v1/session"]);
+    expect(auth().map((c) => c.key)).toEqual(["GET /v1/session"]);
   });
 
   it("no session (401) shows the sign-in form and nothing of the dashboard", async () => {
@@ -57,25 +59,25 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
   });
 
   it("an unreachable API is an error with a retry, not a signed-out state", async () => {
-    const { client, calls } = server({ "GET /v1/session": [] });
+    const { client, auth } = server({ "GET /v1/session": [] });
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Could not reach Levyrail.");
     expect(screen.queryByLabelText("E-mail")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => {
-      expect(calls).toHaveLength(2);
+      expect(auth()).toHaveLength(2);
     });
   });
 
   it("sign out sends DELETE /v1/session with the CSRF token, then shows the sign-in form", async () => {
-    const { client, calls } = server({
+    const { client, auth } = server({
       "GET /v1/session": [() => json(200, SESSION_A)],
       "DELETE /v1/session": [() => new Response(null, { status: 204 })],
     });
     render(<App client={client} humanCheck={noHumanCheck} />);
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await screen.findByLabelText("E-mail");
-    expect(calls[1]).toEqual({ key: "DELETE /v1/session", csrf: "csrf-a" });
+    expect(auth()[1]).toEqual({ key: "DELETE /v1/session", csrf: "csrf-a" });
     expect(screen.queryByText(/Client A/)).toBeNull();
   });
 
@@ -99,23 +101,23 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
 
   it("the callback page signs in without asking for a session first, then opens the dashboard", async () => {
     window.history.replaceState(null, "", "/auth/callback#token=tok-1");
-    const { client, calls } = server({
+    const { client, auth } = server({
       "POST /v1/auth/magic-link/verify": [() => json(200, { ...SESSION_A, csrf_token: "c" })],
     });
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Client A");
-    expect(calls.map((c) => c.key)).toEqual(["POST /v1/auth/magic-link/verify"]);
+    expect(auth().map((c) => c.key)).toEqual(["POST /v1/auth/magic-link/verify"]);
     expect(window.location.pathname).toBe("/");
     expect(window.location.hash).toBe("");
   });
 
   it("an unknown path says so and links back; the link does not reload the page", async () => {
     window.history.replaceState(null, "", "/nowhere");
-    const { client, calls } = server({ "GET /v1/session": [() => json(200, SESSION_A)] });
+    const { client, auth } = server({ "GET /v1/session": [() => json(200, SESSION_A)] });
     render(<App client={client} humanCheck={noHumanCheck} />);
     fireEvent.click(await screen.findByRole("link", { name: "Back to approvals" }));
     await screen.findByRole("heading", { name: "Approvals" });
     expect(window.location.pathname).toBe("/");
-    expect(calls).toHaveLength(1);
+    expect(auth()).toHaveLength(1);
   });
 });
