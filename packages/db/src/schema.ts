@@ -1513,6 +1513,14 @@ export const workflows = pgTable(
   ],
 );
 
+/** ADR-006 §2.1: `<domain>.<verb>`. The list of types lives in the adapter registry, in code. */
+export const ACTION_TYPE_PATTERN = "^[a-z][a-z0-9_]{0,31}\\.[a-z][a-z0-9_]{0,63}$";
+export const TARGET_KINDS = ["cms_post", "generic"] as const;
+export const EXECUTION_MODES = ["managed", "delegated"] as const;
+export const EVIDENCE_LEVELS = ["self_reported", "observed", "verified"] as const;
+/** ADR-006 §2.6: check names are a registry in code; the database checks the format only. */
+export const VERIFICATION_CHECK_PATTERN = "^[a-z][a-z0-9_]{0,63}$";
+
 export const actions = pgTable(
   "actions",
   {
@@ -1520,23 +1528,28 @@ export const actions = pgTable(
     orgId: uuid("org_id")
       .notNull()
       .references(() => organizations.id),
-    workflowId: uuid("workflow_id")
-      .notNull()
-      .references(() => workflows.id),
+    /** Required for `cms_post`; optional for `generic` (ADR-006 §2.7). */
+    workflowId: uuid("workflow_id").references(() => workflows.id),
+    /** `<domain>.<verb>`; the database checks the format only (ADR-006 §2.1). */
     type: text("type").notNull(),
     agentId: uuid("agent_id")
       .notNull()
       .references(() => actionAgents.id),
     idempotencyKey: text("idempotency_key").notNull(),
     fingerprint: text("fingerprint").notNull(),
-    siteId: uuid("site_id")
-      .notNull()
-      .references(() => cmsSites.id),
-    postId: text("post_id").notNull(),
+    /** Shape of the target binding, not an adapter name (ADR-006 §2.7). */
+    targetKind: text("target_kind").notNull().default("cms_post"),
+    /** Who executes (ADR-007 §2.1). Immutable. */
+    executionMode: text("execution_mode").notNull().default("managed"),
+    /** Derived by the event trigger only (ADR-007 §2.8); null until there is evidence. */
+    evidenceLevel: text("evidence_level"),
+    // The four CMS columns are set for `cms_post` and null for `generic`.
+    siteId: uuid("site_id").references(() => cmsSites.id),
+    postId: text("post_id"),
     /** The draft's version (WordPress `modified_gmt`) read at proposal time. */
-    draftVersion: text("draft_version").notNull(),
+    draftVersion: text("draft_version"),
     /** Hash of the draft's own title/content when proposed (NFC/LF), independent of its version. */
-    sourceDraftDigest: text("source_draft_digest").notNull(),
+    sourceDraftDigest: text("source_draft_digest"),
     snapshotSchema: text("snapshot_schema").notNull(),
     snapshotHash: text("snapshot_hash").notNull(),
     expiresAt: tstz("expires_at").notNull(),
@@ -1548,7 +1561,23 @@ export const actions = pgTable(
   },
   (t) => [
     unique("actions_org_id_agent_id_idempotency_key_key").on(t.orgId, t.agentId, t.idempotencyKey),
-    oneOf("actions", t.type, "type", ["cms.publish_post"]),
+    check("actions_type_format", sql`${t.type} ~ ${sql.raw(`'${ACTION_TYPE_PATTERN}'`)}`),
+    oneOf("actions", t.targetKind, "target_kind", TARGET_KINDS),
+    oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
+    oneOf("actions", t.evidenceLevel, "evidence_level", EVIDENCE_LEVELS),
+    // cms_post: workflow and the four CMS columns all set; generic: the four CMS columns all null.
+    check(
+      "actions_target_shape",
+      sql`CASE ${t.targetKind}
+        WHEN 'cms_post' THEN num_nulls(${t.workflowId}, ${t.siteId}, ${t.postId}, ${t.draftVersion}, ${t.sourceDraftDigest}) = 0
+        WHEN 'generic' THEN num_nonnulls(${t.siteId}, ${t.postId}, ${t.draftVersion}, ${t.sourceDraftDigest}) = 0
+        ELSE false END`,
+    ),
+    // The WordPress path has a dispatch job and attempts; a delegated action has neither.
+    check(
+      "actions_cms_post_managed",
+      sql`${t.targetKind} <> 'cms_post' OR ${t.executionMode} = 'managed'`,
+    ),
     oneOf("actions", t.authorizationStatus, "authorization_status", AUTHORIZATION_STATUSES),
     oneOf("actions", t.executionStatus, "execution_status", EXECUTION_STATUSES),
     oneOf("actions", t.verificationStatus, "verification_status", VERIFICATION_STATUSES),
@@ -1704,7 +1733,10 @@ export const verificationResults = pgTable(
     recordedAt: recordedAt(),
   },
   (t) => [
-    oneOf("verification_results", t.check, "check", VERIFICATION_CHECKS),
+    check(
+      "verification_results_check_format",
+      sql`${t.check} ~ ${sql.raw(`'${VERIFICATION_CHECK_PATTERN}'`)}`,
+    ),
     oneOf("verification_results", t.result, "result", VERIFICATION_RESULTS),
     check(
       "verification_results_address_class_known",

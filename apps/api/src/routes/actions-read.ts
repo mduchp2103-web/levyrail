@@ -1,6 +1,12 @@
 // Action control routes, read side (docs/lev-002/api-spec.md §2.3, §2.4, §4).
 import type { ActionStatusResponse } from "@levyrail/contracts";
-import { type VerifiedApiKey, findOwnedAction, withOrg, withOrgSnapshot } from "@levyrail/db";
+import {
+  type VerifiedApiKey,
+  cmsPostTarget,
+  findOwnedAction,
+  withOrg,
+  withOrgSnapshot,
+} from "@levyrail/db";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
@@ -26,13 +32,16 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const principal = principalOf(key);
     if (principal === null || !UUID.test(id)) return notFound();
     const a = await withOrg(deps.db, key.orgId, (tx) => findOwnedAction(tx, principal, id));
-    if (a === undefined) return notFound();
+    // The status of a generic action comes with the delegated routes (ADR-007 §2.2); until
+    // then it gets the same generic 404.
+    const target = a === undefined ? null : cmsPostTarget(a);
+    if (a === undefined || target === null) return notFound();
     const out: ActionStatusResponse = {
       action_id: a.id,
-      workflow_id: a.workflowId,
+      workflow_id: target.workflowId,
       type: a.type,
-      site_id: a.siteId,
-      post_id: a.postId,
+      site_id: target.siteId,
+      post_id: target.postId,
       status: {
         authorization: a.authorizationStatus,
         execution: a.executionStatus,
@@ -51,11 +60,12 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const principal = principalOf(key);
     if (principal === null || !UUID.test(id)) return notFound();
     // One read-only REPEATABLE READ snapshot for the ownership check and every receipt read.
-    const receipt = await withOrgSnapshot(deps.db, key.orgId, async (tx) =>
-      (await findOwnedAction(tx, principal, id)) === undefined
+    const receipt = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
+      const owned = await findOwnedAction(tx, principal, id);
+      return owned === undefined || cmsPostTarget(owned) === null
         ? null
-        : buildReceipt(tx, key.orgId, id, currency),
-    );
+        : buildReceipt(tx, key.orgId, id, currency);
+    });
     return receipt === null ? notFound() : c.json(receipt, 200);
   });
 }
