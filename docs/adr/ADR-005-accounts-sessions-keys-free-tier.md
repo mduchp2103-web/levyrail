@@ -1,0 +1,378 @@
+# ADR-005 — Accounts, sessions, self-service API keys, the Free tier and the public receipt
+
+- Status: **Accepted** (Brief 34 B0, founder approval of 29/11/2026)
+- Date: 2026-11-29
+- Ticket: LEV-006 (sign-up, session, keys), LEV-008 (quota, rate limits, Turnstile, account
+  lock), LEV-005 (public receipt, dashboard sign-in) · F-IDs: F05, F06
+- Replaces: `docs/lev-005/spec.md` §3.3 (seeded password accounts) — superseded by §2.1–§2.3
+  below; founder question 1 of that spec is answered "magic link" (Brief 34)
+- Amends: ADR-001 §2 (a person behind `users`), ADR-001 §10 (sessions act as a human
+  principal), ADR-002 (session and CSRF details), `docs/lev-005/spec.md` §1.4 (new variables),
+  §3.2 (public receipt gates for generic actions)
+- Uses: ADR-008 §2.5 (the org kill switch is the account lock), ADR-007 §2.8 (`evidence_level`)
+- Public shapes (paths, fields, problem codes) are proposals for C3 (LEV-014,
+  `docs/api-spec-v1.md`); C3 may rename before the 7–8 Dec freeze, the rules below may not
+  change without amending this ADR.
+
+## 1. Context
+
+The beta opens to everyone on 22–24 December with self sign-up (docs/BETA_SCOPE.md §1). A
+stranger must go from an e-mail address to a working API key and a first proposed action in
+under ten minutes, without a password and without the founder doing anything by hand. At the
+same time a free, open sign-up attracts abuse: scripted sign-ups, key farming, request floods,
+and attempts to read another tenant's data. Today there is no sign-in at all: `users` rows and
+human API keys are created by scripts, and the dashboard spec (LEV-005 §3.3) assumed seeded
+password accounts.
+
+## 2. Decision
+
+### 2.1 Sign-up and sign-in by magic link
+
+One flow for both: entering an unknown address creates the account on first verification.
+
+**Request** — `POST /v1/auth/magic-link` `{ email, turnstile_token }`, no credential.
+
+1. Turnstile is checked on the server first (§2.6). Failure → `400 turnstile_failed`.
+2. Per-IP limit (§2.5) → `429 rate_limited` when exceeded.
+3. The address is normalised: trimmed, lower-cased, at most 254 characters, one `@`, no
+   whitespace. Sub-addresses (`+tag`) are **not** stripped. Invalid → `400 validation_failed`.
+4. Per-address limit (§2.5). When it is exceeded **nothing is sent, and the answer is the same
+   `202` as a success**: the limit must not reveal that someone asked for this address.
+5. Otherwise a token is created and the e-mail is sent through the `EmailSender` port (§2.7).
+6. The answer is always `202 { "status": "sent" }` with the same body and headers whether the
+   address is known, unknown, throttled per address, or the provider failed. The e-mail text is
+   the same for a new and a known address.
+
+**Token**
+
+- 32 random bytes (CSPRNG), base64url. Only `SHA-256(token)` is stored (`magic_link_tokens`),
+  with the normalised address, `created_at`, `expires_at` = +15 minutes, `consumed_at`, and the
+  HMAC of the requesting IP (§2.8).
+- The link is `<LEVYRAIL_APP_ORIGIN>/auth/callback#token=<token>`. The token is in the
+  **fragment**, so it never reaches a server log, a proxy or a `Referer`; the page posts it.
+  A mail scanner that follows the link with `GET` cannot consume it.
+- A new request for the same address does not invalidate earlier live tokens (each is single
+  use and short), but at most 3 tokens per address can be live (the per-address limit).
+
+**Verify** — `POST /v1/auth/magic-link/verify` `{ token }`, no credential, per-IP limit.
+
+- One statement consumes the token: `UPDATE … SET consumed_at = now() WHERE token_hash = $1 AND
+consumed_at IS NULL AND expires_at > now() RETURNING …`. Unknown, expired, already used, or
+  malformed → the same `400 invalid_token`. **A token works once**, also under concurrent
+  verifies (exactly one `UPDATE` returns a row).
+- If no person has this address: provision the account (§2.2) in the **same transaction**.
+- Then a session is created (§2.3) and its cookies set; the answer is `200 { user, org,
+csrf_token, expires_at }`.
+- A person whose account is locked (§2.4) gets `403 account_locked` and no session.
+
+### 2.2 First sign-in creates the account and a sample workspace
+
+New table `people` (`id`, `email` normalised and unique, `created_at`, `last_sign_in_at`,
+`deleted_at`): the human being behind one or more `users` rows. `users` gains `person_id`
+(nullable for rows from before this ADR). Tenant scope still comes from `users.org_id`
+(ADR-001 §2); a person is never a tenant.
+
+Provisioning is one `SECURITY DEFINER` database function, `provision_account(email)`, run in the
+verify transaction. It creates, and commits all together or nothing:
+
+| Row                                    | Value                                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `people`                               | the address                                                                                                                                      |
+| account org (`organizations`, parent)  | name "`<local part>`'s account"                                                                                                                  |
+| client org (child of the account org)  | name "Sample workspace" — **every** tenant row (`actions`, keys, budget, policy) is on this org, as ADR-001 §2 requires                          |
+| `users` in the client org              | `person_id`, display name = local part of the address; this user is the approver, policy writer and kill-switch actor                            |
+| `budgets` in the client org            | `USD`, `month`, limit `LEVYRAIL_FREE_BUDGET_MICROS` (default `5000000` = 5 USD). A counter for the customer's own spend; Levyrail holds no money |
+| `policies` version 1 in the client org | `{ "schema": "levyrail.policy.v1", "default": "REQUIRE_APPROVAL", "rules": [] }`, created by that user (ADR-008 §2.1)                            |
+| `action_agents` in the client org      | `sample-agent`, the agent of the sample workflow                                                                                                 |
+
+- **The sample workflow is delegated** and needs no further row: the onboarding page gives a
+  ready script (curl and Python) that, with an agent key of `sample-agent`, proposes an
+  `http.request` action, waits for the approval in the dashboard, requests the execution token,
+  performs the call itself and reports the result (ADR-007). No managed workflow, no site and
+  no credential are created for a customer.
+- No API key is created automatically: the key is shown once, so the user creates it on the
+  onboarding page (§2.9) and sees it there.
+- In the beta a person has exactly one `users` row (one client org). Several orgs per person,
+  invitations and memberships are after the beta (LEV-006 later); nothing in the schema
+  prevents them.
+- Sign-up throttle: at most `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5) new accounts per IP HMAC
+  per UTC day, counted inside `provision_account`; over it → `429 rate_limited` and the token is
+  **not** consumed (the transaction rolls back).
+
+### 2.3 Session
+
+- **Cookie** `__Host-levyrail_session`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no
+  `Domain` (the `__Host-` prefix makes the browser enforce these). Value:
+  `<session id>.<32 random bytes, base64url>.<HMAC-SHA256(LEVYRAIL_SESSION_SECRET, id.secret)>`.
+  The signature is checked before any database read (a forged cookie costs nothing); then the
+  row is read by id and `SHA-256(secret)` is compared in constant time.
+- **Server row** `sessions` (`id`, `org_id`, `user_id`, `person_id`, `secret_hash`,
+  `created_at`, `expires_at` = +8 hours absolute, `revoked_at`, IP HMAC). No sliding renewal in
+  the beta. Every request reads the row: a revoked or expired session is refused at once.
+- **CSRF: signed double submit.** A second cookie `__Host-levyrail_csrf` (not `HttpOnly`,
+  `Secure`, `SameSite=Strict`) holds `HMAC(LEVYRAIL_SESSION_SECRET, "csrf:" || session id)`,
+  also returned as `csrf_token`. **Every request with a session cookie and a method other than
+  `GET`/`HEAD`** must send header `X-CSRF-Token` equal to that value for **this** session
+  (constant-time). Missing or wrong → `403 csrf_failed`, before the route runs. The value is
+  bound to the session, so a cookie planted by another origin does not match.
+- **What a session is.** A human principal of its user's org: the same as a human API key of
+  that user with the scopes `actions:read`, `receipts:read`, `approvals:decide`,
+  `policies:write`, `kill_switch:write`, plus the session-only routes of §2.9. The approval
+  actor is the session's user (F06). Tenant scope is the user's org, never a body or query
+  field (hard rule 2).
+- **One credential per request.** A request with both a session cookie and an
+  `Authorization` header → `400 ambiguous_credentials`. Routes for agents accept keys only.
+- `GET /v1/session` → `{ user: { id, display_name, email }, org: { id, name }, expires_at,
+locked }`. `DELETE /v1/session` (CSRF) sets `revoked_at` and clears both cookies; it answers
+  `204` even for an already ended session.
+- The browser never holds an API key for its own calls: the dashboard uses the session only.
+
+### 2.4 Account lock = the org kill switch of ADR-008, set by the operator
+
+- **Locking** is an operator command (database operator role, no public route):
+  `lock_account(account_org_id, reason)` writes one ADR-008 `kill_switches` row with scope
+  `org`, `state = on`, `actor_kind = operator` for **every** client org of the account, in one
+  transaction. All ADR-008 effects follow at once: proposals and token requests refused, live
+  tokens revoked, managed dispatch stopped.
+- **On top of ADR-008**, an org is **locked** while its latest org-scope switch row is `on` with
+  `actor_kind = operator`. For a locked org, authentication itself fails: every API key of the
+  org (agent and human) and every session → `403 account_locked`; magic-link verify gives no
+  session. The check reads the database on every request (no cache), so it takes effect on the
+  next request after the commit. A switch the customer turned on themselves (`actor_kind =
+user`) is **not** a lock: their keys keep reading and they can turn it off.
+- **A user cannot lift a lock.** `set_kill_switch` must refuse `state = off` from a user when the
+  latest org row was written by the operator (proposal to C1 by issue: ADR-008 owns the
+  function). Only `unlock_account` (operator) writes the `off` row.
+- Result reports under a lock: ADR-008 keeps the result route open so costs are not lost, but a
+  locked org's keys cannot authenticate. A delegated action with a live token when the lock
+  lands therefore ends `UNKNOWN` (`token_revoked`), as ADR-008 says, and is settled by the
+  operator after unlock. We accept this: a lock is for abuse, and rule 5 is kept.
+
+### 2.5 Rate limits, stored in the database
+
+- **Fixed windows in PostgreSQL** so the limit survives restarts and holds across replicas:
+  table `rate_limit_buckets` (`bucket` text, `window_start` timestamptz, `count` integer,
+  primary key `(bucket, window_start)`), written only by `rate_limit_hit(bucket, window_s,
+limit)` (`SECURITY DEFINER`; one `INSERT … ON CONFLICT DO UPDATE SET count = count + 1 …
+RETURNING count`), which returns `allowed`, `limit`, `remaining`, `reset_at`. The runtime role
+  has no other access. Rows older than one day are deleted by the worker's housekeeping.
+- Buckets carry no address in clear: `ip:<HMAC(LEVYRAIL_IP_HASH_KEY, ip)>`, `key:<api key id>`,
+  `email:<HMAC(…, normalised address)>`, `session:<session id>`.
+- **Order on every request:** per-IP limit → authentication → account lock → per-key (or
+  per-session) limit → scope → route. So an unauthenticated flood never reaches a key lookup,
+  and a refusal happens before any work (no action, hold or token is written).
+
+| Bucket                    | Default (environment variable, per minute unless stated) |
+| ------------------------- | -------------------------------------------------------- |
+| per IP, every `/v1` route | `LEVYRAIL_RL_IP_PER_MIN` = 120                           |
+| per API key or session    | `LEVYRAIL_RL_KEY_PER_MIN` = 60                           |
+| magic-link request per IP | `LEVYRAIL_RL_MAGIC_IP_PER_HOUR` = 10 (per hour)          |
+| magic-link per address    | 3 per hour and 10 per day (silent, §2.1 step 4)          |
+| magic-link verify per IP  | `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` = 30 (per hour)         |
+| public receipt per IP     | `LEVYRAIL_RL_PUBLIC_IP_PER_MIN` = 60                     |
+
+- **Answer:** `429 rate_limited` (`retryable: true`) with `Retry-After` (seconds) and, on every
+  limited route, `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` (seconds to reset)
+  for the narrowest bucket that applied.
+- **Client IP.** `LEVYRAIL_TRUSTED_PROXY_HOPS` (integer, default 0) says how many proxies in
+  front of the API append to `X-Forwarded-For`; the client IP is the entry that many hops from
+  the right. With 0 the socket address is used and the header is ignored. A spoofed header
+  therefore only adds entries on the left, which are never read. Render's value is checked on
+  staging (ADR-003 checks) and written in `render.yaml`.
+- If the rate-limit write fails (database error), the request fails with `503
+service_unavailable`: **fail closed**, never "allow because the counter is down".
+
+### 2.6 Cloudflare Turnstile
+
+- Checked **on the server** for the magic-link request (which is also the sign-up): `POST
+https://challenges.cloudflare.com/turnstile/v0/siteverify` with `LEVYRAIL_TURNSTILE_SECRET`,
+  the token and the client IP, 3 s timeout. Accepted only when `success` is true, `hostname`
+  equals the host of `LEVYRAIL_APP_ORIGIN` and `action` is `magic_link`. Anything else —
+  failure, timeout, network error, unexpected body — → `400 turnstile_failed` (fail closed).
+  Turnstile tokens are single use on Cloudflare's side; the call is a read for us and is not
+  retried.
+- Behind a port `HumanCheck`; tests use a fake. With `LEVYRAIL_ENV=production` the API refuses
+  to start without `LEVYRAIL_TURNSTILE_SECRET`, or with the fake selected (`LEVYRAIL_HUMAN_CHECK
+= fake` joins the development-only list of LEV-005 §1.4).
+
+### 2.7 E-mail
+
+- Port `EmailSender.send({ to, subject, text, html })`. Implementations: `fake` (in memory, for
+  tests: the test reads the link from it), `console` (development only: prints the message;
+  **refused in production** like the other development variables), and the provider the founder
+  chooses (Brief 34 B7; until then staging uses `fake` and no e-mail leaves the system).
+- The token row is committed **before** the send. A send that fails or times out is logged
+  (without the link) and **not retried automatically** (rule 5 applies to any external call
+  with an unknown outcome); the user asks again. The answer stays `202`.
+- Messages contain the link and nothing about the account. No marketing mail.
+
+### 2.8 Minimal data, retention 90 days
+
+- Stored about a person: the e-mail address, sign-in times, and HMACs of IPs (never the IP in
+  clear). No name, no password, no phone. `LEVYRAIL_IP_HASH_KEY` is a server secret.
+- Retention: magic-link tokens deleted 24 h after expiry; rate-limit buckets after 1 day;
+  sessions and `auth_events` (sign-in, sign-out, key create/revoke, lock/unlock: append-only)
+  deleted **90 days** after they end, by the worker's housekeeping through an operator-defined
+  function (the only delete path). Action events, approvals and receipts follow the ledger
+  rules, not this.
+- Deletion on request (LEV-010) is an operator script: it sets `people.deleted_at`, replaces the
+  address with a tombstone, revokes keys and sessions, and locks the account; ledger rows keep
+  only the opaque user id.
+
+### 2.9 Self-service API keys (session only)
+
+| Route                           | Does                                                                                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | Keys of the session's org: `id`, `prefix`, `kind` (`agent` \| `human`), agent name or user, `scopes`, `created_at`, `revoked_at`. Never a secret or hash. |
+| `POST /v1/api-keys`             | `{ kind: "agent", agent_name }` or `{ kind: "human" }`; `201` with `key` **shown once**. The agent is found or created by name in the org.                |
+| `POST /v1/api-keys/{id}/revoke` | `revoke_api_key` (existing). `200`; already revoked → `200` with the same body. Another org's id → generic `404`.                                         |
+
+- Only a **session** may call these (a key never mints or revokes keys): a Bearer key →
+  `403 session_required`. All three need CSRF.
+- Scopes are fixed by kind, not chosen: agent → `actions:write`, `actions:read`,
+  `receipts:read`; human → `actions:read`, `receipts:read`, `approvals:decide`,
+  `policies:write`, `kill_switch:write`. A human key belongs to the session's user.
+- Prefix `lr_live_` when `LEVYRAIL_ENV=production`, `lr_test_` elsewhere.
+- At most `LEVYRAIL_FREE_MAX_KEYS` (default 10) unrevoked keys per org → `409 key_limit_reached`.
+- **No `Idempotency-Key`** on key creation: the stored replay would hold the secret. A retried
+  create makes a second key, which the user can revoke.
+- **Revocation is immediate:** `verifyApiKey` reads `revoked_at` on every request (no cache),
+  so the next request with that key is `401`.
+- Every create and revoke writes an `auth_events` row with the user (the actor) in the same
+  transaction (rule 3).
+
+### 2.10 Daily action quota (Free)
+
+- A Free org may create at most `LEVYRAIL_FREE_DAILY_ACTIONS` actions per UTC day (default 100;
+  B6 sets it lower for the first week). The unit is **an action created** (a row in `actions`):
+  an idempotent replay or a refused body costs nothing; an action decided `DENY` (ADR-008) is
+  created, so it counts.
+- Enforced **in the propose transaction, as its first write**, by `take_action_quota(org_id,
+day, limit)` on table `org_daily_usage` (`org_id`, `day`, `actions`, primary key
+  `(org_id, day)`; RLS; `UPDATE … SET actions = actions + 1 WHERE actions < limit`). No row
+  updated → the transaction rolls back and the answer is `429 quota_exceeded` (`retryable:
+true`, `Retry-After` = seconds to the next UTC midnight). Nothing else is written: no action,
+  no hold. Concurrent proposals at the limit cannot pass it (row lock). The call is added to
+  the propose route by C1 (C1's file); the function and table come by `need-migration`.
+- `GET /v1/usage` (any key with `actions:read`, or a session) →
+  `{ plan: "free", day, actions: { limit, used, remaining, resets_at } }`. Numbers here are
+  counts, not money.
+
+### 2.11 Public receipt
+
+The gates of LEV-005 §3.2 and `docs/lev-002/api-spec.md` §4.3 stay, extended to generic
+actions:
+
+- **Selection:** `POST /v1/actions/{id}/publication` `{ public: true | false }`, **session
+  only** (a user of the action's org; CSRF). Each change is an append-only row of
+  `receipt_publications` (`org_id`, `action_id`, `public_id` (128 random bits, base64url) for
+  `true`, `actor_user_id`, `occurred_at`). Publishing again after a withdrawal mints a **new**
+  `public_id`; the old one stays 404 for ever.
+- **Eligible only when all hold, checked at selection and again at every public read:** the
+  action's execution is `SUCCEEDED`; `evidence_level = verified` (ADR-007 §2.8) — so
+  `self_reported` and `observed` are never public; every evidence row the `VERIFIED` event rests
+  on passed with `address_class = public`. **`dev_allowed` evidence is never public** and never
+  makes a receipt eligible. A selection of an ineligible action → `409 not_publishable`.
+- `GET /public/receipts/{public_id}`: no credential, per-IP limit, `Cache-Control: no-store`.
+  Read through one `SECURITY DEFINER` function that returns the action only when the latest
+  publication row is `true` with this `public_id` and the gates still hold. **Unknown id,
+  withdrawn, never selected, ineligible, dev-allowed, other tenant: the same generic `404`**,
+  same body, no timing branch on the id format beyond a length check.
+- **Projection by copying an allowlist** (never by deleting fields): for `cms_post` actions the
+  table of api-spec §4.3; for `generic` actions `schema` (`levyrail.public_receipt.v1`),
+  `action_id`, `type`, `snapshot.hash`, the public `host` of the target, and for each passing
+  public check its `check`, `result` and `checked_at`. Never: tenant, user, agent or key ids,
+  payload, cost, policy, request headers, credentials. C3 writes the exact schema.
+
+### 2.12 Which credential each route takes (for C3, issue #173 point 6)
+
+| Routes                                                             | Credential                  |
+| ------------------------------------------------------------------ | --------------------------- |
+| magic-link request and verify                                      | none (Turnstile on request) |
+| `GET`/`DELETE /v1/session`, `/v1/api-keys/**`, `…/publication`     | session only                |
+| `GET /v1/usage`                                                    | session or any key          |
+| every existing and ADR-006/007/008 route that a human key may call | session or human key        |
+| agent routes (propose, token, result)                              | agent key only              |
+| `GET /public/receipts/{public_id}`, `GET /health`, `GET /ready`    | none                        |
+
+### 2.13 New environment variables (amends LEV-005 §1.4)
+
+`LEVYRAIL_APP_ORIGIN` (api; the dashboard origin), `LEVYRAIL_SESSION_SECRET` (api, secret,
+already listed), `LEVYRAIL_IP_HASH_KEY` (api, secret, 32 bytes), `LEVYRAIL_TURNSTILE_SECRET`
+(api, secret), `LEVYRAIL_TURNSTILE_SITE_KEY` (web, public), `LEVYRAIL_EMAIL_PROVIDER` and its
+key (api, secret), `LEVYRAIL_TRUSTED_PROXY_HOPS`, the limits of §2.5, `LEVYRAIL_FREE_*` (§2.2,
+§2.9, §2.10). In production the API refuses to start when a secret is missing or shorter than
+32 bytes, or when `LEVYRAIL_EMAIL_PROVIDER=console|fake` or `LEVYRAIL_HUMAN_CHECK=fake`.
+
+## 3. Rejected
+
+- **Passwords** (LEV-005 §3.3 draft): one more secret to store, reset and protect; the beta has
+  no reason to hold one.
+- **Token in the link's query string, consumed by `GET`:** mail scanners consume it, and it
+  lands in logs and `Referer`.
+- **Stateless signed session (JWT) without a server row:** cannot be revoked at once, and a
+  locked account would keep working until expiry.
+- **Rate limits in process memory:** reset on every deploy and differ per replica.
+- **Counting the quota in a middleware before the route:** a refused or replayed request would
+  burn quota, and the count and the action would not commit together.
+- **A separate "locked" flag on orgs:** a second stop mechanism next to ADR-008 with its own
+  audit trail; the kill switch already stops every execution path and is append-only.
+- **Letting a key create keys:** a leaked agent key could mint more keys and survive its own
+  revocation.
+- **Fail-open Turnstile or rate limit when the dependency is down:** an outage would open the
+  sign-up to scripts.
+
+## 4. Effect on the hard rules
+
+| Rule           | Effect                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1 (money)      | The sample budget is a bigint micro-unit string; quota and limits are counts, never money.                                                                                                                                                                                                                                                                                           |
+| 2, 16 (tenant) | Scope from the session's user or the key; no body field names a tenant. New tenant tables (`sessions`, `org_daily_usage`, `receipt_publications`, `auth_events`) have RLS, same-org checks and two-tenant tests. Pre-tenant lookups (token, session, public id, rate limit) only through `SECURITY DEFINER` functions that return one row. Default deny: no session, no key → `401`. |
+| 3 (events)     | Account provisioning, key create/revoke, lock/unlock, publication each commit with their `auth_events` or append-only row in one transaction.                                                                                                                                                                                                                                        |
+| 4 (approval)   | A session approves the displayed snapshot hash exactly like a human key; CSRF protects the approve request.                                                                                                                                                                                                                                                                          |
+| 5 (no resend)  | E-mail sends and Turnstile checks are never retried automatically.                                                                                                                                                                                                                                                                                                                   |
+| 6 (verified)   | Only `evidence_level = verified` with public evidence can be public; self-reported never.                                                                                                                                                                                                                                                                                            |
+| 8 (ADR first)  | This ADR before any code of LEV-006/LEV-008 and the public receipt.                                                                                                                                                                                                                                                                                                                  |
+| 10 (secrets)   | Only hashes of tokens, session secrets and keys are stored; IPs only as HMACs; no secret in the bundle (bundle scan in LEV-005 §3.4).                                                                                                                                                                                                                                                |
+
+## 5. Acceptance tests
+
+Real PostgreSQL; every tenant test uses two accounts (two client orgs) and, where actions are
+involved, two sites or two targets.
+
+1. Magic link: unknown, known and throttled-per-address requests give byte-identical answers;
+   the token works once (two concurrent verifies → exactly one session); expired → `400
+invalid_token`; a reused token → `400 invalid_token`; the database holds only the hash.
+2. First verify provisions exactly one account (people, two orgs, user, budget, policy v1
+   `REQUIRE_APPROVAL`, `sample-agent`); a failure in any insert leaves nothing; a second
+   sign-in provisions nothing; the per-IP sign-up limit rolls back without consuming the token.
+3. Session: cookie flags (`HttpOnly`, `Secure`, `SameSite=Strict`, `__Host-`); a tampered
+   signature, an expired or a revoked session → `401`; a write without or with another
+   session's CSRF value → `403 csrf_failed`; cookie plus `Authorization` → `400`.
+4. Tenant: a session or key of account A reads, approves, publishes, lists keys of and revokes
+   keys of nothing in B (generic `404`); the usage of A does not count B's actions.
+5. Keys: created key shown once and never again by any route; revoked → next request `401`; a
+   key calling `/v1/api-keys` → `403 session_required`; the 11th key → `409`.
+6. Quota: at the limit, N concurrent proposals create exactly `limit` actions and the rest get
+   `429 quota_exceeded` with no hold and no action row; an idempotent replay does not count.
+7. Rate limits: per IP and per key at the limit → `429` with `Retry-After` and the headers; the
+   counters survive an API restart; two API instances share one counter; a spoofed
+   `X-Forwarded-For` entry does not change the bucket.
+8. Turnstile: missing, failing, timed out, wrong hostname or wrong action → `400
+turnstile_failed` and no token row.
+9. Lock: after `lock_account`, every key and session of the account → `403 account_locked` on
+   the next request; proposals and tokens refused; a user cannot switch the lock off; another
+   account is unaffected; a user-set org switch does not block reads.
+10. Public receipt: unselected, withdrawn, `self_reported`, `observed`, `dev_allowed`-only,
+    other tenant's selection attempt and unknown id → the same `404`; the projection contains
+    only allowlisted fields (exact key set); a new publication after withdrawal has a new id.
+11. Start-up: production with a missing secret or a development e-mail / human-check setting →
+    exit non-zero before any connection.
+
+## 6. Expected migration (by C1, from the `need-migration` issue)
+
+`people`; `users.person_id`; `magic_link_tokens`; `sessions`; `auth_events` (append-only);
+`rate_limit_buckets` and `rate_limit_hit`; `org_daily_usage` and `take_action_quota`;
+`receipt_publications` and the public lookup function; `provision_account`; `lock_account` /
+`unlock_account` (operator role only) and the `set_kill_switch` refusal of §2.4; the housekeeping
+delete function of §2.8. Forward-only. The exact columns, RLS and tests are written in the issue.
