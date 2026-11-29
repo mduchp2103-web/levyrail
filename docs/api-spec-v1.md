@@ -564,6 +564,14 @@ never labelled `provider_usage`. `kind`, `basis` and the verification `check` (`
 are open sets (§1.9). Amounts that are fractional
 carry `exact: { "num", "den" }` and `amount_micros` rounded **up** (ADR-004b §4).
 
+A cost line is `{ kind, operation_id, cost_status, amount, estimated?, reserved?, metered?,
+reconciled? }`: `amount` is the best known value, and each of the four values is optional. A
+`PENDING` line has a pending `amount` (never a known one). A line of kind `action` never carries
+`provider_usage` or `provider_billing` in any of its amounts: a customer's figure is never the
+provider's. The total is pending exactly when a line is pending. `basis`, `level`, `kind` and
+`note` are lower-case labels (`^[a-z][a-z0-9_]{0,63}$`); answer amounts are canonical, non-negative
+and have no digit bound.
+
 ### 4.10 Problem codes of delegated mode
 
 Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added to `PROBLEMS`
