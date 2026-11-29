@@ -1455,6 +1455,48 @@ export const people = pgTable(
   (t) => [emailCheck("people", t.email)],
 );
 
+/**
+ * Fixed-window request counters (ADR-005 §2.5). No tenant data and no address in clear: a bucket
+ * is a class and an opaque id (`ip:<hmac>`, `key:<api key id>`, …). No runtime role has a grant;
+ * rows are written only by `rate_limit_hit()`.
+ */
+export const rateLimitBuckets = pgTable(
+  "rate_limit_buckets",
+  {
+    bucket: text("bucket").notNull(),
+    windowStart: tstz("window_start").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.bucket, t.windowStart] }),
+    check(
+      "rate_limit_buckets_bucket_format",
+      sql`${t.bucket} ~ '^[a-z][a-z_]{0,31}:[A-Za-z0-9._:-]{1,160}$'`,
+    ),
+    check("rate_limit_buckets_count_positive", sql`${t.count} >= 1`),
+    index("rate_limit_buckets_window_idx").on(t.windowStart),
+  ],
+);
+
+/**
+ * Actions created per org and UTC day (ADR-005 §2.10). A tenant reads its own rows; the count
+ * moves only through `take_action_quota()`, inside the propose transaction.
+ */
+export const orgDailyUsage = pgTable(
+  "org_daily_usage",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    day: date("day").notNull(),
+    actions: integer("actions").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.day] }),
+    check("org_daily_usage_actions_nonnegative", sql`${t.actions} >= 0`),
+  ],
+);
+
 /** A person who may approve (ADR-001 §2); `person_id` links a signed-in person (ADR-005 §2.2). */
 export const users = pgTable(
   "users",
