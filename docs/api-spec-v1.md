@@ -498,14 +498,28 @@ once at propose and shown on the receipt (§4.9); a new version never re-decides
   key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`.
 
 The policy document is public contract and is part of the OpenAPI schemas (`PolicyDocument`).
-Cost thresholds in it are canonical integer micro-unit strings with a currency. Forms: an
-`action_type` is an exact type or `<domain>.*` (never a bare `*`); a host is lower case, exact or
-`*.suffix` on a label boundary, at most 253 characters; a `url_prefixes` entry starts with `http://`
-or `https://`, at most 2048 characters; a time window is UTC `HH:MM` to `HH:MM`, may wrap midnight,
-and names one to seven days; a rule `id` is `^[a-z0-9][a-z0-9_-]{0,63}$`. Every object in the
-document is strict. A document that is well formed can still be refused (`422 invalid_policy`) for
-what a schema cannot say: an `ALLOW` rule needs `action_type`, and the canonical size is at most
-64 KiB.
+Cost thresholds in it are canonical integer micro-unit strings with a currency, and `gte_micros`
+is not above `lte_micros`. An `ALLOW` rule decides without a person, so the schema refuses
+everything that could make a rule broader than it reads:
+
+- an `ALLOW` rule **must name `action_type`** (ADR-008 §2.3); a rule without it is refused, also
+  when the stored document is parsed, which then fails closed to `DENY` (`policy_unreadable`);
+- an `action_type` is an exact type or `<domain>.*`, never a bare `*`;
+- a host is lower case, exact or `*.suffix` with **at least two labels** after the star (`*.com`
+  is refused; a public-suffix list is not applied, so `*.co.uk` passes), at most 253 characters;
+- a `url_prefixes` entry is `http://` or `https://`, a lower-case host, an optional port and a
+  path, at most 2048 characters, and **nothing else**: no userinfo, query, fragment, backslash,
+  `*`, empty host, `.` or `..` segment, or encoded `.`, `/` or `\`, because the server compares
+  scheme, host and path of the normalised URL and would drop the rest;
+- `target` names `hosts` or `url_prefixes` (an empty `target` is refused); `action_type`, `hosts`
+  and `url_prefixes` lists are never empty;
+- a time window is UTC `HH:MM` to `HH:MM`, may wrap midnight, `from` differs from `to`, and names
+  one to seven distinct days;
+- a rule `id` is `^[a-z0-9][a-z0-9_-]{0,63}$` and unique in the document, because receipts cite
+  rules by id; at most 100 rules; every object is strict.
+
+A document that fails any of this is `422 invalid_policy` on publish. Only the canonical size
+(at most 64 KiB) is left to the server.
 
 ### 4.6 Kill switch
 
