@@ -1,10 +1,20 @@
-import { claimJobs } from "@levyrail/db";
+import { type Db, claimJobs, workerHeartbeat } from "@levyrail/db";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
+
+/** Who this worker process is, for `/ready` (LEV-005 §1.6). */
+export interface HeartbeatSettings {
+  readonly workerId: string;
+  readonly releaseSha: string;
+  /** The write itself; replaced only in tests. */
+  readonly write?: (db: Db, workerId: string, releaseSha: string) => Promise<void>;
+}
 
 export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
   readonly batch: number;
+  /** When set, the loop records a heartbeat at most once per `pollMs`. */
+  readonly heartbeat?: HeartbeatSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -43,8 +53,21 @@ export async function runLoop(
   let jobs = 0;
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;
+  let lastBeat: number | undefined;
   while (!stopped()) {
     const claimedAt = deps.now();
+    const hb = settings.heartbeat;
+    if (
+      hb !== undefined &&
+      (lastBeat === undefined || claimedAt.getTime() - lastBeat >= settings.pollMs)
+    ) {
+      lastBeat = claimedAt.getTime();
+      // The heartbeat is information for /ready, never a gate: a failed write must not keep
+      // the worker from its jobs. The next poll tries again.
+      await (hb.write ?? workerHeartbeat)(deps.db, hb.workerId, hb.releaseSha).catch(
+        () => undefined,
+      );
+    }
     const claimed = await claimJobs(
       deps.db,
       claimedAt,
