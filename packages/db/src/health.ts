@@ -15,9 +15,29 @@ export async function schemaVersion(db: Db): Promise<{ hash: string; createdAt: 
   return r === undefined ? null : { hash: r.hash, createdAt: BigInt(r.created_at) };
 }
 
-/** Records that this worker process is alive, stamped by the database clock. */
-export async function workerHeartbeat(db: Db, workerId: string, releaseSha: string): Promise<void> {
-  await db.execute(sql`select worker_heartbeat(${workerId}, ${releaseSha})`);
+/**
+ * Records that this worker process is alive, stamped by the database clock.
+ *
+ * With `timeoutMs`, the write runs in its own transaction with `statement_timeout` and
+ * `lock_timeout` set to it, so a stalled or blocked write is ended by the database and gives its
+ * connection back (C4 review of #223).
+ */
+export async function workerHeartbeat(
+  db: Db,
+  workerId: string,
+  releaseSha: string,
+  timeoutMs?: number,
+): Promise<void> {
+  if (timeoutMs === undefined) {
+    await db.execute(sql`select worker_heartbeat(${workerId}, ${releaseSha})`);
+    return;
+  }
+  const ms = String(Math.max(1, Math.floor(timeoutMs)));
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('statement_timeout', ${ms}, true)`);
+    await tx.execute(sql`select set_config('lock_timeout', ${ms}, true)`);
+    await tx.execute(sql`select worker_heartbeat(${workerId}, ${releaseSha})`);
+  });
 }
 
 export interface WorkerHeartbeat {
