@@ -40,6 +40,7 @@
         "unauthorized",
         "forbidden_scope",
         "rate_limited",
+        "service_unavailable",
         "not_found",
         "wrong_principal_kind",
         "idempotency_key_mismatch",

@@ -43,7 +43,7 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
-      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 8, org));
+      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 9, org));
     }
   });
   afterAll(async () => {
@@ -318,8 +318,11 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
   });
 
   it("a new check name does not open a way to VERIFIED: 0015's evidence rule still decides", async () => {
-    const [g] = await insertGeneric("A");
-    if (g === undefined) throw new Error("no row");
+    // Issue #193: only an executed action accepts a verification event, and a generic action
+    // cannot execute yet, so the check is made on a cms_post action brought to SUCCEEDED. The
+    // source is not one of Levyrail's own, so its evidence level stays null.
+    const g = await dispatching("A");
+    await event("A", g.id, "execution", "DISPATCHING", "SUCCEEDED", { source: "test" });
     await expectDbError(
       verification("A", g.id, "NOT_CHECKED", "VERIFIED", [["http_check", "pass"]]),
       /not supported by its evidence rows/,
@@ -356,13 +359,20 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
   });
 
   it("an action that never executed is never verified, even when a VERIFIED event commits (issue #193)", async () => {
-    // The verification axis has no execution precondition yet (0015, issue #193); the
-    // evidence level must not follow it.
+    // Changed with issue #193 (founder decision a1, ADR-007 §2.8): the verification axis now has
+    // the execution precondition, so the VERIFIED event of this test no longer commits. The two
+    // lines that wrote it now assert its refusal; the assertion below is unchanged.
     const [g] = await insertGeneric("A");
     const c = await cmsAction("B");
     if (g === undefined) throw new Error("no row");
-    await verification("A", g.id, "NOT_CHECKED", "VERIFIED", PASS);
-    await verification("B", c.id, "NOT_CHECKED", "VERIFIED", PASS);
+    await expectDbError(
+      verification("A", g.id, "NOT_CHECKED", "VERIFIED", PASS),
+      /verification NOT_CHECKED → VERIFIED is not allowed/,
+    );
+    await expectDbError(
+      verification("B", c.id, "NOT_CHECKED", "VERIFIED", PASS),
+      /verification NOT_CHECKED → VERIFIED is not allowed/,
+    );
     for (const id of [g.id, c.id]) {
       const a = await read(id);
       expect([a.executionStatus, a.evidenceLevel]).toEqual(["NOT_STARTED", null]);
