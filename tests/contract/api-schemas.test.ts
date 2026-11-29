@@ -10,7 +10,7 @@ import {
   ProposeGenericActionResponse,
   ReportResultRequest,
   ReportResultResponse,
-} from "@levyrail/contracts";
+} from "../../packages/contracts/src/api/index.js";
 import { EXECUTION_STATUSES } from "@levyrail/db";
 import { describe, expect, it } from "vitest";
 
@@ -103,6 +103,20 @@ describe("propose", () => {
   it("accepts managed so that a customer key gets a 403, not a 400", () => {
     expect(parse({ execution_mode: "managed" })).toBe(true);
     expect(parse({ execution_mode: "robot" })).toBe(false);
+  });
+
+  it("keeps every own key of the payload as sent: `__proto__` is not dropped before the 422 check", () => {
+    const payload = JSON.parse('{"__proto__":{"x":1},"constructor":2,"a":1}') as Record<
+      string,
+      unknown
+    >;
+    const r = ProposeGenericActionRequest.safeParse({ ...propose, payload });
+    expect(r.success).toBe(true);
+    if (r.success) {
+      expect(Object.keys(r.data.payload)).toEqual(["__proto__", "constructor", "a"]);
+      expect(Object.getPrototypeOf(r.data.payload)).toBe(Object.prototype);
+      expect(({} as { x?: number }).x).toBeUndefined();
+    }
   });
 
   it("takes any JSON object as payload; its canonical rules are the server's 422", () => {
@@ -202,6 +216,8 @@ describe("result report", () => {
     expect(withItem({ usage: { Model: "m" } })).toBe(false);
     expect(withItem({ usage: { model: "a\u0000b" } })).toBe(false);
     expect(withItem({ usage: { nested: { a: 1 } } })).toBe(false);
+    expect(withItem({ usage: JSON.parse('{"__proto__":{"a":1}}') as unknown })).toBe(false);
+    expect(withItem({ usage: [] })).toBe(false);
   });
 
   it("takes any string as a token: a wrong one is the server's generic 404, not a 400", () => {

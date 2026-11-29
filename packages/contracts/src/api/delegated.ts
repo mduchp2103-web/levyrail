@@ -38,6 +38,20 @@ const PolicyDecision = z.enum(POLICY_DECISIONS);
 const EvidenceLevel = z.enum(EVIDENCE_LEVELS).nullable();
 const ExecutionStatus = z.enum(EXECUTION_STATUS_VALUES);
 
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Any JSON object, kept **exactly as received**. A zod record would rebuild the object and drop an
+ * own `__proto__` key, so the server's canonical check (ADR-006 §2.8) would never see it and an
+ * approver would approve a payload that is not the one sent. The canonical rules (depth, size,
+ * integers only) stay the server's `422 invalid_payload`; so does a duplicate key, which only the
+ * raw request text still shows.
+ */
+const Payload = z
+  .custom<Record<string, unknown>>(isObject, "payload must be a JSON object")
+  .meta({ type: "object", additionalProperties: {} });
+
 /** `<domain>.<verb>` (ADR-006 §2.1); the database checks only this format. */
 export const ActionTypeName = z.string().regex(/^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/);
 
@@ -50,9 +64,8 @@ export const ProposeGenericActionRequest = z
     type: ActionTypeName,
     // `managed` parses so that a customer key gets `execution_mode_not_allowed`, not a 400.
     execution_mode: ExecutionMode.optional(),
-    // Any JSON object. The canonical rules (depth, size, integers only, NFC) are the server's
-    // `422 invalid_payload`; keys inside it are customer data, never read as a tenant or user.
-    payload: z.record(z.string(), z.unknown()),
+    // Keys inside it are customer data, never read as a tenant or user.
+    payload: Payload,
     estimate: Estimate,
     expires_at: Rfc3339,
   })
@@ -103,29 +116,38 @@ const PRINCIPAL_KEYS = new Set([
   "tenant",
   "tenant_id",
 ]);
+const UsageValue = z.union([
+  z
+    .string()
+    .max(256)
+    .regex(/^[^\p{Cc}]*$/u),
+  z.number().int(),
+  z.boolean(),
+]);
+/**
+ * Information about the usage. Checked on the **raw** keys, so an own `__proto__` key is refused
+ * (it cannot match `USAGE_KEY`) instead of being dropped by a rebuild.
+ */
 const Usage = z
-  .record(
-    z.string().regex(USAGE_KEY),
-    z.union([
-      z
-        .string()
-        .max(256)
-        .regex(/^[^\p{Cc}]*$/u),
-      z.number().int(),
-      z.boolean(),
-    ]),
-  )
-  .refine((u) => Object.keys(u).length <= 32, { message: "at most 32 usage entries" })
-  .refine((u) => Object.keys(u).every((k) => !PRINCIPAL_KEYS.has(k)), {
-    message: "usage must not name a tenant or a user",
-  })
-  .refine(
-    (u) =>
-      Object.entries(u).every(
-        ([k, v]) => !k.endsWith("_micros") || NonNegativeMicros.safeParse(v).success,
+  .custom<Record<string, string | number | boolean>>(
+    (v) =>
+      isObject(v) &&
+      Object.keys(v).length <= 32 &&
+      Object.entries(v).every(
+        ([k, val]) =>
+          USAGE_KEY.test(k) &&
+          !PRINCIPAL_KEYS.has(k) &&
+          UsageValue.safeParse(val).success &&
+          (!k.endsWith("_micros") || NonNegativeMicros.safeParse(val).success),
       ),
-    { message: "a *_micros entry is a canonical integer string, never a number" },
-  );
+    "usage: at most 32 entries; keys a-z, 0-9 and _; no tenant or user key; a *_micros value is a canonical string",
+  )
+  .meta({
+    type: "object",
+    maxProperties: 32,
+    propertyNames: { pattern: USAGE_KEY.source },
+    additionalProperties: { type: ["string", "integer", "boolean"] },
+  });
 
 export const ReportedCostItem = z
   .object({

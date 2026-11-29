@@ -350,7 +350,10 @@ Agent key, scope `actions:write`, `Idempotency-Key` required.
 
 No `target`, `org_id`, `client_id` or `agent_id` in the body: the adapter derives the target from
 `payload` and the tenant comes from the key (hard rule 2; ADR-008 §2.3). Keys inside `payload` are
-customer data: the server never reads a tenant, agent or user from them. Payload rules (ADR-006
+customer data: the server never reads a tenant, agent or user from them, and the payload is kept
+exactly as sent (an own `__proto__` key is kept, never dropped). `JSON.parse` collapses duplicate
+keys, so the propose route checks them on the raw request text and answers
+`422 invalid_payload`. Payload rules (ADR-006
 §2.8): JSON objects, arrays, strings, booleans, null; numbers only as integers within
 ±(2^53 − 1), money always as strings; strings in NFC; no duplicate key after NFC; depth ≤ 16;
 canonical size ≤ 64 KiB. A violation is `422 invalid_payload`, never repaired. If the payload
