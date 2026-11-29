@@ -7,3 +7,4 @@ export * from "./decide.js";
 export * from "./dispatch.js";
 export * from "./receipt.js";
 export * from "./api.js";
+export * from "./target.js";

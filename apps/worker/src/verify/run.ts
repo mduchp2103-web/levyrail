@@ -40,7 +40,8 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
       .innerJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
   );
-  if (t === undefined) return "skipped" as const;
+  // The inner join on cms_sites already leaves only cms_post actions (ADR-006 §2.7).
+  if (t?.postId == null) return "skipped" as const;
   const site = { id: t.siteId, baseUrl: t.baseUrl, credentialRef: t.credentialRef };
   const snap = t.snapshot as { title: string; content: string };
   const rest = await restReadback(deps.reader, site, t.postId, snap, deps.now);

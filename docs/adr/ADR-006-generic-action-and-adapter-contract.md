@@ -148,7 +148,9 @@ binding**, not an adapter:
 - The four CMS columns and `workflow_id` become nullable; a `CHECK` enforces the table above.
 - **Existing rows stay valid without being touched.** `target_kind` is added with the constant
   default `cms_post`, so PostgreSQL fills old rows from the catalogue: no row is rewritten, no
-  row trigger fires, no `UPDATE` runs. New inserts must name the kind explicitly.
+  row trigger fires, no `UPDATE` runs. **The default stays** (corrected with migration 0024):
+  existing inserts keep producing a `cms_post` row, and because a `cms_post` row must carry all
+  CMS columns, a generic row still has to say `generic`.
 - `actions_one_open_per_post` (one open action per site and post) is unchanged and keeps
   applying to `cms_post` rows.
 - A `generic` action's target is not a column. It is the `target` object inside the snapshot,
@@ -259,11 +261,14 @@ Real PostgreSQL, two tenants and two sites wherever tenant data is touched.
 ## 6. Expected migration (0024, shared with ADR-007 and ADR-008)
 
 - `actions`: drop `actions_type_known`, add the format check; add `target_kind`
-  (`cms_post` | `generic`, constant default `cms_post` for existing rows, then no default);
+  (`cms_post` | `generic`, constant default `cms_post`, kept);
   make `workflow_id`, `site_id`, `post_id`, `draft_version`, `source_draft_digest` nullable; add
   the shape check of §2.7; update `guard_actions` and `check_refs_same_org` use for the nullable
   references (NULL-safe, checklist item from escape #161).
-- `verification_results`: replace the check-name list with the format check.
+- `verification_results`: replace the check-name list with the format check. The rule of 0015
+  that `VERIFIED` needs a passing `rest_readback` and `public_url` row is **not** changed by
+  0024; turning it into the verification plan of §2.6 is LEV-013's migration. Until then a new
+  check name cannot produce `VERIFIED` (fail closed).
 - No change to `action_snapshots`, `approvals`, `publish_attempts`, `workflows`, `cms_*`.
 - Reversible only before generic rows exist; after that it is forward-only, like every
   migration here.
