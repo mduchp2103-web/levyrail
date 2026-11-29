@@ -21,7 +21,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     const won = await Promise.race([next().then(() => "done" as const), late]);
     clearTimeout(timer);
     if (won === "late")
-      c.res = problemResponse(c, "tax_quote_unavailable", { detail: "request timed out" });
+      c.res = problemResponse(c, "service_unavailable", { detail: "request timed out" });
   });
 
   app.get("/health", (c) => c.json({ status: "ok" }));
