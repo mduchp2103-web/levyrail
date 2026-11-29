@@ -1,0 +1,82 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import { type ApiClient, createApiClient } from "../src/api.js";
+import { Callback } from "../src/Callback.js";
+import { SignIn } from "../src/SignIn.js";
+
+afterEach(cleanup);
+const rec = (answer: () => Promise<unknown>) => {
+  const api = {
+    calls: [] as unknown[],
+    resetScope() {},
+    request<T>(m: string, p: string, b?: unknown): Promise<T> {
+      api.calls.push([m, p, b]);
+      return answer() as Promise<T>;
+    },
+  };
+  return api as ApiClient & { calls: unknown[] };
+};
+
+it("1 double submit while the human check is pending sends one request", async () => {
+  let release: (t: string) => void = () => undefined;
+  const check = () => new Promise<string>((r) => (release = r));
+  const api = rec(() => Promise.resolve({ status: "sent" }));
+  render(<SignIn api={api} humanCheck={check} />);
+  fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "a@example.com" } });
+  const form = screen.getByRole("button").closest("form");
+  if (!form) throw new Error("no form");
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  release("t");
+  await screen.findByRole("status");
+  expect(api.calls.length).toBe(1);
+});
+
+it("2 a network failure on verify: one post, token gone from the URL, message does not claim the link is used", async () => {
+  window.history.replaceState(null, "", "/auth/callback#token=tok-net");
+  const api = rec(() => Promise.reject(new TypeError("Failed to fetch")));
+  render(<Callback api={api} onSignedIn={() => undefined} />);
+  const alert = await screen.findByRole("alert");
+  expect(api.calls.length).toBe(1);
+  expect(window.location.href).not.toContain("tok-net");
+  expect(alert.textContent).not.toMatch(/already used/);
+});
+
+it("3 the token never appears in the request URL, only in the body", async () => {
+  window.history.replaceState(null, "", "/auth/callback#token=tok-url");
+  const seen: { url: string; body: string }[] = [];
+  const api = createApiClient(
+    (url, init) => {
+      seen.push({ url: String(url), body: String(init?.body) });
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    },
+    () => "",
+  );
+  render(<Callback api={api} onSignedIn={() => undefined} />);
+  await waitFor(() => {
+    expect(seen.length).toBe(1);
+  });
+  expect(seen[0]?.url).toBe("/v1/auth/magic-link/verify");
+  expect(seen[0]?.body).toContain("tok-url");
+});
+
+it("4 a token in the query string (not the fragment) is not used", async () => {
+  window.history.replaceState(null, "", "/auth/callback?token=tok-query");
+  const api = rec(() => Promise.resolve({}));
+  render(<Callback api={api} onSignedIn={() => undefined} />);
+  await screen.findByRole("alert");
+  expect(api.calls).toEqual([]);
+  expect(window.location.href).not.toContain("tok-query");
+});
+
+it("5 a verify answer without user/org does not render a signed-in state", async () => {
+  window.history.replaceState(null, "", "/auth/callback#token=t");
+  const api = rec(() => Promise.resolve({}));
+  let got: unknown = "none";
+  render(<Callback api={api} onSignedIn={(s) => (got = s)} />);
+  await waitFor(() => {
+    expect(api.calls.length).toBe(1);
+  });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(got).toBe("none");
+});
