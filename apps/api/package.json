@@ -2,7 +2,7 @@
   "name": "@levyrail/api",
   "version": "0.0.0",
   "private": true,
-  "description": "Levyrail HTTP API v1 (Hono): quotes, bind, JWKS, receipts, connector webhooks.",
+  "description": "Levyrail HTTP API v1 (Hono): action control routes.",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
@@ -13,10 +13,8 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.19.0",
-    "@levyrail/connectors": "workspace:*",
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
-    "@levyrail/quote-service": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "4.13.19",
     "pg": "^8.23.1",

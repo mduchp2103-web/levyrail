@@ -155,7 +155,10 @@ async function beginDispatchWith(
       .select()
       .from(actionSnapshots)
       .where(eq(actionSnapshots.actionId, a.id));
-    const [site] = await tx.select().from(cmsSites).where(eq(cmsSites.id, a.siteId));
+    // A generic action has no site (ADR-006 §2.7) and cannot be queued (0024); without a site
+    // row the existing stop below applies.
+    const [site] =
+      a.siteId === null ? [] : await tx.select().from(cmsSites).where(eq(cmsSites.id, a.siteId));
     if (ap?.decision !== "approve" || snap === undefined || site === undefined)
       return stop("INVALIDATED", "approval or snapshot missing");
     const content = snap.content as {

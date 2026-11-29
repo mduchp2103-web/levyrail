@@ -169,6 +169,13 @@
       "when": 1795733887037,
       "tag": "0023_quote_event_null",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795959563222,
+      "tag": "0024_generic_actions",
+      "breakpoints": true
     }
   ]
 }
