@@ -1,4 +1,13 @@
 import { z } from "zod";
+import {
+  Currency,
+  Hash,
+  NonNegativeMicros,
+  OutRfc3339,
+  Rfc3339,
+  Uuid,
+  isObject,
+} from "./common.js";
 
 /**
  * Public request and response bodies of the delegated flow: propose, execution token, result
@@ -12,12 +21,6 @@ import { z } from "zod";
  *   non-negative amount, no leading zero, at most 30 digits. Two spellings of one amount would
  *   give two fingerprints and break an idempotent retry.
  */
-const Uuid = z.uuid();
-const Rfc3339 = z.iso.datetime({ offset: true });
-const Hash = z.string().regex(/^[0-9a-f]{64}$/);
-/** An amount that cannot be negative: an estimate or a reported cost. */
-const NonNegativeMicros = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
-const Currency = z.string().regex(/^[A-Z]{3}$/);
 const ProviderId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/);
 /** 1–255 printable ASCII characters, no space: the form of an id, so it never needs NFC. */
 const AsciiId = z.string().regex(/^[\x21-\x7E]{1,255}$/);
@@ -37,9 +40,6 @@ const ExecutionMode = z.enum(EXECUTION_MODES);
 const PolicyDecision = z.enum(POLICY_DECISIONS);
 const EvidenceLevel = z.enum(EVIDENCE_LEVELS).nullable();
 const ExecutionStatus = z.enum(EXECUTION_STATUS_VALUES);
-
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * Any JSON object, kept **exactly as received**. A zod record would rebuild the object and drop an
@@ -79,7 +79,7 @@ export const ProposeGenericActionResponse = z
     execution_mode: ExecutionMode,
     snapshot_schema: z.literal("levyrail.action.v1"),
     snapshot_hash: Hash,
-    expires_at: Rfc3339,
+    expires_at: OutRfc3339,
     policy: z
       .object({ version: z.number().int().min(1).nullable(), decision: PolicyDecision })
       .strict(),
@@ -99,7 +99,7 @@ export const ExecutionTokenResponse = z
   .object({
     action_id: Uuid,
     execution_token: ExecutionToken,
-    expires_at: Rfc3339,
+    expires_at: OutRfc3339,
     snapshot_hash: Hash,
   })
   .strict();
