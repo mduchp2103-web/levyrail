@@ -20,14 +20,27 @@ type PathWith<M extends Method> = {
 }[keyof paths];
 type Op<P extends keyof paths, M extends Method> = paths[P] extends Record<M, infer O> ? O : never;
 type PathParams<O> = O extends { parameters: { path: infer P } } ? P : never;
-type Body<O> = O extends { requestBody?: { content: { "application/json": infer B } } } ? B : never;
+type Body<O> = O extends { requestBody?: never }
+  ? undefined
+  : O extends { requestBody?: { content: { "application/json": infer B } } }
+    ? B
+    : never;
 type JsonOf<R> = R extends { content: { "application/json": infer B } } ? B : never;
-type Answer<O> = O extends { responses: infer R } ? JsonOf<R[keyof R & (200 | 201)]> : never;
+/** `never` is assignable to anything, so an operation without a JSON 200/201 must not yield it. */
+type Ok<T> = [T] extends [never] ? { readonly error: "no 200/201 application/json answer" } : T;
+export type Answer<O> = Ok<
+  O extends { responses: infer R } ? JsonOf<R[keyof R & (200 | 201)]> : never
+>;
 
-/** `/v1/actions/{id}` + `{ id }` → the path, each value percent-encoded as one segment. */
+/**
+ * `/v1/actions/{id}` + `{ id }` → the path, each value percent-encoded as one segment. "." and
+ * ".." are refused: percent-encoding leaves them alone and the URL parser would resolve them
+ * into another route.
+ */
 export function fillPath(template: string, params: Readonly<Record<string, string>>): string {
   return template.replace(/\{([^}]+)\}/g, (_, name: string) => {
     const value = params[name];
+    if (value === "." || value === "..") throw new Error(`invalid path parameter ${name}`);
     if (value === undefined || value === "") throw new Error(`missing path parameter ${name}`);
     return encodeURIComponent(value);
   });
