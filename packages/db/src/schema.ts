@@ -1637,6 +1637,12 @@ export const actions = pgTable(
         WHEN 'generic' THEN num_nonnulls(${t.siteId}, ${t.postId}, ${t.draftVersion}, ${t.sourceDraftDigest}) = 0
         ELSE false END`,
     ),
+    // Verification is about an executed effect (issue #193, ADR-007 §2.8): no verification
+    // status without execution SUCCEEDED, on any path and for rows that existed before.
+    check(
+      "actions_verification_needs_execution",
+      sql`${t.verificationStatus} = 'NOT_CHECKED' OR ${t.executionStatus} = 'SUCCEEDED'`,
+    ),
     // The WordPress path has a dispatch job and attempts; a delegated action has neither.
     check(
       "actions_cms_post_managed",
