@@ -1,0 +1,19 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vitest/config";
+
+// ADR-002: web and API share one origin. In development Vite forwards the API paths to the local
+// API (LEVYRAIL_API_DEV_URL); in staging and production the static site rewrites them (render.yaml).
+const api = process.env.LEVYRAIL_API_DEV_URL ?? "http://127.0.0.1:8787";
+
+export default defineConfig({
+  plugins: [react()],
+  // Only VITE_* variables reach the bundle, and only public values may be VITE_* (ADR-002).
+  envPrefix: "VITE_",
+  server: { proxy: { "/v1": api, "/public": api, "/health": api } },
+  build: { sourcemap: false },
+  test: {
+    environment: "jsdom",
+    include: ["test/**/*.test.{ts,tsx}"],
+    coverage: { provider: "v8", include: ["src/**/*.{ts,tsx}"] },
+  },
+});
