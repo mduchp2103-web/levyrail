@@ -15,6 +15,7 @@ import {
   actionEvents,
   actions,
   jobs,
+  publishAttempts,
   verificationResults,
   withOrg,
 } from "../src/index.js";
@@ -408,6 +409,125 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     );
     await event("B", b.id, "authorization", "PENDING", "CANCELLED", { source: "api" });
     expect((await read(b.id)).closedAt).not.toBeNull();
+  });
+
+  it("fail closed until S4: a generic action cannot be queued and cannot get an attempt row", async () => {
+    const [g] = await insertGeneric("A");
+    if (g === undefined) throw new Error("no row");
+    await withOrg(app, ten.A.org, (tx) => authorize(tx, ten.A, g));
+    expect((await read(g.id)).authorizationStatus).toBe("AUTHORIZED");
+    await expectDbError(
+      withOrg(app, ten.A.org, (tx) => queue(tx, ten.A, g)),
+      /execution NOT_STARTED → QUEUED is not allowed/,
+    );
+    expect((await read(g.id)).executionStatus).toBe("NOT_STARTED");
+    // An attempt row for a generic action: refused for what it is, whatever site it names —
+    // its own tenant's or another tenant's (the 0013 comparison with a NULL site never raised).
+    for (const site of [ten.A.site, ten.B.site])
+      await expectDbError(
+        withOrg(app, ten.A.org, (tx) =>
+          tx.insert(publishAttempts).values({
+            orgId: ten.A.org,
+            actionId: g.id,
+            attemptNo: 1,
+            siteId: site,
+            postId: "1",
+            snapshotHash: g.snapshotHash,
+            startedAt: T0,
+          }),
+        ),
+        /only a managed cms_post action/,
+      );
+    // A cms_post action still refuses an attempt on another site or post.
+    const a = await dispatching("A");
+    const row = await read(a.id);
+    for (const over of [{ siteId: ten.B.site }, { postId: "999" }, { snapshotHash: hex("other") }])
+      await expectDbError(
+        withOrg(app, ten.A.org, (tx) =>
+          tx.insert(publishAttempts).values({
+            orgId: ten.A.org,
+            actionId: a.id,
+            attemptNo: 1,
+            siteId: row.siteId ?? "",
+            postId: row.postId ?? "",
+            snapshotHash: row.snapshotHash,
+            startedAt: T0,
+            ...over,
+          }),
+        ),
+        /target or snapshot differs/,
+      );
+    expect(
+      await pgx.admin.select().from(publishAttempts).where(eq(publishAttempts.actionId, g.id)),
+    ).toHaveLength(0);
+  });
+
+  it("an event or attempt naming another tenant's org gets only the visibility error, never that tenant's status", async () => {
+    const b = await dispatching("B");
+    await event("B", b.id, "execution", "DISPATCHING", "SUCCEEDED");
+    const asA = (run: (tx: Db) => Promise<unknown>) => withOrg(app, ten.A.org, run);
+    const leak = /SUCCEEDED|DISPATCHING|is not allowed|, not /;
+    for (const attempt of [
+      asA((tx) =>
+        tx.insert(actionEvents).values({
+          orgId: ten.B.org,
+          actionId: b.id,
+          axis: "execution",
+          fromStatus: "PENDING",
+          toStatus: "QUEUED",
+          actorKind: "system",
+          source: "dispatch",
+          occurredAt: T0,
+        }),
+      ),
+      asA((tx) =>
+        tx.insert(publishAttempts).values({
+          orgId: ten.B.org,
+          actionId: b.id,
+          attemptNo: 1,
+          siteId: ten.B.site,
+          postId: "1",
+          snapshotHash: hex("x"),
+          startedAt: T0,
+        }),
+      ),
+    ]) {
+      let message = "";
+      try {
+        await attempt;
+      } catch (err) {
+        for (let e: unknown = err; e instanceof Error; e = e.cause) message += `${e.message}\n`;
+      }
+      expect(message).toMatch(/row-level security/);
+      expect(message).not.toMatch(leak);
+    }
+  });
+
+  it("an agency sees its client's generic action and not a peer tenant's; the owner cannot insert a level", async () => {
+    const agency = await createOrg(pgx.admin, "Agency", "platform");
+    const clientOrg = await createOrg(pgx.admin, "Client", "seller", agency);
+    const client = await withOrg(app, clientOrg, (tx) => tenant(tx, "Client", 1, clientOrg));
+    const key = `g${String(++n)}`;
+    const [c] = await withOrg(app, clientOrg, (tx) =>
+      tx
+        .insert(actions)
+        .values({ ...generic("A"), orgId: clientOrg, agentId: client.agent, idempotencyKey: key })
+        .returning(),
+    );
+    const [peer] = await insertGeneric("A");
+    const seen = (
+      await withOrg(app, agency, (tx) => tx.select({ id: actions.id }).from(actions))
+    ).map((r) => r.id);
+    expect(seen).toContain(c?.id);
+    expect(seen).not.toContain(peer?.id);
+    const fromClient = (
+      await withOrg(app, clientOrg, (tx) => tx.select({ id: actions.id }).from(actions))
+    ).map((r) => r.id);
+    expect(fromClient).toEqual([c?.id]);
+    await expectDbError(
+      pgx.admin.insert(actions).values(generic("A", { evidenceLevel: "observed" })),
+      /no evidence level/,
+    );
   });
 
   it("a verification check is checked by format; rows stay append-only", async () => {

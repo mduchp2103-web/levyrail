@@ -150,16 +150,15 @@ async function beginDispatchWith(
     };
     if (a.expiresAt.getTime() <= now.getTime())
       return stop("EXPIRED", "approval offer expired before dispatch");
-    // Only a cms_post action is dispatched here (ADR-006 §2.7). A generic action never gets a
-    // dispatch job; if one ever reached this point it is stopped, never executed.
-    if (a.targetKind !== "cms_post" || a.siteId === null)
-      return stop("INVALIDATED", "not a CMS post action");
     const [ap] = await tx.select().from(approvals).where(eq(approvals.actionId, a.id));
     const [snap] = await tx
       .select()
       .from(actionSnapshots)
       .where(eq(actionSnapshots.actionId, a.id));
-    const [site] = await tx.select().from(cmsSites).where(eq(cmsSites.id, a.siteId));
+    // A generic action has no site (ADR-006 §2.7) and cannot be queued (0024); without a site
+    // row the existing stop below applies.
+    const [site] =
+      a.siteId === null ? [] : await tx.select().from(cmsSites).where(eq(cmsSites.id, a.siteId));
     if (ap?.decision !== "approve" || snap === undefined || site === undefined)
       return stop("INVALIDATED", "approval or snapshot missing");
     const content = snap.content as {
