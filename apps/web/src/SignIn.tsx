@@ -1,0 +1,63 @@
+import { type SyntheticEvent, useState } from "react";
+import { ApiProblem, type ApiClient } from "./api.js";
+import type { HumanCheck } from "./turnstile.js";
+
+type State = "idle" | "sending" | "sent" | "error";
+
+/**
+ * Sign-in and sign-up are one form (ADR-005 §2.1). The answer never says whether the address has
+ * an account: success always reads "check your e-mail".
+ */
+export function SignIn({ api, humanCheck }: { api: ApiClient; humanCheck: HumanCheck }) {
+  const [email, setEmail] = useState("");
+  const [state, setState] = useState<State>("idle");
+  const [message, setMessage] = useState("");
+
+  async function submit(e: SyntheticEvent) {
+    e.preventDefault();
+    setState("sending");
+    try {
+      const turnstile_token = await humanCheck();
+      await api.request("POST", "/v1/auth/magic-link", { email, turnstile_token });
+      setState("sent");
+    } catch (err) {
+      setState("error");
+      const code = err instanceof ApiProblem ? err.problem.code : "network";
+      setMessage(
+        code === "rate_limited"
+          ? "Too many attempts. Please wait a few minutes."
+          : code === "validation_failed"
+            ? "Please enter a valid e-mail address."
+            : "Could not send the link. Please try again.",
+      );
+    }
+  }
+
+  if (state === "sent")
+    return (
+      <p role="status">
+        Check your e-mail: if the address is valid, a sign-in link is on its way. It works once, for
+        15 minutes.
+      </p>
+    );
+  return (
+    <form onSubmit={(e) => void submit(e)}>
+      <label>
+        E-mail
+        <input
+          type="email"
+          required
+          value={email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+          }}
+        />
+      </label>
+      <div id="human-check" />
+      <button type="submit" disabled={state === "sending"}>
+        Send sign-in link
+      </button>
+      {state === "error" && <p role="alert">{message}</p>}
+    </form>
+  );
+}
