@@ -12,6 +12,9 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Does every new table have RLS and a same-tenant trigger for each parent reference?
 - [ ] Do the tests use two tenants and two sites, including a cross-tenant attempt?
 - [ ] Are all "not yours / does not exist" answers the same generic 404, byte for byte?
+- [ ] Does every `SECURITY DEFINER` function pin `search_path` with `pg_temp` **last** and name
+      its tables with their schema? Is it tried with a temporary table or view of the same name
+      created by the runtime role (escape of 29/11/2026, issue #208)?
 
 ## 2. Transactions
 
