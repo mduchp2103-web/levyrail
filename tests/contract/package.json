@@ -1,0 +1,18 @@
+{
+  "name": "@levyrail/contract-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@levyrail/api": "workspace:*",
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/db": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.16",
+    "ajv": "8.20.0"
+  }
+}

@@ -439,6 +439,25 @@ importers:
         specifier: workspace:*
         version: link:../../packages/wordpress-fake
 
+  tests/contract:
+    dependencies:
+      '@levyrail/api':
+        specifier: workspace:*
+        version: link:../../apps/api
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.3.16
+        version: 0.3.16
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
+
   tests/critical:
     dependencies:
       '@levyrail/contracts':
