@@ -176,6 +176,20 @@
       "when": 1795959563222,
       "tag": "0024_generic_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795973596243,
+      "tag": "0025_ready_heartbeat",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795973981028,
+      "tag": "0026_definer_search_path",
+      "breakpoints": true
     }
   ]
 }

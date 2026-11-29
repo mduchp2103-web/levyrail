@@ -73,6 +73,10 @@
   **another** post id.
 - `VERIFIED`: both checks pass and both evidence rows are stored.
 - Execution and verification stay independent in every case.
+  **Amended by ADR-007 §2.8** (founder decision of 29/11/2026 on issue #193): the axes stay
+  independent in that neither changes the other's status, but a verification event is accepted
+  only for an action whose execution is `SUCCEEDED`. An action that has not executed has nothing
+  to verify and can never read `VERIFIED`, `FAILED` or `UNKNOWN` on the verification axis.
 
 ## 4. Development mode (amends ADR-001b)
 
