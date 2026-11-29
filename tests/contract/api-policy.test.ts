@@ -129,7 +129,8 @@ describe("policy document", () => {
     const win = { days: ["mon"], from: "08:00", to: "18:00" };
     expect(cond({ time_utc: { ...win, tz: "UTC" } })).toBe(false);
     // An own `__proto__` key (JSON.parse makes one) is refused, never silently dropped.
-    const proto = (o: object) => JSON.parse(`{"__proto__":{"x":1},${JSON.stringify(o).slice(1)}`);
+    const proto = (o: object): object =>
+      JSON.parse(`{"__proto__":{"x":1},${JSON.stringify(o).slice(1)}`) as object;
     expect(ok(PolicyDocument, proto(policy))).toBe(false);
     expect(parse({ rules: [proto(rule)] })).toBe(false);
     expect(cond({ target: proto({ hosts: ["a.example.com"] }) })).toBe(false);
