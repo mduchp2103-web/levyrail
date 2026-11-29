@@ -1,0 +1,116 @@
+import { MIGRATIONS_FOLDER } from "@levyrail/db";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import pg from "pg";
+import {
+  APP_ROLE,
+  type MigrateConfig,
+  MigrateError,
+  type RoleFacts,
+  loadMigrateConfig,
+  migrateDiagnostic,
+  roleProblems,
+  scramVerifier,
+} from "./config.js";
+
+/**
+ * Creates the runtime login role, or resets its password, in one transaction. Only attributes a
+ * non-superuser owner may name are named (PostgreSQL 16+ refuses SUPERUSER, BYPASSRLS, CREATEDB and
+ * REPLICATION in ALTER ROLE from anyone else, even to switch them off); `checkRuntimeRoles`
+ * refuses a role that has them. The role name was validated as a plain identifier and the
+ * verifier is base64 plus `$:-`, passed through `format(%L)`.
+ */
+async function ensureRuntimeRole(c: pg.ClientBase, role: string, password: string): Promise<void> {
+  await c.query("begin");
+  try {
+    const exists = await c.query("select 1 from pg_roles where rolname = $1", [role]);
+    const verb = exists.rowCount === 0 ? "CREATE" : "ALTER";
+    const stmt = await c.query<{ s: string }>(
+      `select format('${verb} ROLE ${role} LOGIN NOINHERIT NOCREATEROLE PASSWORD %L', $1::text) as s`,
+      [scramVerifier(password)],
+    );
+    const sql = stmt.rows[0]?.s;
+    if (sql === undefined) throw new MigrateError("could not prepare the runtime role statement");
+    await c.query(sql);
+    await c.query(`GRANT ${APP_ROLE} TO ${role}`);
+    // NOINHERIT + SET ROLE at login: the role has no right of its own, like the test connections.
+    await c.query(`ALTER ROLE ${role} SET role = '${APP_ROLE}'`);
+    await c.query("commit");
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  }
+}
+
+async function roleFacts(c: pg.ClientBase, role: string): Promise<RoleFacts | undefined> {
+  const r = await c.query<RoleFacts>(
+    `select r.rolcanlogin, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb,
+            r.rolreplication, r.rolinherit,
+            coalesce((select array_agg(g.rolname::text) from pg_auth_members m
+                      join pg_roles g on g.oid = m.roleid where m.member = r.oid), '{}') as groups,
+            (select count(*) from pg_auth_members m
+              where m.member = r.oid and m.admin_option)::text as admin_groups,
+            coalesce((select array_agg(s.setdatabase::text || ':' || cfg)
+                        from pg_db_role_setting s, unnest(s.setconfig) cfg
+                       where s.setrole = r.oid), '{}') as settings,
+            ((select count(*) from pg_class where relowner = r.oid)
+             + (select count(*) from pg_proc where proowner = r.oid)
+             + (select count(*) from pg_namespace where nspowner = r.oid)
+             + (select count(*) from pg_type where typowner = r.oid)
+             + (select count(*) from pg_default_acl where defaclrole = r.oid)
+             + (select count(*) from pg_database where datdba = r.oid))::text as owned
+       from pg_roles r where r.rolname = $1`,
+    [role],
+  );
+  return r.rows[0];
+}
+
+export async function checkRuntimeRoles(c: pg.ClientBase, role: string): Promise<void> {
+  const login = await roleFacts(c, role);
+  if (login === undefined) throw new MigrateError(`runtime role ${role} does not exist`);
+  const app = await roleFacts(c, APP_ROLE);
+  if (app === undefined) throw new MigrateError(`role ${APP_ROLE} does not exist`);
+  const bad = roleProblems(role, login, app);
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
+export interface MigrateResult {
+  readonly lastMigrationHash: string;
+  readonly runtimeRole: string;
+}
+
+/** Runs the migrations as the owner, then prepares and checks the runtime roles. */
+export async function runMigrations(config: MigrateConfig): Promise<MigrateResult> {
+  const client = new pg.Client({ connectionString: config.migrationUrl });
+  await client.connect();
+  try {
+    // One job at a time: a second one waits here, then finds everything applied.
+    await client.query("select pg_advisory_lock(hashtext('levyrail.migrate'))");
+    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    if (config.runtimePassword !== undefined)
+      await ensureRuntimeRole(client, config.runtimeRole, config.runtimePassword);
+    await checkRuntimeRoles(client, config.runtimeRole);
+    const last = await client.query<{ hash: string }>(
+      "select hash from drizzle.__drizzle_migrations order by created_at desc limit 1",
+    );
+    const hash = last.rows[0]?.hash;
+    if (hash === undefined) throw new MigrateError("no migration is recorded");
+    return { lastMigrationHash: hash, runtimeRole: config.runtimeRole };
+  } finally {
+    await client.end();
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
+  Promise.resolve()
+    .then(() => runMigrations(loadMigrateConfig(process.env)))
+    .then((r) => {
+      console.log(
+        `migrated: last migration ${r.lastMigrationHash}; runtime role ${r.runtimeRole} ok`,
+      );
+    })
+    .catch((e: unknown) => {
+      console.error(migrateDiagnostic(e));
+      process.exit(1);
+    });
+}

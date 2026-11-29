@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --coverage"
+    "test": "vitest run --coverage",
+    "start": "tsx src/main.ts"
   },
   "dependencies": {
     "@levyrail/contracts": "workspace:*",
