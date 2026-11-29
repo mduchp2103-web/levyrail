@@ -17,6 +17,8 @@ export interface ApiDeps {
   readonly expectedMigrationHash?: string;
   /** `/ready`: budget for the database answer, ms (default 2 000). */
   readonly readyTimeoutMs?: number;
+  /** `/ready`: how long one check's result is shared, ms (default 1 000). */
+  readonly readyCacheMs?: number;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };

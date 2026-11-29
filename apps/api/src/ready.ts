@@ -1,5 +1,6 @@
 import { MIGRATIONS_FOLDER, latestWorkerHeartbeat, schemaVersion } from "@levyrail/db";
 import type { Db } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import type { Hono } from "hono";
 import type { Env } from "./auth.js";
@@ -17,9 +18,13 @@ export interface ReadyDeps {
   readonly expectedMigrationHash?: string;
   /** Budget for the database answer, ms (spec LEV-005 §1.6: 2 s). */
   readonly readyTimeoutMs?: number;
+  /** How long one check's result is shared by later callers, ms (default 1 000). */
+  readonly readyCacheMs?: number;
 }
 
-type NotReady = "database" | "schema";
+type Outcome =
+  | { readonly ready: true; readonly heartbeatAgeMs: number | null }
+  | { readonly ready: false; readonly reason: "database" | "schema" };
 
 const within = <T>(work: Promise<T>, ms: number): Promise<T | "late"> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -37,47 +42,74 @@ const within = <T>(work: Promise<T>, ms: number): Promise<T | "late"> => {
  * `GET /ready` (spec LEV-005 §1.6): 200 only when the database answers as the runtime role within
  * the budget **and** its newest migration is the one this build was made for. Anything else is
  * 503 with one of two fixed reasons; no error text, host or version leaves. The newest worker
- * heartbeat is reported (age on the database clock), never a gate. No credential: the answer
- * holds nothing about a tenant.
+ * heartbeat age (database clock) is reported, never a gate. No credential: the answer holds
+ * nothing about a tenant.
+ *
+ * The route is public and polled, so it must not be able to take the pool:
+ * - **single flight**: at most one check runs; concurrent callers share it, and its result is
+ *   reused for `readyCacheMs`. One `/ready` storm costs one connection.
+ * - **the database ends a slow check**, not only the race here: the check runs in a transaction
+ *   with `statement_timeout` and `lock_timeout` set to the budget, so its connection returns to
+ *   the pool even when a lock or a slow query holds it.
+ * The build's migration hash is computed when the app is created: a build without its migration
+ * files fails at start-up, not inside this handler.
  */
 export function registerReadyRoute(app: Hono<Env>, deps: ReadyDeps): void {
-  let expected = deps.expectedMigrationHash;
+  const expected = deps.expectedMigrationHash ?? buildMigrationHash();
   const budget = deps.readyTimeoutMs ?? 2_000;
-  const notReady = (reason: NotReady) =>
-    Response.json(
-      { status: "not_ready", reason },
-      { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "5" } },
-    );
+  const cacheMs = deps.readyCacheMs ?? 1_000;
+
+  const check = async (): Promise<Outcome> => {
+    const work = deps.db.transaction(async (tx) => {
+      const ms = String(budget);
+      await tx.execute(
+        sql`select set_config('statement_timeout', ${ms}, true), set_config('lock_timeout', ${ms}, true)`,
+      );
+      // Throws when the database is unreachable or not migrated at all (function missing).
+      const version = await schemaVersion(tx);
+      return { hash: version?.hash };
+    });
+    // A check that loses the race must not become an unhandled rejection later.
+    work.catch(() => undefined);
+    let found: { hash: string | undefined } | "late";
+    try {
+      found = await within(work, budget);
+    } catch {
+      return { ready: false, reason: "database" };
+    }
+    if (found === "late") return { ready: false, reason: "database" };
+    if (found.hash !== expected) return { ready: false, reason: "schema" };
+    // Information only: a failing or slow heartbeat read does not make the API unready.
+    const beat = latestWorkerHeartbeat(deps.db).catch(() => null);
+    const h = await within(beat, budget);
+    return { ready: true, heartbeatAgeMs: h === "late" || h === null ? null : h.ageMs };
+  };
+
+  let inFlight: Promise<Outcome> | undefined;
+  let last: { at: number; outcome: Outcome } | undefined;
+  const shared = (): Promise<Outcome> => {
+    if (last !== undefined && Date.now() - last.at < cacheMs) return Promise.resolve(last.outcome);
+    inFlight ??= check()
+      .then((outcome) => {
+        last = { at: Date.now(), outcome };
+        return outcome;
+      })
+      .finally(() => {
+        inFlight = undefined;
+      });
+    return inFlight;
+  };
 
   app.get("/ready", async () => {
-    expected ??= buildMigrationHash();
-    const check = (async () => {
-      // Throws when the database is unreachable or not migrated at all (function missing).
-      const version = await schemaVersion(deps.db);
-      // The heartbeat is information only: its failure does not make the API unready.
-      const heartbeat = await latestWorkerHeartbeat(deps.db).catch(() => null);
-      return { version, heartbeat };
-    })();
-    // A check that loses the race must not become an unhandled rejection later.
-    check.catch(() => undefined);
-    let result: Awaited<typeof check> | "late";
-    try {
-      result = await within(check, budget);
-    } catch {
-      return notReady("database");
-    }
-    if (result === "late") return notReady("database");
-    if (result.version?.hash !== expected) return notReady("schema");
-    const h = result.heartbeat;
-    return Response.json(
-      {
-        status: "ready",
-        worker:
-          h === null
-            ? { heartbeat_age_ms: null, release_sha: null }
-            : { heartbeat_age_ms: h.ageMs, release_sha: h.releaseSha },
-      },
-      { status: 200, headers: { "Cache-Control": "no-store" } },
-    );
+    const o = await shared();
+    return o.ready
+      ? Response.json(
+          { status: "ready", worker: { heartbeat_age_ms: o.heartbeatAgeMs } },
+          { status: 200, headers: { "Cache-Control": "no-store" } },
+        )
+      : Response.json(
+          { status: "not_ready", reason: o.reason },
+          { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "5" } },
+        );
   });
 }

@@ -26,16 +26,15 @@ describe("GET /ready", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(await res.json()).toEqual({
       status: "ready",
-      worker: { heartbeat_age_ms: null, release_sha: null },
+      worker: { heartbeat_age_ms: null },
     });
   });
 
   it("reports the newest worker heartbeat with its age on the database clock", async () => {
     await workerHeartbeat(t.db, "worker-1", "abc1234");
     const body = (await (await t.app.request("/ready")).json()) as {
-      worker: { heartbeat_age_ms: number; release_sha: string };
+      worker: { heartbeat_age_ms: number };
     };
-    expect(body.worker.release_sha).toBe("abc1234");
     expect(body.worker.heartbeat_age_ms).toBeGreaterThanOrEqual(0);
     expect(body.worker.heartbeat_age_ms).toBeLessThan(60_000);
   });
@@ -48,9 +47,9 @@ describe("GET /ready", () => {
   });
 
   it("is 503 database when the database fails, and leaks nothing of the error", async () => {
-    const broken = {
-      execute: () => Promise.reject(new Error("connect ECONNREFUSED postgres://u:pw-canary@db/x")),
-    } as unknown as Db;
+    const fail = () =>
+      Promise.reject(new Error("connect ECONNREFUSED postgres://u:pw-canary@db/x"));
+    const broken = { execute: fail, transaction: fail } as unknown as Db;
     const res = await appWith(broken).request("/ready");
     expect(res.status).toBe(503);
     const text = await res.text();
@@ -59,7 +58,8 @@ describe("GET /ready", () => {
   });
 
   it("is 503 database when the database does not answer within the budget", async () => {
-    const hanging = { execute: () => new Promise(() => undefined) } as unknown as Db;
+    const hang = () => new Promise(() => undefined);
+    const hanging = { execute: hang, transaction: hang } as unknown as Db;
     const started = Date.now();
     const res = await appWith(hanging, { readyTimeoutMs: 50 }).request("/ready");
     expect(res.status).toBe(503);
@@ -68,30 +68,78 @@ describe("GET /ready", () => {
   });
 
   it("a failing heartbeat read does not make the API unready", async () => {
-    let calls = 0;
-    const real = t.db;
+    // The schema check runs in a transaction; the heartbeat is read outside it and fails here.
+    const real = t.db as unknown as { transaction: (f: unknown) => Promise<unknown> };
     const flaky = {
-      execute: (q: unknown) => {
-        calls += 1;
-        // First statement is the schema version; the second is the heartbeat.
-        return calls === 2
-          ? Promise.reject(new Error("heartbeat"))
-          : (real as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(q);
-      },
+      execute: () => Promise.reject(new Error("heartbeat")),
+      transaction: (f: unknown) => real.transaction(f),
     } as unknown as Db;
     const res = await appWith(flaky).request("/ready");
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { worker: unknown }).worker).toEqual({
-      heartbeat_age_ms: null,
-      release_sha: null,
-    });
+    expect(((await res.json()) as { worker: unknown }).worker).toEqual({ heartbeat_age_ms: null });
   });
 
   it("the answer holds no tenant data and /health stays independent of the database", async () => {
     const text = await (await t.app.request("/ready")).text();
     for (const id of [t.A.org, t.B.org, t.A.user, t.A.agent]) expect(text).not.toContain(id);
-    const hanging = { execute: () => new Promise(() => undefined) } as unknown as Db;
+    const hang = () => new Promise(() => undefined);
+    const hanging = { execute: hang, transaction: hang } as unknown as Db;
     expect((await appWith(hanging).request("/health")).status).toBe(200);
+  });
+
+  it("30 concurrent calls on a hanging database run one check, not 30 (C4 review of #221)", async () => {
+    let checks = 0;
+    const hang = () => new Promise<never>(() => undefined);
+    const hanging = {
+      execute: () => {
+        checks += 1;
+        return hang();
+      },
+      transaction: () => {
+        checks += 1;
+        return hang();
+      },
+    } as unknown as Db;
+    const app = appWith(hanging, { readyTimeoutMs: 50 });
+    const answers = await Promise.all(
+      Array.from({ length: 30 }, () => Promise.resolve(app.request("/ready"))),
+    );
+    expect(answers.map((r) => r.status)).toEqual(Array.from({ length: 30 }, () => 503));
+    expect(checks).toBe(1);
+  });
+
+  it("the check tells the database to end it: statement and lock timeouts equal to the budget", async () => {
+    const seen: string[] = [];
+    const real = t.db as unknown as {
+      transaction: (
+        f: (tx: { execute: (q: unknown) => Promise<unknown> }) => Promise<unknown>,
+      ) => Promise<unknown>;
+    };
+    const spying = {
+      execute: (q: unknown) =>
+        (t.db as unknown as { execute: (q: unknown) => Promise<unknown> }).execute(q),
+      transaction: (f: (tx: { execute: (q: unknown) => Promise<unknown> }) => Promise<unknown>) =>
+        real.transaction((tx) =>
+          f({
+            execute: (q: unknown) => {
+              seen.push(JSON.stringify(q));
+              return tx.execute(q);
+            },
+          }),
+        ),
+    } as unknown as Db;
+    const res = await appWith(spying, { readyTimeoutMs: 1234 }).request("/ready");
+    expect(res.status).toBe(200);
+    expect(seen[0]).toMatch(/statement_timeout/);
+    expect(seen[0]).toMatch(/lock_timeout/);
+    expect(seen[0]).toMatch(/1234/);
+  });
+
+  it("the public answer does not name the deployed commit", async () => {
+    await workerHeartbeat(t.db, "worker-1", "abc1234");
+    const text = await (await appWith(t.db).request("/ready")).text();
+    expect(text).not.toContain("abc1234");
+    expect(JSON.parse(text)).toMatchObject({ status: "ready" });
   });
 
   it("the build's migration hash is a SHA-256 of the newest migration file", () => {
