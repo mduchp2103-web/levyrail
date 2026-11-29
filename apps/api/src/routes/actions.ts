@@ -23,6 +23,7 @@ import {
   type VerifiedApiKey,
   actions,
   cancelActionOutcome,
+  cmsPostTarget,
   decideApprovalOutcome,
   openWorkflow,
   proposeAction,
@@ -211,13 +212,14 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           .select()
           .from(actions)
           .where(and(eq(actions.orgId, key.orgId), eq(actions.id, p.actionId)));
-        if (a === undefined) throw new Error("proposed action not found");
+        const target = a === undefined ? null : cmsPostTarget(a);
+        if (a === undefined || target === null) throw new Error("proposed action not found");
         const res: ProposeActionResponse = {
           action_id: a.id,
-          workflow_id: a.workflowId,
+          workflow_id: target.workflowId,
           type: "cms.publish_post",
-          site_id: a.siteId,
-          post_id: a.postId,
+          site_id: target.siteId,
+          post_id: target.postId,
           snapshot_schema: a.snapshotSchema,
           snapshot_hash: a.snapshotHash,
           expires_at: iso(a.expiresAt),
