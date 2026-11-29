@@ -136,15 +136,26 @@ describePg("tenant leak — database", () => {
   });
 });
 
-describe("tenant leak — new beta routes (ADR-005, ADR-007, ADR-008)", () => {
+describe("tenant leak — new beta routes", () => {
   it.todo(
-    "LEV-012 (ADR-007, ADR-008): execution token, result report and policy routes give another tenant the generic 404",
+    "LEV-012 (ADR-007 §5.2): a token of another tenant gets the generic 404, byte for byte equal to an unknown action",
+  );
+  it.todo(
+    "LEV-012 (ADR-007 §5.10): a provider_request_id reported by two tenants is recorded for each; neither learns of the other",
+  );
+  it.todo(
+    "LEV-012 (ADR-007 §5.15): an operator decision by a user of the parent agency or a sibling org is refused",
+  );
+  it.todo(
+    "LEV-012 (ADR-008 §5.7): A cannot read, write or be decided by B's policy; an agent key cannot write a policy",
+  );
+  it.todo(
+    "LEV-009 (ADR-008 §5.10): a switch on org A, or on one key of A, changes nothing for org B or A's other key",
   );
   it.todo(
     "LEV-006 (ADR-005): session, API key and workspace routes never return another org's keys or members",
   );
   it.todo("LEV-008: usage and quota routes show only the caller's own org");
-  it.todo("LEV-009 (ADR-008): the kill switch of one tenant stops nothing for another tenant");
   it.todo(
     "LEV-005: GET /v1/actions (list) returns only the caller's client and agent scope, on both sites",
   );

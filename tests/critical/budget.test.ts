@@ -112,21 +112,27 @@ describePg("budget — concurrent reservations at the limit", () => {
 });
 
 describe("budget — delegated mode and the remaining LEV-004 write paths", () => {
-  it.todo("LEV-012 (ADR-007): concurrent proposals at the limit hold at most the budget");
   it.todo(
-    "LEV-012 (ADR-007 §2.6): a reported cost above the reservation is recorded in full, raises the overage and blocks the budget",
+    "LEV-012 (ADR-007 §5.11): two concurrent proposals whose estimates fit only once → one hold",
+  );
+  it.todo("LEV-012 (ADR-007 §5.11): hold expired or budget blocked → no token");
+  it.todo(
+    "LEV-012 (ADR-007 §5.9): reported cost above the reservation → full metered entry, exact overage, budget blocked; next propose and token refused",
   );
   it.todo(
-    "LEV-012 (ADR-007): a blocked or exhausted budget refuses the proposal before any token is issued",
+    "LEV-012 (ADR-007 §5.10): one provider_request_id reported for two actions of one org is counted once",
+  );
+  it.todo(
+    "LEV-012 (ADR-007 §5.12): deny, reject, cancel and expiry before a token release the hold exactly once",
+  );
+  it.todo(
+    "LEV-012 (ADR-007 §5.8): report with cost unknown → hold stays PENDING, receipt cost pending, never 0",
   );
   it.todo(
     "LEV-004 (ADR-004b §2): usage with one provider request id is charged once; a differing duplicate changes nothing",
   );
   it.todo("LEV-004 (ADR-004b §3): two concurrent releases produce one event and one released_at");
   it.todo(
-    "LEV-004 (ADR-004b §4): the receipt shows estimated, reserved, metered and reconciled separately; pending is never 0",
-  );
-  it.todo(
-    "LEV-016 (MCP check_budget): the answer never shows another tenant's budget and never rounds pending to 0",
+    "LEV-016 (ADR-007 §2.7): check_budget never shows another tenant's budget and holds nothing",
   );
 });
