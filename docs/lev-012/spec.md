@@ -79,8 +79,22 @@ receipt fields.
 - `check_refs_same_org` is used unchanged; S1 proves that it accepts `NULL` references and still
   refuses a cross-org one.
 
-No route, adapter or worker change in S1. `packages/db/src` changes only where the nullable
-columns force a type narrowing; behaviour is unchanged.
+No route, adapter or worker **behaviour** changes in S1. The nullable columns force a type
+narrowing in `packages/db/src/actions`, `apps/api/src/receipt-json.ts`, the action routes and
+the worker's two target reads; for a `cms_post` action every answer is the same as before, and
+a `generic` action gets the existing generic 404 until the delegated routes exist.
+
+Fail closed until S4 (independent review of S1):
+
+- `apply_action_event` lets execution leave `NOT_STARTED` only for a `cms_post` action. A
+  `generic` action therefore cannot be queued or dispatched by any path; S4 adds the delegated
+  transitions (ADR-007 §2.3).
+- `check_publish_attempt` accepts an attempt only for a `cms_post`, `managed` action whose site,
+  post and snapshot hash equal the attempt's, written NULL-safe (`IS NOT TRUE`). With nullable
+  `site_id` / `post_id` the 0013 comparison would never raise for a generic action.
+- A new trigger sorted before `action_events_apply` refuses an event whose `org_id` the session
+  cannot see, before any trigger reads the action (pattern of #150): the status of another
+  tenant's action is no longer disclosed by the state-mismatch error.
 
 ### 3.2 Tests (new file `packages/db/test/generic-actions.pg.test.ts`)
 
@@ -99,14 +113,20 @@ columns force a type narrowing; behaviour is unchanged.
 5. Evidence level through events (managed, with the existing fixtures): after dispatch success →
    `observed`; after `VERIFIED` → `verified`; after a later verification `FAILED` → `observed`;
    `UNKNOWN` → null; operator `UNKNOWN → FAILED` → `self_reported`.
-6. Tenant: a `generic` action is visible only to its org (two tenants, one without a parent
-   org); a `generic` action referencing another org's `workflow_id` or agent is refused; RLS
+6. Tenant: a `generic` action is visible only to its org (two peer tenants without a parent
+   org, plus an agency that sees its client's rows and not the peers'); a `generic` action referencing another org's `workflow_id` or agent is refused; RLS
    refuses an insert for another org.
 7. One open per post still holds for `cms_post`; two open `generic` actions of one agent coexist.
 8. `verification_results`: `http_check` accepted, `Http-Check` refused; append-only unchanged;
    a `VERIFIED` event citing only a passing `http_check` row is refused (0015's rule).
-9. The whole existing suite of `packages/db`, `apps/api`, `apps/worker` and `tests/adversarial`
-   passes with no test file changed.
+9. Fail closed: a `generic` action with an approval cannot be queued (`NOT_STARTED → QUEUED`
+   refused); an attempt row for a generic action, with another tenant's site or with any site,
+   is refused; an attempt whose site or post differs from its `cms_post` action is refused.
+10. Oracle: tenant A inserting an event with tenant B's `org_id` and action id gets only the
+    visibility error, never B's status. `claim_jobs` (no org context) still applies its
+    lease-expiry events.
+11. The whole existing suite of `packages/db`, `apps/api`, `apps/worker` and `tests/adversarial`
+    passes with no test file changed.
 
 ## 4. S2 — policies (`0025_policies`)
 
