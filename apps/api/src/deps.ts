@@ -13,6 +13,10 @@ export interface ApiDeps {
   readonly webhookSecrets?: unknown;
   /** Pepper for API keys; default: LEVYRAIL_API_KEY_PEPPER. */
   readonly apiKey?: ApiKeyOptions;
+  /** `/ready`: the migration hash this build expects (default: its newest migration). */
+  readonly expectedMigrationHash?: string;
+  /** `/ready`: budget for the database answer, ms (default 2 000). */
+  readonly readyTimeoutMs?: number;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
