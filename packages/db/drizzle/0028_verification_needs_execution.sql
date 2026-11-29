@@ -88,3 +88,10 @@ BEGIN
   RETURN NEW;
 END
 $$;
+--> statement-breakpoint
+-- The same rule as a table constraint (independent review of this migration). It is checked
+-- against the rows that already exist, so the migration stops, naming this constraint, on a
+-- database that holds a verification status on an unexecuted action (possible until now): such a
+-- row would otherwise keep reading VERIFIED and turn into evidence level `verified` once the
+-- action executes later. It also holds on every future path, whatever writes the row.
+ALTER TABLE "actions" ADD CONSTRAINT "actions_verification_needs_execution" CHECK ("actions"."verification_status" = 'NOT_CHECKED' OR "actions"."execution_status" = 'SUCCEEDED');
