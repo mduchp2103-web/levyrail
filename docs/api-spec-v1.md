@@ -498,7 +498,14 @@ once at propose and shown on the receipt (§4.9); a new version never re-decides
   key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`.
 
 The policy document is public contract and is part of the OpenAPI schemas (`PolicyDocument`).
-Cost thresholds in it are integer micro-unit strings.
+Cost thresholds in it are canonical integer micro-unit strings with a currency. Forms: an
+`action_type` is an exact type or `<domain>.*` (never a bare `*`); a host is lower case, exact or
+`*.suffix` on a label boundary, at most 253 characters; a `url_prefixes` entry starts with `http://`
+or `https://`, at most 2048 characters; a time window is UTC `HH:MM` to `HH:MM`, may wrap midnight,
+and names one to seven days; a rule `id` is `^[a-z0-9][a-z0-9_-]{0,63}$`. Every object in the
+document is strict. A document that is well formed can still be refused (`422 invalid_policy`) for
+what a schema cannot say: an `ALLOW` rule needs `action_type`, and the canonical size is at most
+64 KiB.
 
 ### 4.6 Kill switch
 
