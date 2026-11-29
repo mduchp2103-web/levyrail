@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
+import { ipRateLimit } from "./auth/rate-limit.js";
 import type { ApiDeps } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { registerReadyRoute } from "./ready.js";
@@ -24,6 +25,14 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     if (won === "late")
       c.res = problemResponse(c, "service_unavailable", { detail: "request timed out" });
   });
+
+  // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
+  // outside it (the platform polls them; /ready is single-flight).
+  if (deps.rateLimit !== undefined) {
+    const limit = ipRateLimit(deps.db, deps.rateLimit, deps.now ?? (() => new Date()));
+    app.use("/v1/*", limit);
+    app.use("/public/*", limit);
+  }
 
   app.get("/health", (c) => c.json({ status: "ok" }));
   registerReadyRoute(app, deps);
