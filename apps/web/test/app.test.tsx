@@ -20,7 +20,7 @@ const unauthorized = () => json(401, { code: "unauthorized" });
 
 type Call = { key: string; csrf: string | undefined };
 /** A real client over a scripted server: "METHOD /path" → the answers, in order. */
-function server(script: Record<string, (() => Response)[]>) {
+function server(script: Record<string, (() => Response | Promise<Response>)[]>) {
   const calls: Call[] = [];
   const fetchImpl = (url: RequestInfo | URL, init?: RequestInit) => {
     const key = `${init?.method ?? "GET"} ${url instanceof Request ? url.url : url.toString()}`;
@@ -119,5 +119,52 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     await screen.findByRole("heading", { name: "Approvals" });
     expect(window.location.pathname).toBe("/");
     expect(auth()).toHaveLength(1);
+  });
+
+  it("after a change of tenant, a late answer for the previous tenant is never shown (§3.4)", async () => {
+    const SESSION_B = {
+      user: { id: "u-b", display_name: "Ben", email: "ben@b.example" },
+      org: { id: "org-b", name: "Client B" },
+      expires_at: "2026-12-01T08:00:00Z",
+    };
+    const item = (id: string, site: string) => ({
+      action_id: id,
+      workflow_id: "w",
+      type: "cms.publish_post",
+      site_id: site,
+      post_id: "1",
+      status: { authorization: "PENDING", execution: "NOT_STARTED", verification: "NOT_CHECKED" },
+      snapshot_hash: "a".repeat(64),
+      expires_at: "2026-12-24T00:00:00Z",
+      closed_at: null,
+    });
+    const page = (id: string, site: string) =>
+      json(200, { data: [item(id, site)], next_cursor: null });
+    let release: () => void = () => undefined;
+    const slowA = new Promise<Response>((resolve) => {
+      release = () => {
+        resolve(page("action-of-a", "site-of-a"));
+      };
+    });
+    const { client } = server({
+      "GET /v1/session": [() => json(200, SESSION_A)],
+      "GET /v1/actions?authorization_status=PENDING&limit=25": [
+        () => slowA,
+        () => page("action-of-b", "site-of-b"),
+      ],
+      "DELETE /v1/session": [() => new Response(null, { status: 204 })],
+      "POST /v1/auth/magic-link/verify": [() => json(200, SESSION_B)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await screen.findByLabelText("E-mail");
+    window.history.pushState(null, "", "/auth/callback#token=tok-b");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByText("site-of-b", { selector: "td" });
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
+    expect(screen.queryByText("site-of-a")).toBeNull();
+    expect(document.body.innerHTML).not.toContain("action-of-a");
   });
 });
