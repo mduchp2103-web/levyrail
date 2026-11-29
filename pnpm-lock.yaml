@@ -439,6 +439,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/wordpress-fake
 
+  tests/critical:
+    dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@levyrail/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@levyrail/wordpress-fake':
+        specifier: workspace:*
+        version: link:../../packages/wordpress-fake
+
 packages:
 
   '@adraffy/ens-normalize@1.11.1':

@@ -1,0 +1,22 @@
+# tests/critical — the four failures that must never exist
+
+Owner: C4 (docs/WORKING_AGREEMENT.md §1). Real PostgreSQL, two tenants, two sites. Runs on every
+PR through `pnpm test` (workspace package `@levyrail/critical`).
+
+| File                       | Failure                      |
+| -------------------------- | ---------------------------- |
+| `double-execution.test.ts` | An action executed twice     |
+| `tenant-leak.test.ts`      | Data leaking between tenants |
+| `budget.test.ts`           | A budget exceeded            |
+| `approval-bypass.test.ts`  | The approval step bypassed   |
+
+Rules:
+
+- A red test here is a bug in the source: the owner of the source fixes it. Nobody edits a test
+  to make it pass (CLAUDE.md rule 9).
+- A feature that does not exist yet has an `it.todo` naming its ticket and ADR. C4 turns it into
+  a real test when the PR that adds the feature merges. No `it.todo` may remain on 17 Dec 2026.
+- `tenant-leak.test.ts` lists a todo for every route of `apps/api/openapi.json` with a path
+  parameter that it does not sweep yet: a new route shows up there by itself.
+- Sources: the existing `tests/adversarial/**` (kept unchanged), the "Adversarial cases" in
+  Codex's reviews, and the ADRs.
