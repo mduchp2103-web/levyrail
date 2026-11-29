@@ -2,7 +2,7 @@
 // environment, refused before anything is opened, and no secret in what it prints.
 import { describe, expect, it } from "vitest";
 import { ApiConfigError, loadApiConfig, main, startupDiagnostic } from "../src/main.js";
-import { StartupError } from "../src/startup.js";
+import { RuntimeEnvError } from "@levyrail/contracts";
 
 const PEPPER = "pepper-canary-0123456789abcdef0123456789";
 const URL_ = "postgres://runtime:pw-canary-77@127.0.0.1:1/none";
@@ -45,7 +45,7 @@ describe("API configuration", () => {
 
   it("the development-variable check runs before any other setting is read", () => {
     expect(() => loadApiConfig({ LEVYRAIL_ENV: "production", ANTHROPIC_BASE_URL: "" })).toThrow(
-      StartupError,
+      RuntimeEnvError,
     );
   });
 
@@ -58,7 +58,9 @@ describe("API configuration", () => {
 
 describe("API process", () => {
   it("a refused configuration opens no port", async () => {
-    await expect(main({ ...good, NODE_EXTRA_CA_CERTS: "" })).rejects.toBeInstanceOf(StartupError);
+    await expect(main({ ...good, NODE_EXTRA_CA_CERTS: "" })).rejects.toBeInstanceOf(
+      RuntimeEnvError,
+    );
   });
 
   it("starts, answers /health without touching the database, and closes", async () => {

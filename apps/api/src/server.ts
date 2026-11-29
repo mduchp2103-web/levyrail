@@ -17,8 +17,8 @@ export function listen(
 
 /**
  * The API's startup check (ADR-001b, ADR-001c §4; spec LEV-005 §1.4): LEVYRAIL_ENV unset →
- * production, an unknown value → refuse; any development variable outside development, even
- * empty → refuse (`checkApiStartup`).
+ * production, an unknown value → refuse; any of the four development variables present outside
+ * development, even empty → refuse.
  */
 export function apiRuntime(env: Readonly<Record<string, string | undefined>>): RuntimeSettings {
   return checkApiStartup(env);
