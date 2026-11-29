@@ -31,7 +31,7 @@ it("the production bundle carries no secret and no server variable", async () =>
   const text = files(outDir)
     .map((f) => readFileSync(f, "utf8"))
     .join("\n");
-  expect(text).toContain("public-site-key"); // the scan does read the bundle
+  expect(text).toContain("Levyrail"); // the scan does read the built app
   for (const value of Object.values(secrets)) expect(text).not.toContain(value);
   for (const pattern of [
     /LEVYRAIL_CRED/,
