@@ -43,15 +43,20 @@ export function loadApiConfig(env: Env): ApiConfig {
   if (databaseUrl === undefined || databaseUrl === "")
     throw new ApiConfigError("DATABASE_URL is required");
   const apiKeyPepper = env.LEVYRAIL_API_KEY_PEPPER;
-  if (apiKeyPepper === undefined || apiKeyPepper.length < 32)
-    throw new ApiConfigError("LEVYRAIL_API_KEY_PEPPER must be at least 32 characters");
+  // Spec LEV-005 §1.4: 32 random bytes, base64. Length as text is not enough ("   …" passes it).
+  if (
+    apiKeyPepper === undefined ||
+    !/^[A-Za-z0-9+/_-]{43,}={0,2}$/.test(apiKeyPepper) ||
+    Buffer.from(apiKeyPepper, "base64").length < 32
+  )
+    throw new ApiConfigError("LEVYRAIL_API_KEY_PEPPER must be at least 32 bytes, base64");
   const costCurrency = env.LEVYRAIL_COST_CURRENCY ?? "USD";
   if (!/^[A-Z]{3}$/.test(costCurrency))
     throw new ApiConfigError("LEVYRAIL_COST_CURRENCY must be a three-letter code");
   return {
     databaseUrl,
     apiKeyPepper,
-    port: integer(env, "PORT", 8080, 1, 65535),
+    port: integer(env, "PORT", 8080, 0, 65535), // 0: the system picks a free port (tests)
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
   };
@@ -62,6 +67,24 @@ export function startupDiagnostic(e: unknown): string {
   if (e instanceof ApiConfigError || e instanceof StartupError || e instanceof RuntimeEnvError)
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
+}
+
+/**
+ * The bounded pool. An idle connection that fails (database restart, failover) emits `error` on
+ * the pool; without a listener Node treats that as an uncaught exception, prints the client
+ * object and exits. Here it is one fixed line and the pool replaces the connection.
+ */
+export function createPool(
+  config: ApiConfig,
+  log: (line: string) => void = (line) => {
+    console.error(line);
+  },
+): pg.Pool {
+  const pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.poolMax });
+  pool.on("error", (e: unknown) => {
+    log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
+  });
+  return pool;
 }
 
 export interface RunningApi {
@@ -75,7 +98,7 @@ export interface RunningApi {
  */
 export async function main(env: Env = process.env): Promise<RunningApi> {
   const config = loadApiConfig(env);
-  const pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.poolMax });
+  const pool = createPool(config);
   const db = drizzle(pool, { schema }) as unknown as Db;
   const app = createApp({
     db,
@@ -114,7 +137,13 @@ if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
   main()
     .then((api) => {
       const stop = () => {
-        void api.close().then(() => process.exit(0));
+        api.close().then(
+          () => process.exit(0),
+          () => {
+            console.error("api stopped: shutdown error (details withheld)");
+            process.exit(1);
+          },
+        );
       };
       process.once("SIGTERM", stop);
       process.once("SIGINT", stop);
