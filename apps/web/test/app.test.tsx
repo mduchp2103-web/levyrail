@@ -30,7 +30,7 @@ function server(script: Record<string, (() => Response | Promise<Response>)[]>) 
   };
   // What the shell itself sends; the screens it shows make their own requests.
   const auth = () => calls.filter((c) => /\/v1\/(session|auth\/)/.test(c.key));
-  return { auth, client: createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a") };
+  return { auth, calls, client: createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a") };
 }
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
@@ -166,5 +166,31 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
     expect(screen.queryByText("site-of-a")).toBeNull();
     expect(document.body.innerHTML).not.toContain("action-of-a");
+  });
+
+  it("a direct link to an action asks the API for that id; a 404 is shown as not found", async () => {
+    window.history.replaceState(null, "", "/actions/id%20of%2Fb");
+    const notFound = () => json(404, { code: "not_found" });
+    const { client, calls } = server({
+      "GET /v1/session": [() => json(200, SESSION_A)],
+      "GET /v1/actions/id%20of%2Fb": [notFound],
+      "GET /v1/actions/id%20of%2Fb/receipt": [notFound],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText(/^Not found\./);
+    expect(calls.map((c) => c.key).sort()).toEqual([
+      "GET /v1/actions/id%20of%2Fb",
+      "GET /v1/actions/id%20of%2Fb/receipt",
+      "GET /v1/session",
+    ]);
+    expect(screen.getByText(/Signed in as anna@a.example/)).toBeTruthy();
+  });
+
+  it("a path that is not a valid id is a page not found, with no request for it", async () => {
+    window.history.replaceState(null, "", "/actions/%E0%A4%A");
+    const { client, calls } = server({ "GET /v1/session": [() => json(200, SESSION_A)] });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText(/Page not found/);
+    expect(calls.map((c) => c.key)).toEqual(["GET /v1/session"]);
   });
 });
