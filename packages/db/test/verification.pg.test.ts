@@ -174,6 +174,8 @@ describePg("verification_results (real Postgres)", () => {
       tx.select().from(actions).where(eq(actions.id, a.id)),
     );
     expect(row?.verificationStatus).toBe("VERIFIED");
-    expect(row?.executionStatus).toBe("NOT_STARTED");
+    // Changed with issue #193 (founder decision a1, ADR-007 §2.8): VERIFIED needs an executed
+    // action, so the execution status beside it is SUCCEEDED, no longer NOT_STARTED.
+    expect(row?.executionStatus).toBe("SUCCEEDED");
   });
 });

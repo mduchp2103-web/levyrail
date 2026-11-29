@@ -359,13 +359,20 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
   });
 
   it("an action that never executed is never verified, even when a VERIFIED event commits (issue #193)", async () => {
-    // The verification axis has no execution precondition yet (0015, issue #193); the
-    // evidence level must not follow it.
+    // Changed with issue #193 (founder decision a1, ADR-007 §2.8): the verification axis now has
+    // the execution precondition, so the VERIFIED event of this test no longer commits. The two
+    // lines that wrote it now assert its refusal; the assertion below is unchanged.
     const [g] = await insertGeneric("A");
     const c = await cmsAction("B");
     if (g === undefined) throw new Error("no row");
-    await verification("A", g.id, "NOT_CHECKED", "VERIFIED", PASS);
-    await verification("B", c.id, "NOT_CHECKED", "VERIFIED", PASS);
+    await expectDbError(
+      verification("A", g.id, "NOT_CHECKED", "VERIFIED", PASS),
+      /verification NOT_CHECKED → VERIFIED is not allowed/,
+    );
+    await expectDbError(
+      verification("B", c.id, "NOT_CHECKED", "VERIFIED", PASS),
+      /verification NOT_CHECKED → VERIFIED is not allowed/,
+    );
     for (const id of [g.id, c.id]) {
       const a = await read(id);
       expect([a.executionStatus, a.evidenceLevel]).toEqual(["NOT_STARTED", null]);
