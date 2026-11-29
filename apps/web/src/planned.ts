@@ -7,7 +7,7 @@
  * `levyrail-api.ts` on top of the generated path, and delete its types here. Nothing else in the
  * app imports these paths. Until the route exists the API answers the generic 404.
  */
-import type { ApiClient } from "./api.js";
+import { ApiProblem, type ApiClient } from "./api.js";
 import type { ActionStatus } from "./levyrail-api.js";
 
 /** `GET /v1/session` (§6.3). */
@@ -37,14 +37,32 @@ export interface ActionList {
 
 export interface PlannedApi {
   getSession(): Promise<Session>;
-  /** Sign out. The caller then calls `resetScope()` on the client. */
+  /**
+   * Sign out. Once the server confirms it (204, or 401: the session was already gone) the client
+   * scope is reset, so an answer issued under that session is discarded (ADR-002). A failure
+   * that confirms nothing (network) leaves the scope alone: the same session is still live.
+   */
   deleteSession(): Promise<void>;
   listActions(query?: ActionListQuery): Promise<ActionList>;
 }
 
+const LIST_KEYS = [
+  "authorization_status",
+  "execution_status",
+  "verification_status",
+  "type",
+  "execution_mode",
+  "limit",
+  "cursor",
+] as const satisfies readonly (keyof ActionListQuery)[];
+
+/** Only the parameters of §4.8 are sent, whatever else the object carries (hard rule 2). */
 function queryString(query: ActionListQuery): string {
   const q = new URLSearchParams();
-  for (const [name, value] of Object.entries(query)) q.set(name, String(value));
+  for (const name of LIST_KEYS) {
+    const value = query[name];
+    if (value !== undefined) q.set(name, String(value));
+  }
   const text = q.toString();
   return text === "" ? "" : `?${text}`;
 }
@@ -53,7 +71,14 @@ export function createPlannedApi(client: ApiClient): PlannedApi {
   return {
     getSession: () => client.request("GET", "/v1/session"),
     deleteSession: async () => {
-      await client.request("DELETE", "/v1/session");
+      try {
+        await client.request("DELETE", "/v1/session");
+      } catch (err) {
+        if (!(err instanceof ApiProblem && err.problem.status === 401)) throw err;
+        client.resetScope();
+        throw err;
+      }
+      client.resetScope();
     },
     listActions: (query = {}) => client.request("GET", `/v1/actions${queryString(query)}`),
   };
