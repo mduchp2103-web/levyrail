@@ -21,15 +21,21 @@ describePg("time budget + retries — C4 adversarial cases", () => {
       )
     ).rows[0]?.n ?? 0;
 
-  /** Waits for the late handlers: a row appears, then nothing is left in flight for 1 s. */
+  /**
+   * Waits for the late handlers: a row appears, then for 1 s no other session of the test
+   * database is running a statement or holding a transaction open. (The routes keep idempotency
+   * on the resource row, ADR-001 §5, so there is no in-flight marker to watch.)
+   */
   async function settled(table: "workflows" | "actions", org: string) {
     const deadline = Date.now() + 15_000;
     while ((await count(table, org)) === 0 && Date.now() < deadline) await pause(50);
     let quietSince = Date.now();
-    while (Date.now() - quietSince < 1_000 && Date.now() < deadline) {
+    while (Date.now() - quietSince < 1_000) {
+      if (Date.now() > deadline) throw new Error("late handlers still running after 15 s");
       const r = await fixture().pg.adminPool.query<{ n: number }>(
-        "select count(*)::int n from idempotency_keys where org_id = $1 and state = 'in_flight'",
-        [org],
+        `select count(*)::int n from pg_stat_activity
+          where datname = current_database() and pid <> pg_backend_pid()
+            and state in ('active', 'idle in transaction', 'idle in transaction (aborted)')`,
       );
       if ((r.rows[0]?.n ?? 0) > 0) quietSince = Date.now();
       await pause(50);
@@ -54,7 +60,7 @@ describePg("time budget + retries — C4 adversarial cases", () => {
         ).then((r) => r.status),
       ),
     );
-    expect(statuses.every((s) => [201, 409, 503].includes(s))).toBe(true);
+    expect(statuses.every((s) => [201, 503].includes(s))).toBe(true);
     expect(statuses).toContain(503); // the budget really ran out while handlers kept going
     await settled("workflows", f.A.org);
     expect(await count("workflows", f.A.org)).toBe(1);
@@ -71,7 +77,7 @@ describePg("time budget + retries — C4 adversarial cases", () => {
     const f = fixture();
     const w = OpenWorkflowResponse.parse(await json(await f.open(f.keys.agentA, f.A.site, "wf")));
     const slow = f.appWith(1);
-    await Promise.all(
+    const statuses = await Promise.all(
       Array.from({ length: N }, () =>
         Promise.resolve(
           slow.request("/v1/actions", {
@@ -83,9 +89,11 @@ describePg("time budget + retries — C4 adversarial cases", () => {
             },
             body: JSON.stringify(f.proposalBody(w.workflow_id)),
           }),
-        ),
+        ).then((r) => r.status),
       ),
     );
+    expect(statuses.every((s) => [201, 503].includes(s))).toBe(true);
+    expect(statuses).toContain(503); // the budget really ran out while handlers kept going
     await settled("actions", f.A.org);
     expect(await count("actions", f.A.org)).toBe(1);
     expect(await count("actions", f.B.org)).toBe(0);
