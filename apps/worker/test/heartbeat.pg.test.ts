@@ -1,6 +1,6 @@
 // REAL POSTGRES: the worker writes its heartbeat on every poll (issue #192, LEV-005 §1.6).
 // worker_heartbeats holds no tenant data, so the two-tenant rule does not apply to this file.
-import { type Db, latestWorkerHeartbeat } from "@levyrail/db";
+import { type Db, latestWorkerHeartbeat, workerHeartbeat } from "@levyrail/db";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "../src/config.js";
@@ -237,6 +237,72 @@ describePg("worker heartbeat (real Postgres)", () => {
       }),
     ]);
     expect(ended).toBe("ended");
+  });
+
+  it("an unsettled heartbeat write is never joined by a second one (single flight)", async () => {
+    // C4 re-review of #223: each abandoned write holds a connection; one per poll takes the pool.
+    let started = 0;
+    let polls = 0;
+    const stop = new AbortController();
+    await runLoop(
+      deps(pgx.app, () => new Date()),
+      {
+        ...settings,
+        pollMs: 20,
+        heartbeat: {
+          workerId: "worker-f",
+          releaseSha: "dev",
+          write: () => {
+            started++;
+            return new Promise(() => undefined);
+          },
+        },
+      },
+      stop.signal,
+      async (_ms, signal) => {
+        if (++polls >= 8) stop.abort();
+        if (!signal.aborted) await new Promise((r) => setTimeout(r, 25));
+      },
+    );
+    expect(polls).toBeGreaterThanOrEqual(8);
+    expect(started).toBe(1);
+  });
+
+  it("with the table locked, the database ends the write itself and jobs are still claimed", async () => {
+    const locker = await pgx.adminPool.connect();
+    try {
+      await locker.query("begin");
+      await locker.query("lock table worker_heartbeats in access exclusive mode");
+      // The write alone: refused by the lock timeout, well inside a second.
+      const t0 = Date.now();
+      await expect(workerHeartbeat(pgx.app, "worker-l", "dev", 200)).rejects.toThrow();
+      expect(Date.now() - t0).toBeLessThan(2_000);
+      // The loop: fifteen polls against the locked table.
+      const { db, seen } = counting(pgx.app);
+      let polls = 0;
+      const stop = new AbortController();
+      await runLoop(
+        deps(db, () => new Date()),
+        { ...settings, pollMs: 30, heartbeat: { workerId: "worker-l", releaseSha: "dev" } },
+        stop.signal,
+        async (_ms, signal) => {
+          if (++polls >= 15) stop.abort();
+          if (!signal.aborted) await new Promise((r) => setTimeout(r, 30));
+        },
+      );
+      const waiting = await pgx.adminPool.query<{ n: string }>(
+        `select count(*)::text as n from pg_stat_activity
+         where datname = current_database() and wait_event_type = 'Lock' and query like '%worker_heartbeat%'`,
+      );
+      expect(Number(waiting.rows[0]?.n)).toBeLessThanOrEqual(1);
+      expect(seen.statements).toBeGreaterThanOrEqual(10);
+    } finally {
+      await locker.query("rollback");
+      locker.release();
+    }
+    // Once the lock is gone the next beat lands.
+    await workerHeartbeat(pgx.app, "worker-l", "dev");
+    expect((await beats()).some((b) => b.worker_id === "worker-l")).toBe(true);
   });
 
   it("a failing heartbeat never stops the loop", async () => {

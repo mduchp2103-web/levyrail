@@ -8,8 +8,13 @@ export const HEARTBEAT_WAIT_MS = 2_000;
 export interface HeartbeatSettings {
   readonly workerId: string;
   readonly releaseSha: string;
-  /** The write itself; replaced only in tests. */
-  readonly write?: (db: Db, workerId: string, releaseSha: string) => Promise<void>;
+  /** The write itself; replaced only in tests. `timeoutMs` is the bound the database enforces. */
+  readonly write?: (
+    db: Db,
+    workerId: string,
+    releaseSha: string,
+    timeoutMs: number,
+  ) => Promise<void>;
 }
 
 export interface LoopSettings {
@@ -60,30 +65,31 @@ export async function runLoop(
   // A function, so the check reads the signal now (it can abort while a job runs).
   const stopped = () => signal.aborted;
   let lastBeat: number | undefined;
+  // True while a heartbeat write has not settled. Single flight: no second write is started
+  // meanwhile, so a stalled write costs one connection, never one per poll.
+  let beating = false;
   while (!stopped()) {
     const hb = settings.heartbeat;
-    if (hb !== undefined) {
+    if (hb !== undefined && !beating) {
       const at = deps.now().getTime();
       // At most once per pollMs; a clock that stepped backwards beats again at once.
       if (lastBeat === undefined || at - lastBeat >= settings.pollMs || at < lastBeat) {
         lastBeat = at;
         // The heartbeat is information for /ready, never a gate: a failed write must not keep
-        // the worker from its jobs, and neither must one that never returns (a stalled
-        // statement). The wait for it is bounded and ends at once on the stop signal; an
-        // abandoned write is left to finish or fail on its own. The next poll tries again.
+        // the worker from its jobs, and neither must one that never returns. The loop waits
+        // for it at most `bound`, and at once stops waiting on the stop signal; the database
+        // ends the statement itself after the same bound (statement and lock timeouts), which
+        // frees its connection. The next poll after it settled tries again.
+        const bound = Math.min(settings.pollMs, HEARTBEAT_WAIT_MS);
         const settled = new AbortController();
-        const write = (hb.write ?? workerHeartbeat)(deps.db, hb.workerId, hb.releaseSha)
+        beating = true;
+        const write = (hb.write ?? workerHeartbeat)(deps.db, hb.workerId, hb.releaseSha, bound)
           .catch(() => undefined)
           .finally(() => {
+            beating = false;
             settled.abort();
           });
-        await Promise.race([
-          write,
-          pause(
-            Math.min(settings.pollMs, HEARTBEAT_WAIT_MS),
-            AbortSignal.any([signal, settled.signal]),
-          ),
-        ]);
+        await Promise.race([write, pause(bound, AbortSignal.any([signal, settled.signal]))]);
         // The signal may have arrived during the write: no claim after it.
         if (stopped()) break;
       }
