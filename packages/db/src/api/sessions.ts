@@ -30,6 +30,10 @@ export interface ResolvedSession {
  * when the id and the hash both match; `null` means "no such session" and is answered `401`
  * exactly like a session that is not `active`. Use `active`, never the API's own clock. The
  * tenant scope of the request is `orgId` of this row, never anything the request says.
+ *
+ * Call it as its own statement on the pool (READ COMMITTED): inside an older REPEATABLE READ
+ * snapshot it would not see a revocation committed since. `id` must already be a uuid (the
+ * cookie's signature is checked first); a malformed id is a database error, not `null`.
  */
 export async function resolveSession(
   db: Db,
@@ -64,6 +68,8 @@ export async function resolveSession(
  * Ends a session of the org of this transaction and records `signed_out` with it. Run it under
  * `withOrg(orgId of the resolved session)`. False when there was nothing to end (unknown id,
  * another org's session, already revoked): the sign-out route answers `204` either way.
+ * `withOrg` only, never `withOrgSnapshot`: under REPEATABLE READ a concurrent sign-out raises
+ * SQLSTATE 40001 instead of returning false.
  */
 export async function revokeSession(tx: Db, id: string): Promise<boolean> {
   const [r] = await rows<{ revoked: boolean }>(

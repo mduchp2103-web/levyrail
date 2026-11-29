@@ -35,8 +35,8 @@ describePg("sessions and auth events (0030, real Postgres)", () => {
   let A: Account;
   let B: Account;
 
-  const account = async (tag: string): Promise<Account> => {
-    const org = await createOrg(pgx.admin, tag);
+  const account = async (tag: string, parent: string | null = null): Promise<Account> => {
+    const org = await createOrg(pgx.admin, tag, "seller", parent);
     const person = randomUUID();
     await pgx.admin.execute(
       sql`insert into people (id, email) values (${person}::uuid, ${`${tag.toLowerCase()}-${String(++n)}@example.com`})`,
@@ -321,5 +321,108 @@ describePg("sessions and auth events (0030, real Postgres)", () => {
     await expectDbError(insert(A.org, "api_key_revoked", null, keyB), /api_key_id/);
     await insert(B.org, "api_key_revoked", B.user, keyB);
     await insert(A.org, "signed_in", A.user, null);
+  });
+  it("a session cannot be created already revoked", async () => {
+    await expectDbError(
+      pgx.admin.execute(sql`
+        with t as (select clock_timestamp() as at)
+        insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at, revoked_at)
+        select gen_random_uuid(), ${A.org}::uuid, ${A.user}::uuid, ${A.person}::uuid,
+               ${hash("born-dead")}, ${hash("ip")}, t.at, t.at + interval '1 hour', t.at
+        from t`),
+      /a session is created live/,
+    );
+  });
+
+  it("expiry is decided by the clock at the call, not at the start of the caller's transaction", async () => {
+    // The session outlives the start of the transaction and ends inside it (the wait is in the
+    // database). With now() instead of clock_timestamp() it would still look active.
+    const s = await session(A, { ttl: "300 milliseconds" });
+    const active = await app.transaction(async (tx) => {
+      await tx.execute(sql`select now()`);
+      await tx.execute(sql`select pg_sleep(0.4)`);
+      return (await resolveSession(tx, s.id, s.secretHash))?.active;
+    });
+    expect(active).toBe(false);
+  });
+
+  it("temporary objects of the caller named like the tables change nothing (pg_temp is last)", async () => {
+    const a = await session(A);
+    const b = await session(B);
+    const eventsA = (await events(A.org)).length;
+    const eventsB = (await events(B.org)).length;
+    // A new connection: plpgsql caches plans per session, an attacker simply connects afresh.
+    const client = new pg.Client(pgx.adminPool.options);
+    await client.connect();
+    try {
+      await client.query("set role levyrail_app");
+      const db: Db = drizzle(client, { schema });
+      const forged = randomUUID();
+      await db.execute(sql`
+        create temp table sessions (id uuid, org_id uuid, user_id uuid, person_id uuid, secret_hash text,
+          ip_hmac text, created_at timestamptz, expires_at timestamptz, revoked_at timestamptz)`);
+      await db.execute(sql`create temp table people (id uuid, deleted_at timestamptz)`);
+      await db.execute(sql`
+        create temp table auth_events (id uuid, org_id uuid, kind text, user_id uuid, api_key_id uuid,
+          occurred_at timestamptz)`);
+      // A forged session of B's user, and B's real session re-labelled as A's.
+      await db.execute(sql`
+        insert into sessions values
+          (${forged}::uuid, ${B.org}::uuid, ${B.user}::uuid, ${B.person}::uuid, ${hash("forged")}, ${hash("ip")},
+           now(), now() + interval '1 hour', null),
+          (${b.id}::uuid, ${A.org}::uuid, ${A.user}::uuid, ${A.person}::uuid, ${b.secretHash}, ${hash("ip")},
+           now(), now() + interval '1 hour', null)`);
+      expect(await resolveSession(db, forged, hash("forged"))).toBeNull();
+      expect((await resolveSession(db, b.id, b.secretHash))?.orgId).toBe(B.org);
+      expect(await withOrg(db, A.org, (tx) => revokeSession(tx, b.id))).toBe(false);
+      expect(await withOrg(db, A.org, (tx) => revokeSession(tx, a.id))).toBe(true);
+      expect(await queryRows(db, sql`select 1 from pg_temp.auth_events`)).toEqual([]);
+    } finally {
+      await client.end();
+    }
+    expect((await resolveSession(app, b.id, b.secretHash))?.active).toBe(true);
+    expect((await resolveSession(app, a.id, a.secretHash))?.active).toBe(false);
+    expect((await events(A.org)).length).toBe(eventsA + 1);
+    expect((await events(B.org)).length).toBe(eventsB);
+  });
+
+  it("an event can be attributed: sign-in and sign-out need a user, key events need a key", async () => {
+    const insert = (kind: string, user: string | null) =>
+      pgx.admin.execute(sql`
+        insert into auth_events (id, org_id, kind, user_id, occurred_at)
+        values (gen_random_uuid(), ${A.org}::uuid, ${kind}, ${user}::uuid, clock_timestamp())`);
+    for (const kind of ["signed_in", "signed_out"])
+      await expectDbError(insert(kind, null), /auth_events_kind_refs/);
+    for (const kind of ["api_key_created", "api_key_revoked"])
+      await expectDbError(insert(kind, A.user), /auth_events_kind_refs/);
+    await insert("account_locked", null);
+  });
+
+  it("parent and client org: the parent reads the client's events but cannot end its sessions", async () => {
+    // Visibility follows app_org_visible like every tenant table (an agency sees its clients);
+    // ending a session is an act of the session's own org only.
+    const parent = await createOrg(pgx.admin, "P", "platform");
+    const child = await account("PC", parent);
+    const s = await session(child);
+    expect(await withOrg(app, parent, (tx) => revokeSession(tx, s.id))).toBe(false);
+    expect((await resolveSession(app, s.id, s.secretHash))?.active).toBe(true);
+    expect(await withOrg(app, child.org, (tx) => revokeSession(tx, s.id))).toBe(true);
+    const byParent = await withOrg(app, parent, (tx) => tx.select().from(authEvents));
+    expect(byParent.map((e) => [e.orgId, e.kind])).toEqual([[child.org, "signed_out"]]);
+    // A peer, and the client looking up at nothing of its parent's.
+    const byPeer = await withOrg(app, A.org, (tx) =>
+      tx.select().from(authEvents).where(eq(authEvents.orgId, child.org)),
+    );
+    expect(byPeer).toEqual([]);
+  });
+
+  it("the auth role has no privilege on any table of the schema (ADR-005a)", async () => {
+    const reachable = await queryRows<{ relname: string }>(
+      pgx.admin,
+      sql`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm')
+            and has_table_privilege('levyrail_auth', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')`,
+    );
+    expect(reachable).toEqual([]);
   });
 });

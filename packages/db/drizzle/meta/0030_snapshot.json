@@ -1,5 +1,5 @@
 {
-  "id": "4266439f-1f7d-4989-bca7-9263f53fc5f1",
+  "id": "c04f2bf4-9f5b-4b13-aacd-b0e909041be4",
   "prevId": "081bf73f-a778-467e-95aa-420230d93d8a",
   "version": "7",
   "dialect": "postgresql",
@@ -1375,6 +1375,10 @@
         "auth_events_kind_known": {
           "name": "auth_events_kind_known",
           "value": "\"auth_events\".\"kind\" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn')"
+        },
+        "auth_events_kind_refs": {
+          "name": "auth_events_kind_refs",
+          "value": "(\"auth_events\".\"kind\" NOT IN ('signed_in', 'signed_out') OR \"auth_events\".\"user_id\" IS NOT NULL) AND (\"auth_events\".\"kind\" NOT IN ('api_key_created', 'api_key_revoked') OR \"auth_events\".\"api_key_id\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false

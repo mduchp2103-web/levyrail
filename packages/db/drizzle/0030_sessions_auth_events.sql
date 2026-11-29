@@ -14,7 +14,8 @@ CREATE TABLE "auth_events" (
 	"user_id" uuid,
 	"api_key_id" uuid,
 	"occurred_at" timestamp with time zone NOT NULL,
-	CONSTRAINT "auth_events_kind_known" CHECK ("auth_events"."kind" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn'))
+	CONSTRAINT "auth_events_kind_known" CHECK ("auth_events"."kind" IN ('account_created', 'signed_in', 'signed_out', 'api_key_created', 'api_key_revoked', 'account_locked', 'account_unlocked', 'receipt_published', 'receipt_withdrawn')),
+	CONSTRAINT "auth_events_kind_refs" CHECK (("auth_events"."kind" NOT IN ('signed_in', 'signed_out') OR "auth_events"."user_id" IS NOT NULL) AND ("auth_events"."kind" NOT IN ('api_key_created', 'api_key_revoked') OR "auth_events"."api_key_id" IS NOT NULL))
 );
 --> statement-breakpoint
 CREATE TABLE "sessions" (
@@ -64,7 +65,8 @@ CREATE TRIGGER auth_events_same_org BEFORE INSERT ON "auth_events"
 --> statement-breakpoint
 -- A session belongs to one user of exactly its org, and that user is exactly its person: the
 -- tenant scope of every request made with the cookie comes from this row (hard rule 2).
--- After creation the only change is the revocation, once.
+-- After creation the only UPDATE is the revocation, once. (Rows are deleted only by the owner:
+-- the housekeeping function of issue #191 point 12, 90 days after a session ended.)
 CREATE FUNCTION guard_sessions() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN

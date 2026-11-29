@@ -1616,6 +1616,11 @@ export const authEvents = pgTable(
   },
   (t) => [
     oneOf("auth_events", t.kind, "kind", AUTH_EVENT_KINDS),
+    // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
+    check(
+      "auth_events_kind_refs",
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+    ),
     index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
 );
