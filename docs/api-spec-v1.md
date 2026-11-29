@@ -101,7 +101,10 @@ through these routes.
 - **Money is never a JSON number.** Every amount field is named `*_micros` and is a **string** of
   an integer in micro-units (1e-6) of the stated currency (`^-?[0-9]+$`). A pending amount has no
   `amount_micros` at all, so it can never read as `"0"`. Fractional exact values follow ADR-004b §4
-  (`exact: {num, den}`, rounded **up** in `amount_micros`).
+  (`exact: {num, den}`, rounded **up** in `amount_micros`). **A request amount is canonical:** no
+  sign, no leading zero, at most 30 digits (`^(0|[1-9][0-9]{0,29})$`), so one amount has one
+  spelling and an idempotent retry has one fingerprint; `"00"`, `"-0"`, `"1e3"` and `" 1"` are
+  `400`. Response amounts can be negative where the field says so (an overdrawn `available`).
 - Text is normalised to NFC with LF line ends before length limits apply and before it is hashed.
 - **Requests are strict:** an unknown field is `400 validation_failed`. **Responses may gain
   fields** (§1.9): clients must ignore response fields they do not know.
@@ -339,7 +342,8 @@ Agent key, scope `actions:write`, `Idempotency-Key` required.
 | `expires_at`     | RFC 3339 | End of the approval offer; `now < expires_at ≤ now + 7 days`.                                                                                                                           |
 
 No `target`, `org_id`, `client_id` or `agent_id` in the body: the adapter derives the target from
-`payload` and the tenant comes from the key (hard rule 2; ADR-008 §2.3). Payload rules (ADR-006
+`payload` and the tenant comes from the key (hard rule 2; ADR-008 §2.3). Keys inside `payload` are
+customer data: the server never reads a tenant, agent or user from them. Payload rules (ADR-006
 §2.8): JSON objects, arrays, strings, booleans, null; numbers only as integers within
 ±(2^53 − 1), money always as strings; strings in NFC; no duplicate key after NFC; depth ≤ 16;
 canonical size ≤ 64 KiB. A violation is `422 invalid_payload`, never repaired. If the payload
@@ -357,7 +361,7 @@ Response `201` (replay `200`, same body) — fields fixed at creation only:
 | ----------------- | ------ | --------------------------------------------------------------------------- |
 | `action_id`       | uuid   |                                                                             |
 | `type`            | string |                                                                             |
-| `execution_mode`  | enum   | `delegated`                                                                 |
+| `execution_mode`  | enum   | `delegated` (`managed` only for an org enabled for the internal demo)       |
 | `snapshot_schema` | string | `levyrail.action.v1`                                                        |
 | `snapshot_hash`   | string | 64 hex: what an approver sends back                                         |
 | `expires_at`      | string | RFC 3339                                                                    |
@@ -403,18 +407,22 @@ it. It authenticates nothing by itself and selects no tenant.
 Agent key of the action's own agent, scope `actions:write`, `Idempotency-Key` required. **Never
 closed by a kill switch**, so the ledger stays right.
 
-| Request field        | Type   | Notes                                                                                               |
-| -------------------- | ------ | --------------------------------------------------------------------------------------------------- |
-| `token`              | string | The token of §4.2. A wrong, foreign or malformed token is the generic `404`.                        |
-| `outcome`            | enum   | `succeeded`, `failed` (states it was **not** applied) or `unknown`                                  |
-| `external_action_id` | string | Optional, 1–255 characters. Information only, never proof.                                          |
-| `cost`               | object | `{ "state": "unknown" }` (hold stays pending, never 0) or `{ "state": "reported", "items": [...] }` |
+| Request field        | Type   | Notes                                                                                                                 |
+| -------------------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| `token`              | string | The token of §4.2. Any string parses: a wrong, foreign, malformed or oversized one is the generic `404`, not a `400`. |
+| `outcome`            | enum   | `succeeded`, `failed` (states it was **not** applied) or `unknown`                                                    |
+| `external_action_id` | string | Optional, 1–255 printable ASCII characters, no space. Information only, never proof.                                  |
+| `cost`               | object | `{ "state": "unknown" }` (hold stays pending, never 0) or `{ "state": "reported", "items": [...] }`                   |
 
-A cost item (≤ 50): `provider_id` (`^[a-z0-9][a-z0-9._-]{0,62}$`), `provider_request_id`,
-`amount_micros` (string, the estimate's currency) and an optional bounded `usage` object kept as
-information. An empty `items` list states the action cost nothing. An item whose
-`provider_request_id` the org already reported is **not counted again** and is returned as
-`duplicate: true` (hard rule 7).
+A cost item (≤ 50): `provider_id` (`^[a-z0-9][a-z0-9._-]{0,62}$`), `provider_request_id` (1–255
+printable ASCII characters, no space, so it never needs normalising), `amount_micros` (canonical
+string, the estimate's currency) and an optional `usage` object kept as information: at most 32
+entries, keys `^[a-z][a-z0-9_]{0,63}$`, values a string (≤ 256 characters, no control character),
+an integer or a boolean; a key naming a tenant or user (`org_id`, `client_id`, `agent_id`,
+`user_id`, `tenant`, `tenant_id`) is refused, and a `*_micros` key must be a canonical string. An
+empty `items` list states the action cost nothing. An item whose `provider_id` and
+`provider_request_id` the org already reported, **including an earlier item of the same report**,
+is **not counted again** and is returned as `duplicate: true` (hard rule 7).
 
 Response `201` (replay `200`): `{ "action_id", "outcome", "late", "execution_status",
 "evidence_level", "cost": { "state", "items": [{ "provider_id", "provider_request_id",

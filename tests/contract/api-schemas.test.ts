@@ -1,15 +1,14 @@
 // LEV-014: the public schemas of delegated mode (packages/contracts/src/api) say what
-// docs/api-spec-v1.md §4 says: strict requests, money as strings, bounded lists, enums in step
-// with the database.
+// docs/api-spec-v1.md §4.1–§4.3 says: strict requests, money as canonical strings, bounded lists,
+// text that the database can store. Every negative case below fixes all other fields to valid
+// values, so it can only fail for the reason its name gives.
 import {
-  BudgetStatus,
   EXECUTION_STATUS_VALUES,
   ExecutionTokenRequest,
   ProposeGenericActionRequest,
   ProposeGenericActionResponse,
   ReportResultRequest,
   ReportResultResponse,
-  ResolveUnknownRequest,
 } from "@levyrail/contracts";
 import { EXECUTION_STATUSES } from "@levyrail/db";
 import { describe, expect, it } from "vitest";
@@ -24,177 +23,205 @@ const propose = {
   estimate: { amount_micros: "250000", currency: "USD" },
   expires_at: T,
 };
+const item = { provider_id: "stripe", provider_request_id: "req_1", amount_micros: "8341" };
 const report = {
   token: "lrx1.k1.t1.1796000000.mac",
   outcome: "succeeded",
   external_action_id: "order-42",
-  cost: {
-    state: "reported",
-    items: [{ provider_id: "stripe", provider_request_id: "req_1", amount_micros: "8341" }],
-  },
+  cost: { state: "reported", items: [item] },
 };
+
 /** The one thing the tests use of a zod schema. */
 interface Parser {
   safeParse(value: unknown): { success: boolean };
 }
+const ok = (schema: Parser, value: unknown) => schema.safeParse(value).success;
 
-const requests: [string, Parser, unknown][] = [
+const requests: [string, Parser, object][] = [
   ["ProposeGenericActionRequest", ProposeGenericActionRequest, propose],
   ["ExecutionTokenRequest", ExecutionTokenRequest, { ttl_seconds: 60 }],
   ["ReportResultRequest", ReportResultRequest, report],
-  [
-    "ResolveUnknownRequest",
-    ResolveUnknownRequest,
-    { resolution: "confirmed_not_written", note: "checked the target system" },
-  ],
 ];
 
 describe("request schemas", () => {
   it.each(requests)("%s accepts its documented example", (_name, schema, example) => {
-    expect(schema.safeParse(example).success).toBe(true);
+    expect(ok(schema, example)).toBe(true);
   });
 
-  it.each(requests)(
-    "%s refuses a principal or any unknown field (hard rule 2)",
-    (_n, schema, ex) => {
-      for (const field of ["org_id", "client_id", "agent_id", "user_id", "extra"])
-        expect(schema.safeParse({ ...(ex as object), [field]: ID }).success, field).toBe(false);
-    },
-  );
+  it.each(requests)("%s refuses a principal or any unknown field", (_name, schema, example) => {
+    for (const field of ["org_id", "client_id", "agent_id", "user_id", "extra"])
+      expect(ok(schema, { ...example, [field]: ID }), field).toBe(false);
+  });
+
+  it("is strict at every nested level, not only at the top", () => {
+    const withEstimate = { ...propose, estimate: { ...propose.estimate, org_id: ID } };
+    const withItem = { ...report, cost: { state: "reported", items: [{ ...item, org_id: ID }] } };
+    const withCost = { ...report, cost: { state: "unknown", org_id: ID } };
+    expect(ok(ProposeGenericActionRequest, withEstimate)).toBe(false);
+    expect(ok(ReportResultRequest, withItem)).toBe(false);
+    expect(ok(ReportResultRequest, withCost)).toBe(false);
+  });
 });
 
 describe("propose", () => {
-  const parse = (over: object) => ProposeGenericActionRequest.safeParse({ ...propose, ...over });
+  const parse = (over: object) => ok(ProposeGenericActionRequest, { ...propose, ...over });
+  const est = (amount_micros: unknown) => parse({ estimate: { amount_micros, currency: "USD" } });
 
-  it("takes money as a string of micro-units, zero included, never a number or a negative", () => {
-    const est = (amount_micros: unknown) => parse({ estimate: { amount_micros, currency: "USD" } });
-    expect(est("0").success).toBe(true);
-    expect(est(250000).success).toBe(false);
-    expect(est("-1").success).toBe(false);
-    expect(est("0.5").success).toBe(false);
-    expect(est("1e3").success).toBe(false);
+  it("takes money as a canonical string of micro-units: zero included, never a number", () => {
+    expect(est("0")).toBe(true);
+    expect(est("9".repeat(30))).toBe(true);
+    for (const bad of [250000, 10n, "-1", "-0", "0.5", "1e3", "+1", " 1", "1 ", "1\n", "１２３"])
+      expect(est(bad), String(bad)).toBe(false);
   });
 
-  it("requires an estimate, a three-letter currency and a well-formed type", () => {
+  it("refuses an amount that is not canonical or not bounded", () => {
+    for (const bad of ["00", "0123", "9".repeat(31)]) expect(est(bad), bad).toBe(false);
+  });
+
+  it("requires an estimate and a three-letter upper-case currency", () => {
     const noEstimate = Object.fromEntries(
       Object.entries(propose).filter(([k]) => k !== "estimate"),
     );
-    expect(ProposeGenericActionRequest.safeParse(noEstimate).success).toBe(false);
-    expect(parse({ estimate: { amount_micros: "1", currency: "usd" } }).success).toBe(false);
-    for (const type of ["Publish", "cms.", ".x", "a.b.c", `${"d".repeat(33)}.x`])
-      expect(parse({ type }).success, type).toBe(false);
-    for (const type of ["social.post", "custom.send_invoice_email", "cms.publish_post"])
-      expect(parse({ type }).success, type).toBe(true);
+    expect(ok(ProposeGenericActionRequest, noEstimate)).toBe(false);
+    expect(parse({ estimate: { amount_micros: "1", currency: "usd" } })).toBe(false);
+  });
+
+  it("takes a type of the form <domain>.<verb> and nothing else", () => {
+    const good = [
+      "social.post",
+      "custom.send_invoice_email",
+      `${"d".repeat(32)}.x`,
+      `x.${"a".repeat(64)}`,
+    ];
+    for (const type of good) expect(parse({ type }), type).toBe(true);
+    const bad = ["Publish", "cms.", ".x", "a.b.c", "Cms.publish", "cms.Publish", "1cms.x"];
+    bad.push(`${"d".repeat(33)}.x`, `x.${"a".repeat(65)}`, "cms.publish\n");
+    for (const type of bad) expect(parse({ type }), type).toBe(false);
   });
 
   it("accepts managed so that a customer key gets a 403, not a 400", () => {
-    expect(parse({ execution_mode: "managed" }).success).toBe(true);
-    expect(parse({ execution_mode: "robot" }).success).toBe(false);
+    expect(parse({ execution_mode: "managed" })).toBe(true);
+    expect(parse({ execution_mode: "robot" })).toBe(false);
   });
 
-  it("answers with the policy decision and a null version when no policy exists", () => {
-    const res = {
-      action_id: ID,
-      type: "http.request",
-      execution_mode: "delegated",
-      snapshot_schema: "levyrail.action.v1",
-      snapshot_hash: HASH,
-      expires_at: T,
-      policy: { version: null, decision: "REQUIRE_APPROVAL" },
-    };
-    expect(ProposeGenericActionResponse.safeParse(res).success).toBe(true);
-    expect(
-      ProposeGenericActionResponse.safeParse({ ...res, policy: { decision: "MAYBE" } }).success,
-    ).toBe(false);
+  it("takes any JSON object as payload; its canonical rules are the server's 422", () => {
+    expect(parse({ payload: { n: 1.5, deep: { org_id: "customer data" } } })).toBe(true);
+    expect(parse({ payload: [] })).toBe(false);
+    expect(parse({ payload: "text" })).toBe(false);
+  });
+
+  const response = {
+    action_id: ID,
+    type: "http.request",
+    execution_mode: "delegated",
+    snapshot_schema: "levyrail.action.v1",
+    snapshot_hash: HASH,
+    expires_at: T,
+    policy: { version: null, decision: "REQUIRE_APPROVAL" },
+  };
+  const answer = (over: object) => ok(ProposeGenericActionResponse, { ...response, ...over });
+
+  it("answers with the policy decision; the version is null only when no policy existed", () => {
+    expect(answer({})).toBe(true);
+    expect(answer({ policy: { version: 3, decision: "ALLOW" } })).toBe(true);
+    expect(answer({ policy: { version: null, decision: "MAYBE" } })).toBe(false);
+    expect(answer({ policy: { version: 0, decision: "ALLOW" } })).toBe(false);
+    expect(answer({ policy: { decision: "ALLOW" } })).toBe(false);
+  });
+
+  it("is strict on output: the server checks its own answer; the OpenAPI document opens it", () => {
+    expect(answer({ extra: 1 })).toBe(false);
+  });
+});
+
+describe("execution token request", () => {
+  it("takes a whole number of seconds from 1 to 600, or nothing", () => {
+    for (const good of [{}, { ttl_seconds: 1 }, { ttl_seconds: 600 }])
+      expect(ok(ExecutionTokenRequest, good), JSON.stringify(good)).toBe(true);
+    for (const bad of [0, 601, 60.5, "60", null, -1])
+      expect(ok(ExecutionTokenRequest, { ttl_seconds: bad }), String(bad)).toBe(false);
   });
 });
 
 describe("result report", () => {
-  const parse = (over: object) => ReportResultRequest.safeParse({ ...report, ...over });
-  const item = (n: number) => ({
-    provider_id: "stripe",
-    provider_request_id: `req_${String(n)}`,
-    amount_micros: "1",
-  });
+  const parse = (over: object) => ok(ReportResultRequest, { ...report, ...over });
+  const reported = (...items: object[]) => ({ cost: { state: "reported", items } });
+  const withItem = (over: object) => parse(reported({ ...item, ...over }));
+  const usage = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${String(i)}`, i]));
 
-  it("is bounded: 50 cost items, 32 usage entries, a 255-character id", () => {
-    const items = (n: number) => ({
-      cost: { state: "reported", items: Array.from({ length: n }, (_, i) => item(i)) },
-    });
-    expect(parse(items(50)).success).toBe(true);
-    expect(parse(items(51)).success).toBe(false);
-    expect(parse({ cost: { state: "reported", items: [] } }).success).toBe(true);
-    const usage = (n: number) =>
-      Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${String(i)}`, i]));
-    const withUsage = (n: number) => ({
-      cost: { state: "reported", items: [{ ...item(1), usage: usage(n) }] },
-    });
-    expect(parse(withUsage(32)).success).toBe(true);
-    expect(parse(withUsage(33)).success).toBe(false);
-    expect(parse({ external_action_id: "x".repeat(256) }).success).toBe(false);
+  it("is bounded: 50 cost items, 32 usage entries, 255-character ids", () => {
+    const items = (n: number) =>
+      reported(
+        ...Array.from({ length: n }, (_, i) => ({ ...item, provider_request_id: `r${String(i)}` })),
+      );
+    expect(parse(items(50))).toBe(true);
+    expect(parse(items(51))).toBe(false);
+    expect(parse(reported())).toBe(true);
+    expect(withItem({ usage: usage(32) })).toBe(true);
+    expect(withItem({ usage: usage(33) })).toBe(false);
+    expect(parse({ external_action_id: "x".repeat(255) })).toBe(true);
+    expect(parse({ external_action_id: "x".repeat(256) })).toBe(false);
+    expect(withItem({ provider_request_id: "r".repeat(256) })).toBe(false);
   });
 
   it("states cost as unknown or as a reported list, never a bare number", () => {
-    expect(parse({ cost: { state: "unknown" } }).success).toBe(true);
-    expect(parse({ cost: { state: "unknown", items: [] } }).success).toBe(false);
-    expect(parse({ cost: 0 }).success).toBe(false);
-    expect(
-      parse({ cost: { state: "reported", items: [{ ...item(1), amount_micros: 8341 }] } }).success,
-    ).toBe(false);
-    expect(parse({ outcome: "done" }).success).toBe(false);
+    expect(parse({ cost: { state: "unknown" } })).toBe(true);
+    expect(parse({ cost: { state: "unknown", items: [] } })).toBe(false);
+    expect(parse({ cost: 0 })).toBe(false);
+    expect(parse({ cost: { state: "reported" } })).toBe(false);
+    expect(parse({ outcome: "done" })).toBe(false);
   });
 
-  it("marks a duplicate item in the answer", () => {
+  it("holds each reported amount as a canonical string", () => {
+    for (const bad of [8341, "-1", "00", "0123", "9".repeat(31), "1e3"])
+      expect(withItem({ amount_micros: bad }), String(bad)).toBe(false);
+    expect(withItem({ amount_micros: "0" })).toBe(true);
+  });
+
+  it("takes a provider id in its fixed form and a request id as printable ASCII", () => {
+    for (const bad of ["Stripe", "a".repeat(64), "stripe\n", ""])
+      expect(withItem({ provider_id: bad }), bad).toBe(false);
+    expect(withItem({ provider_id: "a".repeat(63) })).toBe(true);
+    for (const bad of [" ", "a b", "a\u0000b", "a\n", "é", "​"])
+      expect(withItem({ provider_request_id: bad }), JSON.stringify(bad)).toBe(false);
+    expect(withItem({ provider_request_id: "chatcmpl-9fX_2.a:b" })).toBe(true);
+    for (const bad of ["", " ", "a\u0000b", "a b"])
+      expect(parse({ external_action_id: bad }), JSON.stringify(bad)).toBe(false);
+  });
+
+  it("keeps usage to information: no principal key, no money as a number, no NUL", () => {
+    expect(withItem({ usage: { input_tokens: 1200, model: "m-1", cached: true } })).toBe(true);
+    expect(withItem({ usage: { org_id: "x" } })).toBe(false);
+    expect(withItem({ usage: { agent_id: "y" } })).toBe(false);
+    expect(withItem({ usage: { tenant: "z" } })).toBe(false);
+    expect(withItem({ usage: { cost_micros: 5000000 } })).toBe(false);
+    expect(withItem({ usage: { cost_micros: "5000000" } })).toBe(true);
+    expect(withItem({ usage: { cost_micros: "05" } })).toBe(false);
+    expect(withItem({ usage: { Model: "m" } })).toBe(false);
+    expect(withItem({ usage: { model: "a\u0000b" } })).toBe(false);
+    expect(withItem({ usage: { nested: { a: 1 } } })).toBe(false);
+  });
+
+  it("takes any string as a token: a wrong one is the server's generic 404, not a 400", () => {
+    for (const token of ["lrx1.k1.t1.1.m", "garbage", "x".repeat(5000), ""])
+      expect(parse({ token }), token.slice(0, 10)).toBe(true);
+    expect(ok(ReportResultRequest, { ...report, token: 12 })).toBe(false);
+  });
+
+  it("marks a duplicate item in the answer, and is strict on output", () => {
     const res = {
       action_id: ID,
       outcome: "succeeded",
       late: false,
       execution_status: "SUCCEEDED",
       evidence_level: "self_reported",
-      cost: { state: "reported", items: [{ ...item(1), duplicate: true }] },
+      cost: { state: "reported", items: [{ ...item, duplicate: true }] },
     };
-    expect(ReportResultResponse.safeParse(res).success).toBe(true);
-    expect(
-      ReportResultResponse.safeParse({ ...res, cost: { state: "reported", items: [item(1)] } })
-        .success,
-    ).toBe(false);
-  });
-});
-
-describe("operator resolution", () => {
-  it("requires a non-blank note to resolve an UNKNOWN", () => {
-    const resolve = (note: string) =>
-      ResolveUnknownRequest.safeParse({ resolution: "confirmed_executed", note });
-    expect(resolve("seen in the target").success).toBe(true);
-    expect(resolve("  ").success).toBe(false);
-  });
-});
-
-describe("budget check", () => {
-  const budget = {
-    budget_id: ID,
-    currency: "USD",
-    period: { start: "2026-12-01T00:00:00Z", end: "2027-01-01T00:00:00Z" },
-    limit_micros: "10000000",
-    spent_micros: "8341",
-    held_micros: "250000",
-    available_micros: "9741659",
-    blocked: false,
-    blocked_reason: null,
-  };
-
-  it("holds every amount as an integer string, a negative available after an overage included", () => {
-    expect(BudgetStatus.safeParse(budget).success).toBe(true);
-    expect(BudgetStatus.safeParse({ ...budget, available_micros: "-120000" }).success).toBe(true);
-    expect(BudgetStatus.safeParse({ ...budget, spent_micros: 8341 }).success).toBe(false);
-    expect(BudgetStatus.safeParse({ ...budget, held_micros: "0.25" }).success).toBe(false);
-  });
-
-  it("states whether it is blocked and why, and names no tenant", () => {
-    expect(
-      BudgetStatus.safeParse({ ...budget, blocked: true, blocked_reason: "overage" }).success,
-    ).toBe(true);
-    expect(BudgetStatus.safeParse({ ...budget, org_id: ID }).success).toBe(false);
+    expect(ok(ReportResultResponse, res)).toBe(true);
+    const missing = { ...res, cost: { state: "reported", items: [item] } };
+    expect(ok(ReportResultResponse, missing)).toBe(false);
+    expect(ok(ReportResultResponse, { ...res, receipt_url: "x" })).toBe(false);
   });
 });
 

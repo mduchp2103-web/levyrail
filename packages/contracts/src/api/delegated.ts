@@ -1,20 +1,26 @@
 import { z } from "zod";
 
 /**
- * Public request and response bodies of delegated mode (docs/api-spec-v1.md §4; ADR-006,
- * ADR-007, ADR-008). Requests are strict: an unknown key, a principal (`org_id`, `agent_id`, …)
- * included, fails. Money is always an integer string of micro-units (CLAUDE.md rule 1).
+ * Public request and response bodies of the delegated flow: propose, execution token, result
+ * report (docs/api-spec-v1.md §4.1–§4.3; ADR-006, ADR-007).
+ *
+ * - Requests are strict: an unknown key, a principal (`org_id`, `agent_id`, …) included, fails.
+ * - Response schemas are strict too, because the server uses them to check its own answer; the
+ *   OpenAPI document opens response objects so a client ignores fields it does not know
+ *   (spec §1.5, §1.9).
+ * - Money is an integer string of micro-units (CLAUDE.md rule 1), canonical: no sign on a
+ *   non-negative amount, no leading zero, at most 30 digits. Two spellings of one amount would
+ *   give two fingerprints and break an idempotent retry.
  */
 const Uuid = z.uuid();
 const Rfc3339 = z.iso.datetime({ offset: true });
 const Hash = z.string().regex(/^[0-9a-f]{64}$/);
-/** A signed amount in micro-units (1e-6) of a currency; never a JSON number. */
-const Micros = z.string().regex(/^-?[0-9]+$/);
-/** An amount that cannot be negative: an estimate, a threshold, a reported cost. */
-const NonNegativeMicros = z.string().regex(/^[0-9]+$/);
+/** An amount that cannot be negative: an estimate or a reported cost. */
+const NonNegativeMicros = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
 const Currency = z.string().regex(/^[A-Z]{3}$/);
 const ProviderId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/);
-const Note = z.string().min(1).max(1000);
+/** 1–255 printable ASCII characters, no space: the form of an id, so it never needs NFC. */
+const AsciiId = z.string().regex(/^[\x21-\x7E]{1,255}$/);
 
 export const EXECUTION_MODES = ["managed", "delegated"] as const;
 export const POLICY_DECISIONS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;
@@ -44,6 +50,8 @@ export const ProposeGenericActionRequest = z
     type: ActionTypeName,
     // `managed` parses so that a customer key gets `execution_mode_not_allowed`, not a 400.
     execution_mode: ExecutionMode.optional(),
+    // Any JSON object. The canonical rules (depth, size, integers only, NFC) are the server's
+    // `422 invalid_payload`; keys inside it are customer data, never read as a tenant or user.
     payload: z.record(z.string(), z.unknown()),
     estimate: Estimate,
     expires_at: Rfc3339,
@@ -80,15 +88,44 @@ export const ExecutionTokenResponse = z
 export type ExecutionTokenResponse = z.infer<typeof ExecutionTokenResponse>;
 
 // §4.3 Result report.
+const USAGE_KEY = /^[a-z][a-z0-9_]{0,63}$/;
+/** Keys that name a tenant or a user are never information (spec §1.4). */
+const PRINCIPAL_KEYS = new Set([
+  "org_id",
+  "client_id",
+  "agent_id",
+  "user_id",
+  "tenant",
+  "tenant_id",
+]);
 const Usage = z
-  .record(z.string().min(1).max(64), z.union([z.string().max(256), z.number().int(), z.boolean()]))
-  .refine((u) => Object.keys(u).length <= 32, { message: "at most 32 usage entries" });
-const ProviderRequestId = z.string().min(1).max(255);
+  .record(
+    z.string().regex(USAGE_KEY),
+    z.union([
+      z
+        .string()
+        .max(256)
+        .regex(/^[^\p{Cc}]*$/u),
+      z.number().int(),
+      z.boolean(),
+    ]),
+  )
+  .refine((u) => Object.keys(u).length <= 32, { message: "at most 32 usage entries" })
+  .refine((u) => Object.keys(u).every((k) => !PRINCIPAL_KEYS.has(k)), {
+    message: "usage must not name a tenant or a user",
+  })
+  .refine(
+    (u) =>
+      Object.entries(u).every(
+        ([k, v]) => !k.endsWith("_micros") || NonNegativeMicros.safeParse(v).success,
+      ),
+    { message: "a *_micros entry is a canonical integer string, never a number" },
+  );
 
 export const ReportedCostItem = z
   .object({
     provider_id: ProviderId,
-    provider_request_id: ProviderRequestId,
+    provider_request_id: AsciiId,
     amount_micros: NonNegativeMicros,
     usage: Usage.optional(),
   })
@@ -103,9 +140,11 @@ export type ReportedCost = z.infer<typeof ReportedCost>;
 
 export const ReportResultRequest = z
   .object({
-    token: ExecutionToken,
+    // Any string: a token that is not the action's own is the generic 404 (spec §4.3), so the
+    // schema must not turn a malformed or oversized token into a 400.
+    token: z.string(),
     outcome: z.enum(["succeeded", "failed", "unknown"]),
-    external_action_id: z.string().min(1).max(255).optional(),
+    external_action_id: AsciiId.optional(),
     cost: ReportedCost,
   })
   .strict();
@@ -127,7 +166,7 @@ export const ReportResultResponse = z
             z
               .object({
                 provider_id: ProviderId,
-                provider_request_id: ProviderRequestId,
+                provider_request_id: AsciiId,
                 amount_micros: NonNegativeMicros,
                 duplicate: z.boolean(),
               })
@@ -139,33 +178,3 @@ export const ReportResultResponse = z
   })
   .strict();
 export type ReportResultResponse = z.infer<typeof ReportResultResponse>;
-
-// §4.4 Budget check.
-export const BudgetStatus = z
-  .object({
-    budget_id: Uuid,
-    currency: Currency,
-    period: z.object({ start: Rfc3339, end: Rfc3339 }).strict(),
-    limit_micros: Micros,
-    spent_micros: Micros,
-    held_micros: Micros,
-    available_micros: Micros,
-    blocked: z.boolean(),
-    blocked_reason: z.string().nullable(),
-  })
-  .strict();
-export type BudgetStatus = z.infer<typeof BudgetStatus>;
-
-// §4.7 Operator resolution of an UNKNOWN.
-export const ResolveUnknownRequest = z
-  .object({
-    resolution: z.enum(["confirmed_not_written", "confirmed_executed"]),
-    note: Note.refine((n) => n.trim() !== "", { message: "note must not be blank" }),
-  })
-  .strict();
-export type ResolveUnknownRequest = z.infer<typeof ResolveUnknownRequest>;
-
-export const ResolveUnknownResponse = z
-  .object({ action_id: Uuid, execution_status: ExecutionStatus, evidence_level: EvidenceLevel })
-  .strict();
-export type ResolveUnknownResponse = z.infer<typeof ResolveUnknownResponse>;
