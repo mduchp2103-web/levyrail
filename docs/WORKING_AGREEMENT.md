@@ -78,13 +78,15 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 ## 4b. Cổng của PR `core` từ 29/11/2026 (founder quyết)
 
-Codex hết hạn mức tới 1/12 08:58 và gói Plus không đủ cho cổng `core`, nên **C4 là cổng review của PR nhãn `core`**, thay Codex. Điều kiện, đủ cả năm:
+Codex hết hạn mức tới 1/12 08:58 và gói Plus không đủ cho cổng `core`, nên **C4 là cổng review của PR nhãn `core`**, thay Codex (chỉnh Brief 34, founder 29/11 chiều). C4 cũng là cổng của mọi PR code khác của C2, C3. **C4 không review PR của chính mình**: PR của C4 chỉ có test hoặc docs, tác giả merge khi CI xanh (§4). Điều kiện cho PR `core`, đủ cả năm:
 
-1. **Model khác.** Phiên C4 chạy model khác phiên tác giả (ví dụ C1 chạy Fable thì C4 chạy Opus). Review ghi model của C4 và của tác giả.
+1. **Model khác.** Phiên C4 chạy model khác C1 (founder), và C4 áp cùng điều kiện cho PR `core` của C2: model khác tác giả. Review ghi model của C4 và của tác giả. Khi không đạt, PR chờ và C4 ghi câu hỏi cho founder.
 2. **Đúng head, đủ bộ.** C4 checkout đúng head SHA và chạy `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, bộ test của CI, cùng `tests/adversarial` và `tests/critical` trên **PostgreSQL 17**. Review ghi kết quả từng lệnh.
 3. **Adversarial cases.** Review có mục "Adversarial cases" (kịch bản + kết quả mong đợi). C4 tự viết thành test trong `tests/critical` và chạy trên đúng head trước khi kết luận; ca đỏ là finding. PR test đó merge sau PR được review.
 4. **Kết luận.** `No blocking findings at <SHA>` chỉ khi đúng; luật còn hiệu lực sau khi merge `main` (§4) giữ nguyên.
-5. **Codex audit sau merge.** Khi có hạn mức, Codex audit theo đợt mọi PR `core` đã merge từ lần audit trước. Finding blocking: C1 (hoặc chủ vùng) sửa ngay, C4 ghi `docs/escapes.md`. **Trước khi deploy staging (từ 18/12), mọi PR `core` phải đã qua Codex audit.** C4 giữ danh sách PR `core` chưa audit trong file progress của mình.
+5. **Codex audit sau merge,** theo đợt, từ 1/12: mọi PR `core` đã merge từ lần audit trước. Finding blocking của Codex trên PR đã merge: C1 (hoặc chủ vùng) sửa **trước mọi việc khác** và ghi vào `docs/escapes.md` trong PR sửa (founder giao; C4 vẫn giữ file và thêm mục checklist). **Trước khi deploy staging (từ 18/12), mọi PR `core` phải đã qua Codex audit.** C4 giữ danh sách PR `core` chưa audit trong file progress của mình.
+
+Nhịp của C1 (chỉnh Brief 34, mục A7): PR `core` chờ C4, không chờ Codex. C1 gom 1–2 PR `core` mỗi ngày và chỉ gắn nhãn khi CI đã xanh.
 
 ## 4a. Quy tắc review (R1–R6)
 

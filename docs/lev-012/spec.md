@@ -64,7 +64,7 @@ receipt fields.
   the columns that only the event trigger may change. `target_kind` and `execution_mode` are
   immutable like every other column.
 - `apply_action_event` computes `evidence_level` after applying the event (ADR-007 §2.8):
-  `verified` if verification is `VERIFIED`; else `observed` if execution is `SUCCEEDED` or
+  `verified` if verification is `VERIFIED` and execution is `SUCCEEDED`; else `observed` if execution is `SUCCEEDED` or
   `FAILED` and the event that set it has source `dispatch` or `reconcile`; else `self_reported`
   if that event has source `report` or `operator`; else `NULL`. (Reports that do not move the
   axis arrive with S4, which extends the rule to "a report row exists".)

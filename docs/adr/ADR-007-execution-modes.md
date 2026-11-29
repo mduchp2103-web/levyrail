@@ -181,11 +181,15 @@ application code:
 
 | Value           | Rule (first that applies)                                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `verified`      | Verification is `VERIFIED` (stored evidence from an independent read, rule 6).                                     |
+| `verified`      | Verification is `VERIFIED` **and execution is `SUCCEEDED`** (stored evidence from an independent read, rule 6).    |
 | `observed`      | Execution is `SUCCEEDED` or `FAILED` and that outcome came from Levyrail itself: source `dispatch` or `reconcile`. |
 | `self_reported` | A customer report or an operator decision exists.                                                                  |
 | null            | None of the above (nothing executed yet, or `UNKNOWN` with no report).                                             |
 
+- `verified` is a statement about an executed effect. An action that has not executed, or whose
+  execution is `UNKNOWN` or `FAILED`, is never `verified`, whatever its verification status
+  (C4 review of #183; the missing execution precondition of the verification axis itself is
+  issue #193).
 - It follows the verification axis down as well as up: a later re-verify that fails removes
   `verified`.
 - It is independent of the execution status: `SUCCEEDED` + `self_reported` means "the customer
