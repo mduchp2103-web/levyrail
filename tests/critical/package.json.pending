@@ -1,0 +1,19 @@
+{
+  "name": "@levyrail/critical",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "@levyrail/db": "workspace:*",
+    "@levyrail/wordpress-fake": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}
