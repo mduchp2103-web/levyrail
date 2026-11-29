@@ -524,6 +524,8 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  tests/e2e: {}
+
 packages:
 
   '@adraffy/ens-normalize@1.11.1':
