@@ -24,15 +24,22 @@ export interface WorkerHeartbeat {
   readonly workerId: string;
   readonly releaseSha: string;
   readonly seenAt: Date;
+  /** Milliseconds since the heartbeat, measured on the database clock. */
+  readonly ageMs: number;
 }
 
 /** The most recent heartbeat of any worker, or null when none was ever written. */
 export async function latestWorkerHeartbeat(db: Db): Promise<WorkerHeartbeat | null> {
-  const [r] = await rows<{ worker_id: string; release_sha: string; seen_at: Date | string }>(
-    db,
-    sql`select worker_id, release_sha, seen_at from latest_worker_heartbeat()`,
-  );
-  return r === undefined
-    ? null
-    : { workerId: r.worker_id, releaseSha: r.release_sha, seenAt: new Date(r.seen_at) };
+  const [r] = await rows<{
+    worker_id: string;
+    release_sha: string;
+    seen_at: Date | string;
+    age_ms: string | number | bigint;
+  }>(db, sql`select worker_id, release_sha, seen_at, age_ms from latest_worker_heartbeat()`);
+  if (r === undefined) return null;
+  const seenAt = new Date(r.seen_at);
+  const ageMs = Number(r.age_ms);
+  if (Number.isNaN(seenAt.getTime()) || !Number.isSafeInteger(ageMs))
+    throw new Error("latest_worker_heartbeat returned an unreadable row");
+  return { workerId: r.worker_id, releaseSha: r.release_sha, seenAt, ageMs };
 }

@@ -103,16 +103,99 @@ describePg("schema version and worker heartbeat (0025, real Postgres)", () => {
       await expectDbError(app.execute(q), /permission denied/);
   });
 
+  it("a temporary object named like the table cannot redirect the functions or run code as their owner", async () => {
+    // The runtime role may create temporary objects, and pg_temp is searched first unless the
+    // function's search_path lists it (independent review of 0025). One connection throughout:
+    // temporary objects belong to the session.
+    await workerHeartbeat(app, "real-worker", "dev");
+    const owner = (await queryRows<{ u: string }>(pgx.admin, sql`select current_user as u`))[0]?.u;
+    const shadows = [
+      sql`create temp table worker_heartbeats (worker_id text primary key, release_sha text, seen_at timestamptz)`,
+      sql`create temp view worker_heartbeats as
+            select pg_temp.who() as worker_id, 'dev'::text as release_sha, now() + interval '1 year' as seen_at`,
+    ];
+    for (const shadow of shadows) {
+      const seen = await app.transaction(async (tx) => {
+        await tx.execute(sql`create temp table who_ran (who text) on commit drop`);
+        await tx.execute(
+          sql`create function pg_temp.who() returns text language plpgsql as
+              $f$ begin insert into who_ran values (current_user); return 'forged'; end $f$`,
+        );
+        await tx.execute(
+          sql`create function pg_temp.who_trg() returns trigger language plpgsql as
+              $f$ begin insert into who_ran values (current_user); return new; end $f$`,
+        );
+        await tx.execute(shadow);
+        if (shadow === shadows[0]) {
+          await tx.execute(
+            sql`create trigger t before insert on pg_temp.worker_heartbeats
+                for each row execute function pg_temp.who_trg()`,
+          );
+          await tx.execute(
+            sql`insert into pg_temp.worker_heartbeats values ('forged', 'not checked', now() + interval '1 year')`,
+          );
+          await tx.execute(sql`delete from who_ran`);
+        }
+        await workerHeartbeat(tx, "real-worker", "dev");
+        const latest = await latestWorkerHeartbeat(tx);
+        const ran = await queryRows<{ who: string }>(tx, sql`select who from who_ran`);
+        await tx.execute(sql`drop function pg_temp.who() cascade`);
+        await tx.execute(sql`drop function pg_temp.who_trg() cascade`);
+        await tx.execute(sql`drop table if exists pg_temp.worker_heartbeats`);
+        return { latest, ran: ran.map((r) => r.who) };
+      });
+      expect(seen.latest?.workerId).toBe("real-worker");
+      expect(seen.latest?.seenAt.getTime()).toBeLessThan(Date.now() + 3_600_000);
+      // Nothing of the caller's ran inside the functions, least of all as the owner.
+      expect(seen.ran).not.toContain(owner);
+      expect(seen.ran).toEqual([]);
+    }
+  });
+
+  it("only levyrail_app may execute the three functions; every one pins pg_temp last", async () => {
+    const fns = await queryRows<{ name: string; config: string[] | null; grantees: string[] }>(
+      pgx.admin,
+      sql`select p.proname as name, p.proconfig::text[] as config,
+                 array(select coalesce(r.rolname, 'PUBLIC') from aclexplode(p.proacl) a
+                       left join pg_roles r on r.oid = a.grantee
+                       where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner order by 1)::text[] as grantees
+          from pg_proc p
+          where p.proname in ('levyrail_schema_version', 'worker_heartbeat', 'latest_worker_heartbeat')
+          order by 1`,
+    );
+    expect(fns.map((f) => f.name)).toEqual([
+      "latest_worker_heartbeat",
+      "levyrail_schema_version",
+      "worker_heartbeat",
+    ]);
+    for (const f of fns) {
+      expect(f.grantees).toEqual(["levyrail_app"]);
+      expect((f.config ?? []).join(";")).toMatch(/search_path=pg_catalog(, public)?, pg_temp$/);
+    }
+  });
+
   it("rows not seen for 7 days are removed by the next heartbeat", async () => {
     await pgx.admin.execute(
       sql`insert into worker_heartbeats (worker_id, release_sha, seen_at)
           values ('old', 'dev', now() - interval '8 days'), ('recent', 'dev', now() - interval '6 days')`,
     );
-    await workerHeartbeat(app, "worker-1", "dev");
-    const all = await queryRows<{ worker_id: string }>(
-      pgx.admin,
-      sql`select worker_id from worker_heartbeats order by worker_id`,
-    );
-    expect(all.map((r) => r.worker_id)).toEqual(["recent", "worker-1", "worker-2"]);
+    await workerHeartbeat(app, "pruner", "dev");
+    const kept = (
+      await queryRows<{ worker_id: string }>(
+        pgx.admin,
+        sql`select worker_id from worker_heartbeats`,
+      )
+    ).map((r) => r.worker_id);
+    expect(kept).toContain("recent");
+    expect(kept).toContain("pruner");
+    expect(kept).not.toContain("old");
+  });
+
+  it("the age comes from the database clock", async () => {
+    await workerHeartbeat(app, "aged", "dev");
+    const latest = await latestWorkerHeartbeat(app);
+    expect(latest?.workerId).toBe("aged");
+    expect(latest?.ageMs).toBeGreaterThanOrEqual(0);
+    expect(latest?.ageMs).toBeLessThan(60_000);
   });
 });

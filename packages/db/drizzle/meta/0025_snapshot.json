@@ -1,5 +1,5 @@
 {
-  "id": "c5f780b5-73a9-4263-bb7d-de53511ce127",
+  "id": "d11a5737-0a2a-4e1e-bc23-e4d6a722e97a",
   "prevId": "c97e716f-d7ce-44c2-a7fa-e307f596ca45",
   "version": "7",
   "dialect": "postgresql",
@@ -7983,7 +7983,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "worker_heartbeats_seen_at_idx": {
+          "name": "worker_heartbeats_seen_at_idx",
+          "columns": [
+            {
+              "expression": "seen_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

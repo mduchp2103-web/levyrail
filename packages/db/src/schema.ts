@@ -1919,6 +1919,7 @@ export const workerHeartbeats = pgTable(
       "worker_heartbeats_release_sha_format",
       sql`${t.releaseSha} = 'dev' OR ${t.releaseSha} ~ '^[0-9a-f]{7,40}$'`,
     ),
+    index("worker_heartbeats_seen_at_idx").on(t.seenAt),
   ],
 );
 
