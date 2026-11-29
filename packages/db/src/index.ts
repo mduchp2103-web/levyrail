@@ -15,3 +15,4 @@ export * from "./actions/index.js";
 export * from "./jobs/index.js";
 export * from "./verify/index.js";
 export * from "./health.js";
+export * from "./auth/index.js";
