@@ -94,6 +94,7 @@ describe("role rules (spec LEV-005 §1.3)", () => {
     admin_groups: "0",
     settings: [],
     owned: "0",
+    direct_privileges: "0",
   };
   const login: RoleFacts = {
     ...base,
@@ -120,6 +121,7 @@ describe("role rules (spec LEV-005 §1.3)", () => {
       [{ groups: [] }, /member of levyrail_app only/],
       [{ admin_groups: "1" }, /ADMIN OPTION/],
       [{ owned: "1" }, /owns database objects/],
+      [{ direct_privileges: "2" }, /has direct privileges/],
       [{ settings: [] }, /single setting/],
       [{ settings: ["0:role=levyrail_app", "16384:role=owner"] }, /single setting/],
       [{ settings: ["0:role=owner"] }, /single setting/],
