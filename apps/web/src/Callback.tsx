@@ -7,6 +7,22 @@ export interface SignedIn {
   readonly expires_at: string;
 }
 
+const text = (o: unknown, key: string): boolean =>
+  typeof o === "object" && o !== null && typeof (o as Record<string, unknown>)[key] === "string";
+
+function isSignedIn(a: unknown): a is SignedIn {
+  if (typeof a !== "object" || a === null) return false;
+  const { user, org } = a as { user?: unknown; org?: unknown };
+  return (
+    text(user, "id") &&
+    text(user, "display_name") &&
+    text(user, "email") &&
+    text(org, "id") &&
+    text(org, "name") &&
+    text(a, "expires_at")
+  );
+}
+
 /**
  * `/auth/callback#token=…` (ADR-005 §2.1). The token is in the fragment, so it never reaches a
  * server; the page removes it from the address bar before posting it, and posts it once.
@@ -32,12 +48,22 @@ export function Callback({
     }
     api.resetScope();
     api
-      .request<SignedIn>("POST", "/v1/auth/magic-link/verify", { token })
-      .then(onSignedIn)
+      .request<unknown>("POST", "/v1/auth/magic-link/verify", { token })
+      .then((answer) => {
+        // The client does not check shapes; only a real session may reach the signed-in state.
+        if (isSignedIn(answer)) onSignedIn(answer);
+        else setError("Sign-in failed. Please request a new link.");
+      })
       .catch((err: unknown) => {
-        const code = err instanceof ApiProblem ? err.problem.code : "network";
+        if (!(err instanceof ApiProblem)) {
+          // Nothing was checked or used: the request never got an answer.
+          setError(
+            "Could not reach Levyrail. Open the link from your e-mail again, or request a new one.",
+          );
+          return;
+        }
         setError(
-          code === "account_locked"
+          err.problem.code === "account_locked"
             ? "This account is locked. Contact support."
             : "This sign-in link is invalid, expired or already used. Please request a new one.",
         );

@@ -94,6 +94,38 @@ describe("magic-link callback (ADR-005 §2.1)", () => {
     expect(signedIn).toBe(0);
   });
 
+  it("an answer that is not a session does not sign in (C4 review of #198)", async () => {
+    window.history.replaceState(null, "", "/auth/callback#token=tok");
+    for (const answer of [
+      {},
+      { user: { email: "a@example.com" } },
+      { user: {}, org: { name: 1 } },
+    ]) {
+      const api = recordingApi(() => answer);
+      let signedIn = 0;
+      window.history.replaceState(null, "", "/auth/callback#token=tok");
+      render(<Callback api={api} onSignedIn={() => (signedIn += 1)} />);
+      await screen.findByRole("alert");
+      expect(signedIn).toBe(0);
+      cleanup();
+    }
+  });
+
+  it("a network failure does not claim the link was used (C4 review of #198)", async () => {
+    window.history.replaceState(null, "", "/auth/callback#token=tok");
+    const api = recordingApi(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    let signedIn = 0;
+    render(<Callback api={api} onSignedIn={() => (signedIn += 1)} />);
+    const text = (await screen.findByRole("alert")).textContent;
+    expect(text).toMatch(/Could not reach Levyrail/);
+    expect(text).not.toMatch(/already used/);
+    expect(api.calls.length).toBe(1);
+    expect(window.location.href).not.toContain("tok");
+    expect(signedIn).toBe(0);
+  });
+
   it("no token → no request", async () => {
     window.history.replaceState(null, "", "/auth/callback");
     const api = recordingApi(() => ({}));
