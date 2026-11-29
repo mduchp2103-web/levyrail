@@ -21,43 +21,45 @@ jobs:
   check:
     if: github.event_name == 'push' || github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'run-ci')
     runs-on: ubuntu-latest
-    services:
-      # Real Postgres for the *.pg.test.ts group (roles, row-level security, concurrency).
-      # Started once per run.
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
       # Type-aware ESLint over the whole monorepo needs more than Node's default ~2 GB heap.
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      # A PR whose files are all docs (docs/**, briefs/**, any *.md) passes without the heavy
-      # steps. If the file list cannot be read, the heavy steps run.
+      # What this run must do (founder decision of 29/11, issue #218):
+      # - heavy=false: every file is docs (docs/**, briefs/**, any *.md); lint, typecheck and
+      #   tests are skipped.
+      # - full=true: a push to main, a file outside the known package folders (root config,
+      #   lockfile, workflows), or any package that is not on the database-free list below.
+      #   Then Postgres starts and every test suite runs, tests/adversarial and tests/critical
+      #   included. This is the default whenever the file list cannot be read.
+      # - full=false: every code file is under a database-free folder. Lint and typecheck still
+      #   cover the whole repository; only the tests of those folders run, without Postgres.
+      # The database-free list holds only folders whose tests never need Postgres and that no
+      # other test imports by path (checked when this list was written; extend it with care).
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          full() { echo "heavy=true" >> "$GITHUB_OUTPUT"; echo "full=true" >> "$GITHUB_OUTPUT"; echo "Full run: $1"; exit 0; }
+          if [ "${{ github.event_name }}" = "push" ]; then full "push to main"; fi
           if ! files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename'); then
-            echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0
+            full "the PR's file list could not be read"
           fi
           code=$(printf '%s\n' "$files" | grep -Ev '^(docs/|briefs/)|\.md$' | grep -v '^$' || true)
           if [ -z "$code" ]; then
             echo "heavy=false" >> "$GITHUB_OUTPUT"
             echo "Docs-only PR: lint, typecheck and tests skipped."
-          else
-            echo "heavy=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          safe='^(apps/web|packages/model-gateway|packages/scenarios|tests/contract)/'
+          other=$(printf '%s\n' "$code" | grep -Ev "$safe" || true)
+          if [ -n "$other" ]; then full "a file outside the database-free folders: $(printf '%s\n' "$other" | head -n 1)"; fi
+          dirs=$(printf '%s\n' "$code" | cut -d/ -f1-2 | sort -u | tr '\n' ' ')
+          echo "heavy=true" >> "$GITHUB_OUTPUT"
+          echo "full=false" >> "$GITHUB_OUTPUT"
+          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
+          echo "Database-free PR: tests of $dirs only, no Postgres."
       - if: steps.scope.outputs.heavy == 'true'
         uses: actions/checkout@v5
       - if: steps.scope.outputs.heavy == 'true'
@@ -67,18 +69,54 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm # pnpm store cached between runs
+      # Postgres 17 for the *.pg.test.ts group, tests/adversarial and tests/critical: started only
+      # on a full run, from an image cached between runs (refreshed every month).
+      - id: pgkey
+        if: steps.scope.outputs.full == 'true'
+        run: echo "key=postgres-17-${{ runner.os }}-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - id: pgcache
+        if: steps.scope.outputs.full == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/pg-image/postgres-17.tar
+          key: ${{ steps.pgkey.outputs.key }}
+      - if: steps.scope.outputs.full == 'true'
+        run: |
+          mkdir -p ~/pg-image
+          if [ -f ~/pg-image/postgres-17.tar ]; then
+            docker load -i ~/pg-image/postgres-17.tar
+          else
+            docker pull postgres:17
+            docker save postgres:17 -o ~/pg-image/postgres-17.tar
+          fi
+          docker run -d --name postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17 -c max_connections=500
       - if: steps.scope.outputs.heavy == 'true'
         run: pnpm install --frozen-lockfile
       - if: steps.scope.outputs.heavy == 'true'
         run: pnpm lint
       - if: steps.scope.outputs.heavy == 'true'
         run: pnpm typecheck
+      - if: steps.scope.outputs.full == 'true'
+        run: |
+          for i in $(seq 1 60); do docker exec postgres pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
+          docker exec postgres pg_isready -U postgres
       # The tax packages (archived in LEV-005, ADR-001 §11–§12) are still linted and type-checked
       # because live code imports them, but their own test suites no longer run in CI.
-      - if: steps.scope.outputs.heavy == 'true'
+      # Kept in dependency order on purpose: --no-sort saved ~10% locally but ran the CPU-heavy
+      # property tests of packages/db next to other suites and made them time out.
+      - if: steps.scope.outputs.full == 'true'
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: >-
           pnpm -r --if-present --filter '!levyrail'
           --filter '!@levyrail/core' --filter '!@levyrail/knowledge'
           --filter '!@levyrail/quote-service' --filter '!@levyrail/taxid'
           --filter '!@levyrail/fx' --filter '!@levyrail/x402-middleware'
           test
+      - if: steps.scope.outputs.heavy == 'true' && steps.scope.outputs.full == 'false'
+        env:
+          DIRS: ${{ steps.scope.outputs.dirs }}
+        run: |
+          args=()
+          for d in $DIRS; do args+=(--filter "./$d"); done
+          pnpm -r --if-present "${args[@]}" test
