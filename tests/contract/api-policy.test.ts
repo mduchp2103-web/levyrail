@@ -213,6 +213,39 @@ describe("policy document", () => {
     bad.push("https://x.example:/", "https://x.example:99999999/");
     for (const b of bad) expect(prefix([b]), JSON.stringify(b)).toBe(false);
     expect(prefix([])).toBe(false);
+    // A port outside 1-65535 can never match: on a DENY rule that is a silent hole (C2 review).
+    for (const b of [
+      "https://a.com:99999/x",
+      "https://a.com:0/x",
+      "https://a.com:65536/",
+      "https://a.com:08080/",
+    ])
+      expect(prefix([b]), b).toBe(false);
+    for (const g of [
+      "https://a.com:1/",
+      "https://a.com:8443/x",
+      "https://a.com:65535/",
+      "http://a.com:80",
+    ])
+      expect(prefix([g]), g).toBe(true);
+    // A percent-escape is a percent sign and two hex digits, or it is refused: parsers disagree on
+    // the rest, so one side would match something the other does not.
+    for (const b of [
+      "https://a.com/%zz",
+      "https://a.com/%2",
+      "https://a.com/a%",
+      "https://a.com/%",
+      "https://a.com/%%20",
+      "https://a.com/%g1",
+    ])
+      expect(prefix([b]), b).toBe(false);
+    for (const g of [
+      "https://a.com/a%20b",
+      "https://a.com/%E2%82%AC",
+      "https://a.com/a%2Cb",
+      "https://a.com/%e2%82%ac",
+    ])
+      expect(prefix([g]), g).toBe(true);
     // An empty path segment ("//") would need its own normalisation rule on both sides: refused.
     for (const b of ["https://a.com//admin", "https://a.com/a//b", "https://a.com//"])
       expect(prefix([b]), b).toBe(false);
