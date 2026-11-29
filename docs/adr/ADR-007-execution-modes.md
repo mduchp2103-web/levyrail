@@ -260,6 +260,10 @@ Real PostgreSQL, two tenants and two sites; the API tests run against the routes
 
 ## 6. Expected migrations
 
+> The numbers below are the brief's. `docs/lev-012/spec.md` §1 splits the work into five
+> migrations (0024 generic actions, 0025 policies, 0026 kill switch, 0027 execution tokens and
+> reports, 0028 cost write paths); that table is the reference for which migration carries what.
+
 **0024** (with ADR-006 and ADR-008):
 
 - `actions`: `execution_mode` (constant default `managed` for existing rows), `evidence_level`
