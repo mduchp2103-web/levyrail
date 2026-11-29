@@ -1,28 +1,155 @@
-import { useMemo, useState } from "react";
-import { createApiClient } from "./api.js";
-import { Callback, type SignedIn } from "./Callback.js";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
+import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
+import { createPlannedApi } from "./planned.js";
+import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
-import { turnstileCheck } from "./turnstile.js";
+import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 
-/** The routes of the scaffold. Onboarding, approvals and receipts arrive in the next PRs. */
-export function App() {
-  const api = useMemo(() => createApiClient(), []);
-  const [session, setSession] = useState<SignedIn | null>(null);
-  const path = window.location.pathname;
-  if (session !== null)
+type State =
+  | { readonly kind: "loading" }
+  | { readonly kind: "unreachable" }
+  | { readonly kind: "signed-out" }
+  | { readonly kind: "signed-in"; readonly session: SignedIn };
+
+/** Every request goes through this: a 401 means the session ended (expired, revoked, signed out). */
+function endingSessionOn401(client: ApiClient, onEnded: () => void): ApiClient {
+  return {
+    resetScope: () => {
+      client.resetScope();
+    },
+    request: async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      try {
+        return await client.request<T>(method, path, body);
+      } catch (err) {
+        if (err instanceof ApiProblem && err.problem.status === 401) onEnded();
+        throw err;
+      }
+    },
+  };
+}
+
+export interface AppProps {
+  /** Tests pass their own; the browser uses same-origin fetch and the CSRF cookie. */
+  readonly client?: ApiClient;
+  readonly humanCheck?: HumanCheck;
+}
+
+/**
+ * Session and routes. Who is signed in is asked of the API on every load (`GET /v1/session`,
+ * ADR-005 §2.3): the browser keeps no session of its own. On sign-in, sign-out or a session that
+ * ended, the client scope is reset so an answer issued under the previous tenant is discarded,
+ * and the signed-in screens are remounted so nothing of that tenant stays on the page (ADR-002).
+ */
+export function App({ client, humanCheck }: AppProps) {
+  const base = useMemo(() => client ?? createApiClient(), [client]);
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const path = usePath();
+
+  const end = useCallback(() => {
+    base.resetScope();
+    setState({ kind: "signed-out" });
+  }, [base]);
+  const api = useMemo(() => endingSessionOn401(base, end), [base, end]);
+  const planned = useMemo(() => createPlannedApi(api), [api]);
+
+  const load = useCallback(() => {
+    setState({ kind: "loading" });
+    planned.getSession().then(
+      (session) => {
+        if (isSignedIn(session)) setState({ kind: "signed-in", session });
+        else setState({ kind: "unreachable" });
+      },
+      (err: unknown) => {
+        // A 401 already ended the session above; an answer from a previous scope is not ours.
+        if (err instanceof ApiProblem && err.problem.status === 401) return;
+        setState((s) => (s.kind === "loading" ? { kind: "unreachable" } : s));
+      },
+    );
+  }, [planned]);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    // The callback page signs in by itself; asking first would only answer 401.
+    if (window.location.pathname === "/auth/callback") setState({ kind: "signed-out" });
+    else load();
+  }, [load]);
+
+  const signedIn = useCallback(
+    (session: SignedIn) => {
+      base.resetScope();
+      setSignOutFailed(false);
+      setState({ kind: "signed-in", session });
+      navigate("/");
+    },
+    [base],
+  );
+
+  async function signOut() {
+    setSignOutFailed(false);
+    try {
+      await planned.deleteSession();
+    } catch (err) {
+      if (!(err instanceof ApiProblem && err.problem.status === 401)) {
+        // Not confirmed by the server: the session may still be live, so do not pretend.
+        setSignOutFailed(true);
+        return;
+      }
+    }
+    end();
+    navigate("/");
+  }
+
+  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "unreachable")
     return (
       <main>
-        <p>
-          Signed in as {session.user.email} · {session.org.name}
-        </p>
+        <p role="alert">Could not reach Levyrail.</p>
+        <button type="button" onClick={load}>
+          Try again
+        </button>
       </main>
     );
-  if (path === "/auth/callback") return <Callback api={api} onSignedIn={setSession} />;
-  const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
+  if (state.kind === "signed-out") {
+    if (path === "/auth/callback") return <Callback api={api} onSignedIn={signedIn} />;
+    const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
+    return (
+      <SignIn
+        api={api}
+        humanCheck={
+          humanCheck ?? turnstileCheck(() => document.getElementById("human-check"), siteKey)
+        }
+      />
+    );
+  }
+  const { session } = state;
   return (
-    <SignIn
-      api={api}
-      humanCheck={turnstileCheck(() => document.getElementById("human-check"), siteKey)}
-    />
+    <>
+      <header>
+        <Link to="/">Levyrail</Link>
+        <span>
+          Signed in as {session.user.email} · {session.org.name}
+        </span>
+        <button type="button" onClick={() => void signOut()}>
+          Sign out
+        </button>
+        {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
+      </header>
+      {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
+      <main key={`${session.org.id}:${session.user.id}`}>{route(path)}</main>
+    </>
+  );
+}
+
+/** Screens arrive in the next PRs (work queue, action detail, receipt, keys, usage). */
+function route(path: string): ReactNode {
+  if (path === "/") return <h1>Approvals</h1>;
+  return (
+    <p>
+      Page not found. <Link to="/">Back to approvals</Link>
+    </p>
   );
 }
