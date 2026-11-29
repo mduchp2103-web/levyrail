@@ -1,15 +1,16 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
 
 /**
  * Normalises an e-mail address (ADR-005 §2.1 step 3): trimmed, lower case, at most 254
- * characters, exactly one `@` with something on both sides, no whitespace or control character.
+ * bytes of UTF-8 (the database counts bytes), exactly one `@` with something on both sides, no whitespace or control character.
  * Sub-addresses (`+tag`) are kept. Returns null for anything else; the database applies the same
  * check again.
  */
 export function normalizeEmail(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const email = raw.trim().toLowerCase();
-  if (email.length < 3 || email.length > 254) return null;
+  if (email.length < 3 || Buffer.byteLength(email, "utf8") > 254) return null;
   // No whitespace, control or invisible format character anywhere.
   if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;
   const at = email.indexOf("@");
@@ -34,6 +35,8 @@ export function tokenHash(token: unknown): string | null {
  * hashed as an IP and as an e-mail never collides.
  */
 export function keyedHash(key: string, purpose: "ip" | "email", value: string): string {
+  // With a short or empty key the hash of an IPv4 address can be reversed by trying them all.
+  if (Buffer.byteLength(key, "utf8") < 32) throw new RangeError("the hash key is too short");
   return createHmac("sha256", key).update(`${purpose}\n${value}`, "utf8").digest("hex");
 }
 
@@ -49,12 +52,29 @@ export function clientIp(
   socketAddress: string | undefined,
   hops: number,
 ): string | null {
-  if (hops === 0) return socketAddress !== undefined && socketAddress !== "" ? socketAddress : null;
+  if (hops === 0) return canonicalIp(socketAddress);
   const chain = (forwardedFor ?? "")
     .split(",")
     .map((p) => p.trim())
     .filter((p) => p !== "");
-  const ip = chain[chain.length - hops];
-  // An address only: digits, hex, dots and colons. Anything else is not from our proxy.
-  return ip !== undefined && /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip.toLowerCase() : null;
+  return canonicalIp(chain[chain.length - hops]);
+}
+
+/**
+ * One textual form per address, or null when the string is not an IP address: an IPv4-mapped
+ * IPv6 address becomes its IPv4 form, IPv6 is lower case with zero runs compressed. Without this
+ * one client could have several hashes, and so several rate-limit buckets.
+ */
+export function canonicalIp(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const kind = isIP(raw);
+  if (kind === 4) return raw;
+  if (kind !== 6 || raw.includes("%")) return null;
+  // The URL parser canonicalises an IPv6 host (lower case, `::`, mapped IPv4 as hex groups).
+  const host = new URL(`http://[${raw}]/`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mapped?.[1] === undefined || mapped[2] === undefined) return host;
+  const hi = Number.parseInt(mapped[1], 16);
+  const lo = Number.parseInt(mapped[2], 16);
+  return `${String(hi >> 8)}.${String(hi & 255)}.${String(lo >> 8)}.${String(lo & 255)}`;
 }

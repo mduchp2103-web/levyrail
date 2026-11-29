@@ -79,6 +79,32 @@ describe("clientIp behind trusted proxies", () => {
   });
 });
 
+// Independent review (opus) at 20d3535.
+describe("review fixes: byte length, key length, canonical addresses", () => {
+  it("the address limit is 254 bytes of UTF-8, as the database counts it", () => {
+    expect(normalizeEmail(`${"é".repeat(127)}@example.com`)).toBeNull(); // 139 chars, 266 bytes
+    expect(normalizeEmail(`${"é".repeat(100)}@example.com`)).not.toBeNull(); // 212 bytes
+    expect(normalizeEmail(`${"a".repeat(242)}@example.com`)).not.toBeNull(); // exactly 254
+    expect(normalizeEmail(`${"a".repeat(243)}@example.com`)).toBeNull();
+  });
+  it("a keyed hash refuses a key shorter than 32 bytes", () => {
+    for (const key of ["", "short", "k".repeat(31)])
+      expect(() => keyedHash(key, "ip", "203.0.113.7")).toThrow(RangeError);
+  });
+  it("one client address has one form: IPv4-mapped IPv6, case and zero runs are canonicalised", () => {
+    expect(clientIp("::ffff:203.0.113.7", "x", 1)).toBe("203.0.113.7");
+    expect(clientIp("::FFFF:203.0.113.7", "x", 1)).toBe("203.0.113.7");
+    expect(clientIp(undefined, "::ffff:203.0.113.7", 0)).toBe("203.0.113.7");
+    expect(clientIp("2001:0DB8:0000:0000:0000:0000:0000:0001", "x", 1)).toBe("2001:db8::1");
+    expect(clientIp("2001:db8::1", "x", 1)).toBe("2001:db8::1");
+  });
+  it("what is not an IP address is refused: a port, hex words, colons only", () => {
+    for (const bad of ["1.2.3.4:8080", "beef", "::::", "1.2.3", "999.1.1.1", "[::1]", "::1%eth0"])
+      expect([bad, clientIp(bad, "x", 1)]).toEqual([bad, null]);
+    expect(clientIp(undefined, "not-an-ip", 0)).toBeNull();
+  });
+});
+
 describe("e-mail", () => {
   it("the sign-in message carries the token only in the URL fragment and says nothing about the account", () => {
     const m = signInMessage("a@example.com", "https://app.example.com", "TOKEN");
