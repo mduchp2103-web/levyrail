@@ -55,8 +55,15 @@ export async function readReceipt(db: Db, orgId: string, actionId: string): Prom
     .select({ a: actions, w: workflows.id })
     .from(actions)
     .innerJoin(workflows, eq(workflows.id, actions.workflowId))
-    .where(and(eq(actions.orgId, orgId), eq(actions.id, actionId)));
+    .where(
+      and(eq(actions.orgId, orgId), eq(actions.id, actionId), eq(actions.targetKind, "cms_post")),
+    );
   if (a === undefined) throw new ActionError("not_found", "action not found");
+  // This receipt is the CMS one. `actions_target_shape` guarantees the three columns for
+  // cms_post; a generic action gets its receipt with the delegated routes (ADR-007 §2.2).
+  const { siteId, postId, draftVersion } = a.a;
+  if (siteId === null || postId === null || draftVersion === null)
+    throw new ActionError("not_found", "action not found");
   const [snap] = await db
     .select()
     .from(actionSnapshots)
@@ -76,7 +83,7 @@ export async function readReceipt(db: Db, orgId: string, actionId: string): Prom
     actionId: a.a.id,
     workflowId: a.w,
     type: a.a.type,
-    target: { siteId: a.a.siteId, postId: a.a.postId, draftVersion: a.a.draftVersion },
+    target: { siteId, postId, draftVersion },
     status: {
       authorization: a.a.authorizationStatus,
       execution: a.a.executionStatus,
