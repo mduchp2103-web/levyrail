@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { Currency, Hash, NonNegativeMicros, Rfc3339, Uuid, isObject } from "./common.js";
+import {
+  Currency,
+  Hash,
+  NonNegativeMicros,
+  OutRfc3339,
+  Rfc3339,
+  Uuid,
+  isObject,
+} from "./common.js";
 
 /**
  * Public request and response bodies of the delegated flow: propose, execution token, result
@@ -71,7 +79,7 @@ export const ProposeGenericActionResponse = z
     execution_mode: ExecutionMode,
     snapshot_schema: z.literal("levyrail.action.v1"),
     snapshot_hash: Hash,
-    expires_at: Rfc3339,
+    expires_at: OutRfc3339,
     policy: z
       .object({ version: z.number().int().min(1).nullable(), decision: PolicyDecision })
       .strict(),
@@ -91,7 +99,7 @@ export const ExecutionTokenResponse = z
   .object({
     action_id: Uuid,
     execution_token: ExecutionToken,
-    expires_at: Rfc3339,
+    expires_at: OutRfc3339,
     snapshot_hash: Hash,
   })
   .strict();

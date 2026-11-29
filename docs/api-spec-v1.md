@@ -521,7 +521,10 @@ Human key, scope `approvals:decide`, a user of the action's own org. Body: `{ "r
 delegated actions only. The note is **text a person can read**: at most 1000 characters counted
 after NFC and LF, well-formed Unicode, no control character except line feed and tab, and at
 least one letter, digit, punctuation mark or symbol (spaces, invisible characters, combining marks
-and fillers alone are blank); anything else is `400`. The same rule gives the kill switch's
+and fillers alone are blank). No bidirectional override or isolate (U+202A to U+202E, U+2066 to
+U+2069) and no tag character (U+E0000 to U+E007F) either: they let a note display something other
+than what is stored, or hide text from a reader. Right-to-left text itself is fine. Anything else
+is `400`. The same rule gives the kill switch's
 `reason` (at most 500). The server stores the text after `normalizeText`. Answers `200`
 `{ "action_id", "execution_status": "FAILED" | "SUCCEEDED", "evidence_level": "self_reported" }`
 (the operator's word, never `verified`); `409 not_unknown` when the action is not `UNKNOWN`. Nothing else leaves

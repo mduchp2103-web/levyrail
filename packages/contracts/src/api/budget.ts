@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Currency, OutMicros, OutSignedMicros, Rfc3339, Uuid, freeText } from "./common.js";
+import { Currency, OutMicros, OutRfc3339, OutSignedMicros, Uuid, freeText } from "./common.js";
 
 /** `GET /v1/budget` (docs/api-spec-v1.md §4.4; ADR-007 §2.7). A read: it holds nothing. */
 export const BudgetStatus = z
@@ -7,7 +7,7 @@ export const BudgetStatus = z
     budget_id: Uuid,
     currency: Currency,
     period: z
-      .object({ start: Rfc3339, end: Rfc3339 })
+      .object({ start: OutRfc3339, end: OutRfc3339 })
       .strict()
       // Compared as instants, to the millisecond: offsets and fractions are read, not compared as text.
       .refine((p) => Date.parse(p.end) > Date.parse(p.start), {

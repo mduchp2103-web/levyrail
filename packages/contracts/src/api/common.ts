@@ -3,7 +3,10 @@ import { normalizeText } from "../cms-snapshot.js";
 
 /** Primitives shared by the public schemas (docs/api-spec-v1.md §1.5). */
 export const Uuid = z.uuid();
+/** A time in a request: RFC 3339, an offset allowed. */
 export const Rfc3339 = z.iso.datetime({ offset: true });
+/** A time in an answer: UTC (`Z`) only, so the rule of spec §1.5 can be checked. */
+export const OutRfc3339 = z.iso.datetime();
 export const Hash = z.string().regex(/^[0-9a-f]{64}$/);
 export const Currency = z.string().regex(/^[A-Z]{3}$/);
 
@@ -25,12 +28,18 @@ export const isObject = (v: unknown): v is Record<string, unknown> =>
 
 /** Characters that render as nothing and are letters or symbols only to Unicode. */
 const FILLERS = /[\u115f\u1160\u3164\uffa0\u2800]/g;
+/**
+ * Bidirectional overrides and isolates (a note can display the opposite of what is stored) and
+ * the invisible tag block (a known way to hide text from a reader).
+ */
+const HIDING = /[\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/u;
 
 /**
  * Text a person reads: at most `max` characters counted after NFC and LF (spec §1.5); well-formed
  * Unicode (an unpaired surrogate cannot be stored); no control character except a line feed or a
  * tab (a NUL would be a database 500); and at least one letter, digit, punctuation mark or symbol,
- * so spaces, invisible format characters, combining marks and fillers alone are blank.
+ * so spaces, invisible format characters, combining marks and fillers alone are blank; and no
+ * bidirectional override or tag character, so what a reader sees is what is stored.
  *
  * It validates the normalised form and returns the text as received, like the existing
  * `normalizedLength` of action-api.ts: the route normalises with `normalizeText` before it stores
@@ -39,7 +48,7 @@ const FILLERS = /[\u115f\u1160\u3164\uffa0\u2800]/g;
 export const freeText = (max: number) =>
   z.string().refine(
     (s) => {
-      if (/\p{Cs}/u.test(s)) return false;
+      if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
       const text = normalizeText(s);
       return (
         Array.from(text).length <= max &&
