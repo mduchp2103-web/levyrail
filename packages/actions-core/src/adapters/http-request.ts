@@ -1,0 +1,168 @@
+import type { Json } from "@levyrail/contracts";
+import { type Adapter, AdapterPayloadError, type PlannedCheck } from "../adapter.js";
+import { ACTION_SNAPSHOT_SCHEMA, SnapshotError, checkedEstimate } from "../snapshot.js";
+
+export const HTTP_REQUEST_PAYLOAD_SCHEMA = "levyrail.http_request.v1";
+export const HTTP_CHECK = "http_check";
+export const HTTP_REQUEST_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
+
+/** Closed list (docs/lev-013/spec.md §4). The API answers each with `422 invalid_payload`. */
+export const HTTP_REQUEST_ERROR_CODES = [
+  "unknown_field",
+  "missing_field",
+  "invalid_method",
+  "invalid_url",
+  "invalid_summary",
+  "invalid_hash",
+  "invalid_verification",
+] as const;
+export type HttpRequestErrorCode = (typeof HTTP_REQUEST_ERROR_CODES)[number];
+
+const fail = (code: HttpRequestErrorCode, path: string): never => {
+  throw new AdapterPayloadError(code, path);
+};
+
+type Obj = { readonly [key: string]: Json };
+const isObj = (v: Json | undefined): v is Obj =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+
+function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
+  for (const k of Object.keys(o)) if (!allowed.includes(k)) fail("unknown_field", `${path}.${k}`);
+}
+
+const HEX64 = /^[0-9a-f]{64}$/;
+/** Code points, not UTF-16 units: the limits of the spec count characters. */
+const length = (s: string): number => {
+  let n = 0;
+  for (let i = 0; i < s.length; i++, n++) if ((s.codePointAt(i) ?? 0) > 0xffff) i++;
+  return n;
+};
+
+/**
+ * Characters the URL parser would silently drop or rewrite (controls, space, backslash) and the
+ * fragment mark: a URL that needs repair is refused, never repaired.
+ */
+const needsRepair = (s: string): boolean => {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f || c === 0x5c || c === 0x23) return true;
+  }
+  return false;
+};
+
+/** An absolute https URL, no userinfo, no fragment, at most 2 048 characters; returns the parsed URL. */
+function httpsUrl(v: Json | undefined, path: string, code: HttpRequestErrorCode): URL {
+  if (typeof v !== "string" || v.length > 2048 || needsRepair(v)) return fail(code, path);
+  // The parser accepts `https:x` and `https:///x` and invents a host: the authority must be written.
+  if (!/^https:\/\/[^/?]/i.test(v)) return fail(code, path);
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return fail(code, path);
+  }
+  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.hostname === "") {
+    return fail(code, path);
+  }
+  return u;
+}
+
+/** A host Levyrail may read anonymously: a DNS name with a dot; no IP literal, no localhost. */
+function isPublicDnsName(hostname: string): boolean {
+  if (hostname.startsWith("[") || /^[0-9.]+$/.test(hostname)) return false;
+  const name = hostname.endsWith(".") ? hostname.slice(0, -1) : hostname;
+  const labels = name.split(".");
+  if (labels.length < 2 || labels.some((l) => l === "")) return false;
+  const tld = labels[labels.length - 1] ?? "";
+  return !/^[0-9]+$/.test(tld) && tld !== "localhost" && tld !== "local" && tld !== "internal";
+}
+
+function verification(v: Json | undefined, path: string): Obj {
+  if (!isObj(v)) return fail("invalid_verification", path);
+  onlyKeys(v, ["check", "url", "expect"], path);
+  if (v.check !== HTTP_CHECK) fail("invalid_verification", `${path}.check`);
+  const url = httpsUrl(v.url, `${path}.url`, "invalid_verification");
+  if (!isPublicDnsName(url.hostname)) fail("invalid_verification", `${path}.url`);
+  const e = v.expect;
+  if (!isObj(e)) return fail("invalid_verification", `${path}.expect`);
+  onlyKeys(e, ["status", "body_contains", "body_sha256"], `${path}.expect`);
+  const status = e.status;
+  if (typeof status !== "number" || !Number.isInteger(status) || status < 200 || status > 299) {
+    fail("invalid_verification", `${path}.expect.status`);
+  }
+  const expect: Record<string, Json> = { status: status as number };
+  if (e.body_contains !== undefined) {
+    const s = e.body_contains;
+    if (typeof s !== "string" || s.length === 0 || length(s) > 256) {
+      fail("invalid_verification", `${path}.expect.body_contains`);
+    }
+    expect.body_contains = s;
+  }
+  if (e.body_sha256 !== undefined) {
+    if (typeof e.body_sha256 !== "string" || !HEX64.test(e.body_sha256)) {
+      fail("invalid_verification", `${path}.expect.body_sha256`);
+    }
+    expect.body_sha256 = e.body_sha256;
+  }
+  return { check: HTTP_CHECK, url: url.href, expect };
+}
+
+/**
+ * `http.request` (docs/lev-013/spec.md §4): the customer performs the request, Levyrail never
+ * sends it. The shape is closed — no header, cookie, token or body field — so a secret has no
+ * place to go. `observe` arrives with the bounded read of `http_check` (slice A4.3).
+ */
+export const httpRequestAdapter: Adapter = {
+  types: ["http.request"],
+  modes: ["delegated"],
+  capabilities: { execute: false, observe: false, verify: true, report_cost: false },
+  prepare(payload) {
+    onlyKeys(payload, ["method", "url", "summary", "body_sha256", "verification"], "$");
+    for (const k of ["method", "url", "summary"])
+      if (payload[k] === undefined) fail("missing_field", `$.${k}`);
+    const method = payload.method;
+    if (
+      typeof method !== "string" ||
+      !(HTTP_REQUEST_METHODS as readonly string[]).includes(method)
+    ) {
+      fail("invalid_method", "$.method");
+    }
+    const url = httpsUrl(payload.url, "$.url", "invalid_url");
+    const summary = payload.summary;
+    if (typeof summary !== "string" || summary.trim() === "" || length(summary) > 500) {
+      fail("invalid_summary", "$.summary");
+    }
+    const out: Record<string, Json> = {
+      method: method as string,
+      url: url.href,
+      summary: summary as string,
+    };
+    if (payload.body_sha256 !== undefined) {
+      if (typeof payload.body_sha256 !== "string" || !HEX64.test(payload.body_sha256)) {
+        fail("invalid_hash", "$.body_sha256");
+      }
+      out.body_sha256 = payload.body_sha256;
+    }
+    if (payload.verification !== undefined) {
+      out.verification = verification(payload.verification, "$.verification");
+    }
+    return {
+      payload_schema: HTTP_REQUEST_PAYLOAD_SCHEMA,
+      payload: out,
+      // `host` keeps a non-default port: policy conditions read it (ADR-008 §2.3).
+      target: { host: url.host, url: url.href },
+    };
+  },
+  estimate(_prepared, declared) {
+    if (declared === null) throw new SnapshotError("estimate_required", "estimate");
+    const e = checkedEstimate(declared);
+    if (e.state !== "known") throw new SnapshotError("estimate_required", "estimate");
+    return { ...e, basis: "customer_estimate" };
+  },
+  verification_plan(snapshot): readonly PlannedCheck[] {
+    if (snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return [];
+    if (snapshot.payload_schema !== HTTP_REQUEST_PAYLOAD_SCHEMA) return [];
+    const v = snapshot.payload.verification;
+    return isObj(v) && v.check === HTTP_CHECK ? [{ check: HTTP_CHECK, params: v }] : [];
+  },
+};
