@@ -1,0 +1,95 @@
+/**
+ * The only way the dashboard talks to the API (ADR-002, ADR-005 §2.3): same origin, the session
+ * cookie sent by the browser, `X-CSRF-Token` on every write, RFC 9457 problems turned into
+ * `ApiProblem`. The browser never holds an API key.
+ */
+export interface Problem {
+  readonly status: number;
+  readonly code: string;
+  readonly title?: string;
+  readonly detail?: string;
+}
+
+export class ApiProblem extends Error {
+  override readonly name = "ApiProblem";
+  constructor(readonly problem: Problem) {
+    super(problem.code);
+  }
+}
+
+/** Thrown instead of a response that arrived after the tenant (session) changed. */
+export class StaleResponse extends Error {
+  override readonly name = "StaleResponse";
+}
+
+const CSRF_COOKIE = "__Host-levyrail_csrf";
+const READS = new Set(["GET", "HEAD"]);
+
+export function readCsrfCookie(cookie: string): string | null {
+  for (const part of cookie.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === CSRF_COOKIE) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        // Malformed value: send no header; the server then refuses the write (csrf_failed).
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+export interface ApiClient {
+  request<T>(method: string, path: string, body?: unknown): Promise<T>;
+  /** Call on sign-in, sign-out or org switch: answers to earlier requests are discarded. */
+  resetScope(): void;
+}
+
+export function createApiClient(
+  fetchImpl: typeof fetch = (...a) => fetch(...a),
+  cookie: () => string = () => document.cookie,
+): ApiClient {
+  let scope = 0;
+  return {
+    resetScope() {
+      scope += 1;
+    },
+    async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+      const issuedIn = scope;
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (body !== undefined) headers["Content-Type"] = "application/json";
+      if (!READS.has(method)) {
+        const csrf = readCsrfCookie(cookie());
+        if (csrf !== null) headers["X-CSRF-Token"] = csrf;
+      }
+      const res = await fetchImpl(path, {
+        method,
+        headers,
+        credentials: "same-origin",
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await res.text();
+      if (issuedIn !== scope) throw new StaleResponse(path);
+      let json: unknown = null;
+      let parsed = true;
+      try {
+        if (text !== "") json = JSON.parse(text);
+      } catch {
+        // Not JSON: a proxy's error page, or the static site answering for an API path.
+        parsed = false;
+      }
+      if (res.ok && !parsed) throw new ApiProblem({ status: res.status, code: "invalid_response" });
+      if (!res.ok) {
+        const p = (json ?? {}) as Partial<Problem>;
+        throw new ApiProblem({
+          status: res.status,
+          code: typeof p.code === "string" ? p.code : "unknown",
+          ...(typeof p.title === "string" ? { title: p.title } : {}),
+          ...(typeof p.detail === "string" ? { detail: p.detail } : {}),
+        });
+      }
+      return json as T;
+    },
+  };
+}
