@@ -3,9 +3,8 @@ import type { RuntimeSettings } from "@levyrail/contracts";
 import { checkApiStartup } from "./startup.js";
 
 /**
- * Entry point for a real process. Wiring a database, the rule packs and the signing key
- * (LEVYRAIL_QUOTE_SIGNING_JWK) is a deployment decision (where the API runs is a founder
- * question), so this refuses to start until it is wired.
+ * Serves an app after the start-up check. The real process entry is `main.ts`; this stays for
+ * callers that bring their own app (tests).
  */
 export function listen(
   app: { fetch: (r: Request) => Response | Promise<Response> },
@@ -23,8 +22,4 @@ export function listen(
  */
 export function apiRuntime(env: Readonly<Record<string, string | undefined>>): RuntimeSettings {
   return checkApiStartup(env);
-}
-
-if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
-  throw new Error("apps/api: no deployment wiring yet; import createApp and call listen()");
 }
