@@ -43,7 +43,7 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     app = pgx.app;
     for (const k of ["A", "B"] as const) {
       const org = await createOrg(pgx.admin, k);
-      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 8, org));
+      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 9, org));
     }
   });
   afterAll(async () => {
@@ -318,8 +318,11 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
   });
 
   it("a new check name does not open a way to VERIFIED: 0015's evidence rule still decides", async () => {
-    const [g] = await insertGeneric("A");
-    if (g === undefined) throw new Error("no row");
+    // Issue #193: only an executed action accepts a verification event, and a generic action
+    // cannot execute yet, so the check is made on a cms_post action brought to SUCCEEDED. The
+    // source is not one of Levyrail's own, so its evidence level stays null.
+    const g = await dispatching("A");
+    await event("A", g.id, "execution", "DISPATCHING", "SUCCEEDED", { source: "test" });
     await expectDbError(
       verification("A", g.id, "NOT_CHECKED", "VERIFIED", [["http_check", "pass"]]),
       /not supported by its evidence rows/,

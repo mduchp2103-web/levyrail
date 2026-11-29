@@ -9,7 +9,7 @@ import {
   verificationResults,
   withOrg,
 } from "../src/index.js";
-import { T0, type Tenant, action, tenant, workflow } from "./action-fixtures.js";
+import { T0, type Tenant, action, authorize, queue, tenant, workflow } from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
 
@@ -84,6 +84,26 @@ describePg("verification_results (real Postgres)", () => {
     const a = await withOrg(app, ten.A.org, async (tx) =>
       action(tx, ten.A, await workflow(tx, ten.A, "ev"), "ev"),
     );
+    // Issue #193: a verification event is accepted only for an executed action, so the action
+    // is first brought to SUCCEEDED as the worker's dispatch does.
+    await withOrg(app, ten.A.org, async (tx) => {
+      await authorize(tx, ten.A, a);
+      await queue(tx, ten.A, a);
+      for (const [from, to] of [
+        ["QUEUED", "DISPATCHING"],
+        ["DISPATCHING", "SUCCEEDED"],
+      ] as const)
+        await tx.insert(actionEvents).values({
+          orgId: ten.A.org,
+          actionId: a.id,
+          axis: "execution",
+          fromStatus: from,
+          toStatus: to,
+          actorKind: "system",
+          source: "dispatch",
+          occurredAt: T0,
+        });
+    });
     const job = async (actionId: string) =>
       (
         await withOrg(app, ten.A.org, (tx) =>
