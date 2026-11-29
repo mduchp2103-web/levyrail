@@ -56,7 +56,7 @@ export async function resolveSession(
     createdAt: date(r.created_at),
     expiresAt: date(r.expires_at),
     revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
-    active: r.active === true,
+    active: r.active,
   };
 }
 
