@@ -29,10 +29,12 @@ ALTER TABLE "verification_results" ADD CONSTRAINT "verification_results_check_fo
 -- ADR-007 §2.8: the evidence level of an action, from its verification status, its execution
 -- status and the source of the event that set that execution status. First rule that applies;
 -- an unknown source gives NULL (the lowest), never a higher level.
+-- `verified` is about an executed effect: without execution SUCCEEDED a VERIFIED status does not
+-- give it (C4 review of #183; the verification axis itself has no such precondition, issue #193).
 CREATE FUNCTION action_evidence_level(p_verification text, p_execution text, p_outcome_source text)
 RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = pg_catalog AS $$
   SELECT CASE
-    WHEN p_verification = 'VERIFIED' THEN 'verified'
+    WHEN p_verification = 'VERIFIED' AND p_execution = 'SUCCEEDED' THEN 'verified'
     WHEN p_execution IN ('SUCCEEDED', 'FAILED') AND p_outcome_source IN ('dispatch', 'reconcile') THEN 'observed'
     WHEN p_execution IN ('SUCCEEDED', 'FAILED', 'UNKNOWN') AND p_outcome_source IN ('report', 'operator') THEN 'self_reported'
     ELSE NULL END

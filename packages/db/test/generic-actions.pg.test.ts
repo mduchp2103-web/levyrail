@@ -355,6 +355,20 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     expect((await read(d.id)).evidenceLevel).toBe("observed");
   });
 
+  it("an action that never executed is never verified, even when a VERIFIED event commits (issue #193)", async () => {
+    // The verification axis has no execution precondition yet (0015, issue #193); the
+    // evidence level must not follow it.
+    const [g] = await insertGeneric("A");
+    const c = await cmsAction("B");
+    if (g === undefined) throw new Error("no row");
+    await verification("A", g.id, "NOT_CHECKED", "VERIFIED", PASS);
+    await verification("B", c.id, "NOT_CHECKED", "VERIFIED", PASS);
+    for (const id of [g.id, c.id]) {
+      const a = await read(id);
+      expect([a.executionStatus, a.evidenceLevel]).toEqual(["NOT_STARTED", null]);
+    }
+  });
+
   it("the rule itself: an unknown source never raises the level", async () => {
     const level = async (ver: string, exec: string, source: string | null) =>
       (
@@ -363,7 +377,13 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
           sql`select action_evidence_level(${ver}, ${exec}, ${source}) as l`,
         )
       )[0]?.l;
-    expect(await level("VERIFIED", "UNKNOWN", null)).toBe("verified");
+    expect(await level("VERIFIED", "SUCCEEDED", "dispatch")).toBe("verified");
+    expect(await level("VERIFIED", "SUCCEEDED", "report")).toBe("verified");
+    // verified is a statement about an executed effect (C4 review of #183, ADR-007 §2.8).
+    for (const exec of ["NOT_STARTED", "QUEUED", "DISPATCHING", "UNKNOWN"])
+      expect(await level("VERIFIED", exec, null)).toBeNull();
+    expect(await level("VERIFIED", "FAILED", "dispatch")).toBe("observed");
+    expect(await level("VERIFIED", "UNKNOWN", "report")).toBe("self_reported");
     expect(await level("NOT_CHECKED", "SUCCEEDED", "dispatch")).toBe("observed");
     expect(await level("FAILED", "SUCCEEDED", "report")).toBe("self_reported");
     expect(await level("NOT_CHECKED", "UNKNOWN", "report")).toBe("self_reported");
