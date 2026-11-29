@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import type { ApiDeps } from "./deps.js";
 import { problemResponse } from "./problems.js";
+import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
 
@@ -25,6 +26,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   });
 
   app.get("/health", (c) => c.json({ status: "ok" }));
+  registerReadyRoute(app, deps);
 
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
