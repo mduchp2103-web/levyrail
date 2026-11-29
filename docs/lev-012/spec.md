@@ -176,8 +176,81 @@ app_current_org_id())` — an agency session can read its clients' policies but 
 9. Scopes: a key with `policies:write` or `kill_switch:write` and no user is refused; an agent
    key cannot hold them.
 
-## 5. S3–S5
+## 5. S3 — kill switch (`0026_kill_switches`)
+
+Source: ADR-008 §2.5, §5 items 8–11. This slice gives the switch, its audit trail and the stop
+of **managed dispatch**. Refusing propose is route code (A6). Refusing and revoking execution
+tokens arrives with their table in S4, which extends the same functions and locks.
+
+### 5.1 Schema
+
+- `kill_switches` (append-only; the state of a switch is its latest row by `seq`): `id`,
+  `seq bigint GENERATED ALWAYS AS IDENTITY`, `scope` (`global` | `org` | `api_key`), `org_id`
+  → `organizations` (null only for `global`), `api_key_id` → `api_keys` (set only for
+  `api_key`), `state` (`on` | `off`), `actor_kind` (`user` | `operator`), `actor_user_id` →
+  `users`, `actor_label`, `reason` (non-blank), `occurred_at` (database clock).
+- Shape checks: `global` ⇔ `org_id` and `api_key_id` null and `actor_kind = 'operator'`;
+  `org` ⇔ `org_id` set, `api_key_id` null; `api_key` ⇔ both set; `org` and `api_key` rows have
+  `actor_kind = 'user'`; `user` ⇔ `actor_user_id` set and `actor_label` null; `operator` ⇔
+  non-blank `actor_label` and no user.
+- Same-org, strict and NULL-safe: the key and the acting user belong to exactly `org_id`.
+- **No INSERT for the runtime role.** Rows are written only by:
+  - `set_kill_switch(p_scope, p_api_key, p_state, p_actor_user, p_reason)` — `SECURITY
+DEFINER`, granted to `levyrail_app`; the org is `app_current_org_id()` (never an argument);
+    refuses a null org, a key or user of another org, the `global` scope and a blank reason;
+  - `set_global_kill_switch(p_state, p_actor_label, p_reason)` — not executable by
+    `levyrail_app` (revoked from `PUBLIC`); for the operator role only.
+    A call that does not change the state writes nothing and returns the current row.
+- Read: RLS lets a tenant read the `org` and `api_key` rows of orgs it can see; `global` rows
+  are invisible to the runtime role. `kill_switch_covers(p_org, p_api_key)` (`SECURITY
+DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or null, and
+  refuses an org the session cannot see — no reason, label or actor ever leaves it.
+- **Locks.** `set_*` takes `pg_advisory_xact_lock` exclusively (global key for `global`; the
+  org key for `org` and `api_key`). A guarded insert takes the global key, then the org key,
+  both **shared**, before it reads the switches. So once "on" has committed, no guarded insert
+  that read "off" is still uncommitted.
+- `actions.api_key_id` (nullable, → `api_keys`, same org, immutable): the key that proposed
+  the action, set from the credential by the propose code (A5/A6). Null on older rows, which
+  only the `org` and `global` scopes cover.
+- Managed dispatch:
+  - `check_publish_attempt` (insert of an attempt row) takes the shared locks and raises
+    `kill_switch_active` (SQLSTATE `LRK01`) when the action's org, its `api_key_id` or the
+    system is covered: **no attempt row, so no write** (the attempt is always committed before
+    the CMS call, ADR-001 §6);
+  - `claim_jobs` does not claim a `dispatch` job of a covered action. Its handling of expired
+    leases is unchanged (an attempt that was already made still goes to reconciliation);
+  - the worker treats `LRK01` as "paused": it writes nothing and lets the claim lapse. With no
+    attempt row the job is claimed again later (ADR-001a §3), which `claim_jobs` allows only
+    when the switch is off. The action stays `QUEUED`; its expiry still applies.
+
+### 5.2 Tests (new file `packages/db/test/kill-switches.pg.test.ts`; worker test in `apps/worker`)
+
+1. Audit: on, off, on → three rows in `seq` order with actor and reason; a repeated "on" writes
+   no row; update, delete and truncate refused (also for the owner); a blank reason refused.
+2. Shape: every forbidden combination of scope, org, key and actor is refused.
+3. Tenant (two tenants without a parent, two sites, plus an agency with a client): A switching
+   with B's key or B's user is refused; A cannot read B's rows; `kill_switch_covers` for B's org
+   from A's session is refused; a switch on A, or on one key of A, leaves B and A's other key
+   uncovered; the agency cannot switch its client with an agency user.
+4. Global: `levyrail_app` cannot execute `set_global_kill_switch` and cannot insert a row
+   directly; with the global switch on, every org is covered and a tenant sees only the scope.
+5. Dispatch: with a switch on (each scope), `claim_jobs` returns no `dispatch` job of a covered
+   action and still returns `verify` and `reconcile` jobs and other orgs' dispatch jobs; an
+   attempt insert for a covered action fails with `LRK01` and leaves no row; after "off" the
+   job is claimed and the attempt is accepted.
+6. Race (real PostgreSQL, two connections): an attempt insert holding the shared lock makes
+   "switch on" wait; after both commit, the attempt exists and was committed first. "Switch on"
+   holding the exclusive lock makes the attempt insert wait and then fail. Never: "on" committed
+   before an attempt that read "off".
+7. Lease expiry under a switch: a dispatch job whose attempt exists and whose lease expires
+   still becomes `UNKNOWN` with a `reconcile` job (rule 5 is not suspended by the switch).
+8. Worker, real loop and fake CMS, two tenants: switch on for A → within one poll interval A's
+   queued action is not published (write counter 0) while B's is; switch off → A's action is
+   published once.
+9. `actions.api_key_id`: another org's key refused; immutable; null accepted.
+
+## 6. S4–S5
 
 Each gets its section in this file (schema and tests, as §3) in a docs PR before its code. Their
-acceptance tests are already fixed by the ADRs: ADR-008 §5 items 8–11 (S3); ADR-007
+acceptance tests are already fixed by the ADRs: ADR-007
 §5 items 1–8, 12–16 (S4), 9–11 (S5); `docs/lev-004/spec.md` §9 without LEV-004c (S5).
