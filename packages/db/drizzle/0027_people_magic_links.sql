@@ -1,8 +1,20 @@
 -- LEV-006, need-migration issue #191 slice A1a (ADR-005 §2.1, §2.2, §2.8): people, the link from
 -- a user to its person, and magic-link tokens with their two functions.
--- `people` and `magic_link_tokens` have no org_id: an address is global. The runtime role has NO
--- grant on either table and reaches tokens only through the SECURITY DEFINER functions below
+-- `people` and `magic_link_tokens` have no org_id: an address is global. No runtime role has a
+-- grant on either table; tokens are reached only through the SECURITY DEFINER functions below
 -- (search_path with pg_temp last, tables schema-qualified: issue #208).
+-- ADR-005a: the sign-in functions are executable by `levyrail_auth` only, a second group role for
+-- the API's auth routes. `levyrail_app` (every tenant route) cannot mint or consume a sign-in
+-- link, and `levyrail_auth` has no grant on any table.
+DO $$
+BEGIN
+  CREATE ROLE levyrail_auth NOLOGIN NOSUPERUSER NOBYPASSRLS;
+EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+END
+$$;
+--> statement-breakpoint
+GRANT USAGE ON SCHEMA public TO levyrail_auth;
+--> statement-breakpoint
 CREATE TABLE "magic_link_tokens" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"email" text NOT NULL,
@@ -130,4 +142,4 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION create_magic_link(text, text, text, interval, integer), consume_magic_link(text) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION create_magic_link(text, text, text, interval, integer), consume_magic_link(text) TO levyrail_app;
+GRANT EXECUTE ON FUNCTION create_magic_link(text, text, text, interval, integer), consume_magic_link(text) TO levyrail_auth;

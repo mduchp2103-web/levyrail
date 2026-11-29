@@ -4,9 +4,11 @@
 // address' limits never depend on another address or on who asks.
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, consumeMagicLink, createMagicLink, users, withOrg } from "../src/index.js";
+import * as schema from "../src/schema.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -17,6 +19,8 @@ const IP = hex("ip");
 describePg("people and magic links (0027, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
+  let auth: Db;
+  let authPool: pg.Pool;
   let A: string;
   let B: string;
   const link = (email: string, over: Partial<Parameters<typeof createMagicLink>[1]> = {}) => ({
@@ -31,10 +35,17 @@ describePg("people and magic links (0027, real Postgres)", () => {
   beforeAll(async () => {
     pgx = await freshPostgres();
     app = pgx.app;
+    // The auth routes' own pool (ADR-005a): every session runs as levyrail_auth.
+    authPool = new pg.Pool({ ...pgx.adminPool.options, max: 25 });
+    authPool.on("connect", (client) => {
+      void client.query("set role levyrail_auth");
+    });
+    auth = drizzle(authPool, { schema }) as unknown as Db;
     A = await createOrg(pgx.admin, "A");
     B = await createOrg(pgx.admin, "B");
   });
   afterAll(async () => {
+    await authPool.end();
     await pgx.close();
   });
 
@@ -62,20 +73,20 @@ describePg("people and magic links (0027, real Postgres)", () => {
 
   it("a token works once: the address comes back, then never again", async () => {
     const l = link("once@example.com");
-    expect(await createMagicLink(app, l)).toBe(true);
-    expect(await consumeMagicLink(app, l.tokenHash)).toBe("once@example.com");
-    expect(await consumeMagicLink(app, l.tokenHash)).toBeNull();
+    expect(await createMagicLink(auth, l)).toBe(true);
+    expect(await consumeMagicLink(auth, l.tokenHash)).toBe("once@example.com");
+    expect(await consumeMagicLink(auth, l.tokenHash)).toBeNull();
     // Unknown and malformed hashes give the same answer as a used one.
-    expect(await consumeMagicLink(app, token())).toBeNull();
-    expect(await consumeMagicLink(app, "not-a-hash")).toBeNull();
-    expect(await consumeMagicLink(app, "")).toBeNull();
+    expect(await consumeMagicLink(auth, token())).toBeNull();
+    expect(await consumeMagicLink(auth, "not-a-hash")).toBeNull();
+    expect(await consumeMagicLink(auth, "")).toBeNull();
   });
 
   it("twenty concurrent verifies of one token: exactly one gets the address", async () => {
     const l = link("race@example.com");
-    await createMagicLink(app, l);
+    await createMagicLink(auth, l);
     const results = await Promise.all(
-      Array.from({ length: 20 }, () => consumeMagicLink(app, l.tokenHash)),
+      Array.from({ length: 20 }, () => consumeMagicLink(auth, l.tokenHash)),
     );
     expect(results.filter((r) => r === "race@example.com")).toHaveLength(1);
     expect(results.filter((r) => r === null)).toHaveLength(19);
@@ -83,12 +94,12 @@ describePg("people and magic links (0027, real Postgres)", () => {
 
   it("an expired token is refused; the database clock decides, not the caller", async () => {
     const l = link("expired@example.com");
-    await createMagicLink(app, l);
+    await createMagicLink(auth, l);
     await pgx.admin.execute(
       sql`update magic_link_tokens set created_at = created_at - interval '20 minutes',
             expires_at = expires_at - interval '20 minutes' where token_hash = ${l.tokenHash}`,
     );
-    expect(await consumeMagicLink(app, l.tokenHash)).toBeNull();
+    expect(await consumeMagicLink(auth, l.tokenHash)).toBeNull();
     const [row] = await queryRows<{ consumed_at: string | null }>(
       pgx.admin,
       sql`select consumed_at from magic_link_tokens where token_hash = ${l.tokenHash}`,
@@ -99,20 +110,20 @@ describePg("people and magic links (0027, real Postgres)", () => {
   it("at most max_live live tokens per address; a consumed one frees a place", async () => {
     const email = "live@example.com";
     const first = link(email, { maxLive: 2 });
-    expect(await createMagicLink(app, first)).toBe(true);
-    expect(await createMagicLink(app, link(email, { maxLive: 2 }))).toBe(true);
-    expect(await createMagicLink(app, link(email, { maxLive: 2 }))).toBe(false);
+    expect(await createMagicLink(auth, first)).toBe(true);
+    expect(await createMagicLink(auth, link(email, { maxLive: 2 }))).toBe(true);
+    expect(await createMagicLink(auth, link(email, { maxLive: 2 }))).toBe(false);
     // Another address is not affected.
-    expect(await createMagicLink(app, link("other@example.com", { maxLive: 2 }))).toBe(true);
-    await consumeMagicLink(app, first.tokenHash);
-    expect(await createMagicLink(app, link(email, { maxLive: 2 }))).toBe(true);
+    expect(await createMagicLink(auth, link("other@example.com", { maxLive: 2 }))).toBe(true);
+    await consumeMagicLink(auth, first.tokenHash);
+    expect(await createMagicLink(auth, link(email, { maxLive: 2 }))).toBe(true);
   });
 
   it("three per hour and ten per day per address, however many are still live", async () => {
     const email = "hour@example.com";
     for (let i = 0; i < 3; i++)
-      expect(await createMagicLink(app, link(email, { maxLive: 99 }))).toBe(true);
-    expect(await createMagicLink(app, link(email, { maxLive: 99 }))).toBe(false);
+      expect(await createMagicLink(auth, link(email, { maxLive: 99 }))).toBe(true);
+    expect(await createMagicLink(auth, link(email, { maxLive: 99 }))).toBe(false);
     // Two hours later the hour limit is free again; seven more reach ten for the day.
     const age = (interval: string) =>
       pgx.admin.execute(
@@ -123,7 +134,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
       await age("2 hours");
       const want = round < 2 ? [true, true, true] : [true, false, false];
       for (const w of want)
-        expect(await createMagicLink(app, link(email, { maxLive: 99 }))).toBe(w);
+        expect(await createMagicLink(auth, link(email, { maxLive: 99 }))).toBe(w);
     }
     const [n] = await queryRows<{ n: string }>(
       pgx.admin,
@@ -131,13 +142,13 @@ describePg("people and magic links (0027, real Postgres)", () => {
     );
     expect(n?.n).toBe("10");
     await age("25 hours");
-    expect(await createMagicLink(app, link(email, { maxLive: 99 }))).toBe(true);
+    expect(await createMagicLink(auth, link(email, { maxLive: 99 }))).toBe(true);
   });
 
   it("twelve concurrent requests for one address: exactly three tokens", async () => {
     const email = "burst@example.com";
     const results = await Promise.all(
-      Array.from({ length: 12 }, () => createMagicLink(app, link(email, { maxLive: 99 }))),
+      Array.from({ length: 12 }, () => createMagicLink(auth, link(email, { maxLive: 99 }))),
     );
     expect(results.filter(Boolean)).toHaveLength(3);
     const [n] = await queryRows<{ n: string }>(
@@ -147,13 +158,75 @@ describePg("people and magic links (0027, real Postgres)", () => {
     expect(n?.n).toBe("3");
   });
 
-  it("the answer does not depend on whether the address has an account, nor on the tenant asking", async () => {
+  it("the answer does not depend on whether the address has an account", async () => {
     await pgx.admin.execute(
       sql`insert into people (id, email) values (gen_random_uuid(), 'known@example.com')`,
     );
-    const known = await withOrg(app, A, (tx) => createMagicLink(tx, link("known@example.com")));
-    const unknown = await withOrg(app, B, (tx) => createMagicLink(tx, link("unknown@example.com")));
-    expect([known, unknown]).toEqual([true, true]);
+    expect(await createMagicLink(auth, link("known@example.com"))).toBe(true);
+    expect(await createMagicLink(auth, link("unknown@example.com"))).toBe(true);
+  });
+
+  it("the tenant role cannot mint or consume a sign-in link; only levyrail_auth can (ADR-005a)", async () => {
+    const l = link("victim@example.com");
+    const calls: ((db: Db) => Promise<unknown>)[] = [
+      (db) => createMagicLink(db, l),
+      (db) => consumeMagicLink(db, l.tokenHash),
+    ];
+    for (const run of calls) {
+      await expectDbError(run(app), /permission denied for function/);
+      for (const org of [A, B])
+        await expectDbError(
+          withOrg(app, org, (tx) => run(tx)),
+          /permission denied for function/,
+        );
+    }
+    expect(await createMagicLink(auth, l)).toBe(true);
+    expect(await consumeMagicLink(auth, l.tokenHash)).toBe("victim@example.com");
+  });
+
+  it("levyrail_auth can do nothing else: no table, and only the reviewed functions", async () => {
+    for (const table of [
+      "people",
+      "magic_link_tokens",
+      "users",
+      "actions",
+      "api_keys",
+      "organizations",
+      "worker_heartbeats",
+    ])
+      for (const q of [
+        `select 1 from ${table} limit 1`,
+        `delete from ${table}`,
+        `truncate ${table}`,
+      ])
+        await expectDbError(auth.execute(sql.raw(q)), /permission denied/);
+    await expectDbError(
+      auth.execute(sql`insert into people (id, email) values (gen_random_uuid(), 'x@example.com')`),
+      /permission denied/,
+    );
+    // Every function of schema public that levyrail_auth may execute, by explicit grant or
+    // through PUBLIC, and that reads or writes data (SECURITY DEFINER).
+    const callable = (
+      await queryRows<{ sig: string }>(
+        pgx.admin,
+        sql`select p.oid::regprocedure::text as sig from pg_proc p
+            where p.pronamespace = 'public'::regnamespace and p.prosecdef
+              and p.prorettype <> 'trigger'::regtype
+              and has_function_privilege('levyrail_auth', p.oid, 'EXECUTE') order by 1`,
+      )
+    ).map((r) => r.sig);
+    expect(callable).toEqual([
+      "consume_magic_link(text)",
+      "create_magic_link(text,text,text,interval,integer)",
+    ]);
+    const role = await queryRows<{ s: boolean; b: boolean; l: boolean; member: string[] }>(
+      pgx.admin,
+      sql`select r.rolsuper as s, r.rolbypassrls as b, r.rolcanlogin as l,
+                 array(select g.rolname from pg_auth_members m join pg_roles g on g.oid = m.roleid
+                       where m.member = r.oid)::text[] as member
+          from pg_roles r where r.rolname = 'levyrail_auth'`,
+    );
+    expect(role).toEqual([{ s: false, b: false, l: false, member: [] }]);
   });
 
   it("only a normalised address, a SHA-256 token hash and a bounded lifetime are accepted", async () => {
@@ -169,22 +242,22 @@ describePg("people and magic links (0027, real Postgres)", () => {
       "x@",
       `${"a".repeat(250)}@example.com`,
     ])
-      await expectDbError(createMagicLink(app, link(email)), /email_format/);
+      await expectDbError(createMagicLink(auth, link(email)), /email_format/);
     await expectDbError(
-      createMagicLink(app, link("a@example.com", { tokenHash: "abc" })),
+      createMagicLink(auth, link("a@example.com", { tokenHash: "abc" })),
       /token_hash/,
     );
     await expectDbError(
-      createMagicLink(app, link("a@example.com", { ipHmac: "1.2.3.4" })),
+      createMagicLink(auth, link("a@example.com", { ipHmac: "1.2.3.4" })),
       /ip_hmac/,
     );
     for (const over of [{ ttlSeconds: 0 }, { ttlSeconds: 3601 }, { maxLive: 0 }])
-      await expectDbError(createMagicLink(app, link("a@example.com", over)), /invalid argument/);
+      await expectDbError(createMagicLink(auth, link("a@example.com", over)), /invalid argument/);
     // The same token hash cannot be stored twice, for any address.
     const l = link("dup@example.com");
-    await createMagicLink(app, l);
+    await createMagicLink(auth, l);
     await expectDbError(
-      createMagicLink(app, link("dup2@example.com", { tokenHash: l.tokenHash })),
+      createMagicLink(auth, link("dup2@example.com", { tokenHash: l.tokenHash })),
       /token_hash_unique/,
     );
   });
@@ -213,7 +286,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
     await pgx.admin.insert(users).values({ orgId: B, displayName: "p", personId: person });
   });
 
-  it("the two functions are executable by levyrail_app only", async () => {
+  it("the two functions are executable by levyrail_auth only", async () => {
     const fns = await queryRows<{ name: string; grantees: string[] }>(
       pgx.admin,
       sql`select p.proname as name,
@@ -223,8 +296,8 @@ describePg("people and magic links (0027, real Postgres)", () => {
           from pg_proc p where p.proname in ('create_magic_link', 'consume_magic_link') order by 1`,
     );
     expect(fns).toEqual([
-      { name: "consume_magic_link", grantees: ["levyrail_app"] },
-      { name: "create_magic_link", grantees: ["levyrail_app"] },
+      { name: "consume_magic_link", grantees: ["levyrail_auth"] },
+      { name: "create_magic_link", grantees: ["levyrail_auth"] },
     ]);
   });
 
@@ -232,7 +305,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
   const fresh = async <T>(run: (c: pg.Client) => Promise<T>) => {
     const c = new pg.Client(pgx.adminPool.options);
     await c.connect();
-    await c.query("set role levyrail_app");
+    await c.query("set role levyrail_auth");
     try {
       return await run(c);
     } finally {
@@ -257,7 +330,8 @@ describePg("people and magic links (0027, real Postgres)", () => {
         await c.query(`begin isolation level ${level}`);
         await c.query("select 1"); // the snapshot is taken here
         // Three tokens are committed by others after that snapshot.
-        while ((await countOf(email)) < 3) await createMagicLink(app, link(email, { maxLive: 99 }));
+        while ((await countOf(email)) < 3)
+          await createMagicLink(auth, link(email, { maxLive: 99 }));
         await expect(c.query(call, [email, token(), IP])).rejects.toThrow(/read committed/i);
         await c.query("rollback");
       });
@@ -278,19 +352,19 @@ describePg("people and magic links (0027, real Postgres)", () => {
         email,
       ]);
       const started = Date.now();
-      await expectDbError(createMagicLink(app, link(email)), /magic_link_busy/);
+      await expectDbError(createMagicLink(auth, link(email)), /magic_link_busy/);
       expect(Date.now() - started).toBeLessThan(5_000);
       expect(await countOf(email)).toBe(0);
       // Another address is not held up.
-      expect(await createMagicLink(app, link("free@example.com"))).toBe(true);
+      expect(await createMagicLink(auth, link("free@example.com"))).toBe(true);
     });
     // Released with the holder's session.
-    expect(await createMagicLink(app, link(email))).toBe(true);
+    expect(await createMagicLink(auth, link(email))).toBe(true);
   });
 
   it("temporary objects named like the tables do not redirect the functions", async () => {
     const real = link("temp@example.com");
-    await createMagicLink(app, real);
+    await createMagicLink(auth, real);
     const got = await fresh(async (c) => {
       await c.query(
         `create temp table magic_link_tokens as
@@ -307,7 +381,7 @@ describePg("people and magic links (0027, real Postgres)", () => {
       ).rows;
     });
     expect(got).toEqual([{ email: "temp@example.com" }]);
-    expect(await consumeMagicLink(app, real.tokenHash)).toBeNull();
+    expect(await consumeMagicLink(auth, real.tokenHash)).toBeNull();
   });
 
   it("an address is refused when it holds invisible, control or non-breaking characters, or is over 254 bytes", async () => {
@@ -323,15 +397,16 @@ describePg("people and magic links (0027, real Postgres)", () => {
       "a\u2003b@example.com",
       "a\u3000b@example.com",
     ];
-    for (const email of bad) await expectDbError(createMagicLink(app, link(email)), /email_format/);
+    for (const email of bad)
+      await expectDbError(createMagicLink(auth, link(email)), /email_format/);
     const at254 = `${"a".repeat(254 - "@example.com".length)}@example.com`;
     expect(at254).toHaveLength(254);
-    expect(await createMagicLink(app, link(at254))).toBe(true);
-    await expectDbError(createMagicLink(app, link(`a${at254}`)), /email_format/);
+    expect(await createMagicLink(auth, link(at254))).toBe(true);
+    await expectDbError(createMagicLink(auth, link(`a${at254}`)), /email_format/);
     // 254 characters but more than 254 bytes.
     const wide = `${"é".repeat(200)}@example.com`;
-    await expectDbError(createMagicLink(app, link(wide)), /email_format/);
+    await expectDbError(createMagicLink(auth, link(wide)), /email_format/);
     // Ordinary non-ASCII letters stay valid.
-    expect(await createMagicLink(app, link("đức@example.com"))).toBe(true);
+    expect(await createMagicLink(auth, link("đức@example.com"))).toBe(true);
   });
 });
