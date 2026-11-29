@@ -48,14 +48,17 @@ receipt fields.
 
 - `actions_type_known` → `actions_type_format`:
   `type ~ '^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$'`.
-- `target_kind text NOT NULL` in (`cms_post`, `generic`); added with default `cms_post`, default
-  dropped in the same migration.
+- `target_kind text NOT NULL DEFAULT 'cms_post'` in (`cms_post`, `generic`). **The default
+  stays** (this corrects ADR-006 §2.7, which said new inserts must name the kind): every
+  existing insert, the fixtures of the LEV-002/003 tests included, keeps producing a `cms_post`
+  row without being edited (rule 9). Nothing is weakened: a row that defaults to `cms_post`
+  must carry all CMS columns, so a generic row still has to say `generic`.
 - `workflow_id`, `site_id`, `post_id`, `draft_version`, `source_draft_digest` nullable;
   `actions_target_shape`: `cms_post` ⇒ all five `NOT NULL`; `generic` ⇒ `site_id`, `post_id`,
   `draft_version`, `source_draft_digest` all `NULL` (`workflow_id` free).
-- `execution_mode text NOT NULL` in (`managed`, `delegated`); added with default `managed`,
-  default dropped. `actions_cms_post_managed`: a `cms_post` action is `managed` (the WordPress
-  path has a dispatch job and attempts; a delegated action has neither, ADR-007 §2.2).
+- `execution_mode text NOT NULL DEFAULT 'managed'` in (`managed`, `delegated`); the default
+  stays for the same reason. `actions_cms_post_managed`: a `cms_post` action is `managed` (the
+  WordPress path has a dispatch job and attempts; a delegated action has neither, ADR-007 §2.2).
 - `evidence_level text` nullable, in (`self_reported`, `observed`, `verified`).
 - `guard_actions`: on insert, `evidence_level` must be `NULL`; on update, `evidence_level` joins
   the columns that only the event trigger may change. `target_kind` and `execution_mode` are
@@ -68,6 +71,11 @@ receipt fields.
 - Fill of existing rows: one `UPDATE` in the migration, by the same rule from `action_events`.
 - `verification_results_check_known` → `verification_results_check_format`:
   `"check" ~ '^[a-z][a-z0-9_]{0,63}$'`.
+- **Not changed in S1:** `check_verification_event` (0015) still requires a passing
+  `rest_readback` and a passing `public_url` row for `VERIFIED`, and
+  `verification_results_public_pass_has_address` still names `public_url`. So a new check name
+  can be stored but cannot produce `VERIFIED` yet (fail closed). Generalising that rule to a
+  verification plan (ADR-006 §2.6) is LEV-013 and gets its own section and migration.
 - `check_refs_same_org` is used unchanged; S1 proves that it accepts `NULL` references and still
   refuses a cross-org one.
 
@@ -86,7 +94,8 @@ columns force a type narrowing; behaviour is unchanged.
    refused; `cms_post` + `delegated` → refused; `generic` + `managed` and `generic` + `delegated`
    accepted by the schema.
 4. Immutability: updating `target_kind`, `execution_mode` or `evidence_level` directly is refused
-   (also for the owner role); inserting an action with an `evidence_level` is refused.
+   (also for the owner role); inserting an action with an `evidence_level` is refused; an insert
+   that names neither column is a managed `cms_post` row.
 5. Evidence level through events (managed, with the existing fixtures): after dispatch success →
    `observed`; after `VERIFIED` → `verified`; after a later verification `FAILED` → `observed`;
    `UNKNOWN` → null; operator `UNKNOWN → FAILED` → `self_reported`.
@@ -94,7 +103,8 @@ columns force a type narrowing; behaviour is unchanged.
    org); a `generic` action referencing another org's `workflow_id` or agent is refused; RLS
    refuses an insert for another org.
 7. One open per post still holds for `cms_post`; two open `generic` actions of one agent coexist.
-8. `verification_results`: `http_check` accepted, `Http-Check` refused; append-only unchanged.
+8. `verification_results`: `http_check` accepted, `Http-Check` refused; append-only unchanged;
+   a `VERIFIED` event citing only a passing `http_check` row is refused (0015's rule).
 9. The whole existing suite of `packages/db`, `apps/api`, `apps/worker` and `tests/adversarial`
    passes with no test file changed.
 
