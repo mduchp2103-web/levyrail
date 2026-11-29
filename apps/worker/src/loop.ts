@@ -13,7 +13,10 @@ export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
   readonly batch: number;
-  /** When set, the loop records a heartbeat at most once per `pollMs`. */
+  /**
+   * When set, the loop records a heartbeat before a claim, at most once per `pollMs`: an idle
+   * worker beats on every poll, a busy one about once per interval.
+   */
   readonly heartbeat?: HeartbeatSettings;
 }
 
@@ -55,19 +58,23 @@ export async function runLoop(
   const stopped = () => signal.aborted;
   let lastBeat: number | undefined;
   while (!stopped()) {
-    const claimedAt = deps.now();
     const hb = settings.heartbeat;
-    if (
-      hb !== undefined &&
-      (lastBeat === undefined || claimedAt.getTime() - lastBeat >= settings.pollMs)
-    ) {
-      lastBeat = claimedAt.getTime();
-      // The heartbeat is information for /ready, never a gate: a failed write must not keep
-      // the worker from its jobs. The next poll tries again.
-      await (hb.write ?? workerHeartbeat)(deps.db, hb.workerId, hb.releaseSha).catch(
-        () => undefined,
-      );
+    if (hb !== undefined) {
+      const at = deps.now().getTime();
+      // At most once per pollMs; a clock that stepped backwards beats again at once.
+      if (lastBeat === undefined || at - lastBeat >= settings.pollMs || at < lastBeat) {
+        lastBeat = at;
+        // The heartbeat is information for /ready, never a gate: a failed write must not keep
+        // the worker from its jobs. The next poll tries again.
+        await (hb.write ?? workerHeartbeat)(deps.db, hb.workerId, hb.releaseSha).catch(
+          () => undefined,
+        );
+        // The signal may have arrived during the write: no claim after it.
+        if (stopped()) break;
+      }
     }
+    // Taken after the heartbeat, so the lease of this claim starts now.
+    const claimedAt = deps.now();
     const claimed = await claimJobs(
       deps.db,
       claimedAt,

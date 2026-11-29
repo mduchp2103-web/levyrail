@@ -15,7 +15,7 @@ export interface WorkerConfig {
   readonly cmsDeadlineMs: number;
   /** Exact host names allowed to resolve to private/loopback addresses (development only). */
   readonly devPrivateHosts: readonly string[];
-  /** This process and its release, written to `worker_heartbeats` on every poll (LEV-005 §1.6). */
+  /** This process and its release, written to `worker_heartbeats` (LEV-005 §1.6). */
   readonly heartbeat: { readonly workerId: string; readonly releaseSha: string };
 }
 
@@ -24,28 +24,39 @@ const RELEASE_SHA = /^(dev|[0-9a-f]{7,40})$/;
 
 /**
  * - Release: `LEVYRAIL_RELEASE_SHA`, else `RENDER_GIT_COMMIT` (set by the host), else `dev`.
- * - Worker id: `LEVYRAIL_WORKER_ID`, else host name and process id.
- * Both must have the format the database accepts; a set but malformed variable refuses start-up.
+ * - Worker id: `LEVYRAIL_WORKER_ID`, else the host's instance id (`RENDER_INSTANCE_ID`), else
+ *   host name and process id.
+ * An empty variable counts as unset, as for the other worker settings. A value that is set must
+ * have the format the database accepts, or start-up is refused. `dev` is not refused outside
+ * development: the release is information for `/ready`, not a gate.
  */
 function identity(env: Record<string, string | undefined>): WorkerConfig["heartbeat"] {
-  const shaName =
-    env.LEVYRAIL_RELEASE_SHA !== undefined
-      ? "LEVYRAIL_RELEASE_SHA"
-      : env.RENDER_GIT_COMMIT !== undefined
-        ? "RENDER_GIT_COMMIT"
-        : null;
+  const set = (name: string) => (env[name] ?? "") !== "";
+  const shaName = set("LEVYRAIL_RELEASE_SHA")
+    ? "LEVYRAIL_RELEASE_SHA"
+    : set("RENDER_GIT_COMMIT")
+      ? "RENDER_GIT_COMMIT"
+      : null;
   const releaseSha = shaName === null ? "dev" : (env[shaName] ?? "");
   if (!RELEASE_SHA.test(releaseSha))
     throw new ConfigError(`${shaName ?? "release"} must be a git commit SHA (7 to 40 hex digits)`);
-  const given = env.LEVYRAIL_WORKER_ID;
-  if (given !== undefined && !WORKER_ID.test(given))
-    throw new ConfigError(
-      "LEVYRAIL_WORKER_ID must be 1 to 128 characters: letters, digits, dot, colon, underscore, hyphen",
-    );
+  if (set("LEVYRAIL_WORKER_ID")) {
+    const given = env.LEVYRAIL_WORKER_ID ?? "";
+    if (!WORKER_ID.test(given))
+      throw new ConfigError(
+        "LEVYRAIL_WORKER_ID must be 1 to 128 characters: letters, digits, dot, colon, underscore, hyphen",
+      );
+    return { workerId: given, releaseSha };
+  }
+  const instance = env.RENDER_INSTANCE_ID ?? "";
   const derived = `${hostname()
     .replace(/[^A-Za-z0-9._-]/g, "-")
     .slice(0, 100)}:${String(process.pid)}`;
-  const workerId = given ?? (WORKER_ID.test(derived) ? derived : `worker:${String(process.pid)}`);
+  const workerId = WORKER_ID.test(instance)
+    ? instance
+    : WORKER_ID.test(derived)
+      ? derived
+      : `worker:${String(process.pid)}`;
   return { workerId, releaseSha };
 }
 

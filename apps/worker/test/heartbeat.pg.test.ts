@@ -4,7 +4,7 @@ import { type Db, latestWorkerHeartbeat } from "@levyrail/db";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ConfigError, loadConfig } from "../src/config.js";
-import { type WorkerDeps, runLoop } from "../src/index.js";
+import { type HeartbeatSettings, type WorkerDeps, runLoop } from "../src/index.js";
 
 const settings = { leaseSeconds: 60, pollMs: 1000, batch: 10 };
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -13,14 +13,17 @@ describePg("worker heartbeat (real Postgres)", () => {
   let pgx: FreshPostgres;
   const deps = (db: Db, now: () => Date): WorkerDeps =>
     ({ db, now, jobBudgetMs: 1_000 }) as unknown as WorkerDeps;
-  /** Runs the loop for exactly `polls` idle polls, with `advanceMs` of clock between polls. */
-  const idle = async (db: Db, polls: number, advanceMs: number, heartbeat?: object) => {
+  /**
+   * Runs the loop for exactly `polls` idle polls, with `advanceMs` of clock between polls. The
+   * deps carry no CMS: these tests rely on a fresh database with no job to claim.
+   */
+  const idle = async (db: Db, polls: number, advanceMs: number, heartbeat?: HeartbeatSettings) => {
     let t = Date.parse("2027-03-04T10:00:00Z");
     let seen = 0;
     const stop = new AbortController();
     await runLoop(
       deps(db, () => new Date(t)),
-      { ...settings, ...(heartbeat === undefined ? {} : { heartbeat }) } as never,
+      { ...settings, ...(heartbeat === undefined ? {} : { heartbeat }) },
       stop.signal,
       () => {
         t += advanceMs;
@@ -28,6 +31,17 @@ describePg("worker heartbeat (real Postgres)", () => {
         return Promise.resolve();
       },
     );
+  };
+  /** A database handle that counts the statements sent through it (claim_jobs is one each). */
+  const counting = (db: Db) => {
+    const seen = { statements: 0 };
+    const proxy = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "execute") seen.statements++;
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    return { db: proxy, seen };
   };
   const beats = async () =>
     (
@@ -74,6 +88,117 @@ describePg("worker heartbeat (real Postgres)", () => {
     expect(writes).toBe(4);
   });
 
+  it("SIGTERM during the heartbeat: no claim is made afterwards", async () => {
+    // The loop promises "no new claim after the signal" (runLoop). The heartbeat is awaited
+    // before the claim, so the signal can arrive while it is in flight.
+    const { db, seen } = counting(pgx.app);
+    const stop = new AbortController();
+    const order: string[] = [];
+    await runLoop(
+      deps(db, () => new Date()),
+      {
+        ...settings,
+        heartbeat: {
+          workerId: "worker-s",
+          releaseSha: "dev",
+          write: () => {
+            order.push("beat");
+            stop.abort();
+            return Promise.resolve();
+          },
+        },
+      },
+      stop.signal,
+      () => {
+        order.push("wait");
+        return Promise.resolve();
+      },
+    );
+    expect(order).toEqual(["beat"]);
+    expect(seen.statements).toBe(0);
+  });
+
+  it("the claim time is taken after the heartbeat, so a slow beat does not shorten the lease", async () => {
+    const { db } = counting(pgx.app);
+    let t = Date.parse("2027-03-04T10:00:00Z");
+    const times: number[] = [];
+    const clock = () => {
+      times.push(t);
+      return new Date(t);
+    };
+    const stop = new AbortController();
+    await runLoop(
+      deps(db, clock),
+      {
+        ...settings,
+        heartbeat: {
+          workerId: "worker-t",
+          releaseSha: "dev",
+          write: () => {
+            t += 20_000; // the write took 20 s
+            return Promise.resolve();
+          },
+        },
+      },
+      stop.signal,
+      () => {
+        stop.abort();
+        return Promise.resolve();
+      },
+    );
+    // The last clock reading before the claim is after the slow write.
+    expect(times.at(-1)).toBe(Date.parse("2027-03-04T10:00:20Z"));
+  });
+
+  it("a clock that steps backwards does not silence the heartbeat", async () => {
+    let writes = 0;
+    let t = Date.parse("2027-03-04T10:00:00Z");
+    let polls = 0;
+    const stop = new AbortController();
+    await runLoop(
+      deps(pgx.app, () => new Date(t)),
+      {
+        ...settings,
+        heartbeat: {
+          workerId: "worker-n",
+          releaseSha: "dev",
+          write: () => {
+            writes++;
+            return Promise.resolve();
+          },
+        },
+      },
+      stop.signal,
+      () => {
+        t -= 3_600_000; // one hour back on every poll
+        if (++polls >= 3) stop.abort();
+        return Promise.resolve();
+      },
+    );
+    expect(writes).toBe(3);
+  });
+
+  it("the configuration of the entry point reaches the loop: loadConfig → runLoop writes a row", async () => {
+    const config = loadConfig({
+      LEVYRAIL_ENV: "development",
+      LEVYRAIL_WORKER_ID: "wired-worker",
+      LEVYRAIL_RELEASE_SHA: SHA,
+    });
+    const stop = new AbortController();
+    await runLoop(
+      deps(pgx.app, () => new Date()),
+      config,
+      stop.signal,
+      () => {
+        stop.abort();
+        return Promise.resolve();
+      },
+    );
+    expect(await beats()).toContainEqual(
+      expect.objectContaining({ worker_id: "wired-worker", release_sha: SHA }),
+    );
+  });
+
   it("a failing heartbeat never stops the loop", async () => {
     let tries = 0;
     const write = () => {
@@ -98,18 +223,42 @@ describe("worker identity from the environment", () => {
         .releaseSha,
     ).toBe("abcdef0");
   });
-  it("a malformed release or worker id refuses start-up, naming the variable only", () => {
+  it("a malformed release or worker id refuses start-up, naming the variable and never the value", () => {
     for (const vars of [
-      { LEVYRAIL_RELEASE_SHA: "main" },
-      { LEVYRAIL_RELEASE_SHA: "" },
-      { RENDER_GIT_COMMIT: "ABCDEF0" },
-      { LEVYRAIL_WORKER_ID: "" },
-      { LEVYRAIL_WORKER_ID: "has space" },
+      { LEVYRAIL_RELEASE_SHA: "main-s3cr3t" },
+      { RENDER_GIT_COMMIT: "ABCDEF0-s3cr3t" },
+      { LEVYRAIL_WORKER_ID: "has space s3cr3t" },
       { LEVYRAIL_WORKER_ID: "w".repeat(129) },
     ]) {
-      expect(() => loadConfig({ ...dev, ...vars })).toThrow(ConfigError);
-      expect(() => loadConfig({ ...dev, ...vars })).toThrow(Object.keys(vars)[0] ?? "");
+      let message = "";
+      try {
+        loadConfig({ ...dev, ...vars });
+      } catch (e) {
+        expect(e).toBeInstanceOf(ConfigError);
+        message = String(e);
+      }
+      expect(message).toContain(Object.keys(vars)[0] ?? "?");
+      expect(message).not.toContain("s3cr3t");
     }
+  });
+  it("an empty variable is unset, as for the other worker settings", () => {
+    expect(
+      loadConfig({ ...dev, LEVYRAIL_RELEASE_SHA: "", RENDER_GIT_COMMIT: SHA }).heartbeat.releaseSha,
+    ).toBe(SHA);
+    expect(
+      loadConfig({ ...dev, LEVYRAIL_RELEASE_SHA: "", RENDER_GIT_COMMIT: "" }).heartbeat.releaseSha,
+    ).toBe("dev");
+    expect(loadConfig({ ...dev, LEVYRAIL_WORKER_ID: "" }).heartbeat.workerId).toMatch(
+      /^[A-Za-z0-9]/,
+    );
+  });
+  it("the default id prefers the host's instance id, so two instances never share a row", () => {
+    expect(loadConfig({ ...dev, RENDER_INSTANCE_ID: "srv-abc123-xyz" }).heartbeat.workerId).toBe(
+      "srv-abc123-xyz",
+    );
+    expect(loadConfig({ ...dev, RENDER_INSTANCE_ID: "bad id" }).heartbeat.workerId).toMatch(
+      /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/,
+    );
   });
   it("worker id: LEVYRAIL_WORKER_ID, else host and process id in the accepted format", () => {
     expect(loadConfig({ ...dev, LEVYRAIL_WORKER_ID: "srv-1:worker" }).heartbeat.workerId).toBe(
