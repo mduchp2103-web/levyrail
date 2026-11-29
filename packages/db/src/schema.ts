@@ -1898,6 +1898,30 @@ export const modelLimits = pgTable(
   ],
 );
 
+/**
+ * Last heartbeat of each worker process (LEV-005 §1.6, issue #192). No tenant data and no
+ * `org_id`; the runtime role has no grant on it and goes through `worker_heartbeat()` /
+ * `latest_worker_heartbeat()`.
+ */
+export const workerHeartbeats = pgTable(
+  "worker_heartbeats",
+  {
+    workerId: text("worker_id").primaryKey(),
+    releaseSha: text("release_sha").notNull(),
+    seenAt: tstz("seen_at").notNull(),
+  },
+  (t) => [
+    check(
+      "worker_heartbeats_worker_id_format",
+      sql`${t.workerId} ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'`,
+    ),
+    check(
+      "worker_heartbeats_release_sha_format",
+      sql`${t.releaseSha} = 'dev' OR ${t.releaseSha} ~ '^[0-9a-f]{7,40}$'`,
+    ),
+  ],
+);
+
 export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
 
 /** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
