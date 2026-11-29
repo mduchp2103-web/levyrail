@@ -12,28 +12,40 @@ export const Currency = z.string().regex(/^[A-Z]{3}$/);
  * no sign, no leading zero, at most 30 digits, so one amount has one spelling and one fingerprint.
  */
 export const NonNegativeMicros = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
+/**
+ * The same canonical form in an answer. The server's own amounts have no digit bound (the
+ * database columns are unbounded `numeric`), so an answer must not be refused for its length.
+ */
+export const OutMicros = z.string().regex(/^(0|[1-9][0-9]*)$/);
 /** Signed, for the one field that can be negative: an overdrawn `available_micros`. */
-export const SignedMicros = z.string().regex(/^(0|-?[1-9][0-9]{0,29})$/);
+export const OutSignedMicros = z.string().regex(/^(0|-?[1-9][0-9]*)$/);
 
 export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** Characters that render as nothing and are letters or symbols only to Unicode. */
+const FILLERS = /[\u115f\u1160\u3164\uffa0\u2800]/g;
+
 /**
- * Text a person reads: 1 to `max` characters counted after NFC (spec §1.5), no control character
- * except a line feed or a tab (a NUL would be a database 500), and at least one visible character
- * (not only spaces or invisible format characters).
+ * Text a person reads: at most `max` characters counted after NFC and LF (spec §1.5); well-formed
+ * Unicode (an unpaired surrogate cannot be stored); no control character except a line feed or a
+ * tab (a NUL would be a database 500); and at least one letter, digit, punctuation mark or symbol,
+ * so spaces, invisible format characters, combining marks and fillers alone are blank.
+ *
+ * It validates the normalised form and returns the text as received, like the existing
+ * `normalizedLength` of action-api.ts: the route normalises with `normalizeText` before it stores
+ * or hashes the text (spec §4.6, §4.7).
  */
 export const freeText = (max: number) =>
   z.string().refine(
     (s) => {
+      if (/\p{Cs}/u.test(s)) return false;
       const text = normalizeText(s);
-      const length = Array.from(text).length;
       return (
-        length >= 1 &&
-        length <= max &&
+        Array.from(text).length <= max &&
         !/\p{Cc}/u.test(text.replace(/[\n\t]/g, "")) &&
-        /[^\s\p{Cf}]/u.test(text)
+        /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(FILLERS, ""))
       );
     },
-    { message: `1 to ${String(max)} readable characters after NFC, no control character` },
+    { message: `at most ${String(max)} readable characters after NFC, no control character` },
   );

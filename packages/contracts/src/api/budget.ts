@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { Currency, NonNegativeMicros, Rfc3339, SignedMicros, Uuid, freeText } from "./common.js";
-import { EVIDENCE_LEVELS, EXECUTION_STATUS_VALUES } from "./delegated.js";
+import { Currency, OutMicros, OutSignedMicros, Rfc3339, Uuid, freeText } from "./common.js";
 
 /** `GET /v1/budget` (docs/api-spec-v1.md §4.4; ADR-007 §2.7). A read: it holds nothing. */
 export const BudgetStatus = z
@@ -10,14 +9,15 @@ export const BudgetStatus = z
     period: z
       .object({ start: Rfc3339, end: Rfc3339 })
       .strict()
+      // Compared as instants, to the millisecond: offsets and fractions are read, not compared as text.
       .refine((p) => Date.parse(p.end) > Date.parse(p.start), {
         message: "period.end must be after period.start",
       }),
-    limit_micros: NonNegativeMicros,
-    spent_micros: NonNegativeMicros,
-    held_micros: NonNegativeMicros,
+    limit_micros: OutMicros,
+    spent_micros: OutMicros,
+    held_micros: OutMicros,
     /** Only this one can be negative: the budget is overdrawn after an overage. */
-    available_micros: SignedMicros,
+    available_micros: OutSignedMicros,
     blocked: z.boolean(),
     blocked_reason: z.string().nullable(),
   })
@@ -38,11 +38,15 @@ export const ResolveUnknownRequest = z
   .strict();
 export type ResolveUnknownRequest = z.infer<typeof ResolveUnknownRequest>;
 
+/**
+ * After a resolution the action is FAILED or SUCCEEDED, and the evidence is the operator's word:
+ * `self_reported` (ADR-007 §2.4, §2.8). Never `verified` on an action that did not execute.
+ */
 export const ResolveUnknownResponse = z
   .object({
     action_id: Uuid,
-    execution_status: z.enum(EXECUTION_STATUS_VALUES),
-    evidence_level: z.enum(EVIDENCE_LEVELS).nullable(),
+    execution_status: z.enum(["FAILED", "SUCCEEDED"]),
+    evidence_level: z.literal("self_reported"),
   })
   .strict();
 export type ResolveUnknownResponse = z.infer<typeof ResolveUnknownResponse>;

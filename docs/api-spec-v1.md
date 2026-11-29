@@ -97,7 +97,8 @@ through these routes.
 ### 1.5 Data formats
 
 - JSON, `snake_case`. Requests are `application/json`; errors are `application/problem+json`.
-- Times: RFC 3339 UTC strings. Ids: UUID strings. Hashes: 64 lowercase hex characters.
+- Times: RFC 3339. An answer is always UTC (`Z`); a request may carry an offset. Ids: UUID
+  strings. Hashes: 64 lowercase hex characters.
 - **Money is never a JSON number.** Every amount field is named `*_micros` and is a **string** of
   an integer in micro-units (1e-6) of the stated currency (`^-?[0-9]+$`). A pending amount has no
   `amount_micros` at all, so it can never read as `"0"`. Fractional exact values follow ADR-004b §4
@@ -476,9 +477,11 @@ one budget). It holds nothing and promises nothing: only propose reserves. One s
 `{ "budget_id", "currency", "period": { "start", "end" }, "limit_micros", "spent_micros",
 "held_micros", "available_micros", "blocked", "blocked_reason" }`
 
-All `*_micros` are integer strings. Rounding (proposal): `spent` and `held` round **up**,
-`available` rounds **down**, so a client never believes it has more than it has. No budget in
-that currency is `404 not_found`.
+All `*_micros` are canonical integer strings with **no digit bound** in an answer (the database
+columns are unbounded). Only `available_micros` can be negative, after an overage. `blocked` is
+true exactly when `blocked_reason` is set, and `period.end` is after `period.start`. Rounding
+(proposal): `spent` and `held` round **up**, `available` rounds **down**, so a client never
+believes it has more than it has. No budget in that currency is `404 not_found`.
 
 ### 4.5 Policy
 
@@ -507,7 +510,7 @@ are unchanged (ADR-008 §2.5).
 
 - `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
   `{ "scope": "org" | "api_key", "api_key_id"?: uuid, "state": "on" | "off", "reason": string }`
-  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `reason` is non-blank.
+  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `reason` is text a person can read (below).
 - `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": {state, since}, "api_keys":
 [...], "global": { "state": "on" | "off" } }`. A tenant sees "global on", never the reason.
 
@@ -515,8 +518,13 @@ are unchanged (ADR-008 §2.5).
 
 Human key, scope `approvals:decide`, a user of the action's own org. Body: `{ "resolution":
 "confirmed_not_written" | "confirmed_executed", "note": string }`. `confirmed_executed` is for
-delegated actions only; a blank note is `400`. Answers `200` `{ "action_id", "execution_status",
-"evidence_level" }`; `409 not_unknown` when the action is not `UNKNOWN`. Nothing else leaves
+delegated actions only. The note is **text a person can read**: at most 1000 characters counted
+after NFC and LF, well-formed Unicode, no control character except line feed and tab, and at
+least one letter, digit, punctuation mark or symbol (spaces, invisible characters, combining marks
+and fillers alone are blank); anything else is `400`. The same rule gives the kill switch's
+`reason` (at most 500). The server stores the text after `normalizeText`. Answers `200`
+`{ "action_id", "execution_status": "FAILED" | "SUCCEEDED", "evidence_level": "self_reported" }`
+(the operator's word, never `verified`); `409 not_unknown` when the action is not `UNKNOWN`. Nothing else leaves
 `UNKNOWN`: not a late report, not a timer, not a new token (ADR-007 §2.4).
 
 ### 4.8 `GET /v1/actions` — list (proposal)
