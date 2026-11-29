@@ -3,18 +3,28 @@
  * (`LevyrailApi` from the generated OpenAPI types, `PlannedApi` from planned.ts). For tests and
  * local development only: nothing in the production entry point imports this file.
  *
- * It answers like the server where the dashboard depends on it: tenant scope comes from the
- * signed-in session, another org's id is the generic 404 (hard rule 2), and a decision is bound
- * to the snapshot hash (hard rule 4).
+ * Screen tests are written against it, so it follows the server where a screen depends on it:
+ * tenant scope from the signed-in session and the generic 404 (hard rule 2); the order of checks
+ * of a decision (packages/db/src/actions/api.ts, decide.ts: approval record, not pending,
+ * expired, snapshot hash) and of a cancel (transitions.ts: only before dispatch); the three axes
+ * and `closed_at` moving together. One user per org; execution modes are not modelled.
  */
 import { ApiProblem } from "./api.js";
-import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
+import type { ActionReceipt, ActionStatus, DecisionResponse, LevyrailApi } from "./levyrail-api.js";
 import type { ActionList, PlannedApi, Session } from "./planned.js";
 
 export interface FakeAction {
   status: ActionStatus;
-  readonly receipt?: ActionReceipt;
+  /** Parts of the receipt the status does not carry; defaults are what a new action has. */
+  readonly content?: unknown;
+  readonly draftVersion?: string;
+  readonly cost?: ActionReceipt["cost"];
+  readonly results?: ActionReceipt["verification"]["results"];
+  readonly events?: ActionReceipt["events"];
+  /** The recorded decision, if a person decided (absent for a policy decision). */
+  approval?: DecisionResponse;
 }
+/** Actions are listed newest first, the order the server answers in (api-spec §1.9). */
 export interface FakeOrg {
   readonly session: Session;
   readonly actions: FakeAction[];
@@ -22,13 +32,46 @@ export interface FakeOrg {
 export interface FakeApi extends LevyrailApi, PlannedApi {
   /** Stands in for the session cookie: the org id of the signed-in user, or null. */
   signInAs(orgId: string | null): void;
-  /** The content or target changed on the server before dispatch: the action is INVALIDATED. */
-  invalidate(actionId: string): void;
+  /**
+   * The content or target changed on the server (hard rule 4). Like the server, this only
+   * invalidates an action that has not been dispatched; it answers whether it did.
+   */
+  invalidate(actionId: string): boolean;
 }
+
+const AXES = {
+  authorization_status: [
+    "PENDING",
+    "AUTHORIZED",
+    "DENIED",
+    "REJECTED",
+    "EXPIRED",
+    "CANCELLED",
+    "INVALIDATED",
+  ],
+  execution_status: ["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"],
+  verification_status: ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"],
+} as const;
+const NO_FEE: ActionReceipt["cost"] = {
+  currency: "USD",
+  lines: [
+    {
+      kind: "publish",
+      operation_id: null,
+      cost_status: "NOT_APPLICABLE",
+      amount: { state: "not_applicable", note: "no per-post fee" },
+    },
+  ],
+  total: { state: "known", amount_micros: "0" },
+};
 
 const problem = (status: number, code: string) => new ApiProblem({ status, code });
 
-export function createFakeApi(orgs: readonly FakeOrg[]): FakeApi {
+export function createFakeApi(
+  seed: readonly FakeOrg[],
+  { now = () => new Date("2026-12-01T00:00:00Z") }: { now?: () => Date } = {},
+): FakeApi {
+  const orgs = structuredClone(seed);
   let current: FakeOrg | null = null;
   const org = (): FakeOrg => {
     if (current === null) throw problem(401, "unauthorized");
@@ -39,27 +82,55 @@ export function createFakeApi(orgs: readonly FakeOrg[]): FakeApi {
     if (action === undefined) throw problem(404, "not_found");
     return action;
   };
-  const setAuthorization = (action: FakeAction, authorization: string) => {
-    action.status = { ...action.status, status: { ...action.status.status, authorization } };
+  const set = (action: FakeAction, authorization: string, execution: string, closed: boolean) => {
+    const { status } = action;
+    action.status = {
+      ...status,
+      status: { ...status.status, authorization, execution },
+      closed_at: closed ? now().toISOString() : status.closed_at,
+    };
   };
+  /** CANCELLED or INVALIDATED is possible only while nothing was dispatched (transitions.ts). */
+  const stopBeforeDispatch = (action: FakeAction, to: "CANCELLED" | "INVALIDATED"): boolean => {
+    const { authorization, execution } = action.status.status;
+    if (authorization !== "PENDING" && authorization !== "AUTHORIZED") return false;
+    if (execution !== "NOT_STARTED" && execution !== "QUEUED") return false;
+    set(action, to, "NOT_STARTED", true);
+    return true;
+  };
+  const later = <T>(answer: () => T): Promise<T> => Promise.resolve().then(answer);
+
   return {
     signInAs(orgId) {
       current = orgId === null ? null : (orgs.find((o) => o.session.org.id === orgId) ?? null);
     },
     invalidate(actionId) {
-      for (const o of orgs)
-        for (const a of o.actions)
-          if (a.status.action_id === actionId) setAuthorization(a, "INVALIDATED");
+      const action = orgs.flatMap((o) => o.actions).find((a) => a.status.action_id === actionId);
+      if (action === undefined) throw new Error(`fake: no action ${actionId}`);
+      return stopBeforeDispatch(action, "INVALIDATED");
     },
-    getSession: () => Promise.resolve().then(() => org().session),
+    getSession: () => later(() => org().session),
+    // api-spec §6.3: no session cookie is 401; the dashboard treats both answers as signed out.
     deleteSession: () =>
-      Promise.resolve().then(() => {
+      later(() => {
         org();
         current = null;
       }),
     listActions: (query = {}) =>
-      Promise.resolve().then((): ActionList => {
+      later((): ActionList => {
         const all = org().actions.map((a) => a.status);
+        const { limit = 25, cursor = "0" } = query;
+        const bad =
+          !Number.isInteger(limit) ||
+          limit < 1 ||
+          limit > 100 ||
+          !/^[0-9]+$/.test(cursor) ||
+          (["authorization_status", "execution_status", "verification_status"] as const).some(
+            (k) => query[k] !== undefined && !(AXES[k] as readonly string[]).includes(query[k]),
+          );
+        if (bad) throw problem(400, "validation_failed");
+        if (query.execution_mode !== undefined)
+          throw new Error("fake: execution_mode not modelled");
         const matching = all.filter(
           (s) =>
             (query.authorization_status ?? s.status.authorization) === s.status.authorization &&
@@ -67,49 +138,85 @@ export function createFakeApi(orgs: readonly FakeOrg[]): FakeApi {
             (query.verification_status ?? s.status.verification) === s.status.verification &&
             (query.type ?? s.type) === s.type,
         );
-        const start = query.cursor === undefined ? 0 : Number(query.cursor);
-        const end = start + (query.limit ?? 25);
+        const end = Number(cursor) + limit;
         return {
-          data: matching.slice(start, end),
+          data: matching.slice(Number(cursor), end),
           next_cursor: end < matching.length ? String(end) : null,
         };
       }),
-    getAction: (id) => Promise.resolve().then(() => find(id).status),
+    getAction: (id) => later(() => find(id).status),
     getActionReceipt: (id) =>
-      Promise.resolve().then(() => {
-        const { receipt } = find(id);
-        if (receipt === undefined) throw problem(404, "not_found");
-        return receipt;
+      later((): ActionReceipt => {
+        const a = find(id);
+        const s = a.status;
+        return {
+          schema: "levyrail.receipt.v1",
+          action_id: s.action_id,
+          workflow_id: s.workflow_id,
+          type: s.type,
+          target: { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" },
+          snapshot: {
+            schema: "levyrail.cms_post.v1",
+            hash: s.snapshot_hash,
+            content: a.content ?? null,
+          },
+          authorization: {
+            status: s.status.authorization,
+            expires_at: s.expires_at,
+            approval: a.approval ?? null,
+          },
+          execution: {
+            status: s.status.execution,
+            closed_at: s.closed_at,
+            reconciliation_pending: false,
+            manual_check_required: s.status.execution === "UNKNOWN",
+            attempts: [],
+          },
+          verification: { status: s.status.verification, results: a.results ?? [] },
+          cost: a.cost ?? NO_FEE,
+          events: a.events ?? [],
+        };
       }),
     decideApproval: (actionId, body) =>
-      Promise.resolve().then(() => {
+      later(() => {
         const action = find(actionId);
-        const decided = body.decision === "approve" ? "AUTHORIZED" : "REJECTED";
-        const now = action.status.status.authorization;
-        if (now !== "PENDING" && now !== decided) throw problem(409, "not_pending");
+        const user = org().session.user;
+        const made = action.approval;
+        if (made !== undefined) {
+          const same =
+            made.approver.user_id === user.id &&
+            made.decision === body.decision &&
+            made.snapshot_hash === body.snapshot_hash;
+          if (same) return made; // replay: the stored answer, nothing written
+          throw problem(409, "not_pending");
+        }
+        if (action.status.status.authorization !== "PENDING") throw problem(409, "not_pending");
+        if (new Date(action.status.expires_at) <= now()) {
+          set(action, "EXPIRED", "NOT_STARTED", true); // committed first, a fresh read shows it
+          throw problem(409, "action_expired");
+        }
         if (body.snapshot_hash !== action.status.snapshot_hash)
           throw problem(409, "snapshot_mismatch");
-        setAuthorization(action, decided);
-        const { id, display_name } = org().session.user;
-        return {
+        if (body.decision === "approve") set(action, "AUTHORIZED", "QUEUED", false);
+        else set(action, "REJECTED", "NOT_STARTED", true);
+        action.approval = {
           action_id: actionId,
           decision: body.decision,
           snapshot_hash: body.snapshot_hash,
-          approver: { user_id: id, display_name },
-          decided_at: "2026-12-01T00:00:00Z",
+          approver: { user_id: user.id, display_name: user.display_name },
+          decided_at: now().toISOString(),
         };
+        return action.approval;
       }),
     cancelAction: (id) =>
-      Promise.resolve().then(() => {
+      later(() => {
         const action = find(id);
-        const now = action.status.status.authorization;
-        if (now !== "PENDING" && now !== "AUTHORIZED" && now !== "CANCELLED")
-          throw problem(409, "too_late");
-        setAuthorization(action, "CANCELLED");
+        const cancelled = action.status.status.authorization === "CANCELLED";
+        if (!cancelled && !stopBeforeDispatch(action, "CANCELLED")) throw problem(409, "too_late");
         return {
           action_id: id,
           authorization_status: "CANCELLED" as const,
-          cancelled_at: "2026-12-01T00:00:00Z",
+          cancelled_at: action.status.closed_at ?? now().toISOString(),
         };
       }),
   };
