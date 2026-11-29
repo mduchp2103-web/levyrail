@@ -80,7 +80,7 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 Codex hết hạn mức tới 1/12 08:58 và gói Plus không đủ cho cổng `core`, nên **C4 là cổng review của PR nhãn `core`**, thay Codex (chỉnh Brief 34, founder 29/11 chiều). C4 cũng là cổng của mọi PR code khác của C2, C3. **C4 không review PR của chính mình**: PR của C4 chỉ có test hoặc docs, tác giả merge khi CI xanh (§4). Điều kiện cho PR `core`, đủ cả năm:
 
-1. **Model khác.** Phiên C4 chạy model khác C1 (founder), và C4 áp cùng điều kiện cho PR `core` của C2: model khác tác giả. Review ghi model của C4 và của tác giả. Khi không đạt, PR chờ và C4 ghi câu hỏi cho founder.
+1. **Model khác.** C4 chạy model khác tác giả của PR `core`. Phân công từ 29/11 17:50 (founder): **C1 và C2 chạy Fable, C4 chạy Opus**, nên C4 review được cả hai. Ngoại lệ một lần: #196 và #198 do C2 viết bằng Opus, nên founder cho phiên C4 tạm chạy Fable để review hai PR đó, xong thì đổi C4 về Opus. Review ghi model của C4 và của tác giả. Khi không đạt, PR chờ và C4 ghi câu hỏi cho founder.
 2. **Đúng head, đủ bộ.** C4 checkout đúng head SHA và chạy `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, bộ test của CI, cùng `tests/adversarial` và `tests/critical` trên **PostgreSQL 17**. Review ghi kết quả từng lệnh.
 3. **Adversarial cases.** Review có mục "Adversarial cases" (kịch bản + kết quả mong đợi). C4 tự viết thành test trong `tests/critical` và chạy trên đúng head trước khi kết luận; ca đỏ là finding. PR test đó merge sau PR được review.
 4. **Kết luận.** `No blocking findings at <SHA>` chỉ khi đúng; luật còn hiệu lực sau khi merge `main` (§4) giữ nguyên.
