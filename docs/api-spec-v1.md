@@ -2,7 +2,7 @@
 
 - Ticket: LEV-014 (owner C3 Connect). Status: **draft, parts 1 and 2**: conventions, endpoint
   index, the implemented surface (§3) and delegated mode derived from ADR-006 to ADR-008 (§4).
-  Accounts, keys, session, public receipt and usage wait for ADR-005 (§5.2).
+  Accounts, sessions, keys, usage and the public receipt, from ADR-005, are §6.
 - **Freeze: 7–8 December 2026** (docs/BETA_SCOPE.md §2). After 8 December this file and
   `apps/api/openapi.json` change only by adding endpoints or optional fields (§1.9). A change of
   meaning goes to `/v2`.
@@ -18,11 +18,11 @@
 Every endpoint carries one status. The same value is written into OpenAPI as
 `x-levyrail-status` on every operation.
 
-| Status        | Meaning                                                                                                          |
-| ------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                              |
-| `planned`     | Documented here and in `openapi.json`, but there is no route yet. It answers 404 until its ticket merges.        |
-| `internal`    | The route exists but is not part of the beta surface (managed WordPress demo). SDKs and templates do not use it. |
+| Status        | Meaning                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                                                                                                   |
+| `planned`     | Documented here and in `openapi.json`, but there is no route yet. It answers 404 until its ticket merges.                                                                             |
+| `internal`    | Not part of the agent-facing surface: the managed WordPress demo, and the dashboard-only routes of §6 (magic link, session, API keys, publication). SDKs and templates do not use it. |
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
 OpenAPI document: operations and request variants marked `internal` are removed first. The
@@ -175,7 +175,7 @@ SDKs implement exactly this rule.
 - **Body:** at most 512 KiB; `title` 1–500 and `content` 1–200 000 characters after
   normalisation. Over the limit is `400 validation_failed` (413 is not used).
 - **Rate limits and daily quota** (`planned`, LEV-008): per key and per IP; refusal happens before
-  any work is done. Headers and the quota endpoint are specified in part 2.
+  any work is done. Headers and the quota endpoint are in §6.5.
 - **Lists** (`planned`): cursor pagination — `limit` (1–100, default 25) and `cursor` in the query;
   the response is `{ "data": [...], "next_cursor": string | null }`. Order is stable (newest
   first, ties by id).
@@ -197,28 +197,35 @@ strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
 
 Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§0).
 
-| Method and path                                 | Kind    | Scope               | Status        | Owner · source                       |
-| ----------------------------------------------- | ------- | ------------------- | ------------- | ------------------------------------ |
-| `GET /health`                                   | none    | –                   | `implemented` | C2                                   |
-| `GET /v1/actions/{id}`                          | any     | `actions:read`      | `implemented` | C1 · lev-002 §2.3                    |
-| `GET /v1/actions/{id}/receipt`                  | any     | `receipts:read`     | `implemented` | C1 · lev-002 §2.4, §4                |
-| `POST /v1/actions/{id}/cancel`                  | any     | see §3.3            | `implemented` | C1 · lev-002 §2.5                    |
-| `POST /v1/approvals/{action_id}/decision`       | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                    |
-| `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
-| `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
-| `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `planned`     | C1 · ADR-006, ADR-007 (§4.1)         |
-| `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)             |
-| `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.3 (§4.2)             |
-| `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.5 (§4.3)             |
-| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `planned`     | C1 · ADR-007 §2.4 (§4.7, proposal)   |
-| `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4, proposal)   |
-| `GET /v1/policy`                                | any     | `actions:read`      | `planned`     | C1 · ADR-008 (§4.5, proposal)        |
-| `POST /v1/policy/versions`                      | human   | `policies:write`    | `planned`     | C1 · ADR-008 §2.1 (§4.5, proposal)   |
-| `GET /v1/kill-switch`                           | any     | `actions:read`      | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)   |
-| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)   |
-| `GET /v1/usage`                                 | any     | LEV-008             | `planned`     | C2 · LEV-008 (usage and daily quota) |
-| Magic link, session, workspace, API keys        | session | ADR-005             | `planned`     | C2 · ADR-005, LEV-006                |
-| `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005, lev-002 §4.3           |
+| Method and path                                 | Kind    | Scope               | Status        | Owner · source                      |
+| ----------------------------------------------- | ------- | ------------------- | ------------- | ----------------------------------- |
+| `GET /health`                                   | none    | –                   | `implemented` | C2                                  |
+| `GET /v1/actions/{id}`                          | any     | `actions:read`      | `implemented` | C1 · lev-002 §2.3                   |
+| `GET /v1/actions/{id}/receipt`                  | any     | `receipts:read`     | `implemented` | C1 · lev-002 §2.4, §4               |
+| `POST /v1/actions/{id}/cancel`                  | any     | see §3.3            | `implemented` | C1 · lev-002 §2.5                   |
+| `POST /v1/approvals/{action_id}/decision`       | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                   |
+| `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)    |
+| `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)    |
+| `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `planned`     | C1 · ADR-006, ADR-007 (§4.1)        |
+| `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)            |
+| `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.3 (§4.2)            |
+| `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.5 (§4.3)            |
+| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `planned`     | C1 · ADR-007 §2.4 (§4.7, proposal)  |
+| `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4, proposal)  |
+| `GET /v1/policy`                                | any     | `actions:read`      | `planned`     | C1 · ADR-008 (§4.5, proposal)       |
+| `POST /v1/policy/versions`                      | human   | `policies:write`    | `planned`     | C1 · ADR-008 §2.1 (§4.5, proposal)  |
+| `GET /v1/kill-switch`                           | any     | `actions:read`      | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
+| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
+| `GET /v1/usage`                                 | any     | `actions:read`      | `planned`     | C2 · ADR-005 §2.10 (§6.5)           |
+| `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
+| `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
+| `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
+| `DELETE /v1/session`                            | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
+| `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal) |
+| `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)           |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -581,15 +588,132 @@ Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added
   `service_unavailable` (503); C1 adds it to `problem.ts` and `app.ts` in a `core` PR before the
   freeze (issue #173).
 
-### 5.2 From C2 (ADR-005, not merged yet)
+### 5.2 From C2 (ADR-005)
 
-Magic-link request and verification, session and CSRF rules, the sample workspace, API key
-create / list / revoke (the secret is shown once), `GET /public/receipts/{public_id}` and its
-gates, `GET /v1/usage` (daily quota) and the rate-limit headers. Until ADR-005 merges these stay
-in §2 as `planned` rows without field detail.
+ADR-005 is merged; its public shapes are in §6. C2 confirms the "proposal" items of §6 on the PR
+that merges it.
 
 ### 5.3 Tax routes in the OpenAPI document
 
 `/v1/quotes`, `/v1/quotes/{id}/bind`, `/.well-known/levyrail-jwks.json`, `/v1/receipts/{id}` and
 `/v1/connectors/**` are not part of v1. They leave `openapi.ts` in the same PR that removes the
 routes (LEV-005a, issue #173 point 8).
+
+## 6. Accounts, sessions, keys, usage and the public receipt (`planned`)
+
+Behaviour is ADR-005 (C2); this section fixes the public shapes, as ADR-005 §2.11 asks of C3.
+"Proposal" marks what ADR-005 leaves open; C2 confirms it on the PR that merges this section.
+Everything here except `GET /v1/usage` and the public receipt is for the dashboard (a browser):
+those operations are `internal` (§0) and SDKs do not expose them.
+
+### 6.1 Credentials
+
+| Routes                                                                      | Credential                  |
+| --------------------------------------------------------------------------- | --------------------------- |
+| `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`               | none (Turnstile on request) |
+| `GET /v1/session`, `DELETE /v1/session`, `/v1/api-keys/**`, `…/publication` | session only                |
+| `GET /v1/usage`                                                             | session or any API key      |
+| every route a human key may call (§3.4, §4.5–§4.8)                          | session or human key        |
+| agent routes: propose, token, result                                        | agent key only              |
+| `GET /public/receipts/{public_id}`, `GET /health`, `GET /ready`             | none                        |
+
+A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, 8
+hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
+`receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`, plus the session-only
+routes below; the approver recorded is the session's user. Every request with a session cookie and
+a method other than `GET` or `HEAD` sends `X-CSRF-Token` (the `csrf_token` of sign-in); missing or
+wrong is `403 csrf_failed`. A request with a cookie **and** an `Authorization` header is
+`400 ambiguous_credentials`. A locked org (ADR-005 §2.4) answers `403 account_locked` to every key
+and session.
+
+### 6.2 Magic link (sign-up and sign-in are one flow)
+
+`POST /v1/auth/magic-link` — body `{ "email", "turnstile_token" }`, no credential. Always `202
+{ "status": "sent" }`, the same body whether the address is known, unknown or throttled per
+address (nothing reveals who asked). The e-mail carries a link whose token is in the **fragment**.
+Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`.
+
+`POST /v1/auth/magic-link/verify` — body `{ "token" }`, no credential. A token works once.
+`200 { "user": { "id", "display_name", "email" }, "org": { "id", "name" }, "csrf_token",
+"expires_at" }` and the two cookies. The first verification creates the account, the sample
+workspace (a client org with a budget, an empty policy and `sample-agent`) and the user.
+Errors: `400 invalid_token` (unknown, expired, used or malformed: one answer), `403 account_locked`,
+`429 rate_limited` (sign-up throttle; the token is then **not** consumed).
+
+### 6.3 Session
+
+`GET /v1/session` → `{ "user": { "id", "display_name", "email" }, "org": { "id", "name" },
+"expires_at", "locked" }`. `DELETE /v1/session` → `204`, also for an ended session (needs CSRF).
+No cookie, or a revoked or expired one, is `401 unauthorized`.
+
+### 6.4 API keys (session only, every call needs CSRF)
+
+| Route                           | Answer                                                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | `{ "data": [ApiKey] }` of the session's org. Never a secret or a hash.                                                                   |
+| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.   |
+| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate. |
+
+`ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
+`agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
+`revoked_at` (null while live). Scopes are fixed by kind, never chosen: agent `actions:write`,
+`actions:read`, `receipts:read`; human `actions:read`, `receipts:read`, `approvals:decide`,
+`policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
+more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
+
+### 6.5 Usage, daily quota and rate-limit headers
+
+`GET /v1/usage` — session or any key with `actions:read`:
+`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`.
+These are counts, not money. An action is counted when it is **created**, a replay or a refused
+body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
+`429 quota_exceeded` with `Retry-After` (seconds to UTC midnight); nothing is written.
+
+Every limited route answers `429 rate_limited` with `Retry-After` (seconds) and, on every limited
+route, `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds) for the narrowest
+bucket that applied. The order is per IP, authentication, account lock, per key or session, scope,
+route, so a refusal happens before any work. Clients retry a `429` after `Retry-After` and never
+before (§1.8).
+
+### 6.6 Publication and the public receipt
+
+`POST /v1/actions/{id}/publication` (proposal for the answer) — session only, CSRF; body
+`{ "public": true | false }`. `200 { "action_id", "public", "public_id", "occurred_at" }`, with
+`public_id` a 128-bit random string while public and `null` after a withdrawal; publishing again
+mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
+`evidence_level` is `verified` and every evidence row passed with `address_class = public`
+(`dev_allowed` is never public); otherwise `409 not_publishable`. Another org's action is the
+generic `404`.
+
+`GET /public/receipts/{public_id}` — no credential, `Cache-Control: no-store`. Unknown, withdrawn,
+never selected, ineligible, dev-allowed or another tenant's: the **same generic `404`**. The body
+is built by copying an allowlist, never by deleting from the private receipt (proposal for the
+generic shape):
+
+| Field                 | Notes                                                                       |
+| --------------------- | --------------------------------------------------------------------------- |
+| `schema`              | `levyrail.public_receipt.v1`                                                |
+| `action_id`, `type`   |                                                                             |
+| `snapshot.hash`       | 64 hex                                                                      |
+| `target.host`         | The public host of the target, only if the adapter names one                |
+| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only |
+
+Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
+`cms_post` receipt (managed demo, `internal`) carries the additional fields of
+docs/lev-002/api-spec.md §4.3 under the same `schema`; clients ignore fields they do not know.
+
+### 6.7 Problem codes of ADR-005
+
+All are added to `PROBLEMS` by C2 before the freeze (open set, §1.9).
+
+| Code                    | Status | Retryable | Meaning                                                        |
+| ----------------------- | ------ | --------- | -------------------------------------------------------------- |
+| `turnstile_failed`      | 400    | no        | The human check failed.                                        |
+| `invalid_token`         | 400    | no        | A magic-link token is unknown, expired, used or malformed.     |
+| `ambiguous_credentials` | 400    | no        | A session cookie and an `Authorization` header in one request. |
+| `csrf_failed`           | 403    | no        | `X-CSRF-Token` missing or wrong.                               |
+| `session_required`      | 403    | no        | A key was used on a session-only route.                        |
+| `account_locked`        | 403    | no        | The org is locked by the operator.                             |
+| `key_limit_reached`     | 409    | no        | The org has the maximum number of live API keys.               |
+| `not_publishable`       | 409    | no        | The action is not eligible for a public receipt.               |
+| `quota_exceeded`        | 429    | yes       | The daily action quota is used; `Retry-After` says when.       |
