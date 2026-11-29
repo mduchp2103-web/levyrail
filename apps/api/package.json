@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --coverage",
     "openapi": "tsx src/openapi-cli.ts && prettier --write openapi.json",
-    "start": "tsx src/server.ts"
+    "start": "tsx src/main.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.0",
@@ -19,12 +19,14 @@
     "@levyrail/quote-service": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "4.13.19",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.16",
     "@levyrail/core": "workspace:*",
     "@levyrail/knowledge": "workspace:*",
+    "@types/pg": "^8.23.1",
     "jose": "6.2.17"
   }
 }

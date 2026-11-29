@@ -1,0 +1,126 @@
+import { serve } from "@hono/node-server";
+import { RuntimeEnvError } from "@levyrail/contracts";
+import type { Db } from "@levyrail/db";
+import * as schema from "@levyrail/db";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
+import { createApp } from "./app.js";
+import { StartupError, checkApiStartup } from "./startup.js";
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** A configuration mistake. The message names the variable, never its value. */
+export class ApiConfigError extends Error {
+  override readonly name = "ApiConfigError";
+}
+
+export interface ApiConfig {
+  readonly databaseUrl: string;
+  readonly apiKeyPepper: string;
+  readonly port: number;
+  /** Upper bound of the connection pool (Brief 34 B6: the pool is always bounded). */
+  readonly poolMax: number;
+  readonly costCurrency: string;
+}
+
+function integer(env: Env, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined) return fallback;
+  if (!/^[0-9]{1,6}$/.test(raw)) throw new ApiConfigError(`${name} must be an integer`);
+  const n = Number(raw);
+  if (n < min || n > max)
+    throw new ApiConfigError(`${name} must be between ${String(min)} and ${String(max)}`);
+  return n;
+}
+
+/**
+ * Reads the API's configuration from the environment (rule 16). The start-up check runs first,
+ * so a development variable outside development refuses the start before anything else is read.
+ */
+export function loadApiConfig(env: Env): ApiConfig {
+  checkApiStartup(env);
+  const databaseUrl = env.DATABASE_URL;
+  if (databaseUrl === undefined || databaseUrl === "")
+    throw new ApiConfigError("DATABASE_URL is required");
+  const apiKeyPepper = env.LEVYRAIL_API_KEY_PEPPER;
+  if (apiKeyPepper === undefined || apiKeyPepper.length < 32)
+    throw new ApiConfigError("LEVYRAIL_API_KEY_PEPPER must be at least 32 characters");
+  const costCurrency = env.LEVYRAIL_COST_CURRENCY ?? "USD";
+  if (!/^[A-Z]{3}$/.test(costCurrency))
+    throw new ApiConfigError("LEVYRAIL_COST_CURRENCY must be a three-letter code");
+  return {
+    databaseUrl,
+    apiKeyPepper,
+    port: integer(env, "PORT", 8080, 1, 65535),
+    poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
+    costCurrency,
+  };
+}
+
+/** What the entry point prints when it stops: only messages that are fixed and secret-free. */
+export function startupDiagnostic(e: unknown): string {
+  if (e instanceof ApiConfigError || e instanceof StartupError || e instanceof RuntimeEnvError)
+    return `${e.name}: ${e.message}`;
+  return "api stopped: unexpected error (details withheld)";
+}
+
+export interface RunningApi {
+  readonly port: number;
+  close(): Promise<void>;
+}
+
+/**
+ * Process entry. Order: environment check and configuration, then the pool (which connects
+ * lazily), then the port. Nothing is opened when the configuration is refused.
+ */
+export async function main(env: Env = process.env): Promise<RunningApi> {
+  const config = loadApiConfig(env);
+  const pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.poolMax });
+  const db = drizzle(pool, { schema }) as unknown as Db;
+  const app = createApp({
+    db,
+    apiKey: { pepper: config.apiKeyPepper },
+    costCurrency: config.costCurrency,
+    logger: {
+      // Never the error itself: it may carry a connection string or a row.
+      error: (message, e) => {
+        console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
+      },
+    },
+  });
+  const server = serve({ fetch: app.fetch, port: config.port });
+  await new Promise<void>((resolve, reject) => {
+    server.once("listening", resolve);
+    server.once("error", reject);
+  }).catch(async (e: unknown) => {
+    await pool.end();
+    throw e;
+  });
+  const address = server.address();
+  return {
+    port: typeof address === "object" && address !== null ? address.port : config.port,
+    close: async () => {
+      await new Promise<void>((resolve) =>
+        server.close(() => {
+          resolve();
+        }),
+      );
+      await pool.end();
+    },
+  };
+}
+
+if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
+  main()
+    .then((api) => {
+      const stop = () => {
+        void api.close().then(() => process.exit(0));
+      };
+      process.once("SIGTERM", stop);
+      process.once("SIGINT", stop);
+    })
+    .catch((e: unknown) => {
+      console.error(startupDiagnostic(e));
+      process.exit(1);
+    });
+}
