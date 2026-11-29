@@ -23,6 +23,14 @@ import {
 async function ensureRuntimeRole(c: pg.ClientBase, role: string, password: string): Promise<void> {
   await c.query("begin");
   try {
+    // Never alter the role that runs the job, or one that owns objects: the runtime role is a
+    // role made for this purpose only. (PostgreSQL would refuse most of it; this says why.)
+    const self = await c.query<{ me: boolean }>("select current_user = $1 as me", [role]);
+    if (self.rows[0]?.me !== false)
+      throw new MigrateError("LEVYRAIL_RUNTIME_ROLE must not be the role that runs the job");
+    const before = await roleFacts(c, role);
+    if (before !== undefined && before.owned !== "0")
+      throw new MigrateError(`role ${role} owns database objects and cannot be the runtime role`);
     const exists = await c.query("select 1 from pg_roles where rolname = $1", [role]);
     const verb = exists.rowCount === 0 ? "CREATE" : "ALTER";
     const stmt = await c.query<{ s: string }>(
@@ -58,7 +66,13 @@ async function roleFacts(c: pg.ClientBase, role: string): Promise<RoleFacts | un
              + (select count(*) from pg_namespace where nspowner = r.oid)
              + (select count(*) from pg_type where typowner = r.oid)
              + (select count(*) from pg_default_acl where defaclrole = r.oid)
-             + (select count(*) from pg_database where datdba = r.oid))::text as owned
+             + (select count(*) from pg_database where datdba = r.oid))::text as owned,
+            ((select count(*) from pg_class c, aclexplode(c.relacl) a where a.grantee = r.oid)
+             + (select count(*) from pg_attribute t, aclexplode(t.attacl) a where a.grantee = r.oid)
+             + (select count(*) from pg_proc p, aclexplode(p.proacl) a where a.grantee = r.oid)
+             + (select count(*) from pg_namespace n, aclexplode(n.nspacl) a where a.grantee = r.oid)
+             + (select count(*) from pg_database d, aclexplode(d.datacl) a
+                 where a.grantee = r.oid))::text as direct_privileges
        from pg_roles r where r.rolname = $1`,
     [role],
   );

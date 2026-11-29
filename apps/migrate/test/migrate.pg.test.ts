@@ -150,6 +150,46 @@ describe.skipIf(admin === undefined)("migration job on real PostgreSQL", () => {
     await runMigrations(loadMigrateConfig(checkOnly));
   }, 120_000);
 
+  it("a privilege granted directly to the runtime role fails the job (C4 review of #210)", async () => {
+    // The role is NOINHERIT with SET role at login, but a session can SET ROLE NONE and then use
+    // its own grants: it must have none.
+    const checkOnly = { ...env(), LEVYRAIL_RUNTIME_ROLE_PASSWORD: undefined };
+    for (const [grant, revoke] of [
+      [`grant delete on organizations to ${role}`, `revoke delete on organizations from ${role}`],
+      [
+        `grant update (name) on organizations to ${role}`,
+        `revoke update (name) on organizations from ${role}`,
+      ],
+      [`grant create on schema public to ${role}`, `revoke create on schema public from ${role}`],
+      [
+        `grant temporary on database ${dbName} to ${role}`,
+        `revoke temporary on database ${dbName} from ${role}`,
+      ],
+    ] as const) {
+      await withClient(urlFor(owner, OWNER_PASSWORD), (c) => c.query(grant));
+      try {
+        await expect(runMigrations(loadMigrateConfig(checkOnly))).rejects.toThrow(
+          /has direct privileges/,
+        );
+      } finally {
+        await withClient(urlFor(owner, OWNER_PASSWORD), (c) => c.query(revoke));
+      }
+    }
+    await runMigrations(loadMigrateConfig(checkOnly));
+  }, 120_000);
+
+  it("the owner itself, or a role that owns objects, is refused as runtime role before it is touched", async () => {
+    await expect(
+      runMigrations(loadMigrateConfig({ ...env(), LEVYRAIL_RUNTIME_ROLE: owner })),
+    ).rejects.toThrow(/must not be the role that runs the job/);
+    const stillOwner = await withClient(admin ?? "", (c) =>
+      c.query<{ rolinherit: boolean }>("select rolinherit from pg_roles where rolname = $1", [
+        owner,
+      ]),
+    );
+    expect(stillOwner.rows[0]?.rolinherit).toBe(true);
+  }, 120_000);
+
   it("a missing runtime role fails the job when no password is given", async () => {
     const none = { ...env(), LEVYRAIL_RUNTIME_ROLE: `${role}_none` };
     await expect(

@@ -81,6 +81,8 @@ export interface RoleFacts {
   admin_groups: string;
   settings: string[];
   owned: string;
+  /** ACL entries that name the role itself (tables, columns, functions, schemas, database). */
+  direct_privileges: string;
 }
 
 function powers(f: RoleFacts): string[] {
@@ -111,6 +113,8 @@ export function roleProblems(role: string, login: RoleFacts, app: RoleFacts): st
   const own = powers(login);
   if (!login.rolcanlogin) own.push("cannot log in");
   if (login.rolinherit) own.push("must be NOINHERIT");
+  // A session can SET ROLE NONE and act as the login role itself, so it must hold no grant.
+  if (login.direct_privileges !== "0") own.push("has direct privileges");
   if (login.groups.length !== 1 || login.groups[0] !== APP_ROLE)
     own.push(`must be a member of ${APP_ROLE} only`);
   if (login.settings.length !== 1 || login.settings[0] !== `0:role=${APP_ROLE}`)
