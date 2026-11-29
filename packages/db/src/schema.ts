@@ -1425,12 +1425,17 @@ export const actionAgents = pgTable(
   (t) => [unique("action_agents_org_id_name_key").on(t.orgId, t.name)],
 );
 
-/** A person who may approve (F06). Dashboard login comes in LEV-005. */
-/** ADR-005 §2.1: trimmed, lower case, at most 254 characters, exactly one `@`, no whitespace. */
+/**
+ * ADR-005 §2.1: trimmed, lower case, at most 254 bytes, exactly one `@`, no whitespace. Control
+ * characters and invisible or non-breaking Unicode spaces are refused by code point, because
+ * `[[:space:]]` depends on the database locale.
+ */
+const EMAIL_FORBIDDEN =
+  "[[:cntrl:]\\u0085\\u00A0\\u1680\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F\\u2060\\u3000\\uFEFF]";
 const emailCheck = (table: string, col: AnyPgColumn) =>
   check(
     `${table}_email_format`,
-    sql`${col} = lower(btrim(${col})) AND char_length(${col}) BETWEEN 3 AND 254 AND ${col} ~ '^[^@[:space:]]+@[^@[:space:]]+$'`,
+    sql`${col} = lower(btrim(${col})) AND octet_length(${col}) BETWEEN 3 AND 254 AND ${col} ~ '^[^@[:space:]]+@[^@[:space:]]+$' AND ${col} !~ ${sql.raw(`'${EMAIL_FORBIDDEN}'`)}`,
   );
 
 /**
@@ -1450,6 +1455,7 @@ export const people = pgTable(
   (t) => [emailCheck("people", t.email)],
 );
 
+/** A person who may approve (ADR-001 §2); `person_id` links a signed-in person (ADR-005 §2.2). */
 export const users = pgTable(
   "users",
   {

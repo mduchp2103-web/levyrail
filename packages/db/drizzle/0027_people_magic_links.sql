@@ -12,7 +12,7 @@ CREATE TABLE "magic_link_tokens" (
 	"expires_at" timestamp with time zone NOT NULL,
 	"consumed_at" timestamp with time zone,
 	CONSTRAINT "magic_link_tokens_token_hash_unique" UNIQUE("token_hash"),
-	CONSTRAINT "magic_link_tokens_email_format" CHECK ("magic_link_tokens"."email" = lower(btrim("magic_link_tokens"."email")) AND char_length("magic_link_tokens"."email") BETWEEN 3 AND 254 AND "magic_link_tokens"."email" ~ '^[^@[:space:]]+@[^@[:space:]]+$'),
+	CONSTRAINT "magic_link_tokens_email_format" CHECK ("magic_link_tokens"."email" = lower(btrim("magic_link_tokens"."email")) AND octet_length("magic_link_tokens"."email") BETWEEN 3 AND 254 AND "magic_link_tokens"."email" ~ '^[^@[:space:]]+@[^@[:space:]]+$' AND "magic_link_tokens"."email" !~ '[[:cntrl:]\u0085\u00A0\u1680\u180E\u2000-\u200F\u2028-\u202F\u205F\u2060\u3000\uFEFF]'),
 	CONSTRAINT "magic_link_tokens_token_hash_sha256" CHECK ("magic_link_tokens"."token_hash" ~ '^[0-9a-f]{64}$'),
 	CONSTRAINT "magic_link_tokens_ip_hmac_sha256" CHECK ("magic_link_tokens"."ip_hmac" ~ '^[0-9a-f]{64}$'),
 	CONSTRAINT "magic_link_tokens_times" CHECK ("magic_link_tokens"."expires_at" > "magic_link_tokens"."created_at" AND "magic_link_tokens"."expires_at" <= "magic_link_tokens"."created_at" + interval '1 hour' AND ("magic_link_tokens"."consumed_at" IS NULL OR "magic_link_tokens"."consumed_at" >= "magic_link_tokens"."created_at"))
@@ -25,7 +25,7 @@ CREATE TABLE "people" (
 	"last_sign_in_at" timestamp with time zone,
 	"deleted_at" timestamp with time zone,
 	CONSTRAINT "people_email_unique" UNIQUE("email"),
-	CONSTRAINT "people_email_format" CHECK ("people"."email" = lower(btrim("people"."email")) AND char_length("people"."email") BETWEEN 3 AND 254 AND "people"."email" ~ '^[^@[:space:]]+@[^@[:space:]]+$')
+	CONSTRAINT "people_email_format" CHECK ("people"."email" = lower(btrim("people"."email")) AND octet_length("people"."email") BETWEEN 3 AND 254 AND "people"."email" ~ '^[^@[:space:]]+@[^@[:space:]]+$' AND "people"."email" !~ '[[:cntrl:]\u0085\u00A0\u1680\u180E\u2000-\u200F\u2028-\u202F\u205F\u2060\u3000\uFEFF]')
 );
 --> statement-breakpoint
 ALTER TABLE "users" ADD COLUMN "person_id" uuid;--> statement-breakpoint
@@ -54,7 +54,7 @@ CREATE FUNCTION guard_users_person() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF NEW.person_id IS NOT NULL
-     AND current_user <> (SELECT pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class c WHERE c.oid = TG_RELID)
+     AND current_user IS DISTINCT FROM (SELECT pg_catalog.pg_get_userbyid(c.relowner) FROM pg_catalog.pg_class c WHERE c.oid = TG_RELID)
      AND (SELECT r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = current_user) IS NOT TRUE THEN
     RAISE EXCEPTION 'users: person_id is set only by account provisioning'
       USING ERRCODE = 'insufficient_privilege';
@@ -68,10 +68,15 @@ CREATE TRIGGER users_person_guard BEFORE INSERT ON "users"
 --> statement-breakpoint
 -- create_magic_link: stores one token for an address unless the address is over its limits
 -- (ADR-005 §2.1 step 4, §2.5): `p_max_live` unconsumed, unexpired tokens; 3 created in the last
--- hour; 10 in the last day. Returns false then, and the caller answers exactly as for true.
+-- hour; 10 in the last 24 hours. Returns false then, and the caller answers exactly as for true.
 -- It never looks at `people`: the answer cannot depend on whether the address has an account.
--- A per-address advisory lock makes the counts exact under concurrent requests. Times come from
--- the database clock; the lifetime is at most one hour.
+-- * A per-address advisory lock makes the counts exact under concurrent requests. The wait for
+--   it is bounded (about 2 s, then SQLSTATE 55P03 `magic_link_busy`): advisory locks can be taken
+--   by any role, so a session holding one must not hang sign-in or pin pool connections.
+-- * Only READ COMMITTED callers: under REPEATABLE READ or SERIALIZABLE the counts would be read
+--   from a snapshot taken before the lock and miss tokens committed since (the pattern "lock
+--   without write under REPEATABLE READ", docs/escapes.md). Other levels are refused.
+-- * Times come from the database clock, read after the lock; the lifetime is at most one hour.
 CREATE FUNCTION create_magic_link(p_email text, p_token_hash text, p_ip_hmac text, p_ttl interval, p_max_live integer)
 RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -80,19 +85,30 @@ DECLARE
   live integer;
   last_hour integer;
   last_day integer;
+  tries integer := 0;
 BEGIN
   IF p_email IS NULL OR p_token_hash IS NULL OR p_ip_hmac IS NULL OR p_ttl IS NULL OR p_max_live IS NULL
      OR p_max_live < 1 OR p_ttl <= interval '0' OR p_ttl > interval '1 hour' THEN
     RAISE EXCEPTION 'create_magic_link: invalid argument' USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended('magic_link:' || p_email, 0));
+  IF current_setting('transaction_isolation') IS DISTINCT FROM 'read committed' THEN
+    RAISE EXCEPTION 'create_magic_link: call it in a READ COMMITTED transaction'
+      USING ERRCODE = 'feature_not_supported';
+  END IF;
+  WHILE NOT pg_try_advisory_xact_lock(hashtextextended('magic_link:' || p_email, 0)) LOOP
+    tries := tries + 1;
+    IF tries > 40 THEN
+      RAISE EXCEPTION 'magic_link_busy' USING ERRCODE = 'lock_not_available';
+    END IF;
+    PERFORM pg_sleep(0.05);
+  END LOOP;
   t := clock_timestamp();
   SELECT count(*) FILTER (WHERE m.consumed_at IS NULL AND m.expires_at > t),
          count(*) FILTER (WHERE m.created_at > t - interval '1 hour'),
          count(*)
     INTO live, last_hour, last_day
     FROM public.magic_link_tokens m
-    WHERE m.email = p_email AND m.created_at > t - interval '1 day';
+    WHERE m.email = p_email AND m.created_at > t - interval '24 hours';
   IF live >= p_max_live OR last_hour >= 3 OR last_day >= 10 THEN
     RETURN false;
   END IF;

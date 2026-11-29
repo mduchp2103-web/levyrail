@@ -4,6 +4,7 @@
 // address' limits never depend on another address or on who asks.
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
+import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, consumeMagicLink, createMagicLink, users, withOrg } from "../src/index.js";
 import { createOrg } from "./fixtures.js";
@@ -225,5 +226,112 @@ describePg("people and magic links (0027, real Postgres)", () => {
       { name: "consume_magic_link", grantees: ["levyrail_app"] },
       { name: "create_magic_link", grantees: ["levyrail_app"] },
     ]);
+  });
+
+  /** A new session as the runtime role (plpgsql caches plans per session). */
+  const fresh = async <T>(run: (c: pg.Client) => Promise<T>) => {
+    const c = new pg.Client(pgx.adminPool.options);
+    await c.connect();
+    await c.query("set role levyrail_app");
+    try {
+      return await run(c);
+    } finally {
+      await c.end();
+    }
+  };
+  const call = "select create_magic_link($1, $2, $3, interval '15 minutes', 99) as ok";
+  const countOf = async (email: string) =>
+    Number(
+      (
+        await queryRows<{ n: string }>(
+          pgx.admin,
+          sql`select count(*)::text as n from magic_link_tokens where email = ${email}`,
+        )
+      )[0]?.n,
+    );
+
+  it("a caller whose snapshot predates the lock cannot exceed the limit: only READ COMMITTED may call", async () => {
+    const email = "snapshot@example.com";
+    for (const level of ["repeatable read", "serializable"]) {
+      await fresh(async (c) => {
+        await c.query(`begin isolation level ${level}`);
+        await c.query("select 1"); // the snapshot is taken here
+        // Three tokens are committed by others after that snapshot.
+        while ((await countOf(email)) < 3) await createMagicLink(app, link(email, { maxLive: 99 }));
+        await expect(c.query(call, [email, token(), IP])).rejects.toThrow(/read committed/i);
+        await c.query("rollback");
+      });
+      // A session whose default is the stricter level is refused as well.
+      await fresh(async (c) => {
+        await c.query(`set default_transaction_isolation = '${level}'`);
+        await expect(c.query(call, [email, token(), IP])).rejects.toThrow(/read committed/i);
+      });
+    }
+    expect(await countOf(email)).toBe(3);
+  });
+
+  it("a session holding the address lock cannot hang sign-in: the wait is bounded", async () => {
+    const email = "held@example.com";
+    await fresh(async (holder) => {
+      // Advisory-lock functions are open to every role; the holder needs nothing else.
+      await holder.query("select pg_advisory_lock(hashtextextended('magic_link:' || $1, 0))", [
+        email,
+      ]);
+      const started = Date.now();
+      await expectDbError(createMagicLink(app, link(email)), /magic_link_busy/);
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(await countOf(email)).toBe(0);
+      // Another address is not held up.
+      expect(await createMagicLink(app, link("free@example.com"))).toBe(true);
+    });
+    // Released with the holder's session.
+    expect(await createMagicLink(app, link(email))).toBe(true);
+  });
+
+  it("temporary objects named like the tables do not redirect the functions", async () => {
+    const real = link("temp@example.com");
+    await createMagicLink(app, real);
+    const got = await fresh(async (c) => {
+      await c.query(
+        `create temp table magic_link_tokens as
+           select gen_random_uuid() as id, 'forged@example.com'::text as email, $1::text as token_hash,
+                  $2::text as ip_hmac, now() as created_at, now() + interval '1 hour' as expires_at,
+                  null::timestamptz as consumed_at`,
+        [real.tokenHash, IP],
+      );
+      await c.query("create temp table people (id uuid, email text)");
+      return (
+        await c.query<{ email: string }>("select email from consume_magic_link($1)", [
+          real.tokenHash,
+        ])
+      ).rows;
+    });
+    expect(got).toEqual([{ email: "temp@example.com" }]);
+    expect(await consumeMagicLink(app, real.tokenHash)).toBeNull();
+  });
+
+  it("an address is refused when it holds invisible, control or non-breaking characters, or is over 254 bytes", async () => {
+    const bad = [
+      "a\u00a0b@example.com",
+      "a\u0085b@example.com",
+      "a\u200bb@example.com",
+      "a\u200db@example.com",
+      "\ufeffa@example.com",
+      "a\u202eb@example.com",
+      "a\u0001b@example.com",
+      "a\u007fb@example.com",
+      "a\u2003b@example.com",
+      "a\u3000b@example.com",
+    ];
+    for (const email of bad) await expectDbError(createMagicLink(app, link(email)), /email_format/);
+    const at254 = `${"a".repeat(254 - "@example.com".length)}@example.com`;
+    expect(at254).toHaveLength(254);
+    expect(await createMagicLink(app, link(at254))).toBe(true);
+    await expectDbError(createMagicLink(app, link(`a${at254}`)), /email_format/);
+    // 254 characters but more than 254 bytes.
+    const wide = `${"é".repeat(200)}@example.com`;
+    await expectDbError(createMagicLink(app, link(wide)), /email_format/);
+    // Ordinary non-ASCII letters stay valid.
+    expect(await createMagicLink(app, link("đức@example.com"))).toBe(true);
   });
 });

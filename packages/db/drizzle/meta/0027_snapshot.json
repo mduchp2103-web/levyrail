@@ -1,5 +1,5 @@
 {
-  "id": "5587c133-02c5-4f14-9535-81d60b6e9d88",
+  "id": "04ff295f-da6d-4208-a56a-a92ad30aed43",
   "prevId": "9789b4fe-bb93-4b53-8db5-289870643891",
   "version": "7",
   "dialect": "postgresql",
@@ -3328,7 +3328,7 @@
       "checkConstraints": {
         "magic_link_tokens_email_format": {
           "name": "magic_link_tokens_email_format",
-          "value": "\"magic_link_tokens\".\"email\" = lower(btrim(\"magic_link_tokens\".\"email\")) AND char_length(\"magic_link_tokens\".\"email\") BETWEEN 3 AND 254 AND \"magic_link_tokens\".\"email\" ~ '^[^@[:space:]]+@[^@[:space:]]+$'"
+          "value": "\"magic_link_tokens\".\"email\" = lower(btrim(\"magic_link_tokens\".\"email\")) AND octet_length(\"magic_link_tokens\".\"email\") BETWEEN 3 AND 254 AND \"magic_link_tokens\".\"email\" ~ '^[^@[:space:]]+@[^@[:space:]]+$' AND \"magic_link_tokens\".\"email\" !~ '[[:cntrl:]\\u0085\\u00A0\\u1680\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F\\u2060\\u3000\\uFEFF]'"
         },
         "magic_link_tokens_token_hash_sha256": {
           "name": "magic_link_tokens_token_hash_sha256",
@@ -4485,7 +4485,7 @@
       "checkConstraints": {
         "people_email_format": {
           "name": "people_email_format",
-          "value": "\"people\".\"email\" = lower(btrim(\"people\".\"email\")) AND char_length(\"people\".\"email\") BETWEEN 3 AND 254 AND \"people\".\"email\" ~ '^[^@[:space:]]+@[^@[:space:]]+$'"
+          "value": "\"people\".\"email\" = lower(btrim(\"people\".\"email\")) AND octet_length(\"people\".\"email\") BETWEEN 3 AND 254 AND \"people\".\"email\" ~ '^[^@[:space:]]+@[^@[:space:]]+$' AND \"people\".\"email\" !~ '[[:cntrl:]\\u0085\\u00A0\\u1680\\u180E\\u2000-\\u200F\\u2028-\\u202F\\u205F\\u2060\\u3000\\uFEFF]'"
         }
       },
       "isRLSEnabled": false
