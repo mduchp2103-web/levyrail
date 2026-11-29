@@ -498,7 +498,8 @@ once at propose and shown on the receipt (§4.9); a new version never re-decides
   key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`.
 
 The policy document is public contract and is part of the OpenAPI schemas (`PolicyDocument`).
-Cost thresholds in it are canonical integer micro-unit strings with a currency, and `gte_micros`
+Cost thresholds in it are canonical integer micro-unit strings with a currency; a cost condition
+names `lte_micros` or `gte_micros` (a currency alone would match every amount), and `gte_micros`
 is not above `lte_micros`. An `ALLOW` rule decides without a person, so the schema refuses
 everything that could make a rule broader than it reads:
 
@@ -510,7 +511,10 @@ everything that could make a rule broader than it reads:
 - a `url_prefixes` entry is `http://` or `https://`, a lower-case host, an optional port and a
   path, at most 2048 characters, and **nothing else**: no userinfo, query, fragment, backslash,
   `*`, empty host, `.` or `..` segment, or encoded `.`, `/` or `\`, because the server compares
-  scheme, host and path of the normalised URL and would drop the rest;
+  scheme, host and path of the normalised URL and would drop the rest; nor an empty path segment
+  (`//`). A prefix matches on a path-segment boundary (`/v1` does not match `/v10/`) and on the
+  whole host (`https://api.example.com` does not match `api.example.com.evil.com`): that is the
+  evaluator's rule (ADR-008 §5.4);
 - `target` names `hosts` or `url_prefixes` (an empty `target` is refused); `action_type`, `hosts`
   and `url_prefixes` lists are never empty;
 - a time window is UTC `HH:MM` to `HH:MM`, may wrap midnight, `from` differs from `to`, and names
