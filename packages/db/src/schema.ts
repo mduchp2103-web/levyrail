@@ -1546,6 +1546,80 @@ export const magicLinkTokens = pgTable(
   ],
 );
 
+/**
+ * A signed-in browser session (ADR-005 §2.3). Only hashes are stored. No runtime role has a grant:
+ * rows are read through `resolve_session()` (which needs the secret's hash), ended through
+ * `revoke_session()` and created by the sign-in function of the auth role (ADR-005a).
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    /** Hex SHA-256 of the cookie's random secret. */
+    secretHash: text("secret_hash").notNull(),
+    /** HMAC of the signing-in IP (never the IP), hex. */
+    ipHmac: text("ip_hmac").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    revokedAt: tstz("revoked_at"),
+  },
+  (t) => [
+    hexSha256Check("sessions", t.secretHash, "secret_hash"),
+    hexSha256Check("sessions", t.ipHmac, "ip_hmac"),
+    // Absolute lifetime, no sliding renewal: at most 8 hours (ADR-005 §2.3).
+    check(
+      "sessions_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '8 hours' AND (${t.revokedAt} IS NULL OR ${t.revokedAt} >= ${t.createdAt})`,
+    ),
+    index("sessions_org_idx").on(t.orgId),
+    index("sessions_expires_idx").on(t.expiresAt),
+  ],
+);
+
+export const AUTH_EVENT_KINDS = [
+  "account_created",
+  "signed_in",
+  "signed_out",
+  "api_key_created",
+  "api_key_revoked",
+  "account_locked",
+  "account_unlocked",
+  "receipt_published",
+  "receipt_withdrawn",
+] as const;
+
+/**
+ * Append-only log of account events (ADR-005 §2.8). A tenant reads its own rows; no runtime role
+ * inserts: each row is written by the database function that makes the change it records, in the
+ * same transaction (hard rule 3).
+ */
+export const authEvents = pgTable(
+  "auth_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    kind: text("kind").notNull(),
+    userId: uuid("user_id").references(() => users.id),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    oneOf("auth_events", t.kind, "kind", AUTH_EVENT_KINDS),
+    index("auth_events_org_idx").on(t.orgId, t.occurredAt),
+  ],
+);
+
 export const cmsSites = pgTable(
   "cms_sites",
   {
