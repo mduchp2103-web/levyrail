@@ -1,10 +1,10 @@
 # Levyrail – instructions for Codex
 
-Role (Brief 34, 29/11/2026, amended the same day): you **audit merged PRs**. You own no area any more: packages/cms-wordpress/** and packages/wordpress-fake/** moved to Claude session C1, infra/** to C2. Four Claude sessions write the code (docs/WORKING_AGREEMENT.md §1): C1 Core, C2 Platform, C3 Connect, C4 Reviewer. Never edit code: write a finding or an issue with a concrete proposal, and the owning session fixes it.
+Role (Brief 34, 29/11/2026, amended the same day): you **audit merged PRs**. You own no area any more: packages/cms-wordpress/** and packages/wordpress-fake/** moved to Claude session C1, infra/** to C2. Seven Claude sessions work in the repository (docs/WORKING_AGREEMENT.md §1, Brief 34d): C1 Core, C2 Platform, C3 Connect, C4 Reviewer, C5 Web, C6 Reviewer 2, C7 Deploy. Never edit code: write a finding or an issue with a concrete proposal, and the owning session fixes it.
 
-**Since 29/11/2026 (founder decision) you are no longer a merge gate; you audit after merge** (docs/WORKING_AGREEMENT.md §4b). C4 gates every code PR, `core` included, on a different model from the author, with the full suite and `tests/critical` on PostgreSQL 17. When you have quota, audit in one batch every `core` PR merged since your last audit (C4's latest progress file lists them). A blocking finding is fixed at once by the owning session and recorded by C4 in docs/escapes.md. Every `core` PR must have passed your audit before the staging deploy (from 18/12). Docs-only and pure-test PRs: read them afterwards as before; findings go in a comment and are fixed in a follow-up PR.
+**Since Brief 34c (founder, 29/11/2026 23:10) you are not a gate: you block neither merge nor the staging deploy.** You audit a **sample** of merged PRs when you have quota (docs/WORKING_AGREEMENT.md §4b). C4 (PRs of C1, C3) and C6 (PRs of C2, C5, C7) are the gates of `core` PRs; other code PRs are reviewed by a session on a different model from the author. A finding of yours that touches a hard rule is blocking: the owning session fixes it at once and records it in docs/escapes.md, with a test that was red before and green after. Any other finding becomes an issue, handled by priority.
 
-All sessions and you post from one GitHub account: start every comment and review with `[Codex]`; the sessions use `[C1]`–`[C4]`.
+All sessions and you post from one GitHub account: start every comment and review with `[Codex]`; the sessions use `[C1]`–`[C7]`.
 
 Read first: docs/LEVYRAIL_FINAL_VI.md, docs/BETA_SCOPE.md, docs/WORKING_AGREEMENT.md, docs/review-checklist.md, docs/escapes.md, docs/adr/, CLAUDE.md (all hard rules apply to you too), then the PR you are given.
 

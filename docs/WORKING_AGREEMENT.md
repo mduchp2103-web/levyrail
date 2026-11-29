@@ -1,27 +1,30 @@
-# Levyrail – Quy tắc làm việc chung (v3.1: bốn phiên Claude và Codex)
+# Levyrail – Quy tắc làm việc chung (v3.3: bảy phiên Claude và Codex)
 
-**Bản v3 (Brief 34, founder duyệt 29/11/2026); v3.1: C4 là cổng review của PR `core` (founder quyết 29/11/2026, §4b).** Thay bản v2 (Brief 20, 22, 31). File này trong repo là bản chuẩn cho bốn phiên Claude (C1–C4) và Codex; brief nào khác với file này thì file này đúng, trừ khi brief ghi rõ là sửa nó.
+**Bản v3 (Brief 34, founder duyệt 29/11/2026); v3.2: Brief 34c (founder chốt 29/11/2026 23:10) thay mọi chỉ dẫn trước về review, CI và Codex (§4, §4b, §4c); v3.3: Brief 34d (founder chốt 30/11/2026 00:30) thêm C5, C6, C7 và chia đôi cổng `core`.** Thay bản v2 (Brief 20, 22, 31). File này trong repo là bản chuẩn cho bảy phiên Claude (C1–C7) và Codex; brief nào khác với file này thì file này đúng, trừ khi brief ghi rõ là sửa nó.
 
-## 1. Ai làm gì (Brief 34)
+## 1. Ai làm gì (Brief 34, 34d)
 
-Bốn phiên Claude chạy song song, mỗi phiên một vùng. C4 là cổng review của mọi PR code (§4). Codex không giữ vùng nào; Codex audit sau merge theo đợt (§4b). Đức là chủ sản phẩm: chốt scope, ADR còn tranh cãi, deploy, credentials, tiền, và duyệt thay đổi CI. Founder không làm thao tác tay giữa phiên: việc thật sự cần founder thì ghi vào file progress cuối phiên, rồi làm tiếp việc khác.
+Bảy phiên Claude chạy song song, mỗi phiên một vùng (từ Brief 34d, 30/11). C4 và C6 chia nhau cổng review của PR `core` (§4b); PR code không core do một phiên khác model với tác giả duyệt (§4). Codex không giữ vùng nào và không là cổng: Codex audit mẫu sau merge (§4b). Đức là chủ sản phẩm: chốt scope, ADR còn tranh cãi, deploy, credentials, tiền, và duyệt thay đổi CI. Founder không làm thao tác tay giữa phiên: việc thật sự cần founder thì ghi vào file progress cuối phiên, rồi làm tiếp việc khác.
 
 | Phiên | Vùng (một vùng một chủ) |
 |---|---|
 | **C1 Lõi** | `packages/db/**` và **mọi** migration; `packages/contracts/**` trừ phần của C3; `packages/actions-core/**`; `apps/worker/**`; verifier; budget; `packages/model-gateway/**`; `apps/api/src/routes/actions*.ts` và route thực thi / kết quả / policy / kill switch mới; `packages/cms-wordpress/**` và `packages/wordpress-fake/**` (nhận từ Codex); `docs/adr/ADR-006`, `ADR-007`, `ADR-008` |
-| **C2 Nền tảng** | `apps/api/src/auth/**` và route session, signup, API key, usage/quota, rate limit, Turnstile; khởi động / ready; `apps/web/**`; `render.yaml` và script deploy; `infra/**` (nhận từ Codex); archive phần thuế (LEV-005a); `docs/adr/ADR-005` |
+| **C2 Nền tảng** | `apps/api/src/auth/**` và route session, signup, API key, usage/quota, rate limit, Turnstile; khởi động / ready; archive phần thuế (LEV-005a); `docs/adr/ADR-005`. Từ Brief 34d: dồn sức vào B3 (auth, key, quota, rate limit, Turnstile) cùng C1 qua issue #191; PR đang mở ở `apps/web`, deploy, `infra` thì hoàn tất và merge, việc mới ở đó thuộc C5/C7 |
 | **C3 Kết nối** | `packages/contracts/src/api/**` (schema request/response công khai); `apps/api/src/openapi*.ts`; `apps/api/openapi.json`; `docs/api-spec-v1.md`; `docs/integrations/**`; `tests/contract/**`; sau 8/12: `sdks/python/**`, `packages/sdk-ts/**`, `packages/mcp-server/**`, `integrations/n8n/**`, `templates/**` |
-| **C4 Reviewer** | Cổng review của mọi PR code, nhãn `core` lẫn `c4-review` (§4, §4b). `tests/critical/**`, `tests/e2e/**`, `tests/load/**`, `scripts/video/**`, `docs/BETA_SCOPE.md`, `docs/WORKING_AGREEMENT.md`, `CLAUDE.md`, `AGENTS.md`, `docs/review-checklist.md`, `docs/escapes.md`. **Không viết code sản phẩm** |
-| **Codex** | Không giữ vùng nào. Audit sau merge theo đợt mọi PR `core` (§4b) khi có hạn mức |
+| **C4 Reviewer** | Cổng `core` cho PR của C1 và C3 (§4b); review PR không core khi nhận (§4); đọc lại PR đụng `packages/contracts` trước tag `api-v1-freeze`; ca đối kháng mới trong `tests/adversarial/**` và `tests/critical/**` cho mọi vùng `core` đã merge. `tests/critical/**`, `tests/load/**`, `scripts/video/**`, `docs/BETA_SCOPE.md`, `docs/WORKING_AGREEMENT.md`, `CLAUDE.md`, `AGENTS.md`, `docs/review-checklist.md`, `docs/escapes.md`. **Không viết code sản phẩm** |
+| **C5 Web** (Fable, từ 30/11) | `apps/web/**` (nhận từ C2) |
+| **C6 Reviewer 2** (Opus, từ 30/11) | Cổng `core` cho PR của C2, C5, C7 (§4b); `tests/e2e/**` (nhận từ C4). **Không viết code sản phẩm** |
+| **C7 Deploy** (Sonnet, từ 30/11) | `render.yaml` và script deploy; `infra/**` (nhận từ C2) |
+| **Codex** | Không giữ vùng nào. Không chặn merge, không chặn staging. Audit mẫu sau merge khi có hạn mức (§4b) |
 
 - `apps/api/src/app.ts` (đăng ký route): ai cần thì thêm đúng dòng của mình; PR merge sau tự giải xung đột.
 - `.github/workflows/**`: PR riêng, ghi **"CẦN ĐỨC DUYỆT"**. Riêng việc gỡ bước CI phần thuế ở LEV-005a: founder đã duyệt trước (24/11).
-- `tests/adversarial/**` (bộ cũ) giữ nguyên, không ai sửa cho khớp code; test mới cho bốn lỗi không được có vào `tests/critical/**` (C4).
+- `tests/adversarial/**`: không ai sửa test có sẵn cho khớp code. C4 được **thêm** ca đối kháng mới vào `tests/adversarial/**` hoặc `tests/critical/**` (Brief 34c §3); test cho bốn lỗi không được có vào `tests/critical/**`.
 - File hay thư mục không có trong bảng (file cấu hình gốc, `docs/lev-*/`, `docs/progress/`): phiên cần thì sửa đúng phần của mình trong PR của mình và ghi rõ trong mô tả.
 
 Cần sửa file thuộc vùng phiên khác: **không sửa**. Mở issue hoặc ghi finding kèm đề xuất cụ thể; chủ vùng sửa.
 
-**Migration: chỉ C1 viết.** Phiên khác cần bảng hoặc cột thì mở issue nhãn `need-migration`, ghi đúng schema: cột, kiểu, RLS, khoá, test hai tenant. C1 làm issue `need-migration` trước việc khác của mình, mục tiêu trong ngày.
+**Migration: chỉ C1 viết.** Phiên khác (kể cả C5, C7) cần bảng hoặc cột thì mở issue nhãn `need-migration`, ghi đúng schema: cột, kiểu, RLS, khoá, test hai tenant. C1 làm issue `need-migration` trước việc khác của mình, mục tiêu trong ngày.
 
 Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên GitHub: code trên `main`, docs, mô tả PR, comment review, issue. Mỗi phiên bắt đầu bằng việc đọc những thứ đó, không dựa vào lịch sử chat.
 
@@ -35,27 +38,31 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 ## 3. Nhánh, tên và tiền tố
 
-- Nhánh: `claude/c1-…`, `claude/c2-…`, `claude/c3-…`, `claude/c4-…`; Codex: `codex/…`.
+- Nhánh: `claude/c1-…` tới `claude/c7-…`; Codex: `codex/…`.
 - Tiêu đề PR có ID: `LEV-0xx: …` hoặc `ADR-00x: …`.
-- Bốn phiên và Codex dùng chung một tài khoản GitHub: **mọi** comment, review và mô tả PR mở đầu bằng `[C1]`, `[C2]`, `[C3]` hoặc `[C4]` (Codex: `[Codex]`).
-- Nhãn: `core` (vùng lõi; cổng là C4 với điều kiện §4b, Codex audit sau merge), `c4-review` (cổng là C4), `need-migration` (issue xin C1 viết migration), `api-v1-freeze` (PR hoặc issue đụng hợp đồng API v1 đã đóng băng).
+- Bảy phiên và Codex dùng chung một tài khoản GitHub: **mọi** comment, review và mô tả PR mở đầu bằng `[C1]` … `[C7]` (Codex: `[Codex]`).
+- Nhãn: `core` (vùng lõi; cổng là C4 hoặc C6 theo tác giả, điều kiện §4b), `c4-review` (cũ, trước Brief 34c; PR mới không dùng), `need-migration` (issue xin C1 viết migration), `api-v1-freeze` (PR hoặc issue đụng hợp đồng API v1 đã đóng băng).
 - Một mối quan tâm một PR, dưới khoảng 400 dòng viết tay (§4a, R2). Chồng PR tối đa hai tầng.
 
 **Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. PR đụng hợp đồng sau mốc này gắn nhãn `api-v1-freeze`.
 
 ## 4. Review và merge (v3)
 
-**Ai là cổng:**
+**Ai là cổng (Brief 34c, founder chốt 29/11 23:10):**
 
-| PR | Nhãn | Cổng review |
+| PR | Nhãn | Người duyệt (chặn merge) |
 |---|---|---|
-| Mọi PR code của C1; PR của C2 đụng xác thực, session, API key, rate limit hoặc phạm vi tenant | `core` | **C4**, theo điều kiện §4b; Codex audit sau merge |
-| Mọi PR code khác của C2 và C3 | `c4-review` | **C4** |
-| PR chỉ có docs hoặc test thuần (gồm PR của C4: test, e2e, load, script video) | — | Tác giả tự merge khi CI xanh; người review đọc sau, finding vào PR bổ sung |
+| Đụng migration và schema, `packages/db`, worker, verifier, budget và tiền, model gateway, xác thực và tách tenant trong `apps/api`, mọi lời gọi ra ngoài. **Migration luôn là `core`** | `core` | **C4** cho PR của C1, C3; **C6** cho PR của C2, C5, C7; theo điều kiện §4b |
+| PR code không core | — | **Một phiên khác model với tác giả.** Fable (C1, C2, C5) → C3, C4, C6 hoặc C7; Sonnet (C3, C7) → C1, C2, C4, C5 hoặc C6 |
+| PR của C4 hoặc C6 (test, e2e, load, script video, docs có code) | — | **C1** (Fable ≠ Opus) |
+| PR đụng `packages/contracts` trước tag `api-v1-freeze` | theo dòng trên | Người duyệt chính như trên, **và C4 đọc lại một lượt trước khi tag** |
+| PR chỉ có docs | — | Tác giả tự merge khi CI xanh; người khác đọc sau, finding vào PR bổ sung |
 
-- Tác giả gắn nhãn khi mở PR. PR của C2 đụng xác thực hoặc tenant mà thiếu nhãn `core`: C4 gắn `core` và ghi finding; PR đó theo điều kiện §4b.
-- "Test thuần": PR chỉ thêm hoặc đổi file test, fixture và cấu hình của bộ test, không đổi code sản phẩm. Sửa một test **đã có** không bao giờ là test thuần tự merge (luật 9): phải hỏi trước.
-- **Có cổng:** review trên đúng head SHA, kết thúc bằng `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (head đó chứa `main` mới nhất theo nghĩa ở mục dưới) thì **tác giả tự merge** bằng merge commit (không squash, không rebase).
+- **Nhận review:** với PR không core, người duyệt comment `[Cn] nhận review #<PR>` **trước** khi bắt đầu, để hai phiên không làm trùng. Đã có người nhận thì phiên khác không nhận.
+- Tác giả gắn nhãn khi mở PR. PR thuộc vùng `core` mà thiếu nhãn: người thấy trước ghi finding và gắn `core`; PR đó chờ cổng `core` (C4 hoặc C6).
+- "Test thuần" (PR chỉ thêm hoặc đổi file test, fixture và cấu hình của bộ test) **không** còn tự merge: nó là PR không core, cần một phiên khác model duyệt; test của C4, C6 do C1 duyệt. Sửa một test **đã có** luôn phải hỏi trước (luật 9).
+- **Kết luận ghi ngay khi xong, đúng một dòng:** `[Cn] No blocking findings at <SHA>` hoặc danh sách finding. Không gom nhiều PR vào một lần kết luận.
+- **Merge:** review trên đúng head SHA, kết luận `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (head đó chứa `main` mới nhất theo nghĩa ở mục dưới) thì **tác giả tự merge** bằng merge commit (không squash, không rebase).
 - **"`main` mới nhất" (founder quyết 29/11 20:00, issue #218, phương án 1).** CI phải xanh trên một head chứa **mọi commit của `main` có đổi file ngoài `docs/**` và `*.md`**. Khi `main` chỉ đi trước head bằng commit docs (mọi file đổi đều thuộc `docs/**` hoặc là `*.md`), không cần merge lại hay chạy CI lại: tác giả merge luôn và comment carry liệt kê các commit docs đó. Lệnh liệt kê commit `main` mà head chưa có, kèm việc chúng có đổi file ngoài docs hay không:
   ```
   H=$(git rev-parse HEAD); for c in $(git rev-list --no-merges "$H..origin/main"); do n=$(git diff-tree --no-commit-id --name-only -r "$c" | grep -Ev '^docs/|\.md$' | wc -l); echo "$c $([ "$n" = 0 ] && echo docs-only || echo CODE)"; done
@@ -67,6 +74,10 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
   3. CI xanh trên Y.
 
   Trước khi merge, tác giả comment trên PR: `Review at X carries to Y: main merge only, no conflicts, CI green`, kèm output của lệnh ở điều 1. Có xung đột, hoặc có thêm commit của tác giả: người review phải review lại trên Y.
+- **Trước khi xin review (giảm chạy lại CI, Brief 34c §5):**
+  - chạy ở máy `pnpm lint && pnpm typecheck && pnpm test`; ghi kết quả và checklist R1 vào mô tả PR;
+  - PR đang sửa thì để **draft**; chỉ bỏ draft khi sẵn sàng review;
+  - quá ~400 dòng viết tay thì **tách trước** khi xin review, hoặc ghi trong mô tả vì sao không tách được.
 - **Ưu tiên:** review PR đang chờ trước, viết code mới sau. Một PR không được chờ review quá một phiên của người review.
 - **Khi người review vắng:** chỉ làm việc không phụ thuộc. PR code để mở, ghi "CHỜ REVIEW".
 - Tác giả chờ CI bằng một lệnh (hoặc công cụ GitHub tương đương của phiên):
@@ -77,27 +88,38 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
   ```
   N=<số PR>; HEAD=$(gh api repos/mduchp2103-web/levyrail/pulls/$N -q .head.sha); gh api "repos/mduchp2103-web/levyrail/issues/$N/comments?per_page=100" -q '.[]|select(.body|test("\\[blocking\\]|\\[should-fix\\]|No blocking findings at|^(Draft )?Review of"))|.created_at+" "+(.body|split("\n")[0])'; echo "head $HEAD"
   ```
-- **Người review (C4):** checkout đúng head SHA, chạy lại lint, typecheck và test, đọc diff, đối chiếu bản final, ADR, `docs/api-spec-v1.md` (khi đã có) và luật cứng, rồi đăng review theo mẫu ở mục 6. Tác giả sửa theo finding, cập nhật head SHA trong handoff và trả lời từng finding. Người review kiểm lại trên head mới.
+- **Người review:** checkout đúng head SHA, chạy lại lint, typecheck và test, đọc diff, đối chiếu bản final, ADR, `docs/api-spec-v1.md` (khi đã có) và luật cứng, rồi đăng review theo mẫu ở mục 6. Tác giả sửa theo finding, cập nhật head SHA trong handoff và trả lời từng finding. Người review kiểm lại trên head mới.
 - **Bốn lỗi không được có (mọi PR):** thực thi hai lần; lộ dữ liệu giữa tenant; vượt ngân sách; lách bước duyệt. Finding thuộc một trong bốn loại này luôn là blocking.
 - Nếu test trong `tests/critical` hoặc `tests/adversarial` đỏ trên `main`, đó là bug: chủ vùng của source sửa; không ai sửa test cho khớp.
 
-## 4b. Cổng của PR `core` từ 29/11/2026 (founder quyết)
+## 4b. Cổng của PR `core` và vai trò của Codex (Brief 34c, founder chốt 29/11 23:10)
 
-Codex hết hạn mức tới 1/12 08:58 và gói Plus không đủ cho cổng `core`, nên **C4 là cổng review của PR nhãn `core`**, thay Codex (chỉnh Brief 34, founder 29/11 chiều). C4 cũng là cổng của mọi PR code khác của C2, C3. **C4 không review PR của chính mình**: PR của C4 chỉ có test hoặc docs, tác giả merge khi CI xanh (§4). Điều kiện cho PR `core`, đủ cả năm:
+**Cổng `core` chia đôi (Brief 34d):** C4 duyệt PR `core` của C1 (và C3 nếu có); C6 duyệt PR `core` của C2, C5, C7. C4 và C6 không review PR của chính mình (C1 duyệt, §4). Một bên quá tải (hơn 2 PR `core` chờ quá 1 giờ) thì bên kia nhận, comment `[Cn] nhận review #<PR>` trước. Dưới đây "C4" là người giữ cổng của PR đó (C4 hoặc C6). Điều kiện cho PR `core`, đủ cả năm:
 
-1. **Model khác.** C4 chạy model khác tác giả của PR `core`. Phân công từ 29/11 17:50 (founder): **C1 và C2 chạy Fable, C4 chạy Opus**, nên C4 review được cả hai. Ngoại lệ một lần: #196 và #198 do C2 viết bằng Opus, nên founder cho phiên C4 tạm chạy Fable để review hai PR đó, xong thì đổi C4 về Opus. Review ghi model của C4 và của tác giả. Khi không đạt, PR chờ và C4 ghi câu hỏi cho founder.
+1. **Model khác.** C4 chạy model khác tác giả. Phân công hiện tại: C1, C2, C5 chạy Fable; C3, C7 chạy Sonnet; C4, C6 chạy Opus. Review ghi model của C4 và của tác giả. Khi không đạt, PR chờ và C4 ghi câu hỏi cho founder.
 2. **Đúng head, đủ bộ.** C4 checkout đúng head SHA và chạy `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, bộ test của CI, cùng `tests/adversarial` và `tests/critical` trên **PostgreSQL 17**. Review ghi kết quả từng lệnh.
-3. **Adversarial cases.** Review có mục "Adversarial cases" (kịch bản + kết quả mong đợi). C4 tự viết thành test trong `tests/critical` và chạy trên đúng head trước khi kết luận; ca đỏ là finding. PR test đó merge sau PR được review.
-4. **Kết luận.** `No blocking findings at <SHA>` chỉ khi đúng; luật còn hiệu lực sau khi merge `main` (§4) giữ nguyên.
-5. **Codex audit sau merge,** theo đợt, từ 1/12: mọi PR `core` đã merge từ lần audit trước. Finding blocking của Codex trên PR đã merge: C1 (hoặc chủ vùng) sửa **trước mọi việc khác** và ghi vào `docs/escapes.md` trong PR sửa (founder giao; C4 vẫn giữ file và thêm mục checklist). **Trước khi deploy staging (từ 18/12), mọi PR `core` phải đã qua Codex audit.** C4 giữ danh sách PR `core` chưa audit trong file progress của mình.
+3. **Adversarial cases.** Review có mục "Adversarial cases" (kịch bản + kết quả mong đợi). C4 chạy chúng trên đúng head trước khi kết luận; ca đỏ là finding. C4 viết chúng thành test trong `tests/adversarial` hoặc `tests/critical` (PR sau, C1 duyệt), cho **mọi vùng `core` đã merge**.
+4. **Subagent R1 bắt buộc** (§4a R1b): khác model với tác giả, chỉ nhận diff, spec, ADR và checklist. Thiếu dòng "Self-review" thì C4 trả PR, chưa review.
+5. **Kết luận** một dòng, ngay khi xong (§4). Luật review còn hiệu lực sau khi merge `main` (§4) giữ nguyên.
 
-Nhịp của C1 (chỉnh Brief 34, mục A7): PR `core` chờ C4, không chờ Codex. C1 gom 1–2 PR `core` mỗi ngày và chỉ gắn nhãn khi CI đã xanh.
+**Codex không còn là cổng.** Codex không chặn merge và không chặn staging; Codex audit **mẫu** sau merge khi có hạn mức. Finding của Codex:
+- chạm luật cứng → chặn: chủ vùng sửa **ngay**, trước mọi việc khác, ghi vào `docs/escapes.md` trong PR sửa;
+- còn lại → issue, xử lý theo ưu tiên.
+
+**Bù lại độ độc lập:** mỗi lỗi C4 hoặc Codex tìm ra có một test đỏ trước, xanh sau; bug phát hiện sau merge ghi vào `docs/escapes.md` (R5).
+
+## 4c. CI và chi phí Actions (Brief 34c §6)
+
+- Không chia job CI; giữ CI 10–13 phút; không nới ngưỡng chạy lại.
+- Budget Actions tháng 12: **60 USD** (founder tự đặt).
+- C4 kiểm **mỗi ngày** (Brief 34d, bảy phiên làm phút tăng nhanh) và ghi vào file progress: số phút CI đã dùng trong tháng và số lượt chạy lại trung bình mỗi PR; báo founder ngay khi chạm 70%. Lượt chạy lại trung bình > 2, hoặc budget vượt 70% trước 15/12 → **thông báo gấp cho founder**.
 
 ## 4a. Quy tắc review (R1–R6)
 
 Mục tiêu: không để một lỗi nào lọt vào `main`.
 
 **R1. Tác giả tự review trước khi ghi "CHỜ REVIEW"** (bắt buộc với mọi PR có code).
+- 0. Chạy ở máy `pnpm lint && pnpm typecheck && pnpm test`; ghi kết quả vào mô tả (§4).
 - a. Chạy hết `docs/review-checklist.md`; mỗi mục ghi ✅, hoặc N/A kèm lý do.
 - b. PR đụng **vùng lõi** (migration và schema, `packages/db`, worker, verifier, budget và tiền, model gateway, phân quyền và tách tenant trong `apps/api`, mọi chỗ gọi ra ngoài): gọi một **subagent review độc lập**, ngữ cảnh mới, chỉ đưa diff, spec, ADR liên quan và checklist (không có lịch sử chat hay lý giải của tác giả). Subagent tìm lỗi theo checklist và tự viết thêm kịch bản tấn công. Mọi finding của nó: sửa, hoặc bác bỏ kèm bằng chứng.
 - c. Subagent dùng model **khác** model của phiên: phiên chạy Fable → subagent dùng opus; phiên chạy Opus → subagent dùng fable nếu có, không thì sonnet; phiên chạy Sonnet → subagent dùng opus.
@@ -106,7 +128,7 @@ Mục tiêu: không để một lỗi nào lọt vào `main`.
 
 **R2. PR nhỏ.** Dưới ~400 dòng viết tay (không tính snapshot drizzle, lockfile, file sinh tự động). Một mối quan tâm cho mỗi PR, tách theo lớp: migration và schema → hàm trong db → route API → nối dây. PR nào cũng tự đứng được, CI xanh, không để `main` dở dang. Chồng tối đa hai tầng.
 
-**R3. Review của cổng là bắt buộc** (§4: C4 cho cả `core` và `c4-review`; `core` thêm điều kiện §4b). Luật 14 giữ nguyên (`No blocking findings at <SHA>`, CI xanh, merge commit). Người review theo cùng checklist, tập trung vùng lõi và mục rủi ro; chạy test của package bị đổi; PR có đồng thời, migration, worker hoặc tiền thì chạy thêm `tests/critical` và `tests/adversarial` trên Postgres thật. Bộ test đầy đủ do CI chạy.
+**R3. Review của người duyệt là bắt buộc** (§4: C4 hoặc C6 cho `core` với điều kiện §4b; một phiên khác model cho PR không core; C1 cho PR của C4, C6). Luật 14 giữ nguyên (`No blocking findings at <SHA>`, CI xanh, merge commit). Người review theo cùng checklist, tập trung vùng lõi và mục rủi ro; chạy test của package bị đổi; PR có đồng thời, migration, worker hoặc tiền thì chạy thêm `tests/critical` và `tests/adversarial` trên Postgres thật. Bộ test đầy đủ do CI chạy.
 
 **R4. Không mất finding nào.** Mọi finding, kể cả should-fix, sửa trong PR trước khi merge. Chỉ hoãn khi reviewer ghi rõ `defer to issue #N`; issue đó gắn ID ticket và phải đóng trước khi ticket xong. Finding đụng một trong 16 luật cứng luôn là blocking.
 
@@ -116,13 +138,15 @@ Mục tiêu: không để một lỗi nào lọt vào `main`.
 
 ## 5. Khi vắng, và cuối phiên
 
+- **Nhịp tới 2/12 14:00 (Brief 34d):** làm liên tục, không dừng chờ. Bị chặn thì ghi lý do vào PR hoặc issue rồi chuyển việc khác trong vùng mình. Hàng đợi việc luôn có ít nhất 2 việc kế tiếp. Không mở PR thứ ba chồng lên hai PR chưa merge.
+
 - **Người review vắng:** làm việc trong vùng của mình mà không phụ thuộc PR đang chờ; PR code để mở với "CHỜ REVIEW"; không chồng PR quá hai tầng.
 - **Cuối phiên, hoặc sắp hết hạn mức:** commit và push việc dở, ghi "đã làm / còn lại / bước tiếp" vào mô tả PR; không để thay đổi chỉ nằm trong máy. Viết `docs/progress/<ngày>-c<n>-<k>.md` (Codex: `<ngày>-codex-<k>.md`; PR docs, tự merge): đã merge gì (số PR, SHA), PR đang chờ ai ở head nào, việc phiên sau làm đầu tiên, câu hỏi cho founder (không có thì ghi "Không có").
 
 ## 6. Mẫu review (comment trên PR)
 
 ```
-[C4] Review of LEV-00X at <head SHA>
+[Cn] Review of LEV-00X at <head SHA>
 Commands: pnpm lint ✅ · typecheck ✅ · test ✅ (N tests)
 
 [blocking] packages/db/src/actions/x.ts:42 – <tiêu đề>
@@ -130,7 +154,7 @@ Commands: pnpm lint ✅ · typecheck ✅ · test ✅ (N tests)
 [should-fix] …
 [note] …
 
-No blocking findings at <SHA>   ← chỉ ghi khi đúng
+[Cn] No blocking findings at <SHA>   ← một dòng, ghi ngay khi xong, chỉ khi đúng
 ```
 
 - **blocking:** vi phạm luật cứng, một trong bốn lỗi không được có (§4), sai tenant, sai approval binding, gửi lại lệnh có kết quả chưa rõ, mất tiền hoặc tính sai tiền, mất dữ liệu, test sai.

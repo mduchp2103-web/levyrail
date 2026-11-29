@@ -51,6 +51,28 @@ async function approved(site = 0, key = "k") {
   return a.action_id as string;
 }
 
+/**
+ * Brings an approved action to execution SUCCEEDED, as the worker's dispatch does (issue #193:
+ * a verification event is accepted only for an executed action).
+ */
+async function succeeded(actionId: string) {
+  for (const [from, to] of [
+    ["QUEUED", "DISPATCHING"],
+    ["DISPATCHING", "SUCCEEDED"],
+  ] as const)
+    await t.db.insert(actionEvents).values({
+      orgId: t.A.org,
+      actionId,
+      axis: "execution",
+      fromStatus: from,
+      toStatus: to,
+      actorKind: "system",
+      source: "dispatch",
+      occurredAt: T0,
+    });
+  return actionId;
+}
+
 /** A verify job (jobs start queued; the runs below cite rows of this one job). */
 async function verifyJob(actionId: string) {
   const [job] = await t.db
@@ -113,7 +135,7 @@ it("before any verification: results is []", async () => {
 });
 
 it("lists only the rows of the latest verification event, with their evidence; other tenants get the generic 404", async () => {
-  const id = await approved();
+  const id = await succeeded(await approved());
   const job = await verifyJob(id);
   await run(id, job, "NOT_CHECKED", "UNKNOWN", [
     ["rest_readback", "pass"],
@@ -160,8 +182,8 @@ it("lists only the rows of the latest verification event, with their evidence; o
 });
 
 it("two sites: each action lists only its own rows; ties on check are ordered by result_id; the receipt matches the contract", async () => {
-  const one = await approved(0, "k1");
-  const two = await approved(1, "k2");
+  const one = await succeeded(await approved(0, "k1"));
+  const two = await succeeded(await approved(1, "k2"));
   const j1 = await verifyJob(one);
   const j2 = await verifyJob(two);
   // Two rows of the same check in one run (the trigger allows it): the order must be stable.
@@ -188,8 +210,8 @@ it("two sites: each action lists only its own rows; ties on check are ordered by
 it("route level: malformed or unexpected stored evidence is never disclosed; the receipt stays schema-valid", async () => {
   // Codex review at 26cf066: a DB-backed, authenticated case with unexpected stored fields and
   // non-object evidence, read through GET /v1/actions/:id/receipt.
-  const odd = await approved(0, "k1");
-  const notObject = await approved(1, "k2");
+  const odd = await succeeded(await approved(0, "k1"));
+  const notObject = await succeeded(await approved(1, "k2"));
   const j1 = await verifyJob(odd);
   const j2 = await verifyJob(notObject);
   await run(
