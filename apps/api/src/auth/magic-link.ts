@@ -1,6 +1,7 @@
 import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
 import { type Db, createMagicLink } from "@levyrail/db";
 import type { Context, Hono } from "hono";
+import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
 import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
@@ -56,15 +57,16 @@ const nodeSocketAddress = (c: Context): string | undefined =>
   (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket
     ?.remoteAddress;
 
-/** The SQLSTATE of a database error, looking through driver wrappers. Never its message. */
+/**
+ * The SQLSTATE of a database error, looking through driver wrappers (a bounded number of them:
+ * a `cause` chain may be a cycle). Never its message.
+ */
 function sqlState(e: unknown): string | undefined {
-  for (
-    let x: unknown = e;
-    typeof x === "object" && x !== null;
-    x = (x as { cause?: unknown }).cause
-  ) {
+  let x: unknown = e;
+  for (let depth = 0; depth < 8 && typeof x === "object" && x !== null; depth++) {
     const code = (x as { code?: unknown }).code;
     if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+    x = (x as { cause?: unknown }).cause;
   }
   return undefined;
 }
@@ -77,6 +79,9 @@ function sqlState(e: unknown): string | undefined {
  * does not depend on whether one is sent.
  */
 export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
+  // A short key makes the stored IP hashes reversible by trying every address.
+  if (Buffer.byteLength(deps.ipHashKey, "utf8") < 32)
+    throw new RangeError("LEVYRAIL_IP_HASH_KEY must be at least 32 bytes");
   const hops = deps.trustedProxyHops ?? 0;
   const socketAddress = deps.socketAddress ?? nodeSocketAddress;
   const sent = () =>
@@ -86,11 +91,14 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     // A credential makes no sense here; refusing it keeps "one credential per request" simple.
     if (c.req.header("Authorization") !== undefined)
       return problemJson("validation_failed", "this route takes no credential");
+    // JSON only: a cross-site form cannot send this type without a CORS preflight.
+    if (!/^application\/json\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
+      return problemJson("validation_failed", "Content-Type must be application/json");
     if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY)
       return problemJson("validation_failed", "body too large");
-    const text = await c.req.text();
-    if (new TextEncoder().encode(text).length > MAX_BODY)
-      return problemJson("validation_failed", "body too large");
+    // Bounded read: a chunked body without Content-Length is cut off at the limit.
+    const text = await readBounded(c.req.raw, MAX_BODY);
+    if (text === null) return problemJson("validation_failed", "body too large");
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -132,14 +140,17 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     if (hash === null) throw new Error("token generation failed");
     let created = false;
     try {
-      created = await deps.authDb.transaction((tx) =>
-        createMagicLink(tx, {
-          email,
-          tokenHash: hash,
-          ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
-          ttlSeconds: deps.magicLinkTtlSeconds ?? 900,
-          maxLive: deps.magicLinkMaxLive ?? 3,
-        }),
+      // create_magic_link refuses any other level; do not depend on the pool's default.
+      created = await deps.authDb.transaction(
+        (tx) =>
+          createMagicLink(tx, {
+            email,
+            tokenHash: hash,
+            ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
+            ttlSeconds: deps.magicLinkTtlSeconds ?? 900,
+            maxLive: deps.magicLinkMaxLive ?? 3,
+          }),
+        { isolationLevel: "read committed" },
       );
     } catch (e) {
       // 55P03: the per-address lock was busy. Like a throttled address: answer the same, send nothing.
@@ -152,9 +163,12 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
 
     // 4. Send after the commit, without waiting and without retrying (hard rule 5).
     if (created)
-      void deps.emailSender.send(signInMessage(email, deps.appOrigin, token)).catch(() => {
-        deps.logger?.error("magic link: e-mail provider failed");
-      });
+      // Started in a later microtask: a sender that throws synchronously cannot change the answer.
+      void Promise.resolve()
+        .then(() => deps.emailSender.send(signInMessage(email, deps.appOrigin, token)))
+        .catch(() => {
+          deps.logger?.error("magic link: e-mail provider failed");
+        });
     return sent();
   });
 }

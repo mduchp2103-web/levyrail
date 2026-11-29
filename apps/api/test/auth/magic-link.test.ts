@@ -182,6 +182,79 @@ describe("POST /v1/auth/magic-link", () => {
     expect(mail.sent.map((m) => m.to)).toEqual(["bob@example.com"]);
   });
 
+  // Independent review (opus) at 20d3535.
+  it("a chunked body without Content-Length is cut off at the limit, not read whole", async () => {
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 2000) controller.close();
+        else controller.enqueue(new Uint8Array(1024).fill(0x20));
+      },
+    });
+    const res = await app().request("/v1/auth/magic-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(res.status).toBe(400);
+    expect(pulled).toBeLessThan(50); // 4 KiB limit; 2000 chunks were on offer
+  });
+
+  it("a body that is not sent as application/json is refused (no cross-site form post)", async () => {
+    for (const type of ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data"]) {
+      const res = await post(app(), ok("ann@example.com"), { "Content-Type": type });
+      expect([type, res.status]).toEqual([type, 400]);
+    }
+    const res = await post(app(), ok("ann@example.com"), {
+      "Content-Type": "application/json; charset=utf-8",
+    });
+    expect(res.status).toBe(202);
+    await settle();
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("a sender that throws synchronously still gets the same 202 and logs no error object", async () => {
+    const throwing = {
+      send: () => {
+        throw new Error("sync boom ann@example.com");
+      },
+    };
+    const res = await snapshot(await post(app({ emailSender: throwing }), ok("ann@example.com")));
+    const fine = await snapshot(await post(app(), ok("bob@example.com")));
+    expect(res).toEqual(fine);
+    await settle();
+    expect(logged.join()).toContain("e-mail provider failed");
+    expect(logged.join()).not.toMatch(/ann@|boom|ERROR-OBJECT/);
+  });
+
+  it("an error whose cause chain is a cycle does not hang the request", async () => {
+    const cyclic: Error & { cause?: unknown } = new Error("cycle");
+    cyclic.cause = cyclic;
+    const broken = { transaction: () => Promise.reject(cyclic) } as unknown as Db;
+    const res = await post(app({ authDb: broken }), ok("ann@example.com"));
+    expect(res.status).toBe(503);
+  });
+
+  it("the token is stored in a READ COMMITTED transaction, whatever the pool's default", async () => {
+    const seen: unknown[] = [];
+    const real = db as unknown as { transaction: (f: unknown, c?: unknown) => Promise<unknown> };
+    const spying = {
+      transaction: (f: unknown, config?: unknown) => {
+        seen.push(config);
+        return real.transaction(f, config);
+      },
+    } as unknown as Db;
+    expect((await post(app({ authDb: spying }), ok("ann@example.com"))).status).toBe(202);
+    expect(seen).toEqual([{ isolationLevel: "read committed" }]);
+  });
+
+  it("the route refuses to exist with a weak IP hash key", () => {
+    for (const ipHashKey of ["", "short", "k".repeat(31)])
+      expect(() => app({ ipHashKey })).toThrow(/LEVYRAIL_IP_HASH_KEY/);
+  });
+
   it("the route does not exist when the auth dependencies are not wired", async () => {
     const bare = createApp({ db, apiKey: { pepper: "p".repeat(40) } });
     expect((await post(bare, ok("ann@example.com"))).status).toBe(404);
