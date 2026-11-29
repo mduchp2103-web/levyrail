@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint";
 const MONEY_NAME = "/^(amount|minor|price|total|tax|fee|value|rate|subtotal|net|gross|vat)$/i";
 
 export default tseslint.config(
-  { ignores: ["**/node_modules/**", "**/coverage/**", "**/dist/**"] },
+  { ignores: ["**/node_modules/**", "**/coverage/**", "**/dist/**", "archive/**"] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

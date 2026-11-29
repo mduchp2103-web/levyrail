@@ -8,11 +8,12 @@ import {
   REST_READBACK_ERRORS,
 } from "@levyrail/contracts";
 import {
-  type Db,
   actionEvents,
-  actionSnapshots,
   actions,
+  actionSnapshots,
   approvals,
+  cmsPostTarget,
+  type Db,
   jobs,
   publishAttempts,
   users,
@@ -261,6 +262,9 @@ export async function buildReceipt(
     .from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.id, actionId)));
   if (a === undefined) throw new Error("action not found");
+  // This is the CMS receipt; the route answers 404 for a generic action before calling it.
+  const target = cmsPostTarget(a);
+  if (target === null) throw new Error("action has no CMS target");
   const [snap] = await tx.select().from(actionSnapshots).where(eq(actionSnapshots.actionId, a.id));
   const [ap] = await tx
     .select({ p: approvals, name: users.displayName })
@@ -328,9 +332,13 @@ export async function buildReceipt(
   return {
     schema: "levyrail.receipt.v1",
     action_id: a.id,
-    workflow_id: a.workflowId,
+    workflow_id: target.workflowId,
     type: a.type,
-    target: { site_id: a.siteId, post_id: a.postId, draft_version: a.draftVersion },
+    target: {
+      site_id: target.siteId,
+      post_id: target.postId,
+      draft_version: target.draftVersion,
+    },
     snapshot: { schema: a.snapshotSchema, hash: a.snapshotHash, content: snap?.content ?? null },
     authorization: {
       status: a.authorizationStatus,
