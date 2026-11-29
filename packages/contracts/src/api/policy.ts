@@ -33,7 +33,11 @@ const HostPattern = z
  * an empty host, `.` and `..` segments, the encodings of `.`, `/` and `\`, and an empty path
  * segment (`//`), which would need its own normalisation rule on both sides.
  */
-const SEGMENT = "[A-Za-z0-9._~%!$&'()+,;=:@-]";
+// A percent sign only as `%` and two hex digits: parsers disagree on `%zz` or a bare `%`.
+const SEGMENT = "(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9._~!$&'()+,;=:@-])";
+// 1-65535, no leading zero: a port that can never match is a silent hole on a DENY rule.
+const PORT =
+  "(?::(?:6553[0-5]|655[0-2][0-9]|65[0-4][0-9]{2}|6[0-4][0-9]{3}|[1-5][0-9]{4}|[1-9][0-9]{0,3}))?";
 const NO_DOT_SEGMENTS = "(?!.*/\\.{1,2}(/|$))";
 const NO_ENCODED_DOT_OR_SLASH = "(?!.*%(2[eEfF]|5[cC]))";
 const UrlPrefix = z
@@ -41,7 +45,7 @@ const UrlPrefix = z
   .max(2048)
   .regex(
     new RegExp(
-      `^${NO_DOT_SEGMENTS}${NO_ENCODED_DOT_OR_SLASH}https?://${LABEL}(\\.${LABEL})*(:[0-9]{1,5})?(/${SEGMENT}+)*/?$`,
+      `^${NO_DOT_SEGMENTS}${NO_ENCODED_DOT_OR_SLASH}https?://${LABEL}(\\.${LABEL})*${PORT}(/${SEGMENT}+)*/?$`,
     ),
   );
 
