@@ -34,7 +34,9 @@ An open beta needs two more things:
   version with no rules.
 - A policy is written only by a **user of that org** (human API key or dashboard session with
   the new scope `policies:write`; never an agent key). A user of the parent agency cannot write
-  a client's policy in the beta (same rule as approvals; no inheritance between orgs).
+  a client's policy in the beta (the rule of operator decisions, ADR-001c §1 and ADR-004b §3;
+  approvals differ: ADR-001 §2 lets an agency user approve for its client). No inheritance
+  between orgs.
 - **No policy → `REQUIRE_APPROVAL`** for every action. This is today's behaviour, so nothing
   changes for existing tenants and tests.
 

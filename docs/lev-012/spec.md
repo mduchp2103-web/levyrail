@@ -108,8 +108,76 @@ columns force a type narrowing; behaviour is unchanged.
 9. The whole existing suite of `packages/db`, `apps/api`, `apps/worker` and `tests/adversarial`
    passes with no test file changed.
 
-## 4. S2–S5
+## 4. S2 — policies (`0025_policies`)
+
+Source: ADR-008 §2.1–§2.4, §5 items 1–7. No route and no policy engine in this slice: the
+database stores versions and enforces that a recorded decision is consistent with the
+authorization axis. The evaluation (ADR-008 §2.3) is code in `packages/actions-core` (A6) with
+its own table-driven tests.
+
+### 4.1 Schema
+
+- `policies` (append-only): `id`, `org_id` → `organizations`, `version integer`,
+  `document jsonb`, `document_hash text` (sha256 hex), `created_by_user_id` → `users`,
+  `created_at`. Unique `(org_id, version)`; `version >= 1`; `jsonb_typeof(document) = 'object'`;
+  `pg_column_size(document) <= 131072` as a backstop (the 64 KiB canonical limit is checked in
+  code).
+- **Version assigned by the database.** A `BEFORE INSERT` trigger takes
+  `pg_advisory_xact_lock` on the org, sets `version = coalesce(max(version), 0) + 1` for that
+  org and `created_at = now()`; a version supplied by the caller is ignored.
+- **Tenant.** RLS: `USING (app_org_visible(org_id))`, `WITH CHECK (org_id =
+app_current_org_id())` — an agency session can read its clients' policies but **cannot write
+  one**. The author must be a user of exactly that org (strict check, NULL-safe, as
+  `cost_events.actor_user_id` in 0022; not the agency exception of `check_refs_same_org`).
+  A visibility trigger sorted first refuses a row of an invisible org before any other trigger
+  reads anything (pattern of #150).
+- Grants: `levyrail_app` gets `SELECT, INSERT`. Append-only and no-truncate triggers.
+- `actions`: `policy_version integer` (nullable) and `policy_decision text NOT NULL DEFAULT
+'REQUIRE_APPROVAL'` in (`ALLOW`, `DENY`, `REQUIRE_APPROVAL`); both immutable through
+  `guard_actions` (they are not in its list of changeable columns). On insert:
+  `policy_version` set ⇒ `(org_id, policy_version)` exists in `policies`; `policy_version`
+  null ⇒ `policy_decision = 'REQUIRE_APPROVAL'` (no policy means approval, ADR-008 §2.1), so
+  an `ALLOW` or `DENY` always names the version that produced it.
+- `check_action_event_evidence` (deferred, at commit), replacing the `AUTHORIZED` rule of
+  ADR-001a §1:
+  - `→ AUTHORIZED` with `source = 'policy'`: the action's `policy_decision` is `ALLOW`, the
+    actor is `system`, and it is the action's first authorization event;
+  - `→ AUTHORIZED` with any other source: an `approve` row on the action's snapshot hash
+    (as today) **and** `policy_decision = 'REQUIRE_APPROVAL'`;
+  - `→ DENIED`: `source = 'policy'` and `policy_decision = 'DENY'`.
+- `check_approval`: refuses an approval row for an action whose `policy_decision` is not
+  `REQUIRE_APPROVAL`.
+- `api_keys_scopes_known` gains `policies:write` and `kill_switch:write`;
+  `api_keys_decide_needs_user` is extended so that both need `user_id`, like
+  `approvals:decide`.
+
+### 4.2 Tests (new file `packages/db/test/policies.pg.test.ts`)
+
+1. Versions: first insert → 1, next → 2; a supplied version is ignored; two concurrent inserts
+   for one org → N+1 and N+2 (never equal, no unique-violation surfaced); another org starts
+   at 1.
+2. Append-only: update, delete and truncate refused, also for the owner role.
+3. Tenant (two tenants without a parent, plus an agency with one client): A cannot read or
+   insert B's policy; the agency reads its client's policy and cannot insert one; a client
+   policy authored by an agency user, or by another tenant's user, is refused; probing with
+   another tenant's ids returns only the RLS error.
+4. Action columns: default insert → `REQUIRE_APPROVAL`, null version; `ALLOW` or `DENY` with
+   a null version refused; a version that does not exist for that org refused (also the number
+   of another org's policy); both columns immutable (also for the owner with the session flag).
+5. `ALLOW`: a `PENDING → AUTHORIZED` event with source `policy` commits with no approval row;
+   the same event for a `REQUIRE_APPROVAL` or `DENY` action fails at commit; with a non-system
+   actor it fails; an approval row for an `ALLOW` action is refused.
+6. `DENY`: `PENDING → DENIED` with source `policy` commits and closes the action; a `DENIED`
+   event for a `REQUIRE_APPROVAL` action fails; an approval for a `DENY` action is refused; no
+   event leaves `DENIED`.
+7. `REQUIRE_APPROVAL`: the existing approval path is unchanged (LEV-002 suite passes with no
+   test file edited); `AUTHORIZED` with source `policy` fails at commit.
+8. A new policy version does not change `policy_version` of existing actions.
+9. Scopes: a key with `policies:write` or `kill_switch:write` and no user is refused; an agent
+   key cannot hold them.
+
+## 5. S3–S5
 
 Each gets its section in this file (schema and tests, as §3) in a docs PR before its code. Their
-acceptance tests are already fixed by the ADRs: ADR-008 §5 items 1–7 (S2), 8–11 (S3); ADR-007
+acceptance tests are already fixed by the ADRs: ADR-008 §5 items 8–11 (S3); ADR-007
 §5 items 1–8, 12–16 (S4), 9–11 (S5); `docs/lev-004/spec.md` §9 without LEV-004c (S5).
