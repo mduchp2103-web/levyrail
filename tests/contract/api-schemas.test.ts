@@ -144,6 +144,13 @@ describe("propose", () => {
     expect(answer({ policy: { decision: "ALLOW" } })).toBe(false);
   });
 
+  it("answers in UTC: a request may carry an offset, an answer never does", () => {
+    expect(parse({ expires_at: "2026-12-10T17:00:00+07:00" })).toBe(true);
+    expect(answer({ expires_at: "2026-12-10T10:00:00.250Z" })).toBe(true);
+    expect(answer({ expires_at: "2026-12-10T17:00:00+07:00" })).toBe(false);
+    expect(answer({ expires_at: "2026-12-10T10:00:00" })).toBe(false);
+  });
+
   it("is strict on output: the server checks its own answer; the OpenAPI document opens it", () => {
     expect(answer({ extra: 1 })).toBe(false);
   });
@@ -198,7 +205,7 @@ describe("result report", () => {
     for (const bad of ["Stripe", "a".repeat(64), "stripe\n", ""])
       expect(withItem({ provider_id: bad }), bad).toBe(false);
     expect(withItem({ provider_id: "a".repeat(63) })).toBe(true);
-    for (const bad of [" ", "a b", "a\u0000b", "a\n", "é", "​"])
+    for (const bad of [" ", "a b", "a\u0000b", "a\n", "é", "\u200b"])
       expect(withItem({ provider_request_id: bad }), JSON.stringify(bad)).toBe(false);
     expect(withItem({ provider_request_id: "chatcmpl-9fX_2.a:b" })).toBe(true);
     for (const bad of ["", " ", "a\u0000b", "a b"])
@@ -264,6 +271,9 @@ describe("result report", () => {
     };
     expect(ok(ExecutionTokenResponse, answer)).toBe(true);
     expect(ok(ExecutionTokenResponse, { ...answer, token: "x" })).toBe(false);
+    expect(ok(ExecutionTokenResponse, { ...answer, expires_at: "2026-12-10T17:00:00+07:00" })).toBe(
+      false,
+    );
     const noHash = Object.fromEntries(
       Object.entries(answer).filter(([k]) => k !== "snapshot_hash"),
     );
