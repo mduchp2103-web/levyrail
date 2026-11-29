@@ -1,5 +1,6 @@
 // The API's real entry point (issue #176, spec LEV-005 §1.4): configuration only from the
 // environment, refused before anything is opened, and no secret in what it prints.
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { ApiConfigError, createPool, loadApiConfig, main, startupDiagnostic } from "../src/main.js";
 import { RuntimeEnvError } from "@levyrail/contracts";
@@ -77,6 +78,60 @@ describe("database pool (independent review)", () => {
     expect(lines).toEqual(["database pool error: Error"]);
     expect(lines.join("\n")).not.toMatch(/canary|db\.internal|4242|runtime/);
   });
+});
+
+// C4 review of #238: the request budget must also free the connection, on the database side.
+describe("database-side timeouts of the pool", () => {
+  it("statement, lock and idle-in-transaction timeouts follow the request budget", () => {
+    const pool = createPool(loadApiConfig({ ...good, LEVYRAIL_REQUEST_TIMEOUT_MS: "4000" }));
+    expect(pool.options).toMatchObject({
+      max: 10,
+      statement_timeout: 4000,
+      lock_timeout: 4000,
+      idle_in_transaction_session_timeout: 8000,
+    });
+    expect(loadApiConfig(good).requestTimeoutMs).toBe(10_000);
+    for (const bad of ["0", "999", "60001", "1e3"])
+      expect(() => loadApiConfig({ ...good, LEVYRAIL_REQUEST_TIMEOUT_MS: bad })).toThrow(
+        ApiConfigError,
+      );
+  });
+
+  const admin = process.env.DATABASE_URL;
+  it.skipIf(admin === undefined)(
+    "REAL POSTGRES: more blocked requests than the pool has connections all end, and the pool works again",
+    async () => {
+      const locker = new pg.Client({ connectionString: admin });
+      await locker.connect();
+      const table = `ready_probe_${String(Date.now())}`;
+      await locker.query(`create table ${table} (id int)`);
+      const pool = createPool(
+        loadApiConfig({
+          ...good,
+          DATABASE_URL: admin,
+          LEVYRAIL_DB_POOL_MAX: "2",
+          LEVYRAIL_REQUEST_TIMEOUT_MS: "1000",
+        }),
+      );
+      try {
+        await locker.query(`begin; lock table ${table} in access exclusive mode`);
+        const started = Date.now();
+        const blocked = await Promise.allSettled(
+          Array.from({ length: 6 }, () => pool.query(`select count(*) from ${table}`)),
+        );
+        expect(blocked.map((r) => r.status)).toEqual(Array.from({ length: 6 }, () => "rejected"));
+        expect(Date.now() - started).toBeLessThan(8_000); // 3 rounds of 2 connections x 1 s
+        // The lock is still held, yet a request that does not touch the table answers.
+        expect((await pool.query("select 1 as one")).rows).toEqual([{ one: 1 }]);
+      } finally {
+        await locker.query("rollback");
+        await locker.query(`drop table ${table}`);
+        await locker.end();
+        await pool.end();
+      }
+    },
+    30_000,
+  );
 });
 
 describe("API process", () => {

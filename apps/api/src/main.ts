@@ -21,6 +21,8 @@ export interface ApiConfig {
   /** Upper bound of the connection pool (Brief 34 B6: the pool is always bounded). */
   readonly poolMax: number;
   readonly costCurrency: string;
+  /** Budget of one request, ms. The same value ends its statements in the database. */
+  readonly requestTimeoutMs: number;
 }
 
 function integer(env: Env, name: string, fallback: number, min: number, max: number): number {
@@ -59,6 +61,7 @@ export function loadApiConfig(env: Env): ApiConfig {
     port: integer(env, "PORT", 8080, 0, 65535), // 0: the system picks a free port (tests)
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
+    requestTimeoutMs: integer(env, "LEVYRAIL_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000),
   };
 }
 
@@ -80,7 +83,15 @@ export function createPool(
     console.error(line);
   },
 ): pg.Pool {
-  const pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.poolMax });
+  const pool = new pg.Pool({
+    connectionString: config.databaseUrl,
+    max: config.poolMax,
+    // The request budget only answers the client. These end the work in the database too, so a
+    // request that ran out of time (a lock, a slow plan) gives its connection back.
+    statement_timeout: config.requestTimeoutMs,
+    lock_timeout: config.requestTimeoutMs,
+    idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
+  });
   pool.on("error", (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
   });
@@ -104,6 +115,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
     db,
     apiKey: { pepper: config.apiKeyPepper },
     costCurrency: config.costCurrency,
+    timeoutMs: config.requestTimeoutMs,
     logger: {
       // Never the error itself: it may carry a connection string or a row.
       error: (message, e) => {
