@@ -12,6 +12,7 @@ import {
   unique,
   uuid,
   check,
+  foreignKey,
   customType,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -1142,6 +1143,9 @@ export const API_KEY_SCOPES = [
   "actions:write",
   "actions:read",
   "approvals:decide",
+  // ADR-008: both belong to a person, like approvals:decide.
+  "policies:write",
+  "kill_switch:write",
 ] as const;
 export const API_KEY_EVENT_KINDS = ["revoked"] as const;
 
@@ -1171,7 +1175,7 @@ export const apiKeys = pgTable(
     check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
     check(
       "api_keys_decide_needs_user",
-      sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
+      sql`NOT (${t.scopes} && ARRAY['approvals:decide', 'policies:write', 'kill_switch:write']::text[]) OR ${t.userId} IS NOT NULL`,
     ),
     check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),
@@ -1406,6 +1410,7 @@ export const EXECUTION_STATUSES = [
   "UNKNOWN",
 ] as const;
 export const VERIFICATION_STATUSES = ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"] as const;
+export const POLICY_DECISIONS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;
 export const ACTION_EVENT_AXES = ["authorization", "execution", "verification"] as const;
 export const ACTOR_KINDS = ["agent", "user", "system"] as const;
 export const JOB_KINDS = ["dispatch", "reconcile", "verify"] as const;
@@ -1625,6 +1630,38 @@ export const authEvents = pgTable(
   ],
 );
 
+/**
+ * One policy document per org, in immutable versions (ADR-008 §2.1). The database assigns the
+ * version; a tenant writes only its own org's policy (an agency reads its clients' and writes
+ * none); rows are never changed.
+ */
+export const policies = pgTable(
+  "policies",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** Assigned by the database: 1, 2, … per org. A supplied value is ignored. */
+    version: integer("version").notNull().default(0),
+    document: jsonb("document").notNull(),
+    /** Hex SHA-256 of the canonical (RFC 8785) document, computed by the server code. */
+    documentHash: text("document_hash").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("policies_org_id_version_key").on(t.orgId, t.version),
+    check("policies_version_positive", sql`${t.version} >= 1`),
+    check("policies_document_object", sql`jsonb_typeof(${t.document}) = 'object'`),
+    // Backstop only: the 64 KiB limit on the canonical form is checked in code.
+    check("policies_document_size", sql`pg_column_size(${t.document}) <= 131072`),
+    hexSha256Check("policies", t.documentHash, "document_hash"),
+  ],
+);
+
 export const cmsSites = pgTable(
   "cms_sites",
   {
@@ -1733,6 +1770,12 @@ export const actions = pgTable(
     executionMode: text("execution_mode").notNull().default("managed"),
     /** Derived by the event trigger only (ADR-007 §2.8); null until there is evidence. */
     evidenceLevel: text("evidence_level"),
+    /**
+     * The policy version that decided this action, and its decision (ADR-008 §2.2). Set at
+     * insert, never changed. No policy → null version and REQUIRE_APPROVAL.
+     */
+    policyVersion: integer("policy_version"),
+    policyDecision: text("policy_decision").notNull().default("REQUIRE_APPROVAL"),
     // The four CMS columns are set for `cms_post` and null for `generic`.
     siteId: uuid("site_id").references(() => cmsSites.id),
     postId: text("post_id"),
@@ -1755,6 +1798,18 @@ export const actions = pgTable(
     oneOf("actions", t.targetKind, "target_kind", TARGET_KINDS),
     oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
     oneOf("actions", t.evidenceLevel, "evidence_level", EVIDENCE_LEVELS),
+    oneOf("actions", t.policyDecision, "policy_decision", POLICY_DECISIONS),
+    // An ALLOW or DENY always names the version that produced it.
+    check(
+      "actions_policy_decision_needs_version",
+      sql`${t.policyVersion} IS NOT NULL OR ${t.policyDecision} = 'REQUIRE_APPROVAL'`,
+    ),
+    // The version exists for exactly this org (null version: no policy decided).
+    foreignKey({
+      name: "actions_policy_version_fk",
+      columns: [t.orgId, t.policyVersion],
+      foreignColumns: [policies.orgId, policies.version],
+    }),
     // cms_post: workflow and the four CMS columns all set; generic: the four CMS columns all null.
     check(
       "actions_target_shape",
