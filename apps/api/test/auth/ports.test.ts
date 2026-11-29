@@ -110,7 +110,7 @@ describe("human check (Turnstile), fail closed", () => {
       hostname: "app.example.com",
       timeoutMs: 50,
       fetch: ((url: string, init: RequestInit) => {
-        calls.push({ url, body: String(init.body) });
+        calls.push({ url, body: (init.body as URLSearchParams).toString() });
         return Promise.resolve(answer());
       }) as unknown as typeof fetch,
     });
