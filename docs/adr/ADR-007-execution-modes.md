@@ -3,7 +3,7 @@
 - Status: **Accepted** (Brief 34 A0, founder approval of 29/11/2026)
 - Date: 2026-11-29
 - Ticket: LEV-012, LEV-013 · F-IDs: F01, F02, F03, F04, F05
-- Amends: ADR-001 §3 (execution transitions; `evidence_level`), ADR-001 §4 (`jobs.kind`,
+- Amends: ADR-001 §3 (execution transitions; `evidence_level`; verification needs `SUCCEEDED`), ADR-001 §4 (`jobs.kind`,
   `model_operations`, `usage_records`), ADR-001a §1 and §3 (evidence at commit for a delegated
   action), ADR-001c §1 (one more operator exit from `UNKNOWN`, delegated only), ADR-004 §1 and
   ADR-004b §1, §2, §4 (self-reported cost, two new `basis` values), `docs/lev-002/api-spec.md`
@@ -188,8 +188,15 @@ application code:
 
 - `verified` is a statement about an executed effect. An action that has not executed, or whose
   execution is `UNKNOWN` or `FAILED`, is never `verified`, whatever its verification status
-  (C4 review of #183; the missing execution precondition of the verification axis itself is
-  issue #193).
+  (C4 review of #183).
+- **The verification axis itself has the same precondition** (issue #193, founder decision of
+  29/11/2026; amends ADR-001c §3 "execution and verification stay independent" and the
+  verification transitions of ADR-001 §3): the database accepts a verification event only while
+  the action's execution is `SUCCEEDED`. Before that the event is refused, whoever inserts it,
+  so `verification_status` stays `NOT_CHECKED` for an action that never executed. The axes stay
+  independent in the other sense: a verification event never changes the execution status, and
+  an execution event never changes the verification status. The worker already queues a `verify`
+  job only after `SUCCEEDED`, so no legitimate path changes.
 - It follows the verification axis down as well as up: a later re-verify that fails removes
   `verified`.
 - It is independent of the execution status: `SUCCEEDED` + `self_reported` means "the customer
