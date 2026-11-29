@@ -44,6 +44,8 @@ export const PROBLEMS = {
   unauthorized: { status: 401, title: "Authentication required", retryable: false },
   forbidden_scope: { status: 403, title: "Credentials lack the required scope", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
+  // Neutral and retryable: the request ran out of its time budget (docs/api-spec-v1.md §5.1).
+  service_unavailable: { status: 503, title: "Service temporarily unavailable", retryable: true },
   not_found: { status: 404, title: "Not found", retryable: false },
   // Action control (docs/lev-002/api-spec.md §3).
   wrong_principal_kind: {
