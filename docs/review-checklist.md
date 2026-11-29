@@ -1,8 +1,22 @@
 # Review checklist (R1, docs/WORKING_AGREEMENT.md §4a)
 
-The author answers every item before "CHỜ REVIEW": ✅, or N/A with a reason. The independent
-subagent and Codex review against the same list. Every item is a yes/no question; "no" is a
+The author answers every item before "CHỜ REVIEW": ✅, or N/A with a reason. The reviewer, the
+independent subagent and Codex review against the same list. Every item is a yes/no question; "no" is a
 finding. Items grow from `docs/escapes.md`.
+
+## 0. Before asking for review (Brief 34c)
+
+- [ ] Did `pnpm lint && pnpm typecheck && pnpm test` pass locally, with the result in the PR
+      description?
+- [ ] Is the PR out of draft only now that it is ready (draft while fixing)?
+- [ ] Is it under ~400 hand-written lines, or does the description say why it cannot be split?
+- [ ] Is the `core` label set if the diff touches migrations or schema, `packages/db`, the worker,
+      the verifier, budget or money, the model gateway, auth or tenant scope in `apps/api`, or any
+      external call (a migration is always `core`)?
+- [ ] For `core`: does the "Self-review" line name an independent subagent on a model different
+      from the author's?
+- [ ] Is the reviewer on a model different from the author's (C4 for `core`; for other code PRs
+      the session that commented "[Cn] nhận review #<PR>"; C1 for C4's PRs)?
 
 ## 1. Tenant
 
@@ -73,7 +87,7 @@ finding. Items grow from `docs/escapes.md`.
 ## 9. Tests
 
 - [ ] Does every fix have a test that was red before and green after?
-- [ ] Is no existing test changed without "Approved test change" from the other AI?
+- [ ] Is no existing test changed without the founder's or the reviewer's written approval (rule 9)?
 - [ ] Do concurrency tests run on real PostgreSQL?
 - [ ] Is a fake clock used instead of fixed sleeps?
 - [ ] After any merge or `package.json` change, did `pnpm install --frozen-lockfile` pass, with
