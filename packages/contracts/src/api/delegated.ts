@@ -83,7 +83,12 @@ export type ExecutionTokenRequest = z.infer<typeof ExecutionTokenRequest>;
 /** Opaque to the client: it is only ever sent back in the result report. */
 const ExecutionToken = z.string().min(1).max(512);
 export const ExecutionTokenResponse = z
-  .object({ action_id: Uuid, token: ExecutionToken, expires_at: Rfc3339 })
+  .object({
+    action_id: Uuid,
+    execution_token: ExecutionToken,
+    expires_at: Rfc3339,
+    snapshot_hash: Hash,
+  })
   .strict();
 export type ExecutionTokenResponse = z.infer<typeof ExecutionTokenResponse>;
 
@@ -142,7 +147,7 @@ export const ReportResultRequest = z
   .object({
     // Any string: a token that is not the action's own is the generic 404 (spec §4.3), so the
     // schema must not turn a malformed or oversized token into a 400.
-    token: z.string(),
+    execution_token: z.string(),
     outcome: z.enum(["succeeded", "failed", "unknown"]),
     external_action_id: AsciiId.optional(),
     cost: ReportedCost,
@@ -153,10 +158,9 @@ export type ReportResultRequest = z.infer<typeof ReportResultRequest>;
 export const ReportResultResponse = z
   .object({
     action_id: Uuid,
-    outcome: z.enum(["succeeded", "failed", "unknown"]),
-    late: z.boolean(),
     execution_status: ExecutionStatus,
     evidence_level: EvidenceLevel,
+    late: z.boolean(),
     cost: z.discriminatedUnion("state", [
       z.object({ state: z.literal("unknown") }).strict(),
       z
@@ -168,7 +172,8 @@ export const ReportResultResponse = z
                 provider_id: ProviderId,
                 provider_request_id: AsciiId,
                 amount_micros: NonNegativeMicros,
-                duplicate: z.boolean(),
+                /** `duplicate`: this id was already reported, so it is not counted again. */
+                status: z.enum(["recorded", "duplicate"]),
               })
               .strict(),
           ),

@@ -186,6 +186,13 @@ adding an enum value; making an optional request field required; changing a type
 meaning of a status or of a field, or the set of status codes of an operation. A PR that touches
 the contract after 8 December carries the label `api-v1-freeze`.
 
+**Open sets.** An enum cannot grow after the freeze, so five sets are open from the start: the
+problem `code`, the cost-line `kind`, the cost `basis`, the verification `check` and the action
+`type`. Their documented values are listed, a new value is **not** a breaking change, and a client
+treats a value it does not know as "unknown" and never fails on it. In OpenAPI they are plain
+strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
+`execution_mode`, scopes) is closed.
+
 ## 2. Endpoint index
 
 Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§0).
@@ -383,7 +390,8 @@ action exists and its receipt says which rules decided. Read the current state w
 Agent key of the action's own agent, scope `actions:write`, `Idempotency-Key` required. Body
 (optional): `{ "ttl_seconds": 1–600 }`; the server default is 600 and the server may only lower it.
 
-Response `201` (replay `200`, **the same token**): `{ "action_id", "token", "expires_at" }`.
+Response `201` (replay `200`, **the same token**): `{ "action_id", "execution_token",
+"expires_at", "snapshot_hash" }`.
 The token is a bearer secret for one result report: send it only in the body of §4.3, never log
 it. It authenticates nothing by itself and selects no tenant.
 
@@ -409,7 +417,7 @@ closed by a kill switch**, so the ledger stays right.
 
 | Request field        | Type   | Notes                                                                                                                 |
 | -------------------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
-| `token`              | string | The token of §4.2. Any string parses: a wrong, foreign, malformed or oversized one is the generic `404`, not a `400`. |
+| `execution_token`    | string | The token of §4.2. Any string parses: a wrong, foreign, malformed or oversized one is the generic `404`, not a `400`. |
 | `outcome`            | enum   | `succeeded`, `failed` (states it was **not** applied) or `unknown`                                                    |
 | `external_action_id` | string | Optional, 1–255 printable ASCII characters, no space. Information only, never proof.                                  |
 | `cost`               | object | `{ "state": "unknown" }` (hold stays pending, never 0) or `{ "state": "reported", "items": [...] }`                   |
@@ -422,11 +430,12 @@ an integer or a boolean; a key naming a tenant or user (`org_id`, `client_id`, `
 `user_id`, `tenant`, `tenant_id`) is refused, and a `*_micros` key must be a canonical string. An
 empty `items` list states the action cost nothing. An item whose `provider_id` and
 `provider_request_id` the org already reported, **including an earlier item of the same report**,
-is **not counted again** and is returned as `duplicate: true` (hard rule 7).
+is **not counted again** and is returned with `status: "duplicate"` (a counted one is
+`"recorded"`; hard rule 7).
 
-Response `201` (replay `200`): `{ "action_id", "outcome", "late", "execution_status",
-"evidence_level", "cost": { "state", "items": [{ "provider_id", "provider_request_id",
-"amount_micros", "duplicate" }] } }`. `late` is true when the token had expired or been revoked:
+Response `201` (replay `200`): `{ "action_id", "execution_status", "evidence_level", "late",
+"cost": { "state", "items": [{ "provider_id", "provider_request_id", "amount_micros",
+"status" }] } }`. `late` is true when the token had expired or been revoked:
 the report is stored and its cost recorded, but execution stays `UNKNOWN` and
 `evidence_level` stays `self_reported`.
 
@@ -481,8 +490,8 @@ Cost thresholds in it are integer micro-unit strings.
 ### 4.6 Kill switch
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
-org). While one applies: propose and token requests answer `403 kill_switch_active` (the body
-names the scope only); issued tokens are revoked and their actions reach `UNKNOWN`
+org). While one applies: propose and token requests answer `403 kill_switch_active` (the problem
+carries a `scope` member, `global`, `org` or `api_key`, and never a reason); issued tokens are revoked and their actions reach `UNKNOWN`
 (`token_revoked`); result reports are **still accepted**; approve, reject, cancel and every read
 are unchanged (ADR-008 §2.5).
 
@@ -515,7 +524,9 @@ Items are the body of §3.1.
 | `execution_mode` | status, receipt      | `managed`, `delegated`                                                                                                                           |
 | `evidence_level` | status, receipt      | `null`, `self_reported`, `observed`, `verified` (ADR-007 §2.8)                                                                                   |
 | `policy`         | receipt              | `{ version, decision, matched_rules, document_hash }`; `version: null`, reason `no_policy`                                                       |
-| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `reported_at`; `null` before one                                                                       |
+| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `external_action_id`, `reported_at`; `null` before one                                                 |
+| `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; `null` before one                                     |
+| `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                       |
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
@@ -524,9 +535,12 @@ status: `SUCCEEDED` with `self_reported` means "the customer says it succeeded",
 self-reported outcome is never shown as observed or verified (hard rule 6).
 
 Cost lines of an action carry the four values of ADR-004 §1 — `estimated`, `reserved`,
-`metered`, `reconciled` — each a tagged amount (§3.2 rule 3). New `basis` values: `server_cap`,
-`customer_estimate` (estimated) and `customer_reported` (metered; shown as "self-reported by the
-customer"). A customer figure is never labelled `provider_usage`. Amounts that are fractional
+`metered`, `reconciled` — each a tagged amount (§3.2 rule 3). An action's line has `kind: "action"`
+(next to `publish` and `generation`). New `basis` values: `server_cap` and `customer_estimate`
+(estimated) and `customer_reported` (metered; shown as "self-reported by the customer"); on an
+`action` line `reconciled` is `not_applicable`, there is no billing source. A customer figure is
+never labelled `provider_usage`. `kind`, `basis` and the verification `check` (`http_check` is new)
+are open sets (§1.9). Amounts that are fractional
 carry `exact: { "num", "den" }` and `amount_micros` rounded **up** (ADR-004b §4).
 
 ### 4.10 Problem codes of delegated mode
@@ -543,7 +557,7 @@ Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added
 | `budget_exceeded` ◇          | 409    | no        | The hold does not fit the budget.                             |
 | `budget_blocked` ◇           | 409    | no        | The budget is blocked (for example after an overage).         |
 | `execution_mode_not_allowed` | 403    | no        | A customer key asked for `managed`.                           |
-| `kill_switch_active` ◇       | 403    | no        | A kill switch applies; `detail` names the scope only.         |
+| `kill_switch_active` ◇       | 403    | no        | A kill switch applies; the problem has a `scope` member.      |
 | `token_already_issued` ◇     | 409    | no        | The action already has its one token.                         |
 | `result_already_reported` ◇  | 409    | no        | The action's one report exists.                               |
 | `action_not_executable`      | 409    | no        | Token requested in a state that does not allow it.            |
@@ -560,8 +574,9 @@ Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added
 - **Confirmation of every "proposal" above.** Names of routes, request and response fields and
   problem codes of §4. A renamed route or code is cheap now and impossible after 8 December.
 - **Timeout code.** `apps/api/src/app.ts` answers a timed-out request with
-  `tax_quote_unavailable` (503), a tax-era code. v1 needs a neutral retryable code (for example
-  `service_unavailable`).
+  `tax_quote_unavailable` (503), a tax-era code. v1 uses a neutral retryable code,
+  `service_unavailable` (503); C1 adds it to `problem.ts` and `app.ts` in a `core` PR before the
+  freeze (issue #173).
 
 ### 5.2 From C2 (ADR-005, not merged yet)
 

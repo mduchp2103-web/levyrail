@@ -5,6 +5,7 @@
 import {
   EXECUTION_STATUS_VALUES,
   ExecutionTokenRequest,
+  ExecutionTokenResponse,
   ProposeGenericActionRequest,
   ProposeGenericActionResponse,
   ReportResultRequest,
@@ -25,7 +26,7 @@ const propose = {
 };
 const item = { provider_id: "stripe", provider_request_id: "req_1", amount_micros: "8341" };
 const report = {
-  token: "lrx1.k1.t1.1796000000.mac",
+  execution_token: "lrx1.k1.t1.1796000000.mac",
   outcome: "succeeded",
   external_action_id: "order-42",
   cost: { state: "reported", items: [item] },
@@ -204,24 +205,53 @@ describe("result report", () => {
   });
 
   it("takes any string as a token: a wrong one is the server's generic 404, not a 400", () => {
-    for (const token of ["lrx1.k1.t1.1.m", "garbage", "x".repeat(5000), ""])
-      expect(parse({ token }), token.slice(0, 10)).toBe(true);
-    expect(ok(ReportResultRequest, { ...report, token: 12 })).toBe(false);
+    for (const execution_token of ["lrx1.k1.t1.1.m", "garbage", "x".repeat(5000), ""])
+      expect(parse({ execution_token }), execution_token.slice(0, 10)).toBe(true);
+    expect(ok(ReportResultRequest, { ...report, execution_token: 12 })).toBe(false);
   });
 
-  it("marks a duplicate item in the answer, and is strict on output", () => {
+  it("names the token execution_token, as the answer of the token route does", () => {
+    const noToken = Object.fromEntries(
+      Object.entries(report).filter(([k]) => k !== "execution_token"),
+    );
+    expect(ok(ReportResultRequest, noToken)).toBe(false);
+    expect(ok(ReportResultRequest, { ...noToken, token: "lrx1.k1.t1.1.m" })).toBe(false);
+  });
+
+  it("marks each item recorded or duplicate in the answer, and is strict on output", () => {
     const res = {
       action_id: ID,
-      outcome: "succeeded",
       late: false,
       execution_status: "SUCCEEDED",
       evidence_level: "self_reported",
-      cost: { state: "reported", items: [{ ...item, duplicate: true }] },
+      cost: { state: "reported", items: [{ ...item, status: "duplicate" }] },
     };
     expect(ok(ReportResultResponse, res)).toBe(true);
-    const missing = { ...res, cost: { state: "reported", items: [item] } };
-    expect(ok(ReportResultResponse, missing)).toBe(false);
+    const status = (value: unknown) => ({
+      ...res,
+      cost: { state: "reported", items: [{ ...item, status: value }] },
+    });
+    expect(ok(ReportResultResponse, status("recorded"))).toBe(true);
+    expect(ok(ReportResultResponse, status("counted"))).toBe(false);
+    expect(ok(ReportResultResponse, { ...res, cost: { state: "reported", items: [item] } })).toBe(
+      false,
+    );
     expect(ok(ReportResultResponse, { ...res, receipt_url: "x" })).toBe(false);
+  });
+
+  it("answers a token request with the token, its expiry and the approved hash", () => {
+    const answer = {
+      action_id: ID,
+      execution_token: "lrx1.k1.t1.1.m",
+      expires_at: T,
+      snapshot_hash: HASH,
+    };
+    expect(ok(ExecutionTokenResponse, answer)).toBe(true);
+    expect(ok(ExecutionTokenResponse, { ...answer, token: "x" })).toBe(false);
+    const noHash = Object.fromEntries(
+      Object.entries(answer).filter(([k]) => k !== "snapshot_hash"),
+    );
+    expect(ok(ExecutionTokenResponse, noHash)).toBe(false);
   });
 });
 
