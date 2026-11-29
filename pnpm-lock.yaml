@@ -47,18 +47,12 @@ importers:
       '@hono/node-server':
         specifier: ^1.19.0
         version: 1.19.19(hono@4.13.19)
-      '@levyrail/connectors':
-        specifier: workspace:*
-        version: link:../../packages/connectors
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@levyrail/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@levyrail/quote-service':
-        specifier: workspace:*
-        version: link:../../packages/quote-service
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
