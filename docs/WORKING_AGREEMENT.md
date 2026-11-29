@@ -55,7 +55,12 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 - Tác giả gắn nhãn khi mở PR. PR của C2 đụng xác thực hoặc tenant mà thiếu nhãn `core`: C4 gắn `core` và ghi finding; PR đó theo điều kiện §4b.
 - "Test thuần": PR chỉ thêm hoặc đổi file test, fixture và cấu hình của bộ test, không đổi code sản phẩm. Sửa một test **đã có** không bao giờ là test thuần tự merge (luật 9): phải hỏi trước.
-- **Có cổng:** review trên đúng head SHA, kết thúc bằng `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (sau khi đã merge `main` mới nhất) thì **tác giả tự merge** bằng merge commit (không squash, không rebase).
+- **Có cổng:** review trên đúng head SHA, kết thúc bằng `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (head đó chứa `main` mới nhất theo nghĩa ở mục dưới) thì **tác giả tự merge** bằng merge commit (không squash, không rebase).
+- **"`main` mới nhất" (founder quyết 29/11 20:00, issue #218, phương án 1).** CI phải xanh trên một head chứa **mọi commit của `main` có đổi file ngoài `docs/**` và `*.md`**. Khi `main` chỉ đi trước head bằng commit docs (mọi file đổi đều thuộc `docs/**` hoặc là `*.md`), không cần merge lại hay chạy CI lại: tác giả merge luôn và comment carry liệt kê các commit docs đó. Lệnh liệt kê commit `main` mà head chưa có, kèm việc chúng có đổi file ngoài docs hay không:
+  ```
+  H=$(git rev-parse HEAD); for c in $(git rev-list --no-merges "$H..origin/main"); do n=$(git diff-tree --no-commit-id --name-only -r "$c" | grep -Ev '^docs/|\.md$' | wc -l); echo "$c $([ "$n" = 0 ] && echo docs-only || echo CODE)"; done
+  ```
+  Có dòng `CODE` thì phải merge `main` và chờ CI xanh trên head mới.
 - **Review còn hiệu lực sau khi merge `main`.** Review `No blocking findings at X` vẫn có hiệu lực cho head Y mới khi đủ ba điều:
   1. `git rev-list --no-merges X..Y ^origin/main` trả về rỗng (từ X tới Y chỉ có commit merge `main`);
   2. lúc merge `main` không phải giải xung đột;
