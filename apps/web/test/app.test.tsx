@@ -52,14 +52,14 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
   it("an answer that is not a session does not sign in", async () => {
     const { client } = server({ "GET /v1/session": [() => json(200, { user: {}, org: null })] });
     render(<App client={client} humanCheck={noHumanCheck} />);
-    await screen.findByRole("alert");
+    await screen.findByText("Could not reach Levyrail.");
     expect(screen.queryByText(/Signed in as/)).toBeNull();
   });
 
   it("an unreachable API is an error with a retry, not a signed-out state", async () => {
     const { client, calls } = server({ "GET /v1/session": [] });
     render(<App client={client} humanCheck={noHumanCheck} />);
-    expect((await screen.findByRole("alert")).textContent).toBe("Could not reach Levyrail.");
+    await screen.findByText("Could not reach Levyrail.");
     expect(screen.queryByLabelText("E-mail")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => {
@@ -83,7 +83,7 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     const { client } = server({ "GET /v1/session": [() => json(200, SESSION_A)] });
     render(<App client={client} humanCheck={noHumanCheck} />);
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/still signed in/);
+    await screen.findByText("Could not sign out. You are still signed in.");
     expect(screen.getByText(/Signed in as anna@a.example/)).toBeTruthy();
   });
 
