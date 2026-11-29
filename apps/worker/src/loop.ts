@@ -1,6 +1,9 @@
 import { type Db, claimJobs, workerHeartbeat } from "@levyrail/db";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
+/** The longest the loop waits for one heartbeat write before going on to its jobs. */
+export const HEARTBEAT_WAIT_MS = 2_000;
+
 /** Who this worker process is, for `/ready` (LEV-005 §1.6). */
 export interface HeartbeatSettings {
   readonly workerId: string;
@@ -65,10 +68,22 @@ export async function runLoop(
       if (lastBeat === undefined || at - lastBeat >= settings.pollMs || at < lastBeat) {
         lastBeat = at;
         // The heartbeat is information for /ready, never a gate: a failed write must not keep
-        // the worker from its jobs. The next poll tries again.
-        await (hb.write ?? workerHeartbeat)(deps.db, hb.workerId, hb.releaseSha).catch(
-          () => undefined,
-        );
+        // the worker from its jobs, and neither must one that never returns (a stalled
+        // statement). The wait for it is bounded and ends at once on the stop signal; an
+        // abandoned write is left to finish or fail on its own. The next poll tries again.
+        const settled = new AbortController();
+        const write = (hb.write ?? workerHeartbeat)(deps.db, hb.workerId, hb.releaseSha)
+          .catch(() => undefined)
+          .finally(() => {
+            settled.abort();
+          });
+        await Promise.race([
+          write,
+          pause(
+            Math.min(settings.pollMs, HEARTBEAT_WAIT_MS),
+            AbortSignal.any([signal, settled.signal]),
+          ),
+        ]);
         // The signal may have arrived during the write: no claim after it.
         if (stopped()) break;
       }

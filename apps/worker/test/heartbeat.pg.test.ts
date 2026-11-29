@@ -199,6 +199,42 @@ describePg("worker heartbeat (real Postgres)", () => {
     );
   });
 
+  it("a heartbeat write that never returns does not gate the jobs, and the worker still stops", async () => {
+    // C4 review of #223: a stalled statement must not turn the heartbeat into a gate.
+    const { db, seen } = counting(pgx.app);
+    const stop = new AbortController();
+    let polls = 0;
+    const started = Date.now();
+    const done = runLoop(
+      deps(db, () => new Date()),
+      {
+        ...settings,
+        pollMs: 50,
+        heartbeat: {
+          workerId: "worker-h",
+          releaseSha: "dev",
+          write: () => new Promise(() => undefined),
+        },
+      },
+      stop.signal,
+      async (_ms, signal) => {
+        polls++;
+        if (!signal.aborted) await new Promise((r) => setTimeout(r, 5));
+      },
+    );
+    // The loop goes on to claim although no heartbeat ever settles.
+    while (seen.statements < 2 && Date.now() - started < 3_000)
+      await new Promise((r) => setTimeout(r, 10));
+    expect(seen.statements).toBeGreaterThanOrEqual(2);
+    expect(polls).toBeGreaterThanOrEqual(1);
+    stop.abort();
+    const ended = await Promise.race([
+      done.then(() => "ended"),
+      new Promise((r) => setTimeout(() => r("still running"), 1_000)),
+    ]);
+    expect(ended).toBe("ended");
+  });
+
   it("a failing heartbeat never stops the loop", async () => {
     let tries = 0;
     const write = () => {
