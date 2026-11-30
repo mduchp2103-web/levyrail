@@ -4,8 +4,10 @@
 -- in code is the hole rule 6 forbids. actions.planned_checks holds the names of the checks
 -- planned for the approved snapshot; VERIFIED needs a passing row of the verify job for EVERY
 -- planned check, and an empty plan can never be VERIFIED.
--- Existing rows, and rows that leave the column null, keep the rule of 0015 unchanged (null =
--- rest_readback and public_url): no existing row or test changes meaning. The column is
+-- Existing rows, and cms_post rows that leave the column null, keep the rule of 0015 unchanged
+-- (null = rest_readback and public_url): no existing row or test changes meaning. For any other
+-- target kind a null plan is "nothing to verify": a generic action is verified by its own plan
+-- only, never by rows that merely carry the WordPress check names. The column is
 -- immutable through guard_actions (it is not among the columns that may change).
 ALTER TABLE "actions" ADD COLUMN "planned_checks" text[];--> statement-breakpoint
 ALTER TABLE "actions" ADD CONSTRAINT "actions_planned_checks_valid" CHECK ("actions"."planned_checks" IS NULL OR (cardinality("actions"."planned_checks") <= 8
@@ -59,7 +61,11 @@ BEGIN
   END IF;
   SELECT coalesce(array_agg(DISTINCT v::uuid), '{}') INTO ids
     FROM jsonb_array_elements_text(NEW.data->'results') v;
-  SELECT coalesce(a.planned_checks, ARRAY['rest_readback', 'public_url']) INTO plan
+  -- A null plan is the rule of 0015 for the WordPress rows it was written for, and for those
+  -- only: any other action without a plan has nothing to verify (as with an empty plan).
+  SELECT CASE WHEN a.planned_checks IS NOT NULL THEN a.planned_checks
+              WHEN a.target_kind = 'cms_post' THEN ARRAY['rest_readback', 'public_url']
+              ELSE '{}'::text[] END INTO plan
     FROM public.actions a WHERE a.id = NEW.action_id AND a.org_id = NEW.org_id;
   SELECT count(*), count(DISTINCT r.job_id), min(r.job_id::text)::uuid, bool_or(r.result = 'fail')
     INTO cited, jobs_cited, job, any_fail

@@ -290,8 +290,11 @@ which checks were planned, and the plan has to be what was approved.
   order, without duplicates, each matching `^[a-z][a-z0-9_]{0,63}$`, at most 8. An empty array
   means "this action cannot be verified".
   - `cms_post` rows written by the WordPress path: `{rest_readback, public_url}` from A4.4 on.
-  - **Existing rows and rows that leave it null keep the rule of 0015 unchanged** (null = the
-    two WordPress checks), so no existing row or test changes meaning.
+  - **Existing rows and `cms_post` rows that leave it null keep the rule of 0015 unchanged**
+    (null = the two WordPress checks), so no existing row or test changes meaning.
+  - **For any other target kind a null plan is an empty plan** (C4 review of #347): a generic
+    action is verified by its own plan only, never by rows that carry the WordPress check
+    names.
 - `check_verification_event` (replaced, same error texts for the cases 0015 knew):
   - **An empty plan takes no verification event at all** (`VERIFIED`, `FAILED` and `UNKNOWN` are
     all refused): verification stays `NOT_CHECKED` (ADR-006 §2.6), so a receipt never says

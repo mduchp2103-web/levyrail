@@ -13,7 +13,7 @@ import {
 } from "../src/index.js";
 import { T0, type Tenant, authorize, hex, queue, tenant, workflow } from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
-import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
+import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
 describePg("the verification plan of an action (0034, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -341,6 +341,55 @@ describePg("the verification plan of an action (0034, real Postgres)", () => {
       expect((await run("A", a.id, [], "VERIFIED", { cite })).error).toMatch(REFUSED);
     expect(await status(a.id)).toBe("NOT_CHECKED");
     // (Rows of two jobs of one action cannot be built here: one open verify job per action.)
+  });
+
+  it("a generic action without a plan never falls back to the WordPress checks", async () => {
+    /** A delegated generic action, forced to execution SUCCEEDED by the owner (no route does yet). */
+    const generic = async (k: K, plan: string[] | null) => {
+      const [row] = await queryRows<{ id: string }>(
+        pgx.admin,
+        sql`insert into actions (id, org_id, type, agent_id, idempotency_key, fingerprint, target_kind, execution_mode,
+                                 snapshot_schema, snapshot_hash, expires_at, planned_checks)
+            values (gen_random_uuid(), ${ten[k].org}::uuid, 'http.request', ${ten[k].agent}::uuid, ${`g${String(++n)}`},
+                    ${hex(`gf${String(n)}`)}, 'generic', 'delegated', 'levyrail.action.v1', ${hex(`gs${String(n)}`)},
+                    now() + interval '1 hour', ${plan === null ? null : sql`${`{${plan.join(",")}}`}::text[]`})
+            returning id`,
+      );
+      const id = row?.id ?? "";
+      // Only the owner can do this, and only with the table's triggers off for the statement:
+      // guard_actions lets no direct update through, whoever runs it.
+      await pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`alter table actions disable trigger user`);
+        await tx.execute(
+          sql`update actions set authorization_status = 'AUTHORIZED', execution_status = 'SUCCEEDED' where id = ${id}::uuid`,
+        );
+        await tx.execute(sql`alter table actions enable trigger user`);
+      });
+      return id;
+    };
+    const wordpress: [string, "pass"][] = [
+      ["rest_readback", "pass"],
+      ["public_url", "pass"],
+    ];
+    for (const k of ["A", "B"] as const) {
+      // No plan on a generic action is "nothing to verify": no verification event at all.
+      const none = await generic(k, null);
+      expect((await run(k, none, wordpress, "VERIFIED")).error).toMatch(REFUSED);
+      expect((await run(k, none, [["http_check", "pass"]], "VERIFIED")).error).toMatch(REFUSED);
+      expect((await run(k, none, [["rest_readback", "unknown"]], "UNKNOWN")).error).toMatch(
+        REFUSED,
+      );
+      expect((await run(k, none, [["rest_readback", "fail"]], "FAILED")).error).toMatch(REFUSED);
+      expect(await status(none)).toBe("NOT_CHECKED");
+      // The same generic action with its own plan is verified by that plan, and only by it.
+      const planned = await generic(k, ["http_check"]);
+      expect((await run(k, planned, wordpress, "VERIFIED")).error).toMatch(REFUSED);
+      expect((await run(k, planned, [["http_check", "pass"]], "VERIFIED")).ok).toBe(true);
+      expect(await status(planned)).toBe("VERIFIED");
+    }
+    // A cms_post action without a plan keeps the rule of 0015.
+    const cms = await executed("A");
+    expect((await run("A", cms.id, wordpress, "VERIFIED")).ok).toBe(true);
   });
 
   it("the plan is well formed and never changes", async () => {
