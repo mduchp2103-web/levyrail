@@ -99,14 +99,14 @@ Mỗi lần chạy hỏng gửi một email; trong một sự cố dài sẽ có
 
 Mọi cờ là biến môi trường đọc lúc khởi động: **sửa trong Dashboard → Environment, lưu → dịch vụ khởi động lại**; không cần deploy mã.
 
-| Biến                                                        | Giá trị tuần đầu | Mặc định ADR-005 | Ý nghĩa                                         |
-| ----------------------------------------------------------- | ---------------- | ---------------- | ----------------------------------------------- |
-| `LEVYRAIL_FREE_DAILY_ACTIONS` (api)                         | 20               | 100              | số action tối đa mỗi org Free mỗi ngày UTC      |
-| `LEVYRAIL_FREE_MAX_KEYS` (api)                              | 3                | 10               | số API key còn hiệu lực tối đa mỗi org          |
-| `LEVYRAIL_SIGNUPS_PER_IP_DAY` (api)                         | 3                | 5                | số tài khoản mới tối đa mỗi IP mỗi ngày         |
-| `LEVYRAIL_DB_POOL_MAX`, `LEVYRAIL_REQUEST_TIMEOUT_MS` (api) | 10, 10000        | 10, 10000        | giới hạn pool kết nối và thời gian một request  |
-| `LEVYRAIL_SEED_DEMO` (migrate)                              | true             | —                | có seed EuroVN + workspace demo hay không       |
-| `LEVYRAIL_SIGNUPS_ENABLED` (api)                            | (chưa có)        | —                | đề xuất ở #302: tắt đăng ký mới mà không deploy |
+| Biến                                                        | Giá trị tuần đầu | Mặc định ADR-005 | Ý nghĩa                                        |
+| ----------------------------------------------------------- | ---------------- | ---------------- | ---------------------------------------------- |
+| `LEVYRAIL_FREE_DAILY_ACTIONS` (api)                         | 20               | 100              | số action tối đa mỗi org Free mỗi ngày UTC     |
+| `LEVYRAIL_FREE_MAX_KEYS` (api)                              | 3                | 10               | số API key còn hiệu lực tối đa mỗi org         |
+| `LEVYRAIL_SIGNUPS_PER_IP_DAY` (api)                         | 3                | 5                | số tài khoản mới tối đa mỗi IP mỗi ngày        |
+| `LEVYRAIL_DB_POOL_MAX`, `LEVYRAIL_REQUEST_TIMEOUT_MS` (api) | 10, 10000        | 10, 10000        | giới hạn pool kết nối và thời gian một request |
+| `LEVYRAIL_SEED_DEMO` (migrate)                              | true             | —                | có seed EuroVN + workspace demo hay không      |
+| `LEVYRAIL_SIGNUPS_ENABLED` (api)                            | false            | true             | đăng ký mới (xem §9: cần nhà cung cấp email)   |
 
 Tăng hạn mức sau tuần đầu là sửa một dòng ở đây và ở `render.yaml` cho khớp. **Các giá trị `LEVYRAIL_FREE_*`, `LEVYRAIL_SIGNUPS_PER_IP_DAY` và giới hạn theo IP chỉ có tác dụng khi mã của C2 đọc chúng được phát hành** (tới lúc đó chúng nằm sẵn trong cấu hình nhưng chưa ai đọc).
 
@@ -115,7 +115,7 @@ Tăng hạn mức sau tuần đầu là sửa một dòng ở đây và ở `ren
 Mục tiêu của C4 là 50 request/giây trong 10 phút, vượt hạn mức Free và giới hạn tốc độ (ADR-005 §2.5, §2.10). Cách làm (phương án (a) của C4: nâng giới hạn **chỉ ở staging**, trong lúc chạy, rồi đặt lại):
 
 1. Chỉ làm trên môi trường staging, **trước khi có khách thật**. Ghi vào bằng chứng release giá trị cũ của từng biến dưới đây (lấy từ `render.yaml` hoặc từ Dashboard).
-2. Dashboard → `levyrail-api` → Environment: đặt `LEVYRAIL_FREE_DAILY_ACTIONS` đủ lớn cho cả lượt chạy (ví dụ 100000), và nếu cần `LEVYRAIL_RL_IP_PER_MIN`, `LEVYRAIL_RL_KEY_PER_MIN` (mặc định 120 và 60 mỗi phút; 50 request/giây từ một IP và một key là 3000 mỗi phút). Lưu → API khởi động lại.
+2. Dashboard → `levyrail-api` → Environment: đặt `LEVYRAIL_FREE_DAILY_ACTIONS` đủ lớn cho cả lượt chạy (ví dụ 100000), và nếu cần `LEVYRAIL_RL_IP_PER_MIN` (mặc định 120 mỗi phút mỗi IP cho `/v1`) và `LEVYRAIL_RL_PUBLIC_IP_PER_MIN` (mặc định 60, cho `/public`); 50 request/giây từ một IP là 3000 mỗi phút (tên và mặc định đọc từ `apps/api/src/auth/config.ts`). Lưu → API khởi động lại.
 3. Chạy load test. Sau đó **đặt lại đúng giá trị cũ** (hoặc xoá biến đã thêm; với biến đã có trong `render.yaml`, gõ lại đúng giá trị đã ghi ở bước 1; **đừng dùng Manual Sync** vì nó cũng có thể deploy lại dịch vụ), lưu, chờ API khởi động lại.
 4. Chạy kịch bản ngắn của C4 kiểm `429 quota_exceeded` và `429` của giới hạn tốc độ ở **giá trị thật** (bước này chứng minh đã đặt lại).
 5. Không bao giờ để giá trị nâng lên lúc mở onboarding; hạn mức tuần đầu (bảng trên) là giá trị của beta.
@@ -127,6 +127,6 @@ Mục tiêu của C4 là 50 request/giây trong 10 phút, vượt hạn mức Fr
 - Phiên bản Node của build tĩnh: nếu Render dùng Node khác 24, đặt biến `NODE_VERSION=24` cho `levyrail-web`.
 - Tag ảnh `node:24-bookworm-slim` chưa ghim digest: ghim khi deploy staging (đọc digest ở Docker Hub, sửa `ARG NODE_IMAGE`).
 - `levyrail-landing` chỉ là trang giữ chỗ; nội dung và tên miền đến sau.
-- **Biến chưa có trong `render.yaml` vì mã đọc chúng chưa vào `main`** (thêm tay ở Dashboard khi bản đó phát hành; nếu không API sẽ không khởi động): `DATABASE_URL_AUTH` (service API; URL của role đăng nhập `levyrail_auth_runtime` ghép như `DATABASE_URL`, ADR-005a §2.3) và `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` (service migrate, để job tạo role đó; mật khẩu khác mật khẩu runtime), cùng khoá Turnstile và nhà cung cấp email (ADR-005 §2.13). Render chỉ hỏi biến `sync: false` lúc tạo Blueprint, nên các biến này phải nhập tay.
+- **Đăng ký tắt (`LEVYRAIL_SIGNUPS_ENABLED=false`) cho tới khi có nhà cung cấp email.** Bộ đọc cấu hình đăng nhập của API (`loadAuthConfig` trong `apps/api/src/auth/config.ts`; điểm vào API chưa gọi nó ở thời điểm viết, sẽ gọi khi đường đăng nhập được nối) từ chối cấu hình ngoài development nếu đăng ký bật mà chỉ có bộ gửi `fake` hay `console`; test của `render.yaml` nạp đúng bộ đọc đó, nên cấu hình này không vỡ khi nó được nối. Khi đã có nhà cung cấp: đặt `LEVYRAIL_SIGNUPS_ENABLED=true` cùng các biến mà mã đòi lúc đó (nhà cung cấp email `LEVYRAIL_EMAIL_PROVIDER`, `LEVYRAIL_APP_ORIGIN` dạng `https://…`, khoá bí mật Turnstile `LEVYRAIL_TURNSTILE_SECRET` từ 32 byte, và `DATABASE_URL_AUTH`: URL của role đăng nhập `levyrail_auth_runtime`, ghép như `DATABASE_URL`, khác role, ADR-005a §2.3), rồi `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` ở service migrate (để job tạo role đó; mật khẩu khác mật khẩu runtime). Render chỉ hỏi biến `sync: false` lúc tạo Blueprint, nên các biến này nhập tay ở Dashboard, rồi chạy lại job release. Bản đang chờ ở #397 (C2, bộ gửi `outbox` cho e2e trên staging) sẽ thêm cách khác; khi nó vào `main`, cập nhật mục này và `render.yaml`.
 - `levyrail-web` build với khoá Turnstile công khai ở thời điểm **build** (`VITE_TURNSTILE_SITE_KEY`, ADR-005 gọi là `LEVYRAIL_TURNSTILE_SITE_KEY`): đặt biến trên `levyrail-web` rồi build lại; chưa đặt thì bản build có khoá rỗng.
 - Phụ thuộc thứ tự merge: runbook này mô tả cả những thứ nằm ở PR chưa merge khi viết (điểm vào API #238, role đăng nhập auth #299, kiểm quyền 3c, seed, backup, probe, kiểm release). Mỗi PR của C7 ghi rõ PR nào phải vào trước.

@@ -57,6 +57,13 @@ services:
         value: "3"
       - key: LEVYRAIL_SIGNUPS_PER_IP_DAY
         value: "3"
+      # Sign-up needs a real e-mail provider and a human check (ADR-005 §2.13). None exists yet, and
+      # outside development the sign-in configuration (loadAuthConfig, apps/api/src/auth/config.ts)
+      # refuses sign-up on with only the "fake" or "console" sender. Off: the magic-link request
+      # answers 503; sessions and rate limits stay live. To turn it on, FOUNDER: a provider, LEVYRAIL_APP_ORIGIN, the Turnstile
+      # secret and DATABASE_URL_AUTH, then "true" here (runbook §9).
+      - key: LEVYRAIL_SIGNUPS_ENABLED
+        value: "false"
       # How many proxies in front of the API add to X-Forwarded-For. 0 (use the socket address, ignore
       # the header) until it is measured on staging (spec §8, check W). On Render the socket address is
       # Render's proxy, so with 0 every client is ONE address for the per-IP limits (fails closed, too

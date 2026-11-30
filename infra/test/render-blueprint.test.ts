@@ -4,11 +4,16 @@
 // and then against what this repository decided: Frankfurt, no auto-deploy, no secret value, no
 // development variable, the right secret on the right service, a connection budget that fits.
 // Two-tenant data: N/A (configuration only).
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { loadAuthConfig } from "../../apps/api/src/auth/config.js";
+import { loadApiConfig } from "../../apps/api/src/main.js";
+import { loadMigrateConfig } from "../../apps/migrate/src/config.js";
+import { loadConfig as loadWorkerConfig } from "../../apps/worker/src/config.js";
 
 const root = resolve(import.meta.dirname, "../..");
 const read = (p: string): string => readFileSync(resolve(root, p), "utf8");
@@ -428,5 +433,65 @@ describe("the runbook asks for what the blueprint cannot do itself", () => {
   });
   it("says that the first creation leaves api and worker unhealthy until a first release is made", () => {
     expect(runbook).toMatch(/Làm §2 đầy đủ ngay/);
+  });
+});
+
+// The loaders of the services themselves read the environment that this file gives them: a
+// variable that a service started to require (or to refuse) and that render.yaml does not provide
+// fails here, not on the first release. Values Render generates are random 32 bytes, base64; the
+// values the founder types (sync: false) are placeholders in the shape each loader accepts.
+describe("the services' own configuration loaders accept what render.yaml gives them", () => {
+  const typed: Record<string, string> = {
+    DATABASE_URL:
+      "postgres://levyrail_runtime:Runtime-password-0123456789ab@levyrail-db:5432/levyrail",
+  };
+  const envOf = (name: string): Record<string, string> => {
+    const env: Record<string, string> = {};
+    for (const v of vars(name)) {
+      if (v.key === undefined) continue;
+      if (v.value !== undefined) env[v.key] = v.value;
+      else if (v.generateValue === true) env[v.key] = randomBytes(32).toString("base64");
+      else if (v.fromDatabase?.property === "connectionString")
+        env[v.key] =
+          "postgres://levyrail_owner:Owner-password-0123456789abcd@levyrail-db:5432/levyrail";
+      else if (v.sync === false)
+        env[v.key] = typed[v.key] ?? `${v.key}-typed-by-the-founder-0123456789abcdef`;
+    }
+    return env;
+  };
+
+  it("the API starts: its configuration, and its sign-in settings with sign-up off", () => {
+    const env = envOf("levyrail-api");
+    const config = loadApiConfig(env);
+    expect(config.poolMax).toBe(10);
+    const auth = loadAuthConfig(env, "production", config.databaseUrl);
+    // Sign-up needs a real e-mail provider and a human check (ADR-005 §2.13); the API refuses to
+    // start with sign-up on and only the development senders, so it is off until there is one.
+    // Sessions and rate limits stay live.
+    expect(auth.signIn).toBeNull();
+    expect(auth.trustedProxyHops).toBe(0);
+    expect(auth.limits.ipPerMinute).toBeGreaterThan(0);
+  });
+
+  it("with sign-up switched on and no provider the API refuses to start (why it is off)", () => {
+    const env: Record<string, string> = {
+      ...envOf("levyrail-api"),
+      LEVYRAIL_SIGNUPS_ENABLED: "true",
+    };
+    expect(() => loadAuthConfig(env, "production", env.DATABASE_URL ?? "")).toThrow(
+      /LEVYRAIL_EMAIL_PROVIDER/,
+    );
+  });
+
+  it("the worker starts", () => {
+    const config = loadWorkerConfig(envOf("levyrail-worker"));
+    expect(config.env).toBe("production");
+  });
+
+  it("the release job accepts its configuration, and no runtime URL is on it", () => {
+    const env = envOf("levyrail-migrate");
+    const config = loadMigrateConfig(env);
+    expect(config.runtimeRole).toBe("levyrail_runtime");
+    expect(env.DATABASE_URL).toBeUndefined();
   });
 });
