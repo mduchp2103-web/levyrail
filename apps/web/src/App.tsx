@@ -10,10 +10,13 @@ import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 
+const CHANNEL = "levyrail-session";
+
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "unreachable" }
   | { readonly kind: "signed-out" }
+  | { readonly kind: "locked" }
   | { readonly kind: "signed-in"; readonly session: SignedIn };
 
 /** Every request goes through this: a 401 means the session ended (expired, revoked, signed out). */
@@ -44,12 +47,22 @@ export interface AppProps {
  * ADR-005 §2.3): the browser keeps no session of its own. On sign-in, sign-out or a session that
  * ended, the client scope is reset so an answer issued under the previous tenant is discarded,
  * and the signed-in screens are remounted so nothing of that tenant stays on the page (ADR-002).
+ * Tabs share the session cookie: a sign-in or sign-out in another tab is announced on a
+ * BroadcastChannel and the session is asked again, also whenever the tab gets the focus back.
  */
 export function App({ client, humanCheck }: AppProps) {
   const base = useMemo(() => client ?? createApiClient(), [client]);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [signOutFailed, setSignOutFailed] = useState(false);
   const path = usePath();
+
+  const stateNow = useRef(state);
+  stateNow.current = state;
+  // One channel per tab: a channel does not hear its own messages, the other tabs do.
+  const channel = useRef<BroadcastChannel | null>(null);
+  const announce = useCallback(() => {
+    channel.current?.postMessage("changed"); // no data: every tab asks the API itself
+  }, []);
 
   const end = useCallback(() => {
     base.resetScope();
@@ -59,28 +72,76 @@ export function App({ client, humanCheck }: AppProps) {
   const planned = useMemo(() => createPlannedApi(api), [api]);
   const screens = useMemo(() => ({ ...createLevyrailApi(api), ...planned }), [api, planned]);
 
-  const load = useCallback(() => {
-    setState({ kind: "loading" });
-    planned.getSession().then(
-      (session) => {
-        if (isSignedIn(session)) setState({ kind: "signed-in", session });
-        else setState({ kind: "unreachable" });
-      },
-      (err: unknown) => {
-        // A 401 already ended the session above; an answer from a previous scope is not ours.
-        if (err instanceof ApiProblem && err.problem.status === 401) return;
-        setState((s) => (s.kind === "loading" ? { kind: "unreachable" } : s));
-      },
-    );
-  }, [planned]);
+  /** Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited. */
+  const load = useCallback(
+    (quiet = false) => {
+      if (!quiet) setState({ kind: "loading" });
+      planned.getSession().then(
+        (session) => {
+          if (!isSignedIn(session)) {
+            if (!quiet) setState({ kind: "unreachable" });
+            return;
+          }
+          if ((session as { locked?: unknown }).locked === true) {
+            base.resetScope();
+            setState({ kind: "locked" });
+            return;
+          }
+          const now = stateNow.current;
+          const same =
+            now.kind === "signed-in" &&
+            now.session.org.id === session.org.id &&
+            now.session.user.id === session.user.id;
+          if (same) return;
+          // Another user or org than the page was showing: nothing of the previous one may stay.
+          base.resetScope();
+          setState({ kind: "signed-in", session });
+        },
+        (err: unknown) => {
+          // A 401 already ended the session above; an answer from a previous scope is not ours.
+          if (!(err instanceof ApiProblem)) {
+            if (!quiet) setState((s) => (s.kind === "loading" ? { kind: "unreachable" } : s));
+          } else if (err.problem.code === "account_locked") {
+            base.resetScope();
+            setState({ kind: "locked" });
+          } else if (err.problem.status !== 401 && !quiet) setState({ kind: "unreachable" });
+        },
+      );
+    },
+    [base, planned],
+  );
 
+  // The callback page signs in by itself; asking first would only answer 401.
+  const signingIn = () =>
+    window.location.pathname === "/auth/callback" && window.location.hash.includes("token=");
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    // The callback page signs in by itself; asking first would only answer 401.
-    if (window.location.pathname === "/auth/callback") setState({ kind: "signed-out" });
+    if (signingIn()) setState({ kind: "signed-out" });
     else load();
+  }, [load]);
+
+  useEffect(() => {
+    const recheck = () => {
+      const kind = stateNow.current.kind;
+      if (document.visibilityState === "hidden" || kind === "loading" || signingIn()) return;
+      load(kind === "signed-in");
+    };
+    try {
+      channel.current = new BroadcastChannel(CHANNEL);
+      channel.current.addEventListener("message", recheck);
+    } catch {
+      // No BroadcastChannel: the tab still asks again when it gets the focus back.
+    }
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      channel.current?.close();
+      channel.current = null;
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
   }, [load]);
 
   const signedIn = useCallback(
@@ -88,9 +149,10 @@ export function App({ client, humanCheck }: AppProps) {
       base.resetScope();
       setSignOutFailed(false);
       setState({ kind: "signed-in", session });
-      navigate("/");
+      navigate("/", { replace: true }); // Back must not return to the used sign-in link
+      announce();
     },
-    [base],
+    [announce, base],
   );
 
   async function signOut() {
@@ -105,7 +167,8 @@ export function App({ client, humanCheck }: AppProps) {
       }
     }
     end();
-    navigate("/");
+    navigate("/", { replace: true });
+    announce();
   }
 
   if (state.kind === "loading") return <p role="status">Loading…</p>;
@@ -113,9 +176,20 @@ export function App({ client, humanCheck }: AppProps) {
     return (
       <main>
         <p role="alert">Could not reach Levyrail.</p>
-        <button type="button" onClick={load}>
+        <button
+          type="button"
+          onClick={() => {
+            load();
+          }}
+        >
           Try again
         </button>
+      </main>
+    );
+  if (state.kind === "locked")
+    return (
+      <main>
+        <p role="alert">This account is locked. Contact support.</p>
       </main>
     );
   if (state.kind === "signed-out") {

@@ -119,4 +119,53 @@ describe("work queue (spec LEV-005 §3.1, §3.4)", () => {
     select(/^State/, "EXPIRED");
     await screen.findByText("No actions.");
   });
+
+  it("a new filter clears the rows of the previous one at once, and the site selection with them", async () => {
+    const fake = signedIn(ORG_A);
+    let hold = false;
+    const api = {
+      listActions: (q?: ActionListQuery) =>
+        hold ? new Promise<ActionList>(() => undefined) : fake.listActions(q),
+    };
+    render(<ActionQueue api={api} />);
+    await cell(SITE_A);
+    select(/^Site/, SITE_A);
+    hold = true;
+    select(/^State/, "AUTHORIZED");
+    expect(screen.queryAllByRole("row")).toHaveLength(1); // the header only
+    hold = false;
+    select(/^State/, "");
+    await waitFor(() => {
+      expect(rows()).toHaveLength(2);
+    });
+    // The same site is in the new list, yet the selection of the previous filter is gone.
+    expect(screen.getByLabelText<HTMLSelectElement>(/^Site/).value).toBe("");
+  });
+
+  it("a failed 'Load more' is retried from the same cursor; a row sent twice is shown once", async () => {
+    const first = action(ACTION_A1, SITE_A, HASH_A).status;
+    const second = action(ACTION_A2, SITE_A, HASH_A).status;
+    const asked: (string | undefined)[] = [];
+    let fail = true;
+    const api = {
+      listActions: (q?: ActionListQuery): Promise<ActionList> => {
+        asked.push(q?.cursor);
+        if (q?.cursor === undefined) return Promise.resolve({ data: [first], next_cursor: "c1" });
+        if (fail) return Promise.reject(new Error("network"));
+        return Promise.resolve({ data: [first, second], next_cursor: null });
+      },
+    };
+    render(<ActionQueue api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    fail = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(rows()).toHaveLength(2);
+    });
+    expect(asked).toEqual([undefined, "c1", "c1"]);
+    expect(rows().map((r) => r.querySelector("a")?.getAttribute("href"))).toEqual([
+      `/actions/${ACTION_A1}`,
+      `/actions/${ACTION_A2}`,
+    ]);
+  });
 });
