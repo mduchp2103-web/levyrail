@@ -121,6 +121,8 @@ export function createAuthPool(
 ): pg.Pool {
   const pool = new pg.Pool({
     connectionString: auth.authDatabaseUrl ?? config.databaseUrl,
+    // Tells the sign-in connections from the tenant pool's in pg_stat_activity.
+    application_name: "levyrail-api-auth",
     max: 3,
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
