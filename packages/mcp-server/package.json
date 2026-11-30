@@ -1,0 +1,18 @@
+{
+  "name": "@levyrail/mcp-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Levyrail MCP server: propose_action, check_budget and get_receipt for an agent, with the tenant taken from the API key only.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/sdk": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.6.7"
+  }
+}
