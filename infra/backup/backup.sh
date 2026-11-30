@@ -10,7 +10,8 @@ if [[ -z $recipient && ${BACKUP_ALLOW_PLAINTEXT:-0} != 1 ]]; then
 fi
 
 infra=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-directory="$infra/.backups"
+# BACKUP_DIR: where the archive and its sidecar are made (the nightly job uses a private temp dir).
+directory=${BACKUP_DIR:-$infra/.backups}
 mkdir -p -- "$directory"
 stage=$(mktemp -d "$directory/.partial.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -18,7 +19,7 @@ name="levyrail-$(date -u +%Y%m%dT%H%M%SZ)-${stage##*.}.dump"
 if [[ -n $recipient ]]; then
   name+=.gpg
   pg_dump --no-password --format=custom |
-    gpg --batch --no-tty --encrypt --recipient "$recipient" --output "$stage/$name"
+    gpg --batch --no-tty --trust-model always --encrypt --recipient "$recipient" --output "$stage/$name"
 else
   pg_dump --no-password --format=custom > "$stage/$name"
 fi
