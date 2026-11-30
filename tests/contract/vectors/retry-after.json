@@ -1,0 +1,515 @@
+{
+  "description": "How an SDK reads a Retry-After header (docs/api-spec-v1.md §1.8): whole seconds (up to nine digits), or an HTTP date in the preferred form (RFC 9110 5.6.7, year 1970 or later) worth the whole seconds until it, rounded up, and none once it has passed. Anything else is unreadable, which ends the retrying. `now_ms` is the clock in milliseconds since the epoch.",
+  "cases": [
+    {
+      "name": "no header",
+      "input": {
+        "header": null,
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "absent": true
+      }
+    },
+    {
+      "name": "whole seconds",
+      "input": {
+        "header": "3",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 3
+      }
+    },
+    {
+      "name": "zero seconds",
+      "input": {
+        "header": "0",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 0
+      }
+    },
+    {
+      "name": "spaces around the number are ignored",
+      "input": {
+        "header": " 4 ",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 4
+      }
+    },
+    {
+      "name": "nine digits is the longest number",
+      "input": {
+        "header": "999999999",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 999999999
+      }
+    },
+    {
+      "name": "ten digits is not read",
+      "input": {
+        "header": "1234567890",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a negative number is not read",
+      "input": {
+        "header": "-1",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a fraction is not read",
+      "input": {
+        "header": "1.5",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "an exponent is not read",
+      "input": {
+        "header": "1e3",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a plus sign is not read",
+      "input": {
+        "header": "+3",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "an empty header is not read",
+      "input": {
+        "header": "",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "only spaces is not read",
+      "input": {
+        "header": "   ",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "tabs around the number are ignored",
+      "input": {
+        "header": "\t4\t",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 4
+      }
+    },
+    {
+      "name": "spaces and tabs around a date are ignored",
+      "input": {
+        "header": " \tTue, 01 Dec 2026 10:00:03 GMT\t ",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 3
+      }
+    },
+    {
+      "name": "a form feed is not white space here",
+      "input": {
+        "header": "\f4",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a no-break space is not white space here",
+      "input": {
+        "header": " 4",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a next-line character is not white space here",
+      "input": {
+        "header": "4",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a file separator is not white space here",
+      "input": {
+        "header": "\u001c3",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a word is not read",
+      "input": {
+        "header": "soon",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a date in the preferred form, ahead",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 3
+      }
+    },
+    {
+      "name": "a date that is now",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:00:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 0
+      }
+    },
+    {
+      "name": "a date that has passed",
+      "input": {
+        "header": "Tue, 01 Dec 2026 09:59:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 0
+      }
+    },
+    {
+      "name": "a date a month back",
+      "input": {
+        "header": "Mon, 30 Nov 2026 10:00:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 0
+      }
+    },
+    {
+      "name": "a date half a second ahead rounds up",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:00:01 GMT",
+        "now_ms": 1796119200500
+      },
+      "expected": {
+        "seconds": 1
+      }
+    },
+    {
+      "name": "a date one millisecond ahead is one second",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:00:01 GMT",
+        "now_ms": 1796119200999
+      },
+      "expected": {
+        "seconds": 1
+      }
+    },
+    {
+      "name": "a date 400 ms back is none",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:00:00 GMT",
+        "now_ms": 1796119200400
+      },
+      "expected": {
+        "seconds": 0
+      }
+    },
+    {
+      "name": "an hour ahead",
+      "input": {
+        "header": "Tue, 01 Dec 2026 11:00:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 3600
+      }
+    },
+    {
+      "name": "the weekday is not checked against the date",
+      "input": {
+        "header": "Mon, 01 Dec 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 3
+      }
+    },
+    {
+      "name": "spaces around a date are ignored",
+      "input": {
+        "header": "  Tue, 01 Dec 2026 10:00:03 GMT ",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 3
+      }
+    },
+    {
+      "name": "a leap day that exists",
+      "input": {
+        "header": "Sat, 29 Feb 2028 00:00:00 GMT",
+        "now_ms": 1835395199000
+      },
+      "expected": {
+        "seconds": 1
+      }
+    },
+    {
+      "name": "a leap day that does not exist",
+      "input": {
+        "header": "Mon, 29 Feb 2027 00:00:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "31 February",
+      "input": {
+        "header": "Tue, 31 Feb 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "31 April",
+      "input": {
+        "header": "Thu, 31 Apr 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "hour 24",
+      "input": {
+        "header": "Tue, 01 Dec 2026 24:00:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "hour 25",
+      "input": {
+        "header": "Tue, 01 Dec 2026 25:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "minute 60",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:60:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a leap second is not read",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:59:60 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "day 00",
+      "input": {
+        "header": "Tue, 00 Dec 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a time zone other than GMT",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:00:03 PST",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "UTC is not GMT",
+      "input": {
+        "header": "Tue, 01 Dec 2026 10:00:03 UTC",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a month in lower case",
+      "input": {
+        "header": "Tue, 01 dec 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a month that is not one",
+      "input": {
+        "header": "Tue, 01 Foo 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a weekday that is not one",
+      "input": {
+        "header": "Xyz, 01 Dec 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a one-digit day",
+      "input": {
+        "header": "Tue, 1 Dec 2026 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "the obsolete RFC 850 form is not read",
+      "input": {
+        "header": "Tuesday, 01-Dec-26 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "the asctime form is not read",
+      "input": {
+        "header": "Tue Dec  1 10:00:03 2026",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "an ISO date is not read",
+      "input": {
+        "header": "2026-12-01T10:00:03Z",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "year 1970 is the first",
+      "input": {
+        "header": "Thu, 01 Jan 1970 00:00:00 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 0
+      }
+    },
+    {
+      "name": "year 1969 is not read",
+      "input": {
+        "header": "Wed, 31 Dec 1969 23:59:59 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "year 0050 is not read",
+      "input": {
+        "header": "Sat, 01 Dec 0050 10:00:03 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "year 9999",
+      "input": {
+        "header": "Fri, 31 Dec 9999 23:59:59 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 251606181599
+      }
+    }
+  ]
+}
