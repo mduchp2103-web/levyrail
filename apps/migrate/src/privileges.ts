@@ -1,16 +1,14 @@
+import { AUTH_ROLE_FUNCTIONS } from "@levyrail/db";
 import type pg from "pg";
 import { APP_ROLE, AUTH_ROLE, MigrateError } from "./config.js";
 
-/**
- * ADR-005a §2.1, §2.5 and §6 test 3: the REVIEWED list of sign-in functions. Only `levyrail_auth`
- * may execute them. A new sign-in function (a later slice of #191) is added here by the same PR
- * that adds the migration; the job refuses a release in which a listed function is missing, so
- * a list that is out of date cannot pass quietly. (`packages/db` has no export of this list yet.)
+/*
+ * ADR-005a §2.1, §2.5 and §6 test 3: the REVIEWED list of sign-in functions is AUTH_ROLE_FUNCTIONS
+ * of `@levyrail/db`, the one list that `packages/db` compares with the database in its own test
+ * (#368, C1 owns it). Only `levyrail_auth` may execute them. A new sign-in function (a later slice
+ * of #191) is added to that list by the PR that adds the migration; this job refuses a release in
+ * which a listed function is missing, so a list that is out of date cannot pass quietly.
  */
-export const SIGN_IN_FUNCTIONS: readonly string[] = [
-  "public.create_magic_link(text,text,text,interval,integer)",
-  "public.consume_magic_link(text)",
-];
 
 export interface PrivilegeRoles {
   readonly runtimeRole: string;
@@ -64,7 +62,7 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
   // 1. the reviewed sign-in functions, both halves (F1): to_regprocedure, not an ACL walk, so a
   //    function recreated with a NULL ACL (= PUBLIC EXECUTE) cannot hide.
   const listed: string[] = [];
-  for (const sig of SIGN_IN_FUNCTIONS) {
+  for (const sig of AUTH_ROLE_FUNCTIONS) {
     const f = await c.query<{ oid: string | null }>(
       "select to_regprocedure($1)::oid::text as oid",
       [sig],
@@ -72,7 +70,7 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
     const oid = f.rows[0]?.oid;
     if (oid === null || oid === undefined) {
       findings.push(
-        `sign-in function ${sig} does not exist (dropped, or the reviewed list in apps/migrate/src/privileges.ts is out of date)`,
+        `sign-in function ${sig} does not exist (dropped, or AUTH_ROLE_FUNCTIONS of @levyrail/db is out of date)`,
       );
       continue;
     }
