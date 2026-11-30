@@ -45,6 +45,8 @@ export interface AuthConfig {
     readonly ipPerMinute: number;
     readonly publicIpPerMinute: number;
     readonly magicLinkIpPerHour: number;
+    /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org. */
+    readonly maxLiveKeys: number;
   };
 }
 
@@ -89,10 +91,21 @@ function urlUser(raw: string): string | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;
-    const user = decodeURIComponent(url.username);
+    // pg also takes the role as a `user` parameter: the last one given wins over the userinfo,
+    // and an empty one falls back to it. Read here exactly as pg-connection-string reads it.
+    const user = url.searchParams.getAll("user").at(-1) || decodeURIComponent(url.username);
     return user === "" ? null : user;
   } catch {
     return null;
+  }
+}
+
+/** An `options` parameter as pg sees it: the key is percent-decoded before it is compared. */
+function hasOptions(raw: string): boolean {
+  try {
+    return new URL(raw).searchParams.has("options");
+  } catch {
+    return false;
   }
 }
 
@@ -102,7 +115,7 @@ function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): strin
   if (mode === "development" && (unset || raw === databaseUrl)) {
     // One URL: the pool sets the role through `options`, which an `options` in the URL would
     // silently replace (pg merges the parsed URL over the explicit settings).
-    if (/[?&]options=/i.test(databaseUrl))
+    if (/[?&]options=/i.test(databaseUrl) || hasOptions(databaseUrl))
       throw new AuthConfigError(
         "DATABASE_URL must not carry options when DATABASE_URL_AUTH is not set",
       );
@@ -114,7 +127,11 @@ function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): strin
     throw new AuthConfigError("DATABASE_URL_AUTH must be a postgres:// URL that names a role");
   // ADR-005a: the sign-in functions run as another login role. Compared by role, not as text:
   // the same role spelled `postgresql://`, with a port or a parameter is still the same role.
-  if (raw === databaseUrl || user === urlUser(databaseUrl))
+  const runtimeUser = urlUser(databaseUrl);
+  // A role that cannot be read cannot be compared: pg would take it from PGUSER or the system.
+  if (runtimeUser === null)
+    throw new AuthConfigError("DATABASE_URL must name its role when DATABASE_URL_AUTH is set");
+  if (raw === databaseUrl || user === runtimeUser)
     throw new AuthConfigError("DATABASE_URL_AUTH must name another role than DATABASE_URL");
   return raw;
 }
@@ -146,7 +163,6 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false")
     throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true or false");
-  if (enabled === "false") return null;
 
   const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
   if (check !== "fake" && check !== "turnstile")
@@ -156,6 +172,8 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     throw new AuthConfigError(
       "LEVYRAIL_HUMAN_CHECK=fake is allowed only in development and staging",
     );
+  // Before the switch: a fake check in production is refused whatever the switch says.
+  if (enabled === "false") return null;
 
   const provider = env.LEVYRAIL_EMAIL_PROVIDER;
   if (provider !== "fake" && provider !== "console" && provider !== "outbox")
@@ -233,6 +251,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
       magicLinkIpPerHour: int(env, "LEVYRAIL_RL_MAGIC_IP_PER_HOUR", 10, 1, 100_000),
+      maxLiveKeys: int(env, "LEVYRAIL_FREE_MAX_KEYS", 10, 1, 1000),
     },
   };
 }

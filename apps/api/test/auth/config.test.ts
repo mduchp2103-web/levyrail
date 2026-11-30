@@ -60,7 +60,16 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
       [{ ...deployed, LEVYRAIL_RL_PUBLIC_IP_PER_MIN: "100001" }, /LEVYRAIL_RL_PUBLIC_IP_PER_MIN/],
       [{ ...deployed, LEVYRAIL_RL_MAGIC_IP_PER_HOUR: "x" }, /LEVYRAIL_RL_MAGIC_IP_PER_HOUR/],
       [{ ...deployed, LEVYRAIL_SIGNUPS_ENABLED: "no" }, /LEVYRAIL_SIGNUPS_ENABLED/],
+      [{ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "0" }, /LEVYRAIL_FREE_MAX_KEYS/],
+      [{ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "1001" }, /LEVYRAIL_FREE_MAX_KEYS/],
+      [{ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "3.5" }, /LEVYRAIL_FREE_MAX_KEYS/],
     ]);
+    // ADR-005 §2.9: unrevoked keys per org, default 10.
+    expect(loadAuthConfig(deployed, "production", URL_).limits.maxLiveKeys).toBe(10);
+    expect(
+      loadAuthConfig({ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "3" }, "production", URL_).limits
+        .maxLiveKeys,
+    ).toBe(3);
     expect(
       loadAuthConfig({ ...DEV, LEVYRAIL_TRUSTED_PROXY_HOPS: undefined }, "development", URL_),
     ).toMatchObject({ trustedProxyHops: 0 });
@@ -73,6 +82,22 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
       URL_,
     );
     expect(off.signIn).toBeNull();
+    // Production refuses the fake human check whatever the switch says (ADR-005 §8 item 2; C6
+    // review of #346, note 2); an unknown value is refused everywhere.
+    refusedAll([
+      [
+        { ...deployed, LEVYRAIL_HUMAN_CHECK: "fake" },
+        /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
+      ],
+      [{ ...deployed, LEVYRAIL_HUMAN_CHECK: "nope" }, /LEVYRAIL_HUMAN_CHECK/],
+      [
+        { ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "nope" },
+        /LEVYRAIL_HUMAN_CHECK/,
+      ],
+    ]);
+    expect(diagnostic({ ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "fake" })).toBe(
+      "accepted",
+    );
   });
 
   /** A deployed environment with sign-in on and everything else in order. */
@@ -207,6 +232,54 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
         /DATABASE_URL_AUTH must name another role/,
       ],
       [{ ...dev, DATABASE_URL_AUTH: "postgres://runtime:x@other/d" }, /must name another role/],
+      // The role given as a parameter, on either URL (C6 review of #346, note 1).
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://127.0.0.1/none?user=runtime&password=canary" },
+        /must name another role/,
+      ],
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://auth:canary@127.0.0.1/none?user=runtime" },
+        /must name another role/,
+      ],
+      [
+        {
+          ...dev,
+          DATABASE_URL: "postgres://127.0.0.1/none?user=auth&password=canary",
+          DATABASE_URL_AUTH: AUTH_URL,
+        },
+        /must name another role/,
+      ],
+      // pg takes the last `user` parameter, and an empty one falls back to the userinfo
+      // (independent review of the wiring, findings 1 and 2).
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://x:canary@127.0.0.1/none?user=auth&user=runtime" },
+        /must name another role/,
+      ],
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://runtime:canary@127.0.0.1/none?user=" },
+        /must name another role/,
+      ],
+      [
+        {
+          ...dev,
+          DATABASE_URL: "postgres://auth:canary@127.0.0.1/none?user=",
+          DATABASE_URL_AUTH: AUTH_URL,
+        },
+        /must name another role/,
+      ],
+      // A role that cannot be read cannot be compared: refused, not waved through.
+      [
+        { ...dev, DATABASE_URL: "postgres://127.0.0.1/none", DATABASE_URL_AUTH: AUTH_URL },
+        /DATABASE_URL must name its role/,
+      ],
+      // The development pool sets its role through `options`; pg decodes the key (finding 3).
+      [
+        {
+          ...dev,
+          DATABASE_URL: "postgres://runtime:canary@127.0.0.1/none?%6Fptions=-c%20role%3Dx",
+        },
+        /DATABASE_URL must not carry options/,
+      ],
       [{ ...dev, DATABASE_URL_AUTH: " " }, /DATABASE_URL_AUTH must be a postgres/],
       [{ ...dev, DATABASE_URL_AUTH: "https://auth:canary@h/d" }, /DATABASE_URL_AUTH must be/],
       [{ ...dev, DATABASE_URL_AUTH: "postgres://127.0.0.1/none" }, /DATABASE_URL_AUTH must be/],

@@ -2,13 +2,34 @@
 // environment, refused before anything is opened, and no secret in what it prints.
 import pg from "pg";
 import { describe, expect, it } from "vitest";
-import { ApiConfigError, createPool, loadApiConfig, main, startupDiagnostic } from "../src/main.js";
+import {
+  ApiConfigError,
+  createAuthPool,
+  createPool,
+  emailSender,
+  loadApiConfig,
+  main,
+  startupDiagnostic,
+} from "../src/main.js";
+import { AuthConfigError } from "../src/auth/config.js";
+import { OutboxEmailSender } from "../src/auth/email-sender.js";
 import { RuntimeEnvError } from "@levyrail/contracts";
 
 // 32 random bytes, base64 (spec LEV-005 §1.4); a fixed value here.
 const PEPPER = Buffer.alloc(32, 0x5a).toString("base64");
 const URL_ = "postgres://runtime:pw-canary-77@127.0.0.1:1/none";
 const good = { LEVYRAIL_ENV: "production", DATABASE_URL: URL_, LEVYRAIL_API_KEY_PEPPER: PEPPER };
+/**
+ * What a deployed API needs since the session and rate-limit code is wired (ADR-005 §2.13).
+ * No e-mail provider exists yet, so a deployed API runs with sign-ups off (deploy-spec §9).
+ */
+const DEPLOYED = {
+  LEVYRAIL_SESSION_SECRET: "session-canary-".padEnd(40, "s"),
+  LEVYRAIL_IP_HASH_KEY: "iphash-canary-".padEnd(40, "i"),
+  LEVYRAIL_TRUSTED_PROXY_HOPS: "1",
+  LEVYRAIL_SIGNUPS_ENABLED: "false",
+};
+const AUTH_URL = "postgres://auth:pw-canary-88@127.0.0.1:1/none";
 
 describe("API configuration", () => {
   it("reads defaults and bounds", () => {
@@ -143,7 +164,7 @@ describe("API process", () => {
 
   it("starts, answers /health without touching the database, and closes", async () => {
     // The database URL points nowhere: the pool connects lazily and /health never uses it.
-    const api = await main({ ...good, PORT: "0" }); // 0: the system picks a free port
+    const api = await main({ ...good, ...DEPLOYED, PORT: "0" }); // 0: the system picks a free port
     try {
       const res = await fetch(`http://127.0.0.1:${String(api.port)}/health`);
       expect(res.status).toBe(200);
@@ -151,5 +172,93 @@ describe("API process", () => {
     } finally {
       await api.close();
     }
+  });
+});
+
+describe("the auth pool (ADR-005a)", () => {
+  const config = loadApiConfig({ ...good, LEVYRAIL_REQUEST_TIMEOUT_MS: "4000" });
+  const signIn = (authDatabaseUrl: string | null) =>
+    ({
+      authDatabaseUrl,
+      appOrigin: "http://localhost:5173",
+      email: { provider: "fake" },
+      humanCheck: { kind: "fake" },
+    }) as const;
+
+  it("uses its own URL when there is one; in development it takes the role per connection", async () => {
+    const own = createAuthPool(config, signIn(AUTH_URL));
+    expect(own.options).toMatchObject({
+      connectionString: AUTH_URL,
+      max: 3,
+      statement_timeout: 4000,
+      lock_timeout: 4000,
+      idle_in_transaction_session_timeout: 8000,
+    });
+    expect((own.options as { options?: string }).options).toBeUndefined();
+    const dev = createAuthPool(config, signIn(null));
+    expect(dev.options).toMatchObject({
+      connectionString: URL_,
+      options: "-c role=levyrail_auth",
+    });
+    await Promise.all([own.end(), dev.end()]);
+  });
+
+  it("an error on an idle connection is one fixed line", async () => {
+    const lines: string[] = [];
+    const pool = createAuthPool(config, signIn(AUTH_URL), (line) => lines.push(line));
+    expect(() => pool.emit("error", new Error(`terminating ${AUTH_URL}`))).not.toThrow();
+    expect(lines).toEqual(["auth database pool error: Error"]);
+    await pool.end();
+  });
+});
+
+describe("the e-mail sender of a running server", () => {
+  const message = { to: "Ann@Example.com", subject: "s", text: "link-canary" };
+
+  it("outbox keeps the message for the end-to-end test (ADR-005 §8 item 1)", async () => {
+    const sender = emailSender({ provider: "outbox", e2eSecret: "e".repeat(40) }, () => {
+      throw new Error("outbox prints nothing");
+    });
+    if (!(sender instanceof OutboxEmailSender)) throw new Error("not an outbox");
+    await sender.send(message);
+    expect(sender.newestFor("ann@example.com")?.text).toBe("link-canary");
+  });
+
+  it("fake keeps and prints nothing; console prints", async () => {
+    const lines: string[] = [];
+    const print = (line: string) => lines.push(line);
+    const fake = emailSender({ provider: "fake" }, print);
+    expect(fake).not.toBeInstanceOf(OutboxEmailSender);
+    await fake.send(message);
+    expect(lines).toEqual([]);
+    await emailSender({ provider: "console" }, print).send(message);
+    expect(lines.join("\n")).toContain("link-canary");
+  });
+});
+
+describe("the wired process", () => {
+  const started = async (
+    env: Record<string, string | undefined>,
+    probe: (base: string) => Promise<void>,
+  ) => {
+    const api = await main({ ...env, PORT: "0" });
+    try {
+      await probe(`http://127.0.0.1:${String(api.port)}`);
+    } finally {
+      await api.close();
+    }
+  };
+
+  it("a refused sign-in setting stops the start", async () => {
+    await expect(
+      main({ ...good, ...DEPLOYED, LEVYRAIL_SIGNUPS_ENABLED: "true", PORT: "0" }),
+    ).rejects.toBeInstanceOf(AuthConfigError);
+  });
+
+  it("the database being away: /v1 fails closed at the rate limit, /health answers", async () => {
+    await started({ ...good, ...DEPLOYED }, async (base) => {
+      expect((await fetch(`${base}/v1/session`)).status).toBe(503);
+      expect((await fetch(`${base}/health`)).status).toBe(200);
+    });
   });
 });
