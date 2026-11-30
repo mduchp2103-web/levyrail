@@ -1,6 +1,6 @@
 // The sign-in, session and rate-limit settings (ADR-005 §2.13, ADR-005a; docs/lev-005/deploy-spec.md
 // §4, §9): read once at start-up, refused before anything is opened, and no value in a message.
-import { checkRuntimeEnv } from "@levyrail/contracts";
+import { type RuntimeEnv, checkRuntimeEnv } from "@levyrail/contracts";
 import { describe, expect, it } from "vitest";
 import { AuthConfigError, loadAuthConfig } from "../../src/auth/config.js";
 
@@ -123,6 +123,44 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
       [{ ...staging, LEVYRAIL_APP_ORIGIN: "http://localhost:5173" }, /must be https/],
       [{ ...staging, LEVYRAIL_TRUSTED_PROXY_HOPS: undefined }, /LEVYRAIL_TRUSTED_PROXY_HOPS must/],
     ]);
+  });
+
+  it("the fakes are allowed by name: an unset or unknown environment refuses them", () => {
+    // Unset LEVYRAIL_ENV is production (checkRuntimeEnv).
+    const unset = { ...deployedOn("production"), LEVYRAIL_ENV: undefined };
+    refusedAll([
+      [unset, /LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development/],
+      [
+        { ...unset, LEVYRAIL_EMAIL_PROVIDER: "console", LEVYRAIL_HUMAN_CHECK: "fake" },
+        /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
+      ],
+    ]);
+    // A mode added to RUNTIME_ENVS later gets no fake until it is named here (default deny).
+    const preview = "preview" as RuntimeEnv;
+    const on = deployedOn("preview");
+    expect(() => loadAuthConfig(on, preview, URL_)).toThrow(/LEVYRAIL_EMAIL_PROVIDER=fake/);
+    expect(() =>
+      loadAuthConfig(
+        { ...on, LEVYRAIL_EMAIL_PROVIDER: "console", LEVYRAIL_HUMAN_CHECK: "fake" },
+        preview,
+        URL_,
+      ),
+    ).toThrow(/LEVYRAIL_HUMAN_CHECK=fake/);
+  });
+
+  it("the end-to-end set-up of staging: outbox sender, fake human check, no Turnstile secret", () => {
+    const e2e = {
+      ...deployedOn("staging"),
+      LEVYRAIL_EMAIL_PROVIDER: "outbox",
+      LEVYRAIL_E2E_SECRET: "e2e-canary-".padEnd(40, "e"),
+      LEVYRAIL_HUMAN_CHECK: "fake",
+      LEVYRAIL_TURNSTILE_SECRET: undefined,
+    };
+    expect(loadAuthConfig(e2e, "staging", URL_).signIn).toMatchObject({
+      email: { provider: "outbox" },
+      humanCheck: { kind: "fake" },
+    });
+    refusedAll([[{ ...e2e, LEVYRAIL_ENV: "production" }, /LEVYRAIL_E2E_SECRET must not be set/]]);
   });
 
   it("with sign-in on: origin, provider, human check and Turnstile secret", () => {
