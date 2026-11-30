@@ -5,7 +5,7 @@ import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
 import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
-import { countHit, ipSubject, positiveInt, rateLimitHeaders, refusal } from "./rate-limit.js";
+import { createCounter, ipSubject, positiveInt, tooMany } from "./rate-limit.js";
 
 /** What the sign-in routes need (ADR-005 §2.1, §2.5–§2.8; ADR-005a). */
 export interface AuthDeps {
@@ -94,7 +94,15 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
     throw new RangeError("LEVYRAIL_IP_HASH_KEY must be at least 32 bytes");
   const hops = deps.trustedProxyHops ?? 0;
   const ipPerHour = positiveInt("magicLinkIpPerHour", deps.magicLinkIpPerHour ?? 10);
-  const hitBudget = positiveInt("hitTimeoutMs", deps.hitTimeoutMs ?? 2_000);
+  const HOUR = 3600;
+  // One counter for the route: it remembers refusals, so a flooding client costs no database
+  // work after the first refusal (the same counter as the /v1 limiter).
+  const countRequest = createCounter(deps.limitDb, {
+    windowSeconds: HOUR,
+    max: ipPerHour,
+    budgetMs: positiveInt("hitTimeoutMs", deps.hitTimeoutMs ?? 2_000),
+    clock: () => new Date(),
+  });
   const socketAddress = deps.socketAddress ?? nodeSocketAddress;
   const sent = () =>
     new Response(JSON.stringify({ status: "sent" }), { status: 202, headers: JSON_HEADERS });
@@ -137,24 +145,12 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
 
     // 1. The per-IP limit, before the human check (ADR-005 §7.8): a flood must not make this
     // server call Cloudflare once per request. Failed checks count too. Fail closed.
-    const hit = await countHit(
-      deps.limitDb,
-      `magic_ip:${keyedHash(deps.ipHashKey, "ip", ipSubject(ip))}`,
-      3600,
-      ipPerHour,
-      hitBudget,
-    );
+    const hit = await countRequest(`magic_ip:${keyedHash(deps.ipHashKey, "ip", ipSubject(ip))}`);
     if (hit === "error" || hit === "late") {
       deps.logger?.error("magic link: rate-limit counter unavailable");
       return problemJson("service_unavailable", "try again later");
     }
-    if (!hit.allowed) {
-      const headers = rateLimitHeaders(hit, new Date(), 3600);
-      return refusal("rate_limited", {
-        ...headers,
-        "Retry-After": headers["RateLimit-Reset"] ?? "3600",
-      });
-    }
+    if (!hit.allowed) return tooMany(hit, new Date(), HOUR);
 
     // 2. The human check: nothing is stored or sent for a script.
     if (!(await deps.humanCheck.verify(humanToken, ip)))
