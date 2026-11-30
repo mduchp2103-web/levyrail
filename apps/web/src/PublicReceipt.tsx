@@ -27,6 +27,7 @@ type State =
   | { readonly kind: "failed" }
   | { readonly kind: "ready"; readonly receipt: PublicReceipt };
 
+const SCHEMA = "levyrail.public_receipt.v1";
 const text = (v: unknown): v is string => typeof v === "string";
 const field = (o: unknown, name: string): unknown =>
   typeof o === "object" && o !== null ? (o as Record<string, unknown>)[name] : undefined;
@@ -34,13 +35,15 @@ const field = (o: unknown, name: string): unknown =>
 function isPublicReceipt(a: unknown): a is PublicReceipt {
   const checks = field(field(a, "verification"), "checks");
   return (
+    field(a, "schema") === SCHEMA &&
     text(field(a, "action_id")) &&
     text(field(a, "type")) &&
     text(field(field(a, "snapshot"), "hash")) &&
     Array.isArray(checks) &&
     checks.every(
       (c: unknown) =>
-        text(field(c, "check")) && text(field(c, "result")) && text(field(c, "checked_at")),
+        // The projection carries passing checks only (§6.6); any other result means it is wrong.
+        text(field(c, "check")) && field(c, "result") === "pass" && text(field(c, "checked_at")),
     )
   );
 }
@@ -48,8 +51,8 @@ function isPublicReceipt(a: unknown): a is PublicReceipt {
 /**
  * Public receipt, for signed-out readers (spec LEV-005 §3.1). This screen asks only the public
  * route — never the session, never the private receipt — and it prints the allowlisted fields
- * one by one, so a field the answer should not carry is not shown either. Only passing checks
- * are listed; the page states what was checked, nothing more.
+ * one by one, so a field the answer should not carry is not shown either. An answer that is not
+ * exactly a public receipt (another schema, a check that did not pass) is not shown at all.
  */
 export function PublicReceiptPage({ client, publicId }: { client: ApiClient; publicId: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -81,7 +84,7 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
     return <p role="alert">Not found. This receipt does not exist or is not public.</p>;
   if (state.kind === "failed") return <p role="alert">Could not load the receipt.</p>;
   const { receipt } = state;
-  const passed = receipt.verification.checks.filter((c) => c.result === "pass");
+  const passed = receipt.verification.checks;
   return (
     <main>
       <h1>Levyrail receipt</h1>
@@ -99,7 +102,7 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
           </>
         )}
       </dl>
-      <h2>Independent checks that passed</h2>
+      <h2>Checks that passed</h2>
       {passed.length === 0 ? (
         <p>None is listed on this receipt.</p>
       ) : (
