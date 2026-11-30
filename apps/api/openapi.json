@@ -5250,7 +5250,7 @@
                   "url": {
                     "type": "string",
                     "maxLength": 2048,
-                    "pattern": "^https:\\/\\/[^/?#@\\s]+(\\/[^#\\s]*)?$"
+                    "pattern": "^https:\\/\\/[^/?#@\\s]+(\\/[^?#\\s]*)?$"
                   }
                 },
                 "required": ["kind"]
@@ -5316,7 +5316,7 @@
                     "enum": ["ALLOW", "DENY", "REQUIRE_APPROVAL"]
                   },
                   "matched_rules": {
-                    "maxItems": 50,
+                    "maxItems": 100,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -5326,6 +5326,10 @@
                   "document_hash": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "const": "policy_unreadable"
                   }
                 },
                 "required": ["version", "decision", "matched_rules", "document_hash"]
@@ -5374,7 +5378,9 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "display_name": {
-                            "type": "string"
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
                           }
                         },
                         "required": ["user_id", "display_name"]
@@ -5532,6 +5538,14 @@
                 "type": "string",
                 "enum": ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
               },
+              "planned_checks": {
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                }
+              },
               "results": {
                 "maxItems": 50,
                 "type": "array",
@@ -5564,7 +5578,7 @@
                             "fetched_at": {
                               "type": "string",
                               "format": "date-time",
-                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                             },
                             "post_id": {
                               "anyOf": [
@@ -5709,7 +5723,7 @@
                             "fetched_at": {
                               "type": "string",
                               "format": "date-time",
-                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                             },
                             "url": {
                               "anyOf": [
@@ -6044,7 +6058,8 @@
                                     "too_large",
                                     "http_error",
                                     "transport",
-                                    "invalid_url"
+                                    "invalid_url",
+                                    "unrecognised"
                                   ]
                                 },
                                 {
@@ -6074,7 +6089,7 @@
                 }
               }
             },
-            "required": ["status", "results"]
+            "required": ["status", "planned_checks", "results"]
           },
           "cost": {
             "$ref": "#/components/schemas/CostV1"
@@ -6126,10 +6141,19 @@
                 },
                 "source": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "maxLength": 64
                 },
                 "reason": {
-                  "type": ["string", "null"]
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "occurred_at": {
                   "type": "string",
