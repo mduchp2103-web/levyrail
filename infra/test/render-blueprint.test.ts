@@ -124,7 +124,7 @@ describe("what ADR-003 and the deploy spec decided", () => {
     // The migration job never fires by itself: 31 February.
     expect(service("levyrail-migrate").schedule).toBe("0 0 31 2 *");
     expect(service("levyrail-migrate").dockerCommand).toBe(
-      'sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts"',
+      'sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts && tsx infra/checks/roles-report.ts"',
     );
     expect(service("levyrail-probe").schedule).toBe("*/5 * * * *");
     expect(service("levyrail-probe").dockerCommand).toBe("tsx infra/alerts/probe.ts");

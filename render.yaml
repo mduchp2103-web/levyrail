@@ -90,7 +90,8 @@ services:
   # A cron service that never fires by itself (31 February): the founder triggers a run per release
   # ("Trigger Run", spec §7). Never press it twice: Render CANCELS the run in progress when a new
   # one is triggered. It migrates as the owner,
-  # creates and checks the runtime role, then seeds the demo data when LEVYRAIL_SEED_DEMO is "true".
+  # creates and checks the runtime role, then seeds the demo data when LEVYRAIL_SEED_DEMO is "true", then
+  # lists every member of the two group roles and fails the run on a stranger (roles-report, #286).
   - type: cron
     name: levyrail-migrate
     runtime: docker
@@ -99,7 +100,7 @@ services:
     schedule: "0 0 31 2 *"
     dockerfilePath: ./infra/docker/tools.Dockerfile
     dockerContext: .
-    dockerCommand: sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts"
+    dockerCommand: sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts && tsx infra/checks/roles-report.ts"
     autoDeployTrigger: "off"
     envVars:
       - key: LEVYRAIL_ENV
