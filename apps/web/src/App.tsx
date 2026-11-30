@@ -10,6 +10,7 @@ import { ReceiptPage } from "./Receipt.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
+import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 
 const CHANNEL = "levyrail-session";
@@ -215,7 +216,8 @@ export function App({ client, humanCheck }: AppProps) {
       <header>
         <Link to="/">Levyrail</Link>
         <nav>
-          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>
+          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
+          <Link to="/usage">Usage and kill switch</Link>
         </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
@@ -235,6 +237,7 @@ export function App({ client, humanCheck }: AppProps) {
 function route(path: string, api: LevyrailApi & PlannedApi & AccountApi): ReactNode {
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
+  if (path === "/usage") return <UsageAndSwitch api={api} />;
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
