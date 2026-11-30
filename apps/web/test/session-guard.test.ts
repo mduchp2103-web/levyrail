@@ -165,4 +165,56 @@ describe("session guard (review of C6 on #319)", () => {
     });
     expect(events).toEqual(["ended"]);
   });
+
+  it("an answer held across two checks is discarded when the later one finds another session", async () => {
+    const { guard, answer } = setup();
+    const rows = watch(guard.client.request("GET", "/v1/actions"));
+    await tick();
+    const first = guard.begin();
+    answer("/v1/actions", "rows");
+    await tick();
+    const second = guard.begin();
+    first("same");
+    await tick();
+    expect(rows.state).toBe("pending");
+    second("changed");
+    await tick();
+    expect(rows.value).toBeInstanceOf(StaleResponse);
+  });
+
+  it("an error answer that arrives during a check is held too, and is stale if the session changed", async () => {
+    const events: string[] = [];
+    let fail: (e: unknown) => void = () => undefined;
+    const client: ApiClient = {
+      resetScope: () => undefined,
+      request: () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    };
+    const guard = createSessionGuard(client, {
+      ended: () => events.push("ended"),
+      check: () => undefined,
+    });
+    const rows = watch(guard.client.request("GET", "/v1/actions/of-tenant-b"));
+    await tick();
+    const found = guard.begin();
+    fail(new ApiProblem({ status: 409, code: "not_pending" })); // an answer about B's action
+    await tick();
+    expect(rows.state).toBe("pending");
+    found("changed");
+    await tick();
+    expect(rows.value).toBeInstanceOf(StaleResponse);
+    expect(events).toEqual([]);
+  });
+
+  it("only the session routes themselves are exempt: /v1/sessions and the like are held", async () => {
+    const { guard, sent } = setup();
+    guard.begin();
+    for (const path of ["/v1/sessions", "/v1/session-log", "/v1/session/devices", "/v1/authx"])
+      void guard.client.request("GET", path);
+    void guard.client.request("GET", "/v1/session?x=1");
+    await tick();
+    expect(sent).toEqual(["/v1/session?x=1"]);
+  });
 });
