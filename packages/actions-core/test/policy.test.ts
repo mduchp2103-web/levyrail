@@ -29,7 +29,8 @@ const input = (o: Partial<PolicyInput> = {}): PolicyInput => ({
   now: NOON,
   ...o,
 });
-const at = (url: string): PolicyInput["target"] => ({ host: new URL(url).hostname, url });
+/** The target an adapter gives: the URL and its host, with a non-default port (LEV-013 §4). */
+const at = (url: string): PolicyInput["target"] => ({ host: new URL(url).host, url });
 const HTTP = { action_type: ["http.request"] };
 /** The decision of one rule with this effect and condition; "default" when it did not match. */
 const one = (effect: Effect, when: Record<string, unknown>, i: PolicyInput) => {
@@ -160,6 +161,114 @@ describe("evaluatePolicy", () => {
     expect(
       url(["https://one.test/a", "https://api.example.com/v1"], "https://api.example.com/v1"),
     ).toBe(true);
+  });
+
+  it("a DENY rule on a host or a prefix has no hole: port, trailing dot, encodings, ;params", () => {
+    const denied = (when: Record<string, unknown>, target: PolicyInput["target"]) =>
+      evaluatePolicy(
+        doc([
+          { id: "open", effect: "ALLOW", when: HTTP },
+          { id: "stop", effect: "DENY", when: { ...HTTP, ...when } },
+        ]),
+        input({ target }),
+      ).decision;
+    const host = { target: { hosts: ["api.example.com"] } };
+    const wild = { target: { hosts: ["*.example.com"] } };
+    const admin = { target: { url_prefixes: ["https://api.example.com/admin"] } };
+    // A host entry names the host on every port.
+    expect(denied(host, at("https://api.example.com:8443/x"))).toBe("DENY");
+    expect(denied(wild, at("https://a.example.com:8443/x"))).toBe("DENY");
+    expect(denied(host, at("https://other.example.com:8443/x"))).toBe("ALLOW");
+    // The same host written with a trailing dot.
+    expect(denied(host, { host: "api.example.com.", url: "https://api.example.com./x" })).toBe(
+      "DENY",
+    );
+    expect(denied(admin, { host: "api.example.com.", url: "https://api.example.com./admin" })).toBe(
+      "DENY",
+    );
+    // An escape of an unreserved character is the character.
+    expect(denied(admin, at("https://api.example.com/%61dmin"))).toBe("DENY");
+    expect(denied(admin, at("https://api.example.com/%61dmin/users"))).toBe("DENY");
+    expect(denied(admin, at("https://api.example.com/adm%69n"))).toBe("DENY");
+    expect(
+      denied(
+        { target: { url_prefixes: ["https://api.example.com/%7Euser"] } },
+        at("https://api.example.com/~user/x"),
+      ),
+    ).toBe("DENY");
+    expect(
+      denied(
+        { target: { url_prefixes: ["https://api.example.com/%61dmin"] } },
+        at("https://api.example.com/admin"),
+      ),
+    ).toBe("DENY");
+    // The hex of any other escape compares in either letter case.
+    expect(
+      denied(
+        { target: { url_prefixes: ["https://api.example.com/caf%c3%a9"] } },
+        at("https://api.example.com/café"),
+      ),
+    ).toBe("DENY");
+    expect(
+      denied(
+        { target: { url_prefixes: ["https://api.example.com/a%20b"] } },
+        at("https://api.example.com/a%20b/c"),
+      ),
+    ).toBe("DENY");
+    // ;params on a segment, and a % that is not an escape: cannot be compared, so against the caller.
+    expect(denied(admin, at("https://api.example.com/admin;x"))).toBe("DENY");
+    expect(denied(admin, at("https://api.example.com/admin;x=1/users"))).toBe("DENY");
+    expect(denied(admin, at("https://api.example.com/a%zzb"))).toBe("DENY");
+    // Paths that are plainly elsewhere stay allowed.
+    expect(denied(admin, at("https://api.example.com/public"))).toBe("ALLOW");
+    expect(denied(admin, at("https://api.example.com/%61dminx"))).toBe("ALLOW");
+  });
+
+  it("the target's host must be the host of its URL; otherwise it is read against the caller", () => {
+    const hosts = { target: { hosts: ["api.example.com"] } };
+    const elsewhere = { host: "api.example.com", url: "https://evil.example.net/" };
+    expect(one("ALLOW", { ...HTTP, ...hosts }, input({ target: elsewhere }))).toBe("default");
+    expect(one("DENY", hosts, input({ target: elsewhere }))).toBe("DENY");
+    // A host that leaves the port out, or names another port, is not the URL's host either.
+    const noPort = { host: "api.example.com", url: "https://api.example.com:8443/v1" };
+    expect(one("ALLOW", { ...HTTP, ...hosts }, input({ target: noPort }))).toBe("default");
+    expect(one("ALLOW", { ...HTTP, ...hosts }, input({ target: at(noPort.url) }))).toBe("ALLOW");
+    // The same escapes on an ALLOW prefix: decoded ones match, uncomparable ones never do.
+    const v1 = { ...HTTP, target: { url_prefixes: ["https://api.example.com/v1"] } };
+    expect(one("ALLOW", v1, input({ target: at("https://api.example.com/v%31/orders") }))).toBe(
+      "ALLOW",
+    );
+    expect(one("ALLOW", v1, input({ target: at("https://api.example.com/v1;x/orders") }))).toBe(
+      "default",
+    );
+    expect(one("ALLOW", v1, input({ target: at("https://api.example.com./v1") }))).toBe("default");
+  });
+
+  it("time is read in UTC whatever the time zone of the process", () => {
+    const before = process.env.TZ;
+    try {
+      for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC"]) {
+        process.env.TZ = tz;
+        const wed = { time_utc: { days: ["wed"], from: "11:00", to: "13:00" } };
+        expect([tz, allows(wed, input({ now: new Date("2027-03-10T12:00:00Z") }))]).toEqual([
+          tz,
+          true,
+        ]);
+        expect([tz, allows(wed, input({ now: new Date("2027-03-10T13:00:00Z") }))]).toEqual([
+          tz,
+          false,
+        ]);
+      }
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
+  it("every result is a fresh object the caller may change", () => {
+    const a = evaluatePolicy("nonsense", input());
+    (a.matched_rules as string[]).push("x");
+    expect(evaluatePolicy("nonsense", input()).matched_rules).toEqual([]);
   });
 
   it("hosts and URL prefixes in one condition: either one is enough", () => {

@@ -28,10 +28,10 @@ export interface PolicyResult {
 /** `unknown`: the condition cannot be evaluated, and is read against the caller (ADR-008 §2.3). */
 type Tri = "match" | "no" | "unknown";
 
-const UNREADABLE: PolicyResult = Object.freeze({
+const unreadable = (): PolicyResult => ({
   decision: "DENY",
   reason: "policy_unreadable",
-  matched_rules: Object.freeze([]),
+  matched_rules: [],
 });
 
 function actionTypeMatches(patterns: readonly string[], type: string): Tri {
@@ -55,15 +55,31 @@ function hostMatches(pattern: string, host: string): boolean {
   return host.length > suffix.length && host.endsWith(suffix);
 }
 
-/** Forms the prefix schema refuses; nothing is decoded or repaired to compare them. */
-const UNCOMPARABLE_PATH = /%2e|%2f|%5c|\\/i;
+/**
+ * Forms of a target path that no prefix can be compared with safely: the encodings the prefix
+ * schema refuses (`.`, `/`, `\`), a backslash, a `%` that is not an escape, and `;` (some
+ * servers drop `;params` from a segment, so `/admin;x` may be served as `/admin`).
+ */
+const UNCOMPARABLE_PATH = /%2e|%2f|%5c|\\|;|%(?![0-9a-f]{2})/i;
 
-function prefixMatches(prefix: string, url: URL): boolean {
+/**
+ * The one normalisation of docs/api-spec-v1.md §4.5, applied to both sides: an escape of an
+ * unreserved character is decoded (`%61` is `a`), the hex of every other escape is upper-cased.
+ */
+function normalisedPath(path: string): string {
+  return path.replace(/%([0-9A-Fa-f]{2})/g, (_escape, hex: string) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return /^[A-Za-z0-9._~-]$/.test(char) ? char : `%${hex.toUpperCase()}`;
+  });
+}
+
+function prefixMatches(prefix: string, url: URL, path: string): boolean {
   const p = new URL(prefix);
   if (p.protocol !== url.protocol || p.hostname !== url.hostname || p.port !== url.port)
     return false;
-  const base = p.pathname.endsWith("/") ? p.pathname.slice(0, -1) : p.pathname;
-  return url.pathname === base || url.pathname.startsWith(`${base}/`);
+  const full = normalisedPath(p.pathname);
+  const base = full.endsWith("/") ? full.slice(0, -1) : full;
+  return path === base || path.startsWith(`${base}/`);
 }
 
 function targetMatches(
@@ -80,12 +96,18 @@ function targetMatches(
   }
   if (url.username !== "" || url.password !== "") return "unknown";
   if (url.protocol !== "http:" && url.protocol !== "https:") return "unknown";
-  const host = target.host.toLowerCase();
-  if ((c.hosts ?? []).some((h) => hostMatches(h, host))) return "match";
+  // The target is one place: its `host` must be the host (with a non-default port) of its `url`.
+  // Host entries are compared with the parsed URL's host name, so a port never hides a host.
+  if (target.host.toLowerCase() !== url.host) return "unknown";
+  // A trailing dot names the same host in DNS but compares differently.
+  if (url.hostname === "" || url.hostname.endsWith(".")) return "unknown";
+  if ((c.hosts ?? []).some((h) => hostMatches(h, url.hostname))) return "match";
   if (c.url_prefixes === undefined) return "no";
   const rawPath = target.url.split(/[?#]/, 1)[0] ?? "";
-  if (UNCOMPARABLE_PATH.test(rawPath) || url.pathname.includes("//")) return "unknown";
-  return c.url_prefixes.some((p) => prefixMatches(p, url)) ? "match" : "no";
+  if (UNCOMPARABLE_PATH.test(rawPath) || UNCOMPARABLE_PATH.test(url.pathname)) return "unknown";
+  if (url.pathname.includes("//")) return "unknown";
+  const path = normalisedPath(url.pathname);
+  return c.url_prefixes.some((p) => prefixMatches(p, url, path)) ? "match" : "no";
 }
 
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -154,7 +176,7 @@ export function evaluatePolicy(document: unknown, input: PolicyInput): PolicyRes
   }
   try {
     const parsed = PolicyDocument.safeParse(document);
-    if (!parsed.success) return UNREADABLE;
+    if (!parsed.success) return unreadable();
     const usable = usableInput(input);
     const matched = parsed.data.rules.filter((rule) => ruleMatches(rule, usable));
     if (matched.length === 0) {
@@ -168,6 +190,6 @@ export function evaluatePolicy(document: unknown, input: PolicyInput): PolicyRes
         : "ALLOW";
     return { decision, reason: "rule", matched_rules: matched.map((r) => r.id) };
   } catch {
-    return UNREADABLE;
+    return unreadable();
   }
 }
