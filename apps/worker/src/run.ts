@@ -79,7 +79,11 @@ export function enoughLeaseLeft(deps: WorkerDeps, claimedAt: Date, leaseSeconds:
   return deps.now().getTime() + (deps.jobBudgetMs ?? DEFAULT_JOB_BUDGET_MS) <= leaseEnd;
 }
 
-/** The built-in adapters (docs/lev-013/spec.md §6.2). Built once: a wrong set stops at start-up. */
+/**
+ * The built-in adapters (docs/lev-013/spec.md §6.2). Built when this module loads: a wrong set
+ * throws there, before the worker claims anything (the intended stop at start-up; the messages
+ * are fixed strings).
+ */
 export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   cmsPublishAdapter,
   httpRequestAdapter,
@@ -91,7 +95,8 @@ interface Target {
   readonly postId: string;
   /** The stored action's type and approved snapshot: what the adapter is resolved and called with. */
   readonly type: string;
-  readonly snapshot: AnySnapshot;
+  /** Null when the action has no snapshot row: the database checks then decide, as before. */
+  readonly snapshot: AnySnapshot | null;
 }
 
 async function target(deps: Pick<WorkerDeps, "db">, job: ClaimedJob): Promise<Target | null> {
@@ -107,7 +112,9 @@ async function target(deps: Pick<WorkerDeps, "db">, job: ClaimedJob): Promise<Ta
       })
       .from(actions)
       .innerJoin(cmsSites, eq(cmsSites.id, actions.siteId))
-      .innerJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
+      // A left join: an action without a snapshot must still reach the database checks, which
+      // stop it (dispatch: INVALIDATED; reconcile: not UNKNOWN) and end the job.
+      .leftJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
   );
   return r?.postId == null
@@ -116,14 +123,15 @@ async function target(deps: Pick<WorkerDeps, "db">, job: ClaimedJob): Promise<Ta
         site: { id: r.id, baseUrl: r.baseUrl, credentialRef: r.credentialRef },
         postId: r.postId,
         type: r.type,
-        snapshot: r.snapshot as AnySnapshot,
+        snapshot: (r.snapshot as AnySnapshot | null) ?? null,
       };
 }
 
 /**
  * The adapter that executes this stored action in managed mode, or null: no adapter for the
  * type, the type is not managed, or the adapter cannot execute. Decided before anything is
- * recorded or sent.
+ * recorded or sent. Always `managed`: only managed actions are ever queued for dispatch (the
+ * database refuses to queue a generic action, and a cms_post action is managed by constraint).
  */
 function managedAdapter(deps: Pick<WorkerDeps, "registry">, type: string): Adapter | null {
   const found = (deps.registry ?? DEFAULT_REGISTRY).resolve(type, "managed");
@@ -148,15 +156,41 @@ const context = (
   },
 });
 
+const isPost = (v: unknown): v is CmsPost => {
+  const p = v as Partial<CmsPost> | null | undefined;
+  return (
+    typeof p === "object" &&
+    p !== null &&
+    typeof p.postId === "string" &&
+    typeof p.status === "string" &&
+    typeof p.version === "string" &&
+    typeof p.title === "string" &&
+    typeof p.content === "string" &&
+    typeof p.link === "string"
+  );
+};
+
 /**
- * The CMS's own result for `publish_attempts` (ADR-006 §2.4): the adapter's `detail` when it has
- * one, otherwise the same verdict built from the generic result. A missing result is `unknown`.
+ * The CMS's own result for `publish_attempts` (ADR-006 §2.4): the adapter's `detail` when it is
+ * a complete result with the adapter's own verdict; otherwise the same verdict built from the
+ * generic result, so the attempt never records more than the adapter said. A success that
+ * cannot be recorded in full (no post) is `unknown`: the read-back concludes it, never a guess.
  */
 function writeResult(r: Awaited<ReturnType<NonNullable<Adapter["execute"]>>>): CmsWriteResult {
   const d = r.detail as Partial<CmsWriteResult> | null | undefined;
-  if (typeof d === "object" && d !== null && d.kind === r.kind) return d as CmsWriteResult;
+  if (typeof d === "object" && d !== null && d.kind === r.kind) {
+    if (d.kind === "succeeded" && isPost(d.post)) return { kind: "succeeded", post: d.post };
+    if (
+      d.kind === "failed" &&
+      typeof d.errorClass === "string" &&
+      (d.httpStatus === null || typeof d.httpStatus === "number")
+    )
+      return { kind: "failed", errorClass: d.errorClass, httpStatus: d.httpStatus };
+    if (d.kind === "unknown" && typeof d.reason === "string")
+      return { kind: "unknown", reason: d.reason };
+  }
   if (r.kind === "failed") return { kind: "failed", errorClass: r.code, httpStatus: null };
-  return { kind: "unknown", reason: r.kind === "unknown" ? r.code : "adapter_error" };
+  return { kind: "unknown", reason: r.kind === "unknown" ? r.code : "adapter_no_detail" };
 }
 
 export type DispatchRun =
@@ -235,12 +269,17 @@ export async function runReconcile(
   const adapter = managedAdapter(deps, t.type);
   if (adapter?.observe_result === undefined) return "skipped" as const;
   // The adapter's read-back; `detail` is the post as the CMS returned it. No writer is passed.
-  let read: CmsPost | null;
-  try {
-    const seen = await adapter.observe_result(context({ reader: deps.reader }, job, t, t.snapshot));
-    read = seen.kind === "inconclusive" ? null : ((seen.detail as CmsPost | undefined) ?? null);
-  } catch {
-    read = null;
+  // Without a snapshot nothing is read: recordReconcile ends the job as before.
+  let read: CmsPost | null = null;
+  if (t.snapshot !== null) {
+    try {
+      const seen = await adapter.observe_result(
+        context({ reader: deps.reader }, job, t, t.snapshot),
+      );
+      read = seen.kind !== "inconclusive" && isPost(seen.detail) ? seen.detail : null;
+    } catch {
+      read = null;
+    }
   }
   return withOrg(deps.db, job.orgId, (tx) => recordReconcile(tx, job, read, deps.now()));
 }
