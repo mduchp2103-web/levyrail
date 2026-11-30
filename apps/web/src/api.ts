@@ -17,6 +17,21 @@ export class ApiProblem extends Error {
   }
 }
 
+/**
+ * True only when the server itself refused the request: a 4xx problem with a code of its own.
+ * Anything else (no answer, a 5xx, a proxy's page, a 2xx that is not JSON) says nothing about
+ * whether a write was applied, so a screen must not claim that it was not (hard rule 5).
+ */
+export function isDefiniteRefusal(err: unknown): err is ApiProblem {
+  return (
+    err instanceof ApiProblem &&
+    err.problem.status >= 400 &&
+    err.problem.status < 500 &&
+    err.problem.code !== "unknown" &&
+    err.problem.code !== "invalid_response"
+  );
+}
+
 /** Thrown instead of a response that arrived after the tenant (session) changed. */
 export class StaleResponse extends Error {
   override readonly name = "StaleResponse";
