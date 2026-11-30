@@ -1,9 +1,11 @@
 import { z } from "zod";
 import {
+  AsciiId,
   Currency,
   Hash,
   NonNegativeMicros,
   OutRfc3339,
+  ProviderId,
   Rfc3339,
   Uuid,
   isObject,
@@ -21,9 +23,6 @@ import {
  *   non-negative amount, no leading zero, at most 30 digits. Two spellings of one amount would
  *   give two fingerprints and break an idempotent retry.
  */
-const ProviderId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/);
-/** 1–255 printable ASCII characters, no space: the form of an id, so it never needs NFC. */
-const AsciiId = z.string().regex(/^[\x21-\x7E]{1,255}$/);
 
 export const EXECUTION_MODES = ["managed", "delegated"] as const;
 export const POLICY_DECISIONS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;

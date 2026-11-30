@@ -12,6 +12,7 @@ import {
   unique,
   uuid,
   check,
+  foreignKey,
   customType,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -1166,8 +1167,16 @@ export const apiKeys = pgTable(
     agentId: uuid("agent_id").references((): AnyPgColumn => actionAgents.id),
     /** Human keys: the person who decides approvals (F06). */
     userId: uuid("user_id").references((): AnyPgColumn => users.id),
+    /** The person who created the key (ADR-005 §2.9). Null for script-made and older keys. */
+    createdByUserId: uuid("created_by_user_id").references((): AnyPgColumn => users.id),
+    /** The person who revoked it. Null while live, and for a revocation with no person. */
+    revokedByUserId: uuid("revoked_by_user_id").references((): AnyPgColumn => users.id),
   },
   (t) => [
+    check(
+      "api_keys_revoker_needs_revocation",
+      sql`${t.revokedByUserId} IS NULL OR ${t.revokedAt} IS NOT NULL`,
+    ),
     check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
     check(
       "api_keys_decide_needs_user",
@@ -1406,6 +1415,7 @@ export const EXECUTION_STATUSES = [
   "UNKNOWN",
 ] as const;
 export const VERIFICATION_STATUSES = ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"] as const;
+export const POLICY_DECISIONS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;
 export const ACTION_EVENT_AXES = ["authorization", "execution", "verification"] as const;
 export const ACTOR_KINDS = ["agent", "user", "system"] as const;
 export const JOB_KINDS = ["dispatch", "reconcile", "verify"] as const;
@@ -1546,6 +1556,133 @@ export const magicLinkTokens = pgTable(
   ],
 );
 
+/**
+ * A signed-in browser session (ADR-005 §2.3). Only hashes are stored. No runtime role has a grant:
+ * rows are read through `resolve_session()` (which needs the secret's hash), ended through
+ * `revoke_session()` and created by the sign-in function of the auth role (ADR-005a).
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    /** Hex SHA-256 of the cookie's random secret. */
+    secretHash: text("secret_hash").notNull(),
+    /** HMAC of the signing-in IP (never the IP), hex. */
+    ipHmac: text("ip_hmac").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    revokedAt: tstz("revoked_at"),
+  },
+  (t) => [
+    hexSha256Check("sessions", t.secretHash, "secret_hash"),
+    hexSha256Check("sessions", t.ipHmac, "ip_hmac"),
+    // Absolute lifetime, no sliding renewal: at most 8 hours (ADR-005 §2.3).
+    check(
+      "sessions_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '8 hours' AND (${t.revokedAt} IS NULL OR ${t.revokedAt} >= ${t.createdAt})`,
+    ),
+    index("sessions_org_idx").on(t.orgId),
+    index("sessions_expires_idx").on(t.expiresAt),
+  ],
+);
+
+export const AUTH_EVENT_KINDS = [
+  "account_created",
+  "signed_in",
+  "signed_out",
+  "api_key_created",
+  "api_key_revoked",
+  "account_locked",
+  "account_unlocked",
+  "receipt_published",
+  "receipt_withdrawn",
+] as const;
+
+/**
+ * Append-only log of account events (ADR-005 §2.8). A tenant reads its own rows; no runtime role
+ * inserts: each row is written by the database function that makes the change it records, in the
+ * same transaction (hard rule 3).
+ */
+export const authEvents = pgTable(
+  "auth_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    kind: text("kind").notNull(),
+    userId: uuid("user_id").references(() => users.id),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    oneOf("auth_events", t.kind, "kind", AUTH_EVENT_KINDS),
+    // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
+    check(
+      "auth_events_kind_refs",
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+    ),
+    index("auth_events_org_idx").on(t.orgId, t.occurredAt),
+  ],
+);
+
+/**
+ * The current policy version of each org: the counter `stamp_policy()` increments under its row
+ * lock, and what a new action's `policy_version` must equal. No runtime role has a grant, so no
+ * tenant can hold that lock (an advisory lock could be taken by anyone, as 0027 learned).
+ */
+export const policyHeads = pgTable(
+  "policy_heads",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    version: integer("version").notNull(),
+  },
+  (t) => [check("policy_heads_version_positive", sql`${t.version} >= 1`)],
+);
+
+/**
+ * One policy document per org, in immutable versions (ADR-008 §2.1). The database assigns the
+ * version; a tenant writes only its own org's policy (an agency reads its clients' and writes
+ * none); rows are never changed.
+ */
+export const policies = pgTable(
+  "policies",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** Assigned by the database: 1, 2, … per org. A supplied value is ignored. */
+    version: integer("version").notNull().default(0),
+    document: jsonb("document").notNull(),
+    /** Hex SHA-256 of the canonical (RFC 8785) document, computed by the server code. */
+    documentHash: text("document_hash").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("policies_org_id_version_key").on(t.orgId, t.version),
+    check("policies_version_positive", sql`${t.version} >= 1`),
+    check("policies_document_object", sql`jsonb_typeof(${t.document}) = 'object'`),
+    // Backstop only: the 64 KiB limit on the canonical form is checked in code.
+    check("policies_document_size", sql`pg_column_size(${t.document}) <= 131072`),
+    hexSha256Check("policies", t.documentHash, "document_hash"),
+  ],
+);
+
 export const cmsSites = pgTable(
   "cms_sites",
   {
@@ -1654,6 +1791,18 @@ export const actions = pgTable(
     executionMode: text("execution_mode").notNull().default("managed"),
     /** Derived by the event trigger only (ADR-007 §2.8); null until there is evidence. */
     evidenceLevel: text("evidence_level"),
+    /**
+     * The policy version that decided this action, and its decision (ADR-008 §2.2). Set at
+     * insert, never changed. No policy → null version and REQUIRE_APPROVAL.
+     */
+    policyVersion: integer("policy_version"),
+    policyDecision: text("policy_decision").notNull().default("REQUIRE_APPROVAL"),
+    /**
+     * The checks of the adapter's verification plan for the approved snapshot (LEV-013 §5a), in
+     * order. Set at insert, never changed. Empty: this action cannot be verified. Null: the
+     * rule of 0015 (the two WordPress checks), which is every row from before this column.
+     */
+    plannedChecks: text("planned_checks").array(),
     // The four CMS columns are set for `cms_post` and null for `generic`.
     siteId: uuid("site_id").references(() => cmsSites.id),
     postId: text("post_id"),
@@ -1676,6 +1825,28 @@ export const actions = pgTable(
     oneOf("actions", t.targetKind, "target_kind", TARGET_KINDS),
     oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
     oneOf("actions", t.evidenceLevel, "evidence_level", EVIDENCE_LEVELS),
+    oneOf("actions", t.policyDecision, "policy_decision", POLICY_DECISIONS),
+    // At most 8 names, each a check name (ADR-006 §2.6), no NULL element. Duplicates are
+    // refused by the insert trigger (a CHECK cannot count distinct elements).
+    check(
+      "actions_planned_checks_valid",
+      sql`${t.plannedChecks} IS NULL OR (cardinality(${t.plannedChecks}) <= 8
+        AND array_position(${t.plannedChecks}, NULL) IS NULL
+        AND strpos(array_to_string(${t.plannedChecks}, '|'), ',') = 0
+        AND (cardinality(${t.plannedChecks}) = 0
+          OR array_to_string(${t.plannedChecks}, ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))`,
+    ),
+    // An ALLOW or DENY always names the version that produced it.
+    check(
+      "actions_policy_decision_needs_version",
+      sql`${t.policyVersion} IS NOT NULL OR ${t.policyDecision} = 'REQUIRE_APPROVAL'`,
+    ),
+    // The version exists for exactly this org (null version: no policy decided).
+    foreignKey({
+      name: "actions_policy_version_fk",
+      columns: [t.orgId, t.policyVersion],
+      foreignColumns: [policies.orgId, policies.version],
+    }),
     // cms_post: workflow and the four CMS columns all set; generic: the four CMS columns all null.
     check(
       "actions_target_shape",
