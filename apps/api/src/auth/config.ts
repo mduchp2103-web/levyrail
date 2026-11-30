@@ -91,11 +91,21 @@ function urlUser(raw: string): string | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;
-    // libpq and pg also take the role as a `user` parameter, which then wins over the userinfo.
-    const user = url.searchParams.get("user") ?? decodeURIComponent(url.username);
+    // pg also takes the role as a `user` parameter: the last one given wins over the userinfo,
+    // and an empty one falls back to it. Read here exactly as pg-connection-string reads it.
+    const user = url.searchParams.getAll("user").at(-1) || decodeURIComponent(url.username);
     return user === "" ? null : user;
   } catch {
     return null;
+  }
+}
+
+/** An `options` parameter as pg sees it: the key is percent-decoded before it is compared. */
+function hasOptions(raw: string): boolean {
+  try {
+    return new URL(raw).searchParams.has("options");
+  } catch {
+    return false;
   }
 }
 
@@ -105,7 +115,7 @@ function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): strin
   if (mode === "development" && (unset || raw === databaseUrl)) {
     // One URL: the pool sets the role through `options`, which an `options` in the URL would
     // silently replace (pg merges the parsed URL over the explicit settings).
-    if (/[?&]options=/i.test(databaseUrl))
+    if (/[?&]options=/i.test(databaseUrl) || hasOptions(databaseUrl))
       throw new AuthConfigError(
         "DATABASE_URL must not carry options when DATABASE_URL_AUTH is not set",
       );
@@ -117,7 +127,11 @@ function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): strin
     throw new AuthConfigError("DATABASE_URL_AUTH must be a postgres:// URL that names a role");
   // ADR-005a: the sign-in functions run as another login role. Compared by role, not as text:
   // the same role spelled `postgresql://`, with a port or a parameter is still the same role.
-  if (raw === databaseUrl || user === urlUser(databaseUrl))
+  const runtimeUser = urlUser(databaseUrl);
+  // A role that cannot be read cannot be compared: pg would take it from PGUSER or the system.
+  if (runtimeUser === null)
+    throw new AuthConfigError("DATABASE_URL must name its role when DATABASE_URL_AUTH is set");
+  if (raw === databaseUrl || user === runtimeUser)
     throw new AuthConfigError("DATABASE_URL_AUTH must name another role than DATABASE_URL");
   return raw;
 }
