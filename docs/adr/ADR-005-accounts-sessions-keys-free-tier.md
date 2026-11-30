@@ -420,9 +420,10 @@ service_unavailable` with the route not run: the client address cannot be establ
 7. **Request budget (§2.13).** `LEVYRAIL_REQUEST_TIMEOUT_MS` (default 10 000) is both the time
    budget of a request and the `statement_timeout` / `lock_timeout` of the pool, so a request
    that ran out of time gives its connection back. `LEVYRAIL_DB_POOL_MAX` bounds the pool.
-8. **Order of §2.5** is unchanged (per-IP limit → authentication → account lock → per-key or
-   per-session limit → scope → route); the per-IP limit of the magic-link request (10 per hour)
-   is counted before the human check.
+8. **Order.** §2.5's order is unchanged (per-IP limit → authentication → account lock → per-key
+   or per-session limit → scope → route). In §2.1 steps 1 and 2 swap: the per-IP limit of the
+   magic-link request (10 per hour) is counted **before** the human check, so a flood cannot make
+   the API call Cloudflare once per request.
 9. **Still open, owners named:** deletion of old `rate_limit_buckets`, tokens, sessions and
    `auth_events` rows (§2.8; C1, issue #191 point 12; needed before staging); the problem codes
    of §2 in the shared table (C1, issue #261); the public paths and names (C3, before the
