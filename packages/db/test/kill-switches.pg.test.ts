@@ -96,6 +96,13 @@ describePg("kill switches (0037, real Postgres)", () => {
     )[0]?.s ?? null;
   const rowsOf = (db: Db, where: SQL) =>
     queryRows<Row>(db, sql`select * from kill_switches where ${where} order by seq`);
+  /** What a tenant session may read: every column but `seq` (its gaps would count other orgs' changes). */
+  const tenantRows = (db: Db, where: SQL) =>
+    queryRows<Row>(
+      db,
+      sql`select id, scope, org_id, api_key_id, state, actor_kind, actor_user_id, actor_label, reason
+          from kill_switches where ${where} order by occurred_at, id`,
+    );
 
   it("1. audit: every change is one row in seq order; a repeat writes nothing; rows never change", async () => {
     const off0 = await set("C", "off");
@@ -114,9 +121,9 @@ describePg("kill switches (0037, real Postgres)", () => {
     expect(BigInt(rows[0]?.seq ?? 0) < BigInt(rows[2]?.seq ?? 0)).toBe(true);
     expect(rows[0]?.id).toBe(on1.id);
     // The agency reads its client's rows; it writes none (case 3).
-    expect(await withOrg(app, agency, (tx) => rowsOf(tx, sql`org_id = ${ten.C.org}`))).toHaveLength(
-      3,
-    );
+    expect(
+      await withOrg(app, agency, (tx) => tenantRows(tx, sql`org_id = ${ten.C.org}`)),
+    ).toHaveLength(3);
 
     // A reason is a short note: not blank (no-break and zero-width spaces count as blank),
     // at most 500 characters, and never an API key, which an append-only row would keep
@@ -126,6 +133,12 @@ describePg("kill switches (0037, real Postgres)", () => {
       "",
       "  \n\t ",
       "\u00a0\u200b\ufeff",
+      "\u3000\u2003\u200c\u2060",
+      "\u000b\u000c\u00ad\u3164",
+      secret.toUpperCase(),
+      secret.replace("ab12cd34_", "ab12cd34 _"),
+      secret.replace("_xxx", "_x\u200bxx"),
+      `secret part only: ${"aB3_-".repeat(9)}`,
       null,
       "r".repeat(501),
       `leaked ${secret}`,
@@ -259,7 +272,11 @@ describePg("kill switches (0037, real Postgres)", () => {
     expect(await rowsOf(pgx.admin, sql`org_id in (${A.org}, ${B.org})`)).toHaveLength(0);
 
     // One key of A: A's other key, and B, stay uncovered.
-    await set("A", "on", { key: keys.A1 });
+    // Naming a key by its public prefix, or a ticket by its id, is a reason like any other.
+    await set("A", "on", {
+      key: keys.A1,
+      reason: `lr_test_ks0000a1 leaked, ticket ${crypto.randomUUID()}; xoay khoá`,
+    });
     expect(await covers("A", A.org, keys.A1)).toBe("api_key");
     expect(await covers("A", A.org, keys.A2)).toBeNull();
     expect(await covers("A", A.org)).toBeNull();
@@ -274,8 +291,18 @@ describePg("kill switches (0037, real Postgres)", () => {
     expect(await covers("A", A.org, keys.A1)).toBe("api_key");
     expect(await covers("A", A.org, keys.A2)).toBeNull();
 
-    expect(await withOrg(app, B.org, (tx) => rowsOf(tx, sql`true`))).toHaveLength(0);
-    const seen = await withOrg(app, A.org, (tx) => rowsOf(tx, sql`true`));
+    expect(await withOrg(app, B.org, (tx) => tenantRows(tx, sql`true`))).toHaveLength(0);
+    // seq is one counter for the whole table: no tenant reads it (review of #434, F2).
+    for (const q of [
+      sql`select seq from kill_switches`,
+      sql`select * from kill_switches`,
+      sql`select 1 from kill_switches order by seq`,
+    ])
+      await expectDbError(
+        withOrg(app, B.org, (tx) => tx.execute(q)),
+        /permission denied for table kill_switches/,
+      );
+    const seen = await withOrg(app, A.org, (tx) => tenantRows(tx, sql`true`));
     expect(seen.map((r) => [r.org_id, r.scope, r.state])).toEqual([
       [A.org, "api_key", "on"],
       [A.org, "org", "on"],
@@ -285,7 +312,7 @@ describePg("kill switches (0037, real Postgres)", () => {
     // functions read or write (issue #208).
     await withOrg(app, A.org, async (tx) => {
       await tx.execute(
-        sql`create temp table kill_switches (like public.kill_switches) on commit drop`,
+        sql`create temp table kill_switches (id uuid, seq bigint, scope text, org_id uuid, api_key_id uuid, state text) on commit drop`,
       );
       await tx.execute(sql`create temp table kill_switch_locks (scope_key text) on commit drop`);
       const s = sql`select kill_switch_covers(${A.org}::uuid, ${keys.A1}::uuid) as s`;
@@ -324,6 +351,7 @@ describePg("kill switches (0037, real Postgres)", () => {
       for (const label of [
         " ",
         "\u00a0",
+        "\u3000\u200c",
         null,
         "l".repeat(201),
         `lr_test_ab12cd34_${"x".repeat(43)}`,
@@ -342,9 +370,9 @@ describePg("kill switches (0037, real Postgres)", () => {
       expect(await covers("A", A.org, keys.A1)).toBe("global");
       for (const k of ["A", "B"] as const)
         expect(
-          await withOrg(app, ten[k].org, (tx) => rowsOf(tx, sql`scope = 'global'`)),
+          await withOrg(app, ten[k].org, (tx) => tenantRows(tx, sql`scope = 'global'`)),
         ).toHaveLength(0);
-      expect(await rowsOf(app, sql`true`)).toHaveLength(0); // no org in the session: nothing
+      expect(await tenantRows(app, sql`true`)).toHaveLength(0); // no org in the session: nothing
     } finally {
       await setGlobal("off", "ops:on-call", "recovered");
     }

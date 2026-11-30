@@ -1,5 +1,5 @@
 {
-  "id": "eb21401d-bf7e-4707-8a97-12ab1a3f14da",
+  "id": "4f597a68-9cf9-41d3-a257-458af312d7c5",
   "prevId": "d9337170-7274-4846-b2a0-3e986be2741e",
   "version": "7",
   "dialect": "postgresql",
@@ -3440,11 +3440,11 @@
         },
         "kill_switches_reason_note": {
           "name": "kill_switches_reason_note",
-          "value": "char_length(\"kill_switches\".\"reason\") <= 500\n      AND btrim(\"kill_switches\".\"reason\", U&' \\0009\\000A\\000D\\00A0\\200B\\FEFF') <> ''\n      AND \"kill_switches\".\"reason\" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}'"
+          "value": "\"kill_switches\".\"reason\" IS NULL OR kill_switch_note_ok(\"kill_switches\".\"reason\", 500)"
         },
         "kill_switches_actor_label_note": {
           "name": "kill_switches_actor_label_note",
-          "value": "char_length(\"kill_switches\".\"actor_label\") <= 200\n      AND btrim(\"kill_switches\".\"actor_label\", U&' \\0009\\000A\\000D\\00A0\\200B\\FEFF') <> ''\n      AND \"kill_switches\".\"actor_label\" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}'"
+          "value": "\"kill_switches\".\"actor_label\" IS NULL OR kill_switch_note_ok(\"kill_switches\".\"actor_label\", 200)"
         }
       },
       "isRLSEnabled": false

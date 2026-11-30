@@ -12,6 +12,21 @@
 --   unlike an advisory lock (0027) nobody outside the owner's functions can take these.
 -- * actions.api_key_id: the key that proposed the action; a key of the action's org; immutable
 --   (guard_actions lists the columns that may change, and this is not among them).
+-- * A reason and an operator label stay for ever, so one rule for the CHECK constraints and the
+--   setters (kill_switch_note_ok, created first because the table's constraints call it): not
+--   blank once whitespace, control and invisible characters are removed; at most p_max
+--   characters; no API key, also when it is upper-cased or broken up by such characters; and no
+--   run of 40 or more token characters (the secret part of a key alone, a hash, a bearer token).
+--   A last net only (issue #298): the route tells a person not to paste secrets.
+CREATE FUNCTION kill_switch_note_ok(p_note text, p_max integer) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce(char_length(p_note) <= p_max
+    AND bare.t <> ''
+    AND bare.t !~* 'lr_(test|live)_[0-9a-z]{8}_?[0-9a-z_-]{20}'
+    AND p_note !~ '[0-9A-Za-z_-]{40}', false)
+  FROM (SELECT regexp_replace(p_note, '[[:space:][:cntrl:]\u0085 ­ᅟᅠ ᠎ -‏ -  -⁤　ㅤ﻿]', '', 'g') AS t) bare
+$$;
+--> statement-breakpoint
 CREATE TABLE "kill_switch_locks" (
 	"scope_key" text PRIMARY KEY NOT NULL,
 	CONSTRAINT "kill_switch_locks_scope_key_format" CHECK ("kill_switch_locks"."scope_key" = 'global' OR "kill_switch_locks"."scope_key" ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
@@ -42,12 +57,8 @@ CREATE TABLE "kill_switches" (
         WHEN 'user' THEN "kill_switches"."actor_user_id" IS NOT NULL AND "kill_switches"."actor_label" IS NULL
         WHEN 'operator' THEN "kill_switches"."actor_user_id" IS NULL AND "kill_switches"."actor_label" IS NOT NULL
         ELSE false END),
-	CONSTRAINT "kill_switches_reason_note" CHECK (char_length("kill_switches"."reason") <= 500
-      AND btrim("kill_switches"."reason", U&' \0009\000A\000D\00A0\200B\FEFF') <> ''
-      AND "kill_switches"."reason" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}'),
-	CONSTRAINT "kill_switches_actor_label_note" CHECK (char_length("kill_switches"."actor_label") <= 200
-      AND btrim("kill_switches"."actor_label", U&' \0009\000A\000D\00A0\200B\FEFF') <> ''
-      AND "kill_switches"."actor_label" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}')
+	CONSTRAINT "kill_switches_reason_note" CHECK ("kill_switches"."reason" IS NULL OR kill_switch_note_ok("kill_switches"."reason", 500)),
+	CONSTRAINT "kill_switches_actor_label_note" CHECK ("kill_switches"."actor_label" IS NULL OR kill_switch_note_ok("kill_switches"."actor_label", 200))
 );
 --> statement-breakpoint
 ALTER TABLE "actions" ADD COLUMN "api_key_id" uuid;--> statement-breakpoint
@@ -65,7 +76,11 @@ ALTER TABLE "kill_switch_locks" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
 ALTER TABLE "kill_switches" ENABLE ROW LEVEL SECURITY;
 --> statement-breakpoint
-GRANT SELECT ON "kill_switches" TO levyrail_app;
+-- Every column but seq: one counter for the whole table, whose gaps would tell a tenant how
+-- many changes other orgs and the operator made in between (review of #434). A tenant orders
+-- its rows by occurred_at.
+GRANT SELECT ("id", "scope", "org_id", "api_key_id", "state", "actor_kind", "actor_user_id",
+  "actor_label", "reason", "occurred_at") ON "kill_switches" TO levyrail_app;
 --> statement-breakpoint
 CREATE POLICY kill_switches_read ON "kill_switches" FOR SELECT TO levyrail_app
   USING (scope <> 'global' AND app_org_visible(org_id));
@@ -150,16 +165,6 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Internal: the rule of a note kept for ever (reason, operator label), as the CHECK constraints
--- kill_switches_reason_note and kill_switches_actor_label_note state it: not blank (no-break and
--- zero-width spaces count as blank), at most p_max characters, and no API key (issue #298).
-CREATE FUNCTION kill_switch_note_ok(p_note text, p_max integer) RETURNS boolean
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT coalesce(char_length(p_note) <= p_max
-    AND btrim(p_note, U&' \0009\000A\000D\00A0\200B\FEFF') <> ''
-    AND p_note !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}', false)
-$$;
---> statement-breakpoint
 -- Internal: appends a change unless the switch is already in that state, under the exclusive
 -- lock of its scope's row (created on first use for an org). The lock is taken BEFORE the state
 -- is read and held to commit, so changes of one scope are serial and seq order is commit order.
@@ -178,11 +183,11 @@ BEGIN
     RAISE EXCEPTION 'kill switch: state is on or off' USING ERRCODE = 'check_violation';
   END IF;
   IF NOT public.kill_switch_note_ok(p_reason, 500) THEN
-    RAISE EXCEPTION 'kill switch: a reason is required: 1 to 500 characters, not blank, no API key'
+    RAISE EXCEPTION 'kill switch: a reason is required: 1 to 500 characters, not blank, no API key or long token'
       USING ERRCODE = 'check_violation';
   END IF;
   IF p_actor_kind = 'operator' AND NOT public.kill_switch_note_ok(p_actor_label, 200) THEN
-    RAISE EXCEPTION 'kill switch: an operator label is required: 1 to 200 characters, not blank, no API key'
+    RAISE EXCEPTION 'kill switch: an operator label is required: 1 to 200 characters, not blank, no API key or long token'
       USING ERRCODE = 'check_violation';
   END IF;
   IF current_setting('transaction_isolation') <> 'read committed' THEN
@@ -191,10 +196,19 @@ BEGIN
   END IF;
   INSERT INTO public.kill_switch_locks (scope_key) VALUES (lock_key) ON CONFLICT DO NOTHING;
   PERFORM 1 FROM public.kill_switch_locks l WHERE l.scope_key = lock_key FOR UPDATE;
-  SELECT s.* INTO cur FROM public.kill_switches s
-    WHERE s.scope = p_scope AND s.org_id IS NOT DISTINCT FROM p_org
-      AND s.api_key_id IS NOT DISTINCT FROM p_api_key
-    ORDER BY s.seq DESC LIMIT 1;
+  -- One branch per scope, with plain equalities: each reads the end of one index range
+  -- (IS NOT DISTINCT FROM would scan every org's history while the lock is held).
+  IF p_scope = 'global' THEN
+    SELECT s.* INTO cur FROM public.kill_switches s WHERE s.scope = 'global'
+      ORDER BY s.seq DESC LIMIT 1;
+  ELSIF p_scope = 'org' THEN
+    SELECT s.* INTO cur FROM public.kill_switches s WHERE s.scope = 'org' AND s.org_id = p_org
+      ORDER BY s.seq DESC LIMIT 1;
+  ELSE
+    SELECT s.* INTO cur FROM public.kill_switches s
+      WHERE s.scope = 'api_key' AND s.org_id = p_org AND s.api_key_id = p_api_key
+      ORDER BY s.seq DESC LIMIT 1;
+  END IF;
   IF coalesce(cur.state, 'off') = p_state THEN
     RETURN cur;
   END IF;

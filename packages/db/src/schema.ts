@@ -1710,23 +1710,23 @@ export const policies = pgTable(
 );
 
 /**
- * A short note kept for ever in an append-only row: not blank (tab, line breaks, no-break and
- * zero-width spaces count as blank), bounded, and never an API key (issue #298). The same rule
- * as `kill_switch_note_ok()` of migration 0037, which the setters apply before anything else.
+ * A short note kept for ever in an append-only row: `kill_switch_note_ok()` of migration 0037
+ * (not blank once whitespace, control and invisible characters are removed; bounded; no API key
+ * and no long token, issue #298). One rule for both columns and for the setters.
  */
 const killSwitchNote = (col: AnyPgColumn, name: string, max: number) =>
   check(
     `kill_switches_${name}_note`,
-    sql`char_length(${col}) <= ${sql.raw(String(max))}
-      AND btrim(${col}, U&' \\0009\\000A\\000D\\00A0\\200B\\FEFF') <> ''
-      AND ${col} !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}'`,
+    sql`${col} IS NULL OR kill_switch_note_ok(${col}, ${sql.raw(String(max))})`,
   );
 
 /**
  * Every change of a kill switch (ADR-008 §2.5), append-only: the state of a switch is its latest
  * row by `seq`. No runtime role inserts: rows are written by `set_kill_switch()` (a user of the
  * session's org) and `set_global_kill_switch()` (the operator) only. A tenant reads the `org`
- * and `api_key` rows of the orgs it can see, never a `global` row.
+ * and `api_key` rows of the orgs it can see, never a `global` row, and never the column `seq`:
+ * it is one counter for the whole table, so its gaps would count other orgs' and the operator's
+ * changes. A tenant session selects the other columns by name and orders by `occurred_at`.
  */
 export const killSwitches = pgTable(
   "kill_switches",
