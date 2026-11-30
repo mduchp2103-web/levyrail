@@ -116,7 +116,13 @@ export const cmsPublishAdapter: Adapter = {
         ]
       : [],
 
-  /** Exactly one write, never retried (hard rule 5). */
+  /**
+   * Exactly one write, never retried (hard rule 5). This is only step D3 of a dispatch. The
+   * caller keeps every safeguard around it (ADR-001a, ADR-001c): the draft is read and its
+   * version compared with the approved snapshot first (rule 4: a change is INVALIDATED), the
+   * attempt is committed **before** this call, the job's claim is checked again right before
+   * it, and no transaction is open while it runs. `detail` goes to the attempt record only.
+   */
   execute: async (ctx) => {
     const call = usable(ctx, "cms_writer");
     // Nothing was sent, so "failed" is true.
