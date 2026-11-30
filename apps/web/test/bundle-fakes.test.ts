@@ -34,6 +34,8 @@ it("the production bundle contains the screens and none of the fakes", async () 
     ["fake-api.ts", "fake: no action"],
     ["fake-api.ts", "no per-post fee"],
     ["fake-account.ts", "fake-secret-"],
+    ["dev/fake-client.ts", "FAKE DATA"],
+    ["dev/fake-client.ts", "Sample workspace (fake data)"],
   ];
   for (const [file, marker] of markers) {
     expect(source(file)).toContain(marker);
