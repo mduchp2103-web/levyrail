@@ -153,9 +153,12 @@ its own table-driven tests.
   `created_at`. Unique `(org_id, version)`; `version >= 1`; `jsonb_typeof(document) = 'object'`;
   `pg_column_size(document) <= 131072` as a backstop (the 64 KiB canonical limit is checked in
   code).
-- **Version assigned by the database.** A `BEFORE INSERT` trigger takes
-  `pg_advisory_xact_lock` on the org, sets `version = coalesce(max(version), 0) + 1` for that
-  org and `created_at = now()`; a version supplied by the caller is ignored.
+- **Version assigned by the database.** A `BEFORE INSERT` trigger increments the org's row in
+  `policy_heads` (`org_id` primary key, `version`; no grant to any runtime role) under its row
+  lock, sets `version` from it and `created_at = now()`; a version supplied by the caller is
+  ignored. No advisory lock: anyone can take one, so a tenant could stall another org's publish
+  (independent review of S2; the lesson of 0027). Under REPEATABLE READ or SERIALIZABLE a
+  concurrent publish fails with a serialization error; publishing runs in READ COMMITTED.
 - **Tenant.** RLS: `USING (app_org_visible(org_id))`, `WITH CHECK (org_id =
 app_current_org_id())` — an agency session can read its clients' policies but **cannot write
   one**. The author must be a user of exactly that org (strict check, NULL-safe, as
@@ -169,18 +172,30 @@ app_current_org_id())` — an agency session can read its clients' policies but 
   `policy_version` set ⇒ `(org_id, policy_version)` exists in `policies`; `policy_version`
   null ⇒ `policy_decision = 'REQUIRE_APPROVAL'` (no policy means approval, ADR-008 §2.1), so
   an `ALLOW` or `DENY` always names the version that produced it.
+- **Current version** (ADR-008 §2.2 "the active version at that moment"): on insert,
+  `policy_version` equals the org's `policy_heads.version`, and is null exactly when the org has
+  no policy. A stale version cannot decide, and "no policy" cannot be claimed once one exists.
+  An app session is refused first for an org it cannot see, with the row-level-security error.
+- **Settled where it is created** (ADR-008 §2.2, §4 rule 3): at commit of the transaction that
+  inserts it, an `ALLOW` action is no longer `PENDING` and a `DENY` action is `DENIED` (deferred
+  constraint). For both, the only event accepted from `PENDING` is the decision itself: they
+  never end `REJECTED`, `CANCELLED` or `EXPIRED` in its place.
 - `check_action_event_evidence` (deferred, at commit), replacing the `AUTHORIZED` rule of
   ADR-001a §1:
   - `→ AUTHORIZED` with `source = 'policy'`: the action's `policy_decision` is `ALLOW`, the
     actor is `system`, and it is the action's first authorization event;
   - `→ AUTHORIZED` with any other source: an `approve` row on the action's snapshot hash
     (as today) **and** `policy_decision = 'REQUIRE_APPROVAL'`;
-  - `→ DENIED`: `source = 'policy'` and `policy_decision = 'DENY'`.
+  - `→ DENIED`: `source = 'policy'`, the actor is `system`, and `policy_decision = 'DENY'`.
 - `check_approval`: refuses an approval row for an action whose `policy_decision` is not
   `REQUIRE_APPROVAL`.
-- `api_keys_scopes_known` gains `policies:write` and `kill_switch:write`;
-  `api_keys_decide_needs_user` is extended so that both need `user_id`, like
-  `approvals:decide`.
+- **Scopes `policies:write` and `kill_switch:write` are not in this slice** (changed 30/11).
+  ADR-008 gives them to a person (they need `user_id`, like `approvals:decide`). An existing
+  test (`apps/api/test/openapi-routes.test.ts`) builds an agent key holding every scope of
+  `API_KEY_SCOPES` except `approvals:decide`, so adding two person-only scopes turns it red, and
+  no existing test is edited without a decision (rule 9; question in the issue "Câu hỏi founder
+  30/11–2/12"). The scopes and their constraint come in their own small migration, with the
+  routes that need them (A6).
 
 ### 4.2 Tests (new file `packages/db/test/policies.pg.test.ts`)
 
@@ -204,8 +219,16 @@ app_current_org_id())` — an agency session can read its clients' policies but 
 7. `REQUIRE_APPROVAL`: the existing approval path is unchanged (LEV-002 suite passes with no
    test file edited); `AUTHORIZED` with source `policy` fails at commit.
 8. A new policy version does not change `policy_version` of existing actions.
-9. Scopes: a key with `policies:write` or `kill_switch:write` and no user is refused; an agent
-   key cannot hold them.
+9. (Moved with the scopes to their own slice: a key with `policies:write` or
+   `kill_switch:write` and no user is refused; an agent key cannot hold them.)
+10. Current version: a stale, future or foreign version number is refused; a null version is
+    refused once the org has a policy; after a publish the next action must name the new
+    version and older actions keep theirs; an insert for an invisible org gets only the
+    row-level-security error.
+11. Settled: an `ALLOW` or `DENY` action left `PENDING` at commit is refused; so is one whose
+    first event is `REJECTED`, `CANCELLED` or `EXPIRED`.
+12. Lock: a tenant holding every lock it can take (the guessed advisory key included) does not
+    delay another org's publish; the runtime role cannot read, lock or write `policy_heads`.
 
 ## 5. S3 — kill switch (`0026_kill_switches`)
 
