@@ -38,6 +38,44 @@ const OUTCOME_LEVELS: Record<ExecutionStatus, readonly (typeof EVIDENCE_LEVELS)[
   UNKNOWN: ["self_reported"],
 };
 
+type VerificationStatus = (typeof VERIFICATION_STATUS_VALUES)[number];
+type EvidenceLevel = (typeof EVIDENCE_LEVELS)[number];
+
+/**
+ * What the axes and the evidence level may say together, as one list of problems (empty when all is
+ * well); the status and the receipt both use it, so they cannot disagree (ADR-007 §2.8):
+ * - hard rule 6: `verified` rests on a VERIFIED verification and on nothing else, so a
+ *   self-reported result is never shown as verified;
+ * - verification is about an executed effect (`actions_verification_needs_execution`, issue
+ *   #193): with the rule above, `verified` is never shown on an action that did not succeed;
+ * - the other levels follow the outcome as the database derives them (`action_evidence_level`):
+ *   none before there is one, and `observed` only for an outcome Levyrail saw itself.
+ */
+export const evidenceProblems = (
+  axes: { execution: ExecutionStatus; verification: VerificationStatus },
+  level: EvidenceLevel | null,
+  /** Where the verification axis is in the object that is being checked. */
+  verificationPath: string[] = ["status", "verification"],
+): { message: string; path: string[] }[] => {
+  const problems: { message: string; path: string[] }[] = [];
+  if ((level === "verified") !== (axes.verification === "VERIFIED"))
+    problems.push({
+      message: "evidence_level is verified exactly when verification is VERIFIED",
+      path: ["evidence_level"],
+    });
+  if (axes.verification !== "NOT_CHECKED" && axes.execution !== "SUCCEEDED")
+    problems.push({
+      message: "a verification status other than NOT_CHECKED needs execution SUCCEEDED",
+      path: verificationPath,
+    });
+  if (level !== null && level !== "verified" && !OUTCOME_LEVELS[axes.execution].includes(level))
+    problems.push({
+      message: "evidence_level does not fit the execution status",
+      path: ["evidence_level"],
+    });
+  return problems;
+};
+
 const Axes = z
   .object({
     authorization: z.enum(AUTHORIZATION_STATUS_VALUES),
@@ -72,27 +110,10 @@ export const ActionStatusV1 = z
     message: "an action with a CMS target is managed",
     path: ["execution_mode"],
   })
-  // Hard rule 6: `verified` rests on a VERIFIED verification and on nothing else, so a
-  // self-reported result is never shown as verified (ADR-007 §2.8).
-  .refine((a) => (a.evidence_level === "verified") === (a.status.verification === "VERIFIED"), {
-    message: "evidence_level is verified exactly when verification is VERIFIED",
-    path: ["evidence_level"],
-  })
-  // Verification is about an executed effect (actions_verification_needs_execution, issue #193):
-  // with the rule above, `verified` is never shown on an action that did not succeed (ADR-007 §2.8).
-  .refine((a) => a.status.verification === "NOT_CHECKED" || a.status.execution === "SUCCEEDED", {
-    message: "a verification status other than NOT_CHECKED needs execution SUCCEEDED",
-    path: ["status", "verification"],
-  })
-  // The other levels follow the outcome, as the database derives them (action_evidence_level):
-  // none before there is one, and `observed` only for an outcome Levyrail saw itself.
-  .refine(
-    (a) =>
-      a.evidence_level === null ||
-      a.evidence_level === "verified" ||
-      OUTCOME_LEVELS[a.status.execution].includes(a.evidence_level),
-    { message: "evidence_level does not fit the execution status", path: ["evidence_level"] },
-  );
+  .superRefine((a, ctx) => {
+    for (const problem of evidenceProblems(a.status, a.evidence_level))
+      ctx.addIssue({ code: "custom", ...problem });
+  });
 export type ActionStatusV1 = z.infer<typeof ActionStatusV1>;
 
 /** An opaque cursor: base64url, as the server writes it. */
