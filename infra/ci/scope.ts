@@ -167,23 +167,26 @@ function full(graph: Graph, reason: string): Plan {
 }
 
 export function plan(files: readonly string[], graph: Graph): Plan {
-  const code = files.filter((f) => f !== "" && !DOCS.test(f) && !f.startsWith("sdks/python/"));
-  const python = files.some((f) => f.startsWith("sdks/python/"));
-  if (code.length === 0 && !python && files.every((f) => f === "" || DOCS.test(f)))
+  const named = files.filter((f) => f !== "");
+  const code = named.filter((f) => !DOCS.test(f) && !f.startsWith("sdks/python/"));
+  const python = named.some((f) => f.startsWith("sdks/python/"));
+  // Documents and shared files that a package reads count as a change of that package, also when
+  // nothing else changed (review of #444, F1).
+  const read = new Set<string>();
+  for (const f of named) {
+    for (const [d, extra] of graph.inputs) {
+      for (const x of extra) if (f === x || f.startsWith(`${x}/`)) read.add(d);
+    }
+  }
+  if (code.length === 0 && !python && read.size === 0)
     return { mode: "skip", reason: "docs only", checkDirs: [], testDirs: [], needsPg: false };
   for (const f of code) {
     if (f.startsWith("infra/ci/")) return full(graph, `the CI scope itself changed: ${f}`);
     if (!PACKAGE_FILE.test(f)) return full(graph, `a file outside every package: ${f}`);
     if (owner(graph.dirs, f) === "") return full(graph, `a file in no known package: ${f}`);
   }
-  const touched = new Set<string>();
+  const touched = new Set<string>(read);
   for (const f of code) touched.add(owner(graph.dirs, f));
-  // Documents and shared files that a package reads count as a change of that package.
-  for (const f of files) {
-    for (const [d, extra] of graph.inputs) {
-      for (const x of extra) if (f === x || f.startsWith(`${x}/`)) touched.add(d);
-    }
-  }
   if (code.some((f) => CORE.test(f)))
     for (const s of SAFETY) if (graph.dirs.includes(s)) touched.add(s);
   const affected = closure(graph, touched);

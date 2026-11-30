@@ -129,6 +129,14 @@ describe("the plan", () => {
     expect(p.checkDirs).toEqual(["apps/web", "infra"]);
   });
 
+  it("a change that only touches a document a package reads still checks that package (review F1)", () => {
+    const p = plan(["docs/lev-005/deploy-spec.md"], g());
+    expect(p.mode).toBe("filtered");
+    expect(p.checkDirs).toEqual(["infra"]);
+    // a document nobody reads stays a docs-only change
+    expect(plan(["docs/other.md"], g()).mode).toBe("skip");
+  });
+
   it("files outside every package, and the scope itself, run everything", () => {
     for (const f of [
       "pnpm-lock.yaml",
