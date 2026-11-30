@@ -18,6 +18,7 @@ No migration: types and checks are registries in code (ADR-006 §2.1).
 | A4.1  | Canonical payload rules, the `levyrail.action.v1` snapshot, digest and propose fingerprint   | —      |
 | A4.2  | Adapter interface, registry, the `custom` adapter, the `http.request` adapter (pure parts)   | —      |
 | A4.3  | `http_check`: the bounded anonymous read, its evidence, `observe_result` of `http.request`   | `core` |
+| A4.3a | Migration: the verification plan of an action in the database (§5a). Before A4.3             | `core` |
 | A4.4  | The `cms.publish_post` wrapper; the worker calls the registry (LEV-002/003 suites unchanged) | `core` |
 
 ## 2. Canonical payload and snapshot (A4.1)
@@ -212,7 +213,10 @@ so that policy can decide on the target and an approver can read it.
 - **Closed shape.** Any other key, at any level, is refused. There is no header, cookie, token
   or body field: a secret has no place to go, so none is stored or hashed.
 - `url` and `verification.url`: parsed by the WHATWG URL rules; scheme `https` only; no
-  userinfo; no fragment; at most 2 048 characters. The canonical value is the parser's `href`
+  userinfo; no fragment; **no query string** (changed 30/11, issue #298: a query is where API
+  keys and signed tokens travel, and the URL is hashed, shown to the approver and kept in
+  append-only rows and on the receipt; what the request asks for goes in `summary`, and
+  `body_sha256` binds the body); at most 2 048 characters. The canonical value is the parser's `href`
   (host lower-cased, IDN as punycode, default port dropped). Nothing else is rewritten: a URL
   that needs repair is refused.
 - `verification.url` additionally: the host is a DNS name (an IP literal and `localhost` are
@@ -272,6 +276,41 @@ above the cap → `unknown`, never `fail`; no `Authorization` or `Cookie` header
 evidence never contains the body or the expected text; a `custom.*` action and an
 `http.request` without `verification` never reach `VERIFIED`; tenant A's check never reads a
 URL from tenant B's snapshot.
+
+## 5a. The verification plan in the database (A4.3a, added 30/11)
+
+Found while preparing A4.3: the evidence rule of migration 0015 (`check_verification_event`)
+names two checks. `VERIFIED` needs a passing `rest_readback` row **and** a passing `public_url`
+row. A generic action verified by `http_check` could therefore never be `VERIFIED`, and
+loosening the rule in code would be exactly the hole rule 6 forbids. The database has to know
+which checks were planned, and the plan has to be what was approved.
+
+- `actions.planned_checks text[]` (nullable; set at insert; immutable through `guard_actions`):
+  the names of the checks of the adapter's `verification_plan` for the approved snapshot, in
+  order, without duplicates, each matching `^[a-z][a-z0-9_]{0,63}$`, at most 8. An empty array
+  means "this action cannot be verified".
+  - `cms_post` rows written by the WordPress path: `{rest_readback, public_url}` from A4.4 on.
+  - **Existing rows and rows that leave it null keep the rule of 0015 unchanged** (null = the
+    two WordPress checks), so no existing row or test changes meaning.
+- `check_verification_event` (replaced, same error texts for the cases 0015 knew):
+  - `VERIFIED`: every planned check has a `pass` row of this verify job, no row of the job is
+    `fail`, and the plan is not empty. An action with an empty plan can never be `VERIFIED`.
+  - `FAILED`: at least one row of the job is `fail` (unchanged).
+  - `UNKNOWN`: no `fail`, and not every planned check passed (unchanged in meaning).
+  - A result row whose check is not in the plan does not count towards `VERIFIED`.
+- The plan is derived from the snapshot by the adapter at propose and written by the propose
+  code; the snapshot hash already binds the declared checks (rule 4), so a plan that names a
+  check the snapshot does not declare is the propose code's bug, caught by the route's tests
+  (two tenants) and by C4's `tests/critical`.
+- Receipts and `evidence_level` are unchanged: `verified` still needs `VERIFIED` and execution
+  `SUCCEEDED` (0024, 0028).
+
+Tests (`packages/db/test/planned-checks.pg.test.ts`, real PostgreSQL, two tenants): a null plan
+behaves exactly as 0015 (the LEV-003 suites pass unchanged); `{http_check}` with one passing
+row → `VERIFIED`; with a passing `public_url` row instead → refused; an empty plan → never
+`VERIFIED`, whatever rows exist; a plan of two with one pass → `UNKNOWN` only; a `fail` row →
+`FAILED` only; the column is immutable (also for the owner with the session flag); a malformed
+or duplicate check name is refused; rows of another job or another tenant's action do not count.
 
 ## 6. `cms.publish_post` wrapper (A4.4)
 
