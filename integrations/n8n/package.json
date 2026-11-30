@@ -1,0 +1,27 @@
+{
+  "name": "n8n-nodes-levyrail",
+  "version": "0.0.0",
+  "private": true,
+  "description": "n8n node for Levyrail: propose an action before an agent does it, ask for permission to execute, report the result, read the receipt.",
+  "keywords": [
+    "n8n-community-node-package",
+    "levyrail"
+  ],
+  "main": "index.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && cp src/nodes/Levyrail/levyrail.svg dist/nodes/Levyrail/",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/LevyrailApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/Levyrail/Levyrail.node.js"
+    ]
+  }
+}
