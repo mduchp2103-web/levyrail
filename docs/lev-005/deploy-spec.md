@@ -27,9 +27,11 @@ One `Dockerfile` (`infra/docker/Dockerfile`, build context = repository root) wi
 `worker`, `tools`:
 
 - base: `node:24-bookworm-slim` (`.nvmrc` is 24); `corepack`-pinned pnpm from `packageManager`;
-  `pnpm install --frozen-lockfile` for the selected workspace and its dependencies only (the API
-  image has no worker code and the worker image no API code; `tools` has `apps/migrate`, the seed
-  and the probe);
+  `pnpm install --frozen-lockfile --prod` for the selected app and its workspace dependencies only
+  (checked on 30/11: with that install and `tsx`, the `api`, `worker` and `migrate` entry points
+  all load and reach their own configuration check). The directories of the other apps are deleted
+  from the final stage, so the API image carries no worker code and the worker image no API code;
+  `tools` has `apps/migrate`, the seed and the probe;
 - `tsx` is a dependency of the image (root devDependency today); `CMD` runs
   `tsx apps/<app>/src/main.ts`. The entry points are the existing ones; `apps/api/src/main.ts` is
   PR #238 (C2): the `api` target is merged only after it;
