@@ -31,7 +31,7 @@ function stagesOf(text: string): Stage[] {
 
 // One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
 // so the last stage of the file is what Render builds, and Compose builds the same file.
-const FILES: Record<string, { app: string; pkg: string; infra: string[] }> = {
+const FILES: Record<string, { app: string; pkg: string; infra: string[]; infraFilter?: string }> = {
   api: {
     app: "api",
     pkg: "@levyrail/api",
@@ -43,11 +43,16 @@ const FILES: Record<string, { app: string; pkg: string; infra: string[] }> = {
     infra: ["/app/infra/package.json", "/app/infra/node_modules"],
   },
   // The migration job (its CMD) and the scripts of infra/ that run in the same image.
-  tools: { app: "migrate", pkg: "@levyrail/migrate", infra: ["/app/infra"] },
+  tools: {
+    app: "migrate",
+    pkg: "@levyrail/migrate",
+    infra: ["/app/infra"],
+    infraFilter: "@levyrail/infra...",
+  },
 };
 
 describe("infra/docker/*.Dockerfile", () => {
-  for (const [name, { app, pkg, infra: infraSources }] of Object.entries(FILES))
+  for (const [name, { app, pkg, infra: infraSources, infraFilter }] of Object.entries(FILES))
     describe(`${name}.Dockerfile`, () => {
       const text = read(`infra/docker/${name}.Dockerfile`);
       const stages = stagesOf(text);
@@ -60,7 +65,7 @@ describe("infra/docker/*.Dockerfile", () => {
       it("installs production dependencies of its own package and tsx, from the lockfile", () => {
         const lines = install?.lines ?? [];
         const at = lines.findIndex((l) => l.startsWith("RUN pnpm install"));
-        const base = `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "@levyrail/infra"`;
+        const base = `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "${infraFilter ?? "@levyrail/infra"}"`;
         if (name === "tools") {
           // The image carries the scripts of infra/ it runs, not its tests, images or backup scripts.
           expect(lines[at]).toBe(`${base} \\`);

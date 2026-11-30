@@ -3,8 +3,9 @@
 // Slack) a failed cron run, so a breached rule reaches the founder with no provider of ours.
 // Reads only: GET /health and GET /ready. Prints rule ids and fixed messages, never a URL, a
 // header or a response body.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { RuntimeEnvError, checkRuntimeEnv } from "@levyrail/contracts";
 
 export type Severity = "critical" | "warning";
@@ -38,15 +39,25 @@ export class ProbeError extends Error {
   override readonly name = "ProbeError";
 }
 
+/** An operator the code does not know is never satisfied (parseRules refuses it earlier). */
+function satisfied(op: Rule["op"], got: number, threshold: number): boolean {
+  switch (op) {
+    case "equals":
+      return got === threshold;
+    case "at_most":
+      return got <= threshold;
+    default:
+      return false;
+  }
+}
+
 /** Pure: enabled rules against observations. A source that was not seen or not usable is a breach. */
 export function evaluate(rules: readonly Rule[], seen: Observations): Breach[] {
   const breaches: Breach[] = [];
   for (const rule of rules) {
     if (!rule.enabled) continue;
     const got = seen[rule.source];
-    const ok =
-      typeof got === "number" &&
-      (rule.op === "equals" ? got === rule.threshold : got <= rule.threshold);
+    const ok = typeof got === "number" && satisfied(rule.op, got, rule.threshold);
     if (!ok) breaches.push({ id: rule.id, severity: rule.severity, message: rule.message });
   }
   return breaches;
@@ -57,6 +68,28 @@ export interface ObserveOptions {
   /** Milliseconds, monotonic. Injected in tests; never a sleep. */
   readonly clock?: () => number;
   readonly timeoutMs?: number;
+}
+
+/** The most of an answer the probe reads: /health and /ready are a few hundred bytes. */
+export const MAX_BODY_BYTES = 64 * 1024;
+
+/** The body as text, or null when it is longer than `max` bytes (the rest is never read). */
+async function readCapped(res: Response, max: number): Promise<string | null> {
+  if (res.body === null) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 async function get(
@@ -72,10 +105,10 @@ async function get(
       signal: AbortSignal.timeout(o.timeoutMs),
       headers: { accept: "application/json" },
     });
-    const text = await res.text();
+    const text = await readCapped(res, MAX_BODY_BYTES);
     let json: unknown = null;
     try {
-      json = JSON.parse(text);
+      json = text === null ? null : JSON.parse(text);
     } catch {
       json = null; // not JSON: nothing is read from it
     }
@@ -123,10 +156,55 @@ export function probeUrl(env: Readonly<Record<string, string | undefined>>): URL
   return url;
 }
 
+/**
+ * The rules file, checked at run time: a typo must not turn a rule into one that passes during an
+ * outage (an unknown operator, `enabled` as a string, an enabled rule on a source the probe cannot
+ * observe, a disabled rule that does not say what it waits for).
+ */
 export function parseRules(text: string): Rule[] {
-  const doc = JSON.parse(text) as { version?: unknown; rules?: unknown };
+  let doc: { version?: unknown; rules?: unknown };
+  try {
+    doc = JSON.parse(text) as { version?: unknown; rules?: unknown };
+  } catch {
+    throw new ProbeError("rules.json: not JSON");
+  }
   if (doc.version !== 1 || !Array.isArray(doc.rules)) throw new ProbeError("rules.json: bad shape");
-  return doc.rules as Rule[];
+  const seen = new Set<string>();
+  const rules: Rule[] = [];
+  for (const [i, raw] of doc.rules.entries()) {
+    const r = raw as Partial<Record<keyof Rule, unknown>> | null;
+    const at = `rules.json: rule ${String(i)}`;
+    if (r === null || typeof r !== "object") throw new ProbeError(`${at} is not an object`);
+    if (typeof r.id !== "string" || r.id === "" || seen.has(r.id))
+      throw new ProbeError(`${at}: id missing or repeated`);
+    seen.add(r.id);
+    const here = `rules.json: rule ${r.id}`;
+    if (r.severity !== "critical" && r.severity !== "warning")
+      throw new ProbeError(`${here}: severity must be critical or warning`);
+    if (typeof r.enabled !== "boolean")
+      throw new ProbeError(`${here}: enabled must be true or false`);
+    if (r.op !== "equals" && r.op !== "at_most")
+      throw new ProbeError(`${here}: op must be equals or at_most`);
+    if (typeof r.threshold !== "number" || !Number.isFinite(r.threshold))
+      throw new ProbeError(`${here}: threshold must be a number`);
+    if (typeof r.source !== "string" || typeof r.message !== "string" || r.message === "")
+      throw new ProbeError(`${here}: source and message are required`);
+    if (r.enabled && !(OBSERVABLE as readonly string[]).includes(r.source))
+      throw new ProbeError(`${here}: enabled, but the probe cannot observe its source`);
+    if (!r.enabled && (typeof r.needs !== "string" || r.needs === ""))
+      throw new ProbeError(`${here}: disabled without the reason in "needs"`);
+    rules.push({
+      id: r.id,
+      severity: r.severity,
+      enabled: r.enabled,
+      source: r.source,
+      op: r.op,
+      threshold: r.threshold,
+      ...(typeof r.needs === "string" ? { needs: r.needs } : {}),
+      message: r.message,
+    });
+  }
+  return rules;
 }
 
 export interface ProbeResult {
@@ -144,12 +222,19 @@ export async function runProbe(
   checkRuntimeEnv(env); // a development allowance on a production probe is refused, even empty
   const seen = await observe(probeUrl(env), options);
   const breaches = evaluate(rules, seen);
+  // A rule that is off must be visible: "ok" must not read as full coverage.
+  const off = rules.filter((r) => !r.enabled).map((r) => r.id);
+  const notWatched =
+    off.length === 0 ? [] : [`NOT watched, needs code elsewhere: ${off.join(", ")}`];
   const lines =
     breaches.length === 0
-      ? ["probe ok"]
+      ? [
+          `probe ok (${String(rules.length - off.length)} rules checked${off.length === 0 ? "" : `; ${notWatched[0] ?? ""}`})`,
+        ]
       : [
           `probe: ${String(breaches.length)} alert(s): ${breaches.map((b) => b.id).join(", ")}`,
           ...breaches.map((b) => `[${b.severity}] ${b.id}: ${b.message}`),
+          ...notWatched,
         ];
   return { breaches, exitCode: breaches.length === 0 ? 0 : 1, lines };
 }
@@ -160,7 +245,17 @@ export function probeDiagnostic(e: unknown): string {
   return "probe stopped: unexpected error (details withheld)";
 }
 
-if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
+/** True when this file is the script being run, also through a symlink or a path that needs escaping. */
+export function isMain(argv1: string | undefined, moduleUrl: string): boolean {
+  if (argv1 === undefined) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(moduleUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain(process.argv[1], import.meta.url)) {
   const rulesPath = resolve(import.meta.dirname, "rules.json");
   Promise.resolve()
     .then(() => runProbe(process.env, parseRules(readFileSync(rulesPath, "utf8"))))
