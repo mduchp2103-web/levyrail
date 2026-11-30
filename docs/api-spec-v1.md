@@ -187,6 +187,21 @@ adding an enum value; making an optional request field required; changing a type
 meaning of a status or of a field, or the set of status codes of an operation. A PR that touches
 the contract after 8 December carries the label `api-v1-freeze`.
 
+**How the freeze is checked.** At the tag, `apps/api/openapi.json` is copied to
+`apps/api/openapi.v1.frozen.json`. From then on `tests/contract/freeze.test.ts` compares the
+current document with that copy (`breakingChanges` in `tests/contract/freeze.ts`) and fails on
+anything the rules above forbid: a removed path, method, field or enum value, a new required
+request field, a field a response no longer always has, a type, format or limit that changed in the
+direction a client depends on, a new status code, a changed scope, a security scheme that is
+removed or sends the credential another way (`type`, `scheme`, `in`, `name`), and a response header
+that is removed, changes type or is no longer always present. It judges each schema in the
+direction it is used (a request may accept more, never less; a response may send more, never
+less), so a new optional request field and a new response field pass. Only a `planned` operation
+may become `implemented`. The checker reads only `$ref` into `#/components/schemas`: any other
+reference (a shared response, parameter, header or request body), or a reference to a schema that is
+not in the document, makes it stop with an error instead of reading the target as empty; the
+document is written out in full until the checker is extended.
+
 **Open sets.** An enum cannot grow after the freeze, so five sets are open from the start: the
 problem `code`, the cost-line `kind`, the cost `basis`, the verification `check` and the action
 `type`. Their documented values are listed, a new value is **not** a breaking change, and a client
