@@ -1,0 +1,464 @@
+// LEV-014: what the independent review of the OpenAPI document (30/11, opus, fresh context) found,
+// as tests. Each group fails on the document before the fix and passes after. The document is
+// frozen on 7-8 Dec: after that none of this can change without /v2.
+import { Ajv2020 as Ajv } from "ajv/dist/2020.js";
+import { describe, expect, it } from "vitest";
+import {
+  type Operation,
+  loadDoc,
+  loadSpec,
+  operations,
+  reachableSchemas,
+  specTable,
+} from "./doc.js";
+
+type Obj = Record<string, unknown>;
+const doc = loadDoc();
+const spec = loadSpec();
+const ops = operations(doc, { legacy: false });
+const schemas = doc.components.schemas as Record<string, Obj>;
+const byId = (id: string): { method: string; path: string; op: Obj & Operation } => {
+  const found = ops.find((o) => o.op.operationId === id);
+  if (found === undefined) throw new Error(`no operation ${id}`);
+  return found as never;
+};
+const props = (name: string): Record<string, Obj> => (schemas[name]?.properties ?? {}) as never;
+const key = (o: { method: string; path: string }) => `${o.method} ${o.path}`;
+
+describe("the Problem component (blocking 1)", () => {
+  const problem = schemas.Problem as Obj;
+
+  it("names `code` as an open set: a plain string, because every code of §4.10 and §6.7 must pass", () => {
+    const code = (problem.properties as Record<string, Obj>).code as Obj;
+    expect(code.type).toBe("string");
+    for (const k of ["enum", "const", "pattern"]) expect(code, k).not.toHaveProperty(k);
+    expect(code["x-levyrail-open-set"]).toBe(true);
+  });
+
+  it("is open (a client ignores a member it does not know) and carries every member a problem has", () => {
+    expect(problem.additionalProperties).not.toBe(false);
+    for (const member of [
+      "type",
+      "title",
+      "status",
+      "code",
+      "retryable",
+      "detail",
+      "remediation",
+      "errors",
+      "scope",
+    ])
+      expect(problem.properties, member).toHaveProperty(member);
+    expect(problem.required).toEqual(["type", "title", "status", "code", "retryable"]);
+    expect((problem.properties as Record<string, Obj>).type).not.toHaveProperty("format");
+  });
+
+  it("lists no tax-era code anywhere in the document", () => {
+    const text = JSON.stringify(doc);
+    for (const gone of [
+      "quote_expired",
+      "quote_not_found",
+      "tax_quote_unavailable",
+      "idempotency_key_reused",
+      "unknown_asset",
+    ])
+      expect(text, gone).not.toContain(gone);
+  });
+
+  it("is the same open set in every schema an answer can reach, errors included", () => {
+    const answers = reachableSchemas(
+      doc,
+      ops.map((o) => o.op.responses),
+    );
+    const strict: string[] = [];
+    // the managed demo's components are strict on purpose; they are internal or the implemented
+    // routes of C1 (see the deferred flip to V1)
+    const demo = /^(Open|ProposeAction|Cancel|Decision|ActionStatusResponse|ActionReceipt$)/;
+    const walk = (node: unknown, where: string): void => {
+      if (Array.isArray(node)) {
+        node.forEach((n) => {
+          walk(n, where);
+        });
+        return;
+      }
+      if (typeof node !== "object" || node === null) return;
+      if ((node as Obj).additionalProperties === false) strict.push(where);
+      for (const v of Object.values(node)) walk(v, where);
+    };
+    for (const name of answers) if (!demo.test(name)) walk(schemas[name], name);
+    expect(strict).toEqual([]);
+  });
+});
+
+describe("no component refers to itself (a generator cannot type it)", () => {
+  it("has no cycle between components", () => {
+    for (const name of Object.keys(schemas))
+      expect(reachableSchemas(doc, schemas[name]), name).not.toContain(name);
+  });
+});
+
+describe("the open sets (spec §1.9): named by where they are, not by what the property is called", () => {
+  /** `Component.path.to[].property` of every schema marked as an open set, and the schema. */
+  const marked: { path: string; node: Obj }[] = [];
+  const walk = (node: unknown, path: string): void => {
+    if (Array.isArray(node)) {
+      node.forEach((n) => {
+        walk(n, path);
+      });
+      return;
+    }
+    if (typeof node !== "object" || node === null) return;
+    const o = node as Obj;
+    if (o["x-levyrail-open-set"] === true) marked.push({ path, node: o });
+    for (const [k, v] of Object.entries(o)) {
+      if (k === "properties")
+        for (const [p, s] of Object.entries(v as Obj)) walk(s, `${path}.${p}`);
+      else walk(v, k === "items" ? `${path}[]` : path);
+    }
+  };
+  for (const [name, s] of Object.entries(schemas)) walk(s, name);
+
+  it("lose their enum, their const and their pattern: a value added later must still pass", () => {
+    expect(marked.length).toBeGreaterThan(5);
+    for (const { path, node } of marked)
+      for (const k of ["enum", "const", "pattern"])
+        expect(node, `${path} ${k}`).not.toHaveProperty(k);
+  });
+
+  it("are exactly these paths, and no other property is quietly opened", () => {
+    expect([...new Set(marked.map((m) => m.path))].sort()).toEqual(
+      [
+        "ActionReceiptV1.type",
+        "ActionStatusV1.type",
+        "CostLineV1.kind",
+        "MoneyAmountV1.basis",
+        "Problem.code",
+        "ProposeGenericActionResponse.type",
+        "PublicReceiptV1.type",
+        "PublicReceiptV1.verification.checks[].check",
+        "UsageResponse.plan",
+        "ActionReceiptV1.verification.results[].check",
+      ].sort(),
+    );
+  });
+
+  it("keeps the kind of a key closed: agent or human", () => {
+    const text = JSON.stringify(schemas.ApiKeyV1);
+    expect(text).toContain('"const":"agent"');
+    expect(text).toContain('"const":"human"');
+    expect(text).not.toContain("x-levyrail-open-set");
+  });
+
+  it("makes the plan a plain string: a paid plan after the beta is a value, not a new contract", () => {
+    const plan = props("UsageResponse").plan as Obj;
+    expect(plan.type).toBe("string");
+    for (const k of ["const", "enum"]) expect(plan, k).not.toHaveProperty(k);
+  });
+});
+
+describe("who may call (blocking 3): the Kind column of §2 as security", () => {
+  const index = specTable(spec, "## 2. Endpoint index").flatMap((cells) =>
+    [...(cells[0] ?? "").matchAll(/`(GET|POST|PUT|PATCH|DELETE) (\/\S*?)`/g)].map((m) => ({
+      op: `${m[1] ?? ""} ${m[2] ?? ""}`,
+      kind: cells[1] ?? "",
+    })),
+  );
+
+  it("marks every operation with its Kind, the same as the spec says", () => {
+    expect(index.length).toBeGreaterThan(20);
+    for (const row of index) {
+      const found = ops.find((o) => key(o) === row.op);
+      expect(found, row.op).toBeDefined();
+      expect((found?.op as Obj)["x-levyrail-kind"], row.op).toBe(row.kind);
+    }
+  });
+
+  it("secures it as a key, a session, both or neither", () => {
+    for (const { method, path, op } of ops) {
+      const kind = (op as Obj)["x-levyrail-kind"];
+      const alts = ((op.security ?? []) as Record<string, unknown>[]).map((a) =>
+        Object.keys(a).join("+"),
+      );
+      const expected: Record<string, string[]> = {
+        agent: ["apiKey"],
+        human: ["apiKey", "sessionCookie"],
+        any: ["apiKey", "sessionCookie"],
+        session: ["sessionCookie"],
+        none: [],
+      };
+      const want = expected[String(kind)] ?? ["?"];
+      expect(new Set(alts), `${method} ${path}`).toEqual(new Set(want));
+    }
+  });
+
+  it("asks for the CSRF token of a cookie on every write, required only when a cookie is all there is", () => {
+    for (const { method, path, op } of ops) {
+      const security = (op.security ?? []) as Record<string, unknown>[];
+      const cookie = security.some((a) => "sessionCookie" in a);
+      const csrf = ((op.parameters ?? []) as Obj[]).find((p) => p.name === "X-CSRF-Token");
+      const write = method !== "GET";
+      if (!(cookie && write)) {
+        expect(csrf, `${method} ${path} needs none`).toBeUndefined();
+        continue;
+      }
+      expect(csrf, `${method} ${path}`).toBeDefined();
+      expect(csrf?.in).toBe("header");
+      expect(csrf?.required, `${method} ${path}`).toBe(security.every((a) => "sessionCookie" in a));
+    }
+  });
+});
+
+describe("the status codes of an operation (should-fix 4): it cannot change after the freeze", () => {
+  // (`/health` is the liveness probe: it is not limited and answers nothing else)
+  const limited = ops.filter((o) => o.path !== "/health");
+
+  it("answers 429 on every v1 operation, with Retry-After", () => {
+    for (const { method, path, op } of limited) {
+      const r429 = (op.responses as Record<string, Obj>)["429"];
+      expect(r429, `${method} ${path}`).toBeDefined();
+      expect(r429?.headers, `${method} ${path}`).toHaveProperty("Retry-After");
+    }
+  });
+
+  it("has a default answer that is a problem, for the status that is not listed (500, 503)", () => {
+    for (const { method, path, op } of limited) {
+      const d = (op.responses as Record<string, Obj>).default;
+      expect(d, `${method} ${path}`).toBeDefined();
+      expect(d?.content, `${method} ${path}`).toEqual({
+        "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } },
+      });
+    }
+  });
+
+  it("lists every status the error tables of §3.4, §4.1, §4.2 and §4.3 list", () => {
+    const sections: [string, string][] = [
+      ["### 3.4 `POST /v1/approvals/{action_id}/decision` — approve or reject", "decideApproval"],
+      ["### 4.1 `POST /v1/actions` — propose (generic)", "proposeAction"],
+      [
+        "### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute",
+        "issueExecutionToken",
+      ],
+      ["### 4.3 `POST /v1/actions/{id}/result` — report what happened", "reportActionResult"],
+    ];
+    for (const [heading, id] of sections) {
+      const statuses = specTable(spec, heading).flatMap((c) =>
+        /^[0-9]{3}( \/ [0-9]{3})*$/.test(c[0] ?? "") ? (c[0] ?? "").split(" / ") : [],
+      );
+      expect(statuses.length, heading).toBeGreaterThan(0);
+      const responses = Object.keys(byId(id).op.responses ?? {});
+      for (const s of statuses) expect(responses, `${id} ${s}`).toContain(s);
+    }
+  });
+
+  it("lists the status a text of the spec promises", () => {
+    // §4.4: no budget in that currency is 404 not_found; `currency` is a query parameter, so 400
+    const budget = byId("getBudget").op.responses as Record<string, unknown>;
+    expect(budget).toHaveProperty("404");
+    expect(budget).toHaveProperty("400");
+    // §6.5: 429 quota_exceeded with Retry-After on propose
+    const propose = byId("proposeAction").op.responses as Record<string, Obj>;
+    expect(propose["429"]?.headers).toHaveProperty("Retry-After");
+    expect(String(propose["429"]?.description)).toContain("quota_exceeded");
+    // §4.1: the 403 of propose names every code of the table
+    const forbidden = String(propose["403"]?.description);
+    for (const code of [
+      "forbidden_scope",
+      "wrong_principal_kind",
+      "execution_mode_not_allowed",
+      "kill_switch_active",
+      "account_locked",
+    ])
+      expect(forbidden, code).toContain(code);
+    // §6.1: a route that takes a key or a cookie can be sent both, which is refused
+    for (const id of ["getUsage", "getBudget", "decideApproval", "getSession"])
+      expect(
+        String(((byId(id).op.responses as Record<string, Obj>)["400"] ?? {}).description),
+        id,
+      ).toContain("ambiguous_credentials");
+  });
+});
+
+describe("the Idempotency-Key header (should-fix 5): an RFC 9651 string", () => {
+  const keyed = ops.filter((o) =>
+    ((o.op.parameters ?? []) as Obj[]).some((p) => p.name === "Idempotency-Key"),
+  );
+
+  it("is on the routes that create, and nowhere else", () => {
+    expect(keyed.map((o) => o.op.operationId).sort()).toEqual(
+      ["issueExecutionToken", "openWorkflow", "proposeAction", "reportActionResult"].sort(),
+    );
+  });
+
+  it("has a pattern that takes a quoted string and refuses a bare value", () => {
+    for (const o of keyed) {
+      const param = ((o.op.parameters ?? []) as Obj[]).find(
+        (p) => p.name === "Idempotency-Key",
+      ) as Obj;
+      const schema = param.schema as Obj;
+      expect(param.required).toBe(true);
+      const ajv = new Ajv({ strict: false });
+      const valid = ajv.compile(schema);
+      for (const good of [
+        '"8e03978e-40d5-43e8-bc93-6894a57f9324"',
+        '"a"',
+        '"a\\"b"',
+        '"a\\\\b"',
+        '"with space"',
+      ])
+        expect(valid(good), `${o.op.operationId} ${good}`).toBe(true);
+      for (const bad of [
+        "8e03978e",
+        '""',
+        '"open',
+        'close"',
+        '"a"b"',
+        '"tab\there"',
+        '"é"',
+        '"a\\nb"',
+        "",
+        ' "a"',
+        '"a" ',
+      ])
+        expect(valid(bad), `${o.op.operationId} ${JSON.stringify(bad)}`).toBe(false);
+      expect(valid(`"${"x".repeat(255)}"`)).toBe(true);
+      expect(valid(`"${"\\\\".repeat(255)}"`)).toBe(true); // 255 characters, 510 written
+    }
+  });
+});
+
+describe("the headers of an answer that the spec names (note 11)", () => {
+  const ok = (id: string) => (byId(id).op.responses as Record<string, Obj>)["200"] as Obj;
+
+  it("sets the cookies on a sign-in and never caches a public receipt", () => {
+    expect(ok("verifyMagicLink").headers).toHaveProperty("Set-Cookie");
+    expect(ok("getPublicReceipt").headers).toHaveProperty("Cache-Control");
+    expect(JSON.stringify(ok("getPublicReceipt").headers)).toContain("no-store");
+  });
+});
+
+describe("an optional body (should-fix 6)", () => {
+  it("is not `required`: the token route and the cancel route may be called with none", () => {
+    for (const id of ["issueExecutionToken", "cancelAction"])
+      expect((byId(id).op.requestBody as Obj).required, id).toBe(false);
+    for (const id of [
+      "proposeAction",
+      "reportActionResult",
+      "decideApproval",
+      "resolveUnknownAction",
+      "setKillSwitch",
+    ])
+      expect((byId(id).op.requestBody as Obj).required, id).toBe(true);
+  });
+});
+
+describe("the usage object of a result report (should-fix 8)", () => {
+  it("refuses a member that names a tenant or a user, in the document as the server does", () => {
+    const names: Obj[] = [];
+    const walk = (node: unknown): void => {
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+        return;
+      }
+      if (typeof node !== "object" || node === null) return;
+      if ("propertyNames" in node) names.push((node as Obj).propertyNames as Obj);
+      for (const v of Object.values(node)) walk(v);
+    };
+    walk(schemas.ReportResultRequest);
+    expect(names.length).toBeGreaterThan(0);
+    const ajv = new Ajv({ strict: false });
+    for (const propertyNames of names) {
+      const check = ajv.compile({ type: "object", propertyNames });
+      expect(check({ prompt_tokens: 1, output_tokens: 2 })).toBe(true);
+      for (const bad of ["org_id", "client_id", "agent_id", "user_id", "tenant", "tenant_id"])
+        expect(check({ [bad]: 1 }), bad).toBe(false);
+    }
+  });
+});
+
+describe("what a generator makes of it (should-fix 9)", () => {
+  it("names the item of a list instead of copying it", () => {
+    const items = (name: string) => (props(name).data ?? {}).items ?? {};
+    expect(items("ListActionsResponse")).toEqual({ $ref: "#/components/schemas/ActionStatusV1" });
+    expect(items("ListApiKeysResponse")).toEqual({ $ref: "#/components/schemas/ApiKeyV1" });
+  });
+
+  it("has the policy document as a component of its own, strict to send and open to read (spec §4.5)", () => {
+    expect(schemas).toHaveProperty("PolicyDocument");
+    expect(schemas.PolicyDocument?.additionalProperties).toBe(false);
+    expect(props("PublishPolicyRequest").document).toEqual({
+      $ref: "#/components/schemas/PolicyDocument",
+    });
+    // (a version, or "no version": the union's second variant has the document)
+    const version = (schemas.PolicyVersion?.anyOf as Obj[]).find(
+      (v) => "document" in (v.properties as Obj),
+    );
+    expect((version?.properties as Obj).document).toEqual({
+      $ref: "#/components/schemas/PolicyDocumentRead",
+    });
+    expect(schemas.PolicyDocumentRead?.additionalProperties).not.toBe(false);
+  });
+
+  it("has the cost of a receipt as named components, and the receipt itself", () => {
+    expect(schemas).toHaveProperty("ActionReceiptV1");
+    for (const name of ["CostV1", "CostLineV1", "CostTotalV1", "MoneyAmountV1"])
+      expect(schemas, name).toHaveProperty(name);
+    expect(props("ActionReceiptV1").cost).toEqual({ $ref: "#/components/schemas/CostV1" });
+  });
+
+  it("takes `limit` as an integer from 1 to 100 that defaults to 25", () => {
+    const limit = ((byId("listActions").op.parameters ?? []) as Obj[]).find(
+      (p) => p.name === "limit",
+    ) as Obj;
+    expect(limit.schema).toEqual({ type: "integer", minimum: 1, maximum: 100, default: 25 });
+  });
+});
+
+describe("the public projection (should-fix 10): internal variants can be removed", () => {
+  const internal = Object.entries(schemas)
+    .filter(([, s]) => s["x-levyrail-status"] === "internal")
+    .map(([n]) => n)
+    .sort();
+
+  it("marks the managed demo's components internal, and only those", () => {
+    expect(internal).toEqual([
+      "OpenWorkflowRequest",
+      "OpenWorkflowResponse",
+      "ProposeActionRequest",
+      "ProposeActionResponse",
+    ]);
+  });
+
+  it("leaves no dangling reference once internal operations, components and variants are dropped", () => {
+    const drop = new Set(internal.map((n) => `#/components/schemas/${n}`));
+    const strip = (node: unknown): unknown => {
+      if (Array.isArray(node))
+        return node
+          .filter(
+            (n) => !(typeof n === "object" && n !== null && drop.has(String((n as Obj).$ref))),
+          )
+          .map(strip);
+      if (typeof node !== "object" || node === null) return node;
+      return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, strip(v)]));
+    };
+    const paths: Record<string, Obj> = {};
+    for (const [p, item] of Object.entries(doc.paths)) {
+      const kept = Object.entries(item).filter(
+        ([, op]) => (op as unknown as Obj)["x-levyrail-status"] !== "internal",
+      );
+      if (kept.length > 0) paths[p] = Object.fromEntries(kept);
+    }
+    const publicDoc = strip({
+      paths,
+      components: {
+        schemas: Object.fromEntries(Object.entries(schemas).filter(([n]) => !internal.includes(n))),
+      },
+    }) as { paths: Obj; components: { schemas: Obj } };
+    const refs = JSON.stringify(publicDoc).match(/#\/components\/schemas\/[A-Za-z0-9_]+/g) ?? [];
+    for (const ref of refs)
+      expect(publicDoc.components.schemas, ref).toHaveProperty(ref.split("/").pop() ?? "");
+    // the delegated propose is still there, with one variant
+    const propose = (publicDoc.paths["/v1/actions"] as Obj).post as Obj;
+    expect(JSON.stringify(propose)).toContain("ProposeGenericActionRequest");
+    expect(JSON.stringify(propose)).not.toContain('ProposeActionRequest"');
+  });
+});
