@@ -9,7 +9,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@levyrail/contracts": "workspace:*"
+    "@levyrail/contracts": "workspace:*",
+    "tsx": "4.23.15"
   },
   "devDependencies": {
     "yaml": "^2.9.1"
