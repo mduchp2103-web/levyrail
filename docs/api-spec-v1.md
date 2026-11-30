@@ -305,8 +305,10 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    `axis`, `from`, `to`, `actor` (`kind`: `user`, `agent`, `system`), `source`, `reason`,
    `occurred_at`. On each axis the events go from its first status (`PENDING`, `NOT_STARTED`,
    `NOT_CHECKED`) one after the other, each leaving the status the previous one reached, to the
-   status the receipt shows. A later receipt is the earlier one plus events.
-5. **Approver identity** is `{user_id, display_name}` of the person who decided.
+   status the receipt shows. A later receipt is the earlier one plus events. The events are a
+   **history the database accepted** (rule 15): a receipt whose events tell another one is refused.
+5. **Approver identity** is `{user_id, display_name}` of the person who decided. `display_name`
+   is `null` when the stored name is not text a reader can be shown (rule 9).
 6. **The decision and the person.** `receipt_id` is `rcpt_` and the action id. An action is `DENIED`
    exactly when `policy.decision` is `DENY`; an `ALLOW` or a `DENY` has no approval (it was decided
    without a person); an approval is of **this** snapshot (`approval.snapshot_hash` equals
@@ -326,7 +328,10 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    managed one has no customer report and no token; a CMS target means managed.
 9. **Events** are each by an actor of kind `user`, `agent` or `system`; an event of a `user` names
    the user. A `reason` and a person's `display_name` are text a reader sees as it is stored (no
-   control character, no bidirectional override).
+   control character, no bidirectional override, not blank). A stored value that is not such text
+   is shown as `null`, never copied and never a reason to refuse the whole receipt (events are
+   append-only, so the row cannot be repaired). `source` and `snapshot.schema` are names the server
+   gives (lower-case ASCII), and the ids of a CMS post are printable ASCII without a space.
 10. **What authorizes, and what an authorization lets happen** (ADR-008 §2.2, migration 0028).
     `AUTHORIZED` (and `INVALIDATED`, which follows it) rests on an `approve` approval of this
     snapshot when the policy said `REQUIRE_APPROVAL`, and on **no** approval when it said `ALLOW`.
@@ -341,7 +346,10 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `UNKNOWN` or the action is open. While execution is `UNKNOWN` exactly one of
     `reconciliation_pending` and `manual_check_required` is true, and neither is true otherwise.
     Only a managed action is `QUEUED`, while `AUTHORIZED` or withdrawn after (`INVALIDATED`,
-    `CANCELLED`, `EXPIRED`). Attempts are numbered in order. An action that was denied, rejected,
+    `CANCELLED`, `EXPIRED`). A managed action has **one attempt, number 1, exactly when it was
+    dispatched** (the attempt is recorded as execution enters `DISPATCHING`, hard rule 5), and its
+    `outcome` is the one the dispatch recorded: `null` while it runs and when the worker was lost
+    before it could record one. There is never a second attempt. An action that was denied, rejected,
     expired, cancelled or invalidated before it ran has no cost line that holds money (`RESERVED`,
     `PENDING`): its hold was released or never taken.
 12. **The customer's report.** A delegated action that has started has its `token`, which is issued
@@ -349,14 +357,19 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     status shows (`succeeded` is `SUCCEEDED`, `failed` is `FAILED`; an `unknown` stays `UNKNOWN`
     until a person settles it, §4.7, or Levyrail's own read-back finds the effect, ADR-007 §2.4),
     and the report redeems the token. A report is the customer's word, so the evidence level is
-    never null beside it. **Who saw the outcome** is the source of the last execution event
-    (migration 0024): `observed` when it is Levyrail's own (`dispatch`, `reconcile`),
-    `self_reported` when it is the customer's `report` or a person's `operator` decision. A
+    never null beside it. A report on time is the event that left `DISPATCHING` (source `report`),
+    and a late one moves nothing. **Who saw the outcome** is the source of the last execution event
+    (`action_evidence_level` of migration 0024, first rule that applies): `verified`; `observed`
+    when the outcome is `SUCCEEDED` or `FAILED` and the source is Levyrail's own (`dispatch`,
+    `reconcile`); `self_reported` when it is the customer's `report` or a person's `operator`
+    decision, or a late report exists beside an outcome nobody else saw; otherwise `null` (an
+    `UNKNOWN` outcome nobody reported has no level, whatever the mode). A
     delegated action is never dispatched by Levyrail, so it is `observed` only when a read-back
     turned an `UNKNOWN` into `SUCCEEDED` (source `reconcile`), never as `FAILED`.
 13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
-    `verification.planned_checks` lists the checks planned for what was approved (the two
-    WordPress checks for a managed action, those of the adapter's plan for a delegated one; empty:
+    `verification.planned_checks` lists the checks planned for what was approved (for a managed
+    WordPress action **exactly** `rest_readback` and `public_url`, whatever has been checked so
+    far; those of the adapter's plan for a delegated one; empty:
     the action cannot be verified and its verification stays `NOT_CHECKED`). Any status other than
     `NOT_CHECKED` cites at least one stored result. `VERIFIED` has a `pass` for each planned check,
     no other result of a planned check, and no `fail` anywhere; a result of a check that was not
@@ -369,10 +382,40 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
     status was the expected one), a final URL and an address class, and each body check that was
-    declared and only those. The error of an `http_check` is a closed list with `unrecognised` for
-    a stored value this contract does not know.
+    declared and only those, and **only on the URL the approved snapshot declared**
+    (`evidence.url` equals `snapshot.content.verification.url`, docs/lev-013/spec.md §4): a read of
+    another page is not evidence of this action. The error of an `http_check` is a closed list with
+    `unrecognised` for a stored value this contract does not know. Two bindings are **not** in the
+    schema, because the receipt does not carry what they need: the `rest_readback` content hash is
+    compared with the evidence's own `expected_content_hash`, which the worker computes from the
+    approved snapshot (the receipt's `snapshot.hash` is the hash of the whole snapshot, another
+    value), and a `public_url` read is of the site's address, which a `cms_post` target names only
+    by `site_id`. Both are the verifier's duty and are tested there.
 14. **Times are UTC** everywhere in an answer, the evidence's included; the kind of target says the
     type of the action (a CMS post is `cms.publish_post`).
+15. **The events are replayed, the three axes together** (migrations 0028 and 0031, ADR-001c §1,
+    ADR-007 §2.3 to §2.5; hard rules 4, 5 and 6). Each event is a step the database allows in the
+    state the axes were in at that moment:
+    - _authorization._ `PENDING → AUTHORIZED` by source `policy` only for an `ALLOW`, by the
+      system, as the first authorization event; by any other source only for a
+      `REQUIRE_APPROVAL`, by a `user`, with the `approve` approval shown. `PENDING → DENIED` only
+      by source `policy`, by the system, for a `DENY`. `PENDING → REJECTED | EXPIRED | CANCELLED`
+      only for a `REQUIRE_APPROVAL`. `AUTHORIZED → INVALIDATED | CANCELLED | EXPIRED` only while
+      execution is `NOT_STARTED` or `QUEUED`. Nothing else: no status is left twice.
+    - _execution, managed._ `NOT_STARTED → QUEUED` and `QUEUED → DISPATCHING` (source `dispatch`)
+      only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
+UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was lost).
+    - _execution, delegated._ `NOT_STARTED → DISPATCHING` by source `token` only while
+      `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report`, or
+      `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report). The two
+      source names `token` and `token_expiry` are C3 proposals until C1's slice S4 writes them.
+    - _leaving `UNKNOWN`_ (never a second attempt, a timer, a late report or a new token):
+      `→ SUCCEEDED` by source `reconcile` (a read-back found the effect); `→ FAILED` by source
+      `operator`, a `user`, reason `confirmed_not_written`; and, delegated only, `→ SUCCEEDED` by
+      source `operator`, a `user`, reason `confirmed_executed`.
+    - _verification._ `→ VERIFIED | FAILED | UNKNOWN` only while execution is `SUCCEEDED`.
+    - _closed._ Once execution is `SUCCEEDED` or `FAILED`, or the action ended before it started
+      (rule 11), only verification events follow.
 
 Additions for delegated mode (`execution_mode`, `evidence_level`, `policy`, the four cost
 values, nullable site and post) are in §4.9.

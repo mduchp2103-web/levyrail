@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 const ACTION = "01900000-0000-7000-8000-0000000000aa";
 const ID = "01900000-0000-7000-8000-000000000001";
 const ID2 = "01900000-0000-7000-8000-000000000002";
+const ID3 = "01900000-0000-7000-8000-000000000003";
 const T = "2026-12-10T10:00:00Z";
 const T2 = "2026-12-10T10:10:00Z";
 const H1 = "a".repeat(64);
@@ -105,7 +106,16 @@ const delegated = {
   snapshot: {
     schema: "levyrail.action.v1",
     hash: H1,
-    content: { method: "POST", url: "https://api.example.com/v1/orders", summary: "Create order" },
+    content: {
+      method: "POST",
+      url: "https://api.example.com/v1/orders",
+      summary: "Create order",
+      verification: {
+        check: "http_check",
+        url: "https://shop.example.com/orders/1234",
+        expect: { status: 200, body_contains: "Order 1234" },
+      },
+    },
   },
   policy: {
     version: 3,
@@ -155,6 +165,8 @@ const publicEvidence = {
   markers: { postid_class: true, title: true },
   error: null,
 };
+/** What a managed WordPress action plans, whatever has been checked so far (0034, null plan). */
+const WP_PLAN = ["rest_readback", "public_url"];
 /** A managed WordPress action: a person approved, the executor published, two reads verified. */
 const managed = {
   ...delegated,
@@ -211,19 +223,36 @@ const managed = {
 interface Shell {
   execution_mode: string;
   evidence_level: string | null;
-  authorization: { status: string };
+  authorization: { status: string; approval: { decision: string } | null };
   policy: { decision: string };
-  execution: { status: string; report: { outcome: string } | null };
+  execution: {
+    status: string;
+    report: { outcome: string; late: boolean } | null;
+    attempts: { outcome: string | null }[];
+  };
   verification: { status: string };
 }
 function chainFor(r: Shell): object[] {
   const delegatedMode = r.execution_mode === "delegated";
   const out: object[] = [];
-  const push = (axis: string, from: string, to: string, source: string, kind = "system") =>
-    out.push({ ...event(out.length + 1, axis, from, to, kind), source });
+  const push = (
+    axis: string,
+    from: string,
+    to: string,
+    source: string,
+    kind = "system",
+    reason: string | null = null,
+  ) => out.push({ ...event(out.length + 1, axis, from, to, kind), source, reason });
   const authz = r.authorization.status;
+  const exec = r.execution.status;
   const person = r.policy.decision === "REQUIRE_APPROVAL";
-  if (authz === "AUTHORIZED" || authz === "INVALIDATED")
+  const withdrawn = ["INVALIDATED", "CANCELLED", "EXPIRED"].includes(authz);
+  // authorized first: by the policy's ALLOW, or by the person whose approve row the receipt shows
+  const wasAuthorized =
+    authz === "AUTHORIZED" ||
+    authz === "INVALIDATED" ||
+    (withdrawn && (!person || r.authorization.approval?.decision === "approve"));
+  if (wasAuthorized)
     push(
       "authorization",
       "PENDING",
@@ -231,8 +260,7 @@ function chainFor(r: Shell): object[] {
       person ? "approval" : "policy",
       person ? "user" : "system",
     );
-  if (authz === "INVALIDATED") push("authorization", "AUTHORIZED", "INVALIDATED", "snapshot");
-  if (["DENIED", "REJECTED", "EXPIRED", "CANCELLED"].includes(authz))
+  else if (authz !== "PENDING")
     push(
       "authorization",
       "PENDING",
@@ -240,32 +268,56 @@ function chainFor(r: Shell): object[] {
       authz === "DENIED" ? "policy" : "approval",
       authz === "REJECTED" ? "user" : "system",
     );
-  const exec = r.execution.status;
-  const level = r.evidence_level;
-  const report = r.execution.report;
-  // who wrote the last execution event
-  const last =
-    report !== null && !(level === "observed" || level === "verified")
-      ? "report"
-      : level === "observed" || level === "verified"
-        ? delegatedMode
-          ? "reconcile"
-          : "dispatch"
-        : exec === "UNKNOWN"
-          ? "token_expiry"
-          : "report";
-  if (exec !== "NOT_STARTED") {
-    if (delegatedMode) push("execution", "NOT_STARTED", "DISPATCHING", "token");
-    else {
-      push("execution", "NOT_STARTED", "QUEUED", "approval");
-      if (exec !== "QUEUED") push("execution", "QUEUED", "DISPATCHING", "dispatch");
-    }
+  // a withdrawal comes after the action was queued, and before it could be dispatched
+  const withdraw = () => {
+    if (wasAuthorized && withdrawn) push("authorization", "AUTHORIZED", authz, "snapshot");
+  };
+  if (exec === "NOT_STARTED") withdraw();
+  else if (delegatedMode) push("execution", "NOT_STARTED", "DISPATCHING", "token");
+  else {
+    push("execution", "NOT_STARTED", "QUEUED", "approval", person ? "user" : "system");
+    withdraw();
+    if (exec !== "QUEUED") push("execution", "QUEUED", "DISPATCHING", "dispatch");
   }
   if (["SUCCEEDED", "FAILED", "UNKNOWN"].includes(exec)) {
-    if (delegatedMode && last === "reconcile" && exec === "SUCCEEDED") {
-      push("execution", "DISPATCHING", "UNKNOWN", "report");
-      push("execution", "UNKNOWN", "SUCCEEDED", "reconcile");
-    } else push("execution", "DISPATCHING", exec, last);
+    const level = r.evidence_level;
+    const report = r.execution.report;
+    // how the dispatch itself ended: as the report on time or the attempt says, else nobody said
+    const said = delegatedMode
+      ? report != null && !report.late
+        ? report.outcome
+        : null
+      : ((r.execution.attempts as Shell["execution"]["attempts"] | undefined)?.[0]?.outcome ??
+        null);
+    const first = said === null ? "UNKNOWN" : said.toUpperCase();
+    push(
+      "execution",
+      "DISPATCHING",
+      first,
+      said === null
+        ? delegatedMode
+          ? "token_expiry"
+          : "claim_jobs"
+        : delegatedMode
+          ? "report"
+          : "dispatch",
+      "system",
+      said === null ? (delegatedMode ? "token_expired" : "lease_expired") : null,
+    );
+    // an outcome that was unknown first was settled by a read-back or by a person
+    if (first === "UNKNOWN" && exec !== "UNKNOWN") {
+      if (exec === "SUCCEEDED" && (level === "observed" || level === "verified" || !delegatedMode))
+        push("execution", "UNKNOWN", "SUCCEEDED", "reconcile");
+      else
+        push(
+          "execution",
+          "UNKNOWN",
+          exec,
+          "operator",
+          "user",
+          exec === "FAILED" ? "confirmed_not_written" : "confirmed_executed",
+        );
+    }
   }
   const ver = r.verification.status;
   if (ver !== "NOT_CHECKED") push("verification", "NOT_CHECKED", ver, "verifier");
@@ -414,7 +466,9 @@ describe("the action and its target", () => {
     expect(man(part("execution", { ...managed.execution, token: delegated.execution.token }))).toBe(
       false,
     );
-    expect(man(part("execution", { ...managed.execution, attempts: [] }))).toBe(true);
+    // Reversal of an expectation of this unmerged branch (C4 review of 30/11, F1): a managed
+    // action that was dispatched has its attempt, recorded before the call (hard rule 5).
+    expect(man(part("execution", { ...managed.execution, attempts: [] }))).toBe(false);
     // (a delegated action that has not started has neither; one that has started has its token,
     // the review of 30/11: ADR-007 §2.3)
     expect(
@@ -523,9 +577,14 @@ describe("the policy", () => {
 
 describe("the execution", () => {
   it("bounds the attempts of a managed action", () => {
-    const attempt = (n: number) => ({ attempt_no: n, started_at: T, outcome: null });
+    const attempt = (n: number) => ({ attempt_no: n, started_at: T, outcome: "succeeded" });
     const attempts = (n: number) => Array.from({ length: n }, (_, i) => attempt(i + 1));
-    expect(man(part("execution", { ...managed.execution, attempts: attempts(100) }))).toBe(true);
+    expect(man(part("execution", { ...managed.execution, attempts: attempts(1) }))).toBe(true);
+    // Reversal of an expectation of this unmerged branch (C4 review of 30/11, F1; it accepted
+    // up to 100 attempts): execution enters DISPATCHING once, so a second attempt would be an
+    // automatic resend (hard rule 5).
+    expect(man(part("execution", { ...managed.execution, attempts: attempts(2) }))).toBe(false);
+    expect(man(part("execution", { ...managed.execution, attempts: attempts(100) }))).toBe(false);
     expect(man(part("execution", { ...managed.execution, attempts: attempts(101) }))).toBe(false);
     expect(man(part("execution", { ...managed.execution, attempts: [attempt(0)] }))).toBe(false);
     expect(
@@ -580,7 +639,17 @@ describe("the evidence level", () => {
     // not (independent review 2 changed the test: an `observed` after a report is honest when a
     // read-back settled an unknown outcome, ADR-007 §2.4, so the report alone no longer decides).
     expect(rec({ evidence_level: "observed", events: reportedEvents })).toBe(false);
-    expect(rec({ evidence_level: "observed", events: reconciledEvents })).toBe(true);
+    expect(
+      rec({
+        evidence_level: "observed",
+        events: reconciledEvents,
+        // (the report that the events show: `unknown`, settled by the read-back)
+        execution: {
+          ...delegated.execution,
+          report: { ...delegated.execution.report, outcome: "unknown" },
+        },
+      }),
+    ).toBe(true);
     expect(rec({ evidence_level: "self_reported" })).toBe(true);
     // Reversal of an expectation of this unmerged branch (a reported action may have no level): the
     // report is the customer's word, which is `self_reported` at least (ADR-007 §2.8, review 2).
@@ -605,7 +674,7 @@ describe("the evidence level", () => {
     // (only a managed action is queued: independent review 2)
     const queued = {
       execution: { ...managed.execution, status: "QUEUED", closed_at: null, attempts: [] },
-      verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
+      verification: { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] },
     };
     expect(man({ ...queued, evidence_level: "self_reported" })).toBe(false);
     expect(man({ ...queued, evidence_level: null })).toBe(true);
@@ -621,6 +690,10 @@ describe("the verification", () => {
       results,
     },
   });
+  /** The same for a managed WordPress action, whose plan is always its two checks. */
+  const wp = (status: string, results: object[]) => ({
+    verification: { status, planned_checks: WP_PLAN, results },
+  });
   const pass = managed.verification.results as unknown as [
     Record<string, unknown>,
     Record<string, unknown>,
@@ -634,33 +707,34 @@ describe("the verification", () => {
   ];
 
   it("rests VERIFIED on stored evidence that all passed (rule 6)", () => {
-    expect(man(verification("VERIFIED", pass))).toBe(true);
-    expect(man(verification("VERIFIED", []))).toBe(false); // HTTP 200 from an executor is not verification
-    expect(man(verification("VERIFIED", [pass[0], { ...pass[1], result: "unknown" }]))).toBe(false);
-    expect(man(verification("VERIFIED", [pass[0], { ...pass[1], result: "fail" }]))).toBe(false);
-    expect(man(verification("VERIFIED", [pass[0]]))).toBe(true);
+    expect(man(wp("VERIFIED", pass))).toBe(true);
+    expect(man(wp("VERIFIED", []))).toBe(false); // HTTP 200 from an executor is not verification
+    expect(man(wp("VERIFIED", [pass[0], { ...pass[1], result: "unknown" }]))).toBe(false);
+    expect(man(wp("VERIFIED", [pass[0], { ...pass[1], result: "fail" }]))).toBe(false);
+    // Reversal of an expectation of this unmerged branch (C4 review of 30/11, F3): a managed
+    // WordPress action plans both reads, so the read-back alone is not VERIFIED (hard rule 6).
+    expect(man(wp("VERIFIED", [pass[0]]))).toBe(false);
   });
 
   it("has nothing to show before a check, a failing result when it failed, and none when unknown", () => {
     expect(rec(verification("NOT_CHECKED", [httpResult("pass")]))).toBe(false);
-    expect(man({ ...verification("FAILED", failing), evidence_level: "self_reported" })).toBe(true);
-    expect(man({ ...verification("FAILED", pass), evidence_level: "self_reported" })).toBe(false);
-    expect(man({ ...verification("FAILED", []), evidence_level: "self_reported" })).toBe(false);
+    // (a managed action that SUCCEEDED by its dispatch is `observed`, as the database says: 0024)
+    expect(man({ ...wp("FAILED", failing), evidence_level: "observed" })).toBe(true);
+    expect(man({ ...wp("FAILED", pass), evidence_level: "observed" })).toBe(false);
+    expect(man({ ...wp("FAILED", []), evidence_level: "observed" })).toBe(false);
     expect(
       man({
-        ...verification("UNKNOWN", [{ ...pass[0], result: "unknown" }]),
-        evidence_level: "self_reported",
+        ...wp("UNKNOWN", [{ ...pass[0], result: "unknown" }]),
+        evidence_level: "observed",
       }),
     ).toBe(true);
     // a verification cites at least one stored row (0015): UNKNOWN with none is no verification
-    expect(man({ ...verification("UNKNOWN", []), evidence_level: "self_reported" })).toBe(false);
-    expect(man({ ...verification("UNKNOWN", failing), evidence_level: "self_reported" })).toBe(
-      false,
-    );
+    expect(man({ ...wp("UNKNOWN", []), evidence_level: "observed" })).toBe(false);
+    expect(man({ ...wp("UNKNOWN", failing), evidence_level: "observed" })).toBe(false);
   });
 
   it("types the evidence of each check, and refuses an unknown check or a mixed-up one", () => {
-    const bad = (r: object) => man(verification("VERIFIED", [r]));
+    const bad = (r: object) => man(wp("VERIFIED", [r]));
     expect(bad({ ...pass[0], evidence: publicEvidence })).toBe(false);
     expect(bad({ ...pass[1], check: "rest_readback" })).toBe(false);
     expect(bad({ ...pass[0], check: "dns_txt" })).toBe(false);
@@ -1305,7 +1379,6 @@ describe("review: the rows of a verification are read as the database reads them
   // check that is not a pass, and no `fail` anywhere; a row of a check that was not planned does
   // not count towards VERIFIED. An action with an empty plan takes no verification event at all,
   // and every verification event cites at least one row.
-  const ID3 = "01900000-0000-7000-8000-000000000003";
   /** A second row of the planned `http_check`. */
   const again = (result: string) => ({ ...httpResult(result), result_id: ID3 });
   /** An `http_check` that failed on a body check: positive evidence of a fail. */
@@ -1685,7 +1758,7 @@ describe("review: the cases that mutation showed no test held", () => {
     ...auth("CANCELLED", approval),
     evidence_level: null,
     execution: { ...notStarted, status: "QUEUED", closed_at: null },
-    verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
+    verification: { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] },
     events: delegated.events,
   };
 
@@ -1796,10 +1869,22 @@ describe("review 3: who saw the outcome (blocking 1, should-fix 5)", () => {
     expect(afterReport()).toBe(true);
     // a late report: the token had expired, the action sat UNKNOWN, a read-back found the effect
     expect(
-      afterReport({
-        report: { ...unknownReport, late: true },
-        token: { ...delegated.execution.token, state: "expired" },
-      }),
+      afterReport(
+        {
+          report: { ...unknownReport, late: true },
+          token: { ...delegated.execution.token, state: "expired" },
+        },
+        // (a late report moves nothing: the expiry of the token left DISPATCHING, ADR-007 §2.4)
+        [
+          reconciledEvents[0],
+          reconciledEvents[1],
+          {
+            ...ev(3, "execution", "DISPATCHING", "UNKNOWN", "token_expiry"),
+            reason: "token_expired",
+          },
+          reconciledEvents[3],
+        ],
+      ),
     ).toBe(true);
   });
 
@@ -1850,8 +1935,12 @@ describe("review 3: who saw the outcome (blocking 1, should-fix 5)", () => {
       ev(4, "execution", "DISPATCHING", "FAILED", "dispatch"),
     ];
     const failed = {
-      execution: { ...managed.execution, status: "FAILED" },
-      verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
+      execution: {
+        ...managed.execution,
+        status: "FAILED",
+        attempts: [{ attempt_no: 1, started_at: T, outcome: "failed" }],
+      },
+      verification: { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] },
     };
     expect(man({ ...failed, evidence_level: "observed", events })).toBe(true);
     expect(man({ ...failed, evidence_level: "self_reported", events })).toBe(false);
@@ -1865,7 +1954,7 @@ describe("review 3: who saw the outcome (blocking 1, should-fix 5)", () => {
       ev(4, "execution", "DISPATCHING", "SUCCEEDED", "dispatch"),
     ];
     const base = {
-      verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
+      verification: { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] },
     };
     expect(man({ ...base, evidence_level: "observed", events })).toBe(true);
     expect(man({ ...base, evidence_level: "self_reported", events })).toBe(false);
@@ -1879,8 +1968,9 @@ describe("review 3: closing, the flags of an unknown outcome and queueing (shoul
       status: "UNKNOWN",
       closed_at: null,
       manual_check_required: true,
+      attempts: [{ attempt_no: 1, started_at: T, outcome: "unknown" }],
     },
-    verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
+    verification: { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] },
     evidence_level: null,
     ...over,
   });
@@ -1947,7 +2037,7 @@ describe("review 3: closing, the flags of an unknown outcome and queueing (shoul
       ...auth("AUTHORIZED", approval),
       ...authz,
       execution: { ...notStarted, status: "QUEUED" },
-      verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
+      verification: { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] },
       evidence_level: null,
       ...over,
     });
@@ -2070,8 +2160,12 @@ describe("review 3: the customer's report, the token and the attempts agree (sho
 
   it("numbers the attempts of a managed action in order", () => {
     const attempts = (...nos: number[]) =>
-      nos.map((attempt_no) => ({ attempt_no, started_at: T, outcome: null }));
-    expect(man({ execution: { ...managed.execution, attempts: attempts(1, 2) } })).toBe(true);
+      nos.map((attempt_no) => ({ attempt_no, started_at: T, outcome: "succeeded" }));
+    expect(man({ execution: { ...managed.execution, attempts: attempts(1) } })).toBe(true);
+    // Reversal of an expectation of this unmerged branch (C4 review of 30/11, F1; `1, 2` was
+    // accepted): the one attempt is number 1, and there is never a second (hard rule 5).
+    expect(man({ execution: { ...managed.execution, attempts: attempts(2) } })).toBe(false);
+    expect(man({ execution: { ...managed.execution, attempts: attempts(1, 2) } })).toBe(false);
     expect(man({ execution: { ...managed.execution, attempts: attempts(2, 2) } })).toBe(false);
     expect(man({ execution: { ...managed.execution, attempts: attempts(3, 1) } })).toBe(false);
   });
@@ -2217,5 +2311,613 @@ describe("review 3: what the contract does not know yet, and what is too deep", 
       expect(rec(content(bad)), typeof bad).toBe(false);
     for (const good of [null, true, 0, -1.5, "text", [], {}, { a: [1, { b: null }] }])
       expect(rec(content(good)), JSON.stringify(good)).toBe(true);
+  });
+});
+
+// C4's review of #394 at a79bd88 (30/11): the receipt is audit evidence, so a receipt whose events
+// tell a history the database refuses is not a receipt. Each case below was accepted before.
+describe("review 4: the events are a history the database accepted (C4 F1, F2; hard rules 4, 5, 6)", () => {
+  const approved = ev(1, "authorization", "PENDING", "AUTHORIZED", "approval", "user");
+  const queued = ev(2, "execution", "NOT_STARTED", "QUEUED", "approval", "user");
+  const dispatching = ev(3, "execution", "QUEUED", "DISPATCHING", "dispatch");
+  const attempt = (outcome: string | null, attempt_no = 1) => ({
+    attempt_no,
+    started_at: T,
+    outcome,
+  });
+  const unchecked = { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] };
+  /** A managed action in `status`, with these attempts and events. */
+  const run = (status: string, attempts: object[], events: object[], over: object = {}) =>
+    man({
+      evidence_level: status === "SUCCEEDED" || status === "FAILED" ? "observed" : null,
+      execution: {
+        ...managed.execution,
+        status,
+        closed_at: status === "SUCCEEDED" || status === "FAILED" ? T : null,
+        reconciliation_pending: status === "UNKNOWN",
+        attempts,
+      },
+      verification: unchecked,
+      events,
+      ...over,
+    });
+  const to = (seq: number, from: string, status: string, source: string) =>
+    ev(seq, "execution", from, status, source);
+  const person = (seq: number, from: string, status: string, reason: string | null) => ({
+    ...ev(seq, "execution", from, status, "operator", "user"),
+    reason,
+  });
+
+  it("accepts the histories the database writes", () => {
+    const start = [approved, queued, dispatching];
+    expect(run("DISPATCHING", [attempt(null)], start)).toBe(true);
+    expect(
+      run(
+        "SUCCEEDED",
+        [attempt("succeeded")],
+        [...start, to(4, "DISPATCHING", "SUCCEEDED", "dispatch")],
+      ),
+    ).toBe(true);
+    expect(
+      run("FAILED", [attempt("failed")], [...start, to(4, "DISPATCHING", "FAILED", "dispatch")]),
+    ).toBe(true);
+    expect(
+      run("UNKNOWN", [attempt("unknown")], [...start, to(4, "DISPATCHING", "UNKNOWN", "dispatch")]),
+    ).toBe(true);
+    // the worker was lost: nobody recorded an outcome for the attempt (`claim_jobs`, 0014)
+    const lost = [...start, to(4, "DISPATCHING", "UNKNOWN", "claim_jobs")];
+    expect(run("UNKNOWN", [attempt(null)], lost)).toBe(true);
+    // a read-back found the effect; a person recorded that nothing was written
+    expect(
+      run("SUCCEEDED", [attempt(null)], [...lost, to(5, "UNKNOWN", "SUCCEEDED", "reconcile")]),
+    ).toBe(true);
+    expect(
+      run(
+        "FAILED",
+        [attempt("unknown")],
+        [
+          ...start,
+          to(4, "DISPATCHING", "UNKNOWN", "dispatch"),
+          person(5, "UNKNOWN", "FAILED", "confirmed_not_written"),
+        ],
+        { evidence_level: "self_reported" },
+      ),
+    ).toBe(true);
+    // queued, invalidated, taken off the queue
+    expect(
+      man({
+        ...auth("INVALIDATED", approval),
+        evidence_level: null,
+        execution: { ...notStarted, closed_at: T },
+        verification: unchecked,
+        events: [
+          approved,
+          queued,
+          ev(3, "authorization", "AUTHORIZED", "INVALIDATED", "snapshot"),
+          ev(4, "execution", "QUEUED", "NOT_STARTED", "snapshot"),
+        ],
+      }),
+    ).toBe(true);
+    // verified, then a later read could not decide
+    expect(
+      man({
+        evidence_level: "observed",
+        verification: {
+          ...managed.verification,
+          status: "UNKNOWN",
+          results: [
+            managed.verification.results[0],
+            { ...managed.verification.results[1], result: "unknown" },
+          ],
+        },
+        events: [
+          ...start,
+          to(4, "DISPATCHING", "SUCCEEDED", "dispatch"),
+          ev(5, "verification", "NOT_CHECKED", "VERIFIED", "verifier"),
+          ev(6, "verification", "VERIFIED", "UNKNOWN", "verifier"),
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it("never shows a second attempt, or an UNKNOWN outcome settled by a resend (hard rule 5)", () => {
+    const start = [approved, queued, dispatching];
+    const unknown = [...start, to(4, "DISPATCHING", "UNKNOWN", "dispatch")];
+    // the shape of an automatic resend: attempt 2 succeeded after attempt 1 was unknown
+    expect(
+      run(
+        "SUCCEEDED",
+        [attempt("unknown"), attempt("succeeded", 2)],
+        [...unknown, to(5, "UNKNOWN", "SUCCEEDED", "dispatch")],
+      ),
+    ).toBe(false);
+    // UNKNOWN is left only by a read-back that found the effect, or by a person's decision
+    for (const source of ["dispatch", "report", "token", "claim_jobs", "operator", "timer"])
+      expect(
+        run("SUCCEEDED", [attempt("unknown")], [...unknown, to(5, "UNKNOWN", "SUCCEEDED", source)]),
+        source,
+      ).toBe(false);
+    expect(
+      run(
+        "SUCCEEDED",
+        [attempt("unknown")],
+        [...unknown, to(5, "UNKNOWN", "SUCCEEDED", "reconcile")],
+      ),
+    ).toBe(true);
+    // a read-back never concludes FAILED (0014), and a person's FAILED names the person and why
+    const failed = (last: object) =>
+      run("FAILED", [attempt("unknown")], [...unknown, last], { evidence_level: "self_reported" });
+    expect(failed(person(5, "UNKNOWN", "FAILED", "confirmed_not_written"))).toBe(true);
+    expect(failed(to(5, "UNKNOWN", "FAILED", "reconcile"))).toBe(false);
+    expect(failed(to(5, "UNKNOWN", "FAILED", "operator"))).toBe(false); // the system is no person
+    expect(failed(person(5, "UNKNOWN", "FAILED", null))).toBe(false);
+    expect(failed(person(5, "UNKNOWN", "FAILED", "confirmed_executed"))).toBe(false);
+    // a managed action is not settled SUCCEEDED by a person's word (ADR-007 §2.4: delegated only)
+    expect(
+      run(
+        "SUCCEEDED",
+        [attempt("unknown")],
+        [...unknown, person(5, "UNKNOWN", "SUCCEEDED", "confirmed_executed")],
+        {
+          evidence_level: "self_reported",
+        },
+      ),
+    ).toBe(false);
+    // back into the queue or the dispatch after an outcome
+    expect(
+      run(
+        "DISPATCHING",
+        [attempt("unknown")],
+        [...unknown, to(5, "UNKNOWN", "DISPATCHING", "dispatch")],
+      ),
+    ).toBe(false);
+    expect(
+      run("QUEUED", [attempt("unknown")], [...unknown, to(5, "UNKNOWN", "QUEUED", "dispatch")]),
+    ).toBe(false);
+  });
+
+  it("holds the attempt to the dispatch: one, numbered 1, recorded before the call, with its outcome", () => {
+    const start = [approved, queued, dispatching];
+    const done = [...start, to(4, "DISPATCHING", "SUCCEEDED", "dispatch")];
+    expect(run("SUCCEEDED", [attempt("succeeded", 3), attempt("succeeded", 7)], done)).toBe(false);
+    expect(run("SUCCEEDED", [attempt("succeeded", 3)], done)).toBe(false);
+    expect(run("SUCCEEDED", [], done)).toBe(false); // dispatched with no attempt on record
+    expect(run("SUCCEEDED", [attempt("failed")], done)).toBe(false);
+    expect(run("SUCCEEDED", [attempt(null)], done)).toBe(false);
+    expect(run("DISPATCHING", [], start)).toBe(false);
+    expect(run("DISPATCHING", [attempt("succeeded")], start)).toBe(false);
+    // an attempt before the dispatch
+    expect(run("QUEUED", [attempt(null)], [approved, queued])).toBe(false);
+    expect(run("QUEUED", [], [approved, queued])).toBe(true);
+    // a lost worker recorded nothing; a dispatch that ended says how
+    const lost = [...start, to(4, "DISPATCHING", "UNKNOWN", "claim_jobs")];
+    expect(run("UNKNOWN", [attempt("unknown")], lost)).toBe(false);
+    expect(
+      run("UNKNOWN", [attempt(null)], [...start, to(4, "DISPATCHING", "UNKNOWN", "dispatch")]),
+    ).toBe(false);
+    // only the dispatch concludes a managed dispatch; a lost worker never guesses an outcome
+    expect(
+      run(
+        "SUCCEEDED",
+        [attempt(null)],
+        [...start, to(4, "DISPATCHING", "SUCCEEDED", "claim_jobs")],
+      ),
+    ).toBe(false);
+    expect(
+      run(
+        "SUCCEEDED",
+        [attempt("succeeded")],
+        [...start, to(4, "DISPATCHING", "SUCCEEDED", "report")],
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a step the execution axis does not have", () => {
+    expect(run("SUCCEEDED", [], [approved, to(2, "NOT_STARTED", "SUCCEEDED", "dispatch")])).toBe(
+      false,
+    );
+    expect(
+      run(
+        "DISPATCHING",
+        [attempt(null)],
+        [approved, to(2, "NOT_STARTED", "DISPATCHING", "dispatch")],
+      ),
+    ).toBe(false);
+    expect(
+      run(
+        "SUCCEEDED",
+        [attempt("succeeded")],
+        [approved, queued, to(3, "QUEUED", "SUCCEEDED", "dispatch")],
+      ),
+    ).toBe(false);
+    // a delegated action is never queued, and starts only by its token
+    expect(
+      rec({
+        events: [
+          reportedEvents[0],
+          ev(2, "execution", "NOT_STARTED", "DISPATCHING", "dispatch"),
+          reportedEvents[2],
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it("executes nothing before it is authorized, and withdraws nothing after dispatch (hard rule 4)", () => {
+    const done = to(0, "DISPATCHING", "SUCCEEDED", "dispatch");
+    const renumber = (events: object[]) => events.map((e, i) => ({ ...e, seq: i + 1 }));
+    const story = (events: object[], over: object = {}) =>
+      run("SUCCEEDED", [attempt("succeeded")], renumber(events), over);
+    expect(story([approved, queued, dispatching, done])).toBe(true);
+    // the same events, executed first and approved last
+    expect(story([queued, dispatching, done, approved])).toBe(false);
+    expect(story([queued, approved, dispatching, done])).toBe(false);
+    // authorized, back to PENDING, authorized again
+    expect(
+      story([
+        approved,
+        ev(0, "authorization", "AUTHORIZED", "PENDING", "approval", "user"),
+        ev(0, "authorization", "PENDING", "AUTHORIZED", "approval", "user"),
+        queued,
+        dispatching,
+        done,
+      ]),
+    ).toBe(false);
+    // dispatched while the authorization was withdrawn
+    expect(
+      run(
+        "DISPATCHING",
+        [attempt(null)],
+        renumber([
+          approved,
+          queued,
+          ev(0, "authorization", "AUTHORIZED", "CANCELLED", "api", "user"),
+          dispatching,
+        ]),
+        auth("CANCELLED", approval),
+      ),
+    ).toBe(false);
+    // withdrawn after the dispatch began
+    expect(
+      run(
+        "DISPATCHING",
+        [attempt(null)],
+        renumber([
+          approved,
+          queued,
+          dispatching,
+          ev(0, "authorization", "AUTHORIZED", "CANCELLED", "api", "user"),
+        ]),
+        auth("CANCELLED", approval),
+      ),
+    ).toBe(false);
+    // nothing but a verification follows a closed action
+    expect(
+      ok(ActionReceiptV1, {
+        ...rejected,
+        events: [
+          ev(1, "authorization", "PENDING", "REJECTED", "approval", "user"),
+          ev(2, "authorization", "REJECTED", "REJECTED", "approval", "user"),
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it("lets only the policy decide its own ALLOW and DENY, and only a person the rest", () => {
+    const start = ev(2, "execution", "NOT_STARTED", "DISPATCHING", "token");
+    const reported = ev(3, "execution", "DISPATCHING", "SUCCEEDED", "report");
+    const by = (first: object, over: object) =>
+      ok(ActionReceiptV1, { ...over, events: [first, start, reported] });
+    const byPolicy = ev(1, "authorization", "PENDING", "AUTHORIZED", "policy");
+    const byPerson = ev(1, "authorization", "PENDING", "AUTHORIZED", "approval", "user");
+    expect(by(byPolicy, allowed)).toBe(true);
+    expect(by(byPerson, delegated)).toBe(true);
+    // an ALLOW that a person's approval event authorized; a policy event as a person
+    expect(by(byPerson, allowed)).toBe(false);
+    expect(by(ev(1, "authorization", "PENDING", "AUTHORIZED", "policy", "user"), allowed)).toBe(
+      false,
+    );
+    // a REQUIRE_APPROVAL the policy authorized, or the system approved
+    expect(by(byPolicy, delegated)).toBe(false);
+    expect(by(ev(1, "authorization", "PENDING", "AUTHORIZED", "approval"), delegated)).toBe(false);
+    // a DENY by anything but the policy, as the system
+    const deny = (first: object) => ok(ActionReceiptV1, { ...denied, events: [first] });
+    expect(deny(ev(1, "authorization", "PENDING", "DENIED", "policy"))).toBe(true);
+    expect(deny(ev(1, "authorization", "PENDING", "DENIED", "approval", "user"))).toBe(false);
+    expect(deny(ev(1, "authorization", "PENDING", "DENIED", "policy", "user"))).toBe(false);
+    // an ALLOW ends CANCELLED only after its AUTHORIZED, never in place of it
+    const cancelledAllow = {
+      ...allowed,
+      ...auth("CANCELLED", null),
+      execution: closedNotStarted,
+      evidence_level: null,
+      cost: releasedCost,
+    };
+    expect(
+      ok(ActionReceiptV1, {
+        ...cancelledAllow,
+        events: [byPolicy, ev(2, "authorization", "AUTHORIZED", "CANCELLED", "api", "agent")],
+      }),
+    ).toBe(true);
+    expect(
+      ok(ActionReceiptV1, {
+        ...cancelledAllow,
+        events: [ev(1, "authorization", "PENDING", "CANCELLED", "api", "agent")],
+      }),
+    ).toBe(false);
+  });
+
+  it("verifies nothing before the execution SUCCEEDED (hard rule 6)", () => {
+    const start = [approved, queued, dispatching];
+    const done = to(0, "DISPATCHING", "SUCCEEDED", "dispatch");
+    const verified = ev(0, "verification", "NOT_CHECKED", "VERIFIED", "verifier");
+    const renumber = (events: object[]) => events.map((e, i) => ({ ...e, seq: i + 1 }));
+    expect(man({ events: renumber([...start, done, verified]) })).toBe(true);
+    expect(man({ events: renumber([...start, verified, done]) })).toBe(false);
+    expect(man({ events: renumber([verified, ...start, done]) })).toBe(false);
+    // not a status a verification event sets
+    expect(
+      man({
+        events: renumber([
+          ...start,
+          done,
+          verified,
+          ev(0, "verification", "VERIFIED", "NOT_CHECKED", "verifier"),
+        ]),
+        verification: unchecked,
+        evidence_level: "observed",
+      }),
+    ).toBe(false);
+  });
+
+  it("leaves a delegated dispatch by the report or the expiry of the token, and UNKNOWN by a read-back or a person", () => {
+    const start = [reportedEvents[0], reportedEvents[1]];
+    const expired = {
+      ...ev(3, "execution", "DISPATCHING", "UNKNOWN", "token_expiry"),
+      reason: "token_expired",
+    };
+    const unknown = (over: object, events: object[], level: string | null = null) =>
+      rec({
+        evidence_level: level,
+        execution: {
+          ...delegated.execution,
+          status: "UNKNOWN",
+          closed_at: null,
+          manual_check_required: true,
+          report: null,
+          token: { ...delegated.execution.token, state: "expired" },
+          ...over,
+        },
+        events,
+      });
+    expect(unknown({}, [...start, expired])).toBe(true);
+    // the expiry of a token never concludes an outcome
+    for (const status of ["SUCCEEDED", "FAILED"])
+      expect(
+        unknown({ status, closed_at: T, manual_check_required: false }, [
+          ...start,
+          ev(3, "execution", "DISPATCHING", status, "token_expiry"),
+        ]),
+        status,
+      ).toBe(false);
+    // a person settles it either way, with the reason of the decision (ADR-007 §2.4)
+    const settled = (status: string, last: object) =>
+      unknown(
+        { status, closed_at: T, manual_check_required: false },
+        [...start, expired, last],
+        "self_reported",
+      );
+    const decision = (status: string, reason: string | null) => ({
+      ...ev(4, "execution", "UNKNOWN", status, "operator", "user"),
+      reason,
+    });
+    expect(settled("SUCCEEDED", decision("SUCCEEDED", "confirmed_executed"))).toBe(true);
+    expect(settled("FAILED", decision("FAILED", "confirmed_not_written"))).toBe(true);
+    expect(settled("SUCCEEDED", decision("SUCCEEDED", "confirmed_not_written"))).toBe(false);
+    expect(settled("SUCCEEDED", ev(4, "execution", "UNKNOWN", "SUCCEEDED", "operator"))).toBe(
+      false,
+    );
+    // not a late report, not a new token
+    expect(settled("SUCCEEDED", ev(4, "execution", "UNKNOWN", "SUCCEEDED", "report"))).toBe(false);
+    expect(settled("SUCCEEDED", ev(4, "execution", "UNKNOWN", "SUCCEEDED", "token"))).toBe(false);
+    // a report on time is the event that left DISPATCHING, with its outcome
+    expect(
+      rec({ events: [...start, ev(3, "execution", "DISPATCHING", "SUCCEEDED", "report")] }),
+    ).toBe(true);
+    expect(
+      rec({
+        execution: {
+          ...delegated.execution,
+          report: null,
+          token: { ...delegated.execution.token, state: "live" },
+        },
+        events: [...start, ev(3, "execution", "DISPATCHING", "SUCCEEDED", "report")],
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("review 4: the evidence level is the database's (C4 F4; migration 0024, ADR-007 §2.8)", () => {
+  const start = [reportedEvents[0], reportedEvents[1]];
+  it("claims no success without a report, a person's decision or Levyrail's own sight", () => {
+    // SUCCEEDED with no report, a live token and nothing but the token event behind it
+    expect(
+      rec({
+        execution: {
+          ...delegated.execution,
+          report: null,
+          token: { ...delegated.execution.token, state: "live" },
+        },
+        events: [...start, ev(3, "execution", "DISPATCHING", "SUCCEEDED", "token")],
+      }),
+    ).toBe(false);
+    // FAILED by the expiry of the token
+    expect(
+      rec({
+        execution: {
+          ...delegated.execution,
+          status: "FAILED",
+          report: null,
+          token: { ...delegated.execution.token, state: "expired" },
+        },
+        events: [...start, ev(3, "execution", "DISPATCHING", "FAILED", "token_expiry")],
+      }),
+    ).toBe(false);
+  });
+
+  it("has no level for an UNKNOWN outcome nobody reported, and self_reported beside a report", () => {
+    const expired = {
+      ...ev(3, "execution", "DISPATCHING", "UNKNOWN", "token_expiry"),
+      reason: "token_expired",
+    };
+    const unknown = (level: string | null, report: object | null) =>
+      rec({
+        evidence_level: level,
+        execution: {
+          ...delegated.execution,
+          status: "UNKNOWN",
+          closed_at: null,
+          manual_check_required: true,
+          report,
+          token: { ...delegated.execution.token, state: "expired" },
+        },
+        events: [...start, expired],
+      });
+    const late = { ...delegated.execution.report, late: true };
+    expect(unknown(null, null)).toBe(true);
+    expect(unknown("self_reported", null)).toBe(false);
+    expect(unknown("self_reported", late)).toBe(true);
+    expect(unknown(null, late)).toBe(false);
+    expect(unknown("observed", late)).toBe(false);
+  });
+
+  it("has no level for a managed outcome that is UNKNOWN (the database says NULL)", () => {
+    const managedUnknown = (level: string | null) =>
+      man({
+        evidence_level: level,
+        execution: {
+          ...managed.execution,
+          status: "UNKNOWN",
+          closed_at: null,
+          reconciliation_pending: true,
+          attempts: [{ attempt_no: 1, started_at: T, outcome: "unknown" }],
+        },
+        verification: { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] },
+      });
+    expect(managedUnknown(null)).toBe(true);
+    expect(managedUnknown("self_reported")).toBe(false);
+    expect(managedUnknown("observed")).toBe(false);
+  });
+});
+
+describe("review 4: what is verified is what was planned and declared (C4 F3; hard rule 6)", () => {
+  const results = managed.verification.results;
+  it("plans the two WordPress reads for a managed WordPress action, and nothing else", () => {
+    const planned = (planned_checks: string[], shown: object[] = results) =>
+      man({ verification: { status: "VERIFIED", planned_checks, results: shown } });
+    expect(planned(["rest_readback", "public_url"])).toBe(true);
+    expect(planned(["public_url", "rest_readback"])).toBe(true);
+    // VERIFIED without the read-back of the post
+    expect(planned(["public_url"], [results[1]])).toBe(false);
+    expect(planned(["rest_readback"], [results[0]])).toBe(false);
+    // VERIFIED by a read of any page
+    expect(planned(["http_check"], [httpResult("pass")])).toBe(false);
+    expect(
+      planned(
+        ["rest_readback", "public_url", "http_check"],
+        [...results, { ...httpResult("pass"), result_id: ID3 }],
+      ),
+    ).toBe(false);
+    expect(planned([])).toBe(false);
+  });
+
+  it("passes an http_check only on the URL the approved snapshot declared", () => {
+    const checked = (evidence: object, snapshot: object = delegated.snapshot) =>
+      rec({
+        evidence_level: "verified",
+        snapshot,
+        verification: {
+          status: "VERIFIED",
+          planned_checks: ["http_check"],
+          results: [httpResult("pass", evidence)],
+        },
+        events: [...reportedEvents, ev(4, "verification", "NOT_CHECKED", "VERIFIED", "verifier")],
+      });
+    expect(checked(httpEvidence)).toBe(true);
+    // a passing read of another page
+    expect(checked({ ...httpEvidence, url: "https://evil.example.net/ok" })).toBe(false);
+    expect(checked({ ...httpEvidence, url: null })).toBe(false);
+    // a snapshot that declared no check, or not as the payload does
+    const content = delegated.snapshot.content;
+    const snapshot = (over: object) => ({ ...delegated.snapshot, content: over });
+    expect(checked(httpEvidence, snapshot(without(content, "verification")))).toBe(false);
+    expect(
+      checked(
+        httpEvidence,
+        snapshot({ ...content, verification: "https://shop.example.com/orders/1234" }),
+      ),
+    ).toBe(false);
+    expect(checked(httpEvidence, snapshot({ ...content, verification: { url: 7 } }))).toBe(false);
+    expect(checked(httpEvidence, snapshot([content]))).toBe(false);
+    // a row that did not pass shows what it read, whatever that was
+    expect(
+      rec({
+        verification: {
+          status: "UNKNOWN",
+          planned_checks: ["http_check"],
+          results: [
+            httpResult("unknown", {
+              ...httpEvidence,
+              url: null,
+              final_url: null,
+              http_status: null,
+              address_class: null,
+              body_bytes: null,
+              body_sha256: null,
+              checks: { status: null, body_contains: null, body_sha256: null },
+              error: "timeout",
+            }),
+          ],
+        },
+        events: [...reportedEvents, ev(4, "verification", "NOT_CHECKED", "UNKNOWN", "verifier")],
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("review 4: names the server gives are names, and a name it cannot show is null (C4 F5, N1)", () => {
+  it("shows a person whose stored name is not readable text as null, never as the text", () => {
+    const person = (display_name: string | null) =>
+      rec(auth("AUTHORIZED", { ...approval, approver: { ...approval.approver, display_name } }));
+    expect(person(null)).toBe(true);
+    expect(person("")).toBe(false);
+    expect(person("   ")).toBe(false);
+  });
+
+  it("takes a source, a snapshot schema and the ids of a post only as plain names", () => {
+    for (const source of [
+      "dis\u0000patch",
+      "dispatch\u202e",
+      "Dispatch",
+      "",
+      "a b",
+      "x".repeat(65),
+    ])
+      expect(
+        rec({ events: [reportedEvents[0], reportedEvents[1], { ...reportedEvents[2], source }] }),
+        JSON.stringify(source),
+      ).toBe(false);
+    for (const schema of ["levyrail.action\u0000.v1", "levyrail\u202e.v1", "", "a b"])
+      expect(rec({ snapshot: { ...delegated.snapshot, schema } }), JSON.stringify(schema)).toBe(
+        false,
+      );
+    expect(rec({ snapshot: { ...delegated.snapshot, schema: "levyrail.http_request.v1" } })).toBe(
+      true,
+    );
+    const target = (over: object) => man({ target: { ...managed.target, ...over } });
+    for (const bad of ["4 2", "42\u0000", "\u202e42", "", "x".repeat(256)]) {
+      expect(target({ post_id: bad }), JSON.stringify(bad)).toBe(false);
+      expect(target({ draft_version: bad }), JSON.stringify(bad)).toBe(false);
+    }
+    expect(target({ post_id: "42", draft_version: "2026-12-10T10:00:00" })).toBe(true);
   });
 });
