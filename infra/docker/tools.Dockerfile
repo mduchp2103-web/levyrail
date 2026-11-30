@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# LEV-005 deploy spec §2 (docs/lev-005/deploy-spec.md): the one-off migration job (apps/migrate); the seed and the probe join it in later PRs. One file per service because a
+# LEV-005 deploy spec §2 (docs/lev-005/deploy-spec.md): the one-off migration job (apps/migrate), and the scripts of infra/ that run in the same image (the demo seed; the probe and the
+# backup tools have their own images or commands). One file per service because a
 # Render Blueprint has no build-target field: Render builds the last stage of the file it is
 # given, and `docker compose` builds the same file. Build from the repository root:
 #   docker build -f infra/docker/tools.Dockerfile -t levyrail-tools:dev .
@@ -27,7 +28,6 @@ COPY --from=install /app/package.json /app/pnpm-workspace.yaml /app/tsconfig.bas
 COPY --from=install /app/node_modules ./node_modules
 COPY --from=install /app/packages ./packages
 COPY --from=install /app/apps/migrate ./apps/migrate
-COPY --from=install /app/infra/package.json ./infra/package.json
-COPY --from=install /app/infra/node_modules ./infra/node_modules
+COPY --from=install /app/infra ./infra
 USER node
 CMD ["tsx", "apps/migrate/src/main.ts"]

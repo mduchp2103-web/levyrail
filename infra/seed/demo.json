@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "_comment": "Demo tenants of docs/lev-005/deploy-spec.md §5. Structure only: no credential, no URL, no post id. A site's address and draft ids come from the environment variables named here (rule 16); a site whose variable is absent is skipped. credentialRef names a server-side secret, LEVYRAIL_CRED_<REF> on the worker, never the secret itself.",
+  "tenants": [
+    {
+      "key": "eurovn",
+      "account": { "name": "Levyrail demo account" },
+      "client": { "name": "EuroVN" },
+      "users": [{ "key": "operator", "displayName": "EuroVN operator" }],
+      "agents": ["eurovn-agent"],
+      "budget": { "currency": "USD", "limitMicros": "20000000" },
+      "sites": [
+        {
+          "key": "blog",
+          "urlEnv": "LEVYRAIL_DEMO_BLOG_URL",
+          "draftsEnv": "LEVYRAIL_DEMO_BLOG_DRAFTS",
+          "credentialRef": "WP_EUROVN_BLOG"
+        }
+      ]
+    },
+    {
+      "key": "sample",
+      "account": { "name": "Levyrail sample account" },
+      "client": { "name": "Sample workspace (demo)" },
+      "users": [{ "key": "operator", "displayName": "Demo operator" }],
+      "agents": ["sample-agent"],
+      "budget": { "currency": "USD", "limitMicros": "5000000" },
+      "sites": []
+    }
+  ]
+}
