@@ -261,16 +261,46 @@ describe("user.email (#321, ADR-005 §2.3)", () => {
     expect(text).not.toContain("bob@example.com");
   });
 
-  it("A's session id sealed with B's secret gets no address: 401", async () => {
-    // Both halves are real, but not of one session: the function takes the pair.
-    const [, value = ""] = b.cookie.split("=");
-    const secret = value.split(".")[1] ?? "";
-    const res = await call("GET", {
-      Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, a.id, secret)}`,
+  // The session can end between `resolve_session` and `session_email` (a sign-out in another
+  // tab, the person deleted): the address is then null and the answer is the 401 of a dead
+  // session, never a 200 without or with a stale address (independent review).
+  for (const [what, end] of [
+    [
+      "revoked",
+      () => sql`update sessions set revoked_at = clock_timestamp() where id = ${a.id}::uuid`,
+    ],
+    [
+      "person deleted",
+      () =>
+        sql`update people set deleted_at = clock_timestamp() where id = (select person_id from users where id = ${a.user}::uuid)`,
+    ],
+  ] as const)
+    it(`a session that ends before its address is read (${what}) → 401, cookies cleared, no address`, async () => {
+      let ended = 0;
+      const racing = new Proxy(t.db, {
+        get(target, prop, receiver) {
+          if (prop !== "execute") return Reflect.get(target, prop, receiver) as unknown;
+          return async (query: unknown) => {
+            if (JSON.stringify(query).includes("session_email(") && ended++ === 0)
+              await t.db.execute(end());
+            return (target.execute as (q: unknown) => Promise<unknown>)(query);
+          };
+        },
+      });
+      app = createApp({
+        db: racing,
+        apiKey: { pepper: PEPPER },
+        session: { sessionSecret: SECRET },
+      });
+      const res = await call("GET", { Cookie: a.cookie });
+      expect(ended).toBe(1);
+      expect(res.status).toBe(401);
+      expect(cleared(res)).toEqual([CSRF_COOKIE, SESSION_COOKIE]);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(await res.text()).not.toMatch(/example\.com/);
+      // Tenant B is not affected.
+      expect(await email(b.cookie)).toBe("bob@example.com");
     });
-    expect(res.status).toBe(401);
-    expect(await res.text()).not.toMatch(/example\.com/);
-  });
 });
 
 describe("wiring", () => {

@@ -104,6 +104,7 @@ describePg("session routes as the runtime role (real Postgres)", () => {
     const seen = new Map<string, string>();
     for (const s of [p, a, b]) {
       const r = await get(s);
+      expect(r.status).toBe(200);
       const email = (r.body.user as { email?: string } | undefined)?.email ?? "";
       expect(email).toMatch(/^[a-z]+-[0-9a-f]{8}@example\.com$/);
       expect(email).toContain(s.id.slice(0, 8)); // the address inserted for this session's person

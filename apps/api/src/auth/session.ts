@@ -40,7 +40,10 @@ export type SessionState =
   | {
       readonly kind: "active";
       readonly sessionId: string;
-      /** Hash of the cookie's secret: the credential the session functions take, never stored here. */
+      /**
+       * Hash of the cookie's secret: with the id, the credential the session functions take.
+       * It lives for the request only: never log, serialise or `c.set` this state.
+       */
       readonly secretHash: string;
       readonly session: ResolvedSession;
     };
