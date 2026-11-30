@@ -503,9 +503,6 @@ describe("the checks of a verification are open in fact, not only in name (secon
 });
 
 describe("what a 403 and a 503 say, per operation (second review, findings 7 and 8)", () => {
-  const description = (id: string, code: string): string =>
-    String(((byId(id).op.responses as Record<string, Obj>)[code] ?? {}).description);
-
   it("names kill_switch_active on the operations a kill switch stops, and only on those (§4.6)", () => {
     const stopped = new Set(["proposeAction", "issueExecutionToken"]);
     for (const o of ops) {
@@ -524,7 +521,7 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
       const forbidden = (o.op.responses as Record<string, Obj>)["403"];
       if (forbidden === undefined) continue;
       const writes = o.method.toLowerCase() !== "get";
-      const takesCookie = !["agent", "none"].includes(String(o.op["x-levyrail-kind"]));
+      const takesCookie = !["agent", "none"].includes(String((o.op as Obj)["x-levyrail-kind"]));
       expect(String(forbidden.description).includes("csrf_failed"), id).toBe(writes && takesCookie);
       expect(String(forbidden.description), id).toContain("account_locked");
     }
@@ -540,7 +537,7 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
 
 describe("the errors each operation names, one by one (second review, findings 10, 11 and 15)", () => {
   const answer = (id: string, status: string): Obj =>
-    ((byId(id).op.responses as Record<string, Obj>)[status] ?? {}) as Obj;
+    (byId(id).op.responses as Record<string, Obj>)[status] ?? {};
   const NAMED: readonly (readonly [string, string, readonly string[]])[] = [
     ["cancelAction", "409", ["too_late"]],
     ["decideApproval", "409", ["snapshot_mismatch", "not_pending", "action_expired"]],
@@ -577,7 +574,7 @@ describe("the errors each operation names, one by one (second review, findings 1
 
   it("names the scheme a 401 asks for (spec §1.2), on the operations a key can call", () => {
     for (const o of ops) {
-      const kind = String(o.op["x-levyrail-kind"]);
+      const kind = String((o.op as Obj)["x-levyrail-kind"]);
       const unauthorized = (o.op.responses as Record<string, Obj>)["401"];
       if (unauthorized === undefined) continue;
       const has = (unauthorized.headers as Record<string, unknown> | undefined)?.[
