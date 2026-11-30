@@ -4,7 +4,15 @@
 // written, and the states it can reach carry no evidence it did not earn. Real Postgres, two
 // tenants, two sites.
 import { createHash, randomUUID } from "node:crypto";
-import { actionEvents, actions, approvals, jobs, publishAttempts, withOrg } from "@levyrail/db";
+import {
+  actionEvents,
+  actions,
+  approvals,
+  jobs,
+  publishAttempts,
+  verificationResults,
+  withOrg,
+} from "@levyrail/db";
 import { expect, it } from "vitest";
 import { at, describePg } from "../adversarial/fixture.js";
 import { missingId, useApiFixture } from "./api-fixture.js";
@@ -178,9 +186,56 @@ describePg("generic actions (0024) — nothing executes, nothing is forged", () 
     expect(rows.filter((r) => r.targetKind === "generic")).toEqual([]);
   });
 
-  // Red at ac94cd3: the verification axis has no execution precondition (since 0015). Becomes a
-  // real test when issue #193 is fixed; the full body is in the review of #183.
-  it.todo(
-    "issue #193: an action that never executed never reaches VERIFIED or a verified evidence level",
-  );
+  it("issue #193: an action that never executed never reaches VERIFIED or a verified evidence level", async () => {
+    const f = fixture();
+    const g = await generic(f, "A");
+    const pending = await f.prepare("B");
+    for (const [org, id] of [
+      [f.A.org, g.id],
+      [f.B.org, pending.action_id],
+    ] as const) {
+      const outcome = await withOrg(f.pg.app, org, async (tx) => {
+        const [job] = await tx
+          .insert(jobs)
+          .values({ orgId: org, kind: "verify", actionId: id, runAfter: at(1) })
+          .returning({ id: jobs.id });
+        const rows = await tx
+          .insert(verificationResults)
+          .values(
+            (["rest_readback", "public_url"] as const).map((check) => ({
+              orgId: org,
+              actionId: id,
+              jobId: job?.id ?? "",
+              check,
+              result: "pass",
+              addressClass: check === "public_url" ? "public" : null,
+              evidence: { forged: true },
+              checkedAt: at(1),
+            })),
+          )
+          .returning({ id: verificationResults.id });
+        await tx.insert(actionEvents).values({
+          orgId: org,
+          actionId: id,
+          axis: "verification",
+          fromStatus: "NOT_CHECKED",
+          toStatus: "VERIFIED",
+          actorKind: "system",
+          source: "verifier",
+          data: { results: rows.map((r) => r.id) },
+          occurredAt: at(1),
+        });
+      }).then(
+        () => "committed",
+        () => "refused",
+      );
+      const row = await rowOf(f, id);
+      expect([outcome, row?.executionStatus, row?.verificationStatus, row?.evidenceLevel]).toEqual([
+        "refused",
+        "NOT_STARTED",
+        "NOT_CHECKED",
+        null,
+      ]);
+    }
+  });
 });
