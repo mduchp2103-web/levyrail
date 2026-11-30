@@ -100,6 +100,22 @@ describePg("session routes as the runtime role (real Postgres)", () => {
     expect(JSON.stringify(parent.body)).not.toContain(a.user);
   });
 
+  it("as the runtime role each session answers its own person's address and nobody else's (#321)", async () => {
+    const seen = new Map<string, string>();
+    for (const s of [p, a, b]) {
+      const r = await get(s);
+      expect(r.status).toBe(200);
+      const email = (r.body.user as { email?: string } | undefined)?.email ?? "";
+      expect(email).toMatch(/^[a-z]+-[0-9a-f]{8}@example\.com$/);
+      expect(email).toContain(s.id.slice(0, 8)); // the address inserted for this session's person
+      seen.set(s.id, JSON.stringify(r.body));
+    }
+    // No answer carries another session's address: the agency P does not see its client A's.
+    for (const s of [p, a, b])
+      for (const other of [p, a, b])
+        if (other !== s) expect(seen.get(s.id)).not.toContain(other.id.slice(0, 8) + "@");
+  });
+
   it("sign-out as the runtime role ends only that session and records it in that org only", async () => {
     const res = await app.request("/v1/session", {
       method: "DELETE",
