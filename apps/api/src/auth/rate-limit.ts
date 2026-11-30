@@ -104,6 +104,63 @@ export function ipRateLimit(
   const clock = deps.clock ?? (() => new Date());
   const unavailable = () => refusal("service_unavailable", { "Retry-After": "5" });
 
+  /**
+   * What this process remembers, so a client that is over its limit costs no database work
+   * (review of #275: a flood from one address held every pool connection on one row lock).
+   * - `refused`: buckets the database has refused, until their window ends. An entry only ever
+   *   repeats a refusal the database already gave, so it cannot admit anything, on any replica.
+   * - `waiting`: hits of one bucket run one at a time (one connection per client, not one per
+   *   request), and when as many as the limit are already waiting to be counted, a further
+   *   request is over the limit whatever the count is: it is refused at once.
+   */
+  const refused = new Map<string, { until: number; hit: RateLimitHit }>();
+  const waiting = new Map<string, { tail: Promise<unknown>; count: number }>();
+  const REMEMBERED_MAX = 10_000;
+  const remember = (bucket: string, hit: RateLimitHit, nowMs: number) => {
+    if (refused.size >= REMEMBERED_MAX)
+      for (const [k, v] of refused) if (v.until <= nowMs) refused.delete(k);
+    if (refused.size >= REMEMBERED_MAX) return; // full of live entries: fall back to the database
+    // The database's window end, kept inside (now, now + window] against clock skew.
+    const until = Math.min(
+      nowMs + WINDOW_SECONDS * 1000,
+      Math.max(nowMs + 1000, hit.resetAt.getTime()),
+    );
+    refused.set(bucket, { until, hit });
+  };
+  const overLimit = (resetAt: Date): RateLimitHit => ({
+    allowed: false,
+    limit: max,
+    remaining: 0,
+    resetAt,
+  });
+
+  /** One hit of `bucket`, after the ones already waiting; never throws. */
+  const countInTurn = (bucket: string): Promise<RateLimitHit | "error"> => {
+    const queue = waiting.get(bucket) ?? { tail: Promise.resolve(), count: 0 };
+    const run = async (): Promise<RateLimitHit | "error"> => {
+      const nowMs = clock().getTime();
+      const known = refused.get(bucket);
+      if (known !== undefined && known.until > nowMs) return known.hit;
+      if (known !== undefined) refused.delete(bucket);
+      try {
+        const hit = await rateLimitHit(db, bucket, WINDOW_SECONDS, max);
+        if (!hit.allowed) remember(bucket, hit, nowMs);
+        return hit;
+      } catch {
+        return "error";
+      }
+    };
+    const mine = queue.tail.then(run, run);
+    queue.tail = mine;
+    queue.count += 1;
+    waiting.set(bucket, queue);
+    void mine.finally(() => {
+      queue.count -= 1;
+      if (queue.count === 0 && waiting.get(bucket) === queue) waiting.delete(bucket);
+    });
+    return mine;
+  };
+
   return async (c, next) => {
     const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
     if (ip === null) {
@@ -111,28 +168,28 @@ export function ipRateLimit(
       return unavailable();
     }
     const bucket = `${bucketClass}:${keyedHash(deps.ipHashKey, "ip", ipSubject(ip))}`;
-    const counted = rateLimitHit(db, bucket, WINDOW_SECONDS, max);
-    // A hit that loses the race must not become an unhandled rejection later.
-    counted.catch(() => undefined);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((resolve) => {
-      timer = setTimeout(() => {
-        resolve("late");
-      }, budget);
-    });
-    let hit: RateLimitHit | "late";
-    try {
-      hit = await Promise.race([counted, late]);
-    } catch {
-      // Never the error: it may carry a connection detail. Never "allowed".
-      deps.logger?.error("rate limit: counter unavailable");
-      return unavailable();
-    } finally {
+    const nowMs = clock().getTime();
+    const known = refused.get(bucket);
+    let hit: RateLimitHit | "late" | "error";
+    if (known !== undefined && known.until > nowMs) hit = known.hit;
+    else if ((waiting.get(bucket)?.count ?? 0) >= max)
+      hit = overLimit(new Date(nowMs + WINDOW_SECONDS * 1000));
+    else {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"late">((resolve) => {
+        timer = setTimeout(() => {
+          resolve("late");
+        }, budget);
+      });
+      hit = await Promise.race([countInTurn(bucket), late]);
       clearTimeout(timer);
     }
-    if (hit === "late") {
-      // The client is answered now; running the route afterwards would do work nobody waits for.
-      deps.logger?.error("rate limit: counter too slow");
+    if (hit === "error" || hit === "late") {
+      // Never the error (it may carry a connection detail), never "allowed". When late, the
+      // client is answered now; running the route afterwards would do work nobody waits for.
+      deps.logger?.error(
+        hit === "late" ? "rate limit: counter too slow" : "rate limit: counter unavailable",
+      );
       return unavailable();
     }
     const headers = rateLimitHeaders(hit, clock());

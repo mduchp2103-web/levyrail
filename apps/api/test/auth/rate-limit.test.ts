@@ -227,6 +227,58 @@ describe("per-IP rate limit", () => {
     ]);
   });
 
+  // C6 review of #275: a client over its limit must not cost a database write per request.
+  it("a flood from one IP is refused from memory after the first refusal; another client still gets through", async () => {
+    let writes = 0;
+    const real = t.db as unknown as { execute: (q: unknown) => Promise<unknown> };
+    const counting = {
+      execute: (q: unknown) => {
+        writes += 1;
+        return real.execute(q);
+      },
+    } as unknown as Db;
+    const a = appWith(counting, { ipPerMinute: 3 });
+    const flood = await Promise.all(
+      Array.from({ length: 60 }, () => Promise.resolve(get(a, "203.0.113.7"))),
+    );
+    const statuses = flood.map((r) => r.status);
+    expect(statuses.filter((x) => x === 404)).toHaveLength(3); // exactly the limit got through
+    expect(statuses.filter((x) => x === 429)).toHaveLength(57);
+    expect(writes).toBeLessThanOrEqual(4); // the limit, plus the one hit that was refused
+    // The first request after the flood may be the one the database refuses (and is remembered);
+    // from then on a refused client costs no database work at all.
+    expect((await get(a, "203.0.113.7")).status).toBe(429);
+    expect(writes).toBeLessThanOrEqual(4);
+    const before = writes;
+    for (let i = 0; i < 20; i++) expect((await get(a, "203.0.113.7")).status).toBe(429);
+    expect(writes).toBe(before);
+    const refused = await get(a, "203.0.113.7");
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    expect(refused.headers.get("RateLimit-Remaining")).toBe("0");
+    // Another client is counted normally and reaches its route.
+    expect((await get(a, "198.51.100.9")).status).toBe(404);
+    expect(writes).toBe(before + 1);
+  });
+
+  it("the memory only refuses what the database refused, and forgets at the end of the window", async () => {
+    let now = new Date();
+    const a = appWith(t.db, { ipPerMinute: 1, clock: () => now });
+    expect((await get(a, "203.0.113.7")).status).toBe(404);
+    expect((await get(a, "203.0.113.7")).status).toBe(429);
+    // After the window the memory entry is gone and the database decides again. (The database
+    // window is real time, so the answer may be either; what matters is that it was asked.)
+    now = new Date(now.getTime() + 61_000);
+    const r: unknown = await t.db.execute(
+      sql`select sum("count")::int as n from rate_limit_buckets`,
+    );
+    const beforeHits = (r as { rows: { n: number }[] }).rows[0]?.n ?? 0;
+    await get(a, "203.0.113.7");
+    const r2: unknown = await t.db.execute(
+      sql`select sum("count")::int as n from rate_limit_buckets`,
+    );
+    expect((r2 as { rows: { n: number }[] }).rows[0]?.n).toBe(beforeHits + 1);
+  });
+
   it("refuses to be built with a weak hash key; without the dependency nothing is counted", async () => {
     expect(() => appWith(t.db, { ipHashKey: "short" })).toThrow(/LEVYRAIL_IP_HASH_KEY/);
     for (let i = 0; i < 10; i++) expect((await t.app.request("/v1/nothing")).status).toBe(404);
