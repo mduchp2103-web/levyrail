@@ -5,6 +5,7 @@ import {
   ApiKeyV1,
   CreateApiKeyRequest,
   CreateApiKeyResponse,
+  ListApiKeysQuery,
   ListApiKeysResponse,
   MagicLinkRequest,
   MagicLinkResponse,
@@ -62,13 +63,23 @@ describe("magic link", () => {
       "a@b\nc",
       `a${String.fromCodePoint(0x200b)}@b.c`, // an invisible format character
       `a${String.fromCodePoint(0)}@b.c`,
-      "a@" + "b".repeat(254),
+      "a@" + "b".repeat(300),
     ]);
-    // the limit is bytes of UTF-8, not characters: 127 two-byte characters are 254 bytes
+    // the limit is bytes of UTF-8, not characters: 126 two-byte characters and "@b" are 254 bytes
     expect(ok(MagicLinkRequest, { ...request, email: "é".repeat(126) + "@b" })).toBe(true); // 254 bytes
     expect(ok(MagicLinkRequest, { ...request, email: "é".repeat(126) + "@bc" })).toBe(false); // 255 bytes
     expect(ok(MagicLinkRequest, { ...request, email: "é".repeat(127) + "@b" })).toBe(false); // 256 bytes
     eachBad(MagicLinkRequest, request, "email", [123, null, ["a@b"]]);
+  });
+
+  it("composes the address first (NFC, ADR-005 §7.3), so the limit counts the composed bytes", () => {
+    const decomposed = (n: number) => `${"e" + String.fromCodePoint(0x301)}`.repeat(n);
+    // one address typed composed or decomposed is one address: 126 of them are 254 bytes composed
+    expect(ok(MagicLinkRequest, { ...request, email: `${decomposed(126)}@b` })).toBe(true);
+    expect(ok(MagicLinkRequest, { ...request, email: `${decomposed(127)}@b` })).toBe(false);
+    // the steps are the server's (NFC, trim, lower-case, NFC); a request only has to survive them
+    const j = `J${String.fromCodePoint(0x30c)}@b.c`;
+    expect(ok(MagicLinkRequest, { ...request, email: j })).toBe(true);
   });
 
   it("bounds the human-check token to what Turnstile issues", () => {
@@ -120,6 +131,17 @@ describe("session", () => {
       "",
       1,
     ]);
+  });
+
+  it("shows the address composed: one spelling, the one the server stores", () => {
+    const composed = `${String.fromCodePoint(0xe9)}@b.c`;
+    const decomposed = `e${String.fromCodePoint(0x301)}@b.c`;
+    const withEmail = (email: string) => ({ ...verify, user: { ...user, email } });
+    expect(ok(VerifyResponse, withEmail(composed))).toBe(true);
+    expect(ok(VerifyResponse, withEmail(decomposed))).toBe(false);
+    // lower-case j with a caron composes to one character (U+01F0)
+    expect(ok(VerifyResponse, withEmail(`${String.fromCodePoint(0x1f0)}@b.c`))).toBe(true);
+    expect(ok(VerifyResponse, withEmail(`j${String.fromCodePoint(0x30c)}@b.c`))).toBe(false);
   });
 
   it("shows the user and the org by id and name, and the address in its normal form", () => {
@@ -313,13 +335,52 @@ describe("API keys", () => {
     ]);
   });
 
+  it("ends a secret in a character that 32 bytes can end in, and shows a new key as live", () => {
+    const created = { ...agentKey, key: secret("lr_live_ab12cd34") };
+    const withLast = (last: string) => `lr_live_ab12cd34_${"A".repeat(42)}${last}`;
+    for (const last of "AEIMQUYcgkosw048".split(""))
+      expect(ok(CreateApiKeyResponse, { ...created, key: withLast(last) }), last).toBe(true);
+    for (const last of ["B", "F", "Z", "a", "9", "_", "-"])
+      expect(ok(CreateApiKeyResponse, { ...created, key: withLast(last) }), last).toBe(false);
+    // a key that was just made has not been revoked
+    expect(ok(CreateApiKeyResponse, { ...created, revoked_at: T })).toBe(false);
+    expect(ok(CreateApiKeyResponse, { ...created, revoked_at: undefined })).toBe(false);
+    const createdHuman = { ...humanKey, key: secret("lr_test_zzzzzzzz") }; // revoked_at: T
+    expect(ok(CreateApiKeyResponse, createdHuman)).toBe(false);
+    expect(ok(CreateApiKeyResponse, { ...createdHuman, revoked_at: null })).toBe(true);
+  });
+
+  it("pages the list of keys like every list: revoked keys stay on it", () => {
+    expect(ok(ListApiKeysQuery, {})).toBe(true);
+    expect(ok(ListApiKeysQuery, { limit: "100", cursor: "abc_-123" })).toBe(true);
+    for (const bad of [
+      { limit: "0" },
+      { limit: "101" },
+      { limit: "010" },
+      { limit: 10 },
+      { cursor: "" },
+      { cursor: "a b" },
+      { cursor: "a".repeat(513) },
+      { org_id: ID },
+      { extra: "1" },
+    ])
+      expect(ok(ListApiKeysQuery, bad), JSON.stringify(bad)).toBe(false);
+    expect(ok(ListApiKeysResponse, { data: [agentKey], next_cursor: "abc" })).toBe(true);
+    expect(ok(ListApiKeysResponse, { data: [agentKey] })).toBe(false); // null says "last page"
+    expect(ok(ListApiKeysResponse, { data: [agentKey], next_cursor: "a b" })).toBe(false);
+    expect(ok(ListApiKeysResponse, { data: [agentKey], next_cursor: "" })).toBe(false);
+    expect(ok(ListApiKeysResponse, { data: [], next_cursor: null, org_id: ID })).toBe(false);
+  });
+
   it("lists the keys of the org, none with a secret", () => {
-    expect(ok(ListApiKeysResponse, { data: [agentKey, humanKey] })).toBe(true);
-    expect(ok(ListApiKeysResponse, { data: [] })).toBe(true);
+    expect(ok(ListApiKeysResponse, { data: [agentKey, humanKey], next_cursor: null })).toBe(true);
+    expect(ok(ListApiKeysResponse, { data: [], next_cursor: null })).toBe(true);
     expect(
-      ok(ListApiKeysResponse, { data: [{ ...agentKey, key: secret("lr_live_ab12cd34") }] }),
+      ok(ListApiKeysResponse, {
+        data: [{ ...agentKey, key: secret("lr_live_ab12cd34") }],
+        next_cursor: null,
+      }),
     ).toBe(false);
-    expect(ok(ListApiKeysResponse, { data: [agentKey], next_cursor: null })).toBe(false);
     expect(ok(ListApiKeysResponse, [agentKey])).toBe(false);
   });
 });
@@ -535,8 +596,8 @@ describe("the public receipt of a generic action", () => {
 
   it("has a target only when the adapter names a host", () => {
     expect(ok(PublicReceiptV1, without(receipt, "target"))).toBe(true);
-    expect(ok(PublicReceiptV1, { ...receipt, target: {} })).toBe(true);
     for (const target of [
+      {}, // no host is "no target", never an empty one
       { host: "api.example.com", url: "https://api.example.com/x" },
       { host: "https://api.example.com" },
       { host: "API.example.com" },
@@ -546,6 +607,7 @@ describe("the public receipt of a generic action", () => {
       { host: "user@api.example.com" },
       { host: "api.example.com:8443" },
       { host: "x".repeat(254) },
+      { host: "a.".repeat(130) + "com" },
       null,
     ])
       expect(ok(PublicReceiptV1, { ...receipt, target }), JSON.stringify(target)).toBe(false);
@@ -565,15 +627,104 @@ describe("the public receipt of a generic action", () => {
       "example.com",
       "a.b.c.d.example.co.uk",
       "93.184.216.34",
-      "xn--bcher-kva.example",
+      "xn--bcher-kva.de",
+      "8.8.8.8",
+      "1.0.0.1",
     ])
       expect(ok(PublicReceiptV1, { ...receipt, target: { host } }), host).toBe(true);
+  });
+
+  it("never names a host that is not on the public internet, or one a URL parser reads as another", () => {
+    const refused = [
+      "localhost",
+      "intranet",
+      "printer", // a single label is never public
+      "a.intranet",
+      "foo.localhost",
+      "printer.lan",
+      "host.local",
+      "metadata.google.internal",
+      "svc.cluster.local",
+      "a.corp",
+      "a.home",
+      "a.localdomain",
+      "a.test",
+      "a.invalid",
+      "a.example",
+      // addresses, and the spellings a URL parser turns into one
+      "127.0.0.1",
+      "0.0.0.0",
+      "10.0.0.5",
+      "100.64.0.1",
+      "100.127.255.255",
+      "169.254.169.254",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.0.0.1",
+      "192.0.2.1",
+      "192.168.1.1",
+      "198.18.0.1",
+      "198.19.255.255",
+      "198.51.100.7",
+      "203.0.113.9",
+      "224.0.0.1",
+      "255.255.255.255",
+      "256.1.1.1",
+      "8.8.8.256",
+      "1.256.1.1",
+      "1.2.3",
+      "2130706433",
+      "0x7f.0.0.1",
+      "127.1",
+      "010.0.0.1",
+      "01.2.3.4",
+      "example.123",
+      "a.0x1f",
+      "2001:db8::1",
+      "[2001:db8::1]",
+    ];
+    for (const host of refused)
+      expect(ok(PublicReceiptV1, { ...receipt, target: { host } }), host).toBe(false);
+    // the ranges end where they should
+    for (const host of [
+      "9.255.255.255",
+      "11.0.0.1",
+      "100.63.255.255",
+      "100.128.0.1",
+      "126.255.255.255",
+      "128.0.0.1",
+      "169.253.1.1",
+      "169.255.1.1",
+      "172.15.255.255",
+      "172.32.0.1",
+      "192.0.1.1",
+      "192.0.3.1",
+      "192.167.1.1",
+      "192.169.1.1",
+      "198.17.255.255",
+      "198.20.0.1",
+      "198.51.99.1",
+      "198.51.101.1",
+      "203.0.112.1",
+      "203.0.114.1",
+      "223.255.255.254",
+      "a.b.nonlocal",
+      "a.homepage",
+    ])
+      expect(ok(PublicReceiptV1, { ...receipt, target: { host } }), host).toBe(true);
+    // a very long run of labels is a failed parse, not a thrown error
+    const long = `${`${"a".repeat(62)}.`.repeat(100_000)}-`;
+    expect(() => PublicReceiptV1.safeParse({ ...receipt, target: { host: long } })).not.toThrow();
+    expect(ok(PublicReceiptV1, { ...receipt, target: { host: long } })).toBe(false);
   });
 
   it("shows passing public checks only", () => {
     const checks = (list: object[]) => ({ ...receipt, verification: { checks: list } });
     const pass = { check: "http_check", result: "pass", checked_at: T };
-    expect(ok(PublicReceiptV1, checks([]))).toBe(true);
+    // a receipt that rests on no passing check is not publishable (ADR-005 §2.11)
+    expect(ok(PublicReceiptV1, checks([]))).toBe(false);
+    expect(ok(PublicReceiptV1, checks([pass]))).toBe(true);
+    expect(ok(PublicReceiptV1, checks(Array.from({ length: 50 }, () => pass)))).toBe(true);
     expect(ok(PublicReceiptV1, checks([pass, { ...pass, check: "content_hash" }]))).toBe(true);
     for (const bad of [
       { ...pass, result: "fail" },

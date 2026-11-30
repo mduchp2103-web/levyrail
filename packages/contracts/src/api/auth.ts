@@ -11,9 +11,13 @@ import { ActionTypeName } from "./delegated.js";
  * document opens response objects so a client ignores fields it does not know (spec §1.5, §1.9).
  */
 
-/** The address as the server keeps it (ADR-005 §2.1): trimmed, lower case, one `@`, 254 bytes. */
+/**
+ * The address as the server keeps it (ADR-005 §2.1, §7.3): NFC, trimmed, lower case and NFC again
+ * (lower-casing can leave a letter and its accent uncomposed), one `@`, at most 254 bytes of
+ * UTF-8 counted after that. The same steps as `normalizeEmail` of apps/api/src/auth/identity.ts.
+ */
 const normalizeEmail = (raw: string): string | null => {
-  const email = raw.trim().toLowerCase();
+  const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
   if (new TextEncoder().encode(email).length > 254) return null;
   // No whitespace, control or invisible format character anywhere.
   if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;
@@ -26,7 +30,7 @@ const EmailIn = z.string().refine((s) => normalizeEmail(s) !== null, {
 });
 /** An answer shows it in its normal form. */
 const EmailOut = z.string().refine((s) => normalizeEmail(s) === s, {
-  message: "an address in its normal form: trimmed and lower case",
+  message: "an address in its normal form: NFC, trimmed and lower case",
 });
 
 export const MagicLinkRequest = z
@@ -124,26 +128,45 @@ export const CreateApiKeyRequest = z.discriminatedUnion("kind", [
 export type CreateApiKeyRequest = z.infer<typeof CreateApiKeyRequest>;
 
 /** The key, once: 8 public characters (the prefix), then 43 base64url characters (32 bytes). */
-const KeySecret = z.string().regex(/^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{43}$/);
+const KeySecret = z
+  .string()
+  // (32 bytes end in a base64url character with 4 bits only: one of these 16)
+  .regex(/^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
 /** (the pattern of `KeySecret` puts an underscore right after the 8 public characters) */
 const ownSecret = (k: { prefix: string; key: string }) => k.key.startsWith(k.prefix);
 const ownSecretIssue = { message: "the secret belongs to the key it came with", path: ["key"] };
-/** `201`: the key as listed plus its secret, shown once. */
+/** `201`: the key as listed plus its secret, shown once. A new key is live. */
 export const CreateApiKeyResponse = z.discriminatedUnion("kind", [
   z
-    .object({ ...agentShape, key: KeySecret })
+    .object({ ...agentShape, revoked_at: z.null(), key: KeySecret })
     .strict()
     .refine(agentScopes, agentScopesIssue)
     .refine(ownSecret, ownSecretIssue),
   z
-    .object({ ...humanShape, key: KeySecret })
+    .object({ ...humanShape, revoked_at: z.null(), key: KeySecret })
     .strict()
     .refine(humanScopes, humanScopesIssue)
     .refine(ownSecret, ownSecretIssue),
 ]);
 export type CreateApiKeyResponse = z.infer<typeof CreateApiKeyResponse>;
 
-export const ListApiKeysResponse = z.object({ data: z.array(ApiKeyV1) }).strict();
+/** An opaque cursor: base64url, as the server writes it (spec §1.9). */
+const Cursor = z.string().regex(/^[A-Za-z0-9_-]{1,512}$/);
+/** `GET /v1/api-keys` query: plain digits from 1 to 100, and the cursor of the previous page. */
+export const ListApiKeysQuery = z
+  .object({
+    limit: z
+      .string()
+      .regex(/^([1-9][0-9]?|100)$/)
+      .optional(),
+    cursor: Cursor.optional(),
+  })
+  .strict();
+export type ListApiKeysQuery = z.infer<typeof ListApiKeysQuery>;
+/** Revoked keys stay listed, so the list is paged like every list (spec §1.9). */
+export const ListApiKeysResponse = z
+  .object({ data: z.array(ApiKeyV1), next_cursor: Cursor.nullable() })
+  .strict();
 export type ListApiKeysResponse = z.infer<typeof ListApiKeysResponse>;
 
 /** (`int()` already refuses a number beyond the safe integers) */
@@ -188,18 +211,73 @@ export const PublicationResponse = z
   });
 export type PublicationResponse = z.infer<typeof PublicationResponse>;
 
+/** A check name, as the database keeps it in `planned_checks` (docs/lev-013/spec.md §5a). */
 const Label = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const DnsLabel = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
-/** The public host of the target: a lower-case name (or IPv4 address), no port, scheme or path. */
+/** Names that are not on the public internet, whatever their label. */
+const LOCAL_TLDS: ReadonlySet<string> = new Set([
+  "localhost",
+  "local",
+  "internal",
+  "localdomain",
+  "lan",
+  "home",
+  "corp",
+  "intranet",
+  "test",
+  "invalid",
+  "example",
+]);
+/** An IPv4 address that is not in a private, loopback, link-local, shared, documentation or reserved range. */
+const isPublicIpv4 = (host: string): boolean => {
+  const octets = host.split(".").map(Number);
+  const [a = 0, b = 0, c = 0] = octets;
+  return !(
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 168) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113)
+  );
+};
+/**
+ * The public host of the target (spec §6.6): a public IPv4 address in its one dotted-quad spelling,
+ * or a name of at least two labels whose last label is not a number (a URL parser would read
+ * `127.1`, `0x7f.0.0.1` or `2130706433` as an address) and not a local-only suffix. Anything else
+ * is left out of the public receipt, never shown.
+ */
+const isPublicHost = (host: string): boolean => {
+  if (/^[0-9.]+$/.test(host))
+    return (
+      /^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$/.test(host) &&
+      host.split(".").every((o) => Number(o) <= 255) &&
+      isPublicIpv4(host)
+    );
+  const last = host.slice(host.lastIndexOf(".") + 1);
+  return !/^(0x[0-9a-f]*|[0-9]+)$/.test(last) && !LOCAL_TLDS.has(last);
+};
 const PublicHost = z
   .string()
-  .max(253)
-  .regex(new RegExp(`^${DnsLabel}(\\.${DnsLabel})*$`));
+  .max(253, { abort: true })
+  .regex(new RegExp(`^${DnsLabel}(\\.${DnsLabel})+$`))
+  .refine(isPublicHost, {
+    message: "a public host: a public address or a name that resolves there",
+  });
 
 /**
  * What anyone with the link may read about a generic action: an allowlist copied from the private
  * receipt, never the private receipt with fields deleted (spec §6.6). No tenant, user, agent or
- * key id, payload, cost, policy, header or credential.
+ * key id, payload, cost, policy, header or credential. A receipt that rests on no passing check is
+ * not publishable (ADR-005 §2.11), so `checks` is never empty. The receipt of a managed
+ * `cms_post` action carries more fields under the same `schema` value (spec §6.6) and has its own
+ * schema.
  */
 export const PublicReceiptV1 = z
   .object({
@@ -207,13 +285,15 @@ export const PublicReceiptV1 = z
     action_id: Uuid,
     type: ActionTypeName,
     snapshot: z.object({ hash: Hash }).strict(),
-    target: z.object({ host: PublicHost.optional() }).strict().optional(),
+    /** Present only when the adapter names a public host. */
+    target: z.object({ host: PublicHost }).strict().optional(),
     verification: z
       .object({
         checks: z
           .array(
             z.object({ check: Label, result: z.literal("pass"), checked_at: OutRfc3339 }).strict(),
           )
+          .min(1)
           .max(50),
       })
       .strict(),

@@ -643,9 +643,11 @@ and session.
 { "status": "sent" }`, the same body whether the address is known, unknown or throttled per
 address (nothing reveals who asked). The e-mail carries a link whose token is in the **fragment**.
 Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`. `email` is taken as
-typed: the server trims it and lower-cases it, and it has one `@` with text on both sides, no
-whitespace, control or invisible format character, and at most 254 bytes of UTF-8. `turnstile_token`
-is 1 to 2048 characters.
+typed: the server composes it (Unicode NFC), trims it, lower-cases it and composes it again (ADR-005
+§7.3), and then it has one `@` with text on both sides, no whitespace, control or invisible format
+character, and at most 254 bytes of UTF-8. `turnstile_token` is 1 to 2048 characters. The request
+is `application/json` only, at most 4 KiB, with exactly these two fields and no `Authorization`
+header.
 
 `POST /v1/auth/magic-link/verify` — body `{ "token" }`, no credential. A token works once.
 `200 { "user": { "id", "display_name", "email" }, "org": { "id", "name" }, "csrf_token",
@@ -665,11 +667,11 @@ No cookie, or a revoked or expired one, is `401 unauthorized`.
 
 ### 6.4 API keys (session only, every call needs CSRF)
 
-| Route                           | Answer                                                                                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/api-keys`              | `{ "data": [ApiKey] }` of the session's org. Never a secret or a hash.                                                                   |
-| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.   |
-| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate. |
+| Route                           | Answer                                                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash. |
+| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.          |
+| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.        |
 
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
@@ -681,8 +683,9 @@ more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
 `agent_name` (proposal for C2 to confirm) matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`. A key's
 `scopes` are exactly the ones of its kind, each once, in any order; a request that names `scopes`,
 an org or a user is `400`. The secret `key` of a `201` is `lr_live_` or `lr_test_`, the 8 characters
-of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url characters; it starts
-with that `prefix`, and it is in no other answer.
+of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url characters (the
+encoding of 32 bytes); it starts with that `prefix`, it comes with `revoked_at: null` (a new key is
+live), and it is in no other answer.
 
 ### 6.5 Usage, daily quota and rate-limit headers
 
@@ -715,13 +718,13 @@ never selected, ineligible, dev-allowed or another tenant's: the **same generic 
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
-| Field                 | Notes                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`              | `levyrail.public_receipt.v1`                                                                                                    |
-| `action_id`, `type`   |                                                                                                                                 |
-| `snapshot.hash`       | 64 hex                                                                                                                          |
-| `target.host`         | The public host of the target (lower-case name, at most 253 characters, no scheme, port or path), only if the adapter names one |
-| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only                                                     |
+| Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `schema`              | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `action_id`, `type`   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `snapshot.hash`       | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `target.host`         | The public host of the target, only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
+| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                       |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
