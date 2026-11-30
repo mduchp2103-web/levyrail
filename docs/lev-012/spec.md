@@ -408,7 +408,7 @@ Source: ADR-007 §2.3, §2.4, §5 items 1–6, 14–16. The HMAC and the token s
 p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.org_id`. Under
   the action lock it requires all of ADR-007 §2.3 items 2–5 (delegated, `AUTHORIZED`, not
   expired, execution `NOT_STARTED`, no token row, the key is an agent key of the action's own
-  agent) and, once kill switches exist, item 1 with the shared locks of §5.1 (`LRK01`). It
+  agent) and, once kill switches exist, item 1 with the shared locks of §5.1 (`LRW01`). It
   checks `p_expires_at` against the **database** clock after the locks, then writes together:
   the token row, the execution event `NOT_STARTED → DISPATCHING` (source `token`), `start_call`
   on the action's hold, and a `token_expiry` job with `run_after = expires_at`.
