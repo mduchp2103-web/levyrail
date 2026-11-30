@@ -293,21 +293,31 @@ DEFINER`, granted to `levyrail_app`; the org is `app_current_org_id()` (never an
   are invisible to the runtime role. `kill_switch_covers(p_org, p_api_key)` (`SECURITY
 DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or null, and
   refuses an org the session cannot see — no reason, label or actor ever leaves it.
-- **Locks.** `set_*` takes `pg_advisory_xact_lock` exclusively (global key for `global`; the
-  org key for `org` and `api_key`). A guarded insert takes the global key, then the org key,
-  both **shared**, before it reads the switches. So once "on" has committed, no guarded insert
-  that read "off" is still uncommitted.
+- **Locks** (ADR-008 §2.5 as amended 30/11: row locks, never advisory locks).
+  `kill_switch_locks (scope_key text PRIMARY KEY)`: one row `global`, seeded by the migration,
+  and one row `org:<uuid>` per org, created on first use. **No grant to any runtime role**,
+  RLS on with no policy, no update or delete ever (append-only guard); only the functions below
+  touch it.
+  - `set_global_kill_switch` locks the `global` row `FOR UPDATE`; `set_kill_switch` (scopes
+    `org` and `api_key`) locks the org's row `FOR UPDATE`, creating it first with
+    `INSERT … ON CONFLICT DO NOTHING`.
+  - A guarded insert locks the `global` row, then the org's row (created the same way), both
+    `FOR SHARE`, **before** it reads the switches, and reads them with a fresh snapshot
+    (READ COMMITTED only; a guarded insert under REPEATABLE READ or SERIALIZABLE is refused).
+  - Order is always `global` then org, and a setter holds one row only, so there is no cycle.
+  - So once "on" has committed, no guarded insert that read "off" is still uncommitted; and no
+    session outside these functions can take, hold or see these locks.
 - `actions.api_key_id` (nullable, → `api_keys`, same org, immutable): the key that proposed
   the action, set from the credential by the propose code (A5/A6). Null on older rows, which
   only the `org` and `global` scopes cover.
 - Managed dispatch:
   - `check_publish_attempt` (insert of an attempt row) takes the shared locks and raises
-    `kill_switch_active` (SQLSTATE `LRK01`) when the action's org, its `api_key_id` or the
+    `kill_switch_active` (SQLSTATE `LRW01`; `LRK01` is the key limit of 0033) when the action's org, its `api_key_id` or the
     system is covered: **no attempt row, so no write** (the attempt is always committed before
     the CMS call, ADR-001 §6);
   - `claim_jobs` does not claim a `dispatch` job of a covered action. Its handling of expired
     leases is unchanged (an attempt that was already made still goes to reconciliation);
-  - the worker treats `LRK01` as "paused": it writes nothing and lets the claim lapse. With no
+  - the worker treats `LRW01` as "paused": it writes nothing and lets the claim lapse. With no
     attempt row the job is claimed again later (ADR-001a §3), which `claim_jobs` allows only
     when the switch is off. The action stays `QUEUED`; its expiry still applies.
 
@@ -324,12 +334,18 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    directly; with the global switch on, every org is covered and a tenant sees only the scope.
 5. Dispatch: with a switch on (each scope), `claim_jobs` returns no `dispatch` job of a covered
    action and still returns `verify` and `reconcile` jobs and other orgs' dispatch jobs; an
-   attempt insert for a covered action fails with `LRK01` and leaves no row; after "off" the
+   attempt insert for a covered action fails with `LRW01` and leaves no row; after "off" the
    job is claimed and the attempt is accepted.
-6. Race (real PostgreSQL, two connections): an attempt insert holding the shared lock makes
+6. Race (real PostgreSQL, two connections): an attempt insert holding the shared row lock makes
    "switch on" wait; after both commit, the attempt exists and was committed first. "Switch on"
-   holding the exclusive lock makes the attempt insert wait and then fail. Never: "on" committed
-   before an attempt that read "off".
+   holding the exclusive row lock makes the attempt insert wait and then fail. Never: "on"
+   committed before an attempt that read "off".
+   6a. Locks cannot be taken from outside: `levyrail_app` and `levyrail_auth` cannot read, lock,
+   insert, update or delete `kill_switch_locks`; a session that holds **any** advisory lock
+   (every key, shared or exclusive, for the whole test) delays neither "switch on" nor a
+   guarded insert; a guarded insert under REPEATABLE READ is refused; the lock row of an org
+   that never had a switch is created by the first guarded insert, and two concurrent first
+   inserts both succeed.
 7. Lease expiry under a switch: a dispatch job whose attempt exists and whose lease expires
    still becomes `UNKNOWN` with a `reconcile` job (rule 5 is not suspended by the switch).
 8. Worker, real loop and fake CMS, two tenants: switch on for A → within one poll interval A's
@@ -426,7 +442,7 @@ Source: ADR-007 §2.3, §2.4, §5 items 1–6, 14–16. The HMAC and the token s
 p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.org_id`. Under
   the action lock it requires all of ADR-007 §2.3 items 2–5 (delegated, `AUTHORIZED`, not
   expired, execution `NOT_STARTED`, no token row, the key is an agent key of the action's own
-  agent) and, once kill switches exist, item 1 with the shared locks of §5.1 (`LRK01`). It
+  agent) and, once kill switches exist, item 1 with the shared locks of §5.1 (`LRW01`). It
   checks `p_expires_at` against the **database** clock after the locks, then writes together:
   the token row, the execution event `NOT_STARTED → DISPATCHING` (source `token`), `start_call`
   on the action's hold, and a `token_expiry` job with `run_after = expires_at`.
