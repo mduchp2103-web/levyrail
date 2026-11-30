@@ -88,11 +88,16 @@ async function roleFacts(c: pg.ClientBase, role: string): Promise<RoleFacts | un
 export async function checkNoTemporary(c: pg.ClientBase, roles: readonly string[]): Promise<void> {
   const bad: string[] = [];
   for (const role of roles) {
-    const r = await c.query<{ t: boolean }>(
-      "select has_database_privilege($1, current_database(), 'TEMP') as t",
+    const r = await c.query<{ t: boolean; db: string }>(
+      "select has_database_privilege($1, current_database(), 'TEMP') as t, current_database() as db",
       [role],
     );
-    if (r.rows[0]?.t !== false) bad.push(`role ${role} can create temporary objects`);
+    // The database name is not a secret; the hint says where to look (PUBLIC, or a grant to the
+    // role itself, which a non-owner job cannot revoke).
+    if (r.rows[0]?.t !== false)
+      bad.push(
+        `role ${role} can create temporary objects (check the TEMPORARY grants to PUBLIC and to the role on database ${r.rows[0]?.db ?? "?"})`,
+      );
   }
   if (bad.length > 0) throw new MigrateError(bad.join("; "));
 }

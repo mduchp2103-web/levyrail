@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { loadMigrateConfig } from "../src/config.js";
+import { MigrateError, loadMigrateConfig } from "../src/config.js";
 import { checkNoTemporary, runMigrations } from "../src/main.js";
 
 const admin = process.env.DATABASE_URL;
@@ -18,9 +18,9 @@ const owner = `levyrail_town_${suffix}`;
 const runtime = `levyrail_trt_${suffix}`;
 const OWNER_PASSWORD = `own-canary-${randomBytes(12).toString("hex")}`;
 const RUNTIME_PASSWORD = `rt-canary-${randomBytes(12).toString("hex")}`;
-const urlFor = (user: string, password: string) => {
+const urlFor = (user: string, password: string, database = dbName) => {
   const u = new URL(admin ?? "postgres://x@localhost/x");
-  u.pathname = `/${dbName}`;
+  u.pathname = `/${encodeURIComponent(database)}`;
   u.username = user;
   u.password = password;
   return u.toString();
@@ -42,18 +42,19 @@ const sqlError = async (c: pg.Client, q: string) =>
     () => "no error",
     (e: unknown) => (e as { code?: string }).code ?? "?",
   );
-const publicTemp = () =>
+const publicTemp = (database = dbName) =>
   asAdmin((c) =>
     c.query<{ t: boolean }>(
-      `select exists (select 1 from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+      `select exists (select 1 from pg_database d,
+                      aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
                       where d.datname = $1 and a.grantee = 0 and a.privilege_type = 'TEMPORARY') as t`,
-      [dbName],
+      [database],
     ),
   ).then((r) => r.rows[0]?.t);
 
-const env = (over: Record<string, string | undefined> = {}) => ({
+const env = (over: Record<string, string | undefined> = {}, database = dbName) => ({
   LEVYRAIL_ENV: "production",
-  MIGRATION_DATABASE_URL: urlFor(owner, OWNER_PASSWORD),
+  MIGRATION_DATABASE_URL: urlFor(owner, OWNER_PASSWORD, database),
   LEVYRAIL_RUNTIME_ROLE: runtime,
   LEVYRAIL_RUNTIME_ROLE_PASSWORD: RUNTIME_PASSWORD,
   ...over,
@@ -112,6 +113,43 @@ describe.skipIf(admin === undefined)("migration job: TEMPORARY (real PostgreSQL)
       await asOwner((c) => c.query(`revoke temporary on database ${dbName} from levyrail_app`));
     }
     await runMigrations(checkOnly());
+  }, 120_000);
+
+  it("works on a database whose name needs quoting (%I, not %s)", async () => {
+    const odd = `Levyrail-Tmp_${suffix}`;
+    await asAdmin((c) => c.query(`create database "${odd}" owner ${owner}`));
+    try {
+      expect(await publicTemp(odd)).toBe(true);
+      await runMigrations(loadMigrateConfig(env({}, odd)));
+      expect(await publicTemp(odd)).toBe(false);
+    } finally {
+      await asAdmin((c) => c.query(`drop database if exists "${odd}" with (force)`));
+    }
+  }, 120_000);
+
+  it("a job role that does not own the database cannot revoke: the release fails, clearly", async () => {
+    // Possible on a managed PostgreSQL where the owner role is not the database's owner (ADR-003
+    // check 1). REVOKE then only warns; the check must still stop the release, with a fixed message.
+    const notMine = `${dbName}_notmine`;
+    await asAdmin((c) => c.query(`create database ${notMine}`));
+    try {
+      await asAdmin((c) => c.query(`grant create, connect on database ${notMine} to ${owner}`));
+      const adminUrl = new URL(admin ?? "postgres://x@localhost/x");
+      adminUrl.pathname = `/${notMine}`;
+      await withClient(adminUrl.toString(), (c) =>
+        c.query(`grant create on schema public to ${owner}`),
+      );
+      const rejected = await runMigrations(loadMigrateConfig(env({}, notMine))).then(
+        () => "resolved",
+        (e: unknown) => e,
+      );
+      expect(rejected).toBeInstanceOf(MigrateError);
+      expect((rejected as Error).message).toMatch(/can create temporary objects/);
+      expect((rejected as Error).message).toContain(notMine);
+      expect((rejected as Error).message).not.toMatch(/canary/);
+    } finally {
+      await asAdmin((c) => c.query(`drop database if exists ${notMine} with (force)`));
+    }
   }, 120_000);
 
   it("the check itself names every role that can, and none that cannot", async () => {
