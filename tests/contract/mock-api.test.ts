@@ -784,3 +784,32 @@ describe("the receipt at every stage of the sample workflow", () => {
     }
   });
 });
+
+describe("the control routes, for a client in another language", () => {
+  it("spoil the next request that matches, and report what was sent without counting themselves", async () => {
+    const inject = await fetch(`${url}/__mock/inject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ match: "GET /v1/usage", fault: "503", times: 1 }),
+    });
+    expect(inject.status).toBe(204);
+    const spoiled = await fetch(`${url}/v1/usage`, {
+      headers: { Authorization: `Bearer ${AGENT}` },
+    });
+    expect(spoiled.status).toBe(503);
+    const fine = await fetch(`${url}/v1/usage`, { headers: { Authorization: `Bearer ${AGENT}` } });
+    expect(fine.status).toBe(200);
+    const seen = (await (await fetch(`${url}/__mock/requests`)).json()) as {
+      method: string;
+      path: string;
+    }[];
+    expect(seen.filter((r) => r.path === "/v1/usage").length).toBeGreaterThanOrEqual(2);
+    expect(seen.some((r) => r.path.startsWith("/__mock/"))).toBe(false);
+    const bad = await fetch(`${url}/__mock/inject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fault: "boom" }),
+    });
+    expect(bad.status).toBe(400);
+  });
+});
