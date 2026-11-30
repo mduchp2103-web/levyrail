@@ -397,6 +397,30 @@ describe("a response", () => {
   });
 });
 
+describe("who may call: the ways to authenticate and the kind (review of the OpenAPI document, finding 9)", () => {
+  const secured = (...alternatives: S[]) => one(op({ security: alternatives }));
+
+  it("refuses dropping a way to authenticate, and allows adding one", () => {
+    const key = { apiKey: ["actions:read"] };
+    const cookie = { sessionCookie: [] };
+    expect(broken(secured(key, cookie), secured(key))).toHaveLength(1);
+    expect(broken(secured(key), secured(key, cookie))).toEqual([]);
+    expect(broken(secured(key, cookie), secured(cookie, key))).toEqual([]);
+  });
+
+  it("does not count a narrower scope as a dropped way (the scope rule says it)", () => {
+    expect(
+      broken(secured({ apiKey: ["a:read", "b:read"] }), secured({ apiKey: ["a:read"] })),
+    ).toEqual([]);
+  });
+
+  it("refuses a change of the kind of caller", () => {
+    const kinded = (kind: string) => one(op({ "x-levyrail-kind": kind }));
+    expect(broken(kinded("agent"), kinded("human"))).toHaveLength(1);
+    expect(broken(kinded("any"), kinded("any"))).toEqual([]);
+  });
+});
+
 describe("a response union with a fallback (review of the OpenAPI document, finding 1)", () => {
   const fallback = obj({ check: str }, [], { "x-levyrail-fallback": true });
   const a = obj({ check: str, a: str });

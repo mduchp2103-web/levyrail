@@ -201,6 +201,19 @@ function compareOperation(w: Walk, label: string, f: Obj, c: Obj): void {
   const fOpen = asList(f.security).length === 0;
   const cOpen = asList(c.security).length === 0;
   if (fOpen && !cOpen) say("a credential is now required");
+  // a way to authenticate is a set of schemes (`apiKey`, `sessionCookie`): dropping one takes a
+  // way of calling from a client that used it; adding one takes nothing
+  if (!fOpen && !cOpen) {
+    const ways = (o: Obj): string[] =>
+      asList(o.security).map((r) => JSON.stringify(Object.keys(asObj(r)).sort()));
+    const cWays = ways(c);
+    for (const way of new Set(ways(f)))
+      if (!cWays.includes(way)) say(`the way to authenticate ${way} was removed`);
+  }
+  if (f["x-levyrail-kind"] !== c["x-levyrail-kind"])
+    say(
+      `x-levyrail-kind changed from ${String(f["x-levyrail-kind"])} to ${String(c["x-levyrail-kind"])}`,
+    );
   const fScopes = scopes(f);
   for (const s of scopes(c)) if (!fOpen && !fScopes.includes(s)) say(`scope ${s} is now required`);
 
