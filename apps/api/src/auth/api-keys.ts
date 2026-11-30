@@ -1,0 +1,289 @@
+import { PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
+import {
+  type ApiKeyOptions,
+  ApiKeyLimitError,
+  type ApiKeyScope,
+  type Db,
+  actionAgents,
+  apiKeys,
+  createApiKey,
+  revokeApiKey,
+  users,
+  withOrg,
+} from "@levyrail/db";
+import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
+import type { Context, Hono } from "hono";
+import { readBounded } from "../routes/actions.js";
+import {
+  type SessionDeps,
+  type SessionState,
+  csrfFailed,
+  csrfOk,
+  keyLimitReached,
+  readSession,
+  refuseKey,
+  unauthorized,
+} from "./session.js";
+
+/** What the self-service key routes need (ADR-005 §2.9). */
+export interface ApiKeyRouteDeps extends SessionDeps {
+  /** Pepper and mode (`live` in production → `lr_live_`), as for key verification. */
+  readonly apiKey?: ApiKeyOptions;
+  /** `LEVYRAIL_FREE_MAX_KEYS` (default 10): unrevoked keys per org. */
+  readonly maxLiveKeys?: number;
+}
+
+/**
+ * Scopes are fixed by the kind of key, never chosen by the caller (ADR-005 §2.9). A human key
+ * also needs `policies:write` and `kill_switch:write`, which the database does not know yet
+ * (they arrive with their routes, LEV-012): until then a human key cannot be created here.
+ */
+export const AGENT_KEY_SCOPES: readonly ApiKeyScope[] = [
+  "actions:write",
+  "actions:read",
+  "receipts:read",
+];
+
+const NO_STORE = { "Cache-Control": "no-store" };
+const MAX_BODY = 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+const LIMIT = /^([1-9][0-9]?|100)$/;
+const CURSOR = /^[A-Za-z0-9_-]{1,512}$/;
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...NO_STORE },
+  });
+const refused = (code: "validation_failed" | "not_found", detail?: string) => {
+  const p = problem(code, detail === undefined ? undefined : { detail });
+  return new Response(JSON.stringify(p), {
+    status: p.status,
+    headers: { "Content-Type": PROBLEM_CONTENT_TYPE, ...NO_STORE },
+  });
+};
+
+interface KeyRow {
+  id: string;
+  prefix: string;
+  scopes: string[];
+  createdAt: Date;
+  /** `created_at` to the microsecond, as text: a JS Date keeps milliseconds only. */
+  createdAtUs: string;
+  revokedAt: Date | null;
+  agentName: string | null;
+  userId: string | null;
+  userName: string | null;
+}
+
+/** A key as it is listed: never the secret or its hash (they are not even selected). */
+function view(r: KeyRow) {
+  const common = {
+    id: r.id,
+    prefix: r.prefix,
+    scopes: r.scopes,
+    created_at: r.createdAt.toISOString(),
+    revoked_at: r.revokedAt === null ? null : r.revokedAt.toISOString(),
+  };
+  return r.userId !== null
+    ? { ...common, kind: "human", user: { id: r.userId, display_name: r.userName ?? "" } }
+    : { ...common, kind: "agent", agent_name: r.agentName ?? "" };
+}
+
+/**
+ * Keys **of this org**, read under `withOrg(orgId)`. The filter on `org_id` is explicit: the
+ * row-level policy also shows an agency the keys of its clients, and these routes are about
+ * "the session's org" only (ADR-005 §2.9). Keys of neither an agent nor a person (tax-era keys
+ * made by scripts) have no `kind` in the contract and are not listed.
+ */
+const keysOf = (tx: Db) =>
+  tx
+    .select({
+      id: apiKeys.id,
+      prefix: apiKeys.prefix,
+      scopes: apiKeys.scopes,
+      createdAt: apiKeys.createdAt,
+      createdAtUs: sql<string>`to_char(${apiKeys.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      revokedAt: apiKeys.revokedAt,
+      agentName: actionAgents.name,
+      userId: apiKeys.userId,
+      userName: users.displayName,
+    })
+    .from(apiKeys)
+    .leftJoin(actionAgents, eq(actionAgents.id, apiKeys.agentId))
+    .leftJoin(users, eq(users.id, apiKeys.userId))
+    .$dynamic();
+const ownKey = (orgId: string) =>
+  and(eq(apiKeys.orgId, orgId), or(isNotNull(apiKeys.agentId), isNotNull(apiKeys.userId)));
+
+/**
+ * The cursor is the last key of the page: its `created_at` to the microsecond and its id. With
+ * milliseconds only, a key created in the same millisecond as the cursor's would be skipped.
+ */
+const encodeCursor = (r: KeyRow) =>
+  Buffer.from(`${r.createdAtUs}|${r.id}`, "utf8").toString("base64url");
+const CURSOR_AT = /^2[0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$/;
+function decodeCursor(raw: string): { at: string; id: string } | null {
+  if (!CURSOR.test(raw)) return null;
+  const [at = "", id = ""] = Buffer.from(raw, "base64url").toString("utf8").split("|");
+  // Only what the database will take as a timestamp: its own format, a real calendar date.
+  if (!UUID.test(id) || !CURSOR_AT.test(at)) return null;
+  const ms = Date.parse(`${at.slice(0, 23)}Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 23) === at.slice(0, 23)
+    ? { at, id }
+    : null;
+}
+
+type Active = Extract<SessionState, { kind: "active" }>;
+
+/**
+ * `GET /v1/api-keys`, `POST /v1/api-keys`, `POST /v1/api-keys/{id}/revoke` (ADR-005 §2.9).
+ * Session only: a key never mints, lists or revokes keys. All three need the CSRF token, the
+ * list too. Org and user come from the session, never from the request (hard rule 2).
+ */
+export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
+  const maxLiveKeys = deps.maxLiveKeys ?? 10;
+  if (!Number.isInteger(maxLiveKeys) || maxLiveKeys < 1 || maxLiveKeys > 1000)
+    throw new RangeError("LEVYRAIL_FREE_MAX_KEYS must be an integer from 1 to 1000");
+
+  /** The session of the request, or the answer that refuses it. */
+  const signedIn = async (c: Context): Promise<Active | Response> => {
+    const key = refuseKey(c);
+    if (key !== null) return key;
+    const state = await readSession(deps, c);
+    if (state.kind !== "active") return unauthorized(state);
+    return csrfOk(deps, c, state.sessionId) ? state : csrfFailed();
+  };
+
+  app.get("/v1/api-keys", async (c) => {
+    const state = await signedIn(c);
+    if (state instanceof Response) return state;
+    const query = c.req.queries();
+    if (Object.keys(query).some((k) => k !== "limit" && k !== "cursor"))
+      return refused("validation_failed", "unknown query parameter");
+    const [rawLimit, ...moreLimits] = query.limit ?? [];
+    const [rawCursor, ...moreCursors] = query.cursor ?? [];
+    if (moreLimits.length > 0 || moreCursors.length > 0)
+      return refused("validation_failed", "a query parameter is given twice");
+    if (rawLimit !== undefined && !LIMIT.test(rawLimit))
+      return refused("validation_failed", "limit must be 1 to 100");
+    const cursor = rawCursor === undefined ? undefined : decodeCursor(rawCursor);
+    if (cursor === null) return refused("validation_failed", "cursor is not valid");
+    const limit = rawLimit === undefined ? 25 : Number(rawLimit); // spec §1: default 25
+    const { orgId } = state.session;
+    const rows: KeyRow[] = await withOrg(deps.db, orgId, (tx) =>
+      keysOf(tx)
+        .where(
+          and(
+            ownKey(orgId),
+            cursor === undefined
+              ? undefined
+              : or(
+                  lt(apiKeys.createdAt, sql`${cursor.at}::timestamptz`),
+                  and(
+                    eq(apiKeys.createdAt, sql`${cursor.at}::timestamptz`),
+                    lt(apiKeys.id, cursor.id),
+                  ),
+                ),
+          ),
+        )
+        // Newest first; the id breaks ties so a page boundary never drops or repeats a key.
+        .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id))
+        .limit(limit + 1),
+    );
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    return json(200, {
+      data: page.map(view),
+      next_cursor: rows.length > limit && last !== undefined ? encodeCursor(last) : null,
+    });
+  });
+
+  app.post("/v1/api-keys", async (c) => {
+    const state = await signedIn(c);
+    if (state instanceof Response) return state;
+    if (!/^application\/json\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
+      return refused("validation_failed", "Content-Type must be application/json");
+    const text = await readBounded(c.req.raw, MAX_BODY);
+    if (text === null) return refused("validation_failed", "body too large");
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return refused("validation_failed", "body is not JSON");
+    }
+    if (typeof body !== "object" || body === null || Array.isArray(body))
+      return refused("validation_failed", "body must be an object");
+    const { kind, agent_name: agentName } = body as Record<string, unknown>;
+    const names = Object.keys(body);
+    // Strict: a body naming an org, a user or scopes is refused, not ignored (hard rule 2).
+    if (kind === "human") {
+      if (names.length !== 1) return refused("validation_failed", "unknown field");
+      return refused("validation_failed", "human keys cannot be created yet");
+    }
+    if (kind !== "agent" || names.some((k) => k !== "kind" && k !== "agent_name"))
+      return refused("validation_failed", "kind must be agent or human, with its own fields");
+    if (typeof agentName !== "string" || !AGENT_NAME.test(agentName))
+      return refused("validation_failed", "agent_name is not valid");
+
+    const { orgId, userId } = state.session;
+    let created: KeyRow & { key: string };
+    try {
+      created = await withOrg(deps.db, orgId, async (tx) => {
+        // Found or created by name in the session's org (unique per org).
+        await tx.insert(actionAgents).values({ orgId, name: agentName }).onConflictDoNothing();
+        const [agent] = await tx
+          .select({ id: actionAgents.id })
+          .from(actionAgents)
+          .where(and(eq(actionAgents.orgId, orgId), eq(actionAgents.name, agentName)));
+        if (agent === undefined) throw new Error("agent not found after insert");
+        // Always with the creator and the limit: without them the database neither counts the
+        // key nor records who made it (review of #344).
+        const key = await createApiKey(tx, orgId, AGENT_KEY_SCOPES, {
+          ...deps.apiKey,
+          agentId: agent.id,
+          createdBy: { userId, maxLiveKeys },
+        });
+        const [row] = await keysOf(tx).where(and(ownKey(orgId), eq(apiKeys.id, key.id)));
+        if (row === undefined) throw new Error("key not found after insert");
+        return { ...row, key: key.key };
+      });
+    } catch (e) {
+      if (e instanceof ApiKeyLimitError) return keyLimitReached();
+      throw e;
+    }
+    // The secret appears here and nowhere else: shown once, never stored, never logged.
+    return json(201, { ...view(created), key: created.key });
+  });
+
+  app.post("/v1/api-keys/:id/revoke", async (c) => {
+    const state = await signedIn(c);
+    if (state instanceof Response) return state;
+    const id = c.req.param("id");
+    if (!UUID.test(id)) return refused("not_found");
+    const { orgId, userId } = state.session;
+    const row = await withOrg(deps.db, orgId, async (tx) => {
+      // The session's own org only: an agency's session does not reach a client's key here,
+      // although the database would let it (the same generic 404 as an unknown id).
+      const [own] = await tx
+        .select({ id: apiKeys.id })
+        .from(apiKeys)
+        .where(and(ownKey(orgId), eq(apiKeys.id, id)));
+      if (own === undefined) return undefined;
+      // Already revoked changes nothing and answers the same body.
+      // The database's clock, like `created_at`: the audit trail never shows a revocation
+      // before the creation because this host's clock is behind. Rounded up to the millisecond
+      // a JS Date can carry.
+      const clock: unknown = await tx.execute(
+        sql`select (date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond')::text as at`,
+      );
+      const at = new Date((clock as { rows: { at: string }[] }).rows[0]?.at ?? Number.NaN);
+      if (Number.isNaN(at.getTime())) throw new Error("database clock unreadable");
+      await revokeApiKey(tx, id, at, { revokedByUserId: userId });
+      const [after] = await keysOf(tx).where(and(ownKey(orgId), eq(apiKeys.id, id)));
+      return after;
+    });
+    return row === undefined ? refused("not_found") : json(200, view(row));
+  });
+}
