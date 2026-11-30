@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import type { ApiClient } from "../src/api.js";
+import { ApiProblem, isDefiniteRefusal, type ApiClient } from "../src/api.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
 import { createAccountApi } from "../src/planned-account.js";
 import { KEY_B, twoAccounts } from "./fixtures-account.js";
@@ -12,6 +12,22 @@ function asA(options?: { maxKeys?: number }) {
   api.signInAs(ORG_A);
   return api;
 }
+
+describe("which failures say that a write was refused (hard rule 5)", () => {
+  it("only a 4xx problem with its own code is a definite refusal", () => {
+    const problem = (status: number, code: string) => new ApiProblem({ status, code });
+    expect(isDefiniteRefusal(problem(409, "key_limit_reached"))).toBe(true);
+    expect(isDefiniteRefusal(problem(400, "validation_failed"))).toBe(true);
+    for (const unknown of [
+      new TypeError("network"),
+      problem(502, "unknown"),
+      problem(503, "service_unavailable"),
+      problem(200, "invalid_response"),
+      problem(404, "unknown"), // a proxy's page, not the API's 404
+    ])
+      expect(isDefiniteRefusal(unknown)).toBe(false);
+  });
+});
 
 describe("account client: paths of api-spec §4.6, §6.4, §6.5", () => {
   it("sends each operation to its path, with no tenant id anywhere", async () => {
@@ -58,7 +74,13 @@ describe("fake account API: keys", () => {
     const human = await api.createApiKey({ kind: "human" });
     expect(agent.key.startsWith(`${agent.prefix}_`)).toBe(true);
     expect(agent.scopes).toEqual(["actions:write", "actions:read", "receipts:read"]);
-    expect(human.scopes).toContain("approvals:decide");
+    expect(human.scopes).toEqual([
+      "actions:read",
+      "receipts:read",
+      "approvals:decide",
+      "policies:write",
+      "kill_switch:write",
+    ]);
     expect(human.user).toEqual({ id: USER_A, display_name: "Anna" });
     expect(agent.scopes).not.toContain("approvals:decide");
     const listed = await api.listApiKeys();
@@ -76,13 +98,18 @@ describe("fake account API: keys", () => {
   });
 
   it("revoking repeats with the same answer; a revoked key no longer counts towards the limit", async () => {
-    const api = asA({ maxKeys: 1 });
+    let clock = Date.parse("2026-12-01T10:00:00Z");
+    const api = createFakeAccountApi(twoAccounts(), {
+      maxKeys: 1,
+      now: () => new Date((clock += 1000) - 1000), // every answer is one second later
+    });
+    api.signInAs(ORG_A);
     const first = await api.createApiKey({ kind: "human" });
     await expect(api.createApiKey({ kind: "human" })).rejects.toMatchObject(
       is(409, "key_limit_reached"),
     );
     const revoked = await api.revokeApiKey(first.id);
-    expect(revoked.revoked_at).toBe("2026-12-01T10:00:00.000Z");
+    expect(revoked.revoked_at).toMatch(/^2026-12-01T10:00:0\d\.000Z$/);
     expect(await api.revokeApiKey(first.id)).toEqual(revoked);
     expect((await api.createApiKey({ kind: "human" })).revoked_at).toBeNull();
     await expect(api.createApiKey({ kind: "agent", agent_name: "  " })).rejects.toMatchObject(
