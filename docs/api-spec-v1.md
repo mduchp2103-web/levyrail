@@ -947,7 +947,8 @@ and session.
 `POST /v1/auth/magic-link` — body `{ "email", "turnstile_token" }`, no credential. Always `202
 { "status": "sent" }`, the same body whether the address is known, unknown or throttled per
 address (nothing reveals who asked). The e-mail carries a link whose token is in the **fragment**.
-Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`. `email` is taken as
+Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`, and `503 service_unavailable`
+with `Retry-After` while sign-in is not available (ADR-005 §3). `email` is taken as
 typed: the server composes it (Unicode NFC), trims it, lower-cases it and composes it again (ADR-005
 §7.3), and then it has one `@` with text on both sides, no whitespace, control or invisible format
 character, and at most 254 bytes of UTF-8 (`normalizeEmail`, exported from `@levyrail/contracts`

@@ -1368,7 +1368,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1449,7 +1449,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1544,7 +1544,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1631,7 +1631,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1823,7 +1823,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1929,7 +1929,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2141,7 +2141,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2238,7 +2238,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2328,7 +2328,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2407,7 +2407,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2484,7 +2484,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2563,7 +2563,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2640,7 +2640,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2710,7 +2710,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2783,6 +2783,17 @@ export interface operations {
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description service_unavailable (sign-in is not available now; Retry-After says when to try) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2903,7 +2914,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed, session_required or account_locked */
+            /** @description session_required or account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3047,7 +3058,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description csrf_failed, session_required or account_locked */
+            /** @description session_required or account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -68,7 +68,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -192,7 +192,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -335,7 +335,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -705,7 +705,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -841,7 +841,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie)",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1004,7 +1004,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie)",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1328,7 +1328,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1481,7 +1481,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie)",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1615,7 +1615,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1728,7 +1728,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1852,7 +1852,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie)",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1965,7 +1965,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2087,7 +2087,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie)",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2190,7 +2190,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2314,6 +2314,25 @@
                 }
               },
               "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable (sign-in is not available now; Retry-After says when to try)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2483,7 +2502,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required or account_locked",
+            "description": "session_required or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2709,7 +2728,7 @@
             }
           },
           "403": {
-            "description": "csrf_failed, session_required or account_locked",
+            "description": "session_required or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {

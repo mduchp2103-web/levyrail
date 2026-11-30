@@ -501,3 +501,39 @@ describe("the checks of a verification are open in fact, not only in name (secon
     expect(variants.at(-1)?.["x-levyrail-fallback"]).toBe(true);
   });
 });
+
+describe("what a 403 and a 503 say, per operation (second review, findings 7 and 8)", () => {
+  const description = (id: string, code: string): string =>
+    String(((byId(id).op.responses as Record<string, Obj>)[code] ?? {}).description);
+
+  it("names kill_switch_active on the operations a kill switch stops, and only on those (§4.6)", () => {
+    const stopped = new Set(["proposeAction", "issueExecutionToken"]);
+    for (const o of ops) {
+      const id = String(o.op.operationId);
+      const forbidden = (o.op.responses as Record<string, Obj>)["403"];
+      if (forbidden === undefined) continue;
+      expect(String(forbidden.description).includes("kill_switch_active"), id).toBe(
+        stopped.has(id),
+      );
+    }
+  });
+
+  it("names csrf_failed only where a cookie can write, and account_locked wherever a credential is taken", () => {
+    for (const o of ops) {
+      const id = String(o.op.operationId);
+      const forbidden = (o.op.responses as Record<string, Obj>)["403"];
+      if (forbidden === undefined) continue;
+      const writes = o.method.toLowerCase() !== "get";
+      const takesCookie = !["agent", "none"].includes(String(o.op["x-levyrail-kind"]));
+      expect(String(forbidden.description).includes("csrf_failed"), id).toBe(writes && takesCookie);
+      expect(String(forbidden.description), id).toContain("account_locked");
+    }
+  });
+
+  it("says that the magic link can be unavailable, with the time to wait (ADR-005 §3, spec §6.2)", () => {
+    const answer = (byId("requestMagicLink").op.responses as Record<string, Obj>)["503"];
+    expect(String(answer?.description)).toContain("service_unavailable");
+    expect(answer?.headers).toHaveProperty("Retry-After");
+    expect(spec).toMatch(/`503 service_unavailable`/);
+  });
+});

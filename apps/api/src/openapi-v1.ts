@@ -359,6 +359,8 @@ interface Def {
   /** The body may be left out (every member of it is optional). */
   readonly optionalBody?: boolean;
   readonly idempotent?: boolean;
+  /** A kill switch stops this operation (`403 kill_switch_active`, spec §4.6). */
+  readonly killSwitch?: boolean;
   /** Success answers: status, description, response component or variants (none: no body). */
   readonly ok: readonly (readonly [string, string, (string | readonly string[])?, Json?])[];
   /** Problem answers that are not the common ones: status → the codes. */
@@ -422,12 +424,14 @@ const operation = (d: Def): Json => {
     responses["400"] = problem("ambiguous_credentials (a cookie and an Authorization header)");
   if (secured) {
     responses["401"] = problem("unauthorized");
+    // `account_locked` is on every route; a kill switch stops propose and token requests only
+    // (spec §4.6); a CSRF token is asked for a write made with the cookie (spec §6.1).
     responses["403"] = problem(
       d.credential === "session"
-        ? "csrf_failed, session_required or account_locked"
-        : `forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active${
-            cookie && write ? " (also csrf_failed, with a cookie)" : ""
-          }`,
+        ? `${write ? "csrf_failed, " : ""}session_required or account_locked`
+        : `forbidden_scope, wrong_principal_kind, account_locked${
+            d.killSwitch === true ? " or kill_switch_active" : ""
+          }${cookie && write ? " (also csrf_failed, with a cookie)" : ""}`,
     );
   }
   if ((d.params ?? []).some((p) => p.in === "path"))
@@ -435,7 +439,14 @@ const operation = (d: Def): Json => {
   responses["429"] = problem("rate_limited", RETRY_HEADERS);
   // (a route that names its own 429 codes, `quota_exceeded`, still says how long to wait)
   for (const [code, codes] of Object.entries(d.errors ?? {}))
-    responses[code] = problem(codes, code === "429" ? RETRY_HEADERS : undefined);
+    responses[code] = problem(
+      codes,
+      code === "429"
+        ? RETRY_HEADERS
+        : code === "503"
+          ? { "Retry-After": RETRY_HEADERS["Retry-After"] }
+          : undefined,
+    );
   responses.default = problem(
     "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
   );
@@ -507,6 +518,7 @@ const DEFS: readonly Def[] = [
     credential: "agent",
     scope: "actions:write",
     request: ["ProposeGenericActionRequest", "ProposeActionRequest"],
+    killSwitch: true,
     idempotent: true,
     ok: [
       ["201", "Created", ["ProposeGenericActionResponse", "ProposeActionResponse"]],
@@ -574,6 +586,7 @@ const DEFS: readonly Def[] = [
     params: [ACTION_ID],
     request: "ExecutionTokenRequest",
     optionalBody: true,
+    killSwitch: true,
     idempotent: true,
     ok: [
       ["201", "Issued", "ExecutionTokenResponse"],
@@ -696,7 +709,10 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     request: "MagicLinkRequest",
     ok: [["202", "Accepted", "MagicLinkResponse"]],
-    errors: { "400": "validation_failed or turnstile_failed" },
+    errors: {
+      "400": "validation_failed or turnstile_failed",
+      "503": "service_unavailable (sign-in is not available now; Retry-After says when to try)",
+    },
   },
   {
     method: "post",
