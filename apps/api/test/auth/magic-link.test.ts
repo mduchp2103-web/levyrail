@@ -26,6 +26,7 @@ afterEach(async () => {
 
 const auth = (over: Partial<AuthDeps> = {}): AuthDeps => ({
   authDb: db,
+  limitDb: db,
   humanCheck: fakeHumanCheck(),
   emailSender: mail,
   ipHashKey: "k".repeat(32),
@@ -260,7 +261,71 @@ describe("POST /v1/auth/magic-link", () => {
     expect((await post(bare, ok("ann@example.com"))).status).toBe(404);
   });
 
-  it.todo(
-    "per-IP limit: over LEVYRAIL_RL_MAGIC_IP_PER_HOUR → 429 with Retry-After (ADR-005 §2.5; needs 0029, #250)",
-  );
+  // Issue #271 (review of #267): the per-IP limit of ADR-005 §2.1 / §2.5 / §7.8.
+  describe("per-IP limit of the request", () => {
+    const from = (ip: string) => ({ socketAddress: () => ip, magicLinkIpPerHour: 2 });
+
+    it("over the limit → 429 rate_limited with Retry-After, before the human check, nothing stored", async () => {
+      const checked: string[] = [];
+      const a = app({
+        ...from("203.0.113.7"),
+        humanCheck: { verify: (t) => (checked.push(t), Promise.resolve(true)) },
+      });
+      expect((await post(a, ok("a1@example.com"))).status).toBe(202);
+      expect((await post(a, ok("a2@example.com"))).status).toBe(202);
+      const refused = await post(a, ok("a3@example.com"));
+      expect(refused.status).toBe(429);
+      expect(((await refused.json()) as { code: string }).code).toBe("rate_limited");
+      const retry = Number(refused.headers.get("Retry-After"));
+      expect(retry).toBeGreaterThanOrEqual(1);
+      expect(retry).toBeLessThanOrEqual(3600);
+      expect(checked).toHaveLength(2); // the third request never reached Cloudflare
+      await settle();
+      expect((await tokens()).map((t) => t.email).sort()).toEqual([
+        "a1@example.com",
+        "a2@example.com",
+      ]);
+      expect(mail.sent).toHaveLength(2);
+    });
+
+    it("counts requests that fail the human check too, and another client is not affected", async () => {
+      const a = app(from("203.0.113.7"));
+      for (let i = 0; i < 2; i++)
+        expect((await post(a, { email: "x@example.com", turnstile_token: "wrong" })).status).toBe(
+          400,
+        );
+      expect((await post(a, ok("x@example.com"))).status).toBe(429);
+      expect((await post(app(from("198.51.100.9")), ok("y@example.com"))).status).toBe(202);
+    });
+
+    it("the counter is in the database (a second instance shares it) and holds no address in clear", async () => {
+      await post(app(from("203.0.113.7")), ok("a1@example.com"));
+      await post(app(from("203.0.113.7")), ok("a2@example.com"));
+      expect((await post(app(from("203.0.113.7")), ok("a3@example.com"))).status).toBe(429);
+      const r: unknown = await db.execute(
+        sql`select bucket, window_seconds from rate_limit_buckets`,
+      );
+      const rows = (r as { rows: { bucket: string; window_seconds: number }[] }).rows;
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.bucket).toMatch(/^magic_ip:[0-9a-f]{64}$/);
+      expect(rows[0]?.window_seconds).toBe(3600);
+    });
+
+    it("fails closed when the counter cannot be written: 503, no human check, nothing stored", async () => {
+      const checked: string[] = [];
+      const broken = { execute: () => Promise.reject(new Error("down")) } as unknown as Db;
+      const a = app({
+        limitDb: broken,
+        humanCheck: { verify: (t) => (checked.push(t), Promise.resolve(true)) },
+      });
+      expect((await post(a, ok("a@example.com"))).status).toBe(503);
+      expect(checked).toHaveLength(0);
+      expect(await tokens()).toHaveLength(0);
+    });
+
+    it("refuses a nonsense limit when the route is built", () => {
+      for (const magicLinkIpPerHour of [0, -1, 1.5, Number.NaN])
+        expect(() => app({ magicLinkIpPerHour })).toThrow(RangeError);
+    });
+  });
 });

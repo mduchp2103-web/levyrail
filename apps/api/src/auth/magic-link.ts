@@ -5,6 +5,7 @@ import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
 import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
+import { countHit, ipSubject, positiveInt, rateLimitHeaders, refusal } from "./rate-limit.js";
 
 /** What the sign-in routes need (ADR-005 §2.1, §2.5–§2.8; ADR-005a). */
 export interface AuthDeps {
@@ -13,6 +14,15 @@ export interface AuthDeps {
    * pool, which cannot execute the sign-in functions.
    */
   readonly authDb: Db;
+  /**
+   * The tenant pool, used only to count requests: `rate_limit_hit` is not executable by the auth
+   * role (ADR-005a), and it runs outside any transaction.
+   */
+  readonly limitDb: Db;
+  /** `LEVYRAIL_RL_MAGIC_IP_PER_HOUR` (default 10): requests per client per hour. */
+  readonly magicLinkIpPerHour?: number;
+  /** Budget for the counter write, ms (default 2 000). */
+  readonly hitTimeoutMs?: number;
   readonly humanCheck: HumanCheck;
   readonly emailSender: EmailSender;
   /** `LEVYRAIL_IP_HASH_KEY`: server secret for the keyed hashes of IPs. */
@@ -83,6 +93,8 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
   if (Buffer.byteLength(deps.ipHashKey, "utf8") < 32)
     throw new RangeError("LEVYRAIL_IP_HASH_KEY must be at least 32 bytes");
   const hops = deps.trustedProxyHops ?? 0;
+  const ipPerHour = positiveInt("magicLinkIpPerHour", deps.magicLinkIpPerHour ?? 10);
+  const hitBudget = positiveInt("hitTimeoutMs", deps.hitTimeoutMs ?? 2_000);
   const socketAddress = deps.socketAddress ?? nodeSocketAddress;
   const sent = () =>
     new Response(JSON.stringify({ status: "sent" }), { status: 202, headers: JSON_HEADERS });
@@ -123,18 +135,39 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
       return problemJson("service_unavailable", "try again later");
     }
 
-    // 1. The human check comes first: nothing is stored or sent for a script.
+    // 1. The per-IP limit, before the human check (ADR-005 §7.8): a flood must not make this
+    // server call Cloudflare once per request. Failed checks count too. Fail closed.
+    const hit = await countHit(
+      deps.limitDb,
+      `magic_ip:${keyedHash(deps.ipHashKey, "ip", ipSubject(ip))}`,
+      3600,
+      ipPerHour,
+      hitBudget,
+    );
+    if (hit === "error" || hit === "late") {
+      deps.logger?.error("magic link: rate-limit counter unavailable");
+      return problemJson("service_unavailable", "try again later");
+    }
+    if (!hit.allowed) {
+      const headers = rateLimitHeaders(hit, new Date(), 3600);
+      return refusal("rate_limited", {
+        ...headers,
+        "Retry-After": headers["RateLimit-Reset"] ?? "3600",
+      });
+    }
+
+    // 2. The human check: nothing is stored or sent for a script.
     if (!(await deps.humanCheck.verify(humanToken, ip)))
       return new Response(TURNSTILE_FAILED, {
         status: 400,
         headers: { "Content-Type": PROBLEM_CONTENT_TYPE, "Cache-Control": "no-store" },
       });
 
-    // 2. The shape of the address. This is the last answer that depends on the input.
+    // 3. The shape of the address. This is the last answer that depends on the input.
     const email = normalizeEmail(rawEmail);
     if (email === null) return problemJson("validation_failed", "email is not a valid address");
 
-    // 3. Store the token (only its hash), committed before anything is sent.
+    // 4. Store the token (only its hash), committed before anything is sent.
     const token = newToken();
     const hash = tokenHash(token);
     if (hash === null) throw new Error("token generation failed");
@@ -161,7 +194,7 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
       }
     }
 
-    // 4. Send after the commit, without waiting and without retrying (hard rule 5).
+    // 5. Send after the commit, without waiting and without retrying (hard rule 5).
     if (created)
       // Started in a later microtask: a sender that throws synchronously cannot change the answer.
       void Promise.resolve()

@@ -50,12 +50,13 @@ const WINDOW_SECONDS = 60;
  * this process's clock, kept inside 1..window: a skewed clock can then never tell a client to
  * retry at once, or to wait an hour.
  */
-export function rateLimitHeaders(hit: RateLimitHit, now: Date): Record<string, string> {
+export function rateLimitHeaders(
+  hit: RateLimitHit,
+  now: Date,
+  windowSeconds = WINDOW_SECONDS,
+): Record<string, string> {
   const left = Math.ceil((hit.resetAt.getTime() - now.getTime()) / 1000);
-  const reset = Math.min(
-    WINDOW_SECONDS,
-    Math.max(1, Number.isFinite(left) ? left : WINDOW_SECONDS),
-  );
+  const reset = Math.min(windowSeconds, Math.max(1, Number.isFinite(left) ? left : windowSeconds));
   return {
     "RateLimit-Limit": String(hit.limit),
     "RateLimit-Remaining": String(Math.max(0, hit.remaining)),
@@ -63,7 +64,10 @@ export function rateLimitHeaders(hit: RateLimitHit, now: Date): Record<string, s
   };
 }
 
-const refusal = (code: "rate_limited" | "service_unavailable", headers: Record<string, string>) => {
+export const refusal = (
+  code: "rate_limited" | "service_unavailable",
+  headers: Record<string, string>,
+) => {
   const p = problem(code);
   return new Response(JSON.stringify(p), {
     status: p.status,
@@ -71,11 +75,40 @@ const refusal = (code: "rate_limited" | "service_unavailable", headers: Record<s
   });
 };
 
-const positiveInt = (name: string, n: number, min = 1): number => {
+export const positiveInt = (name: string, n: number, min = 1): number => {
   if (!Number.isSafeInteger(n) || n < min)
     throw new RangeError(`${name} must be an integer of at least ${String(min)}`);
   return n;
 };
+
+/**
+ * One counted hit with a time budget. `"late"`: the counter did not answer in time; `"error"`:
+ * it could not be written. The caller refuses the request in both cases (fail closed) and does
+ * no further work for it. Never throws, and never leaves an unhandled rejection behind.
+ */
+export async function countHit(
+  db: Db,
+  bucket: string,
+  windowSeconds: number,
+  max: number,
+  budgetMs: number,
+): Promise<RateLimitHit | "late" | "error"> {
+  const counted = rateLimitHit(db, bucket, windowSeconds, max);
+  counted.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => {
+      resolve("late");
+    }, budgetMs);
+  });
+  try {
+    return await Promise.race([counted, late]);
+  } catch {
+    return "error";
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * The per-IP limit: the first thing a request meets, before any credential is looked up, so an
@@ -111,28 +144,13 @@ export function ipRateLimit(
       return unavailable();
     }
     const bucket = `${bucketClass}:${keyedHash(deps.ipHashKey, "ip", ipSubject(ip))}`;
-    const counted = rateLimitHit(db, bucket, WINDOW_SECONDS, max);
-    // A hit that loses the race must not become an unhandled rejection later.
-    counted.catch(() => undefined);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((resolve) => {
-      timer = setTimeout(() => {
-        resolve("late");
-      }, budget);
-    });
-    let hit: RateLimitHit | "late";
-    try {
-      hit = await Promise.race([counted, late]);
-    } catch {
-      // Never the error: it may carry a connection detail. Never "allowed".
-      deps.logger?.error("rate limit: counter unavailable");
-      return unavailable();
-    } finally {
-      clearTimeout(timer);
-    }
-    if (hit === "late") {
-      // The client is answered now; running the route afterwards would do work nobody waits for.
-      deps.logger?.error("rate limit: counter too slow");
+    const hit = await countHit(db, bucket, WINDOW_SECONDS, max, budget);
+    if (hit === "error" || hit === "late") {
+      // Never the error (it may carry a connection detail), never "allowed". When late, the
+      // client is answered now; running the route afterwards would do work nobody waits for.
+      deps.logger?.error(
+        hit === "late" ? "rate limit: counter too slow" : "rate limit: counter unavailable",
+      );
       return unavailable();
     }
     const headers = rateLimitHeaders(hit, clock());
