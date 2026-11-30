@@ -48,13 +48,13 @@ Ask whether an action may run. **Nothing is executed**: the answer is the policy
 action id (`POST /v1/actions`, §4.1). An action whose decision is `REQUIRE_APPROVAL` waits for a
 person; there is no tool to approve, to cancel or to decide, so an agent cannot approve itself.
 
-| Input             | Type                          | Notes                                                                                                                    |
-| ----------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `type`            | string                        | `<domain>.<verb>`, e.g. `http.request`                                                                                   |
-| `payload`         | object                        | exactly what the agent will do; opaque to Levyrail except for the policy checks                                          |
-| `estimate`        | `{ amount_micros, currency }` | what the action may cost, in micro-units as a **string** (`"250000"`), never a number; currency is three capital letters |
-| `expires_at`      | string                        | RFC 3339; the proposal lapses then                                                                                       |
-| `idempotency_key` | string, optional              | the same key sends the same proposal once; omitted, the SDK makes one per call                                           |
+| Input             | Type                          | Notes                                                                                                                           |
+| ----------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `type`            | string                        | `<domain>.<verb>`, e.g. `http.request`                                                                                          |
+| `payload`         | object                        | exactly what the agent will do; opaque to Levyrail except for the policy checks                                                 |
+| `estimate`        | `{ amount_micros, currency }` | what the action may cost, in micro-units as a **string** (`"250000"`), never a number; currency is three capital letters        |
+| `expires_at`      | string                        | RFC 3339; the proposal lapses then                                                                                              |
+| `idempotency_key` | string, optional              | the same key sends the same proposal once; omitted, the SDK makes one per call; after `outcome_unknown`, the key the error gave |
 
 Result: `{ action_id, type, execution_mode, snapshot_hash, policy: { decision, … }, … }`. The agent
 acts **only** when `policy.decision` is `ALLOW`, or after a person has approved a
@@ -80,11 +80,15 @@ A problem of the API becomes a tool result with `isError: true` and one JSON doc
 "retry_after_seconds" } }` (the members that exist). The agent branches on `code`
 (`docs/api-spec-v1.md` §1.7) and, when `retryable` is true, waits `retry_after_seconds` if given.
 
-When no answer arrived (`code: "network_error"`), `outcome_unknown` is `true` only for a request
-that changes state **without** an idempotency key; `propose_action` always has one, so the SDK has
-already resent it safely and `outcome_unknown` is `false`. If it is ever `true` the agent reads
-(`get_receipt`) and never repeats the call. Any other failure is `{ "error": { "code":
-"internal_error" } }` with no detail.
+When no answer arrived (`code: "network_error"`), a call that changes state has an **unknown
+outcome**: the server may have done it. `propose_action` is such a call, so after the SDK's retries
+(it resends with the same key) the answer is `{ "error": { "code": "network_error",
+"outcome_unknown": true, "timed_out", "idempotency_key" } }`. The agent calls `propose_action`
+again with **exactly the same arguments and that `idempotency_key`**, never a new one: the server
+answers with the action it already made, not a second one. A bare gateway error (a 5xx with no
+problem body from the API) is the same, with `outcome_unknown: true` and the key. A read
+(`get_receipt`, `check_budget`) has nothing to settle: `outcome_unknown` is `false`. Any other
+failure is `{ "error": { "code": "internal_error" } }` with no detail.
 
 ## Not in this server
 

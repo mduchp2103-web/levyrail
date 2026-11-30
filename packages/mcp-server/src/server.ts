@@ -33,7 +33,11 @@ const ProposeInput = z.strictObject({
     .string()
     .regex(/^[\x20-\x7E]{1,255}$/)
     .optional()
-    .describe("Send the same key to propose the same thing once, even if you repeat the call."),
+    .describe(
+      "Send the same key to propose the same thing once, even if you repeat the call. If an " +
+        "answer says outcome_unknown, repeat the call with exactly the same arguments and the " +
+        "idempotency_key it gave: never a new key.",
+    ),
 });
 
 const BudgetInput = z.strictObject({
@@ -49,7 +53,14 @@ const text = (value: unknown, isError = false): CallToolResult => ({
   ...(isError ? { isError: true } : {}),
 });
 
-/** What an agent may read of a failure: the problem's code and advice, never a message or a key. */
+const keyOf = (key: string | undefined) => (key === undefined ? {} : { idempotency_key: key });
+
+/**
+ * What an agent may read of a failure: the problem's code and advice, never a message or the API
+ * key. When the outcome is unknown the call may have been done: the answer then carries the
+ * `idempotency_key` of the call, which the agent sends again with the same arguments to get what
+ * the server already made (it is the agent's own key for this call, not a secret).
+ */
 const describeFailure = (e: unknown): Record<string, unknown> => {
   if (e instanceof LevyrailError)
     return {
@@ -61,9 +72,16 @@ const describeFailure = (e: unknown): Record<string, unknown> => {
       ...(e.remediation === undefined ? {} : { remediation: e.remediation }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
+      ...(e.outcomeUnknown ? { outcome_unknown: true, ...keyOf(e.idempotencyKey) } : {}),
     };
   if (e instanceof LevyrailNetworkError)
-    return { code: "network_error", outcome_unknown: e.outcomeUnknown, timed_out: e.timedOut };
+    return {
+      code: "network_error",
+      outcome_unknown: e.outcomeUnknown,
+      timed_out: e.timedOut,
+      // only a call that changes state has a key, and such a call that got no answer is unknown
+      ...keyOf(e.idempotencyKey),
+    };
   return { code: "internal_error" };
 };
 
@@ -87,7 +105,9 @@ export function createLevyrailServer(client: ToolClient): McpServer {
         "Ask Levyrail whether an action may run, before you do it. Nothing is executed: the answer " +
         "is the policy decision (ALLOW, REQUIRE_APPROVAL or DENY) and an action id. Act only on " +
         "ALLOW, or once a person has approved a REQUIRE_APPROVAL; on DENY do not act. A person " +
-        "approves, never you: no tool here can approve, cancel or decide.",
+        "approves, never you: no tool here can approve, cancel or decide. If the answer is an error " +
+        "with outcome_unknown, the proposal may exist: repeat the call with the same arguments " +
+        "and the idempotency_key it gave, never a new key.",
       inputSchema: ProposeInput,
       annotations: {
         readOnlyHint: false,

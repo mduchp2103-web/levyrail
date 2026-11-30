@@ -102,12 +102,38 @@ describe("an agent behind the MCP server", () => {
     expect((bad.json.error as { code: string }).code).toBe("not_found"); // no budget in that currency
   });
 
-  it("shows a dropped connection as a network error that is not an unknown outcome", async () => {
+  it("shows a dropped connection on a read as a network error with nothing to settle", async () => {
     const { call } = await connect();
     mock.inject({ match: /GET \/v1\/budget/, fault: "drop" });
     const dropped = await call("check_budget", {});
     expect(dropped.json).toEqual({
       error: { code: "network_error", outcome_unknown: false, timed_out: false },
     });
+  });
+
+  it("lets the agent settle a proposal whose answer was lost: the same key gives the action that exists", async () => {
+    const { call } = await connect();
+    const before = mock.actions.size;
+    mock.inject({ match: /POST \/v1\/actions$/, fault: "drop_after" });
+    const body = {
+      ...PROPOSAL,
+      payload: { ...PROPOSAL.payload, summary: "answer lost" },
+    };
+    const lost = await call("propose_action", body);
+    expect(lost.isError).toBe(true);
+    const error = lost.json.error as {
+      code: string;
+      outcome_unknown: boolean;
+      idempotency_key: string;
+    };
+    expect([error.code, error.outcome_unknown]).toEqual(["network_error", true]);
+    expect(mock.actions.size).toBe(before + 1); // done, and nobody was told
+    const settled = await call("propose_action", {
+      ...body,
+      idempotency_key: error.idempotency_key,
+    });
+    expect(settled.isError).toBe(false);
+    expect(mock.actions.size).toBe(before + 1); // not a second action
+    expect(settled.json.action_id).toBeDefined();
   });
 });

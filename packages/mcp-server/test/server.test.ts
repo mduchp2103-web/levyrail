@@ -334,20 +334,73 @@ describe("a failure", () => {
     });
   });
 
-  it("is a network error when no answer came, and the outcome of a read or a keyed call is not unknown", async () => {
+  it("is a network error when no answer came: a read has nothing to settle, a proposal is an unknown outcome and gives its key", async () => {
+    // Reversal of an expectation of this unmerged branch ("the outcome of a keyed call is not
+    // unknown"): the independent review of the SDK showed it was wrong. Three attempts that got no
+    // answer leave the outcome unknown whatever the key, and the agent needs the key to resend.
     const down = () => new TypeError("fetch failed");
     const { call, seen } = await connect([down(), down(), down(), down(), down(), down()]);
-    for (const [name, args] of [
-      ["get_receipt", { action_id: ID }],
-      ["propose_action", PROPOSE],
-    ] as const) {
-      const res = await call(name, args);
-      expect(res.isError, name).toBe(true);
-      expect(JSON.parse(res.text), name).toEqual({
-        error: { code: "network_error", outcome_unknown: false, timed_out: false },
-      });
-    }
+    const read = await call("get_receipt", { action_id: ID });
+    expect(read.isError).toBe(true);
+    expect(JSON.parse(read.text)).toEqual({
+      error: { code: "network_error", outcome_unknown: false, timed_out: false },
+    });
+    const proposed = await call("propose_action", PROPOSE);
+    expect(proposed.isError).toBe(true);
+    const error = JSON.parse(proposed.text) as { error: Record<string, unknown> };
+    expect(error).toEqual({
+      error: {
+        code: "network_error",
+        outcome_unknown: true,
+        timed_out: false,
+        idempotency_key: expect.any(String) as string,
+      },
+    });
+    // the key it gives is the key that was sent, on every attempt
+    const sent = seen.slice(3).map((s) => s.headers["Idempotency-Key"]);
+    expect(new Set(sent)).toEqual(new Set([`"${String(error.error.idempotency_key)}"`]));
     expect(seen).toHaveLength(6); // 1 + 2 retries, for each
+  });
+
+  it("resends a proposal with the key the error gave, and sends exactly that key", async () => {
+    const down = () => new TypeError("fetch failed");
+    const { call, seen } = await connect([down(), down(), down(), json({ action_id: ID })]);
+    const first = JSON.parse((await call("propose_action", PROPOSE)).text) as {
+      error: { idempotency_key: string };
+    };
+    await call("propose_action", { ...PROPOSE, idempotency_key: first.error.idempotency_key });
+    expect(seen).toHaveLength(4);
+    expect(seen[3]?.headers["Idempotency-Key"]).toBe(`"${first.error.idempotency_key}"`);
+  });
+
+  it("says a gateway error on a proposal is an unknown outcome too, with the key", async () => {
+    const { LevyrailError } = await import("@levyrail/sdk");
+    const { call } = await connect([], {
+      actions: {
+        propose: () =>
+          Promise.reject(
+            new LevyrailError({
+              status: 504,
+              code: "unknown",
+              retryable: false,
+              attempts: 3,
+              outcomeUnknown: true,
+              idempotencyKey: "k-1",
+            }),
+          ),
+        receipt: () => Promise.reject(new Error("unused")),
+      },
+    });
+    const res = await call("propose_action", PROPOSE);
+    expect(JSON.parse(res.text)).toEqual({
+      error: {
+        code: "unknown",
+        status: 504,
+        retryable: false,
+        outcome_unknown: true,
+        idempotency_key: "k-1",
+      },
+    });
   });
 
   it("says the outcome is unknown when a call that changes state had no key", async () => {
