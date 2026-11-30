@@ -59,8 +59,11 @@ official Make and Zapier apps · an MCP proxy.
 
 ## 3. Tickets
 
-Owners are the four Claude sessions of docs/WORKING_AGREEMENT.md §1 (C1 Core, C2 Platform, C3
-Connect, C4 Reviewer). Codex reviews PRs labelled `core`; C4 reviews the other C2/C3 code PRs.
+Owners are the Claude sessions of docs/WORKING_AGREEMENT.md §1 (C1 Core, C2 Platform, C3
+Connect, C4 Reviewer; from 30/11, Brief 34d: C5 Web, C6 Reviewer 2, C7 Deploy). Gates: §4 and §4b
+of that file. Owner column below as of 29/11; since 34d new work in `apps/web` goes to C5
+(LEV-005 dashboard, LEV-010 pages), render.yaml/deploy/infra to C7 (LEV-005 deploy), and the
+end-to-end part of LEV-018 to C6.
 Old IDs are kept where they still fit. LEV-012 to LEV-018 are new in v2 (IDs confirmed by the founder on 29/11); the exact split of
 ADR-006 to ADR-008 belongs to C1.
 
