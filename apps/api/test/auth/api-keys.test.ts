@@ -162,7 +162,7 @@ describe("POST /v1/api-keys", () => {
     const over = await req(a, "POST", "/v1/api-keys", { kind: "agent", agent_name: "w3" });
     expect(over.status).toBe(409);
     expect(await code(over)).toBe("key_limit_reached");
-    expect(JSON.stringify(await list(a))).not.toContain("w3");
+    expect((await list(a)).data.map((k) => k.agent_name)).not.toContain("w3");
     // The refused request left nothing behind: no agent of that name either.
     const agents: unknown = await t.db.execute(
       sql`select name from action_agents where org_id = ${a.org}::uuid and name = 'w3'`,
