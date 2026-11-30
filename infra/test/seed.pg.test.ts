@@ -339,8 +339,7 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
   beforeAll(async () => {
     await on(urlFor("postgres"), async (c) => {
       await c.query(
-        `do $$ begin if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
-           then create role levyrail_app nologin nosuperuser nobypassrls; end if; end $$`,
+        `do $$ begin begin create role levyrail_app nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end; end $$`,
       );
       await c.query(`create database ${dbName}`);
     });

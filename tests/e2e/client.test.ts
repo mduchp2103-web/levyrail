@@ -50,6 +50,25 @@ describe("e2e client", () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 
+  it("the deadline holds while garbage collection runs during a stalled body (issue #354)", async () => {
+    // undici holds its abort listener weakly: once collected, a fetch signal no longer reaches
+    // the body read. Under load (a busy CI machine) collection runs often; here it is forced.
+    const gc = (globalThis as { gc?: () => void }).gc;
+    if (gc === undefined) throw new Error("run with --expose-gc (vitest.config.ts)");
+    const base = await serve((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.write('{"status":'); // and nothing more
+    });
+    const collect = setInterval(gc, 20);
+    try {
+      const started = Date.now();
+      await expect(stack(base).request("/health", { timeoutMs: 300 })).rejects.toThrow();
+      expect(Date.now() - started).toBeLessThan(3_000);
+    } finally {
+      clearInterval(collect);
+    }
+  }, 5_000);
+
   it("sends the key, the quoted Idempotency-Key and a JSON body; keeps the raw body", async () => {
     let headers: Record<string, string | string[] | undefined> = {};
     let body = "";
