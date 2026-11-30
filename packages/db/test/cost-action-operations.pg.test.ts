@@ -9,14 +9,17 @@ import {
   actionAgents,
   actionEvents,
   actions,
+  approvals,
   budgets,
   costEntries,
   costEvents,
   costReservations,
+  insertPolicyVersion,
   modelOperations,
   releaseHold,
   reserveActionHold,
   startCall,
+  users,
   withOrg,
 } from "../src/index.js";
 import { T0, hex } from "./action-fixtures.js";
@@ -34,6 +37,7 @@ describePg("the cost operation of a delegated action (0033, real Postgres)", () 
     org: string;
     agent: string;
     budget: string;
+    user: string;
   }
   /** A tenant with one agent and one budget. */
   const tenant = async (limitMicros: bigint, currency = "USD"): Promise<T> => {
@@ -46,7 +50,11 @@ describePg("the cost operation of a delegated action (0033, real Postgres)", () 
       .insert(budgets)
       .values({ orgId: org, currency, limitMicros })
       .returning({ id: budgets.id });
-    return { org, agent: agent?.id ?? "", budget: b?.id ?? "" };
+    const [u] = await pgx.admin
+      .insert(users)
+      .values({ orgId: org, displayName: "Operator" })
+      .returning({ id: users.id });
+    return { org, agent: agent?.id ?? "", budget: b?.id ?? "", user: u?.id ?? "" };
   };
   let A: T;
   let B: T;
@@ -502,5 +510,256 @@ describePg("the cost operation of a delegated action (0033, real Postgres)", () 
       await client.end();
     }
     expect((await status(h.operationId))?.s).toBe("PENDING");
+  });
+  /** Owner fixtures for entries no write path of this slice produces yet (they arrive in S6). */
+  const entry = (t: T, op: string, kind: string, num: bigint, den: bigint, over: object = {}) =>
+    pgx.admin.insert(costEntries).values({
+      orgId: t.org,
+      operationId: op,
+      kind,
+      amountNum: num,
+      amountDen: den,
+      currency: "USD",
+      sourceRef: `test:${String(++n)}`,
+      occurredAt: new Date(),
+      ...(kind === "reconciled" ? { level: "day" } : {}),
+      ...over,
+    });
+  /** PENDING → METERED by an operator decision (0022): a metered entry equal to the cap. */
+  const meterAtCap = (t: T, op: string, cap: bigint) =>
+    pgx.admin.transaction(async (tx) => {
+      const id = crypto.randomUUID();
+      await tx.insert(costEntries).values({
+        orgId: t.org,
+        operationId: op,
+        kind: "metered",
+        amountNum: cap,
+        amountDen: 1n,
+        currency: "USD",
+        sourceRef: `operator:${id}`,
+        occurredAt: new Date(),
+      });
+      await tx.insert(costEvents).values({
+        id,
+        orgId: t.org,
+        operationId: op,
+        fromStatus: "PENDING",
+        toStatus: "METERED",
+        actorKind: "user",
+        actorUserId: t.user,
+        reason: "operator_charged_at_cap",
+        data: { note: "charged at the cap" },
+        occurredAt: new Date(),
+      });
+    });
+  const lastMonth = () => new Date(Date.now() - 40 * 24 * HOUR);
+  const fits = async (t: T, amount: bigint) => {
+    const h = await held(t, amount);
+    await withOrg(app, t.org, (tx) => releaseHold(tx, h.operationId, "probe"));
+  };
+
+  it("spent is never below the truth: a negative adjustment cannot create room for other holds", async () => {
+    const t = await tenant(100n);
+    const u = await tenant(100n);
+    const a = await held(t, 10n);
+    await withOrg(app, t.org, (tx) => releaseHold(tx, a.operationId, "cancelled"));
+    await entry(t, a.operationId, "adjustment", -50n, 1n);
+    // Spent is 0, not -50: 100 fits, 101 does not.
+    await expectDbError(held(t, 101n), /budget_exceeded/);
+    await expectDbError(held(t, 140n), /budget_exceeded/);
+    await fits(t, 100n);
+    // Another operation spent 30: the credit of the first one does not pay for it.
+    const b = await held(t, 10n);
+    await withOrg(app, t.org, (tx) => releaseHold(tx, b.operationId, "cancelled"));
+    await entry(t, b.operationId, "adjustment", 30n, 1n);
+    await expectDbError(held(t, 71n), /budget_exceeded/);
+    await fits(t, 70n);
+    // Within one operation a credit does cancel its own spend, down to zero.
+    await entry(t, b.operationId, "adjustment", -25n, 1n);
+    await expectDbError(held(t, 96n), /budget_exceeded/);
+    await fits(t, 95n);
+    await fits(u, 100n);
+  });
+
+  it("spent counts metered fractions, the reconciled amount instead of the metered one in the same month, and never an overage", async () => {
+    const t = await tenant(100n);
+    // P: still PENDING with a metered half: its hold (10) and its entry (7/2) both count.
+    const p = await held(t, 10n);
+    await withOrg(app, t.org, (tx) => startCall(tx, p.operationId));
+    await entry(t, p.operationId, "metered", 7n, 2n);
+    // M: metered at its cap (10) with an overage annotation (99), then reconciled to 4 this month.
+    const m = await held(t, 10n);
+    await withOrg(app, t.org, (tx) => startCall(tx, m.operationId));
+    await entry(t, m.operationId, "overage", 99n, 1n);
+    await meterAtCap(t, m.operationId, 10n);
+    await entry(t, m.operationId, "reconciled", 4n, 1n);
+    // S: metered at its cap (10) this month, reconciled to 6 with a date in LAST month: this
+    // month still counts the 10 that were metered in it.
+    const s1 = await held(t, 10n);
+    await withOrg(app, t.org, (tx) => startCall(tx, s1.operationId));
+    await meterAtCap(t, s1.operationId, 10n);
+    await entry(t, s1.operationId, "reconciled", 6n, 1n, { occurredAt: lastMonth() });
+    // held 10 + spent 3.5 + 4 + 10 = 27.5: 72 fits (99.5), 73 does not (100.5).
+    await expectDbError(held(t, 73n), /budget_exceeded/);
+    await fits(t, 72n);
+    // Entries of an operation reserved on ANOTHER budget never count here.
+    const other = await tenant(100n);
+    const o = await held(other, 10n);
+    await withOrg(app, other.org, (tx) => releaseHold(tx, o.operationId, "cancelled"));
+    await entry(other, o.operationId, "adjustment", 60n, 1n);
+    await fits(t, 72n);
+    await expectDbError(held(other, 41n), /budget_exceeded/);
+    await fits(other, 40n);
+  });
+
+  it("the held amount is exactly the estimate: it blocks that much and gives it back on release", async () => {
+    const t = await tenant(10n);
+    const h = await held(t, 6n);
+    await expectDbError(held(t, 5n), /budget_exceeded/);
+    await fits(t, 4n);
+    await withOrg(app, t.org, (tx) => releaseHold(tx, h.operationId, "cancelled"));
+    await fits(t, 10n);
+    // A fractional estimate is not an estimate (money is integer micro-units, rule 1).
+    await expectDbError(
+      withOrg(app, t.org, async (tx) => {
+        const actionId = await newAction(tx, t);
+        await tx.execute(sql`
+          insert into model_operations (id, org_id, kind, action_id, currency, cost_cap_micros)
+          values (gen_random_uuid(), ${t.org}::uuid, 'action', ${actionId}::uuid, 'USD', 1.5)`);
+      }),
+      /model_operations_cost_cap_micros_integer/,
+    );
+  });
+
+  it("no hold for an action that has already ended", async () => {
+    const ended = await withOrg(app, A.org, async (tx) => {
+      const id = await newAction(tx, A);
+      await tx.insert(actionEvents).values({
+        orgId: A.org,
+        actionId: id,
+        axis: "authorization",
+        fromStatus: "PENDING",
+        toStatus: "REJECTED",
+        actorKind: "system",
+        source: "api",
+        occurredAt: T0,
+      });
+      return id;
+    });
+    const before = (await pgx.admin.select().from(costReservations)).length;
+    await expectDbError(
+      withOrg(app, A.org, (tx) =>
+        reserveActionHold(tx, {
+          orgId: A.org,
+          actionId: ended,
+          budgetId: A.budget,
+          amountMicros: 5n,
+          currency: "USD",
+          expiresAt: new Date(Date.now() + HOUR),
+        }),
+      ),
+      /still open/,
+    );
+    expect((await pgx.admin.select().from(costReservations)).length).toBe(before);
+  });
+
+  it("the hold rule is judged at commit: the event may come before the release; DENIED and INVALIDATED are covered too", async () => {
+    const event = (tx: Db, t: T, actionId: string, from: string, to: string, over: object = {}) =>
+      tx.insert(actionEvents).values({
+        orgId: t.org,
+        actionId,
+        axis: "authorization",
+        fromStatus: from,
+        toStatus: to,
+        actorKind: "system",
+        source: "api",
+        occurredAt: T0,
+        ...over,
+      });
+    const hold = (tx: Db, t: T, actionId: string) =>
+      reserveActionHold(tx, {
+        orgId: t.org,
+        actionId,
+        budgetId: t.budget,
+        amountMicros: 3_000n,
+        currency: "USD",
+        expiresAt: new Date(Date.now() + HOUR),
+      });
+    // Event first, release second, one transaction: commits.
+    const op = await withOrg(app, A.org, async (tx) => {
+      const id = await newAction(tx, A);
+      const h = await hold(tx, A, id);
+      await event(tx, A, id, "PENDING", "CANCELLED");
+      await releaseHold(tx, h.operationId, "cancelled");
+      return h.operationId;
+    });
+    expect((await status(op))?.s).toBe("RELEASED");
+
+    // INVALIDATED after an approval.
+    const invalidate = (release: boolean) =>
+      withOrg(app, A.org, async (tx) => {
+        const [a] = await tx.insert(actions).values(actionValues(A)).returning();
+        if (a === undefined) throw new Error("no action");
+        const h = await hold(tx, A, a.id);
+        await tx.insert(approvals).values({
+          orgId: A.org,
+          actionId: a.id,
+          decision: "approve",
+          approverUserId: A.user,
+          snapshotHash: a.snapshotHash,
+          decidedAt: T0,
+        });
+        await event(tx, A, a.id, "PENDING", "AUTHORIZED");
+        await event(tx, A, a.id, "AUTHORIZED", "INVALIDATED");
+        if (release) await releaseHold(tx, h.operationId, "invalidated");
+        return h.operationId;
+      });
+    await expectDbError(invalidate(false), /with its budget hold still reserved/);
+    expect((await status(await invalidate(true)))?.s).toBe("RELEASED");
+
+    // DENIED by the policy (0031): the hold is released in the transaction that creates the action.
+    const t = await tenant(100_000n);
+    const v = (
+      await withOrg(app, t.org, (tx) =>
+        insertPolicyVersion(tx, {
+          orgId: t.org,
+          document: { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules: [] },
+          documentHash: hex("policy"),
+          createdByUserId: t.user,
+        }),
+      )
+    ).version;
+    const deny = (release: boolean) =>
+      withOrg(app, t.org, async (tx) => {
+        const [a] = await tx
+          .insert(actions)
+          .values(actionValues(t, { policyVersion: v, policyDecision: "DENY" }))
+          .returning();
+        if (a === undefined) throw new Error("no action");
+        const h = await hold(tx, t, a.id);
+        if (release) await releaseHold(tx, h.operationId, "denied");
+        await event(tx, t, a.id, "PENDING", "DENIED", { source: "policy" });
+        return h.operationId;
+      });
+    await expectDbError(deny(false), /with its budget hold still reserved/);
+    expect((await status(await deny(true)))?.s).toBe("RELEASED");
+  });
+
+  it("a generate operation carries nothing of an action", async () => {
+    for (const over of [{ currency: "USD" }, { action_id: "x" }]) {
+      const result = await code(
+        pgx.admin.transaction(async (tx) => {
+          const actionId = "action_id" in over ? await newAction(tx, A) : null;
+          await tx.execute(sql`
+            insert into model_operations (id, org_id, workflow_id, kind, provider, model, price_version_id,
+                                          max_input_tokens, max_output_tokens, cost_cap_micros, action_id, currency)
+            values (gen_random_uuid(), ${A.org}::uuid, gen_random_uuid(), 'generate', 'anthropic', 'claude-haiku-5-5',
+                    'anthropic/claude-haiku-5-5/2026-11-25', 1000000, 4000, 510000,
+                    ${actionId}::uuid, ${"currency" in over ? "USD" : null})`);
+        }),
+      );
+      // Refused by the shape check (23514) or, before it, as a foreign reference (23503).
+      expect(["23514", "23503"]).toContain(result);
+    }
   });
 });

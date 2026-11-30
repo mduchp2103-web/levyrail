@@ -10,7 +10,8 @@
 --   the org from app.org_id, one cost event each. The runtime role still cannot insert a cost
 --   event.
 -- * At commit, a delegated action that ended before execution (DENIED, REJECTED, CANCELLED,
---   EXPIRED) has no hold left RESERVED.
+--   EXPIRED, INVALIDATED) has no hold left RESERVED; and no hold is created for an action that
+--   has already ended.
 ALTER TABLE "model_operations" DROP CONSTRAINT "model_operations_kind_known";--> statement-breakpoint
 ALTER TABLE "model_operations" DROP CONSTRAINT "model_operations_sizes";--> statement-breakpoint
 ALTER TABLE "model_operations" ALTER COLUMN "workflow_id" DROP NOT NULL;--> statement-breakpoint
@@ -58,10 +59,16 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.kind = 'action' THEN
-    IF NOT EXISTS (SELECT 1 FROM public.actions a
-                   WHERE a.id = NEW.action_id AND a.org_id = NEW.org_id
-                     AND a.execution_mode = 'delegated') THEN
-      RAISE EXCEPTION 'model_operations: an action operation belongs to a delegated action of its organization'
+    -- FOR SHARE: an event that ends the action waits for this transaction, and its own commit
+    -- then meets this hold (check_action_hold_released). The action is still open: a hold is
+    -- never created for an action that already ended, where nothing would ask for its release.
+    PERFORM 1 FROM public.actions a
+      WHERE a.id = NEW.action_id AND a.org_id = NEW.org_id AND a.execution_mode = 'delegated'
+        AND a.authorization_status IN ('PENDING', 'AUTHORIZED')
+        AND a.execution_status = 'NOT_STARTED' AND a.closed_at IS NULL
+      FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'model_operations: an action operation belongs to a delegated action of its organization that is still open'
         USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -100,39 +107,69 @@ $$;
 -- action has one operation (unique index above).
 --
 -- "Spent" of a budget in the UTC month of `p_at`, as an exact rational (ADR-004b §1): per
--- operation reserved on the budget, its reconciled entries if it has any, otherwise its metered
--- entries, plus its adjustments, by the month of each entry's occurred_at. Overage entries are
--- annotations and are never added. Entries are grouped by denominator and the groups combined
--- with integer arithmetic, so nothing is rounded.
+-- operation reserved on the budget, its reconciled entries of that month if it has any there,
+-- otherwise its metered entries, plus its adjustments, by the month of each entry's occurred_at.
+-- Overage entries are annotations and are never added.
+-- Never below the truth (independent review of this migration):
+--   * an operation's month never counts below zero: a negative adjustment can cancel what that
+--     operation spent, it cannot create room for other holds;
+--   * a reconciled entry replaces the metered amount only within the same month: metering of
+--     this month is not erased by a reconciliation dated in another one.
+-- Entries are combined with integer arithmetic on numerators and denominators, so nothing is
+-- rounded.
 CREATE FUNCTION budget_spent(p_budget uuid, p_at timestamptz, OUT num numeric, OUT den numeric)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   m0 timestamptz := date_trunc('month', p_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
   m1 timestamptz := (date_trunc('month', p_at AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC';
   g record;
+  cur uuid;
+  op_num numeric := 0;
+  op_den numeric := 1;
   d numeric;
 BEGIN
   num := 0;
   den := 1;
   FOR g IN
-    SELECT e.amount_den AS gden, sum(e.amount_num) AS gnum
+    SELECT e.operation_id AS op, e.amount_den AS gden, sum(e.amount_num) AS gnum
     FROM public.cost_entries e
     JOIN public.cost_reservations cr ON cr.operation_id = e.operation_id
     WHERE cr.budget_id = p_budget AND e.occurred_at >= m0 AND e.occurred_at < m1
       AND (e.kind IN ('reconciled', 'adjustment')
            OR (e.kind = 'metered' AND NOT EXISTS (
                  SELECT 1 FROM public.cost_entries r
-                 WHERE r.operation_id = e.operation_id AND r.kind = 'reconciled')))
-    GROUP BY e.amount_den
+                 WHERE r.operation_id = e.operation_id AND r.kind = 'reconciled'
+                   AND r.occurred_at >= m0 AND r.occurred_at < m1)))
+    GROUP BY e.operation_id, e.amount_den
+    ORDER BY e.operation_id
   LOOP
-    num := num * g.gden + g.gnum * den;
-    den := den * g.gden;
-    d := gcd(num, den);
+    IF cur IS DISTINCT FROM g.op THEN
+      -- The previous operation is complete: add it, floored at zero.
+      IF op_num > 0 THEN
+        num := num * op_den + op_num * den;
+        den := den * op_den;
+      END IF;
+      cur := g.op;
+      op_num := 0;
+      op_den := 1;
+    END IF;
+    op_num := op_num * g.gden + g.gnum * op_den;
+    op_den := op_den * g.gden;
+    d := gcd(op_num, op_den);
     IF d > 1 THEN
-      num := num / d;
-      den := den / d;
+      op_num := op_num / d;
+      op_den := op_den / d;
     END IF;
   END LOOP;
+  IF op_num > 0 THEN
+    num := num * op_den + op_num * den;
+    den := den * op_den;
+  END IF;
+  d := gcd(num, den);
+  IF d > 1 THEN
+    num := num / d;
+    den := den / d;
+  END IF;
 END
 $$;
 --> statement-breakpoint
@@ -311,12 +348,12 @@ REVOKE ALL ON FUNCTION start_call(uuid), release_hold(uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION start_call(uuid), release_hold(uuid, text) TO levyrail_app;
 --> statement-breakpoint
 -- A delegated action that ends before execution gives its hold back in the same transaction
--- (ADR-007 §2.2 step 2): at commit, after an event to DENIED, REJECTED, CANCELLED or EXPIRED, the
--- action's hold is not RESERVED. A hold that already left RESERVED is not this rule's business.
+-- (ADR-007 §2.2 step 2): at commit, after an event to DENIED, REJECTED, CANCELLED, EXPIRED or
+-- INVALIDATED, the action's hold is not RESERVED. A hold that already left RESERVED is not this rule's business.
 CREATE FUNCTION check_action_hold_released() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  IF NEW.axis = 'authorization' AND NEW.to_status IN ('DENIED', 'REJECTED', 'CANCELLED', 'EXPIRED')
+  IF NEW.axis = 'authorization' AND NEW.to_status IN ('DENIED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'INVALIDATED')
      AND EXISTS (SELECT 1 FROM public.model_operations op
                  JOIN public.cost_reservations cr ON cr.operation_id = op.id
                  WHERE op.action_id = NEW.action_id AND cr.status = 'RESERVED') THEN

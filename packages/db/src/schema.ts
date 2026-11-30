@@ -2189,7 +2189,6 @@ export const workerHeartbeats = pgTable(
 
 export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
 
-/** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
 export const OPERATION_KINDS = ["generate", "action"] as const;
 
 /**

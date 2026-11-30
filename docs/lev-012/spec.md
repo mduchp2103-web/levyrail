@@ -328,11 +328,22 @@ Source: ADR-004b §1–§2, ADR-007 §2.2 steps 1–2, §2.6 "Hold", §5 items 9
   entry's `occurred_at`; `overage` entries are never added. `spent + held + cap ≤ limit` is
   compared as exact rationals (no rounding, no float). Held is unchanged: live `RESERVED` plus
   every `PENDING`.
-- **A delegated action has its hold at commit**: deferred constraint on `actions` — a row with
-  `execution_mode = 'delegated'` has exactly one `action` operation, of its org, whose
-  reservation exists. And its mirror on the authorization axis: when a delegated action is
-  `DENIED`, `REJECTED`, `CANCELLED` or `EXPIRED` at commit, its hold is not `RESERVED` (it was
-  released in the same transaction; a hold that already left `RESERVED` is untouched).
+- **Spent is never below the truth** (independent review of S4): an operation's month never
+  counts below zero (a negative adjustment cancels that operation's own spend, it creates no
+  room for other holds), and a reconciled entry replaces the metered amount only within the
+  same month.
+- **A hold only for an open action.** An `action` operation is refused unless its action is
+  delegated, of the same org, `PENDING` or `AUTHORIZED`, not started and not closed.
+- **An ended action has no hold left `RESERVED`** (deferred constraint on the event): when a
+  delegated action is `DENIED`, `REJECTED`, `CANCELLED`, `EXPIRED` or `INVALIDATED` at commit,
+  its hold was released in the same transaction (a hold that already left `RESERVED` is
+  untouched).
+- **Not in this slice (changed 30/11): "a delegated action has its hold at commit".** Existing
+  tests of 0024 and of `tests/critical` insert delegated actions with no hold, and no existing
+  test is edited (rule 9). Until the propose route exists the guard is elsewhere: slice S5
+  issues a token only after `start_call` on the action's operation in the same transaction, so
+  a delegated action without a hold can never execute; the propose slice (A5) tests that
+  action, operation and reservation commit together. Tracked in an issue tagged LEV-012.
 - Write paths, `SECURITY DEFINER`, `search_path` with `pg_temp` last, executable by
   `levyrail_app` only, the org from `app.org_id` (never an argument), budget lock then
   reservation lock, one cost event each:
