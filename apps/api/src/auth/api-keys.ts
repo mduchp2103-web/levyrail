@@ -138,6 +138,20 @@ function decodeCursor(raw: string): { at: string; id: string } | null {
 type Active = Extract<SessionState, { kind: "active" }>;
 
 /**
+ * The database's clock, rounded up to the millisecond a JS Date can carry. Read as text in one
+ * fixed UTC form, like `created_at` in the list: `::text` follows the session's `DateStyle` and
+ * `TimeZone`, and a JS Date reads only the ISO form.
+ */
+export async function databaseClock(tx: Pick<Db, "execute">): Promise<Date> {
+  const clock: unknown = await tx.execute(
+    sql`select to_char((date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at`,
+  );
+  const at = new Date((clock as { rows: { at: string }[] }).rows[0]?.at ?? Number.NaN);
+  if (Number.isNaN(at.getTime())) throw new Error("database clock unreadable");
+  return at;
+}
+
+/**
  * `GET /v1/api-keys`, `POST /v1/api-keys`, `POST /v1/api-keys/{id}/revoke` (ADR-005 §2.9).
  * Session only: a key never mints, lists or revokes keys. All three need the CSRF token, the
  * list too. Org and user come from the session, never from the request (hard rule 2).
@@ -275,11 +289,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
       // The database's clock, like `created_at`: the audit trail never shows a revocation
       // before the creation because this host's clock is behind. Rounded up to the millisecond
       // a JS Date can carry.
-      const clock: unknown = await tx.execute(
-        sql`select (date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond')::text as at`,
-      );
-      const at = new Date((clock as { rows: { at: string }[] }).rows[0]?.at ?? Number.NaN);
-      if (Number.isNaN(at.getTime())) throw new Error("database clock unreadable");
+      const at = await databaseClock(tx);
       await revokeApiKey(tx, id, at, { revokedByUserId: userId });
       const [after] = await keysOf(tx).where(and(ownKey(orgId), eq(apiKeys.id, id)));
       return after;
