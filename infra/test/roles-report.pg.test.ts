@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { rolesReport } from "../checks/roles-report.js";
+import { main, rolesReport } from "../checks/roles-report.js";
 
 const adminUrl = process.env.DATABASE_URL;
 if (adminUrl === undefined && process.env.CI !== undefined)
@@ -16,6 +16,13 @@ const owner = `levyrail_ro_${suffix}`;
 const runtime = `levyrail_rr_${suffix}`;
 const auth = `levyrail_ra_${suffix}`;
 const stranger = `levyrail_rs_${suffix}`;
+const OWNER_PASSWORD = `own-canary-${randomBytes(12).toString("hex")}`;
+const asUrl = (user: string, password: string) => {
+  const u = new URL(adminUrl ?? "postgres://x@localhost/x");
+  u.username = user;
+  u.password = password;
+  return u.toString();
+};
 const expected = { owner, runtime, auth };
 
 async function admin<T>(f: (c: pg.Client) => Promise<T>): Promise<T> {
@@ -43,7 +50,8 @@ describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => 
              then create role levyrail_auth nologin nosuperuser nobypassrls; end if;
          end $$`,
       );
-      for (const r of [owner, runtime, auth, stranger]) await c.query(`create role ${r} login`);
+      for (const r of [runtime, auth, stranger]) await c.query(`create role ${r} login`);
+      await c.query(`create role ${owner} login password '${OWNER_PASSWORD}'`);
       await c.query(`grant levyrail_app to ${owner} with admin option`);
       await c.query(`grant levyrail_auth to ${owner} with admin option`);
       await c.query(`grant levyrail_app to ${runtime}`);
@@ -180,6 +188,45 @@ describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => 
       }
     }
     expect(mine(await failures())).toEqual([]);
+  });
+
+  it("the command takes the owner from the connection when it runs inside the release job (MIGRATION_DATABASE_URL)", async () => {
+    const out = await main({
+      MIGRATION_DATABASE_URL: asUrl(owner, OWNER_PASSWORD),
+      LEVYRAIL_RUNTIME_ROLE: runtime,
+      LEVYRAIL_AUTH_RUNTIME_ROLE: auth,
+    });
+    const text = out.lines.join("\n");
+    expect(text).toMatch(new RegExp(`levyrail_app members: .*${owner} \\(admin option\\)`));
+    expect(text).toContain(runtime);
+    expect(text).not.toContain(OWNER_PASSWORD);
+    // The roles of THIS suite are all as configured; other suites share the cluster, so only theirs may be reported.
+    expect(out.lines.filter((l) => l.startsWith("FAIL") && l.includes(suffix))).toEqual([]);
+    // A stranger of this suite fails the command (exit 1) and names the role.
+    await admin((c) => c.query(`grant levyrail_app to ${stranger}`));
+    try {
+      const bad = await main({
+        MIGRATION_DATABASE_URL: asUrl(owner, OWNER_PASSWORD),
+        LEVYRAIL_RUNTIME_ROLE: runtime,
+        LEVYRAIL_AUTH_RUNTIME_ROLE: auth,
+      });
+      expect(bad.code).toBe(1);
+      expect(bad.lines.join("\n")).toMatch(new RegExp(`${stranger} is a member of levyrail_app`));
+    } finally {
+      await admin((c) => c.query(`revoke levyrail_app from ${stranger}`));
+    }
+  });
+
+  it("the command needs exactly one connection: the runtime URL with an owner name, or the release job's URL", async () => {
+    expect((await main({})).code).toBe(2);
+    expect((await main({ DATABASE_URL: "postgres://x@h/db" })).code).toBe(2); // no owner role given
+    const both = await main({
+      DATABASE_URL: "postgres://x@h/db",
+      MIGRATION_DATABASE_URL: "postgres://y@h/db",
+      LEVYRAIL_OWNER_ROLE: owner,
+    });
+    expect(both.code).toBe(2);
+    expect(both.lines.join("\n")).not.toContain("postgres://");
   });
 
   it("a group that is itself a member of another role is a finding", async () => {
