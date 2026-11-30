@@ -201,15 +201,37 @@ function compareOperation(w: Walk, label: string, f: Obj, c: Obj): void {
   const fOpen = asList(f.security).length === 0;
   const cOpen = asList(c.security).length === 0;
   if (fOpen && !cOpen) say("a credential is now required");
-  // a way to authenticate is a set of schemes (`apiKey`, `sessionCookie`): dropping one takes a
-  // way of calling from a client that used it; adding one takes nothing
+  // An alternative of `security` is a way to call (alternatives are OR; the schemes inside one are
+  // AND). A client that could call with one frozen alternative must still be able to: some current
+  // alternative names the same schemes and asks, of each, for no scope the frozen one did not. A
+  // scope that is new is said by the rule below, once.
+  const newScope = scopes(c).some((s) => !fOpen && !scopes(f).includes(s));
   if (!fOpen && !cOpen) {
-    const ways = (o: Obj): string[] =>
-      asList(o.security).map((r) => JSON.stringify(Object.keys(asObj(r)).sort()));
-    const cWays = ways(c);
-    for (const way of new Set(ways(f)))
-      if (!cWays.includes(way)) say(`the way to authenticate ${way} was removed`);
+    const parts = (r: unknown): [string, string[]][] =>
+      Object.entries(asObj(r))
+        .map(([k, v]): [string, string[]] => [k, strings(v)])
+        .sort((x, y) => x[0].localeCompare(y[0]));
+    const names = (r: unknown) => JSON.stringify(parts(r).map(([k]) => k));
+    const cAlts = asList(c.security);
+    for (const alt of asList(f.security)) {
+      const same = cAlts.filter((x) => names(x) === names(alt));
+      if (same.length === 0) say(`the way to authenticate ${names(alt)} was removed`);
+      else if (
+        !newScope &&
+        !same.some((x) => {
+          const have = new Map(parts(alt));
+          return parts(x).every(([k, ss]) => ss.every((s) => have.get(k)?.includes(s) === true));
+        })
+      )
+        say(
+          `the way to authenticate ${JSON.stringify(asObj(alt))} was removed or now asks for more`,
+        );
+    }
   }
+  if (f["x-levyrail-audience"] !== c["x-levyrail-audience"])
+    say(
+      `x-levyrail-audience changed from ${String(f["x-levyrail-audience"])} to ${String(c["x-levyrail-audience"])}`,
+    );
   if (f["x-levyrail-kind"] !== c["x-levyrail-kind"])
     say(
       `x-levyrail-kind changed from ${String(f["x-levyrail-kind"])} to ${String(c["x-levyrail-kind"])}`,

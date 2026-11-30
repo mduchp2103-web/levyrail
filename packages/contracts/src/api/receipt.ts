@@ -576,7 +576,7 @@ export const ActionReceiptV1 = z
     /** `rcpt_<action_id>`: one receipt per action. */
     receipt_id: z
       .string()
-      .regex(/^rcpt_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+      .regex(/^rcpt_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
     action_id: Uuid,
     workflow_id: Uuid.nullable(),
     type: ActionTypeName,

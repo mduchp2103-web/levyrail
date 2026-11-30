@@ -1,6 +1,8 @@
 // LEV-014: what the independent review of the OpenAPI document (30/11, opus, fresh context) found,
 // as tests. Each group fails on the document before the fix and passes after. The document is
 // frozen on 7-8 Dec: after that none of this can change without /v2.
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { Ajv2020 as Ajv } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,6 +15,7 @@ import {
 } from "./doc.js";
 
 type Obj = Record<string, unknown>;
+const frozenPath = fileURLToPath(new URL("../../apps/api/openapi.v1.frozen.json", import.meta.url));
 const doc = loadDoc();
 const spec = loadSpec();
 const ops = operations(doc, { legacy: false });
@@ -629,9 +632,11 @@ describe("a kill switch of a key that is not the org's is a 404, as §1.4 says o
 describe("the patterns an id has are in the document before the freeze (second review, note 12)", () => {
   it("gives receipt_id the form rcpt_<uuid>", () => {
     const prop = props("ActionReceiptV1").receipt_id as Obj;
-    const re = new RegExp(String(prop.pattern), "i");
+    const re = new RegExp(String(prop.pattern));
     expect(re.test("rcpt_8e03978e-40d5-43e8-bc93-6894a57f9324")).toBe(true);
     expect(re.test("rcpt_x")).toBe(false);
+    // Zod and the document say the same: a lower-case id (Postgres writes it so), nothing else
+    expect(re.test("rcpt_8E03978E-40D5-43E8-BC93-6894A57F9324")).toBe(false);
     expect(re.test("8e03978e-40d5-43e8-bc93-6894a57f9324")).toBe(false);
   });
 
@@ -652,4 +657,73 @@ describe("the generator's guard against a schema with its own definitions (secon
     const text = JSON.stringify(doc);
     expect(text).not.toContain("$defs");
   });
+});
+
+describe("round 2 of the review of the document", () => {
+  const ajv = new Ajv({ strict: false });
+  const itemsSchema = {
+    $ref: "#/components/schemas/ActionReceiptV1/properties/verification/properties/results/items",
+    components: doc.components,
+  };
+  const result = (check: string, evidence: unknown) => ({
+    result_id: "8e03978e-40d5-43e8-bc93-6894a57f9324",
+    check,
+    result: "unknown",
+    checked_at: "2026-12-01T10:00:00Z",
+    evidence,
+  });
+
+  it("holds a check the document knows to its typed evidence: the fallback does not take it", () => {
+    const valid = ajv.compile(itemsSchema as never);
+    for (const known of ["rest_readback", "public_url", "http_check"])
+      expect(valid(result(known, { anything: 1 })), known).toBe(false);
+    expect(valid(result("dns_record", { anything: 1 }))).toBe(true);
+  });
+
+  it("answers with anyOf, not oneOf, wherever a response is a union of open variants", () => {
+    for (const o of ops)
+      for (const [status, r] of Object.entries((o.op.responses ?? {}) as Record<string, Obj>)) {
+        const media = ((r.content ?? {}) as Record<string, Obj>)["application/json"];
+        const schema = (media?.schema ?? {}) as Obj;
+        expect(schema.oneOf, `${key(o)} ${status}`).toBeUndefined();
+      }
+  });
+
+  // Gate of the freeze (issue #351): the two implemented reads still answer the managed demo's
+  // strict schemas. Until C1 and C5 flip them the list below is exactly those two; once it is
+  // empty the second test is the gate the tag needs.
+  const strictReached = (): string[] =>
+    ops
+      .filter((o) => (o.op as Obj)["x-levyrail-status"] === "implemented")
+      .filter((o) => {
+        const ok = Object.entries((o.op.responses ?? {}) as Record<string, Obj>).filter(([s]) =>
+          s.startsWith("2"),
+        );
+        const reached = reachableSchemas(
+          doc,
+          ok.map(([, r]) => r.content),
+        );
+        return [...reached].some((n) => {
+          const walk = (node: unknown): boolean =>
+            Array.isArray(node)
+              ? node.some(walk)
+              : typeof node === "object" && node !== null
+                ? (node as Obj).additionalProperties === false || Object.values(node).some(walk)
+                : false;
+          return walk(schemas[n]);
+        });
+      })
+      .map((o) => String(o.op.operationId))
+      .sort();
+
+  it("knows which implemented reads still answer a strict schema (#351), and no more", () => {
+    expect(strictReached()).toEqual(["getAction", "getActionReceipt"]);
+  });
+
+  it.skipIf(!existsSync(frozenPath))(
+    "has no strict schema in an implemented answer when the freeze is cut",
+    () => {
+      expect(strictReached()).toEqual([]);
+    },
+  );
 });

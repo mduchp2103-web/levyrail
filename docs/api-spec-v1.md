@@ -18,11 +18,11 @@
 Every endpoint carries one status. The same value is written into OpenAPI as
 `x-levyrail-status` on every operation.
 
-| Status        | Meaning                                                                                                                                                               |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                                                                                   |
-| `planned`     | Documented here and in `openapi.json`, but there is no route yet. It answers 404 until its ticket merges.                                                             |
-| `internal`    | Not part of the agent-facing surface: the managed WordPress demo (`POST /v1/workflows` and the managed body of `POST /v1/actions`). SDKs and templates do not use it. |
+| Status        | Meaning                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                                                                                                                                |
+| `planned`     | Documented here and in `openapi.json`, not yet fully served: with no route it answers 404 until its ticket merges; a route that needs a wired dependency (below) or serves only the managed body is `planned` too. |
+| `internal`    | Not part of the agent-facing surface: the managed WordPress demo (`POST /v1/workflows` and the managed body of `POST /v1/actions`). SDKs and templates do not use it.                                              |
 
 The dashboard's own routes of §6 (magic link, session, API keys, publication) carry **both** a
 status of their life cycle (`implemented` once there is a route, `planned` before) **and**
@@ -200,6 +200,12 @@ adding an enum value; making an optional request field required; changing a type
 meaning of a status or of a field, or the set of status codes of an operation. There is no label
 for a PR that touches the contract after 8 December: the check below fails a forbidden change, and
 an allowed one needs nothing (founder, 30/11, issue #278 question 10).
+
+The check reads who may call, too: a dropped way to authenticate (an alternative of `security`),
+a scope an alternative asks for that it did not, and a changed `x-levyrail-kind` or
+`x-levyrail-audience` all fail it. It is deliberately conservative: widening a kind (agent → any)
+adds callers and still fails, and a response union with a fallback variant
+(`x-levyrail-fallback`, the verification results) may gain variants, which no other union may.
 
 **How the freeze is checked.** At the tag, `apps/api/openapi.json` is copied to
 `apps/api/openapi.v1.frozen.json`. From then on `tests/contract/freeze.test.ts` compares the

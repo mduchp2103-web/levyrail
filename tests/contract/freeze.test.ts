@@ -421,6 +421,40 @@ describe("who may call: the ways to authenticate and the kind (review of the Ope
   });
 });
 
+describe("scope alternatives and the audience (second review of the document, round 2)", () => {
+  const secured = (...alternatives: S[]) => one(op({ security: alternatives }));
+  const a = { apiKey: ["actions:write"] };
+  const b = { apiKey: ["approvals:decide"] };
+
+  it("refuses dropping one alternative of the same scheme: a key that used it can no longer call", () => {
+    expect(broken(secured(a, b), secured(a))).toHaveLength(1);
+    expect(broken(secured(a, b), secured(a, b))).toEqual([]);
+    expect(broken(secured(a), secured(a, { sessionCookie: [] }))).toEqual([]);
+  });
+
+  it("refuses two alternatives (OR) folded into one that asks for both (AND)", () => {
+    expect(
+      broken(secured(a, b), secured({ apiKey: ["actions:write", "approvals:decide"] })),
+    ).not.toEqual([]);
+  });
+
+  it("refuses a change of the audience, either way", () => {
+    const aud = (v?: string) => one(op(v === undefined ? {} : { "x-levyrail-audience": v }));
+    expect(broken(aud(), aud("dashboard"))).toHaveLength(1);
+    expect(broken(aud("dashboard"), aud())).toHaveLength(1);
+    expect(broken(aud("dashboard"), aud("dashboard"))).toEqual([]);
+  });
+
+  it("lets the checks a fallback excludes grow (a new check gets its own variant)", () => {
+    const fb = (known: string[]) =>
+      obj({ check: { type: "string", not: { enum: known } } }, [], { "x-levyrail-fallback": true });
+    const known = obj({ check: str, a: str });
+    expect(
+      broken(response({ anyOf: [known, fb(["x"])] }), response({ anyOf: [known, fb(["x", "y"])] })),
+    ).toEqual([]);
+  });
+});
+
 describe("a response union with a fallback (review of the OpenAPI document, finding 1)", () => {
   const fallback = obj({ check: str }, [], { "x-levyrail-fallback": true });
   const a = obj({ check: str, a: str });

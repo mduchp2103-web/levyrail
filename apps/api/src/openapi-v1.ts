@@ -44,20 +44,21 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
  * reads `x-levyrail-fallback`: a variant may be added to such a union after the freeze.
  */
 const RESULTS_ITEMS = "ActionReceiptV1.verification.results[]";
-const ANY_CHECK_RESULT: Json = {
+const anyCheckResult = (known: readonly string[]): Json => ({
   type: "object",
   description:
     "A result of a check this document does not name yet. A client shows it and does not fail on it (spec §1.9).",
   required: ["result_id", "check", "result", "checked_at", "evidence"],
   properties: {
     result_id: { type: "string", format: "uuid" },
-    check: { type: "string", "x-levyrail-open-set": true },
+    // not the checks the document knows: those are held to their own evidence by their variant
+    check: { type: "string", not: { enum: known }, "x-levyrail-open-set": true },
     result: { type: "string", enum: ["pass", "fail", "unknown"] },
     checked_at: { type: "string", format: "date-time" },
     evidence: { type: "object" },
   },
   "x-levyrail-fallback": true,
-};
+});
 
 /** A response schema: unknown fields allowed, open sets plain (spec §1.9). */
 const open = (node: unknown, path: string): unknown => {
@@ -67,7 +68,10 @@ const open = (node: unknown, path: string): unknown => {
   for (const [k, v] of Object.entries(node)) {
     if (k === "additionalProperties" && v === false) continue;
     if (k === "oneOf" && path === RESULTS_ITEMS) {
-      out.anyOf = [...(open(v, path) as unknown[]), ANY_CHECK_RESULT];
+      const known = (v as Json[]).map(
+        (x) => ((x.properties as Record<string, Json>).check as Json).const as string,
+      );
+      out.anyOf = [...(open(v, path) as unknown[]), anyCheckResult(known)];
       continue;
     }
     if (k === "properties" && typeof v === "object" && v !== null) {
@@ -282,9 +286,13 @@ export const v1Schemas = (): Record<string, unknown> => {
 };
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
-const json = (name: string | readonly string[]) => ({
+/** A union of requests is `oneOf` (strict bodies); a union of responses is `anyOf`: a variant that gains a field must not stop matching (spec §1.5). */
+const json = (name: string | readonly string[], side: "request" | "response" = "response") => ({
   "application/json": {
-    schema: typeof name === "string" ? ref(name) : { oneOf: name.map(ref) },
+    schema:
+      typeof name === "string"
+        ? ref(name)
+        : { [side === "request" ? "oneOf" : "anyOf"]: name.map(ref) },
   },
 });
 const problem = (description: string, headers?: Json) => ({
@@ -472,7 +480,9 @@ const operation = (d: Def): Json => {
     ...(parameters.length > 0 ? { parameters } : {}),
     ...(d.request === undefined
       ? {}
-      : { requestBody: { required: d.optionalBody !== true, content: json(d.request) } }),
+      : {
+          requestBody: { required: d.optionalBody !== true, content: json(d.request, "request") },
+        }),
     responses,
   };
 };

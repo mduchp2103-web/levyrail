@@ -476,7 +476,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/ProposeGenericActionResponse"
                     },
@@ -493,7 +493,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "$ref": "#/components/schemas/ProposeGenericActionResponse"
                     },
@@ -6287,6 +6287,9 @@
                         },
                         "check": {
                           "type": "string",
+                          "not": {
+                            "enum": ["rest_readback", "public_url", "http_check"]
+                          },
                           "x-levyrail-open-set": true
                         },
                         "result": {
