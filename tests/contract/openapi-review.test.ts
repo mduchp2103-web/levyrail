@@ -537,3 +537,65 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
     expect(spec).toMatch(/`503 service_unavailable`/);
   });
 });
+
+describe("the errors each operation names, one by one (second review, findings 10, 11 and 15)", () => {
+  const answer = (id: string, status: string): Obj =>
+    ((byId(id).op.responses as Record<string, Obj>)[status] ?? {}) as Obj;
+  const NAMED: readonly (readonly [string, string, readonly string[]])[] = [
+    ["cancelAction", "409", ["too_late"]],
+    ["decideApproval", "409", ["snapshot_mismatch", "not_pending", "action_expired"]],
+    ["resolveUnknownAction", "409", ["not_unknown"]],
+    ["publishPolicy", "422", ["invalid_policy"]],
+    ["createApiKey", "409", ["key_limit_reached"]],
+    ["setActionPublication", "409", ["not_publishable"]],
+    ["verifyMagicLink", "400", ["invalid_token"]],
+    ["verifyMagicLink", "403", ["account_locked"]],
+    ["requestMagicLink", "400", ["turnstile_failed"]],
+    ["issueExecutionToken", "409", ["token_already_issued", "action_not_executable"]],
+    ["reportActionResult", "409", ["result_already_reported"]],
+    ["getBudget", "404", ["not_found"]],
+  ];
+
+  for (const [id, status, codes] of NAMED)
+    it(`${id} answers ${status} and names ${codes.join(", ")}, and each is a code of the spec`, () => {
+      const text = String(answer(id, status).description);
+      for (const code of codes) {
+        expect(text, code).toContain(code);
+        expect(spec, code).toContain(`\`${code}\``);
+      }
+    });
+
+  it("says every 429 and 503 comes with Retry-After, which is always there", () => {
+    for (const o of ops)
+      for (const status of ["429", "503"]) {
+        const r = (o.op.responses as Record<string, Obj>)[status];
+        if (r === undefined) continue;
+        const header = (r.headers as Record<string, Obj> | undefined)?.["Retry-After"];
+        expect(header?.required, `${key(o)} ${status}`).toBe(true);
+      }
+  });
+
+  it("names the scheme a 401 asks for (spec §1.2), on the operations a key can call", () => {
+    for (const o of ops) {
+      const kind = String(o.op["x-levyrail-kind"]);
+      const unauthorized = (o.op.responses as Record<string, Obj>)["401"];
+      if (unauthorized === undefined) continue;
+      const has = (unauthorized.headers as Record<string, unknown> | undefined)?.[
+        "WWW-Authenticate"
+      ];
+      expect(has !== undefined, key(o)).toBe(["agent", "human", "any"].includes(kind));
+    }
+  });
+
+  it("limits an Idempotency-Key to 255 characters in the pattern itself, escapes counted once", () => {
+    const param = ((byId("proposeAction").op.parameters ?? []) as Obj[]).find(
+      (p) => p.name === "Idempotency-Key",
+    ) as Obj;
+    const valid = new Ajv({ strict: false }).compile(param.schema as never);
+    expect(valid(`"${"a".repeat(255)}"`)).toBe(true);
+    expect(valid(`"${"a".repeat(256)}"`)).toBe(false);
+    expect(valid(`"${'\\"'.repeat(255)}"`)).toBe(true);
+    expect(valid(`"${'\\"'.repeat(256)}"`)).toBe(false);
+    expect(valid('""')).toBe(false);
+  });
+});

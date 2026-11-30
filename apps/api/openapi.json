@@ -65,6 +65,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -98,7 +106,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -189,6 +198,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -222,7 +239,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -278,7 +296,7 @@
             "description": "An RFC 9651 string, quotes included: `\"8e03978e-40d5-43e8-bc93-6894a57f9324\"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.",
             "schema": {
               "type": "string",
-              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\])+\"$",
+              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\]){1,255}\"$",
               "maxLength": 512
             }
           }
@@ -332,6 +350,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -365,7 +391,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -421,7 +448,7 @@
             "description": "An RFC 9651 string, quotes included: `\"8e03978e-40d5-43e8-bc93-6894a57f9324\"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.",
             "schema": {
               "type": "string",
-              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\])+\"$",
+              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\]){1,255}\"$",
               "maxLength": 512
             }
           }
@@ -496,6 +523,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -539,7 +574,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -702,6 +738,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -725,7 +769,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -838,6 +883,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -881,7 +934,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1001,6 +1055,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1044,7 +1106,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1109,7 +1172,7 @@
             "description": "An RFC 9651 string, quotes included: `\"8e03978e-40d5-43e8-bc93-6894a57f9324\"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.",
             "schema": {
               "type": "string",
-              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\])+\"$",
+              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\]){1,255}\"$",
               "maxLength": 512
             }
           }
@@ -1163,6 +1226,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1206,7 +1277,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1271,7 +1343,7 @@
             "description": "An RFC 9651 string, quotes included: `\"8e03978e-40d5-43e8-bc93-6894a57f9324\"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.",
             "schema": {
               "type": "string",
-              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\])+\"$",
+              "pattern": "^\"([ !#-\\[\\]-~]|\\\\[\"\\\\]){1,255}\"$",
               "maxLength": 512
             }
           }
@@ -1325,6 +1397,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1368,7 +1448,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1478,6 +1559,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1521,7 +1610,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1612,6 +1702,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1645,7 +1743,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1725,6 +1824,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1748,7 +1855,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1849,6 +1957,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1882,7 +1998,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -1962,6 +2079,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -1985,7 +2110,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2084,6 +2210,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -2107,7 +2241,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2187,6 +2322,14 @@
                   "$ref": "#/components/schemas/Problem"
                 }
               }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "403": {
@@ -2210,7 +2353,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2297,7 +2441,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2332,7 +2477,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2421,7 +2567,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2522,7 +2669,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2625,7 +2773,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2748,7 +2897,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -2878,7 +3028,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -3009,7 +3160,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -3160,7 +3312,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
@@ -3255,7 +3408,8 @@
             },
             "headers": {
               "Retry-After": {
-                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1

@@ -295,7 +295,8 @@ const problem = (description: string, headers?: Json) => ({
 
 const RETRY_HEADERS = {
   "Retry-After": {
-    description: "Seconds to wait; never retry sooner (spec §1.8, §6.5).",
+    description: "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+    required: true,
     schema: { type: "integer", minimum: 1 },
   },
   "RateLimit-Limit": { schema: { type: "integer" } },
@@ -303,12 +304,20 @@ const RETRY_HEADERS = {
   "RateLimit-Reset": { schema: { type: "integer", minimum: 1 } },
 };
 
+/** What a 401 asks for on a route a key can call (spec §1.2). */
+const WWW_AUTHENTICATE = {
+  "WWW-Authenticate": {
+    description: "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+    schema: { type: "string" },
+  },
+};
+
 /**
  * An RFC 9651 string: double quotes round 1 to 255 printable ASCII characters, `\"` and `\\` the
  * only escapes (the same grammar as `parseIdempotencyKey`). A bare value is `400`. At most 512
  * characters are written: 255 characters, each escaped, and the quotes.
  */
-const IDEMPOTENCY_KEY_PATTERN = '^"([ !#-\\[\\]-~]|\\\\["\\\\])+"$';
+const IDEMPOTENCY_KEY_PATTERN = '^"([ !#-\\[\\]-~]|\\\\["\\\\]){1,255}"$';
 const idempotencyKey = {
   name: "Idempotency-Key",
   in: "header",
@@ -423,7 +432,10 @@ const operation = (d: Def): Json => {
   else if (cookie)
     responses["400"] = problem("ambiguous_credentials (a cookie and an Authorization header)");
   if (secured) {
-    responses["401"] = problem("unauthorized");
+    responses["401"] = problem(
+      "unauthorized",
+      d.credential === "session" ? undefined : WWW_AUTHENTICATE,
+    );
     // `account_locked` is on every route; a kill switch stops propose and token requests only
     // (spec §4.6); a CSRF token is asked for a write made with the cookie (spec §6.1).
     responses["403"] = problem(

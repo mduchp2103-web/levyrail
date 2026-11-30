@@ -1362,6 +1362,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1389,8 +1391,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -1443,6 +1445,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1470,8 +1474,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -1538,6 +1542,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1565,8 +1571,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -1625,6 +1631,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1643,8 +1651,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -1711,6 +1719,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1747,8 +1757,8 @@ export interface operations {
             /** @description rate_limited or quota_exceeded */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -1817,6 +1827,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1853,8 +1865,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -1923,6 +1935,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1959,8 +1973,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2029,6 +2043,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2065,8 +2081,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2135,6 +2151,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2171,8 +2189,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2232,6 +2250,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2268,8 +2288,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2322,6 +2342,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2349,8 +2371,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2401,6 +2423,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2419,8 +2443,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2478,6 +2502,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2505,8 +2531,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2557,6 +2583,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2575,8 +2603,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2634,6 +2662,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2652,8 +2682,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2704,6 +2734,8 @@ export interface operations {
             /** @description unauthorized */
             401: {
                 headers: {
+                    /** @description `Bearer`: send the API key as `Authorization: Bearer <key>`. */
+                    "WWW-Authenticate"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2722,8 +2754,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2778,8 +2810,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2792,8 +2824,8 @@ export interface operations {
             /** @description service_unavailable (sign-in is not available now; Retry-After says when to try) */
             503: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2856,8 +2888,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2926,8 +2958,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -2997,8 +3029,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -3070,8 +3102,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -3156,8 +3188,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -3240,8 +3272,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -3337,8 +3369,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
@@ -3393,8 +3425,8 @@ export interface operations {
             /** @description rate_limited */
             429: {
                 headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After": number;
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
