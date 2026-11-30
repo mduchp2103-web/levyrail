@@ -105,6 +105,26 @@ describe("review fixes: byte length, key length, canonical addresses", () => {
   });
 });
 
+// ADR-005 §7.3 (review of #266 by C6): one address, however its accents were typed.
+describe("normalizeEmail applies NFC", () => {
+  it("composed and decomposed forms of one address are one normalised address", () => {
+    const composed = "jos\u00e9@example.com";
+    const decomposed = "jose\u0301@example.com";
+    expect(composed).not.toBe(decomposed);
+    expect(normalizeEmail(decomposed)).toBe(composed);
+    expect(normalizeEmail(composed)).toBe(composed);
+    expect(normalizeEmail("JOSE\u0301@Example.COM")).toBe(composed);
+  });
+  it("the byte limit is counted after NFC", () => {
+    // 127 decomposed letters are 381 bytes before NFC and 254 after: 266 with the domain, refused.
+    expect(normalizeEmail(`${"e\u0301".repeat(127)}@example.com`)).toBeNull();
+    // 100 of them are 212 bytes after NFC: accepted, although 312 bytes as typed.
+    expect(normalizeEmail(`${"e\u0301".repeat(100)}@example.com`)).toBe(
+      `${"\u00e9".repeat(100)}@example.com`,
+    );
+  });
+});
+
 describe("e-mail", () => {
   it("the sign-in message carries the token only in the URL fragment and says nothing about the account", () => {
     const m = signInMessage("a@example.com", "https://app.example.com", "TOKEN");
