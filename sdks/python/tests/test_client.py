@@ -106,6 +106,11 @@ class TestWhatARequestLooksLike:
             f"/v1/approvals/{ID}/decision",
         ]
 
+    def test_a_key_with_a_quote_or_a_backslash_is_written_as_an_escaped_string(self) -> None:
+        fake = Fake([reply({}, 201)])
+        fake.client().actions.propose(PROPOSE, idempotency_key='run "7" a\\b')
+        assert fake.seen[0].headers["Idempotency-Key"] == '"run \\"7\\" a\\\\b"'
+
     def test_a_new_key_for_each_call_and_the_callers_own_honoured(self) -> None:
         fake = Fake([reply({}, 201)] * 3)
         client = fake.client()
