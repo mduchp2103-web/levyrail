@@ -31,19 +31,13 @@ carries the key of its own tenant. 2 % of reads use the other tenant's action id
 Nothing in the run writes to a real WordPress: only delegated actions (the customer executes),
 so no external call is made by Levyrail.
 
-## Limits on staging (decision needed before 18 Dec)
+## Limits on staging (founder decision, 30/11, issue #278: option a)
 
 30 000 requests in 10 minutes cross the Free limits on purpose: 100 actions per org per UTC
 day (`LEVYRAIL_FREE_DAILY_ACTIONS`, ADR-005 §2.10) and the per-key and per-IP rate limits
-(§2.5). Options:
-
-- (a) Raise the limits **on staging only**, through environment variables (C7), for the time of
-  the run, then set them back; plus one separate short scenario that checks `429` still comes
-  at the normal limits.
-- (b) Spread the load over many test orgs and keys so no limit is reached.
-
-C4 proposes (a): it measures one tenant under real pressure (the row locks of quota and budget
-are the interesting part). The question goes into the founder issue before 18 Dec.
+(§2.5). Decided: the limits are raised **on staging only**, through environment variables, by
+C7's runbook, for the time of the run, and set back right after. One separate short scenario
+checks that `429` still comes at the normal limits.
 
 ## Checks after the run (SQL on staging, read only)
 

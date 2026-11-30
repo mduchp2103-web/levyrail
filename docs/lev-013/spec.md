@@ -18,6 +18,7 @@ No migration: types and checks are registries in code (ADR-006 §2.1).
 | A4.1  | Canonical payload rules, the `levyrail.action.v1` snapshot, digest and propose fingerprint   | —      |
 | A4.2  | Adapter interface, registry, the `custom` adapter, the `http.request` adapter (pure parts)   | —      |
 | A4.3  | `http_check`: the bounded anonymous read, its evidence, `observe_result` of `http.request`   | `core` |
+| A4.3a | Migration: the verification plan of an action in the database (§5a). Before A4.3             | `core` |
 | A4.4  | The `cms.publish_post` wrapper; the worker calls the registry (LEV-002/003 suites unchanged) | `core` |
 
 ## 2. Canonical payload and snapshot (A4.1)
@@ -212,7 +213,10 @@ so that policy can decide on the target and an approver can read it.
 - **Closed shape.** Any other key, at any level, is refused. There is no header, cookie, token
   or body field: a secret has no place to go, so none is stored or hashed.
 - `url` and `verification.url`: parsed by the WHATWG URL rules; scheme `https` only; no
-  userinfo; no fragment; at most 2 048 characters. The canonical value is the parser's `href`
+  userinfo; no fragment; **no query string** (changed 30/11, issue #298: a query is where API
+  keys and signed tokens travel, and the URL is hashed, shown to the approver and kept in
+  append-only rows and on the receipt; what the request asks for goes in `summary`, and
+  `body_sha256` binds the body); at most 2 048 characters. The canonical value is the parser's `href`
   (host lower-cased, IDN as punycode, default port dropped). Nothing else is rewritten: a URL
   that needs repair is refused.
 - `verification.url` additionally: the host is a DNS name (an IP literal and `localhost` are
@@ -273,6 +277,50 @@ evidence never contains the body or the expected text; a `custom.*` action and a
 `http.request` without `verification` never reach `VERIFIED`; tenant A's check never reads a
 URL from tenant B's snapshot.
 
+## 5a. The verification plan in the database (A4.3a, added 30/11)
+
+Found while preparing A4.3: the evidence rule of migration 0015 (`check_verification_event`)
+names two checks. `VERIFIED` needs a passing `rest_readback` row **and** a passing `public_url`
+row. A generic action verified by `http_check` could therefore never be `VERIFIED`, and
+loosening the rule in code would be exactly the hole rule 6 forbids. The database has to know
+which checks were planned, and the plan has to be what was approved.
+
+- `actions.planned_checks text[]` (nullable; set at insert; immutable through `guard_actions`):
+  the names of the checks of the adapter's `verification_plan` for the approved snapshot, in
+  order, without duplicates, each matching `^[a-z][a-z0-9_]{0,63}$`, at most 8. An empty array
+  means "this action cannot be verified".
+  - `cms_post` rows written by the WordPress path: `{rest_readback, public_url}` from A4.4 on.
+  - **Existing rows and `cms_post` rows that leave it null keep the rule of 0015 unchanged**
+    (null = the two WordPress checks), so no existing row or test changes meaning.
+  - **For any other target kind a null plan is an empty plan** (C4 review of #347): a generic
+    action is verified by its own plan only, never by rows that carry the WordPress check
+    names.
+- `check_verification_event` (replaced, same error texts for the cases 0015 knew):
+  - **An empty plan takes no verification event at all** (`VERIFIED`, `FAILED` and `UNKNOWN` are
+    all refused): verification stays `NOT_CHECKED` (ADR-006 §2.6), so a receipt never says
+    "checked" for an action with nothing to check.
+  - `VERIFIED`: every planned check has a `pass` row of this verify job, **no row of a planned
+    check is anything but `pass`** (a `pass` and an `unknown` row of one check is not verified),
+    and no row of the job is `fail`.
+  - `FAILED`: at least one row of the job is `fail` (unchanged).
+  - `UNKNOWN`: no `fail`, and `VERIFIED` is not supported (unchanged in meaning).
+  - A result row whose check is not in the plan does not count towards `VERIFIED`; its `fail`
+    still refuses `VERIFIED` and supports `FAILED`.
+  - A check name cannot contain a comma (the format check joins the names).
+- The plan is derived from the snapshot by the adapter at propose and written by the propose
+  code; the snapshot hash already binds the declared checks (rule 4), so a plan that names a
+  check the snapshot does not declare is the propose code's bug, caught by the route's tests
+  (two tenants) and by C4's `tests/critical`.
+- Receipts and `evidence_level` are unchanged: `verified` still needs `VERIFIED` and execution
+  `SUCCEEDED` (0024, 0028).
+
+Tests (`packages/db/test/planned-checks.pg.test.ts`, real PostgreSQL, two tenants): a null plan
+behaves exactly as 0015 (the LEV-003 suites pass unchanged); `{http_check}` with one passing
+row → `VERIFIED`; with a passing `public_url` row instead → refused; an empty plan → never
+`VERIFIED`, whatever rows exist; a plan of two with one pass → `UNKNOWN` only; a `fail` row →
+`FAILED` only; the column is immutable (also for the owner with the session flag); a malformed
+or duplicate check name is refused; rows of another job or another tenant's action do not count.
+
 ## 6. `cms.publish_post` wrapper (A4.4)
 
 As ADR-006 §2.4: `prepare` → the existing normalisation and `levyrail.cms_publish.v1`;
@@ -281,3 +329,84 @@ As ADR-006 §2.4: `prepare` → the existing normalisation and `levyrail.cms_pub
 resolves the adapter from the registry instead of importing the WordPress package. No test
 file of LEV-002 or LEV-003 is edited; ADR-006 §5 item 7 (the timeout case through the registry
 ends with a write counter of 1) is a new test.
+
+Two PRs (written out 30/11, before any code): **A4.4a** the adapter in `packages/actions-core`
+(no worker change), **A4.4b** the worker resolves it from the registry (`core`).
+
+### 6.1 A4.4a — the adapter (`packages/actions-core/src/adapters/cms-publish.ts`)
+
+`cmsPublishAdapter`: types `["cms.publish_post"]`, modes `["managed"]`, capabilities
+`{ execute: true, observe: true, verify: true, report_cost: false }`.
+
+- **`prepare(payload)`** — closed shape `{ site_id, post_id, draft_version, title, content }`,
+  all non-empty strings (`site_id` a UUID). Returns `payload_schema: "levyrail.cms_publish.v1"`,
+  the payload with `title` and `content` through `normalizeText` (the same function
+  `cmsPublishSnapshot` uses), and `target: null` (the site's address is not part of the
+  approved snapshot; see the note below). Closed codes: `unknown_field`, `missing_field`,
+  `invalid_field`. The adapter does not build the snapshot: the propose code keeps calling
+  `cmsPublishSnapshot`, and a test proves that for the same input the prepared `title` and
+  `content` are exactly the snapshot's.
+- **`estimate`** → `{ state: "not_applicable", note: "no_per_publish_fee" }`, whatever was
+  declared.
+- **`verification_plan(snapshot)`** → `rest_readback` then `public_url` for a
+  `levyrail.cms_publish.v1` snapshot (params: `{ post_id }` and `{}`); `[]` for anything else.
+- **Ports** (typed, checked at run time): `{ cms_site: CmsSiteRef, cms_writer: CmsWriter,
+cms_reader: CmsReader }`. The site (base URL and `credentialRef`) is read by the worker from
+  the stored action's site, never from a request (rules 2, 16).
+- **`execute(ctx)`** — exactly one `cms_writer.publishPost(site, { postId, title, content })`
+  with the snapshot's fields, never a second call (rule 5):
+  - `succeeded` → `{ kind: "succeeded", external_action_id: <post id> }`;
+  - `failed` → `{ kind: "failed", code: <errorClass> }`;
+  - `unknown` → `{ kind: "unknown", code: <reason> }`;
+  - the writer throws → `{ kind: "unknown", code: "adapter_error" }` (only the writer can prove
+    nothing was written; as the worker does today);
+  - a snapshot of another schema or a missing port → `{ kind: "failed", code:
+"adapter_misconfigured" }` **before** any call (nothing was sent, so `failed` is true).
+- **`observe_result(ctx)`** — one `cms_reader.readPost`; it throws → `{ kind: "inconclusive",
+code: "read_failed" }`. Otherwise `present` when the post's status is `publish` and
+  `cmsContentHash(title, content)` equals the snapshot's, else `not_seen`. Evidence holds
+  `post_id`, `status`, `version`, `content_hash` only: no URL, no text, no header.
+- **`detail` (interface change, additive).** `ExecuteResult` and `ObserveResult` gain an
+  optional `readonly detail?: unknown`: the adapter's own full result (`CmsWriteResult`,
+  `CmsPost`) for **its own attempt record** — ADR-006 §2.4 keeps `publish_attempts` as the
+  attempt record of this adapter, and `recordDispatchOutcome` / `recordReconcile` need the
+  full result to behave exactly as today. `detail` is never stored generically, never hashed and
+  never shown; a generic caller ignores it.
+
+Note for A6.2 (policy): with `target: null`, a `target` condition cannot be evaluated for
+`cms.publish_post` (it is read against the caller). Whether the propose code may give the
+evaluator the stored site's host as the target is decided with A6.2, not here.
+
+Tests (`packages/actions-core/test/cms-publish.test.ts`, fake ports that count calls):
+
+1. `prepare`: the closed shape; each missing, unknown and wrong-typed field gets its code;
+   normalisation equals `cmsPublishSnapshot`'s for NFC/NFD and CR/LF inputs.
+2. `estimate` is `not_applicable` with and without a declared figure.
+3. Plan: the two checks in order for the CMS snapshot; empty for a `levyrail.action.v1`
+   snapshot; `effectiveCapabilities` follows.
+4. `execute`: each writer result maps as above with `detail` the writer's own object; the
+   writer is called exactly once in every case, with the snapshot's post id, title and content
+   and the port's site; a throwing writer → `unknown` / `adapter_error`, one call.
+5. Misconfiguration (other snapshot schema, each port missing) → `failed` /
+   `adapter_misconfigured`, **zero** writer calls.
+6. `observe_result`: present, not seen (other content; status not `publish`), inconclusive
+   (reader throws); evidence has exactly the four keys; the reader is called once and the
+   writer never.
+7. Registry: `createRegistry([cmsPublishAdapter, …])` resolves `cms.publish_post` for
+   `managed` and refuses it for `delegated`.
+
+### 6.2 A4.4b — the worker resolves the adapter (`apps/worker`, `core`)
+
+- `WorkerDeps` gains `registry` (default: the three built-in adapters). `runDispatch` resolves
+  the adapter of the stored action's type for `managed`; no adapter, or one without `execute`,
+  ends the run **before** the attempt is recorded and before any write (the action is not
+  dispatched; the job is reported `skipped`).
+- The phases do not change (ADR-001a, ADR-001c): D1 read → T1 attempt committed → claim
+  re-check → **`adapter.execute`** (no transaction open) → T2 `recordDispatchOutcome` with the
+  adapter's `detail`. `runReconcile` calls `adapter.observe_result` and passes `detail` (the
+  post, or null when inconclusive) to `recordReconcile`. Leases, fencing and the reconcile
+  schedule are untouched.
+- New tests only: ADR-006 §5 item 7 (a write that times out, through the registry: the fake's
+  write counter ends at 1 and the action is `UNKNOWN`); a registry without the CMS adapter →
+  zero writes, no attempt row; two tenants and two sites through the registry, each site's
+  writer called with its own site. Every LEV-002 and LEV-003 test file passes unedited.
