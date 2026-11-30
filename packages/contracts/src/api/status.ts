@@ -54,6 +54,8 @@ type EvidenceLevel = (typeof EVIDENCE_LEVELS)[number];
 export const evidenceProblems = (
   axes: { execution: ExecutionStatus; verification: VerificationStatus },
   level: EvidenceLevel | null,
+  /** Where the verification axis is in the object that is being checked. */
+  verificationPath: string[] = ["status", "verification"],
 ): { message: string; path: string[] }[] => {
   const problems: { message: string; path: string[] }[] = [];
   if ((level === "verified") !== (axes.verification === "VERIFIED"))
@@ -64,7 +66,7 @@ export const evidenceProblems = (
   if (axes.verification !== "NOT_CHECKED" && axes.execution !== "SUCCEEDED")
     problems.push({
       message: "a verification status other than NOT_CHECKED needs execution SUCCEEDED",
-      path: ["status", "verification"],
+      path: verificationPath,
     });
   if (level !== null && level !== "verified" && !OUTCOME_LEVELS[axes.execution].includes(level))
     problems.push({

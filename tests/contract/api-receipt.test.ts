@@ -122,7 +122,7 @@ const delegated = {
     report: { outcome: "succeeded", late: false, external_action_id: "ord_1234", reported_at: T },
     token: { issued_at: T, expires_at: T2, state: "redeemed" },
   },
-  verification: { status: "NOT_CHECKED", results: [] },
+  verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
   cost: actionCost,
   events: [
     event(1, "authorization", "PENDING", "AUTHORIZED", "user"),
@@ -180,6 +180,7 @@ const managed = {
   },
   verification: {
     status: "VERIFIED",
+    planned_checks: ["rest_readback", "public_url"],
     results: [
       {
         result_id: ID,
@@ -265,7 +266,7 @@ describe("the action and its target", () => {
         target: {
           kind: "generic",
           host: "api.example.com:8443",
-          url: "https://api.example.com:8443/x?y=1",
+          url: "https://api.example.com:8443/x/y",
         },
       }),
     ).toBe(true);
@@ -276,6 +277,8 @@ describe("the action and its target", () => {
       { host: "api.example.com", url: "http://api.example.com/x" },
       { host: "api.example.com", url: "https://user@api.example.com/x" },
       { host: "api.example.com", url: "https://api.example.com/x#frag" },
+      // docs/lev-013/spec.md §4 (issue #298): a query is where keys and tokens travel
+      { host: "api.example.com", url: "https://api.example.com/x?key=1" },
       { host: "api.example.com", url: "https://api.example.com/x y" },
       { host: "api.example.com", url: `https://api.example.com/${"x".repeat(2048)}` },
       { host: "api.example.com", url: "https://api.example.com/x", org_id: ID },
@@ -308,7 +311,15 @@ describe("the action and its target", () => {
       false,
     );
     expect(man(part("execution", { ...managed.execution, attempts: [] }))).toBe(true);
-    expect(rec(part("execution", { report: null, token: null }))).toBe(true);
+    // (a delegated action that has not started has neither; one that has started has its token,
+    // the review of 30/11: ADR-007 §2.3)
+    expect(
+      rec({
+        ...part("execution", { status: "NOT_STARTED", closed_at: null, report: null, token: null }),
+        evidence_level: null,
+      }),
+    ).toBe(true);
+    expect(rec(part("execution", { report: null, token: null }))).toBe(false);
   });
 });
 
@@ -329,7 +340,8 @@ describe("the policy", () => {
         man({ policy: { ...managed.policy, decision }, authorization: noPerson }),
         decision,
       ).toBe(false);
-    expect(man({ policy: managed.policy, authorization: noPerson })).toBe(true);
+    // (AUTHORIZED rests on an approve row or on a recorded ALLOW: no policy has neither)
+    expect(man({ policy: managed.policy, authorization: noPerson })).toBe(false);
     expect(policy({ reason: "no_policy" })).toBe(false);
     expect(policy({ version: null })).toBe(false);
     expect(policy({ document_hash: null })).toBe(false);
@@ -345,11 +357,11 @@ describe("the policy", () => {
       [""],
       [1],
       "a",
-      Array.from({ length: 51 }, (_, i) => `r${String(i)}`),
+      Array.from({ length: 101 }, (_, i) => `r${String(i)}`),
     ])
       expect(policy({ matched_rules }), JSON.stringify(matched_rules)).toBe(false);
     expect(policy({ matched_rules: [] })).toBe(true);
-    expect(policy({ matched_rules: Array.from({ length: 50 }, (_, i) => `r${String(i)}`) })).toBe(
+    expect(policy({ matched_rules: Array.from({ length: 100 }, (_, i) => `r${String(i)}`) })).toBe(
       true,
     );
     for (const decision of ["allow", "MAYBE", null])
@@ -387,8 +399,9 @@ describe("the policy", () => {
     expect(rec(part("authorization", { approval: { ...approval, snapshot_hash: H2 } }))).toBe(
       false,
     );
+    // a rejection is not what authorizes an action (the review of 30/11)
     expect(rec(part("authorization", { approval: { ...approval, decision: "reject" } }))).toBe(
-      true,
+      false,
     );
     for (const bad of [
       { decision: "maybe" },
@@ -445,7 +458,9 @@ describe("the execution", () => {
   it("takes the statuses of the three axes from their lists", () => {
     expect(rec(part("authorization", { status: "authorized" }))).toBe(false);
     expect(rec(part("execution", { status: "RUNNING" }))).toBe(false);
-    expect(rec({ verification: { status: "CHECKED", results: [] } })).toBe(false);
+    expect(rec({ verification: { status: "CHECKED", planned_checks: [], results: [] } })).toBe(
+      false,
+    );
   });
 });
 
@@ -454,14 +469,24 @@ describe("the evidence level", () => {
     expect(man({ evidence_level: "self_reported" })).toBe(false);
     expect(man({ evidence_level: null })).toBe(false);
     expect(rec({ evidence_level: "verified" })).toBe(false);
-    expect(rec({ evidence_level: "observed" })).toBe(true);
+    expect(rec({ evidence_level: "observed" })).toBe(false); // the customer's word, never what Levyrail saw
+    expect(rec({ evidence_level: "self_reported" })).toBe(true);
     expect(rec({ evidence_level: null })).toBe(true);
     // a verification status other than NOT_CHECKED needs execution SUCCEEDED
-    const failedExec = part("execution", { status: "UNKNOWN" });
-    expect(rec({ ...failedExec, verification: { status: "UNKNOWN", results: [] } })).toBe(false);
+    const unknownReport = { ...delegated.execution.report, outcome: "unknown" };
+    const failedExec = part("execution", { status: "UNKNOWN", report: unknownReport });
+    expect(
+      rec({ ...failedExec, verification: { status: "UNKNOWN", planned_checks: [], results: [] } }),
+    ).toBe(false);
     expect(rec({ ...failedExec, evidence_level: "observed" })).toBe(false);
     expect(rec({ ...failedExec })).toBe(true);
-    const queued = part("execution", { status: "QUEUED", report: null, token: null });
+    // (an open action has no close time: the review of 30/11)
+    const queued = part("execution", {
+      status: "QUEUED",
+      closed_at: null,
+      report: null,
+      token: null,
+    });
     expect(rec({ ...queued, evidence_level: "self_reported" })).toBe(false);
     expect(rec({ ...queued, evidence_level: null })).toBe(true);
   });
@@ -469,7 +494,12 @@ describe("the evidence level", () => {
 
 describe("the verification", () => {
   const verification = (status: string, results: object[]) => ({
-    verification: { status, results },
+    verification: {
+      status,
+      // the plan of a test is the checks it shows: one of each (a real plan is the adapter's)
+      planned_checks: [...new Set(results.map((r) => (r as { check: string }).check))],
+      results,
+    },
   });
   const pass = managed.verification.results as unknown as [
     Record<string, unknown>,
@@ -672,6 +702,7 @@ describe("the verification", () => {
         evidence_level: "self_reported",
         verification: {
           status: "UNKNOWN",
+          planned_checks: ["http_check"],
           results: [httpResult("unknown", { ...httpEvidence, error })],
         },
       });
@@ -684,10 +715,10 @@ describe("the verification", () => {
       "http_error",
       "transport",
       "invalid_url",
+      "unrecognised", // a stored value this contract does not know (review of 30/11)
     ])
       expect(unknownWith(error), error).toBe(true);
-    for (const error of ["boom", "", "Timeout", "unrecognised"])
-      expect(unknownWith(error), error).toBe(false);
+    for (const error of ["boom", "", "Timeout"]) expect(unknownWith(error), error).toBe(false);
   });
 });
 
@@ -696,7 +727,7 @@ describe("every part is strict", () => {
     const evidence = (extra: object) => ({ ...httpEvidence, ...extra });
     const verified = (r: object) => ({
       evidence_level: "verified",
-      verification: { status: "VERIFIED", results: [r] },
+      verification: { status: "VERIFIED", planned_checks: ["http_check"], results: [r] },
     });
     expect(rec(verified(httpResult("pass")))).toBe(true);
     for (const [name, over] of Object.entries({
@@ -719,7 +750,9 @@ describe("every part is strict", () => {
     expect(rec(part("execution", { report: { ...delegated.execution.report, extra: 1 } }))).toBe(
       false,
     );
-    expect(rec({ verification: { status: "NOT_CHECKED", results: [], extra: 1 } })).toBe(false);
+    expect(
+      rec({ verification: { status: "NOT_CHECKED", planned_checks: [], results: [], extra: 1 } }),
+    ).toBe(false);
     expect(
       rec({
         events: [
@@ -772,5 +805,766 @@ describe("the cost and the events", () => {
     expect(rec({ events: Array.from({ length: 1001 }, (_, i) => ({ ...e1, seq: i + 1 })) })).toBe(
       false,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The independent review of 30/11 (opus, fresh context): three blocking findings, five should-fix.
+// Each case below was accepted by the schema before the fix.
+// ---------------------------------------------------------------------------------------------
+
+const withParts = (
+  base: object,
+  over: Record<string, object | null | string | number | boolean>,
+) => ({
+  ...base,
+  ...over,
+});
+const auth = (status: string, approvalOver: object | null = approval) => ({
+  authorization: { status, expires_at: T2, approval: approvalOver },
+});
+const notStarted = {
+  status: "NOT_STARTED",
+  closed_at: null,
+  reconciliation_pending: false,
+  manual_check_required: false,
+  attempts: [],
+  report: null,
+  token: null,
+};
+const closedNotStarted = { ...notStarted, closed_at: T };
+const releasedCost = {
+  currency: "USD",
+  lines: [
+    {
+      kind: "action",
+      operation_id: ID,
+      cost_status: "RELEASED",
+      amount: money("0", "server_cap"),
+      estimated: money("250000", "customer_estimate"),
+      reserved: na("released"),
+      metered: na("released"),
+      reconciled: na("released"),
+    },
+  ],
+  total: { state: "known", amount_micros: "0" },
+};
+const holdingCost = {
+  currency: "USD",
+  lines: [
+    {
+      kind: "action",
+      operation_id: ID,
+      cost_status: "RESERVED",
+      amount: { state: "pending", reserved_micros: "250000" },
+      estimated: money("250000", "customer_estimate"),
+      reserved: money("250000", "customer_estimate"),
+      metered: { state: "pending" },
+      reconciled: na("later"),
+    },
+  ],
+  total: { state: "pending", known_micros: "0" },
+};
+const allowPolicy = {
+  version: 3,
+  decision: "ALLOW",
+  matched_rules: ["allow-orders"],
+  document_hash: H2,
+};
+/** A person rejected it: nothing ran, nothing is held. */
+const rejected = withParts(delegated, {
+  evidence_level: null,
+  ...auth("REJECTED", { ...approval, decision: "reject" }),
+  execution: closedNotStarted,
+  cost: releasedCost,
+  events: [event(1, "authorization", "PENDING", "REJECTED", "user")],
+});
+/** The policy allowed it, no person: authorized in the propose transaction. */
+const allowed = withParts(delegated, { policy: allowPolicy, ...auth("AUTHORIZED", null) });
+/** The policy denied it: final, nothing ran. */
+const denied = withParts(delegated, {
+  evidence_level: null,
+  policy: { version: 3, decision: "DENY", matched_rules: ["no-admin"], document_hash: H2 },
+  ...auth("DENIED", null),
+  execution: closedNotStarted,
+  cost: releasedCost,
+  events: [event(1, "authorization", "PENDING", "DENIED")],
+});
+/** Waiting for a person. */
+const waiting = withParts(delegated, {
+  evidence_level: null,
+  ...auth("PENDING", null),
+  execution: notStarted,
+  cost: holdingCost,
+  events: [],
+});
+
+describe("review: the authorization follows the decision, the approval and the execution (blocking 1)", () => {
+  it("accepts the whole receipts of each way an action can stand", () => {
+    for (const [name, r] of Object.entries({ rejected, allowed, denied, waiting }))
+      expect(ok(ActionReceiptV1, r), name).toBe(true);
+  });
+
+  it("needs an approve row on this snapshot for an authorization that asked for one", () => {
+    expect(rec(auth("AUTHORIZED", null))).toBe(false); // REQUIRE_APPROVAL, AUTHORIZED, nobody approved
+    expect(rec(auth("AUTHORIZED", { ...approval, decision: "reject" }))).toBe(false);
+    expect(rec(auth("INVALIDATED", null))).toBe(false);
+  });
+
+  it("is REJECTED exactly when the person rejected", () => {
+    expect(ok(ActionReceiptV1, withParts(rejected, auth("REJECTED", approval)))).toBe(false); // approve row
+    expect(ok(ActionReceiptV1, withParts(rejected, auth("REJECTED", null)))).toBe(false); // no row
+    expect(
+      ok(
+        ActionReceiptV1,
+        withParts(rejected, auth("CANCELLED", { ...approval, decision: "reject" })),
+      ),
+    ).toBe(false);
+  });
+
+  it("is PENDING only for a REQUIRE_APPROVAL that nobody has answered", () => {
+    expect(ok(ActionReceiptV1, withParts(waiting, auth("PENDING", approval)))).toBe(false);
+    expect(ok(ActionReceiptV1, withParts(waiting, { policy: allowPolicy }))).toBe(false);
+  });
+
+  it("is never PENDING or REJECTED when the policy allowed it", () => {
+    expect(ok(ActionReceiptV1, withParts(allowed, auth("PENDING", null)))).toBe(false);
+    expect(ok(ActionReceiptV1, withParts(allowed, auth("REJECTED", null)))).toBe(false);
+    // withdrawn before it ran
+    const withdrawn = {
+      ...auth("CANCELLED", null),
+      evidence_level: null,
+      execution: closedNotStarted,
+      cost: releasedCost,
+      events: [],
+    };
+    expect(ok(ActionReceiptV1, withParts(allowed, withdrawn))).toBe(true);
+  });
+
+  it("starts to execute only once AUTHORIZED (migration 0028)", () => {
+    for (const status of ["PENDING", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]) {
+      const approved = status === "PENDING" ? null : approval;
+      for (const execution of ["DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]) {
+        expect(
+          rec({
+            ...auth(status, approved),
+            execution: { ...delegated.execution, status: execution },
+          }),
+          `${status} then ${execution}`,
+        ).toBe(false);
+      }
+    }
+    expect(ok(ActionReceiptV1, withParts(denied, { execution: delegated.execution }))).toBe(false);
+  });
+});
+
+describe("review: an http_check pass needs the status it expected (blocking 2)", () => {
+  const pass = (evidence: object) =>
+    ok(ActionReceiptV1, delegatedVerified({ results: [httpResult("pass", evidence)] }));
+  const e = (over: object) => ({ ...httpEvidence, ...over });
+
+  it("accepts the pass of the evidence of the spec", () => {
+    expect(pass(httpEvidence)).toBe(true);
+    // a body check that was not declared is null, and only then
+    expect(
+      pass(
+        e({
+          expected: { status: 200, body_contains: false, body_sha256: false },
+          checks: { status: true, body_contains: null, body_sha256: null },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      pass(
+        e({
+          expected: { status: 200, body_contains: true, body_sha256: true },
+          checks: { status: true, body_contains: true, body_sha256: true },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses a pass with no status check, or that did not see the status", () => {
+    expect(
+      pass(
+        e({
+          checks: { status: null, body_contains: null, body_sha256: null },
+          expected: { status: 200, body_contains: false, body_sha256: false },
+        }),
+      ),
+    ).toBe(false);
+    expect(pass(e({ checks: { status: false, body_contains: true, body_sha256: null } }))).toBe(
+      false,
+    );
+    expect(pass(e({ http_status: null }))).toBe(false);
+    expect(pass(e({ final_url: null }))).toBe(false);
+    expect(pass(e({ address_class: null }))).toBe(false);
+    // 500 is not the 200 that was expected, whatever the check says
+    expect(pass(e({ http_status: 500 }))).toBe(false);
+  });
+
+  it("refuses a pass that skipped a body check it declared, or invented one it did not", () => {
+    expect(pass(e({ checks: { status: true, body_contains: null, body_sha256: null } }))).toBe(
+      false,
+    );
+    expect(pass(e({ checks: { status: true, body_contains: true, body_sha256: true } }))).toBe(
+      false,
+    ); // sha256 not declared
+  });
+
+  it("keeps the status check honest in an unknown too: it is true only for the expected status", () => {
+    expect(
+      ok(
+        ActionReceiptV1,
+        delegatedVerified({
+          status: "UNKNOWN",
+          results: [
+            httpResult(
+              "unknown",
+              e({
+                http_status: 404,
+                checks: { status: true, body_contains: null, body_sha256: null },
+              }),
+            ),
+          ],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      ok(
+        ActionReceiptV1,
+        delegatedVerified({
+          status: "UNKNOWN",
+          results: [
+            httpResult(
+              "unknown",
+              e({
+                http_status: 404,
+                checks: { status: false, body_contains: null, body_sha256: null },
+              }),
+            ),
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+});
+
+/** A delegated action that ran and whose verification is `over` (a `VERIFIED` one by default). */
+function delegatedVerified(over: { status?: string; results: object[]; planned?: string[] }) {
+  const status = over.status ?? "VERIFIED";
+  return {
+    ...delegated,
+    evidence_level: status === "VERIFIED" ? "verified" : "self_reported",
+    verification: {
+      status,
+      planned_checks: over.planned ?? ["http_check"],
+      results: over.results,
+    },
+  };
+}
+
+describe("review: a WordPress check passes only on its own evidence (blocking 3)", () => {
+  const rest = (evidence: object, result = "pass") => ({
+    result_id: ID,
+    check: "rest_readback",
+    result,
+    checked_at: T,
+    evidence,
+  });
+  const pub = (evidence: object, result = "pass") => ({
+    result_id: ID2,
+    check: "public_url",
+    result,
+    checked_at: T,
+    evidence,
+  });
+  const verified = (r: object, p: object) =>
+    ok(ActionReceiptV1, {
+      ...managed,
+      verification: {
+        status: "VERIFIED",
+        planned_checks: ["rest_readback", "public_url"],
+        results: [r, p],
+      },
+    });
+
+  it("accepts the two passes of the managed receipt", () => {
+    expect(verified(rest(restEvidence), pub(publicEvidence))).toBe(true);
+  });
+
+  it("refuses a rest_readback pass with an error, no checks, or a check that failed", () => {
+    expect(
+      verified(rest({ ...restEvidence, error: "read_failed", checks: null }), pub(publicEvidence)),
+    ).toBe(false);
+    expect(verified(rest({ ...restEvidence, checks: null }), pub(publicEvidence))).toBe(false);
+    for (const check of ["post_id", "published", "content"])
+      expect(
+        verified(
+          rest({ ...restEvidence, checks: { ...restEvidence.checks, [check]: false } }),
+          pub(publicEvidence),
+        ),
+        check,
+      ).toBe(false);
+    expect(verified(rest({ ...restEvidence, error: "read_failed" }), pub(publicEvidence))).toBe(
+      false,
+    );
+  });
+
+  it("refuses a public_url pass with an error, an error status, or a marker that is not true", () => {
+    expect(
+      verified(rest(restEvidence), pub({ ...publicEvidence, error: "timeout", http_status: null })),
+    ).toBe(false);
+    expect(verified(rest(restEvidence), pub({ ...publicEvidence, http_status: 404 }))).toBe(false);
+    expect(verified(rest(restEvidence), pub({ ...publicEvidence, http_status: null }))).toBe(false);
+    expect(verified(rest(restEvidence), pub({ ...publicEvidence, markers: null }))).toBe(false);
+    for (const marker of [
+      { postid_class: false, title: true },
+      { postid_class: "other", title: true },
+      { postid_class: true, title: false },
+    ])
+      expect(
+        verified(rest(restEvidence), pub({ ...publicEvidence, markers: marker })),
+        JSON.stringify(marker),
+      ).toBe(false);
+    // the database refuses a pass with no address class (migration 0015)
+    expect(verified(rest(restEvidence), pub({ ...publicEvidence, address_class: null }))).toBe(
+      false,
+    );
+  });
+});
+
+describe("review: VERIFIED is every planned check passing, as the database says (should-fix 4)", () => {
+  const one = (result: object, planned: string[]) =>
+    ok(ActionReceiptV1, delegatedVerified({ results: [result], planned }));
+
+  it("carries the plan, a list of check names with no repeat, at most eight", () => {
+    expect(ok(ActionReceiptV1, without(delegated.verification, "planned_checks"))).toBe(false);
+    const withPlan = (planned_checks: unknown) =>
+      rec({ verification: { ...delegated.verification, planned_checks } });
+    expect(withPlan([])).toBe(true); // "this action cannot be verified"
+    expect(withPlan(["http_check"])).toBe(true);
+    expect(withPlan(["http_check", "http_check"])).toBe(false);
+    expect(withPlan(["Http"])).toBe(false);
+    expect(withPlan(Array.from({ length: 9 }, (_, i) => `c${String(i)}`))).toBe(false);
+    expect(withPlan("http_check")).toBe(false);
+  });
+
+  it("needs every planned check to have a passing result, and a plan that is not empty", () => {
+    expect(one(httpResult("pass"), ["http_check"])).toBe(true);
+    expect(one(httpResult("pass"), [])).toBe(false); // nothing was planned: it cannot be VERIFIED
+    expect(one(httpResult("pass"), ["http_check", "rest_readback"])).toBe(false); // one of two
+    expect(one(httpResult("pass"), ["rest_readback"])).toBe(false); // the pass is not of a planned check
+    // the managed plan is both WordPress checks: a public_url pass alone is not VERIFIED
+    expect(
+      ok(ActionReceiptV1, {
+        ...managed,
+        verification: {
+          status: "VERIFIED",
+          planned_checks: ["rest_readback", "public_url"],
+          results: [managed.verification.results[1]],
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it("shows each result once", () => {
+    const [a, b] = managed.verification.results;
+    expect(
+      ok(ActionReceiptV1, {
+        ...managed,
+        verification: {
+          status: "VERIFIED",
+          planned_checks: ["rest_readback", "public_url"],
+          results: [a, { ...b, result_id: a?.result_id }],
+        },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("review: money is not held for an action that was refused or withdrawn (should-fix 5)", () => {
+  it("shows no open line on a denied, rejected, expired, cancelled or invalidated action that never ran", () => {
+    for (const status of ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]) {
+      const base =
+        status === "DENIED"
+          ? denied
+          : status === "REJECTED"
+            ? rejected
+            : withParts(rejected, auth(status, status === "EXPIRED" ? null : approval));
+      const policy = status === "DENIED" ? denied.policy : delegated.policy;
+      const approvalFor =
+        status === "REJECTED"
+          ? { ...approval, decision: "reject" }
+          : status === "DENIED" || status === "EXPIRED"
+            ? null
+            : approval;
+      const shell = { ...base, policy, ...auth(status, approvalFor), evidence_level: null };
+      if (status === "EXPIRED") (shell as { policy: object }).policy = delegated.policy;
+      expect(ok(ActionReceiptV1, { ...shell, cost: releasedCost }), `${status} released`).toBe(
+        true,
+      );
+      expect(ok(ActionReceiptV1, { ...shell, cost: holdingCost }), `${status} still holding`).toBe(
+        false,
+      );
+    }
+  });
+
+  it("allows the hold of an action that waits or is authorized and has not run", () => {
+    expect(ok(ActionReceiptV1, waiting)).toBe(true);
+    expect(
+      ok(
+        ActionReceiptV1,
+        withParts(delegated, {
+          evidence_level: null,
+          execution: notStarted,
+          cost: holdingCost,
+          events: [],
+        }),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("review: the customer's report and the token agree with the execution (should-fix 6)", () => {
+  const exec = (over: object) => ({ ...delegated.execution, ...over });
+  const reported = (outcome: string, extra: object = {}) => ({
+    outcome,
+    late: false,
+    external_action_id: null,
+    reported_at: T,
+    ...extra,
+  });
+
+  it("shows the outcome that was reported as the status, and never as observed", () => {
+    expect(rec({ execution: exec({ report: reported("succeeded") }) })).toBe(true);
+    expect(
+      rec({
+        execution: exec({ status: "FAILED", report: reported("failed") }),
+        evidence_level: "self_reported",
+      }),
+    ).toBe(true);
+    expect(rec({ execution: exec({ status: "FAILED", report: reported("succeeded") }) })).toBe(
+      false,
+    );
+    expect(rec({ execution: exec({ report: reported("failed") }) })).toBe(false);
+    expect(
+      rec({
+        execution: exec({ status: "UNKNOWN", report: reported("succeeded") }),
+        evidence_level: "self_reported",
+      }),
+    ).toBe(false);
+    expect(rec({ evidence_level: "observed" })).toBe(false); // the customer's word is not what Levyrail saw
+  });
+
+  it("lets a late report differ: the action had already left DISPATCHING", () => {
+    expect(
+      rec({
+        execution: exec({ status: "UNKNOWN", report: reported("succeeded", { late: true }) }),
+        evidence_level: "self_reported",
+      }),
+    ).toBe(true);
+  });
+
+  it("has a token once the action is past NOT_STARTED, and a report only with a token", () => {
+    for (const status of ["DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"])
+      expect(
+        rec({ execution: exec({ status, token: null, report: null }), evidence_level: null }),
+        status,
+      ).toBe(false);
+    expect(rec({ execution: exec({ report: reported("succeeded"), token: null }) })).toBe(false);
+    // a token is issued as the action starts: NOT_STARTED has none
+    expect(
+      rec({ execution: exec({ status: "NOT_STARTED", report: null }), evidence_level: null }),
+    ).toBe(false);
+  });
+});
+
+describe("review: the rest of the shape (should-fix 7 and 8, notes 9 to 12)", () => {
+  it("has a closed list of http_check errors with a catch-all, like the other two checks", () => {
+    const failing = (error: string) =>
+      ok(
+        ActionReceiptV1,
+        delegatedVerified({
+          status: "UNKNOWN",
+          results: [
+            httpResult("unknown", {
+              ...httpEvidence,
+              error,
+              http_status: null,
+              checks: { status: null, body_contains: null, body_sha256: null },
+            }),
+          ],
+        }),
+      );
+    expect(failing("unrecognised")).toBe(true);
+    expect(failing("tls_failed")).toBe(false);
+  });
+
+  it("says why a policy denied what it could not read, and has an ALLOW cite a rule", () => {
+    const unreadable = {
+      version: 3,
+      decision: "DENY",
+      reason: "policy_unreadable",
+      matched_rules: [],
+      document_hash: H2,
+    };
+    expect(ok(ActionReceiptV1, withParts(denied, { policy: unreadable }))).toBe(true);
+    expect(
+      ok(ActionReceiptV1, withParts(denied, { policy: { ...unreadable, reason: "other" } })),
+    ).toBe(false);
+    // a reason belongs to the unreadable DENY only
+    expect(rec({ policy: { ...delegated.policy, reason: "policy_unreadable" } })).toBe(false);
+    expect(
+      ok(ActionReceiptV1, withParts(allowed, { policy: { ...allowPolicy, matched_rules: [] } })),
+    ).toBe(false);
+  });
+
+  it("has no close time before an outcome, and none for what is still open", () => {
+    expect(
+      ok(ActionReceiptV1, withParts(waiting, { execution: { ...notStarted, closed_at: T } })),
+    ).toBe(false);
+    expect(
+      rec({
+        execution: {
+          ...delegated.execution,
+          status: "DISPATCHING",
+          closed_at: T,
+          report: null,
+          token: delegated.execution.token,
+        },
+        evidence_level: null,
+      }),
+    ).toBe(false);
+  });
+
+  it("puts the problem of an evidence level where the receipt has it", () => {
+    // verification UNKNOWN on an action that did not succeed: the problem is in `verification`
+    const r = ActionReceiptV1.safeParse({
+      ...delegated,
+      execution: {
+        ...delegated.execution,
+        status: "FAILED",
+        report: { ...delegated.execution.report, outcome: "failed" },
+      },
+      verification: { status: "UNKNOWN", planned_checks: ["http_check"], results: [] },
+    });
+    expect(r.success).toBe(false);
+    const paths = (r.success ? [] : r.error.issues).map((i) => i.path.join("."));
+    expect(paths.some((p) => p.startsWith("status"))).toBe(false); // a receipt has no `status`
+    expect(paths).toContain("verification.status");
+  });
+
+  it("states every time of an answer in UTC, the evidence's included", () => {
+    const plus = "2026-12-10T12:00:00+02:00";
+    expect(
+      man({
+        verification: {
+          ...managed.verification,
+          results: [
+            { ...managed.verification.results[0], evidence: { ...restEvidence, fetched_at: plus } },
+            managed.verification.results[1],
+          ],
+        },
+      }),
+    ).toBe(false);
+    expect(
+      man({
+        verification: {
+          ...managed.verification,
+          results: [
+            managed.verification.results[0],
+            {
+              ...managed.verification.results[1],
+              evidence: { ...publicEvidence, fetched_at: plus },
+            },
+          ],
+        },
+      }),
+    ).toBe(false);
+    for (const [name, over] of Object.entries({
+      "authorization.expires_at": {
+        authorization: { ...delegated.authorization, expires_at: "tomorrow" },
+      },
+      "execution.closed_at": { execution: { ...delegated.execution, closed_at: "yesterday" } },
+      "report.reported_at": {
+        execution: {
+          ...delegated.execution,
+          report: { ...delegated.execution.report, reported_at: "x" },
+        },
+      },
+      "token.expires_at": {
+        execution: {
+          ...delegated.execution,
+          token: { ...delegated.execution.token, expires_at: plus },
+        },
+      },
+    }))
+      expect(rec(over), name).toBe(false);
+  });
+
+  it("matches the kind of target to the type of action, and bounds the free text of an event", () => {
+    expect(rec({ type: "cms.publish_post" })).toBe(false); // a generic target of a CMS action
+    expect(man({ type: "http.request" })).toBe(false); // a CMS target of another action
+    const ev = delegated.events;
+    expect(rec({ events: [{ ...ev[0], source: "" }] })).toBe(false);
+    expect(rec({ events: [{ ...ev[0], source: "x".repeat(65) }] })).toBe(false);
+    expect(rec({ events: [{ ...ev[0], reason: "x".repeat(501) }] })).toBe(false);
+    expect(rec({ events: [{ ...ev[0], reason: undefined }] })).toBe(false);
+    expect(rec({ events: [{ ...ev[0], actor: { kind: "user", id: null } }] })).toBe(false);
+    expect(
+      rec({
+        authorization: {
+          ...delegated.authorization,
+          approval: { ...approval, approver: { user_id: ID, display_name: "" } },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      rec({
+        authorization: {
+          ...delegated.authorization,
+          approval: { ...approval, approver: { user_id: ID, display_name: "x".repeat(201) } },
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it("holds the parts that no test held (found by mutation)", () => {
+    expect(
+      man({
+        execution: {
+          ...managed.execution,
+          attempts: [{ attempt_no: 1, started_at: T, outcome: "maybe" }],
+        },
+      }),
+    ).toBe(false);
+    expect(rec({ execution: without(delegated.execution, "report") })).toBe(false);
+    expect(
+      rec({
+        execution: { ...delegated.execution, report: without(delegated.execution.report, "late") },
+      }),
+    ).toBe(false);
+    expect(rec({ snapshot: { ...delegated.snapshot, schema: "" } })).toBe(false);
+    expect(rec({ snapshot: { ...delegated.snapshot, schema: "x".repeat(65) } })).toBe(false);
+    expect(
+      rec({
+        target: { kind: "generic", host: "a".repeat(261), url: "https://api.example.com/x" },
+      }),
+    ).toBe(false);
+    expect(
+      man({
+        verification: {
+          ...managed.verification,
+          results: [
+            { ...managed.verification.results[0], checked_at: "yesterday" },
+            managed.verification.results[1],
+          ],
+        },
+      }),
+    ).toBe(false);
+    expect(
+      ok(
+        ActionReceiptV1,
+        delegatedVerified({
+          results: [{ ...httpResult("pass"), evidence: { ...httpEvidence, fetched_at: "now" } }],
+        }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("review: the cases that mutation showed no test held", () => {
+  const queuedAndWithdrawn = {
+    ...auth("CANCELLED", approval),
+    evidence_level: null,
+    execution: { ...notStarted, status: "QUEUED", closed_at: T },
+    events: [],
+  };
+
+  it("grounds INVALIDATED in the same decision as AUTHORIZED", () => {
+    const invalidated = {
+      ...waiting,
+      ...auth("INVALIDATED", null),
+      execution: closedNotStarted,
+      cost: releasedCost,
+    };
+    expect(ok(ActionReceiptV1, invalidated)).toBe(false); // REQUIRE_APPROVAL, nobody approved
+    expect(ok(ActionReceiptV1, { ...invalidated, ...auth("INVALIDATED", approval) })).toBe(true);
+    expect(ok(ActionReceiptV1, { ...invalidated, policy: allowPolicy })).toBe(true);
+  });
+
+  it("lets a withdrawn action be queued, and holds nothing for it", () => {
+    expect(ok(ActionReceiptV1, { ...rejected, ...queuedAndWithdrawn, cost: releasedCost })).toBe(
+      true,
+    );
+    for (const cost_status of ["RESERVED", "PENDING"])
+      expect(
+        ok(ActionReceiptV1, {
+          ...rejected,
+          ...queuedAndWithdrawn,
+          cost: { ...holdingCost, lines: [{ ...holdingCost.lines[0], cost_status }] },
+        }),
+        cost_status,
+      ).toBe(false);
+  });
+
+  it("has no token before the action starts, a late report only with one, and a report of unknown settled by a person", () => {
+    const exec = delegated.execution;
+    expect(
+      rec({
+        evidence_level: null,
+        execution: { ...exec, status: "NOT_STARTED", closed_at: null, report: null },
+      }),
+    ).toBe(false); // a token before it started
+    expect(
+      rec({
+        evidence_level: null,
+        execution: { ...notStarted, report: { ...exec.report, late: true, outcome: "unknown" } },
+      }),
+    ).toBe(false); // a report of an action that never got a token
+    for (const status of ["SUCCEEDED", "FAILED"])
+      expect(
+        rec({
+          execution: { ...exec, status, report: { ...exec.report, outcome: "unknown" } },
+          evidence_level: "self_reported",
+        }),
+        status,
+      ).toBe(true); // a person settled it (§4.7)
+  });
+
+  it("takes the page of a public_url pass between 200 and 299, with no error", () => {
+    const verified = (evidence: object) =>
+      ok(ActionReceiptV1, {
+        ...managed,
+        verification: {
+          ...managed.verification,
+          results: [
+            managed.verification.results[0],
+            { ...managed.verification.results[1], evidence },
+          ],
+        },
+      });
+    expect(verified({ ...publicEvidence, http_status: 200 })).toBe(true);
+    expect(verified({ ...publicEvidence, http_status: 299 })).toBe(true);
+    expect(verified({ ...publicEvidence, http_status: 199 })).toBe(false);
+    expect(verified({ ...publicEvidence, http_status: 300 })).toBe(false);
+    expect(verified({ ...publicEvidence, error: "timeout" })).toBe(false); // an error alone
+  });
+
+  it("names no rule for a policy that could not be read", () => {
+    const unreadable = {
+      version: 3,
+      decision: "DENY",
+      reason: "policy_unreadable",
+      matched_rules: [],
+      document_hash: H2,
+    };
+    expect(
+      ok(ActionReceiptV1, { ...denied, policy: { ...unreadable, matched_rules: ["r"] } }),
+    ).toBe(false);
+    expect(
+      ok(ActionReceiptV1, { ...denied, policy: { ...unreadable, decision: "REQUIRE_APPROVAL" } }),
+    ).toBe(false);
   });
 });
