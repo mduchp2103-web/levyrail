@@ -553,6 +553,26 @@ everything that could make a rule broader than it reads:
 A document that fails any of this is `422 invalid_policy` on publish. Only the canonical size
 (at most 64 KiB) is left to the server.
 
+**How a rule is read** (the evaluator of ADR-008 §2.2, written out in
+`docs/lev-012/spec-policy-evaluator.md`; this is what a policy author can rely on):
+
+- A rule matches when every condition in its `when` matches; an empty `when` matches every action.
+  The `hosts` and the `url_prefixes` of one `target` are ORed: one entry matching is enough.
+- **A time window** is read in UTC: `from` is inclusive, `to` is exclusive, and a window that wraps
+  midnight belongs to the day it starts on (`days` names the day the window starts, so a window
+  from `22:00` to `06:00` listed for `fri` covers Friday 22:00 up to Saturday 06:00).
+- **A condition that cannot be evaluated is read against the caller:** it does not match an `ALLOW`
+  rule and it matches a `DENY` or `REQUIRE_APPROVAL` rule. For `url_prefixes` that is a target URL
+  whose path contains an encoded `.`, `/`, `\` or `%`, a backslash, a `;`, a `%` not followed by two
+  hex digits or an empty segment (`//`): a server may read such a path as another one, so no prefix
+  is trusted to have matched it (a `DENY` prefix still holds). Host entries are evaluated anyway.
+- A path is compared byte for byte after the one normalisation above, so `/Admin` is not `/admin`;
+  a `DENY` for a server that treats paths case-insensitively is written as a host rule. A host
+  entry names the host on every port.
+- A rule that matches is listed in the receipt's `matched_rules` in document order, the winning
+  one included; the most restrictive effect wins whatever the order of the rules (`DENY` over
+  `REQUIRE_APPROVAL` over `ALLOW`).
+
 ### 4.6 Kill switch
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
