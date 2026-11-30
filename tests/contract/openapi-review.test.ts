@@ -462,3 +462,41 @@ describe("the public projection (should-fix 10): internal variants can be remove
     expect(JSON.stringify(propose)).not.toContain('ProposeActionRequest"');
   });
 });
+
+describe("the checks of a verification are open in fact, not only in name (second review, finding 1)", () => {
+  const ajv = new Ajv({ strict: false });
+  const items = (): unknown => ({
+    $ref: "#/components/schemas/ActionReceiptV1/properties/verification/properties/results/items",
+    components: doc.components,
+  });
+  const result = (check: string, evidence: unknown) => ({
+    result_id: "8e03978e-40d5-43e8-bc93-6894a57f9324",
+    check,
+    result: "unknown",
+    checked_at: "2026-12-01T10:00:00Z",
+    evidence,
+  });
+
+  it("accepts a result of a check the document does not name yet", () => {
+    const valid = ajv.compile(items() as never);
+    expect(valid(result("dns_record", { resolved: ["192.0.2.1"] }))).toBe(true);
+  });
+
+  it("still holds a known check to its evidence, and never accepts a result with no evidence", () => {
+    const valid = ajv.compile(items() as never);
+    expect(valid(result("dns_record", "not an object"))).toBe(false);
+    expect(valid({ ...result("dns_record", {}), result: "maybe" })).toBe(false);
+    const noEvidence: Record<string, unknown> = result("dns_record", {});
+    delete noEvidence.evidence;
+    expect(valid(noEvidence)).toBe(false);
+  });
+
+  it("marks the variant that takes any check as the fallback the freeze rule reads", () => {
+    const verification = props("ActionReceiptV1").verification as Obj;
+    const list = (verification.properties as Record<string, Obj>).results?.items as Obj;
+    const variants = list.anyOf as Obj[];
+    expect(list.oneOf).toBeUndefined();
+    expect(variants.filter((v) => v["x-levyrail-fallback"] === true)).toHaveLength(1);
+    expect(variants.at(-1)?.["x-levyrail-fallback"]).toBe(true);
+  });
+});

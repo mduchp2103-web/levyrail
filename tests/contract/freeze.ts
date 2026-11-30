@@ -148,6 +148,28 @@ function compareSchema(w: Walk, f: unknown, c: unknown, mode: Mode, at: string):
   for (const kw of ["oneOf", "anyOf", "allOf"] as const) {
     const fv = asList(fs[kw]);
     const cv = asList(cs[kw]);
+    // A response union that has a fallback (`x-levyrail-fallback`: a variant that accepts a member
+    // the others do not know) may grow variants: a client that reads the fallback already copes
+    // with one it does not know. Every frozen variant must still be there, unchanged.
+    if (
+      kw === "anyOf" &&
+      mode === "response" &&
+      fv.some((v) => asObj(v)["x-levyrail-fallback"] === true)
+    ) {
+      if (!cv.some((v) => asObj(v)["x-levyrail-fallback"] === true))
+        say(`${kw} lost its fallback variant`);
+      fv.forEach((v, i) => {
+        const clean = cv.some((x) => {
+          const trial: Walk = { ...w, out: [], seen: new Set(w.seen) };
+          compareSchema(trial, v, x, mode, at);
+          return trial.out.length === 0;
+        });
+        if (!clean) {
+          say(`${kw} variant ${String(i)} was removed or changed`);
+        }
+      });
+      continue;
+    }
     if (fv.length !== cv.length)
       say(`${kw} has ${String(cv.length)} variants instead of ${String(fv.length)}`);
     else

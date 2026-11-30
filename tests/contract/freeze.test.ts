@@ -397,6 +397,44 @@ describe("a response", () => {
   });
 });
 
+describe("a response union with a fallback (review of the OpenAPI document, finding 1)", () => {
+  const fallback = obj({ check: str }, [], { "x-levyrail-fallback": true });
+  const a = obj({ check: str, a: str });
+  const b = obj({ check: str, b: str });
+
+  it("allows a new variant: a client that reads the fallback already copes with one it does not know", () => {
+    expect(
+      broken(response({ anyOf: [a, fallback] }), response({ anyOf: [a, b, fallback] })),
+    ).toEqual([]);
+  });
+
+  it("refuses a variant that disappears or changes, and a fallback that disappears", () => {
+    expect(
+      broken(response({ anyOf: [a, b, fallback] }), response({ anyOf: [a, fallback] })),
+    ).toHaveLength(1);
+    expect(
+      broken(
+        response({ anyOf: [a, fallback] }),
+        response({ anyOf: [obj({ check: str, a: num }), fallback] }),
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(broken(response({ anyOf: [a, fallback] }), response({ anyOf: [a] }))).toHaveLength(1);
+  });
+
+  it("still refuses a new variant without a fallback, and a new variant of a oneOf", () => {
+    expect(broken(response({ anyOf: [a] }), response({ anyOf: [a, b] }))).toHaveLength(1);
+    expect(
+      broken(response({ oneOf: [a, fallback] }), response({ oneOf: [a, b, fallback] })),
+    ).toHaveLength(1);
+  });
+
+  it("does not let a request grow a variant under that rule", () => {
+    expect(
+      broken(request({ anyOf: [a, fallback] }), request({ anyOf: [a, b, fallback] })),
+    ).toHaveLength(1);
+  });
+});
+
 describe("what a generated client reads besides the body (C4 review of #317)", () => {
   const withSchemes = (securitySchemes: Record<string, S> | undefined) =>
     doc({ "/v1/things": { post: op() } }, {}, securitySchemes);

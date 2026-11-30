@@ -5541,7 +5541,7 @@
                 "maxItems": 50,
                 "type": "array",
                 "items": {
-                  "oneOf": [
+                  "anyOf": [
                     {
                       "type": "object",
                       "properties": {
@@ -6075,6 +6075,33 @@
                         }
                       },
                       "required": ["result_id", "check", "result", "checked_at", "evidence"]
+                    },
+                    {
+                      "type": "object",
+                      "description": "A result of a check this document does not name yet. A client shows it and does not fail on it (spec §1.9).",
+                      "required": ["result_id", "check", "result", "checked_at", "evidence"],
+                      "properties": {
+                        "result_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "check": {
+                          "type": "string",
+                          "x-levyrail-open-set": true
+                        },
+                        "result": {
+                          "type": "string",
+                          "enum": ["pass", "fail", "unknown"]
+                        },
+                        "checked_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "evidence": {
+                          "type": "object"
+                        }
+                      },
+                      "x-levyrail-fallback": true
                     }
                   ]
                 }

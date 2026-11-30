@@ -1046,6 +1046,15 @@ export interface components {
                         };
                         error: ("blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url" | "unrecognised") | null;
                     };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
+                    evidence: Record<string, never>;
                 })[];
             };
             cost: components["schemas"]["CostV1"];

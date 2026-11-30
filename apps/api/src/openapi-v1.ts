@@ -36,6 +36,29 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "UsageResponse.plan",
 ]);
 
+/**
+ * The results of a verification: a union of one variant per check this contract knows, each with
+ * the evidence of that check. A check is an open set (spec §1.9), so a result of a check the
+ * document does not name yet must be valid by the document: a last variant takes any check with
+ * its evidence as an object (`anyOf`, since a known check matches two variants). The freeze rule
+ * reads `x-levyrail-fallback`: a variant may be added to such a union after the freeze.
+ */
+const RESULTS_ITEMS = "ActionReceiptV1.verification.results[]";
+const ANY_CHECK_RESULT: Json = {
+  type: "object",
+  description:
+    "A result of a check this document does not name yet. A client shows it and does not fail on it (spec §1.9).",
+  required: ["result_id", "check", "result", "checked_at", "evidence"],
+  properties: {
+    result_id: { type: "string", format: "uuid" },
+    check: { type: "string", "x-levyrail-open-set": true },
+    result: { type: "string", enum: ["pass", "fail", "unknown"] },
+    checked_at: { type: "string", format: "date-time" },
+    evidence: { type: "object" },
+  },
+  "x-levyrail-fallback": true,
+};
+
 /** A response schema: unknown fields allowed, open sets plain (spec §1.9). */
 const open = (node: unknown, path: string): unknown => {
   if (Array.isArray(node)) return node.map((n) => open(n, path));
@@ -43,6 +66,10 @@ const open = (node: unknown, path: string): unknown => {
   const out: Json = {};
   for (const [k, v] of Object.entries(node)) {
     if (k === "additionalProperties" && v === false) continue;
+    if (k === "oneOf" && path === RESULTS_ITEMS) {
+      out.anyOf = [...(open(v, path) as unknown[]), ANY_CHECK_RESULT];
+      continue;
+    }
     if (k === "properties" && typeof v === "object" && v !== null) {
       out[k] = Object.fromEntries(
         Object.entries(v as Json).map(([name, prop]) => {
