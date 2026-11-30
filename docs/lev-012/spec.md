@@ -242,6 +242,10 @@ needs a user, and the one statement that builds the key in
   `api_keys_decide_needs_user` stays as it is. With `api_keys_one_principal` this means an agent
   key can never hold them (ADR-008 §2.1, §2.5: an agent does not rewrite its own policy or clear
   its own switch).
+- Trigger `api_keys_person_scopes_own_org` (insert): the user of such a key belongs to
+  **exactly** the key's org. The principal check of 0013 lets a parent agency's user be the
+  person of a client's key (ADR-001 §2, approvals); ADR-008 §2.1 and §2.5 say "a user of that
+  org" for policies and switches, so that allowance stays for `approvals:decide` alone.
 - `PERSON_ONLY_SCOPES` (exported from `@levyrail/db`) names the three scopes of that kind, so
   the key route of C2 and later tests do not repeat the list.
 - No route reads the scopes yet (A6). No existing key holds them, so the checks validate on any
@@ -255,6 +259,9 @@ Tests (new file `packages/db/test/api-key-scopes.pg.test.ts`, tenants A and B):
 3. The owner role is held to the same check.
 4. A person's key holds them (alone, and all three together), in each tenant.
 5. Another tenant's user cannot be the person of the key.
+   5a. Agency and client: the agency's user is refused as the person of a client's key holding
+   either scope (also for the owner role), and is still accepted with `approvals:decide` alone;
+   the client's own user is accepted; a client's user is refused on an agency key.
 6. An unknown scope is still refused; `approvals:decide` on an agent key is still refused.
 
 ## 5. S3 — kill switch (`0026_kill_switches`)

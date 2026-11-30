@@ -1197,7 +1197,12 @@ export const apiKeys = pgTable(
     ),
     check(
       "api_keys_person_scopes_need_user",
-      sql`NOT (${t.scopes} && ARRAY['policies:write', 'kill_switch:write']::text[]) OR ${t.userId} IS NOT NULL`,
+      // approvals:decide has its own, older check (api_keys_decide_needs_user).
+      sql`NOT (${t.scopes} && ARRAY[${sql.raw(
+        PERSON_ONLY_SCOPES.filter((s) => s !== "approvals:decide")
+          .map((s) => `'${s}'`)
+          .join(", "),
+      )}]::text[]) OR ${t.userId} IS NOT NULL`,
     ),
     check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),

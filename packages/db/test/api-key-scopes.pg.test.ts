@@ -20,13 +20,19 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./
 const PEPPER = "p".repeat(32);
 const NEW = ["policies:write", "kill_switch:write"] as const satisfies readonly ApiKeyScope[];
 
+const OWN_ORG = /belongs to a user of the key's own organization/;
+
 describePg("person-only API key scopes of ADR-008", () => {
   let pgx: FreshPostgres;
   let app: Db;
   const ten = {} as Record<"A" | "B", { org: string; user: string; agent: string }>;
 
-  const tenant = async (name: string) => {
-    const org = await createOrg(pgx.admin, name, "seller", null);
+  const tenant = async (
+    name: string,
+    parent: string | null = null,
+    kind: "seller" | "platform" = "seller",
+  ) => {
+    const org = await createOrg(pgx.admin, name, kind, parent);
     const [u] = await pgx.admin
       .insert(users)
       .values({ orgId: org, displayName: `${name} one` })
@@ -89,8 +95,13 @@ describePg("person-only API key scopes of ADR-008", () => {
         createApiKey(pgx.admin, ten.A.org, [s], { pepper: PEPPER, agentId: ten.A.agent }),
         /api_keys_person_scopes_need_user/,
       );
+      await expectDbError(
+        createApiKey(pgx.admin, ten.B.org, [s], { pepper: PEPPER }),
+        /api_keys_person_scopes_need_user/,
+      );
     }
     expect(await count(ten.A.org)).toBe(0);
+    expect(await count(ten.B.org)).toBe(0);
   });
 
   it("a person's key holds them, in each tenant, and the stored scopes are what was asked", async () => {
@@ -111,9 +122,43 @@ describePg("person-only API key scopes of ADR-008", () => {
 
   it("another tenant's user cannot be the person of the key", async () => {
     const before = await count(ten.A.org);
-    await expect(make("A", ["policies:write"], { userId: ten.B.user })).rejects.toThrow();
-    await expect(make("A", ["kill_switch:write"], { userId: ten.B.user })).rejects.toThrow();
+    await expectDbError(make("A", ["policies:write"], { userId: ten.B.user }), OWN_ORG);
+    await expectDbError(make("A", ["kill_switch:write"], { userId: ten.B.user }), OWN_ORG);
     expect(await count(ten.A.org)).toBe(before);
+  });
+
+  it("a user of the parent agency is not the person of a client's key with these scopes; approvals:decide still is", async () => {
+    const agency = await tenant("Agency", null, "platform");
+    const client = await tenant("Client", agency.org);
+    const onClient = (scopes: readonly ApiKeyScope[], userId: string, db: Db = app) =>
+      db === app
+        ? withOrg(app, client.org, (tx) =>
+            createApiKey(tx, client.org, scopes, { pepper: PEPPER, userId }),
+          )
+        : createApiKey(db, client.org, scopes, { pepper: PEPPER, userId });
+    for (const s of NEW) {
+      for (const scopes of [[s], ["approvals:decide", s]] as ApiKeyScope[][]) {
+        await expectDbError(onClient(scopes, agency.user), OWN_ORG);
+        // The owner role (a script) is held to the same rule.
+        await expectDbError(onClient(scopes, agency.user, pgx.admin), OWN_ORG);
+      }
+    }
+    expect(await count(client.org)).toBe(0);
+    // ADR-001 §2: an agency user may approve for its client. Unchanged.
+    await onClient(["approvals:decide"], agency.user);
+    // The client's own user holds all three; the agency's user holds them in the agency.
+    await onClient(["approvals:decide", ...NEW], client.user);
+    await withOrg(app, agency.org, (tx) =>
+      createApiKey(tx, agency.org, [...NEW], { pepper: PEPPER, userId: agency.user }),
+    );
+    expect(await count(client.org)).toBe(2);
+    // And the other way round: a client's user is not a person of the agency.
+    await expectDbError(
+      withOrg(app, agency.org, (tx) =>
+        createApiKey(tx, agency.org, ["policies:write"], { pepper: PEPPER, userId: client.user }),
+      ),
+      OWN_ORG,
+    );
   });
 
   it("what was true before stays true: unknown scopes and an agent's approvals:decide are refused", async () => {
