@@ -249,6 +249,37 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
         },
         /must name another role/,
       ],
+      // pg takes the last `user` parameter, and an empty one falls back to the userinfo
+      // (independent review of the wiring, findings 1 and 2).
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://x:canary@127.0.0.1/none?user=auth&user=runtime" },
+        /must name another role/,
+      ],
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://runtime:canary@127.0.0.1/none?user=" },
+        /must name another role/,
+      ],
+      [
+        {
+          ...dev,
+          DATABASE_URL: "postgres://auth:canary@127.0.0.1/none?user=",
+          DATABASE_URL_AUTH: AUTH_URL,
+        },
+        /must name another role/,
+      ],
+      // A role that cannot be read cannot be compared: refused, not waved through.
+      [
+        { ...dev, DATABASE_URL: "postgres://127.0.0.1/none", DATABASE_URL_AUTH: AUTH_URL },
+        /DATABASE_URL must name its role/,
+      ],
+      // The development pool sets its role through `options`; pg decodes the key (finding 3).
+      [
+        {
+          ...dev,
+          DATABASE_URL: "postgres://runtime:canary@127.0.0.1/none?%6Fptions=-c%20role%3Dx",
+        },
+        /DATABASE_URL must not carry options/,
+      ],
       [{ ...dev, DATABASE_URL_AUTH: " " }, /DATABASE_URL_AUTH must be a postgres/],
       [{ ...dev, DATABASE_URL_AUTH: "https://auth:canary@h/d" }, /DATABASE_URL_AUTH must be/],
       [{ ...dev, DATABASE_URL_AUTH: "postgres://127.0.0.1/none" }, /DATABASE_URL_AUTH must be/],
