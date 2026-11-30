@@ -141,6 +141,31 @@ function powers(f: RoleFacts): string[] {
   return bad;
 }
 
+/**
+ * The transaction limits the job gives every runtime login role (issue #435, review of #434 F2
+ * and F6): a session that holds a transaction open holds locks the kill switch waits on. They are
+ * role defaults for all databases, so every connection of the API and the worker starts with
+ * them. Both are USERSET: a session can still raise its own, so this stops a forgotten
+ * transaction, not code that acts on purpose (the runbook says so). 60 s is above the longest
+ * transaction of the worker; 15 s idle is above the API request budget of one transaction.
+ */
+export const RUNTIME_LIMITS = {
+  idle_in_transaction_session_timeout: "15s",
+  transaction_timeout: "60s",
+} as const;
+
+const LIMIT_SETTING = new RegExp(`^0:(${Object.keys(RUNTIME_LIMITS).join("|")})=`);
+
+/** The login role must have each limit, for all databases, with exactly the value above. */
+export function limitProblems(label: string, login: RoleFacts): string[] {
+  const bad: string[] = [];
+  for (const [name, value] of Object.entries(RUNTIME_LIMITS)) {
+    if (!login.settings.includes(`0:${name}=${value}`))
+      bad.push(`${label} must have ${name}=${value} for all databases`);
+  }
+  return bad;
+}
+
 /** The login role of one pool: the rules of spec LEV-005 §1.3 and ADR-005a §2.4. */
 export function loginProblems(label: string, login: RoleFacts, group: string): string[] {
   const own = powers(login);
@@ -150,7 +175,9 @@ export function loginProblems(label: string, login: RoleFacts, group: string): s
   if (login.direct_privileges !== "0") own.push("has direct privileges");
   if (login.groups.length !== 1 || login.groups[0] !== group)
     own.push(`must be a member of ${group} only`);
-  if (login.settings.length !== 1 || login.settings[0] !== `0:role=${group}`)
+  // The limits are checked by `limitProblems`; here they are not "another setting".
+  const others = login.settings.filter((x) => !LIMIT_SETTING.test(x));
+  if (others.length !== 1 || others[0] !== `0:role=${group}`)
     own.push(`must have the single setting role=${group} for all databases`);
   return own.map((w) => `${label} ${w}`);
 }

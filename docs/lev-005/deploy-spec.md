@@ -185,6 +185,11 @@ runbook records SHA, date and result for each:
    `levyrail_auth_runtime` member of `levyrail_auth` only; none owns an object, none has
    `BYPASSRLS`, `SUPERUSER`, `CREATEROLE`; `has_function_privilege` true/false per ADR-005a §2.5;
    no `CONNECT` granted by name; `TEMPORARY` revoked from `PUBLIC` (issue #212).
+   Both login roles carry `idle_in_transaction_session_timeout = 15s` and
+   `transaction_timeout = 60s` as role defaults for all databases (issue #435): the job sets them and
+   refuses a release where either is missing or different. Both are `USERSET`: a session can raise
+   its own limit, so this ends a forgotten transaction (which would hold the lock the kill switch
+   waits on), not code that acts on purpose.
 2. **RLS with two tenants** on the deployed database through the runtime role (smoke derived from
    `tests/critical`, throwaway orgs removed after).
 3. **PITR restore drill** + `verify-restore.sh`, with the measured time.
