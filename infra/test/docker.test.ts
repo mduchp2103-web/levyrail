@@ -32,6 +32,11 @@ function stagesOf(text: string): Stage[] {
 // One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
 // so the last stage of the file is what Render builds, and Compose builds the same file.
 const FILES: Record<string, { app: string; pkg: string; infra: string[] }> = {
+  api: {
+    app: "api",
+    pkg: "@levyrail/api",
+    infra: ["/app/infra/package.json", "/app/infra/node_modules"],
+  },
   worker: {
     app: "worker",
     pkg: "@levyrail/worker",
@@ -250,6 +255,7 @@ const service = (name: string): Service => {
 describe("infra/docker-compose.yml, profile action-control", () => {
   it("builds worker and migrate from the shared Dockerfiles", () => {
     for (const [name, file] of [
+      ["api", "api.Dockerfile"],
       ["worker", "worker.Dockerfile"],
       ["migrate", "tools.Dockerfile"],
     ] as const) {
@@ -275,6 +281,14 @@ describe("infra/docker-compose.yml, profile action-control", () => {
     );
     expect(service("worker").restart).toMatch(/^on-failure/);
     expect(service("migrate").restart).toBe("no");
+  });
+
+  it("the API answers on loopback only and is healthy when /ready is", () => {
+    const api = service("api") as Service & { healthcheck?: { test: string[] } };
+    expect(api.ports).toEqual(["127.0.0.1:${LEVYRAIL_API_PORT:-8080}:8080"]);
+    expect(api.healthcheck?.test.join(" ")).toContain("http://127.0.0.1:8080/ready");
+    expect(String(api.environment?.PORT)).toBe("8080");
+    expect(String(api.environment?.LEVYRAIL_API_KEY_PEPPER)).toBe("${LEVYRAIL_API_KEY_PEPPER:-}");
   });
 
   it("keeps the two database URLs apart: owner on migrate only, runtime role elsewhere", () => {
@@ -396,6 +410,7 @@ describe.skipIf(!hasCompose)("docker compose config (no daemon needed)", () => {
 // builds the same files; run this once when a Dockerfile changes.
 describe.skipIf(process.env.LEVYRAIL_TEST_DOCKER_BUILD !== "1")("image builds (opt-in)", () => {
   for (const [name, expected] of [
+    ["api", "DATABASE_URL is required"],
     ["worker", "DATABASE_URL is required"],
     ["tools", "MIGRATION_DATABASE_URL is required"],
   ] as const)

@@ -52,51 +52,56 @@ stage, and `docker compose` builds the same files.
 
 ## 3. Services (`render.yaml`, Frankfurt, workspace Hobby)
 
-| Name               | Render type / runtime                     | Plan        | Notes                                                                                                                                                          |
-| ------------------ | ----------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `levyrail-api`     | `web`, `api.Dockerfile`                   | `starter`   | `healthCheckPath: /ready`; `autoDeployTrigger: off`; port 8080                                                                                                 |
-| `levyrail-worker`  | `worker`, `worker.Dockerfile`             | `starter`   | no port; `autoDeployTrigger: off`; `maxShutdownDelaySeconds` ≥ the worker's job budget so a SIGTERM does not cut a dispatch (rule 5)                           |
-| `levyrail-migrate` | `cron`, `tools.Dockerfile`                | `starter`   | schedule never fires; run by hand per release (§7); secrets: `MIGRATION_DATABASE_URL`, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` |
-| `levyrail-backup`  | `cron`, `infra/backup/Dockerfile`         | `starter`   | nightly (§5)                                                                                                                                                   |
-| `levyrail-probe`   | `cron`, `tools.Dockerfile`                | `starter`   | every 5 minutes (§6)                                                                                                                                           |
-| `levyrail-web`     | `web`, `runtime: static`                  | free static | rewrites `/v1/*`, `/public/*`; security headers (§4); built from `apps/web` by C5's build command                                                              |
-| `levyrail-landing` | `web`, `runtime: static`                  | free static | placeholder only (§9); content later                                                                                                                           |
-| `levyrail-db`      | `databases`, `postgresMajorVersion: "17"` | `basic-1gb` | database `levyrail`, user is the owner role; `ipAllowList` is a Scale/Enterprise feature, so network exposure is limited by credentials only (§8, check 1)     |
+| Name               | Render type / runtime                     | Plan        | Notes                                                                                                                                                                                     |
+| ------------------ | ----------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `levyrail-api`     | `web`, `api.Dockerfile`                   | `starter`   | `healthCheckPath: /ready`; `autoDeployTrigger: off`; listens on the `PORT` Render sets                                                                                                    |
+| `levyrail-worker`  | `worker`, `worker.Dockerfile`             | `starter`   | no port; `autoDeployTrigger: off`; `maxShutdownDelaySeconds: 60` ≥ the worker's job budget (35 s by default) so a SIGTERM does not cut a dispatch (rule 5)                                |
+| `levyrail-migrate` | `cron`, `tools.Dockerfile`                | `starter`   | schedule `0 0 31 2 *` never fires; run by hand per release (§7); command: migrations, then the demo seed (§5); secrets: `LEVYRAIL_RUNTIME_ROLE_PASSWORD` (the owner's URL is a reference) |
+| `levyrail-backup`  | `cron`, `infra/backup/Dockerfile`         | `starter`   | nightly 02:17 UTC (§5)                                                                                                                                                                    |
+| `levyrail-probe`   | `cron`, `tools.Dockerfile`                | `starter`   | every 5 minutes (§6), command `tsx infra/alerts/probe.ts`                                                                                                                                 |
+| `levyrail-web`     | `web`, `runtime: static`                  | free static | rewrites `/v1/*`, `/public/*` to the API and everything else to `index.html`; security headers; built from `apps/web` (`pnpm --filter @levyrail/web build`, publish `apps/web/dist`)      |
+| `levyrail-landing` | `web`, `runtime: static`                  | free static | placeholder page and the same headers (§9); content and domain later                                                                                                                      |
+| `levyrail-db`      | `databases`, `postgresMajorVersion: "17"` | `basic-1gb` | database `levyrail`, user `levyrail_owner` (the owner role); **`ipAllowList: []`: private network only** (Render's own example for "only allow internal connections"); no pooler          |
 
-`autoDeployTrigger: off` on every Git-based service; a release is one commit SHA of `main` with CI
-green, deployed on purpose (§7). Domains are not declared until the founder owns them (comment
-marks the line).
+`autoDeployTrigger: "off"` (quoted: a bare `off` is a boolean to some YAML readers) on every service;
+a release is one commit SHA of `main` with CI green, deployed on purpose (§7). Domains are not
+declared until the founder owns them. The static site's rewrites name the API as
+`https://levyrail-api.onrender.com`, the address of a service called `levyrail-api`; if Render gives
+another one, or a custom domain exists, the two lines change (runbook, check W).
 
 ## 4. Variables and secrets
 
-Names only in `render.yaml`. A secret is `sync: false` (Render asks for it **once**, when the
-Blueprint is first created; a secret added later is entered by hand in the dashboard: the runbook
-lists each one). Non-secret values are plain `value:` entries.
+Names only in `render.yaml`, and each variable has exactly **one** of four forms: a plain `value`
+(non-secret), `sync: false` (Render asks for it **once**, when the Blueprint is first created; one
+added later is entered by hand in the dashboard: the runbook lists each), `generateValue: true`
+(Render makes a base64 256-bit value, which nobody has to see or paste) or a `fromDatabase`
+reference. A test refuses a literal value for a secret-looking name.
 
-| Variable                                                                                    | Service(s)                  | Secret                                   | Value in the repository                                                                   |
-| ------------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `LEVYRAIL_ENV`                                                                              | api, worker, migrate, probe | no                                       | `production` (staging too: the stack is the production configuration)                     |
-| `DATABASE_URL`                                                                              | api, worker                 | yes                                      | runtime role `levyrail_runtime` (LEV-005 §1.3)                                            |
-| `DATABASE_URL_AUTH`                                                                         | api                         | yes                                      | role `levyrail_auth_runtime` (ADR-005a §2.4); never equal to `DATABASE_URL`               |
-| `MIGRATION_DATABASE_URL`                                                                    | migrate                     | yes                                      | owner role                                                                                |
-| `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD`                     | migrate                     | yes                                      | chosen by the founder; the job stores only a SCRAM verifier                               |
-| `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`                | api                         | yes                                      | `sync: false` (32 random bytes, base64 each)                                              |
-| `LEVYRAIL_TURNSTILE_SECRET`, email provider key                                             | api                         | yes                                      | `sync: false`; **needs the founder's accounts** (§11)                                     |
-| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`                                    | backup                      | by reference                             | `fromDatabase` of the database (the owner's); `PGSSLMODE=require` (value)                 |
-| `BACKUP_GPG_PUBLIC_KEY`, `BACKUP_GPG_RECIPIENT`, `BACKUP_REMOTE`, `RCLONE_CONFIG_OFFSITE_*` | backup                      | the key and fingerprint no, the rest yes | `sync: false`; **FOUNDER** (§11); `RCLONE_CONFIG_OFFSITE_TYPE=s3` is a plain value        |
-| `LEVYRAIL_CRED_<REF>`, `ANTHROPIC_API_KEY`                                                  | worker                      | yes                                      | `sync: false`; internal demo only                                                         |
-| `LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_TURNSTILE_SITE_KEY`, `LEVYRAIL_EMAIL_PROVIDER`             | api, web build              | no                                       | placeholder markers `REPLACE_ME` that the test refuses outside a comment-marked list (§9) |
-| `LEVYRAIL_TRUSTED_PROXY_HOPS`                                                               | api                         | no                                       | measured on staging (§8 check W); `0` until measured (fail safe: socket address)          |
-| `LEVYRAIL_DB_POOL_MAX`                                                                      | api, worker                 | no                                       | see §10                                                                                   |
-| `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                         | no                                       | first-week values `20`, `3`, `3` (ADR-005 defaults 100, 10, 5); one-line edit             |
-| `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings             | as LEV-005 §1.4             | no                                       | as in LEV-005 §1.4                                                                        |
+| Variable                                                                                    | Service(s)                          | Form                                             | What it is                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LEVYRAIL_ENV`                                                                              | api, worker, migrate, probe, backup | value                                            | `production` (staging too: the stack is the production configuration)                                                                                                   |
+| `DATABASE_URL`                                                                              | api, worker                         | `sync: false`                                    | `postgres://levyrail_runtime:<LEVYRAIL_RUNTIME_ROLE_PASSWORD>@<internal host>:5432/levyrail` (LEV-005 §1.3); the password in letters and digits, it goes in a URL       |
+| `DATABASE_URL_AUTH`                                                                         | api                                 | `sync: false`, **added with the sign-in routes** | role `levyrail_auth_runtime` (ADR-005a §2.4); never equal to `DATABASE_URL`; not in the file until C2's code reads it                                                   |
+| `MIGRATION_DATABASE_URL`                                                                    | migrate                             | `fromDatabase.connectionString`                  | the owner's, from the database itself                                                                                                                                   |
+| `LEVYRAIL_RUNTIME_ROLE_PASSWORD` (and `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` with 3b)        | migrate                             | `sync: false`                                    | chosen by the founder (`openssl rand -hex 24`); the job stores only a SCRAM verifier                                                                                    |
+| `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`                | api                                 | `generateValue`                                  | 32 bytes, base64. **Copy the pepper to the password manager** after the first deploy: rotating or losing it invalidates every API key                                   |
+| `LEVYRAIL_TURNSTILE_SECRET`, the e-mail provider and its key, `LEVYRAIL_APP_ORIGIN`         | api                                 | `sync: false` / value                            | **added when the sign-in code that reads them is released** and the founder has the accounts (§11); production refuses fakes (ADR-005 §2.13)                            |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`                                    | backup                              | `fromDatabase`                                   | the owner's; `PGSSLMODE=require` (value)                                                                                                                                |
+| `BACKUP_GPG_PUBLIC_KEY`, `BACKUP_GPG_RECIPIENT`, `BACKUP_REMOTE`, `RCLONE_CONFIG_OFFSITE_*` | backup                              | `sync: false`; `…_TYPE=s3` is a value            | **FOUNDER** (§11): the public key and its fingerprint, a bucket                                                                                                         |
+| `LEVYRAIL_CRED_WP_EUROVN_BLOG`                                                              | worker                              | `sync: false`                                    | `username:application password` of the demo blog (`credential_ref` `WP_EUROVN_BLOG` of the seed); internal demo only. `ANTHROPIC_API_KEY` waits for LEV-004c (deferred) |
+| `LEVYRAIL_SEED_DEMO`, `LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS`                 | migrate                             | value / `sync: false`                            | the seed (§5); a site without its address is skipped                                                                                                                    |
+| `LEVYRAIL_PROBE_API_URL`                                                                    | probe                               | `sync: false`                                    | the API's public https address                                                                                                                                          |
+| `LEVYRAIL_TRUSTED_PROXY_HOPS`                                                               | api                                 | value                                            | `0` until measured on staging (§8 check W; fail safe: the socket address)                                                                                               |
+| `LEVYRAIL_DB_POOL_MAX`, `LEVYRAIL_REQUEST_TIMEOUT_MS`                                       | api                                 | value                                            | `10`, `10000` (apps/api/src/main.ts); the worker reads the pool variable once C1 adds it (issue #237); see §10                                                          |
+| `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                                 | value                                            | first-week values `20`, `3`, `3` (ADR-005 defaults 100, 10, 5); a one-line edit each                                                                                    |
+| `LEVYRAIL_COST_CURRENCY`; worker timings                                                    | api; worker                         | value or default                                 | `USD`; defaults of LEV-005 §1.4                                                                                                                                         |
 
 **Never in `render.yaml`:** `LEVYRAIL_DEV_PRIVATE_HOSTS`, `NODE_EXTRA_CA_CERTS`,
 `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `LEVYRAIL_HUMAN_CHECK=fake`,
 `LEVYRAIL_EMAIL_PROVIDER=console|fake`. Static-site headers: CSP allowing scripts and frames only
-from `'self'` and `https://challenges.cloudflare.com`, `frame-ancestors 'none'`,
-`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (the sign-in token is in a
-fragment, ADR-005 §2.1).
+from `'self'` and `https://challenges.cloudflare.com` (the landing page: neither), `frame-ancestors
+'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, HSTS (the sign-in token
+is in a fragment, ADR-005 §2.1).
 
 ## 5. Seed, backup and restore
 

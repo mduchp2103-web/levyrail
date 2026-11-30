@@ -67,13 +67,13 @@ The `action-control` profile builds the images from the repository, one Dockerfi
 | --------- | ------------------- | ------------------------------------------------------------------------------------ |
 | `migrate` | `tools.Dockerfile`  | one-off job: migrations as the owner, then creates and checks the runtime login role |
 | `worker`  | `worker.Dockerfile` | dispatch, reconcile and verify jobs; waits for `migrate` to finish                   |
-| `api`     | (next PR)           | name reserved until `apps/api/src/main.ts` is on `main`                              |
+| `api`     | `api.Dockerfile`    | the HTTP API on `127.0.0.1:8080`; healthy when `/ready` answers 200                  |
 
 Set `LEVYRAIL_RUNTIME_ROLE_PASSWORD` in `.env` (see `.env.example`: letters and digits only, it
 goes into a URL), then, from `infra/`:
 
 ```sh
-docker compose --profile action-control up -d --build worker
+docker compose --profile action-control up -d --build api worker
 ```
 
 Compose starts `postgres`, runs `migrate` to completion, then starts `worker`; both connect to
