@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
-import { registerMagicLinkRequest } from "./auth/magic-link.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
+import { registerMagicLinkRequest } from "./auth/magic-link.js";
 import type { ApiDeps } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { registerReadyRoute } from "./ready.js";

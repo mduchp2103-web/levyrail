@@ -1,8 +1,8 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
 import type { CmsReader } from "@levyrail/contracts";
-import type { AuthDeps } from "./auth/magic-link.js";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
+import type { AuthDeps } from "./auth/magic-link.js";
 
 export interface ApiDeps {
   readonly db: Db;
@@ -13,10 +13,10 @@ export interface ApiDeps {
    */
   readonly quote?: unknown;
   readonly webhookSecrets?: unknown;
-  /** Sign-in routes (ADR-005). Absent → they are not registered. */
-  readonly auth?: AuthDeps;
   /** Per-IP rate limit (ADR-005 §2.5). Absent → requests are not counted. */
   readonly rateLimit?: RateLimitDeps;
+  /** Sign-in routes (ADR-005). Absent → they are not registered. */
+  readonly auth?: AuthDeps;
   /** Pepper for API keys; default: LEVYRAIL_API_KEY_PEPPER. */
   readonly apiKey?: ApiKeyOptions;
   /** `/ready`: the migration hash this build expects (default: its newest migration). */
