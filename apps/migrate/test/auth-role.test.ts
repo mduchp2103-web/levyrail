@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   AUTH_ROLE,
   type RoleFacts,
+  authGroupProblems,
   authRoleProblems,
   loadMigrateConfig,
   migrateDiagnostic,
@@ -65,6 +66,24 @@ describe("auth login role configuration (ADR-005a §2.4)", () => {
         },
         /must differ/,
       ],
+      // Neither login may share the owner's password (read from the URL, never printed).
+      [
+        {
+          ...ok,
+          MIGRATION_DATABASE_URL: `postgres://o:${AUTH_PW}@h/d`,
+          LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: AUTH_PW,
+        },
+        /must differ from the password of MIGRATION_DATABASE_URL/,
+      ],
+      [
+        {
+          ...ok,
+          MIGRATION_DATABASE_URL: `postgres://o:${RT_PW}@h/d`,
+          LEVYRAIL_RUNTIME_ROLE_PASSWORD: RT_PW,
+        },
+        /must differ from the password of MIGRATION_DATABASE_URL/,
+      ],
+      [{ ...ok, DATABASE_URL_AUTH: "postgres://a:canary-pw@h/d" }, /DATABASE_URL_AUTH must not/],
     ];
     for (const [env, pattern] of bad) {
       expect(refusal(env)).toMatch(pattern);
@@ -147,6 +166,13 @@ describe("role rules for the auth login role and levyrail_auth (ADR-005a §2.4, 
       expect([over, found]).toEqual([over, expect.stringMatching(pattern)]);
       expect(found).toContain("role levyrail_auth");
     }
+  });
+
+  it("the group role alone can be checked without a login role", () => {
+    expect(authGroupProblems(group)).toEqual([]);
+    expect(authGroupProblems({ ...group, rolbypassrls: true }).join("; ")).toMatch(
+      /role levyrail_auth has BYPASSRLS/,
+    );
   });
 
   it("the runtime rules keep their wording and still name levyrail_app", () => {

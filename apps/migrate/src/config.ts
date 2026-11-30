@@ -33,6 +33,15 @@ const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 // Printable ASCII only: the SCRAM verifier is computed here without SASLprep.
 const PASSWORD_RULE = /^[\x21-\x7e]{24,256}$/;
 
+function urlPassword(url: string): string | undefined {
+  try {
+    const password = decodeURIComponent(new URL(url).password);
+    return password === "" ? undefined : password;
+  } catch {
+    return undefined; // not a URL the job can read a password from; the connection will say so
+  }
+}
+
 export function loadMigrateConfig(env: Env): MigrateConfig {
   // Also refuses every development variable (the one shared list) outside development.
   checkRuntimeEnv(env);
@@ -62,6 +71,14 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
     throw new MigrateError(
       "LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD must differ from LEVYRAIL_RUNTIME_ROLE_PASSWORD",
     );
+  // Nor may either login share the owner's password (the URL is only read here, never printed).
+  const ownerPassword = urlPassword(migrationUrl);
+  for (const [name, value] of [
+    ["LEVYRAIL_RUNTIME_ROLE_PASSWORD", runtimePassword],
+    ["LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD", authPassword],
+  ] as const)
+    if (value !== undefined && ownerPassword !== undefined && value === ownerPassword)
+      throw new MigrateError(`${name} must differ from the password of MIGRATION_DATABASE_URL`);
   const authRuntimeRole =
     env.LEVYRAIL_AUTH_RUNTIME_ROLE ??
     (authPassword === undefined ? undefined : "levyrail_auth_runtime");
@@ -125,7 +142,7 @@ function powers(f: RoleFacts): string[] {
 }
 
 /** The login role of one pool: the rules of spec LEV-005 §1.3 and ADR-005a §2.4. */
-function loginProblems(label: string, login: RoleFacts, group: string): string[] {
+export function loginProblems(label: string, login: RoleFacts, group: string): string[] {
   const own = powers(login);
   if (!login.rolcanlogin) own.push("cannot log in");
   if (login.rolinherit) own.push("must be NOINHERIT");
@@ -162,6 +179,11 @@ export function roleProblems(role: string, login: RoleFacts, app: RoleFacts): st
     ...loginProblems(`runtime role ${role}`, login, APP_ROLE),
     ...groupProblems(APP_ROLE, app),
   ];
+}
+
+/** The group role `levyrail_auth` alone: checked on every run, whatever the job was given. */
+export function authGroupProblems(group: RoleFacts): string[] {
+  return groupProblems(AUTH_ROLE, group);
 }
 
 /** The same rules for the auth pool's login role and `levyrail_auth` (ADR-005a §2.4, §2.5). */

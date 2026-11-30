@@ -181,20 +181,6 @@ describe.skipIf(admin === undefined)(
     // TEMPORARY itself on every run, so that one case calls the post-condition directly.
     const broken: [string, () => Promise<unknown>, () => Promise<unknown>, RegExp, boolean][] = [
       [
-        "levyrail_auth gets a table grant",
-        () => owned("grant select on people to levyrail_auth"),
-        () => owned("revoke select on people from levyrail_auth"),
-        /levyrail_auth has privileges on 1 table/,
-        false,
-      ],
-      [
-        "levyrail_app may execute a sign-in function",
-        () => owned("grant execute on function consume_magic_link(text) to levyrail_app"),
-        () => owned("revoke execute on function consume_magic_link(text) from levyrail_app"),
-        /sign-in function consume_magic_link\(text\)/,
-        false,
-      ],
-      [
         "the auth login is also a member of levyrail_app",
         () => given(`grant levyrail_app to ${authLogin}`),
         () => given(`revoke levyrail_app from ${authLogin}`),
@@ -266,7 +252,9 @@ describe.skipIf(admin === undefined)(
         LEVYRAIL_AUTH_RUNTIME_ROLE: `${authLogin}_none`,
         LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: undefined,
       });
-      await expect(runMigrations(loadMigrateConfig(none))).rejects.toBeInstanceOf(MigrateError);
+      const failure = await runMigrations(loadMigrateConfig(none)).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(MigrateError);
+      expect((failure as Error).message).toMatch(/auth runtime role .* does not exist/);
     }, 120_000);
 
     it("without the auth variables the job is what it was: no auth login is created or checked", async () => {
@@ -288,7 +276,7 @@ describe.skipIf(admin === undefined)(
       try {
         await expect(
           runMigrations(loadMigrateConfig(env({ LEVYRAIL_AUTH_RUNTIME_ROLE: half }))),
-        ).rejects.toThrow();
+        ).rejects.toThrow(/cannot grant levyrail_auth: it needs ADMIN OPTION/);
         const left = await asAdmin((c) =>
           c.query("select 1 from pg_roles where rolname = $1", [half]),
         );
@@ -298,7 +286,99 @@ describe.skipIf(admin === undefined)(
           await c.query(`grant levyrail_auth to ${owner} with admin option`);
           await c.query(`drop role if exists ${half}`);
         });
+        // REVOKE ... CASCADE also took the owner's grants made through that ADMIN OPTION.
+        await runMigrations(loadMigrateConfig(env()));
       }
+    }, 120_000);
+
+    it("the group role levyrail_auth is checked on every run, even without an auth login configured", async () => {
+      // A per-database setting is visible in role facts but changes nothing for other suites.
+      await asAdmin((c) =>
+        c.query(`alter role levyrail_auth in database ${dbName} set statement_timeout = '5s'`),
+      );
+      try {
+        const noAuth = {
+          LEVYRAIL_AUTH_RUNTIME_ROLE: undefined,
+          LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: undefined,
+        };
+        await expect(runMigrations(loadMigrateConfig(env(noAuth)))).rejects.toThrow(
+          /role levyrail_auth has role settings/,
+        );
+      } finally {
+        await asAdmin((c) =>
+          c.query(`alter role levyrail_auth in database ${dbName} reset statement_timeout`),
+        );
+      }
+      await runMigrations(checkOnly());
+    }, 120_000);
+
+    it("a role that was there before is refused whole: no new password, no new membership", async () => {
+      const pre = `${authLogin}_pre`;
+      const OLD = `old-canary-${randomBytes(12).toString("hex")}`;
+      await asAdmin(async (c) => {
+        await c.query(`create role ${pre} login password '${OLD}'`);
+        await c.query(`grant levyrail_app to ${pre}`);
+        // The owner may alter it (ADMIN OPTION), so the post-conditions are what stops the job.
+        await c.query(`grant ${pre} to ${owner} with admin option`);
+      });
+      try {
+        await expect(
+          runMigrations(loadMigrateConfig(env({ LEVYRAIL_AUTH_RUNTIME_ROLE: pre }))),
+        ).rejects.toThrow(/auth runtime role .* must be a member of levyrail_auth only/);
+        const left = await asAdmin((c) =>
+          c.query<{ auth: boolean; app: boolean }>(
+            `select pg_has_role($1, 'levyrail_auth', 'member') as auth,
+                    pg_has_role($1, 'levyrail_app', 'member') as app`,
+            [pre],
+          ),
+        );
+        // Still in levyrail_app only, and the password the job was given was never stored.
+        expect(left.rows[0]).toMatchObject({ auth: false, app: true });
+        await expect(
+          withClient(urlFor(pre, AUTH_PASSWORD), (c) => c.query("select 1")),
+        ).rejects.toThrow();
+        await withClient(urlFor(pre, OLD), (c) => c.query("select 1"));
+      } finally {
+        await asAdmin(async (c) => {
+          await c.query(`revoke levyrail_app from ${pre}`);
+          await c.query(`drop role if exists ${pre}`);
+        });
+      }
+    }, 120_000);
+
+    it("a role the job's role may not alter is refused with a clear message and left alone", async () => {
+      const foreign = `${authLogin}_foreign`;
+      const OLD = `old-canary-${randomBytes(12).toString("hex")}`;
+      await asAdmin((c) => c.query(`create role ${foreign} login password '${OLD}'`));
+      try {
+        await expect(
+          runMigrations(loadMigrateConfig(env({ LEVYRAIL_AUTH_RUNTIME_ROLE: foreign }))),
+        ).rejects.toThrow(/may not alter role .*needs CREATEROLE, and ADMIN OPTION/);
+        await withClient(urlFor(foreign, OLD), (c) => c.query("select 1"));
+      } finally {
+        await asAdmin((c) => c.query(`drop role if exists ${foreign}`));
+      }
+    }, 120_000);
+
+    it("a second grant of the same group by another grantor does not break the check", async () => {
+      // PostgreSQL 16+ keeps one row per grantor; the job grants as the owner, this one as the
+      // bootstrap superuser. The check must count roles, not rows.
+      await asAdmin((c) => c.query(`grant levyrail_auth to ${authLogin}`));
+      try {
+        const rows = await asAdmin((c) =>
+          c.query<{ n: string }>(
+            `select count(*)::text as n from pg_auth_members m
+              where m.member = (select oid from pg_roles where rolname = $1)
+                and m.roleid = (select oid from pg_roles where rolname = 'levyrail_auth')`,
+            [authLogin],
+          ),
+        );
+        expect(Number(rows.rows[0]?.n)).toBeGreaterThanOrEqual(2);
+        await runMigrations(checkOnly());
+      } finally {
+        await asAdmin((c) => c.query(`revoke levyrail_auth from ${authLogin}`));
+      }
+      await runMigrations(loadMigrateConfig(env()));
     }, 120_000);
   },
 );

@@ -8,8 +8,9 @@ import {
   type MigrateConfig,
   MigrateError,
   type RoleFacts,
-  authRoleProblems,
+  authGroupProblems,
   loadMigrateConfig,
+  loginProblems,
   migrateDiagnostic,
   roleProblems,
   scramVerifier,
@@ -29,6 +30,7 @@ async function ensureLoginRole(
   password: string,
   group: string,
   variable: string,
+  label: string,
 ): Promise<void> {
   await c.query("begin");
   try {
@@ -48,10 +50,35 @@ async function ensureLoginRole(
     );
     const sql = stmt.rows[0]?.s;
     if (sql === undefined) throw new MigrateError("could not prepare the login role statement");
-    await c.query(sql);
-    await c.query(`GRANT ${group} TO ${role}`);
+    try {
+      await c.query(sql);
+    } catch (e) {
+      // PostgreSQL 16+: CREATEROLE may create roles, and alter only roles it has ADMIN OPTION on.
+      if ((e as { code?: string }).code === "42501")
+        throw new MigrateError(
+          `the job's role may not ${verb.toLowerCase()} role ${role}: it needs CREATEROLE, and ADMIN OPTION on a role that already exists (ADR-003 check 1)`,
+        );
+      throw e;
+    }
+    try {
+      await c.query(`GRANT ${group} TO ${role}`);
+    } catch (e) {
+      // PostgreSQL 16+: only a role with ADMIN OPTION on the group may grant it. The owner has it
+      // when its own migration created the group role; not when the role was there before.
+      if ((e as { code?: string }).code === "42501")
+        throw new MigrateError(
+          `the job's role cannot grant ${group}: it needs ADMIN OPTION on it (ADR-003 check 1)`,
+        );
+      throw e;
+    }
     // NOINHERIT + SET ROLE at login: the role has no right of its own, like the test connections.
     await c.query(`ALTER ROLE ${role} SET role = '${group}'`);
+    // A role that was there before keeps whatever else it had (other memberships, settings, powers
+    // the owner may not remove). The post-conditions run before COMMIT, so a refused role is
+    // rolled back whole instead of being left with a new password and a new membership.
+    const after = await roleFacts(c, role);
+    const problems = after === undefined ? ["vanished"] : loginProblems(label, after, group);
+    if (problems.length > 0) throw new MigrateError(problems.join("; "));
     await c.query("commit");
   } catch (e) {
     await c.query("rollback");
@@ -63,7 +90,7 @@ async function roleFacts(c: pg.ClientBase, role: string): Promise<RoleFacts | un
   const r = await c.query<RoleFacts>(
     `select r.rolcanlogin, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb,
             r.rolreplication, r.rolinherit,
-            coalesce((select array_agg(g.rolname::text) from pg_auth_members m
+            coalesce((select array_agg(distinct g.rolname::text) from pg_auth_members m
                       join pg_roles g on g.oid = m.roleid where m.member = r.oid), '{}') as groups,
             (select count(*) from pg_auth_members m
               where m.member = r.oid and m.admin_option)::text as admin_groups,
@@ -121,35 +148,26 @@ export async function checkRuntimeRoles(c: pg.ClientBase, role: string): Promise
 }
 
 /**
- * ADR-005a §2.5, on the database being released: the auth login role is a member of
- * `levyrail_auth` only (and the runtime login of `levyrail_app` only, checked above); neither owns
- * anything or has BYPASSRLS; `levyrail_auth` has no privilege on any table; and no function it may
- * execute by explicit grant (the sign-in functions, by construction) can be executed by
- * `levyrail_app`. The list of those functions is the grants themselves, so a new sign-in function
- * is covered without a change here.
+ * ADR-005a §2.4 and §2.5, the role facts of the group role `levyrail_auth`: cannot log in, no
+ * elevated attribute, member of no role, owns nothing, no settings. Runs on **every** release,
+ * with or without an auth login configured: migration 0027 always creates the role.
  */
-export async function checkAuthRoles(c: pg.ClientBase, role: string): Promise<void> {
-  const login = await roleFacts(c, role);
-  if (login === undefined) throw new MigrateError(`auth runtime role ${role} does not exist`);
+export async function checkAuthGroup(c: pg.ClientBase): Promise<void> {
   const group = await roleFacts(c, AUTH_ROLE);
   if (group === undefined) throw new MigrateError(`role ${AUTH_ROLE} does not exist`);
-  const bad = authRoleProblems(role, login, group);
-  const tables = await c.query<{ n: string }>(
-    `select count(*)::text as n from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where c.relkind in ('r', 'p', 'v', 'm', 'f')
-        and n.nspname <> 'information_schema' and n.nspname !~ '^pg_'
-        and has_table_privilege($1, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')`,
-    [AUTH_ROLE],
-  );
-  if (tables.rows[0]?.n !== "0")
-    bad.push(`role ${AUTH_ROLE} has privileges on ${tables.rows[0]?.n ?? "?"} table(s)`);
-  const shared = await c.query<{ f: string }>(
-    `select p.oid::regprocedure::text as f from pg_proc p, aclexplode(p.proacl) a
-      where a.grantee = (select oid from pg_roles where rolname = $1) and a.privilege_type = 'EXECUTE'
-        and has_function_privilege($2, p.oid, 'EXECUTE') order by 1`,
-    [AUTH_ROLE, APP_ROLE],
-  );
-  for (const row of shared.rows) bad.push(`sign-in function ${row.f} is executable by ${APP_ROLE}`);
+  const bad = authGroupProblems(group);
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
+/**
+ * ADR-005a §2.4 and §2.5, the role facts of the auth pool's login role: can log in, NOINHERIT,
+ * member of `levyrail_auth` only (so not of `levyrail_app`), owns nothing, no BYPASSRLS or
+ * CREATEROLE or SUPERUSER, no direct privilege, its one setting `role=levyrail_auth`.
+ */
+export async function checkAuthLogin(c: pg.ClientBase, role: string): Promise<void> {
+  const login = await roleFacts(c, role);
+  if (login === undefined) throw new MigrateError(`auth runtime role ${role} does not exist`);
+  const bad = loginProblems(`auth runtime role ${role}`, login, AUTH_ROLE);
   if (bad.length > 0) throw new MigrateError(bad.join("; "));
 }
 
@@ -183,6 +201,7 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
         config.runtimePassword,
         APP_ROLE,
         "LEVYRAIL_RUNTIME_ROLE",
+        `runtime role ${config.runtimeRole}`,
       );
     if (config.authRuntimeRole !== undefined && config.authRuntimePassword !== undefined)
       await ensureLoginRole(
@@ -191,9 +210,11 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
         config.authRuntimePassword,
         AUTH_ROLE,
         "LEVYRAIL_AUTH_RUNTIME_ROLE",
+        `auth runtime role ${config.authRuntimeRole}`,
       );
     await checkRuntimeRoles(client, config.runtimeRole);
-    if (config.authRuntimeRole !== undefined) await checkAuthRoles(client, config.authRuntimeRole);
+    await checkAuthGroup(client);
+    if (config.authRuntimeRole !== undefined) await checkAuthLogin(client, config.authRuntimeRole);
     await checkNoTemporary(client, [
       config.runtimeRole,
       APP_ROLE,
@@ -218,7 +239,10 @@ if (import.meta.url === `file://${process.argv[1] ?? ""}`) {
   Promise.resolve()
     .then(() => runMigrations(loadMigrateConfig(process.env)))
     .then((r) => {
-      const auth = r.authRuntimeRole === undefined ? "" : `; auth role ${r.authRuntimeRole} ok`;
+      const auth =
+        r.authRuntimeRole === undefined
+          ? "; auth login role not configured (not checked)"
+          : `; auth role ${r.authRuntimeRole} ok`;
       console.log(
         `migrated: last migration ${r.lastMigrationHash}; runtime role ${r.runtimeRole} ok${auth}`,
       );
