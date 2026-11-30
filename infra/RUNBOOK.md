@@ -41,8 +41,12 @@ Use PostgreSQL 17 client tools, Bash, `sha256sum` and GPG. Set libpq connection
 variables in the execution environment (`PGHOST`, `PGPORT`, `PGUSER`,
 `PGDATABASE`, and `PGPASSFILE` when needed). Use an approved maintenance role
 that can read every table, including rows protected by RLS. Set
-`BACKUP_GPG_RECIPIENT` to the full fingerprint of the trusted public key and
-run from the repository root.
+`BACKUP_GPG_RECIPIENT` to the full 40-hex fingerprint of the trusted public key
+(`gpg --fingerprint`; spaces and case do not matter) and run from the
+repository root. The script refuses a name, an e-mail address or a short key id,
+because gpg would encrypt to any key of the keyring that carries that user id,
+one that somebody imported or that it fetched over the network; it also looks
+in the local keyring only.
 
 ```sh
 ./infra/backup/backup.sh
