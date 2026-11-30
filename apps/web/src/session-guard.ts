@@ -19,7 +19,7 @@ export interface SessionGuard {
 }
 
 /** The session's own requests are never held: they are how the question is asked. */
-const OWN = /^\/v1\/(session|auth\/)/;
+const OWN = /^\/v1\/(session(\?|$)|auth\/)/;
 
 export function createSessionGuard(
   client: ApiClient,
@@ -35,7 +35,10 @@ export function createSessionGuard(
 
   /** Waits for every check in flight; throws if one of them found another session. */
   async function settled(path: string): Promise<void> {
-    while (pending !== null) if ((await pending) === "changed") throw new StaleResponse(path);
+    for (let check = pending; check !== null; check = pending) {
+      if ((await check) === "changed") throw new StaleResponse(path);
+      if (pending === check) return; // cannot spin on a check that has already answered
+    }
   }
 
   return {
