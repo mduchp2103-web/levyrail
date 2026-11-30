@@ -2190,6 +2190,14 @@ export const workerHeartbeats = pgTable(
 export const COST_STATUSES = ["RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"] as const;
 
 /** One model call of a workflow, capped before it is made (ADR-001 §4, spec §2). */
+export const OPERATION_KINDS = ["generate", "action"] as const;
+
+/**
+ * One cost operation: a model call Levyrail makes (`generate`, LEV-004) or the cost of a
+ * delegated action that the customer estimates and reports (`action`, ADR-007 §2.6). The table
+ * keeps its name. Provider, model, price version and token limits belong to `generate` only; an
+ * `action` operation names its action and its currency, and its cap is the customer's estimate.
+ */
 export const modelOperations = pgTable(
   "model_operations",
   {
@@ -2197,37 +2205,53 @@ export const modelOperations = pgTable(
     orgId: uuid("org_id")
       .notNull()
       .references(() => organizations.id),
-    workflowId: uuid("workflow_id")
-      .notNull()
-      .references(() => workflows.id),
+    workflowId: uuid("workflow_id").references(() => workflows.id),
     kind: text("kind").notNull().default("generate"),
-    provider: text("provider").notNull(),
-    model: text("model").notNull(),
-    priceVersionId: text("price_version_id")
-      .notNull()
-      .references(() => priceVersions.id),
+    provider: text("provider"),
+    model: text("model"),
+    priceVersionId: text("price_version_id").references(() => priceVersions.id),
     /** Input tokens the cap was computed for: an upper bound of the billable input. */
-    maxInputTokens: integer("max_input_tokens").notNull(),
-    maxOutputTokens: integer("max_output_tokens").notNull(),
+    maxInputTokens: integer("max_input_tokens"),
+    maxOutputTokens: integer("max_output_tokens"),
+    /** `generate`: the cap of the call. `action`: the estimate (0 is valid and explicit). */
     costCapMicros: bigNumeric("cost_cap_micros").notNull(),
     providerRequestId: text("provider_request_id"),
     /** Mirrors the reservation; changed only through cost_events. */
     costStatus: text("cost_status").notNull().default("RESERVED"),
     overEstimate: boolean("over_estimate").notNull().default(false),
     createdAt: createdAt(),
+    /** `action` only: the delegated action whose cost this is. One operation per action. */
+    actionId: uuid("action_id").references(() => actions.id),
+    /** `action` only: the currency of the estimate; `generate` takes it from its price version. */
+    currency: text("currency"),
   },
   (t) => [
     unique("model_operations_workflow_kind_key").on(t.workflowId, t.kind),
     uniqueIndex("model_operations_provider_request_key")
       .on(t.provider, t.providerRequestId)
       .where(sql`${t.providerRequestId} IS NOT NULL`),
-    oneOf("model_operations", t.kind, "kind", ["generate"]),
+    uniqueIndex("model_operations_action_key")
+      .on(t.actionId)
+      .where(sql`${t.actionId} IS NOT NULL`),
+    oneOf("model_operations", t.kind, "kind", OPERATION_KINDS),
     oneOf("model_operations", t.costStatus, "cost_status", COST_STATUSES),
     integerCheck("model_operations", t.costCapMicros, "cost_cap_micros"),
     check(
       "model_operations_sizes",
-      sql`${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0
-        AND ${t.costCapMicros} > 0 AND ${t.costCapMicros} < 'Infinity'`,
+      sql`${t.costCapMicros} < 'Infinity' AND (
+        (${t.kind} = 'generate' AND ${t.maxInputTokens} > 0 AND ${t.maxOutputTokens} > 0 AND ${t.costCapMicros} > 0)
+        OR (${t.kind} = 'action' AND ${t.costCapMicros} >= 0))`,
+    ),
+    check(
+      "model_operations_kind_shape",
+      sql`(${t.kind} = 'generate' AND ${t.workflowId} IS NOT NULL AND ${t.provider} IS NOT NULL
+            AND ${t.model} IS NOT NULL AND ${t.priceVersionId} IS NOT NULL
+            AND ${t.maxInputTokens} IS NOT NULL AND ${t.maxOutputTokens} IS NOT NULL
+            AND ${t.actionId} IS NULL AND ${t.currency} IS NULL)
+        OR (${t.kind} = 'action' AND ${t.actionId} IS NOT NULL AND ${t.currency} ~ '^[A-Z]{3}$'
+            AND ${t.workflowId} IS NULL AND ${t.provider} IS NULL AND ${t.model} IS NULL
+            AND ${t.priceVersionId} IS NULL AND ${t.maxInputTokens} IS NULL
+            AND ${t.maxOutputTokens} IS NULL AND ${t.providerRequestId} IS NULL)`,
     ),
   ],
 );
