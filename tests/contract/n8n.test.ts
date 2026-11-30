@@ -269,7 +269,7 @@ describe("what each operation sends", () => {
     // independent review of the SDKs found the same hole there.
     const idOf = (url: string | undefined, id: string): string => {
       const inner = /\{\{(.*?)\}\}/s.exec(url ?? "")?.[1] ?? "";
-      return new Function("$parameter", `return (${inner});`)({ actionId: id }) as string;
+      return runInNewContext(inner, { $parameter: { actionId: id } }) as string;
     };
     const ops = operations.filter((o) => o.path.includes("{x}"));
     expect(ops.length).toBeGreaterThan(0);
