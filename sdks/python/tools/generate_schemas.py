@@ -51,7 +51,7 @@ class Generator:
     def __init__(self, components: dict[str, Any]) -> None:
         self.components = components
         self.lines: list[str] = []
-        self.emitted: set[str] = set()
+        self.emitted: dict[str, Any] = {}
 
     def literal(self, value: Any) -> str:
         return f"Literal[{json.dumps(value)}]" if isinstance(value, str) else f"Literal[{value!r}]"
@@ -73,7 +73,10 @@ class Generator:
             )
         for key in ("oneOf", "anyOf"):
             if key in schema:
-                options = [self.type_of(s, path) for s in schema[key]]
+                # each branch is a class of its own (with one name they would be the first only)
+                options = [
+                    self.type_of(s, [*path, f"Option{i}"]) for i, s in enumerate(schema[key])
+                ]
                 return " | ".join(dict.fromkeys(options))
         kind = schema.get("type")
         if isinstance(kind, list):
@@ -110,8 +113,10 @@ class Generator:
         for key, prop in schema["properties"].items():
             (needed if key in required else optional)[key] = self.type_of(prop, [name, key])
         if name in self.emitted:
+            if self.emitted[name] != schema:
+                raise ValueError(f"{name} would be two different classes")
             return name
-        self.emitted.add(name)
+        self.emitted[name] = schema
         doc = schema.get("description")
         body = f"    {json.dumps(doc)}\n" if isinstance(doc, str) else "    pass\n"
         if all(k.isidentifier() and not keyword.iskeyword(k) for k in schema["properties"]):

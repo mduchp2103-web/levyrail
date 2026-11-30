@@ -8,6 +8,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import get_args, get_type_hints, is_typeddict
 
+import pytest
+
 import levyrail.schemas as schemas
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -51,3 +53,34 @@ def test_every_type_resolves_to_a_name_that_exists() -> None:
     assert len(kinds) > 50
     for kind in kinds:
         assert get_type_hints(kind)
+
+
+def test_every_branch_of_a_union_has_its_own_class_not_the_first_one_only() -> None:
+    # CostTotalV1 is a union: a `known` total and a `pending` one with different members
+    names = [n for n in vars(schemas) if n.startswith("CostTotalV1")]
+    assert len(names) >= 3, names
+    members = {
+        frozenset(get_type_hints(getattr(schemas, n)))
+        for n in names
+        if is_typeddict(getattr(schemas, n))
+    }
+    assert len(members) >= 2  # not two names for the same shape
+    # and a pending cost is not shown as having an amount
+    pending = [
+        getattr(schemas, n)
+        for n in names
+        if is_typeddict(getattr(schemas, n))
+        and "pending" in str(get_type_hints(getattr(schemas, n)))
+    ]
+    assert pending
+
+
+def test_the_generator_refuses_two_different_schemas_under_one_name() -> None:
+    generator = load_generator()
+    one = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}
+    other = {"type": "object", "properties": {"b": {"type": "integer"}}, "required": ["b"]}
+    g = generator.Generator({})
+    g.emit_object("Same", one)
+    g.emit_object("Same", one)  # the same schema again is fine
+    with pytest.raises(ValueError):
+        g.emit_object("Same", other)

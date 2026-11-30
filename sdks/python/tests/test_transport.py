@@ -5,9 +5,11 @@ host), and a refused connection or a slow server is a network failure, not an ex
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -180,3 +182,145 @@ def test_the_transport_takes_http_and_https_only() -> None:
 def test_a_transport_error_names_whether_it_ran_out_of_time() -> None:
     assert "timed out" in str(TransportError(timed_out=True))
     assert "failed" in str(TransportError(timed_out=False))
+
+
+def test_a_truncated_error_body_is_a_network_failure_with_the_key_handed_back() -> None:
+    def truncated(h: BaseHTTPRequestHandler) -> None:
+        h.send_response(503)
+        h.send_header("Content-Length", "100")
+        h.end_headers()
+        h.wfile.write(b"short")  # fewer bytes than promised, then close
+        h.close_connection = True
+
+    with serve(truncated) as (url, seen):
+        client = Client(KEY, base_url=url, max_retries=0)
+        with pytest.raises(LevyrailNetworkError) as caught:
+            client.actions.propose({"type": "http.request"})
+    e = caught.value
+    assert (e.outcome_unknown, e.attempts, e.timed_out) == (True, 1, False)
+    assert e.idempotency_key is not None
+    assert len(seen) == 1
+
+
+def test_a_truncated_error_body_on_a_read_is_retried() -> None:
+    calls = {"n": 0}
+
+    def truncated_then_fine(h: BaseHTTPRequestHandler) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            h.send_response(503)
+            h.send_header("Content-Length", "100")
+            h.end_headers()
+            h.wfile.write(b"short")
+            h.close_connection = True
+        else:
+            answer(h, 200, {"plan": "free"})
+
+    with serve(truncated_then_fine) as (url, _):
+        assert Client(KEY, base_url=url, sleep=lambda _s: None).usage.get() == {"plan": "free"}
+
+
+def test_an_error_body_that_stalls_is_a_timeout() -> None:
+    release = threading.Event()
+
+    def stall(h: BaseHTTPRequestHandler) -> None:
+        h.send_response(503)
+        h.send_header("Content-Length", "100")
+        h.end_headers()
+        h.wfile.flush()
+        release.wait(3)
+
+    with serve(stall) as (url, _):
+        client = Client(KEY, base_url=url, timeout_ms=300, max_retries=0)
+        with pytest.raises(LevyrailNetworkError) as caught:
+            client.usage.get()
+        release.set()
+    assert (caught.value.timed_out, caught.value.outcome_unknown) == (True, False)
+
+
+def test_a_body_that_drips_is_cut_off_at_the_timeout_of_the_whole_request() -> None:
+    def drip(h: BaseHTTPRequestHandler) -> None:
+        h.send_response(200)
+        h.send_header("Content-Length", "40")
+        h.end_headers()
+        for _ in range(40):
+            try:
+                h.wfile.write(b" ")
+                h.wfile.flush()
+            except OSError:
+                return
+            time.sleep(0.2)
+
+    with serve(drip) as (url, _):
+        client = Client(KEY, base_url=url, timeout_ms=500, max_retries=0)
+        started = time.monotonic()
+        with pytest.raises(LevyrailNetworkError) as caught:
+            client.usage.get()
+        took = time.monotonic() - started
+    assert caught.value.timed_out is True
+    assert took < 3  # a per-read timeout would have let it run for 8 s
+
+
+def test_a_content_length_with_a_unicode_digit_is_not_a_number() -> None:
+    # the transport is a function: give it the answer of a server by a stub opener is overkill, so
+    # check the reading helper on an object with such a header
+    from levyrail._transport import _read_bounded
+
+    class Fake:
+        def __init__(self) -> None:
+            self.headers = {"Content-Length": "\u00b2"}
+
+        def read1(self, n: int) -> bytes:
+            return b""
+
+    assert _read_bounded(Fake(), time.monotonic() + 5) == b""
+
+
+def test_a_body_over_the_limit_is_read_up_to_one_byte_past_it_and_no_more() -> None:
+    from levyrail._transport import MAX_ANSWER_BYTES
+
+    big = b"x" * (MAX_ANSWER_BYTES * 2)
+
+    def huge(h: BaseHTTPRequestHandler) -> None:
+        h.send_response(200)
+        h.send_header("Content-Length", str(len(big)))
+        h.end_headers()
+        try:
+            h.wfile.write(big)
+        except OSError:
+            return  # the client stopped reading, as it should
+
+    with serve(huge) as (url, _):
+        response = urllib_transport(HttpRequest("GET", f"{url}/v1/usage", {}, None, 10.0))
+        assert len(response.body) == MAX_ANSWER_BYTES + 1
+        with pytest.raises(LevyrailError) as caught:
+            Client(KEY, base_url=url, max_retries=0).usage.get()
+    assert caught.value.code == "invalid_response"
+
+
+class _Stub:
+    """A response of a given Content-Length whose body is read in the sizes asked for."""
+
+    def __init__(self, content_length: str | None, body: bytes) -> None:
+        self.headers = {} if content_length is None else {"Content-Length": content_length}
+        self._body = body
+
+    def read1(self, n: int) -> bytes:
+        chunk, self._body = self._body[:n], self._body[n:]
+        return chunk
+
+
+def test_the_read_stops_exactly_one_byte_past_the_limit_even_when_the_chunks_line_up() -> None:
+    from levyrail._transport import MAX_ANSWER_BYTES, _read_bounded
+
+    body = _Stub(None, b"x" * (MAX_ANSWER_BYTES + 5000))
+    assert len(_read_bounded(body, time.monotonic() + 5)) == MAX_ANSWER_BYTES + 1
+
+
+def test_only_ascii_digits_make_a_content_length() -> None:
+    from levyrail._transport import _read_bounded
+
+    # 99 in Arabic-Indic digits: not a Content-Length, so the body that ended is not "truncated"
+    assert _read_bounded(_Stub("\u0669\u0669", b"hello"), time.monotonic() + 5) == b"hello"
+    with pytest.raises(http.client.IncompleteRead):
+        _read_bounded(_Stub("99", b"hello"), time.monotonic() + 5)

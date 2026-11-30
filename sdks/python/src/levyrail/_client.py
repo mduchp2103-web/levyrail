@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator, Mapping
 from time import sleep as _sleep
 from time import time as _time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from ._retry import (
     Failure,
@@ -29,11 +29,32 @@ JSON = dict[str, Any]
 DEFAULT_BASE_URL = "https://api.levyrail.com"
 _KEY_PATTERN = re.compile(r"[\x21-\x7E]+")
 _IDEMPOTENCY_KEY_PATTERN = re.compile(r"[\x20-\x7E]{1,255}")
+_MAX_TIMER_MS = 86_400_000
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 def _is_number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _check_base_url(value: str) -> str:
+    """The bearer key goes to this address with every request: https, or http to this computer (a
+    mock or a local test). No user name, query or fragment: they would be sent or lost. The message
+    never repeats the address, which may hold a secret."""
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        user = url.username  # None when there is no user info; the password needs one
+    except ValueError:
+        raise TypeError("base_url must be an https address (or http to localhost)") from None
+    safe = url.scheme == "https" or (url.scheme == "http" and host in _LOCAL_HOSTS)
+    if not safe or not host or user is not None or url.query or url.fragment:
+        raise TypeError(
+            "base_url must be an https address (or http to localhost) with no user name, "
+            "query or fragment"
+        )
+    return value.rstrip("/")
 
 
 def _declared_length(headers: Mapping[str, str]) -> int:
@@ -86,12 +107,12 @@ class Client:
             or not 0 <= max_retries <= 10
         ):
             raise TypeError("max_retries must be a whole number from 0 to 10")
-        if not _is_number(max_wait_ms) or max_wait_ms < 0:
-            raise TypeError("max_wait_ms must be a finite number of milliseconds, 0 or more")
-        if not _is_number(timeout_ms) or timeout_ms < 1:
-            raise TypeError("timeout_ms must be a finite number of milliseconds, at least 1")
+        if not _is_number(max_wait_ms) or not 0 <= max_wait_ms <= _MAX_TIMER_MS:
+            raise TypeError("max_wait_ms must be a number of milliseconds from 0 to one day")
+        if not _is_number(timeout_ms) or not 1 <= timeout_ms <= _MAX_TIMER_MS:
+            raise TypeError("timeout_ms must be a number of milliseconds from 1 to one day")
         self._api_key = api_key
-        self._base_url = base_url.rstrip("/")
+        self._base_url = _check_base_url(base_url)
         self._max_retries = max_retries
         self._max_wait_ms = max_wait_ms
         self._timeout_s = timeout_ms / 1000
@@ -120,7 +141,7 @@ class Client:
         creates: bool = False,
         idempotency_key: str | None = None,
     ) -> Any:
-        key = (idempotency_key or self._new_key()) if creates else None
+        key = (self._new_key() if idempotency_key is None else idempotency_key) if creates else None
         if key is not None and not _IDEMPOTENCY_KEY_PATTERN.fullmatch(key):
             raise TypeError("idempotency_key must be 1 to 255 printable ASCII characters")
         pairs = [
@@ -141,6 +162,9 @@ class Client:
             headers["Idempotency-Key"] = f'"{escaped}"'
         request = HttpRequest(method, url, headers, data, self._timeout_s)
 
+        # Once any attempt of a call that changes state got no answer (or only a gateway's 5xx),
+        # the call may have been done, whatever the later attempts were answered (spec 1.8).
+        unanswered = False
         attempts = 0
         while True:
             attempts += 1
@@ -165,6 +189,7 @@ class Client:
             try:
                 response = self._transport(request)
             except TransportError as error:
+                unanswered = unanswered or method != "GET"
                 if again(NetworkFailure()):
                     continue
                 raise LevyrailNetworkError(
@@ -182,11 +207,17 @@ class Client:
                     status=response.status,
                     code="unexpected_redirect",
                     retryable=False,
+                    outcome_unknown=unanswered,
                     **known,
                 )
             # A gateway's answer that is not the API's: for a request that changes state, it may
             # be done.
             unknown_if_done = method != "GET" and response.status >= 500
+            # An answer that cannot be read (too big, or a success that is not JSON) leaves nothing
+            # to rely on for a request that changes state: replay it with its key, or read.
+            unreadable_leaves_unknown = method != "GET" and (
+                200 <= response.status < 300 or unknown_if_done
+            )
             if (
                 len(response.body) > MAX_ANSWER_BYTES
                 or _declared_length(response.headers) > MAX_ANSWER_BYTES
@@ -195,7 +226,7 @@ class Client:
                     status=response.status,
                     code="invalid_response",
                     retryable=False,
-                    outcome_unknown=unknown_if_done,
+                    outcome_unknown=unanswered or unreadable_leaves_unknown,
                     **known,
                 )
             text = response.body.decode("utf-8", errors="replace")
@@ -204,7 +235,7 @@ class Client:
             if text != "":
                 try:
                     parsed = json.loads(text)
-                except ValueError:
+                except (ValueError, RecursionError):  # not JSON, or nested past what Python reads
                     well_formed = False
             if 200 <= response.status < 300:
                 if not well_formed:
@@ -212,6 +243,7 @@ class Client:
                         status=response.status,
                         code="invalid_response",
                         retryable=False,
+                        outcome_unknown=unreadable_leaves_unknown,
                         **known,
                     )
                 return parsed
@@ -227,6 +259,7 @@ class Client:
                     status=response.status,
                     code=parsed["code"],
                     retryable=retryable,
+                    outcome_unknown=unanswered,
                     **known,
                     title=_text(parsed, "title"),
                     detail=_text(parsed, "detail"),
@@ -234,13 +267,14 @@ class Client:
                     errors=_field_errors(parsed.get("errors")),
                     retry_after_seconds=retry_after,
                 )
+            unanswered = unanswered or unknown_if_done
             if again(HttpFailure(response.status, retry_after, unreadable)):
                 continue
             raise LevyrailError(
                 status=response.status,
                 code="unknown",
                 retryable=False,
-                outcome_unknown=unknown_if_done,
+                outcome_unknown=unanswered,
                 **known,
                 retry_after_seconds=retry_after,
             )
