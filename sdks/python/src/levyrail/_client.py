@@ -109,7 +109,9 @@ class Client:
             data = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()
         # The same key on every attempt of this call: that is what makes a resend safe.
         if key is not None:
-            headers["Idempotency-Key"] = f'"{key}"'
+            # an RFC 9651 string: a quote and a backslash inside are escaped with a backslash
+            escaped = key.replace("\\", "\\\\").replace('"', '\\"')
+            headers["Idempotency-Key"] = f'"{escaped}"'
         request = HttpRequest(method, url, headers, data, self._timeout_s)
 
         attempts = 0
