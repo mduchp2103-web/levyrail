@@ -79,6 +79,24 @@ async function roleFacts(c: pg.ClientBase, role: string): Promise<RoleFacts | un
   return r.rows[0];
 }
 
+/**
+ * Issue #212: no session role may create temporary objects. `PUBLIC` has `TEMPORARY` on a new
+ * database; the job takes it away on every run (a second layer for #208) and then checks every
+ * login role and its group role, which also catches a direct grant. It looks at
+ * `current_database()`, so it is a step of its own and runs on the database being released.
+ */
+export async function checkNoTemporary(c: pg.ClientBase, roles: readonly string[]): Promise<void> {
+  const bad: string[] = [];
+  for (const role of roles) {
+    const r = await c.query<{ t: boolean }>(
+      "select has_database_privilege($1, current_database(), 'TEMP') as t",
+      [role],
+    );
+    if (r.rows[0]?.t !== false) bad.push(`role ${role} can create temporary objects`);
+  }
+  if (bad.length > 0) throw new MigrateError(bad.join("; "));
+}
+
 export async function checkRuntimeRoles(c: pg.ClientBase, role: string): Promise<void> {
   const login = await roleFacts(c, role);
   if (login === undefined) throw new MigrateError(`runtime role ${role} does not exist`);
@@ -101,9 +119,19 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
     // One job at a time: a second one waits here, then finds everything applied.
     await client.query("select pg_advisory_lock(hashtext('levyrail.migrate'))");
     await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    // Issue #212: the privilege is a database setting, not a migration (the tests of 0025/0026
+    // create temporary objects as the runtime role on purpose). A no-op when already revoked; a
+    // non-owner gets a warning only, and the check below then fails the job.
+    const revoke = await client.query<{ s: string }>(
+      "select format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()) as s",
+    );
+    const revokeSql = revoke.rows[0]?.s;
+    if (revokeSql === undefined) throw new MigrateError("could not prepare the TEMPORARY revoke");
+    await client.query(revokeSql);
     if (config.runtimePassword !== undefined)
       await ensureRuntimeRole(client, config.runtimeRole, config.runtimePassword);
     await checkRuntimeRoles(client, config.runtimeRole);
+    await checkNoTemporary(client, [config.runtimeRole, APP_ROLE]);
     const last = await client.query<{ hash: string }>(
       "select hash from drizzle.__drizzle_migrations order by created_at desc limit 1",
     );
