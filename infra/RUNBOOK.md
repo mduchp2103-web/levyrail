@@ -20,9 +20,12 @@ keep it in the same trusted storage as the archive.
 On Render the nightly backup is the cron job `levyrail-backup` (image `infra/backup/Dockerfile`,
 command `infra/backup/daily.sh`, 02:17 UTC). It dumps the database with the owner login, encrypts to
 the **public** key in `BACKUP_GPG_PUBLIC_KEY` (the fingerprint must equal `BACKUP_GPG_RECIPIENT`; a
-private key pasted by mistake is refused), copies the archive and its checksum to `BACKUP_REMOTE`
-with rclone, checks that both are there, and only then prunes: 14 daily and 8 weekly (Sundays, UTC)
-copies. Any failure exits non-zero and Render notifies a failed cron run. Render's own daily backups
+private key pasted by mistake is refused), copies the checksum and the archive to `BACKUP_REMOTE`
+with rclone, checks that both are there by name and size, and only then prunes: 14 daily and 8 weekly
+(Sundays, UTC) copies, only of its own name shape, and never when the night's copy would be pruned (a
+clock that is behind). One remote path per environment (`offsite:levyrail-backups/staging`,
+`…/production`): two jobs sharing a path would prune each other's copies. The remote must be a named
+rclone remote; a bare path is refused. Any failure exits non-zero and Render notifies a failed cron run. Render's own daily backups
 and three-day point-in-time recovery stay the first layer; this one is portable. The private key is
 held in the recovery environment only.
 

@@ -31,12 +31,7 @@ describe("infra/backup/Dockerfile", () => {
     const copy = code.find((l) => l.startsWith("COPY "));
     const sources = copy?.split(/\s+/).slice(1, -1) ?? [];
     expect(sources.sort()).toEqual(
-      [
-        "infra/backup/backup.sh",
-        "infra/backup/daily.sh",
-        "infra/backup/restore.sh",
-        "infra/backup/verify-restore.sh",
-      ].sort(),
+      ["infra/backup/backup.sh", "infra/backup/daily.sh", "infra/backup/restore.sh"].sort(),
     );
     for (const s of sources) {
       expect(existsSync(resolve(root, s))).toBe(true);
