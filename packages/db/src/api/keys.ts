@@ -38,8 +38,8 @@ export interface ApiKeyOptions {
 /** The org already has `maxLiveKeys` unrevoked keys (the route answers `409 key_limit_reached`). */
 export class ApiKeyLimitError extends Error {
   override readonly name = "ApiKeyLimitError";
-  constructor() {
-    super("the organization has reached its limit of live API keys");
+  constructor(options?: { cause?: unknown }) {
+    super("the organization has reached its limit of live API keys", options);
   }
 }
 
@@ -109,7 +109,7 @@ export async function createApiKey(
       })
       .returning({ id: apiKeys.id });
   } catch (e) {
-    if (hasSqlState(e, KEY_LIMIT_SQLSTATE)) throw new ApiKeyLimitError();
+    if (hasSqlState(e, KEY_LIMIT_SQLSTATE)) throw new ApiKeyLimitError({ cause: e });
     throw e;
   }
   if (row === undefined) throw new Error("api key insert returned no row");

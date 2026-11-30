@@ -191,7 +191,9 @@ describePg("API key creator, revoker, limit and events (0033)", () => {
     await mk("T", 3);
     await byScript("T" as K); // a script key is a live key too
     const before = [await total(T.org), (await events(T.org)).length];
-    await expect(mk("T", 3)).rejects.toBeInstanceOf(ApiKeyLimitError);
+    const refused = await mk("T", 3).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(ApiKeyLimitError);
+    expect((refused as Error).cause).toBeInstanceOf(Error);
     expect([await total(T.org), (await events(T.org)).length]).toEqual(before);
     // Another tenant with the same limit is not affected, and its keys do not count for T.
     await mk("U", 3);
@@ -225,6 +227,63 @@ describePg("API key creator, revoker, limit and events (0033)", () => {
       expect(await live(R.org)).toBe(3);
       expect((await events(R.org)).filter((e) => e.kind === "api_key_created")).toHaveLength(3);
     }
+  });
+
+  it("one statement cannot pass the limit: rows of the same insert are counted", async () => {
+    const M = await tenant("Many");
+    const many = (n: number, max: string) =>
+      withOrg(app, M.org, async (tx) => {
+        await tx.execute(sql`select set_config('levyrail.max_live_keys', ${max}, true)`);
+        await tx.execute(sql`
+          insert into api_keys (id, org_id, prefix, secret_hash, scopes, agent_id, created_by_user_id)
+          select gen_random_uuid(), ${M.org}::uuid, 'lr_test_many' || lpad(g::text, 4, '0'), ${"d".repeat(64)},
+                 array['actions:write'], ${M.agent}::uuid, ${M.user}::uuid
+          from generate_series(1, ${n}::int) g`);
+      });
+    await expect(many(5, "2")).rejects.toMatchObject({ cause: { code: "LRK01" } });
+    expect(await total(M.org)).toBe(0);
+    await many(2, "2");
+    expect(await total(M.org)).toBe(2);
+    expect((await events(M.org)).map((e) => [e.kind, e.user_id])).toEqual([
+      ["api_key_created", M.user],
+      ["api_key_created", M.user],
+    ]);
+  });
+
+  it("a creator needs the org of the transaction, and READ COMMITTED", async () => {
+    const before = await total(ten.B.org);
+    const row = sql`
+      insert into api_keys (id, org_id, prefix, secret_hash, scopes, agent_id, created_by_user_id)
+      values (gen_random_uuid(), ${ten.B.org}::uuid, 'lr_test_noorg001', ${"e".repeat(64)},
+              array['actions:write'], ${ten.B.agent}::uuid, ${ten.B.user}::uuid)`;
+    // No org in the transaction: the owner (no RLS) is refused by the trigger, the app role by RLS.
+    await expectDbError(
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('levyrail.max_live_keys', '10', true)`);
+        await tx.execute(row);
+      }),
+      /organization of the session only/,
+    );
+    await expectDbError(
+      app.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('levyrail.max_live_keys', '10', true)`);
+        await tx.execute(row);
+      }),
+      /organization of the session only|row-level security/,
+    );
+    for (const isolationLevel of ["repeatable read", "serializable"] as const)
+      await expectDbError(
+        app.transaction(
+          async (tx) => {
+            await tx.execute(sql`select set_config('app.org_id', ${ten.B.org}, true)`);
+            await tx.execute(sql`select set_config('levyrail.max_live_keys', '10', true)`);
+            await tx.execute(row);
+          },
+          { isolationLevel },
+        ),
+        /READ COMMITTED only/,
+      );
+    expect(await total(ten.B.org)).toBe(before);
   });
 
   it("a creator without a readable limit is refused, and nothing is written", async () => {
@@ -338,7 +397,7 @@ describePg("API key creator, revoker, limit and events (0033)", () => {
     expect([row?.userId, row?.createdByUserId]).toEqual([ten.A.user, ten.A.user]);
   });
 
-  it("the creator and the revoker cannot be changed afterwards, by anyone", async () => {
+  it("the creator and the revoker cannot be changed afterwards by any statement, of the app role or the owner", async () => {
     const k = await byPerson("A", 50);
     const s = await byScript("A");
     const attempts = [

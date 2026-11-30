@@ -50,6 +50,10 @@ $$;
 --   3. the transaction names the limit; the org's row is locked (a row lock, held to commit, so
 --      concurrent creates queue here) and the live keys are counted after the lock.
 -- READ COMMITTED only: under an older snapshot the count would miss a key committed since.
+-- Lock order: the organizations row, then api_keys rows. A transaction that both creates a key
+-- with a creator and revokes a key must create first (or two of them can deadlock).
+-- The limit and the attribution are a product rule kept for honest API code, not a boundary
+-- against the app role itself: that role names the limit and may insert a key with no creator.
 CREATE FUNCTION check_api_key_creator() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
