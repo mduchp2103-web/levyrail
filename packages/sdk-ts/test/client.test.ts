@@ -13,6 +13,7 @@ interface Seen {
   readonly method: string;
   readonly headers: Record<string, string>;
   readonly body: string | undefined;
+  readonly redirect: RequestRedirect | undefined;
 }
 type Reply = Response | Error | "hang";
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -46,6 +47,7 @@ function setup(replies: Reply[], over: Partial<ClientOptions> = {}) {
       method: init?.method ?? "GET",
       headers: init?.headers as Record<string, string>,
       body: typeof init?.body === "string" ? init.body : undefined,
+      redirect: init?.redirect,
     });
     const next = queue.shift();
     if (next === undefined) return Promise.reject(new Error("no reply left"));
@@ -399,17 +401,85 @@ describe("what it will send again, and what never", () => {
     expect(seen).toHaveLength(1);
   });
 
-  it("does not say the outcome is unknown when the request carried a key, or was a read", async () => {
+  it("says the outcome is unknown when a create with a key ran out of retries, and gives the key", async () => {
+    // Reversal of an expectation of this unmerged branch ("does not say the outcome is unknown when
+    // the request carried a key"): the independent review showed it was wrong. Three sent attempts
+    // that got no answer leave the outcome unknown whatever the key; the key is what lets the caller
+    // resend safely, so it is handed back.
     const { client } = setup([new TypeError("x"), new TypeError("x"), new TypeError("x")], {
       maxRetries: 2,
     });
     const post = (await client.actions
       .propose(PROPOSE)
       .catch((e: unknown) => e)) as LevyrailNetworkError;
-    expect([post.outcomeUnknown, post.attempts]).toEqual([false, 3]);
+    expect([post.outcomeUnknown, post.attempts, post.idempotencyKey]).toEqual([true, 3, "key-1"]);
+    // resending with that key sends that key
+    const { client: again, seen } = setup([json({ action_id: ID })]);
+    await again.actions.propose(PROPOSE, { idempotencyKey: post.idempotencyKey as string });
+    expect(seen[0]?.headers["Idempotency-Key"]).toBe('"key-1"');
+    // a read has nothing to settle, and no key
     const { client: c2 } = setup([new TypeError("x")], { maxRetries: 0 });
     const get = (await c2.usage.get().catch((e: unknown) => e)) as LevyrailNetworkError;
-    expect(get.outcomeUnknown).toBe(false);
+    expect([get.outcomeUnknown, get.idempotencyKey]).toEqual([false, undefined]);
+  });
+
+  it("calls a bare gateway error on a request that changes state an unknown outcome", async () => {
+    const bad = (status: number) => new Response("gateway", { status });
+    // no key: never resent, and the outcome is unknown
+    for (const status of [500, 502, 503, 504]) {
+      const { client, seen } = setup([bad(status), json({})]);
+      const e = (await client.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailError;
+      expect([e.code, e.status, e.outcomeUnknown, e.idempotencyKey, seen.length]).toEqual([
+        "unknown",
+        status,
+        true,
+        undefined,
+        1,
+      ]);
+    }
+    // a key: resent, and when the retries run out the outcome is still unknown, with the key
+    const { client, seen } = setup([bad(504), bad(504), bad(504)]);
+    const e = (await client.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([e.outcomeUnknown, e.idempotencyKey, e.attempts, seen.length]).toEqual([
+      true,
+      "key-1",
+      3,
+      3,
+    ]);
+    // a bare answer that is not a server error says "not done"; a read has nothing to settle
+    const { client: c2 } = setup([bad(404), bad(502), bad(502), bad(502)]);
+    const notDone = (await c2.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailError;
+    expect(notDone.outcomeUnknown).toBe(false);
+    const read = (await c2.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([read.code, read.status, read.attempts, read.outcomeUnknown]).toEqual([
+      "unknown",
+      502,
+      3,
+      false,
+    ]);
+  });
+
+  it("does not call a problem the API itself answered an unknown outcome, and still hands back the key", async () => {
+    const { client } = setup([
+      problem(503, "service_unavailable", true),
+      problem(503, "service_unavailable", true),
+      problem(503, "service_unavailable", true),
+    ]);
+    const e = (await client.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.outcomeUnknown, e.idempotencyKey, e.attempts]).toEqual([
+      "service_unavailable",
+      false,
+      "key-1",
+      3,
+    ]);
+    // a success whose body cannot be read is done, and the key replays its answer
+    const { client: c2 } = setup([new Response("<html>", { status: 201 })]);
+    const bad = (await c2.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([bad.code, bad.outcomeUnknown, bad.idempotencyKey]).toEqual([
+      "invalid_response",
+      false,
+      "key-1",
+    ]);
   });
 
   it("never retries a problem that is not retryable", async () => {
@@ -443,11 +513,15 @@ describe("what it will send again, and what never", () => {
     const e = (await c2.usage.get().catch((x: unknown) => x)) as LevyrailError;
     expect([e.code, e.retryAfterSeconds, e.attempts]).toEqual(["rate_limited", 3600, 1]);
     expect([seen.length, s2.length]).toEqual([1, 0]);
-    // a Retry-After that is not whole seconds is ignored, and the back-off applies
-    const odd = limited("Wed, 21 Oct 2026 07:28:00 GMT");
-    const { client: c3, slept: s3 } = setup([odd, json({})]);
+    // Reversal of an expectation of this unmerged branch ("a Retry-After that is not whole seconds is
+    // ignored, and the back-off applies"): the independent review showed it retried sooner than the
+    // server asked. An HTTP-date is read; what cannot be read ends the retrying (see the group below).
+    const at = Date.parse("2026-12-01T10:00:00Z");
+    const { client: c3, slept: s3 } = setup([limited("Tue, 01 Dec 2026 10:00:03 GMT"), json({})], {
+      now: () => at,
+    });
     await c3.usage.get();
-    expect(s3).toHaveLength(1);
+    expect(s3).toEqual([3000]);
   });
 
   it("retries a bare gateway error on a read, and stops after maxRetries", async () => {
@@ -470,5 +544,238 @@ describe("what it will send again, and what never", () => {
     const { client: c2 } = setup(["hang"], { timeoutMs: 5, maxRetries: 0 });
     const e = (await c2.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailNetworkError;
     expect([e.timedOut, e.outcomeUnknown]).toEqual([true, true]);
+  });
+});
+
+describe("review: Retry-After that is a date, or cannot be read", () => {
+  const limited = (retryAfter: string) =>
+    new Response(
+      JSON.stringify({ type: "t", title: "t", status: 429, code: "rate_limited", retryable: true }),
+      {
+        status: 429,
+        headers: { "Content-Type": "application/problem+json", "Retry-After": retryAfter },
+      },
+    );
+  const at = Date.parse("2026-12-01T10:00:00Z");
+
+  it("waits until an HTTP date, rounded up to a whole second, and not at all for a date that has passed", async () => {
+    for (const [header, waited] of [
+      ["Tue, 01 Dec 2026 10:00:03 GMT", 3000],
+      ["Tue, 01 Dec 2026 10:00:00 GMT", 0],
+      ["Tue, 01 Dec 2026 09:59:00 GMT", 0],
+      ["Mon, 30 Nov 2026 10:00:00 GMT", 0],
+    ] as const) {
+      const { client, slept } = setup([limited(header), json({})], { now: () => at });
+      await client.usage.get();
+      expect(slept, header).toEqual([waited]);
+    }
+    // 1.5 s ahead is 2 s
+    const { client, slept } = setup([limited("Tue, 01 Dec 2026 10:00:02 GMT"), json({})], {
+      now: () => at + 500,
+    });
+    await client.usage.get();
+    expect(slept).toEqual([2000]);
+  });
+
+  it("leaves a date further away than the longest wait to the caller, with the seconds it asked", async () => {
+    const { client, seen } = setup([limited("Tue, 01 Dec 2026 11:00:00 GMT"), json({})], {
+      now: () => at,
+    });
+    const e = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([e.retryAfterSeconds, seen.length]).toEqual([3600, 1]);
+  });
+
+  it("does not retry on its own when Retry-After is there and cannot be read", async () => {
+    for (const header of [
+      "soon",
+      "",
+      "-1",
+      "1.5",
+      "1e3",
+      "1234567890",
+      "Tuesday, 01-Dec-26 10:00:03 GMT",
+      "Tue Dec  1 10:00:03 2026",
+      "Tue, 01 Dec 2026 10:00:03 PST",
+      "Tue, 31 Feb 2026 10:00:03 GMT",
+      "Tue, 01 Dec 2026 25:00:03 GMT",
+    ]) {
+      const { client, seen, slept } = setup([limited(header), json({})], { now: () => at });
+      const e = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+      expect([e.code, e.retryAfterSeconds, seen.length, slept.length], header).toEqual([
+        "rate_limited",
+        undefined,
+        1,
+        0,
+      ]);
+    }
+    // and a bare gateway answer the same
+    const { client, seen } = setup(
+      [new Response("x", { status: 503, headers: { "Retry-After": "soon" } }), json({})],
+      { now: () => at },
+    );
+    await expect(client.usage.get()).rejects.toBeInstanceOf(LevyrailError);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("keeps whole seconds as they were, with spaces around them", async () => {
+    const { client, slept } = setup([limited(" 4 "), json({})]);
+    await client.usage.get();
+    expect(slept).toEqual([4000]);
+  });
+});
+
+describe("review: a request is never sent to a place the caller did not name", () => {
+  it("asks fetch not to follow a redirect, and refuses one, whatever the method and the key", async () => {
+    const moved = (status: number) =>
+      new Response(null, { status, headers: { Location: "/v1/kill-switch" } });
+    for (const status of [300, 301, 302, 303, 307, 308, 399]) {
+      const { client, seen } = setup([moved(status), json({})]);
+      const e = (await client.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+      expect([e.code, e.status, e.retryable, e.outcomeUnknown, e.attempts]).toEqual([
+        "unexpected_redirect",
+        status,
+        false,
+        false,
+        1,
+      ]);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.redirect).toBe("manual");
+    }
+    // a browser's "manual" answer is opaque: a status of 0, and the same refusal
+    const opaque = {
+      type: "opaqueredirect",
+      status: 0,
+      ok: false,
+      headers: new Headers(),
+      text: () => Promise.resolve(""),
+    } as unknown as Response;
+    const { client, seen } = setup([opaque, json({})]);
+    const e = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.status, seen.length]).toEqual(["unexpected_redirect", 0, 1]);
+    // every request, read or not, asks the same
+    const { client: c2, seen: s2 } = setup([json({}), json({})]);
+    await c2.usage.get();
+    await c2.actions.cancel(ID);
+    expect(s2.map((s) => s.redirect)).toEqual(["manual", "manual"]);
+  });
+
+  it("refuses an id that is not a UUID before sending anything: no dot segment leaves its route", async () => {
+    type C = ReturnType<typeof setup>["client"];
+    const calls: ((c: C, id: string) => Promise<unknown>)[] = [
+      (c: ReturnType<typeof setup>["client"], id: string) => c.actions.get(id),
+      (c: ReturnType<typeof setup>["client"], id: string) => c.actions.receipt(id),
+      (c: ReturnType<typeof setup>["client"], id: string) => c.actions.cancel(id),
+      (c: ReturnType<typeof setup>["client"], id: string) =>
+        c.actions.decide(id, { decision: "approve", snapshot_hash: "a".repeat(64) }),
+      (c: ReturnType<typeof setup>["client"], id: string) => c.actions.issueExecutionToken(id),
+      (c: ReturnType<typeof setup>["client"], id: string) =>
+        c.actions.reportResult(id, { outcome: "succeeded", token: "t" } as never),
+      (c: ReturnType<typeof setup>["client"], id: string) =>
+        c.actions.resolveUnknown(id, { resolution: "confirmed_executed" } as never),
+    ];
+    for (const id of [
+      "..",
+      ".",
+      "",
+      "a/b",
+      "x?y=1",
+      "%2e%2e",
+      " ",
+      ID + "/..",
+      "../" + ID,
+      ID.slice(1),
+      ID.replace(/-/g, ""),
+      "01900000-0000-7000-8000-00000000000g",
+    ]) {
+      for (const call of calls) {
+        const { client, seen } = setup([json({})]);
+        await expect(
+          Promise.resolve().then(() => call(client, id)),
+          JSON.stringify(id),
+        ).rejects.toBeInstanceOf(TypeError);
+        expect(seen).toHaveLength(0);
+      }
+    }
+    // a UUID in either case is an id
+    const hex = "0190000a-aaaa-7bbb-8ccc-00000000000d";
+    const { client, seen } = setup([json({}), json({})]);
+    await client.actions.get(hex.toUpperCase());
+    await client.actions.get(hex);
+    expect(seen.map((s) => s.url.split("/").pop())).toEqual([hex.toUpperCase(), hex]);
+  });
+});
+
+describe("review: a server that repeats itself does not keep the SDK looping", () => {
+  const page = (data: number[], next_cursor: string | null) => json({ data, next_cursor });
+
+  it("stops at a cursor it has already followed, after handing over what the pages held", async () => {
+    const { client, seen } = setup([page([1], "c1"), page([2], "c1"), page([3], "c1")]);
+    const got: unknown[] = [];
+    const run = async () => {
+      for await (const a of client.actions.listAll()) got.push(a);
+    };
+    const e = (await run().catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.retryable]).toEqual(["invalid_response", false]);
+    expect(got).toEqual([1, 2]);
+    expect(seen).toHaveLength(2);
+  });
+
+  it("stops at an empty cursor, which is not the end and not a page", async () => {
+    const { client, seen } = setup([page([1], ""), page([2], null)]);
+    const run = async () => {
+      for await (const a of client.actions.listAll()) expect(a).toBeDefined();
+    };
+    const e = (await run().catch((x: unknown) => x)) as LevyrailError;
+    expect(e.code).toBe("invalid_response");
+    expect(seen).toHaveLength(1);
+  });
+});
+
+describe("review: options that would make it resend without end", () => {
+  it("refuses a retry count, a wait or a timeout that is not a sensible number", () => {
+    const make = (over: Partial<ClientOptions>) => () => setup([], over);
+    for (const maxRetries of [Number.NaN, Infinity, -1, 1.5, 11, "2" as never])
+      expect(make({ maxRetries }), String(maxRetries)).toThrow(TypeError);
+    for (const maxWaitMs of [Number.NaN, Infinity, -1, "5" as never])
+      expect(make({ maxWaitMs }), String(maxWaitMs)).toThrow(TypeError);
+    for (const timeoutMs of [Number.NaN, Infinity, -1, 0, "5" as never])
+      expect(make({ timeoutMs }), String(timeoutMs)).toThrow(TypeError);
+    // the edges that are fine
+    expect(make({ maxRetries: 0, maxWaitMs: 0, timeoutMs: 1 })).not.toThrow();
+    expect(make({ maxRetries: 10 })).not.toThrow();
+  });
+});
+
+describe("review: an answer that is too big is not read into memory without end", () => {
+  it("refuses a body over 1 MiB, by its length or by what was read, and says the request was answered", async () => {
+    const big = "x".repeat(1_048_577);
+    const { client } = setup([
+      new Response(big, { status: 500 }),
+      new Response("{}", { status: 200, headers: { "Content-Length": "2000000" } }),
+      new Response(JSON.stringify({ filler: big }), { status: 200 }),
+    ]);
+    for (const status of [500, 200, 200]) {
+      const e = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+      expect([e.code, e.status, e.retryable]).toEqual(["invalid_response", status, false]);
+    }
+    // a body that is too big says the same as any gateway answer about a request that changes state
+    const huge = (status: number) => new Response(big, { status });
+    const { client: c3 } = setup([huge(502), huge(200), huge(404)]);
+    const flags: boolean[] = [];
+    for (let i = 0; i < 3; i++) {
+      const e = (await c3.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailError;
+      flags.push(e.outcomeUnknown);
+    }
+    expect(flags).toEqual([true, false, false]);
+    // a declared length of exactly 1 MiB is not too big
+    const { client: c4 } = setup([
+      new Response("{}", { status: 200, headers: { "Content-Length": "1048576" } }),
+    ]);
+    expect(await c4.usage.get()).toEqual({});
+    // a body of exactly 1 MiB is read
+    const exact = JSON.stringify({ filler: "y".repeat(1_048_576 - 13) });
+    expect(exact.length).toBe(1_048_576);
+    const { client: c2 } = setup([new Response(exact, { status: 200 })]);
+    expect(await c2.usage.get()).toMatchObject({ filler: expect.any(String) as string });
   });
 });

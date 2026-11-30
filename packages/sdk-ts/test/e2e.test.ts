@@ -172,6 +172,50 @@ describe("the retry rule against a server that really fails", () => {
     expect((await client.actions.get(a.action_id)).status.authorization).toBe("PENDING");
   });
 
+  it("resends a proposal whose answer was lost after the work was done, with the same key: one action", async () => {
+    // The server commits, then the connection dies: the client cannot tell. The key makes the
+    // resend safe, and the server answers it with the action it already made (hard rule 5).
+    const before = mock.actions.size;
+    mock.inject({ match: /POST \/v1\/actions$/, fault: "drop_after" });
+    const a = await agent().actions.propose(proposal("answer lost"));
+    expect(mock.actions.size).toBe(before + 1);
+    const posts = mock.requests.filter((r) => r.method === "POST");
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.headers["idempotency-key"]).toBe(posts[0]?.headers["idempotency-key"]);
+    expect([...mock.actions.keys()]).toContain(a.action_id);
+  });
+
+  it("hands back the key when a proposal never gets an answer, and the key replays the action", async () => {
+    const before = mock.actions.size;
+    mock.inject({ match: /POST \/v1\/actions$/, fault: "drop_after", times: 2 });
+    const client = agent({ maxRetries: 1 });
+    const body = proposal("never answered"); // the same body again: that is what a resend is
+    const e = (await client.actions.propose(body).catch((x: unknown) => x)) as LevyrailNetworkError;
+    expect(e).toBeInstanceOf(LevyrailNetworkError);
+    expect([e.outcomeUnknown, e.attempts]).toEqual([true, 2]);
+    expect(e.idempotencyKey).toBeDefined();
+    expect(mock.actions.size).toBe(before + 1); // done, and nobody was told
+    // Resending with the key the error carries gives the action that exists, not a second one.
+    const same = await client.actions.propose(body, {
+      idempotencyKey: e.idempotencyKey as string,
+    });
+    expect(mock.actions.size).toBe(before + 1);
+    expect([...mock.actions.keys()]).toContain(same.action_id);
+  });
+
+  it("does not resend a cancel whose answer was lost after it was done: reading shows it", async () => {
+    const client = agent();
+    const a = await client.actions.propose(proposal("cancelled, answer lost"));
+    mock.requests.length = 0;
+    mock.inject({ match: /POST \/v1\/actions\/[^/]+\/cancel/, fault: "drop_after" });
+    const e = (await client.actions
+      .cancel(a.action_id)
+      .catch((x: unknown) => x)) as LevyrailNetworkError;
+    expect([e.outcomeUnknown, e.attempts, e.idempotencyKey]).toEqual([true, 1, undefined]);
+    expect(mock.requests.filter((r) => r.path.endsWith("/cancel"))).toHaveLength(1);
+    expect((await client.actions.get(a.action_id)).status.authorization).toBe("CANCELLED");
+  });
+
   it("times out a slow answer and reports it as a timeout", async () => {
     mock.inject({ match: /GET \/v1\/usage/, fault: "slow", times: 2 });
     const e = (await agent({ timeoutMs: 100, maxRetries: 1 })

@@ -31,16 +31,29 @@ try {
   carries an `Idempotency-Key` (made for you, or `{ idempotencyKey }`), the **same** on every attempt,
   so a resend is safe. A quote or a backslash in a key is escaped for you.
 - A call that changes state and has no key (`cancel`, `decide`, `resolveUnknown`, `policy.publish`,
-  `killSwitch.set`) is **never** resent. If no answer arrived, `outcomeUnknown` is `true`: read the
-  result, do not repeat the call.
-- It waits exactly `Retry-After`; a wait longer than `maxWaitMs` (a daily quota asks for hours) is
-  left to you (`error.retryAfterSeconds`).
+  `killSwitch.set`) is **never** resent.
+- **No answer is an unknown outcome**, with or without a key: after a network error or a timeout of
+  a call that changes state, `outcomeUnknown` is `true`, because the server may have done it. A
+  bare gateway error (a 5xx with no problem body from the API) is the same. If the call carried a
+  key, the error hands it back as `idempotencyKey`: resend **with that key**
+  (`actions.propose(body, { idempotencyKey: e.idempotencyKey })`) and the server answers with what it
+  already did, never a second action. A call with no key is settled by reading, not by repeating it.
+- It waits exactly `Retry-After` (whole seconds, or an HTTP date); a wait longer than `maxWaitMs` (a
+  daily quota asks for hours) is left to you (`error.retryAfterSeconds`). A `Retry-After` it cannot
+  read ends the retrying: it never retries sooner than the server meant.
+- It never follows a redirect (the API does not redirect; a redirect would carry your key and your
+  request somewhere you did not name): `LevyrailError` with code `unexpected_redirect`.
+- An id is a UUID: `actions.get("../x")` throws a `TypeError` before anything is sent.
+- `actions.listAll` stops with `invalid_response` if the server repeats a cursor or sends an empty one.
+- An answer over 1 MiB is not read (`invalid_response`).
 
-`tests/contract/vectors/retry.json` lists every case of that rule; this SDK and the Python one pass
-all of them.
+`tests/contract/vectors/retry.json` lists every case of that rule, and `retry-after.json` how the
+header is read; this SDK and the Python one pass all of them.
 
 ## Options
 
-`createClient({ apiKey, baseUrl, fetch, maxRetries = 2, maxWaitMs = 10_000, timeoutMs = 30_000 })`.
+`createClient({ apiKey, baseUrl, fetch, maxRetries = 2, maxWaitMs = 10_000, timeoutMs = 30_000 })`:
+`maxRetries` is a whole number from 0 to 10, the two times are finite numbers of milliseconds
+(`timeoutMs` at least 1); anything else throws a `TypeError`.
 Test it without the real API: `pnpm exec tsx tests/contract/mock/cli.ts` prints the URL of a mock
 that speaks the same routes (keys `lr_test_agent_<8+>` and `lr_test_human_<8+>`).
