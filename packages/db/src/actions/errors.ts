@@ -8,7 +8,9 @@ export type ActionErrorCode =
   | "snapshot_mismatch"
   | "not_pending"
   | "expired"
-  | "too_late";
+  | "too_late"
+  /** The org's daily action quota is used up (ADR-005 §2.10). */
+  | "quota_exceeded";
 
 export class ActionError extends Error {
   override readonly name = "ActionError";

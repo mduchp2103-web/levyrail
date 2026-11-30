@@ -29,6 +29,11 @@ export interface ApiDeps {
   readonly cmsReader?: CmsReader;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
+  /**
+   * Actions an org may create per UTC day (ADR-005 §2.10; `LEVYRAIL_FREE_DAILY_ACTIONS` at
+   * wiring). Default 100, the ADR's default: an unset value never means "no quota".
+   */
+  readonly dailyActionLimit?: number;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
 }

@@ -38,6 +38,9 @@ import { problemResponse } from "../problems.js";
 
 const MAX_BODY = 512 * 1024;
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+/** ADR-005 §2.10: the default of `LEVYRAIL_FREE_DAILY_ACTIONS`. */
+export const DEFAULT_DAILY_ACTIONS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
@@ -148,6 +151,10 @@ const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
 
 export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const now = () => (deps.now ?? (() => new Date()))();
+  const dailyActionLimit = deps.dailyActionLimit ?? DEFAULT_DAILY_ACTIONS;
+  if (!Number.isInteger(dailyActionLimit) || dailyActionLimit < 0 || dailyActionLimit > 1_000_000) {
+    throw new RangeError("dailyActionLimit must be an integer from 0 to 1 000 000");
+  }
 
   // 2.1 Open a workflow (agent key, workflows:write, Idempotency-Key required).
   app.post("/v1/workflows", requireScope(deps, "workflows:write"), async (c) => {
@@ -205,6 +212,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
             content: body.content,
             expiresAt: new Date(body.expires_at),
             maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+            dailyActionLimit,
           },
           t,
         );
@@ -235,6 +243,21 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
       if (e.code === "expired") return fail(c, "invalid_expiry");
       if (e.code === "draft_not_editable") return fail(c, "draft_not_editable");
+      if (e.code === "quota_exceeded") {
+        // Nothing was written (the transaction rolled back). The day is the UTC day of the
+        // database; the header is the API clock's distance to the next UTC midnight, at least 1.
+        const at = now().getTime();
+        const seconds = Math.max(
+          1,
+          Math.ceil((Math.floor(at / DAY_MS) * DAY_MS + DAY_MS - at) / 1000),
+        );
+        return problemResponse(
+          c,
+          "quota_exceeded",
+          { detail: "The daily action quota of this organization is used up." },
+          { "Retry-After": String(seconds) },
+        );
+      }
       throw e;
     }
   });

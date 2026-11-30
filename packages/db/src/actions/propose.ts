@@ -7,6 +7,7 @@ import {
 } from "@levyrail/contracts";
 import { uuidv7 } from "@levyrail/contracts";
 import { and, eq } from "drizzle-orm";
+import { takeActionQuota } from "../api/limits.js";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, cmsDrafts, cmsSites, workflows } from "../schema.js";
 import { ActionError } from "./errors.js";
@@ -24,6 +25,13 @@ export interface ProposeInput {
    * after the replay lookup, so a replay answers with the original action whatever it sends.
    */
   readonly maxExpiresAt?: Date;
+  /**
+   * The org's daily action quota (ADR-005 §2.10): at most this many actions created per UTC day.
+   * One unit is taken with the action row, in the same nested transaction, so a replay, a raced
+   * replay and a refused proposal cost nothing. Omitted: no quota is applied (callers that are
+   * not the API's propose route, e.g. fixtures).
+   */
+  readonly dailyActionLimit?: number;
 }
 
 export interface ProposedAction {
@@ -118,6 +126,14 @@ export async function proposeAction(
   const id = uuidv7();
   try {
     await db.transaction(async (tx) => {
+      // Immediately before the insert, inside its savepoint (packages/db/src/api/limits.ts): the
+      // unit and the action row commit or roll back together.
+      if (
+        input.dailyActionLimit !== undefined &&
+        !(await takeActionQuota(tx, input.dailyActionLimit))
+      ) {
+        throw new ActionError("quota_exceeded", "the daily action quota of this org is used up");
+      }
       await tx.insert(actions).values({
         id,
         orgId: principal.orgId,
@@ -143,6 +159,8 @@ export async function proposeAction(
       });
     });
   } catch (e) {
+    // Also after a full quota: a raced replay waited behind the request that took the last unit
+    // and created the action, and must answer with that action, not with 429.
     const again = await replay();
     if (again !== undefined) return again;
     throw e;
