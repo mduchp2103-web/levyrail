@@ -39,6 +39,10 @@ const EvidenceUrl = z
   .regex(/^https?:\/\/[^/?#@\s]+(\/[^?#\s]*)?$/);
 const StatusCode = z.number().int().min(100).max(599);
 
+/** An answer states its times in UTC (spec §1.5), the evidence's too. */
+const RestReadback = RestReadbackEvidence.extend({ fetched_at: OutRfc3339 });
+const PublicUrl = PublicUrlEvidence.extend({ fetched_at: OutRfc3339 });
+
 /**
  * Evidence of `http_check` (docs/lev-013/spec.md §5): the read of one public URL. No body and no
  * expected text; `checks` is null per expectation that was not declared.
@@ -75,6 +79,9 @@ export const HttpCheckEvidence = z
         "http_error",
         "transport",
         "invalid_url",
+        // a stored value this contract does not know is shown as this, never copied (like the
+        // other two checks): a new kind of error is then not a new enum value
+        "unrecognised",
       ])
       .nullable(),
   })
@@ -94,24 +101,42 @@ const resultOf = <C extends string, E extends z.ZodType>(check: C, evidence: E) 
     .strict();
 
 /**
- * A pass needs a read that finished without an error and met every declared expectation; a fail
- * only positive evidence: the expected status, and a declared body check that did not match
- * (docs/lev-013/spec.md §5, ADR-001c §3). Everything else is unknown.
+ * `http_check` (docs/lev-013/spec.md §5, ADR-001c §3). A pass is a read that finished without an
+ * error, saw the status that was **expected** (the status check is always declared) and met every
+ * body check that was declared, and only those: a check that was not declared is null. A fail is
+ * only positive evidence: the expected status, and a declared body check that did not match.
+ * Everything else is unknown. The status check says what the read saw: true exactly when the
+ * status was the expected one.
  */
 const httpCheckResult = resultOf("http_check", HttpCheckEvidence).superRefine((r, ctx) => {
-  const { checks, error } = r.evidence;
-  const declared = [checks.status, checks.body_contains, checks.body_sha256];
-  if (r.result === "pass" && (error !== null || declared.some((c) => c === false)))
-    ctx.addIssue({
-      code: "custom",
-      message: "a pass has no error and no failed expectation",
-      path: ["result"],
-    });
+  const e = r.evidence;
+  const fail = (path: string[], message: string) => {
+    ctx.addIssue({ code: "custom", message, path: ["evidence", ...path] });
+  };
+  if (
+    e.http_status !== null &&
+    e.checks.status !== null &&
+    e.checks.status !== (e.http_status === e.expected.status)
+  )
+    fail(
+      ["checks", "status"],
+      "the status check is true exactly when the status was the expected one",
+    );
+  if (r.result === "pass") {
+    if (e.error !== null) fail(["error"], "a pass has no error");
+    if (e.checks.status !== true) fail(["checks", "status"], "a pass saw the expected status");
+    if (e.http_status === null || e.final_url === null || e.address_class === null)
+      fail(["http_status"], "a pass read a page: a status, a final URL and an address class");
+    for (const check of ["body_contains", "body_sha256"] as const) {
+      if (e.expected[check] ? e.checks[check] !== true : e.checks[check] !== null)
+        fail(["checks", check], "a pass met every body check that was declared, and only those");
+    }
+  }
   if (
     r.result === "fail" &&
-    (error !== null ||
-      checks.status !== true ||
-      (checks.body_contains !== false && checks.body_sha256 !== false))
+    (e.error !== null ||
+      e.checks.status !== true ||
+      (e.checks.body_contains !== false && e.checks.body_sha256 !== false))
   )
     ctx.addIssue({
       code: "custom",
@@ -121,9 +146,44 @@ const httpCheckResult = resultOf("http_check", HttpCheckEvidence).superRefine((r
     });
 });
 
+/** `rest_readback` (docs/lev-003/spec.md §3): a pass has no error and every check true. */
+const restReadbackResult = resultOf("rest_readback", RestReadback).superRefine((r, ctx) => {
+  const { checks, error } = r.evidence;
+  if (
+    r.result === "pass" &&
+    (error !== null || checks === null || !(checks.post_id && checks.published && checks.content))
+  )
+    ctx.addIssue({
+      code: "custom",
+      message: "a pass has no error and every check true",
+      path: ["result"],
+    });
+});
+
+/** `public_url`: a pass has no error, a 2xx page, both markers true and an address class. */
+const publicUrlResult = resultOf("public_url", PublicUrl).superRefine((r, ctx) => {
+  const e = r.evidence;
+  if (
+    r.result === "pass" &&
+    (e.error !== null ||
+      e.http_status === null ||
+      e.http_status < 200 ||
+      e.http_status > 299 ||
+      e.markers === null ||
+      e.markers.postid_class !== true ||
+      !e.markers.title ||
+      e.address_class === null)
+  )
+    ctx.addIssue({
+      code: "custom",
+      message: "a pass has no error, a 2xx page, both markers true and an address class",
+      path: ["result"],
+    });
+});
+
 const VerificationResult = z.discriminatedUnion("check", [
-  resultOf("rest_readback", RestReadbackEvidence),
-  resultOf("public_url", PublicUrlEvidence),
+  restReadbackResult,
+  publicUrlResult,
   httpCheckResult,
 ]);
 
@@ -176,10 +236,24 @@ const Policy = z.union([
       // every matching rule, and a document has at most 100 rules (docs/lev-012/spec-policy-evaluator.md §2)
       matched_rules: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)).max(100),
       document_hash: Hash,
+      /** A stored version that could not be read is a DENY, and says so (ADR-008 §2.3). */
+      reason: z.literal("policy_unreadable").optional(),
     })
     .strict()
     .refine((p) => new Set(p.matched_rules).size === p.matched_rules.length, {
       message: "a rule matched once",
+      path: ["matched_rules"],
+    })
+    .refine(
+      (p) => p.reason === undefined || (p.decision === "DENY" && p.matched_rules.length === 0),
+      {
+        message: "only a DENY that read no rule says its document was unreadable",
+        path: ["reason"],
+      },
+    )
+    // the default of a policy is never ALLOW (ADR-008 §2.3), so an ALLOW is a rule's
+    .refine((p) => p.decision !== "ALLOW" || p.matched_rules.length > 0, {
+      message: "an ALLOW is decided by a rule, so a rule is named",
       path: ["matched_rules"],
     }),
 ]);
@@ -188,7 +262,7 @@ const Approval = z
   .object({
     decision: z.enum(["approve", "reject"]),
     snapshot_hash: Hash,
-    approver: z.object({ user_id: Uuid, display_name: z.string() }).strict(),
+    approver: z.object({ user_id: Uuid, display_name: z.string().min(1).max(200) }).strict(),
     decided_at: OutRfc3339,
   })
   .strict();
@@ -200,11 +274,16 @@ const Event = z
     from: z.string().min(1),
     to: z.string().min(1),
     actor: z.object({ kind: z.enum(["user", "agent", "system"]), id: Uuid.nullable() }).strict(),
-    source: z.string().min(1),
-    reason: z.string().nullable(),
+    source: z.string().min(1).max(64),
+    reason: z.string().max(500).nullable(),
     occurred_at: OutRfc3339,
   })
-  .strict();
+  .strict()
+  // a person has an id; the system and the key of an agent may have none to show
+  .refine((e) => e.actor.kind !== "user" || e.actor.id !== null, {
+    message: "an event of a person names the person",
+    path: ["actor", "id"],
+  });
 
 export const ActionReceiptV1 = z
   .object({
@@ -269,6 +348,16 @@ export const ActionReceiptV1 = z
     verification: z
       .object({
         status: z.enum(VERIFICATION_STATUS_VALUES),
+        /**
+         * The checks that were planned for what was approved (migration 0015, docs/lev-013/spec.md
+         * §5a): the two WordPress checks for a managed action, those of the adapter's plan for a
+         * delegated one. Empty: this action cannot be verified. `VERIFIED` is every one of them
+         * passing.
+         */
+        planned_checks: z
+          .array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/))
+          .max(8)
+          .refine((c) => new Set(c).size === c.length, { message: "a check is planned once" }),
         /** The rows the latest verification cites, by check then result id; empty before one. */
         results: z.array(VerificationResult).max(50),
       })
@@ -286,6 +375,8 @@ export const ActionReceiptV1 = z
     // The shape of the action follows its mode (ADR-006 §2.7, ADR-007 §2.2).
     if (r.target.kind === "cms_post" && r.execution_mode !== "managed")
       fail(["execution_mode"], "an action with a CMS target is managed");
+    if ((r.target.kind === "cms_post") !== (r.type === "cms.publish_post"))
+      fail(["type"], "a CMS target is the target of cms.publish_post, and of no other action");
     if (r.execution_mode === "delegated") {
       if (r.workflow_id !== null) fail(["workflow_id"], "a delegated action has no workflow");
       if (r.execution.attempts.length > 0)
@@ -311,13 +402,77 @@ export const ActionReceiptV1 = z
     )
       fail(["authorization", "approval", "snapshot_hash"], "the approval is of this snapshot");
 
+    // What authorizes an action, and what an authorization lets happen (ADR-008 §2.2, 0028):
+    // AUTHORIZED rests on an approve row of this snapshot or on a recorded ALLOW, never on neither.
+    const { status: authz, approval } = r.authorization;
+    const exec = r.execution.status;
+    // (an approval exists only for a REQUIRE_APPROVAL, and it is an `approve` unless REJECTED)
+    if (
+      (authz === "AUTHORIZED" || authz === "INVALIDATED") &&
+      decision !== "ALLOW" &&
+      approval === null
+    )
+      fail(
+        ["authorization", "status"],
+        "AUTHORIZED rests on an approve row of this snapshot, or on a policy ALLOW and no person",
+      );
+    if ((authz === "REJECTED") !== (approval?.decision === "reject"))
+      fail(["authorization", "status"], "an action is REJECTED exactly when a person rejected it");
+    if (authz === "PENDING" && (decision !== "REQUIRE_APPROVAL" || approval !== null))
+      fail(["authorization", "status"], "PENDING waits for a person who has not answered");
+    if (exec !== "NOT_STARTED" && exec !== "QUEUED" && authz !== "AUTHORIZED")
+      fail(["execution", "status"], "an action executes only while it is AUTHORIZED");
+    // Nothing is closed before an outcome, and nothing is held for an action that was refused or
+    // withdrawn before it ran (hard rule 7).
+    const running =
+      (authz === "PENDING" || authz === "AUTHORIZED") &&
+      !["SUCCEEDED", "FAILED", "UNKNOWN"].includes(exec);
+    if (running && r.execution.closed_at !== null)
+      fail(["execution", "closed_at"], "an action that is still open is not closed");
+    if (
+      ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"].includes(authz) &&
+      (exec === "NOT_STARTED" || exec === "QUEUED")
+    )
+      r.cost.lines.forEach((line, i) => {
+        if (line.cost_status === "RESERVED" || line.cost_status === "PENDING")
+          fail(
+            ["cost", "lines", i, "cost_status"],
+            "nothing is held for an action that did not run",
+          );
+      });
+
+    // The customer's report and the token of a delegated action (ADR-007 §2.3, §2.5, §4.7).
+    const { report, token } = r.execution;
+    if (r.execution_mode === "delegated") {
+      if (exec !== "NOT_STARTED" && exec !== "QUEUED" && token === null)
+        fail(["execution", "token"], "an action that started was given its token");
+      if (token !== null && exec === "NOT_STARTED")
+        fail(["execution", "token"], "the token is issued as the action starts");
+      if (report !== null && token === null)
+        fail(["execution", "report"], "a report is made with the token");
+    }
+    if (report !== null) {
+      // Levyrail did not see it: the customer said so. After the report only a person's
+      // resolution of an `unknown` changes the status (§4.7), and never to `observed`.
+      if (r.evidence_level === "observed")
+        fail(["evidence_level"], "a result the customer reported was not observed by Levyrail");
+      const settled = {
+        succeeded: ["SUCCEEDED"],
+        failed: ["FAILED"],
+        unknown: ["UNKNOWN", "SUCCEEDED", "FAILED"],
+      }[report.outcome];
+      if (!report.late && !settled.includes(exec))
+        fail(["execution", "status"], "the status is the outcome the customer reported");
+    }
+
     // The axes and the evidence level (rule 6, ADR-007 §2.8).
     for (const p of evidenceProblems(
       { execution: r.execution.status, verification: r.verification.status },
       r.evidence_level,
+      ["verification", "status"],
     ))
       fail(p.path, p.message);
-    const { status, results } = r.verification;
+    const { status, results, planned_checks } = r.verification;
     if (status === "NOT_CHECKED" && results.length > 0)
       fail(["verification", "results"], "nothing was checked, so there is nothing to show");
     if (status === "VERIFIED" && (results.length === 0 || results.some((x) => x.result !== "pass")))
@@ -325,6 +480,17 @@ export const ActionReceiptV1 = z
         ["verification", "results"],
         "VERIFIED rests on stored passing evidence, and only on that",
       );
+    // VERIFIED is every planned check passing (migration 0015, docs/lev-013/spec.md §5a): a pass of
+    // a check that was not planned does not count, and a plan of none cannot be verified.
+    if (status === "VERIFIED") {
+      const passed = new Set<string>(
+        results.filter((x) => x.result === "pass").map((x) => x.check),
+      );
+      if (planned_checks.length === 0 || planned_checks.some((c) => !passed.has(c)))
+        fail(["verification", "planned_checks"], "VERIFIED is every planned check passing");
+    }
+    if (new Set(results.map((x) => x.result_id)).size !== results.length)
+      fail(["verification", "results"], "a result is shown once");
     if (status === "FAILED" && !results.some((x) => x.result === "fail"))
       fail(["verification", "results"], "FAILED rests on a failing result");
     if (status === "UNKNOWN" && results.some((x) => x.result === "fail"))
