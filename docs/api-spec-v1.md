@@ -18,15 +18,24 @@
 Every endpoint carries one status. The same value is written into OpenAPI as
 `x-levyrail-status` on every operation.
 
-| Status        | Meaning                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                                                                                                   |
-| `planned`     | Documented here and in `openapi.json`, but there is no route yet. It answers 404 until its ticket merges.                                                                             |
-| `internal`    | Not part of the agent-facing surface: the managed WordPress demo, and the dashboard-only routes of §6 (magic link, session, API keys, publication). SDKs and templates do not use it. |
+| Status        | Meaning                                                                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                                                                                   |
+| `planned`     | Documented here and in `openapi.json`, but there is no route yet. It answers 404 until its ticket merges.                                                             |
+| `internal`    | Not part of the agent-facing surface: the managed WordPress demo (`POST /v1/workflows` and the managed body of `POST /v1/actions`). SDKs and templates do not use it. |
+
+The dashboard's own routes of §6 (magic link, session, API keys, publication) carry **both** a
+status of their life cycle (`implemented` once there is a route, `planned` before) **and**
+`x-levyrail-audience: dashboard`. The audience is not a status: a route that is `planned` today
+and a dashboard route cannot become `internal` after the freeze (§1.9: a changed status is a
+breaking change), so it is marked a dashboard route from the start.
+
+`POST /v1/actions` is `planned` although a route exists: only the managed body of the demo runs
+(`internal`); the delegated body of §4.1 is the public operation, and it is not there yet.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
-OpenAPI document: operations and request variants marked `internal` are removed first. The
-dashboard may still call `internal` operations.
+OpenAPI document: operations marked `x-levyrail-audience: dashboard`, operations and request
+variants marked `internal` are removed first. The dashboard may still call them.
 
 Names, paths and fields of `planned` endpoints are **proposals by C3** until the ADR or spec that
 owns them is merged. Where this file and such an ADR differ, the ADR wins and this file is fixed in
@@ -234,13 +243,13 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
 | `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `planned`     | C2 · ADR-005 §2.10 (§6.5)           |
-| `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
+| `POST /v1/auth/magic-link`                      | none    | –                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
-| `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
-| `DELETE /v1/session`                            | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
-| `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
-| `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
-| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard) |
+| `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard) |
+| `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal) |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)           |
 
@@ -911,7 +920,7 @@ routes (LEV-005a, issue #173 point 8).
 Behaviour is ADR-005 (C2); this section fixes the public shapes, as ADR-005 §2.11 asks of C3.
 "Proposal" marks what ADR-005 leaves open; C2 confirms it on the PR that merges this section.
 Everything here except `GET /v1/usage` and the public receipt is for the dashboard (a browser):
-those operations are `internal` (§0) and SDKs do not expose them.
+those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not expose them.
 
 ### 6.1 Credentials
 

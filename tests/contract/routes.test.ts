@@ -53,4 +53,46 @@ describe("the routes of the app, every dependency wired", () => {
     expect(implemented.length).toBeGreaterThan(3);
     expect(implemented.filter((r) => !routes.has(r)).sort()).toEqual([]);
   });
+
+  it("have no route for a planned operation, except the one that has a managed body (review, finding 3)", () => {
+    // `POST /v1/actions` runs today for the managed demo's body; the delegated body is planned
+    // (spec §4.1), so the operation stays `planned` until LEV-012 takes it (planned → implemented
+    // is the one change of status the freeze allows).
+    const EXCEPTIONS = new Map([
+      ["POST /v1/actions", "the managed demo body runs, the delegated is planned"],
+    ]);
+    const planned = documented
+      .filter((o) => (o.op as { "x-levyrail-status"?: string })["x-levyrail-status"] === "planned")
+      .map(key);
+    expect(planned.filter((r) => routes.has(r) && !EXCEPTIONS.has(r)).sort()).toEqual([]);
+    // an exception that stopped being one is removed from the list
+    for (const r of EXCEPTIONS.keys()) expect(planned, r).toContain(r);
+    expect(routes).toContain("POST /v1/actions");
+  });
+
+  it("mark the dashboard's operations as such, and only those (review, finding 2)", () => {
+    const audience = documented
+      .filter((o) => (o.op as Record<string, unknown>)["x-levyrail-audience"] === "dashboard")
+      .map((o) => (o.op as { operationId: string }).operationId)
+      .sort();
+    expect(audience).toEqual(
+      [
+        "createApiKey",
+        "endSession",
+        "getSession",
+        "listApiKeys",
+        "requestMagicLink",
+        "revokeApiKey",
+        "setActionPublication",
+        "verifyMagicLink",
+      ].sort(),
+    );
+    // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)
+    for (const o of documented.filter(
+      (x) => (x.op as Record<string, unknown>)["x-levyrail-audience"] === "dashboard",
+    ))
+      expect(["session", "none"], key(o)).toContain(
+        (o.op as Record<string, string>)["x-levyrail-kind"],
+      );
+  });
 });

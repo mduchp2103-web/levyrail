@@ -340,6 +340,11 @@ interface Def {
   readonly status: "implemented" | "planned" | "internal";
   readonly summary: string;
   readonly credential: Credential;
+  /**
+   * `dashboard`: the route is the dashboard's, not the agent surface (spec §0, §6): SDKs, the MCP
+   * server and the templates leave it out. `status` is still its life cycle (planned → implemented).
+   */
+  readonly audience?: "dashboard";
   /** The scope a key needs (ignored for a session-only or an open route). */
   readonly scope?: string;
   /** Scopes of which one is enough, each its own alternative (overrides `scope`). */
@@ -436,6 +441,7 @@ const operation = (d: Def): Json => {
     summary: d.summary,
     "x-levyrail-status": d.status,
     "x-levyrail-kind": d.credential,
+    ...(d.audience === undefined ? {} : { "x-levyrail-audience": d.audience }),
     security: security(d),
     ...(parameters.length > 0 ? { parameters } : {}),
     ...(d.request === undefined
@@ -681,9 +687,10 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/auth/magic-link",
     id: "requestMagicLink",
-    status: "planned",
+    status: "implemented",
     summary: "Ask for a sign-in link; the same answer for every address (spec §6.2)",
     credential: "none",
+    audience: "dashboard",
     request: "MagicLinkRequest",
     ok: [["202", "Accepted", "MagicLinkResponse"]],
     errors: { "400": "validation_failed or turnstile_failed" },
@@ -695,6 +702,7 @@ const DEFS: readonly Def[] = [
     status: "planned",
     summary: "Exchange the token of the link for a session (spec §6.2)",
     credential: "none",
+    audience: "dashboard",
     request: "VerifyRequest",
     ok: [
       [
@@ -716,27 +724,30 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/session",
     id: "getSession",
-    status: "planned",
+    status: "implemented",
     summary: "The signed-in person and org (spec §6.3)",
     credential: "session",
+    audience: "dashboard",
     ok: [["200", "Session", "SessionResponse"]],
   },
   {
     method: "delete",
     path: "/v1/session",
     id: "endSession",
-    status: "planned",
+    status: "implemented",
     summary: "Sign out; also for an ended session (spec §6.3)",
     credential: "session",
+    audience: "dashboard",
     ok: [["204", "Signed out"]],
   },
   {
     method: "get",
     path: "/v1/api-keys",
     id: "listApiKeys",
-    status: "planned",
+    status: "implemented",
     summary: "The org's API keys, never a secret (spec §6.4)",
     credential: "session",
+    audience: "dashboard",
     query: "ListApiKeysQuery",
     ok: [["200", "A page of keys", "ListApiKeysResponse"]],
   },
@@ -744,9 +755,10 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/api-keys",
     id: "createApiKey",
-    status: "planned",
+    status: "implemented",
     summary: "Make an API key; the secret is shown once (spec §6.4)",
     credential: "session",
+    audience: "dashboard",
     request: "CreateApiKeyRequest",
     ok: [["201", "Created, with the secret", "CreateApiKeyResponse"]],
     errors: { "409": "key_limit_reached" },
@@ -755,9 +767,10 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/api-keys/{id}/revoke",
     id: "revokeApiKey",
-    status: "planned",
+    status: "implemented",
     summary: "Revoke a key at once; already revoked is the same answer (spec §6.4)",
     credential: "session",
+    audience: "dashboard",
     params: [ACTION_ID],
     ok: [["200", "The key, revoked", "ApiKeyV1"]],
   },
@@ -768,6 +781,7 @@ const DEFS: readonly Def[] = [
     status: "planned",
     summary: "Publish or withdraw the public receipt of a verified action (spec §6.6)",
     credential: "session",
+    audience: "dashboard",
     params: [ACTION_ID],
     request: "PublicationRequest",
     ok: [["200", "Recorded", "PublicationResponse"]],
