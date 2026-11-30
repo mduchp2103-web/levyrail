@@ -134,7 +134,7 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
     config = full,
   ): Promise<string> {
     await inDb((c) => c.query(apply));
-    let text = "";
+    let text: string;
     try {
       const e = await failure(config());
       expect(e).toBeInstanceOf(MigrateError);
