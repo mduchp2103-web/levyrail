@@ -224,4 +224,37 @@ describePg("0030 sessions and auth events — C4 adversarial cases", () => {
     });
     expect(seen).toBe(0);
   });
+
+  it("6. session_email (0032): only id + secret of a live session give the address; temp tables change nothing", async () => {
+    const id = await session("parent", "secret-p");
+    const email = (role: string, sid: string, secret: string) => {
+      let out: unknown = "unset";
+      return as(role, null, async (q) => {
+        out = (await q("select session_email($1, $2) e", [sid, h(secret)])).rows[0]?.e;
+      }).then((code) => (code === "ok" ? out : code));
+    };
+    const shadow = await as("levyrail_app", null, async (q) => {
+      await q(
+        "create temp table people (id uuid, email text, deleted_at timestamptz) on commit drop",
+      );
+      await q("insert into pg_temp.people values ($1, 'evil@example.com', null)", [person.parent]);
+      const r = await q("select session_email($1, $2) e", [id, h("secret-p")]);
+      if (r.rows[0]?.e !== "parent@example.com")
+        throw Object.assign(new Error("shadowed"), { code: "SHADOWED" });
+    });
+    const out = {
+      right: await email("levyrail_app", id, "secret-p"),
+      wrongSecret: await email("levyrail_app", id, "secret-x"),
+      auth: await email("levyrail_auth", id, "secret-p"),
+      shadow,
+    };
+    await admin("update sessions set revoked_at = now() where id = $1", [id]);
+    expect({ ...out, revoked: await email("levyrail_app", id, "secret-p") }).toEqual({
+      right: "parent@example.com",
+      wrongSecret: null,
+      auth: "42501",
+      shadow: "ok",
+      revoked: null,
+    });
+  });
 });
