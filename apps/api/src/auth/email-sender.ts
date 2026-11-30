@@ -1,3 +1,5 @@
+import { normalizeEmail } from "./identity.js";
+
 /**
  * Outgoing e-mail (ADR-005 §2.7). The token row is committed before `send` is called; a send
  * that fails or times out is not retried automatically (hard rule 5): the user asks again.
@@ -21,6 +23,50 @@ export class FakeEmailSender implements EmailSender {
     if (this.failing) return Promise.reject(new Error("fake provider down"));
     this.sent.push(message);
     return Promise.resolve();
+  }
+}
+
+export interface OutboxMessage extends EmailMessage {
+  /** When the outbox took the message (this process's clock). */
+  readonly createdAt: Date;
+}
+
+/**
+ * The `outbox` sender (ADR-005 §8 item 1): the message is sent nowhere and kept in this
+ * process's memory for the end-to-end test to read, at most 100 messages, each for at most 15
+ * minutes (the token's lifetime). Nothing is stored in the database and nothing is logged.
+ * Development and staging only: `loadAuthConfig` refuses it in production.
+ */
+export class OutboxEmailSender implements EmailSender {
+  static readonly MAX_MESSAGES = 100;
+  static readonly MAX_AGE_MS = 15 * 60_000;
+  /** Newest first. */
+  private kept: OutboxMessage[] = [];
+  constructor(private readonly now: () => Date = () => new Date()) {}
+
+  private prune(): void {
+    const oldest = this.now().getTime() - OutboxEmailSender.MAX_AGE_MS;
+    this.kept = this.kept.filter((m) => m.createdAt.getTime() > oldest);
+  }
+
+  send(message: EmailMessage): Promise<void> {
+    this.prune();
+    this.kept.unshift({ ...message, createdAt: this.now() });
+    this.kept.length = Math.min(this.kept.length, OutboxEmailSender.MAX_MESSAGES);
+    return Promise.resolve();
+  }
+
+  /** The newest message kept for exactly this address (normalised as in §2.1). Consumes nothing. */
+  newestFor(to: string): OutboxMessage | undefined {
+    const address = normalizeEmail(to);
+    if (address === null) return undefined;
+    this.prune();
+    return this.kept.find((m) => normalizeEmail(m.to) === address);
+  }
+
+  get size(): number {
+    this.prune();
+    return this.kept.length;
   }
 }
 
