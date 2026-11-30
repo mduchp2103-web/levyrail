@@ -87,6 +87,27 @@ describe("LEVYRAIL_EMAIL_PROVIDER=outbox at start-up (ADR-005 §8 item 1)", () =
     refused({ ...OUTBOX, LEVYRAIL_ENV: "production", LEVYRAIL_E2E_SECRET: "" }, pattern);
   });
 
+  it("the refusals do not depend on the sign-ups switch (a variable copied from staging)", () => {
+    const off = { ...OUTBOX, LEVYRAIL_SIGNUPS_ENABLED: "false" };
+    refused(
+      { ...off, LEVYRAIL_ENV: "production", LEVYRAIL_E2E_SECRET: undefined },
+      /LEVYRAIL_EMAIL_PROVIDER=outbox is not allowed in production/,
+    );
+    for (const LEVYRAIL_ENV of ["development", "staging"]) {
+      refused({ ...off, LEVYRAIL_ENV, LEVYRAIL_E2E_SECRET: undefined }, /LEVYRAIL_E2E_SECRET/);
+      refused({ ...off, LEVYRAIL_ENV, LEVYRAIL_E2E_SECRET: SESSION }, /must differ/);
+      expect(diagnostic({ ...off, LEVYRAIL_ENV })).toBe("accepted");
+    }
+  });
+
+  it("the secret's length is counted in bytes", () => {
+    const env = { ...OUTBOX, LEVYRAIL_ENV: "staging" };
+    // 16 characters, 32 bytes.
+    expect(diagnostic({ ...env, LEVYRAIL_E2E_SECRET: "é".repeat(16) })).toBe("accepted");
+    // 31 bytes in 16 characters.
+    refused({ ...env, LEVYRAIL_E2E_SECRET: `${"é".repeat(15)}x` }, /LEVYRAIL_E2E_SECRET/);
+  });
+
   it("another provider carries no e2e secret, so no outbox route can be built from it", () => {
     const env = {
       ...OUTBOX,
@@ -102,8 +123,13 @@ describe("OutboxEmailSender (ADR-005 §8 item 1)", () => {
   const T0 = Date.parse("2026-11-30T08:00:00.000Z");
   const MINUTE = 60_000;
   const setup = () => {
-    const clock = { ms: T0 };
-    return { clock, outbox: new OutboxEmailSender(() => new Date(clock.ms)) };
+    // `ms` drives both clocks; `wallOffset` moves only the wall clock (an NTP step).
+    const clock = { ms: T0, wallOffset: 0 };
+    const outbox = new OutboxEmailSender(
+      () => new Date(clock.ms + clock.wallOffset),
+      () => clock.ms,
+    );
+    return { clock, outbox };
   };
   const mail = (to: string, text: string) => ({ to, subject: "s", text });
 
@@ -134,8 +160,9 @@ describe("OutboxEmailSender (ADR-005 §8 item 1)", () => {
 
   it("matches the address as §2.1 normalises it, and nothing looser", async () => {
     const { outbox } = setup();
-    await outbox.send(mail("ann+tag@example.com", "x"));
-    expect(outbox.newestFor("  Ann+Tag@Example.COM ")?.text).toBe("x");
+    await outbox.send(mail(" Ann+Tag@Example.COM", "x"));
+    expect(outbox.newestFor("ann+tag@example.com")?.text).toBe("x");
+    expect(outbox.newestFor("  ANN+tag@Example.com ")?.to).toBe("ann+tag@example.com");
     expect(outbox.newestFor("ann@example.com")).toBeUndefined();
   });
 
@@ -166,6 +193,30 @@ describe("OutboxEmailSender (ADR-005 §8 item 1)", () => {
     for (let i = 0; i < 50; i++) await outbox.send(mail(`u${String(i)}@example.com`, "old"));
     clock.ms = T0 + 15 * MINUTE;
     await outbox.send(mail("new@example.com", "new"));
+    // `size` counts what is held and drops nothing itself.
     expect(outbox.size).toBe(1);
+  });
+
+  it("the 15 minutes do not follow a wall clock that is set back", async () => {
+    const { clock, outbox } = setup();
+    await outbox.send(mail("ann@example.com", "x"));
+    clock.ms = T0 + 15 * MINUTE;
+    clock.wallOffset = -60 * MINUTE;
+    expect(outbox.newestFor("ann@example.com")).toBeUndefined();
+  });
+
+  it("what a reader does to the answer does not change what is kept", async () => {
+    const { clock, outbox } = setup();
+    await outbox.send(mail("ann@example.com", "x"));
+    outbox.newestFor("ann@example.com")?.createdAt.setTime(T0 + 365 * 24 * 60 * MINUTE);
+    expect(outbox.newestFor("ann@example.com")?.createdAt).toEqual(new Date(T0));
+    clock.ms = T0 + 15 * MINUTE;
+    expect(outbox.newestFor("ann@example.com")).toBeUndefined();
+  });
+
+  it("a message to something that is not an address is not kept", async () => {
+    const { outbox } = setup();
+    await outbox.send(mail("not an address", "x"));
+    expect(outbox.size).toBe(0);
   });
 });

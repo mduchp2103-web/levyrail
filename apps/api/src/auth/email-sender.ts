@@ -40,19 +40,34 @@ export interface OutboxMessage extends EmailMessage {
 export class OutboxEmailSender implements EmailSender {
   static readonly MAX_MESSAGES = 100;
   static readonly MAX_AGE_MS = 15 * 60_000;
-  /** Newest first. */
-  private kept: OutboxMessage[] = [];
-  constructor(private readonly now: () => Date = () => new Date()) {}
+  /** Newest first. `at` is the monotonic clock: the 15 minutes do not follow a wall clock set back. */
+  private kept: {
+    readonly message: EmailMessage;
+    readonly createdAtMs: number;
+    readonly at: number;
+  }[] = [];
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    private readonly monotonicMs: () => number = () => performance.now(),
+  ) {}
 
   private prune(): void {
-    const oldest = this.now().getTime() - OutboxEmailSender.MAX_AGE_MS;
-    this.kept = this.kept.filter((m) => m.createdAt.getTime() > oldest);
+    const oldest = this.monotonicMs() - OutboxEmailSender.MAX_AGE_MS;
+    this.kept = this.kept.filter((k) => k.at > oldest);
   }
 
+  /** Kept under the normalised address (§2.1); something that is not an address is not kept. */
   send(message: EmailMessage): Promise<void> {
     this.prune();
-    this.kept.unshift({ ...message, createdAt: this.now() });
-    this.kept.length = Math.min(this.kept.length, OutboxEmailSender.MAX_MESSAGES);
+    const to = normalizeEmail(message.to);
+    if (to !== null) {
+      this.kept.unshift({
+        message: { to, subject: message.subject, text: message.text },
+        createdAtMs: this.now().getTime(),
+        at: this.monotonicMs(),
+      });
+      this.kept.length = Math.min(this.kept.length, OutboxEmailSender.MAX_MESSAGES);
+    }
     return Promise.resolve();
   }
 
@@ -61,11 +76,13 @@ export class OutboxEmailSender implements EmailSender {
     const address = normalizeEmail(to);
     if (address === null) return undefined;
     this.prune();
-    return this.kept.find((m) => normalizeEmail(m.to) === address);
+    const found = this.kept.find((k) => k.message.to === address);
+    // A copy: nothing a reader does to it reaches what is kept.
+    return found && { ...found.message, createdAt: new Date(found.createdAtMs) };
   }
 
+  /** How many messages are held right now. Drops nothing itself. */
   get size(): number {
-    this.prune();
     return this.kept.length;
   }
 }

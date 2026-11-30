@@ -152,8 +152,6 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   const provider = env.LEVYRAIL_EMAIL_PROVIDER;
   if (provider !== "fake" && provider !== "console" && provider !== "outbox")
     throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER must be set to a known provider");
-  if (provider === "outbox" && mode === "production")
-    throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER=outbox is not allowed in production");
   // ADR-005 §2.13 and deploy-spec §4: both are development tools (one prints sign-in links, the
   // other sends nothing). Until a real provider exists, a deployed API sets
   // LEVYRAIL_SIGNUPS_ENABLED=false.
@@ -191,18 +189,24 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
  * - with sign-in enabled (the default): a bad origin; a missing or short Turnstile secret; and
  *   outside development the `fake` and `console` e-mail senders, the `fake` human check, and a
  *   `DATABASE_URL_AUTH` that is missing or names the role of `DATABASE_URL` (ADR-005a);
- * - the `outbox` sender (ADR-005 §8 item 1): in production; and anywhere without a
- *   `LEVYRAIL_E2E_SECRET` of 32 bytes that differs from the two secrets above;
- * - production: `LEVYRAIL_E2E_SECRET` present at all, also empty and also with sign-ups off.
+ * - also with sign-ups off (ADR-005 §8 item 1): the `outbox` sender in production, or anywhere
+ *   without a `LEVYRAIL_E2E_SECRET` of 32 bytes that differs from the two secrets above; and in
+ *   production `LEVYRAIL_E2E_SECRET` present at all, also empty.
  */
 export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string): AuthConfig {
   const sessionSecret = secret(env, "LEVYRAIL_SESSION_SECRET");
   const ipHashKey = secret(env, "LEVYRAIL_IP_HASH_KEY");
   if (sessionSecret === ipHashKey)
     throw new AuthConfigError("LEVYRAIL_IP_HASH_KEY must differ from LEVYRAIL_SESSION_SECRET");
-  // Before anything else of sign-in is read: production has no outbox and no key to one.
+  // Whatever the sign-ups switch says (a variable copied from staging): production has no
+  // outbox and no key to one, and an outbox anywhere has its secret.
   if (mode === "production" && env.LEVYRAIL_E2E_SECRET !== undefined)
     throw new AuthConfigError("LEVYRAIL_E2E_SECRET must not be set in production");
+  if (env.LEVYRAIL_EMAIL_PROVIDER === "outbox") {
+    if (mode === "production")
+      throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER=outbox is not allowed in production");
+    e2eSecret(env);
+  }
   if (mode !== "development" && env.LEVYRAIL_TRUSTED_PROXY_HOPS === undefined)
     throw new AuthConfigError("LEVYRAIL_TRUSTED_PROXY_HOPS must be set (0 when no proxy)");
 
