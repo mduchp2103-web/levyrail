@@ -11,6 +11,7 @@ const app = createApp({
   session: { sessionSecret: "s".repeat(32) },
   auth: {
     authDb: {} as never,
+    limitDb: {} as never,
     humanCheck: {} as never,
     emailSender: {} as never,
     ipHashKey: "k".repeat(32),
