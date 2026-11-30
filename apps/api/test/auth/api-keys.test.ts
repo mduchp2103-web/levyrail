@@ -126,7 +126,8 @@ describe("POST /v1/api-keys", () => {
     const [row] = await t.db.select().from(apiKeys).where(eq(apiKeys.id, key.id));
     expect(row).toMatchObject({ orgId: a.org, createdByUserId: a.user, userId: null });
     // Only the HMAC is stored, and the listing never carries the secret or the hash.
-    const secret = key.key?.split("_")[3] ?? "x";
+    const secret = (key.key ?? "").slice(17); // after `lr_test_xxxxxxxx_`
+    expect(secret).toHaveLength(43);
     expect(JSON.stringify(row)).not.toContain(secret);
     const listed = JSON.stringify(await list(a));
     expect(listed).not.toContain(secret);
@@ -224,7 +225,7 @@ describe("GET /v1/api-keys", () => {
     expect(la.data.map((k) => k.id)).toContain(ka.id);
     expect(la.data.some((k) => k.kind === "human")).toBe(true);
     expect(JSON.stringify(la)).not.toContain(kb.id);
-    expect(JSON.stringify(la)).not.toContain(human.split("_")[3] ?? "x");
+    expect(JSON.stringify(la)).not.toContain(human.slice(17));
     expect((await list(b)).data.map((k) => k.id)).toEqual([kb.id]);
     // The agency P sees its client A through row-level visibility, but not in this list.
     const lp = await list(p);
