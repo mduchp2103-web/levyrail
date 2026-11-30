@@ -16,8 +16,10 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function navigate(path: string): void {
-  window.history.pushState(null, "", path);
+/** `replace` leaves no history entry behind (the sign-in callback, a page that no longer applies). */
+export function navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
+  if (replace) window.history.replaceState(null, "", path);
+  else if (path !== window.location.pathname) window.history.pushState(null, "", path);
   for (const listener of listeners) listener();
 }
 
