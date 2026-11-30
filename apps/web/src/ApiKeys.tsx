@@ -1,6 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
+import { listAllApiKeys } from "./planned-account.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -24,10 +25,10 @@ export function ApiKeys({ api }: { api: Api }) {
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
-    return api.listApiKeys().then(
-      (page) => {
+    return listAllApiKeys(api).then(
+      (all) => {
         if (mine !== latest.current) return;
-        setKeys(page.data);
+        setKeys(all);
         setLoad("ready");
       },
       () => {
