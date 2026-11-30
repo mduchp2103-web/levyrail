@@ -96,7 +96,7 @@ matches when the part of `input.action_type` before its first `.` equals `<domai
     `/v10` and not `/V1`.
   - The URL prefix entries **cannot be evaluated** for a target whose path (as given and as
     parsed) contains `%2e`, `%2f` or `%5c` in any letter case, a backslash, a `%` that is not
-    followed by two hex digits, a `;` (some servers drop `;params`, so `/admin;x` may be served
+    followed by two hex digits, an encoded `%` (`%25`: a server that decodes twice serves `/%2561dmin` as `/admin`), a `;` (some servers drop `;params`, so `/admin;x` may be served
     as `/admin`), or an empty segment (`//`). The query and fragment play no part.
 - Host entries are still evaluated when only the URL entries cannot be; the condition is
   `match` if any entry matches, else `cannot evaluate` if the URL entries could not be

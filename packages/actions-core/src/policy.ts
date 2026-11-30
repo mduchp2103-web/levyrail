@@ -57,10 +57,11 @@ function hostMatches(pattern: string, host: string): boolean {
 
 /**
  * Forms of a target path that no prefix can be compared with safely: the encodings the prefix
- * schema refuses (`.`, `/`, `\`), a backslash, a `%` that is not an escape, and `;` (some
- * servers drop `;params` from a segment, so `/admin;x` may be served as `/admin`).
+ * schema refuses (`.`, `/`, `\`), a backslash, a `%` that is not an escape, an encoded `%`
+ * (`%2561dmin` is `admin` to a server that decodes twice), and `;` (some servers drop `;params`
+ * from a segment, so `/admin;x` may be served as `/admin`).
  */
-const UNCOMPARABLE_PATH = /%2e|%2f|%5c|\\|;|%(?![0-9a-f]{2})/i;
+const UNCOMPARABLE_PATH = /%2e|%2f|%5c|%25|\\|;|%(?![0-9a-f]{2})/i;
 
 /**
  * The one normalisation of docs/api-spec-v1.md §4.5, applied to both sides: an escape of an

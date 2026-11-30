@@ -219,6 +219,9 @@ describe("evaluatePolicy", () => {
     expect(denied(admin, at("https://api.example.com/admin;x"))).toBe("DENY");
     expect(denied(admin, at("https://api.example.com/admin;x=1/users"))).toBe("DENY");
     expect(denied(admin, at("https://api.example.com/a%zzb"))).toBe("DENY");
+    // An encoded % (a server that decodes twice serves /%2561dmin as /admin).
+    expect(denied(admin, at("https://api.example.com/%2561dmin/x"))).toBe("DENY");
+    expect(denied(admin, at("https://api.example.com/public%25"))).toBe("DENY");
     // Paths that are plainly elsewhere stay allowed.
     expect(denied(admin, at("https://api.example.com/public"))).toBe("ALLOW");
     expect(denied(admin, at("https://api.example.com/%61dminx"))).toBe("ALLOW");
@@ -239,6 +242,9 @@ describe("evaluatePolicy", () => {
       "ALLOW",
     );
     expect(one("ALLOW", v1, input({ target: at("https://api.example.com/v1;x/orders") }))).toBe(
+      "default",
+    );
+    expect(one("ALLOW", v1, input({ target: at("https://api.example.com/v1/orders%25") }))).toBe(
       "default",
     );
     expect(one("ALLOW", v1, input({ target: at("https://api.example.com./v1") }))).toBe("default");
