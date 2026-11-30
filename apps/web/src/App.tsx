@@ -1,8 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
+import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
@@ -62,6 +64,7 @@ export function App({ client, humanCheck }: AppProps) {
   );
   const api = guard.client;
   const planned = useMemo(() => createPlannedApi(api), [api]);
+  const screens = useMemo(() => ({ ...createLevyrailApi(api), ...planned }), [api, planned]);
 
   /**
    * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
@@ -244,14 +247,23 @@ export function App({ client, humanCheck }: AppProps) {
         {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
       </header>
       {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-      <main key={`${session.org.id}:${session.user.id}`}>{route(path, planned)}</main>
+      <main key={`${session.org.id}:${session.user.id}`}>{route(path, screens)}</main>
     </>
   );
 }
 
-/** More screens arrive in the next PRs (action detail, receipt, keys, usage). */
-function route(path: string, planned: PlannedApi): ReactNode {
-  if (path === "/") return <ActionQueue api={planned} />;
+/** More screens arrive in the next PRs (receipt, keys, usage). */
+function route(path: string, api: LevyrailApi & PlannedApi): ReactNode {
+  if (path === "/") return <ActionQueue api={api} />;
+  const id = /^\/actions\/([^/]+)$/.exec(path)?.[1];
+  if (id !== undefined) {
+    try {
+      const actionId = decodeURIComponent(id);
+      return <ActionDetail key={actionId} api={api} id={actionId} />;
+    } catch {
+      // A malformed escape is not an action id: fall through to "not found".
+    }
+  }
   return (
     <p>
       Page not found. <Link to="/">Back to approvals</Link>
