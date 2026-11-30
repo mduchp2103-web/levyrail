@@ -3,6 +3,8 @@ import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
+import { ApiKeys } from "./ApiKeys.js";
+import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
@@ -70,7 +72,10 @@ export function App({ client, humanCheck }: AppProps) {
   }, [base]);
   const api = useMemo(() => endingSessionOn401(base, end), [base, end]);
   const planned = useMemo(() => createPlannedApi(api), [api]);
-  const screens = useMemo(() => ({ ...createLevyrailApi(api), ...planned }), [api, planned]);
+  const screens = useMemo(
+    () => ({ ...createLevyrailApi(api), ...planned, ...createAccountApi(api) }),
+    [api, planned],
+  );
 
   /** Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited. */
   const load = useCallback(
@@ -209,6 +214,9 @@ export function App({ client, humanCheck }: AppProps) {
     <>
       <header>
         <Link to="/">Levyrail</Link>
+        <nav>
+          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>
+        </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
         </span>
@@ -224,8 +232,9 @@ export function App({ client, humanCheck }: AppProps) {
 }
 
 /** More screens arrive in the next PRs (onboarding, keys, usage). */
-function route(path: string, api: LevyrailApi & PlannedApi): ReactNode {
+function route(path: string, api: LevyrailApi & PlannedApi & AccountApi): ReactNode {
   if (path === "/") return <ActionQueue api={api} />;
+  if (path === "/keys") return <ApiKeys api={api} />;
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
