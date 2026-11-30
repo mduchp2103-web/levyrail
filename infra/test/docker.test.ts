@@ -30,13 +30,14 @@ function stagesOf(text: string): Stage[] {
 
 // One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
 // so the last stage of the file is what Render builds, and Compose builds the same file.
-const FILES: Record<string, { app: string; pkg: string }> = {
+const FILES: Record<string, { app: string; pkg: string; also?: string }> = {
   worker: { app: "worker", pkg: "@levyrail/worker" },
-  tools: { app: "migrate", pkg: "@levyrail/migrate" },
+  // The migration job (its CMD) and the scripts of infra/ that run in the same image.
+  tools: { app: "migrate", pkg: "@levyrail/migrate", also: "@levyrail/infra" },
 };
 
 describe("infra/docker/*.Dockerfile", () => {
-  for (const [name, { app, pkg }] of Object.entries(FILES))
+  for (const [name, { app, pkg, also }] of Object.entries(FILES))
     describe(`${name}.Dockerfile`, () => {
       const text = read(`infra/docker/${name}.Dockerfile`);
       const stages = stagesOf(text);
@@ -63,9 +64,10 @@ describe("infra/docker/*.Dockerfile", () => {
       });
 
       it("installs production dependencies of its own package only, from the lockfile", () => {
-        expect(stages[0]?.lines).toContain(
-          `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..."`,
-        );
+        const filters = [pkg, ...(also === undefined ? [] : [also])]
+          .map((p) => `--filter "${p}..."`)
+          .join(" ");
+        expect(stages[0]?.lines).toContain(`RUN pnpm install --frozen-lockfile --prod ${filters}`);
         const manifest = JSON.parse(read(`apps/${app}/package.json`)) as { name: string };
         expect(manifest.name).toBe(pkg);
       });
@@ -76,6 +78,13 @@ describe("infra/docker/*.Dockerfile", () => {
           [...l.matchAll(/\/app\/apps\/([a-z]+)/g)].map((m) => m[1]),
         );
         expect(apps).toEqual([app]);
+        // Besides its app, a file may carry only the infra scripts it was given.
+        const rest = copied.filter(
+          (l) => !/\/app\/(apps|packages|node_modules|package\.json)/.test(l),
+        );
+        expect(rest.map((l) => /\/app\/(\S+)/.exec(l)?.[1])).toEqual(
+          also === undefined ? [] : ["infra"],
+        );
       });
 
       it("pins the versions the repository pins", () => {

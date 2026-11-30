@@ -158,6 +158,10 @@ importers:
         version: 8.23.1
 
   infra:
+    dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
     devDependencies:
       yaml:
         specifier: ^2.9.1
