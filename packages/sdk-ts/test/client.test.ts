@@ -1,0 +1,468 @@
+// The client against a fake `fetch`: what it sends, what it returns, what it throws, and above all
+// what it will and will not send twice (docs/api-spec-v1.md §1.6, §1.8).
+import { describe, expect, it } from "vitest";
+import {
+  LevyrailError,
+  LevyrailNetworkError,
+  createClient,
+  type ClientOptions,
+} from "../src/index.js";
+
+interface Seen {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Record<string, string>;
+  readonly body: string | undefined;
+}
+type Reply = Response | Error | "hang";
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+const problem = (status: number, code: string, retryable: boolean, extra: object = {}) =>
+  json(
+    {
+      type: `https://levyrail.com/problems/${code}`,
+      title: code,
+      status,
+      code,
+      retryable,
+      ...extra,
+    },
+    status,
+    { "Content-Type": "application/problem+json" },
+  );
+
+/** A client whose `fetch` plays the given replies in order, and remembers every request. */
+function setup(replies: Reply[], over: Partial<ClientOptions> = {}) {
+  const seen: Seen[] = [];
+  const slept: number[] = [];
+  const queue = [...replies];
+  let n = 0;
+  const fakeFetch = (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    seen.push({
+      url: typeof url === "string" ? url : url instanceof URL ? url.href : url.url,
+      method: init?.method ?? "GET",
+      headers: init?.headers as Record<string, string>,
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+    const next = queue.shift();
+    if (next === undefined) return Promise.reject(new Error("no reply left"));
+    if (next === "hang")
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      });
+    if (next instanceof Error) return Promise.reject(next);
+    return Promise.resolve(next);
+  };
+  const client = createClient({
+    apiKey: "lr_test_abcd1234_" + "A".repeat(43),
+    baseUrl: "https://api.example.test/",
+    fetch: fakeFetch,
+    sleep: (ms) => {
+      slept.push(ms);
+      return Promise.resolve();
+    },
+    newIdempotencyKey: () => `key-${String(++n)}`,
+    ...over,
+  });
+  return { client, seen, slept };
+}
+const PROPOSE = {
+  type: "http.request",
+  payload: { method: "POST", url: "https://api.example.com/v1/orders", summary: "Create order" },
+  estimate: { amount_micros: "250000", currency: "USD" },
+  expires_at: "2026-12-11T10:00:00Z",
+} as const;
+const ID = "01900000-0000-7000-8000-000000000000";
+
+describe("what a request looks like", () => {
+  it("sends the key as a bearer token, JSON in and out, to the base URL without a double slash", async () => {
+    const { client, seen } = setup([json({ action_id: ID }, 201)]);
+    await client.actions.propose(PROPOSE);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url).toBe("https://api.example.test/v1/actions");
+    expect(seen[0]?.method).toBe("POST");
+    expect(seen[0]?.headers.Authorization).toBe("Bearer lr_test_abcd1234_" + "A".repeat(43));
+    expect(seen[0]?.headers.Accept).toBe("application/json");
+    expect(seen[0]?.headers["Content-Type"]).toBe("application/json");
+    expect(JSON.parse(seen[0]?.body ?? "")).toEqual(PROPOSE);
+  });
+
+  it("sends an RFC 9651 Idempotency-Key on a route that creates, and none on a read or a cancel", async () => {
+    const { client, seen } = setup([json({}, 201), json({}), json({}), json({})]);
+    await client.actions.propose(PROPOSE);
+    await client.actions.get(ID);
+    await client.actions.cancel(ID);
+    await client.actions.decide(ID, { decision: "approve", snapshot_hash: "a".repeat(64) });
+    expect(seen[0]?.headers["Idempotency-Key"]).toBe('"key-1"');
+    for (const s of seen.slice(1)) expect(s.headers).not.toHaveProperty("Idempotency-Key");
+    expect(seen.slice(1).map((s) => s.url)).toEqual([
+      `https://api.example.test/v1/actions/${ID}`,
+      `https://api.example.test/v1/actions/${ID}/cancel`,
+      `https://api.example.test/v1/approvals/${ID}/decision`,
+    ]);
+  });
+
+  it("makes a new key for each call and honours one the caller chose", async () => {
+    const { client, seen } = setup([json({}, 201), json({}, 201), json({}, 201)]);
+    await client.actions.propose(PROPOSE);
+    await client.actions.propose(PROPOSE);
+    await client.actions.propose(PROPOSE, { idempotencyKey: "mine-1" });
+    expect(seen.map((s) => s.headers["Idempotency-Key"])).toEqual([
+      '"key-1"',
+      '"key-2"',
+      '"mine-1"',
+    ]);
+    for (const bad of ["", "x".repeat(256), "tab\there", "é"])
+      await expect(client.actions.propose(PROPOSE, { idempotencyKey: bad })).rejects.toThrow(
+        TypeError,
+      );
+  });
+
+  it("puts the query in the URL, encoded, and leaves out what is undefined", async () => {
+    const { client, seen } = setup([json({ data: [], next_cursor: null })]);
+    await client.actions.list({
+      type: "http.request",
+      limit: 5,
+      cursor: "a b&c",
+    });
+    expect(seen[0]?.url).toBe(
+      "https://api.example.test/v1/actions?type=http.request&limit=5&cursor=a%20b%26c",
+    );
+  });
+
+  it("routes every operation to its path", async () => {
+    const { client, seen } = setup(Array.from({ length: 10 }, () => json({}, 200)));
+    await client.actions.receipt(ID);
+    await client.actions.issueExecutionToken(ID);
+    await client.actions.reportResult(ID, {
+      execution_token: "t",
+      outcome: "succeeded",
+      cost: { state: "unknown" },
+    });
+    await client.actions.resolveUnknown(ID, {
+      resolution: "confirmed_not_written",
+      note: "checked by hand",
+    });
+    await client.budget.get({ currency: "USD" });
+    await client.policy.get();
+    await client.policy.publish({
+      document: { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules: [] },
+    });
+    await client.killSwitch.get();
+    await client.killSwitch.set({ scope: "org", state: "on", reason: "stop" });
+    await client.usage.get();
+    expect(seen.map((s) => `${s.method} ${s.url.replace("https://api.example.test", "")}`)).toEqual(
+      [
+        `GET /v1/actions/${ID}/receipt`,
+        `POST /v1/actions/${ID}/execution-token`,
+        `POST /v1/actions/${ID}/result`,
+        `POST /v1/actions/${ID}/resolution`,
+        "GET /v1/budget?currency=USD",
+        "GET /v1/policy",
+        "POST /v1/policy/versions",
+        "GET /v1/kill-switch",
+        "POST /v1/kill-switch",
+        "GET /v1/usage",
+      ],
+    );
+    expect(
+      seen.filter((s) => "Idempotency-Key" in s.headers).map((s) => s.url.split("/").pop()),
+    ).toEqual(["execution-token", "result"]);
+    expect(seen[1]?.body).toBeUndefined(); // an optional body left out is not sent as `undefined`
+  });
+
+  it("refuses an API key that is empty or has a space or a line break, without echoing it", () => {
+    for (const apiKey of ["", " ", "lr key", "lr\nkey", "lr_test_é"])
+      expect(() => createClient({ apiKey })).toThrow(TypeError);
+    try {
+      createClient({ apiKey: "secret value" });
+    } catch (e) {
+      expect(String(e)).not.toContain("secret");
+    }
+  });
+
+  it("uses the global fetch and the production host when none is given", async () => {
+    const real = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = ((url: string) => {
+      urls.push(url);
+      return Promise.resolve(json({}));
+    }) as typeof fetch;
+    try {
+      await createClient({ apiKey: "k" }).usage.get();
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(urls).toEqual(["https://api.levyrail.com/v1/usage"]);
+  });
+});
+
+describe("the parts a caller may leave to the defaults, or fill in", () => {
+  it("makes a UUID key and waits on a real timer when none is injected", async () => {
+    const seen: string[] = [];
+    let n = 0;
+    const client = createClient({
+      apiKey: "k",
+      fetch: ((_url: string, init?: RequestInit) => {
+        seen.push((init?.headers as Record<string, string>)["Idempotency-Key"] ?? "");
+        n += 1;
+        return Promise.resolve(
+          n === 1
+            ? new Response(
+                JSON.stringify({
+                  type: "t",
+                  title: "t",
+                  status: 503,
+                  code: "service_unavailable",
+                  retryable: true,
+                }),
+                {
+                  status: 503,
+                  headers: { "Content-Type": "application/problem+json", "Retry-After": "0" },
+                },
+              )
+            : json({ ok: 1 }, 201),
+        );
+      }) as typeof fetch,
+    });
+    expect(await client.actions.propose(PROPOSE)).toEqual({ ok: 1 });
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatch(/^"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"$/);
+    expect(seen[1]).toBe(seen[0]);
+  });
+
+  it("sends an optional body and a chosen key where the route takes them", async () => {
+    const { client, seen } = setup([json({}), json({}), json({})]);
+    await client.actions.cancel(ID, { reason: "changed my mind" });
+    await client.actions.issueExecutionToken(ID, { ttl_seconds: 60 }, { idempotencyKey: "tok-1" });
+    await client.actions.reportResult(
+      ID,
+      { execution_token: "t", outcome: "unknown", cost: { state: "unknown" } },
+      { idempotencyKey: "res-1" },
+    );
+    expect(
+      seen.map((s) => (s.body === undefined ? undefined : (JSON.parse(s.body) as unknown))),
+    ).toEqual([
+      { reason: "changed my mind" },
+      { ttl_seconds: 60 },
+      { execution_token: "t", outcome: "unknown", cost: { state: "unknown" } },
+    ]);
+    expect(seen.map((s) => s.headers["Idempotency-Key"])).toEqual([
+      undefined,
+      '"tok-1"',
+      '"res-1"',
+    ]);
+  });
+});
+
+describe("what comes back", () => {
+  it("returns the body of a 200 and of a 201 alike", async () => {
+    const { client } = setup([json({ a: 1 }, 201), json({ a: 1 }, 200)]);
+    expect(await client.actions.propose(PROPOSE)).toEqual({ a: 1 });
+    expect(await client.actions.propose(PROPOSE)).toEqual({ a: 1 });
+  });
+
+  it("turns a problem into a LevyrailError that carries its code, never the key", async () => {
+    const { client } = setup([
+      problem(400, "validation_failed", false, {
+        detail: "bad",
+        remediation: "fix it",
+        errors: [{ path: "/payload", message: "required" }, { nope: 1 }, "x"],
+      }),
+    ]);
+    const err = await client.actions.propose(PROPOSE).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LevyrailError);
+    const e = err as LevyrailError;
+    expect([e.status, e.code, e.retryable, e.title, e.detail, e.remediation, e.attempts]).toEqual([
+      400,
+      "validation_failed",
+      false,
+      "validation_failed",
+      "bad",
+      "fix it",
+      1,
+    ]);
+    expect(e.errors).toEqual([{ path: "/payload", message: "required" }]);
+    expect(JSON.stringify(e) + e.message + String(e.stack)).not.toContain("lr_test_");
+  });
+
+  it("keeps a code it has never heard of, and reads a problem with no extras", async () => {
+    const { client } = setup([problem(409, "brand_new_code", false)]);
+    const e = (await client.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.status, e.errors, e.detail]).toEqual([
+      "brand_new_code",
+      409,
+      undefined,
+      undefined,
+    ]);
+    const bare = json(
+      { type: "t", status: 400, code: "validation_failed", retryable: false },
+      400,
+      {
+        "Content-Type": "application/problem+json",
+      },
+    );
+    const { client: c1 } = setup([bare]);
+    const e1 = (await c1.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([e1.code, e1.title]).toEqual(["validation_failed", undefined]);
+    const { client: c2 } = setup([problem(400, "validation_failed", false, { errors: "x" })]);
+    expect(
+      ((await c2.usage.get().catch((x: unknown) => x)) as LevyrailError).errors,
+    ).toBeUndefined();
+  });
+
+  it("calls an error answer without a problem body `unknown`, and a success that is not JSON `invalid_response`", async () => {
+    const { client } = setup([
+      new Response("<html>bad gateway</html>", { status: 500 }),
+      new Response("<html>hello</html>", { status: 200 }),
+      new Response("", { status: 404 }),
+      new Response(JSON.stringify([1]), { status: 400 }),
+    ]);
+    const first = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([first.code, first.status, first.retryable]).toEqual(["unknown", 500, false]);
+    const second = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([second.code, second.status]).toEqual(["invalid_response", 200]);
+    const third = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([third.code, third.status]).toEqual(["unknown", 404]);
+    const fourth = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect(fourth.code).toBe("unknown");
+  });
+
+  it("returns nothing for an empty success, as a 204 is", async () => {
+    const { client } = setup([new Response(null, { status: 204 })]);
+    expect(await client.usage.get()).toBeUndefined();
+  });
+
+  it("follows next_cursor over every page", async () => {
+    const page = (data: number[], next_cursor: string | null) => json({ data, next_cursor });
+    const { client, seen } = setup([page([1, 2], "c1"), page([3], "c2"), page([], null)]);
+    const all: unknown[] = [];
+    for await (const a of client.actions.listAll({ type: "http.request" })) all.push(a);
+    expect(all).toEqual([1, 2, 3]);
+    expect(seen.map((s) => s.url.split("?")[1])).toEqual([
+      "type=http.request",
+      "type=http.request&cursor=c1",
+      "type=http.request&cursor=c2",
+    ]);
+  });
+});
+
+describe("what it will send again, and what never", () => {
+  it("retries a GET after a network error, and returns what the second try gives", async () => {
+    const { client, seen, slept } = setup([new TypeError("fetch failed"), json({ plan: "free" })]);
+    expect(await client.usage.get()).toEqual({ plan: "free" });
+    expect(seen).toHaveLength(2);
+    expect(slept).toHaveLength(1);
+  });
+
+  it("resends a create with the SAME Idempotency-Key, and the same body", async () => {
+    const { client, seen } = setup([
+      new TypeError("fetch failed"),
+      problem(503, "service_unavailable", true),
+      json({ ok: 1 }, 201),
+    ]);
+    expect(await client.actions.propose(PROPOSE)).toEqual({ ok: 1 });
+    expect(seen).toHaveLength(3);
+    expect(new Set(seen.map((s) => s.headers["Idempotency-Key"]))).toEqual(new Set(['"key-1"']));
+    expect(new Set(seen.map((s) => s.body)).size).toBe(1);
+  });
+
+  it("never resends a request that changes state and has no key: it says the outcome is unknown", async () => {
+    for (const run of [
+      (c: ReturnType<typeof setup>["client"]) => c.actions.cancel(ID),
+      (c: ReturnType<typeof setup>["client"]) =>
+        c.actions.decide(ID, { decision: "approve", snapshot_hash: "a".repeat(64) }),
+      (c: ReturnType<typeof setup>["client"]) =>
+        c.killSwitch.set({ scope: "org", state: "on", reason: "x" }),
+    ]) {
+      const { client, seen } = setup([new TypeError("fetch failed"), json({})]);
+      const err = (await run(client).catch((e: unknown) => e)) as LevyrailNetworkError;
+      expect(err).toBeInstanceOf(LevyrailNetworkError);
+      expect([err.outcomeUnknown, err.timedOut, err.attempts]).toEqual([true, false, 1]);
+      expect(seen).toHaveLength(1);
+    }
+    // the same for a problem the server calls retryable
+    const { client, seen } = setup([problem(503, "service_unavailable", true), json({})]);
+    const e = (await client.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.retryable, e.attempts]).toEqual(["service_unavailable", true, 1]);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("does not say the outcome is unknown when the request carried a key, or was a read", async () => {
+    const { client } = setup([new TypeError("x"), new TypeError("x"), new TypeError("x")], {
+      maxRetries: 2,
+    });
+    const post = (await client.actions
+      .propose(PROPOSE)
+      .catch((e: unknown) => e)) as LevyrailNetworkError;
+    expect([post.outcomeUnknown, post.attempts]).toEqual([false, 3]);
+    const { client: c2 } = setup([new TypeError("x")], { maxRetries: 0 });
+    const get = (await c2.usage.get().catch((e: unknown) => e)) as LevyrailNetworkError;
+    expect(get.outcomeUnknown).toBe(false);
+  });
+
+  it("never retries a problem that is not retryable", async () => {
+    const { client, seen } = setup([
+      problem(409, "idempotency_key_mismatch", false),
+      json({}, 201),
+    ]);
+    const e = (await client.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.attempts]).toEqual(["idempotency_key_mismatch", 1]);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("waits what Retry-After says, and leaves a long one to the caller", async () => {
+    const body = JSON.stringify({
+      type: "https://levyrail.com/problems/rate_limited",
+      title: "rate_limited",
+      status: 429,
+      code: "rate_limited",
+      retryable: true,
+    });
+    const limited = (retryAfter: string) =>
+      new Response(body, {
+        status: 429,
+        headers: { "Content-Type": "application/problem+json", "Retry-After": retryAfter },
+      });
+    const wait = (s: number) => limited(String(s));
+    const { client, slept } = setup([wait(3), json({ ok: 1 })]);
+    expect(await client.usage.get()).toEqual({ ok: 1 });
+    expect(slept).toEqual([3000]);
+    const { client: c2, seen, slept: s2 } = setup([wait(3600), json({})]);
+    const e = (await c2.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.retryAfterSeconds, e.attempts]).toEqual(["rate_limited", 3600, 1]);
+    expect([seen.length, s2.length]).toEqual([1, 0]);
+    // a Retry-After that is not whole seconds is ignored, and the back-off applies
+    const odd = limited("Wed, 21 Oct 2026 07:28:00 GMT");
+    const { client: c3, slept: s3 } = setup([odd, json({})]);
+    await c3.usage.get();
+    expect(s3).toHaveLength(1);
+  });
+
+  it("retries a bare gateway error on a read, and stops after maxRetries", async () => {
+    const bad = () => new Response("bad gateway", { status: 502 });
+    const { client, seen } = setup([bad(), bad(), bad(), json({})]);
+    const e = (await client.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.status, e.attempts]).toEqual(["unknown", 502, 3]);
+    expect(seen).toHaveLength(3);
+    const { client: c2 } = setup([
+      new Response("x", { status: 503, headers: { "Retry-After": "1" } }),
+      json({ ok: 1 }),
+    ]);
+    expect(await c2.usage.get()).toEqual({ ok: 1 });
+  });
+
+  it("times out an attempt, and then follows the same rules", async () => {
+    const { client, seen } = setup(["hang", json({ ok: 1 })], { timeoutMs: 5 });
+    expect(await client.usage.get()).toEqual({ ok: 1 });
+    expect(seen).toHaveLength(2);
+    const { client: c2 } = setup(["hang"], { timeoutMs: 5, maxRetries: 0 });
+    const e = (await c2.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailNetworkError;
+    expect([e.timedOut, e.outcomeUnknown]).toEqual([true, true]);
+  });
+});
