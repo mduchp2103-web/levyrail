@@ -1,0 +1,115 @@
+import type { CmsPublishSnapshot, Json } from "@levyrail/contracts";
+import type { ActionSnapshot, ActionTarget, Estimate, ExecutionMode } from "./snapshot.js";
+
+/** ADR-006 §2.3. Fixed per adapter, never per request. */
+export interface Capabilities {
+  /** Levyrail can perform the action itself. Required for `managed`. */
+  readonly execute: boolean;
+  /** Levyrail can read the effect back (`observe_result`). */
+  readonly observe: boolean;
+  /** A verification plan can exist whose checks may end in `VERIFIED` with stored evidence. */
+  readonly verify: boolean;
+  /** Levyrail can measure the cost itself. */
+  readonly report_cost: boolean;
+}
+
+export interface Prepared {
+  /** Named by the adapter, e.g. `levyrail.http_request.v1`. */
+  readonly payload_schema: string;
+  /** Canonical payload: what is hashed, stored and shown to the approver. */
+  readonly payload: { readonly [key: string]: Json };
+  readonly target: ActionTarget | null;
+}
+
+/** ADR-006 §2.6. */
+export const CHECK_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+export interface PlannedCheck {
+  readonly check: string;
+  readonly params: Json;
+}
+
+export type ExecuteResult =
+  | { readonly kind: "succeeded"; readonly external_action_id?: string }
+  /** Certainly not applied. */
+  | { readonly kind: "failed"; readonly code: string }
+  /** May have been applied (hard rule 5: never resent). */
+  | { readonly kind: "unknown"; readonly code: string };
+
+export type ObserveResult =
+  | { readonly kind: "present"; readonly evidence: Json; readonly external_action_id?: string }
+  /** Never proves that nothing was written (ADR-001c §1). */
+  | { readonly kind: "not_seen"; readonly evidence: Json }
+  | { readonly kind: "inconclusive"; readonly code: string };
+
+export type ReportedCost =
+  | { readonly state: "not_applicable"; readonly note: string }
+  | {
+      readonly state: "measured";
+      readonly provider_id: string;
+      readonly provider_request_id: string;
+      readonly amount_micros: string;
+      readonly currency: string;
+    };
+
+export type AnySnapshot = ActionSnapshot | CmsPublishSnapshot;
+
+/** Supplied by the worker (bounded reader, CMS reader and writer). Typed by the slices that use them. */
+export type AdapterPorts = Readonly<Record<string, unknown>>;
+
+/** What an adapter call receives: always from the stored action, never from a request (rule 2). */
+export interface AdapterContext {
+  readonly org_id: string;
+  readonly action_id: string;
+  readonly snapshot: AnySnapshot;
+  /** Name of a server-side secret; never the secret (rule 16). */
+  readonly credential_ref: string | null;
+  readonly ports: AdapterPorts;
+}
+
+/**
+ * The only code that understands a payload (ADR-006 §2.2). No method opens a transaction, and
+ * none that touches the network is called inside one (ADR-001c §2).
+ */
+export interface Adapter {
+  /** Exact types, or the one domain the adapter serves (`custom` → every `custom.<verb>`). */
+  readonly types: readonly string[] | { readonly domain: string };
+  readonly modes: readonly ExecutionMode[];
+  readonly capabilities: Capabilities;
+  /** Pure. Validates and normalises a canonical payload; throws `AdapterPayloadError`. */
+  prepare(payload: { readonly [key: string]: Json }): Prepared;
+  /** No mutating call. `declared` is the customer's figure from the request, if any. */
+  estimate(prepared: Prepared, declared: Estimate | null): Estimate;
+  /** Pure. Empty when this snapshot cannot be verified. */
+  verification_plan(snapshot: AnySnapshot): readonly PlannedCheck[];
+  /** Managed only: exactly one mutating call, never retried. */
+  execute?(ctx: AdapterContext): Promise<ExecuteResult>;
+  /** Read-only. */
+  observe_result?(ctx: AdapterContext): Promise<ObserveResult>;
+  /** After a managed write. */
+  report_cost?(ctx: AdapterContext): Promise<ReportedCost>;
+}
+
+/** A payload an adapter refuses. `code` comes from the adapter's closed list; no value is kept. */
+export class AdapterPayloadError extends Error {
+  override readonly name = "AdapterPayloadError";
+  constructor(
+    readonly code: string,
+    readonly path: string,
+  ) {
+    super(`adapter payload: ${code} at ${path}`);
+  }
+}
+
+/**
+ * What the receipt shows for one action: a capability counts for observing and verifying only
+ * when this snapshot has a plan (ADR-006 §2.3, note 2). An empty plan never reads as verifiable.
+ */
+export function effectiveCapabilities(adapter: Adapter, snapshot: AnySnapshot): Capabilities {
+  const planned = adapter.verification_plan(snapshot).length > 0;
+  return {
+    execute: adapter.capabilities.execute,
+    observe: adapter.capabilities.observe && planned,
+    verify: adapter.capabilities.verify && planned,
+    report_cost: adapter.capabilities.report_cost,
+  };
+}
