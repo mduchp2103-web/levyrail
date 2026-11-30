@@ -174,6 +174,12 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
   const db = drizzle(pool, { schema }) as unknown as Db;
+  // One outbox per process: the sign-in route sends into it and the end-to-end route reads it.
+  const outbox = signIn?.email.provider === "outbox" ? new OutboxEmailSender() : null;
+  const e2eOutbox =
+    outbox !== null && signIn?.email.provider === "outbox"
+      ? { outbox, secret: signIn.email.e2eSecret }
+      : null;
   const logger = {
     // Never the error itself: it may carry a connection string or a row.
     error: (message: string, e?: unknown) => {
@@ -194,6 +200,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
       logger,
     },
     session: { sessionSecret: auth.sessionSecret },
+    ...(e2eOutbox === null ? {} : { e2eOutbox }),
     maxLiveKeys: auth.limits.maxLiveKeys,
     auth:
       signIn === null || authPool === null
@@ -208,7 +215,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
                     secret: signIn.humanCheck.secret,
                     hostname: signIn.humanCheck.hostname,
                   }),
-            emailSender: emailSender(signIn.email),
+            emailSender: outbox ?? emailSender(signIn.email),
             ipHashKey: auth.ipHashKey,
             appOrigin: signIn.appOrigin,
             trustedProxyHops: auth.trustedProxyHops,
