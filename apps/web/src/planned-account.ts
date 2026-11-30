@@ -1,0 +1,88 @@
+/**
+ * Account-side operations of the dashboard that `apps/api/openapi.json` does not carry yet:
+ * API keys (api-spec §6.4, ADR-005 §2.9), usage (§6.5, ADR-005 §2.10) and the kill switch (§4.6,
+ * ADR-008 §2.5). Shapes are written by hand from the spec, like planned.ts, and are replaced by
+ * the generated ones when the operations reach the OpenAPI document. Which org is never a
+ * parameter: the API takes it from the session (hard rule 2).
+ */
+import type { ApiClient } from "./api.js";
+import { fillPath } from "./levyrail-api.js";
+
+export interface ApiKey {
+  readonly id: string;
+  /** `lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`: enough to recognise a key, useless as a credential. */
+  readonly prefix: string;
+  readonly kind: "agent" | "human";
+  readonly agent_name?: string;
+  readonly user?: { readonly id: string; readonly display_name: string };
+  readonly scopes: readonly string[];
+  readonly created_at: string;
+  readonly revoked_at: string | null;
+}
+/** Scopes are fixed by kind, never chosen. */
+export type NewApiKey =
+  { readonly kind: "agent"; readonly agent_name: string } | { readonly kind: "human" };
+/** The answer to a create: the only time the secret `key` exists outside the customer's hands. */
+export interface CreatedApiKey extends ApiKey {
+  readonly key: string;
+}
+
+/** Counts of actions, not money. */
+export interface Usage {
+  readonly plan: string;
+  readonly day: string;
+  readonly actions: {
+    readonly limit: number;
+    readonly used: number;
+    readonly remaining: number;
+    readonly resets_at: string;
+  };
+}
+
+export type SwitchState = "on" | "off";
+export interface KillSwitchStatus {
+  readonly org: { readonly state: SwitchState; readonly since: string | null };
+  readonly api_keys: readonly {
+    readonly api_key_id: string;
+    readonly state: SwitchState;
+    readonly since: string;
+  }[];
+  /** The operator's switch: a tenant sees only whether it is on, never why. */
+  readonly global: { readonly state: SwitchState };
+}
+export type KillSwitchRequest =
+  | { readonly scope: "org"; readonly state: SwitchState; readonly reason: string }
+  | {
+      readonly scope: "api_key";
+      readonly api_key_id: string;
+      readonly state: SwitchState;
+      readonly reason: string;
+    };
+export interface KillSwitchRecord {
+  readonly scope: "org" | "api_key";
+  readonly api_key_id: string | null;
+  readonly state: SwitchState;
+  readonly reason: string;
+  readonly occurred_at: string;
+}
+
+export interface AccountApi {
+  listApiKeys(): Promise<{ readonly data: readonly ApiKey[] }>;
+  /** Not idempotent by design (ADR-005 §2.9): never retried automatically. */
+  createApiKey(body: NewApiKey): Promise<CreatedApiKey>;
+  revokeApiKey(id: string): Promise<ApiKey>;
+  getUsage(): Promise<Usage>;
+  getKillSwitch(): Promise<KillSwitchStatus>;
+  setKillSwitch(body: KillSwitchRequest): Promise<KillSwitchRecord>;
+}
+
+export function createAccountApi(client: ApiClient): AccountApi {
+  return {
+    listApiKeys: () => client.request("GET", "/v1/api-keys"),
+    createApiKey: (body) => client.request("POST", "/v1/api-keys", body),
+    revokeApiKey: (id) => client.request("POST", fillPath("/v1/api-keys/{id}/revoke", { id })),
+    getUsage: () => client.request("GET", "/v1/usage"),
+    getKillSwitch: () => client.request("GET", "/v1/kill-switch"),
+    setKillSwitch: (body) => client.request("POST", "/v1/kill-switch", body),
+  };
+}
