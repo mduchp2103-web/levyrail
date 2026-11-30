@@ -815,6 +815,146 @@
       }
     },
     {
+      "name": "a Retry-After that cannot be read ends the retrying, not a back-off",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "problem",
+          "retryable": true,
+          "retry_after_unreadable": true
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "retry_after_unreadable"
+      }
+    },
+    {
+      "name": "an unreadable Retry-After of a gateway answer ends the retrying",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "http",
+          "status": 503,
+          "retry_after_unreadable": true
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "retry_after_unreadable"
+      }
+    },
+    {
+      "name": "an unreadable Retry-After on a POST with a key",
+      "input": {
+        "method": "POST",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "problem",
+          "retryable": true,
+          "retry_after_unreadable": true
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "retry_after_unreadable"
+      }
+    },
+    {
+      "name": "an unreadable Retry-After on a problem that is not retryable: not retryable is said first",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "problem",
+          "retryable": false,
+          "retry_after_unreadable": true
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_retryable"
+      }
+    },
+    {
+      "name": "an unreadable Retry-After on a gateway answer that is not transient: not retryable is said first",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "http",
+          "status": 500,
+          "retry_after_unreadable": true
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_retryable"
+      }
+    },
+    {
+      "name": "an unreadable Retry-After on a POST without a key: the method rule is said first",
+      "input": {
+        "method": "POST",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "problem",
+          "retryable": true,
+          "retry_after_unreadable": true
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_safe_to_resend"
+      }
+    },
+    {
+      "name": "an unreadable Retry-After with no retries left: no retries left is said first",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 2,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "problem",
+          "retryable": true,
+          "retry_after_unreadable": true
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "no_retries_left"
+      }
+    },
+    {
       "name": "back-off, first retry, the floor of the jitter",
       "input": {
         "method": "GET",

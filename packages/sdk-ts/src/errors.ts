@@ -25,6 +25,14 @@ export class LevyrailError extends Error {
   readonly retryAfterSeconds?: number;
   /** How many times the SDK sent the request (1 when it was not retried). */
   readonly attempts: number;
+  /**
+   * The request changes state and the answer is not one the API itself gave (a gateway error with
+   * no problem body): the server may have done it. Settle it by reading; resend only a create, with
+   * `idempotencyKey`. An answer that is a problem of the API is a refusal, never an unknown.
+   */
+  readonly outcomeUnknown: boolean;
+  /** The `Idempotency-Key` the call carried: resend with this one, never with a new one. */
+  readonly idempotencyKey?: string;
 
   constructor(init: {
     status: number;
@@ -36,8 +44,12 @@ export class LevyrailError extends Error {
     errors?: readonly FieldError[];
     retryAfterSeconds?: number;
     attempts: number;
+    outcomeUnknown?: boolean;
+    idempotencyKey?: string;
   }) {
     super(`${init.code} (${String(init.status)})`);
+    this.outcomeUnknown = init.outcomeUnknown ?? false;
+    if (init.idempotencyKey !== undefined) this.idempotencyKey = init.idempotencyKey;
     this.code = init.code;
     this.status = init.status;
     this.retryable = init.retryable;
@@ -52,21 +64,30 @@ export class LevyrailError extends Error {
 
 /**
  * No answer arrived: the connection failed or the request timed out. For a request that changes
- * state the outcome is **unknown**: the server may have done it. The SDK resends such a request
- * only with the same `Idempotency-Key` (spec §1.8); `outcomeUnknown` says whether this one had no
- * such protection, so the caller must settle it by reading, never by repeating it.
+ * state the outcome is **unknown**: the server may have done it, whatever the number of attempts and
+ * whether or not the call carried an `Idempotency-Key`. A key makes a resend safe, so the error
+ * hands it back (`idempotencyKey`): resend a create with that key, and settle any other request by
+ * reading, never by repeating it (spec section 1.8, hard rule 5).
  */
 export class LevyrailNetworkError extends Error {
   override readonly name = "LevyrailNetworkError";
   readonly timedOut: boolean;
-  /** True for a request that changes state and carried no `Idempotency-Key`. */
+  /** True for any request that changes state: it may have been done. A read has nothing to settle. */
   readonly outcomeUnknown: boolean;
+  /** The `Idempotency-Key` the call carried, when it carried one. */
+  readonly idempotencyKey?: string;
   readonly attempts: number;
 
-  constructor(init: { timedOut: boolean; outcomeUnknown: boolean; attempts: number }) {
+  constructor(init: {
+    timedOut: boolean;
+    outcomeUnknown: boolean;
+    attempts: number;
+    idempotencyKey?: string;
+  }) {
     super(init.timedOut ? "the request timed out" : "the request could not be sent");
     this.timedOut = init.timedOut;
     this.outcomeUnknown = init.outcomeUnknown;
     this.attempts = init.attempts;
+    if (init.idempotencyKey !== undefined) this.idempotencyKey = init.idempotencyKey;
   }
 }
