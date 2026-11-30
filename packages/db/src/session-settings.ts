@@ -17,9 +17,11 @@ export const SESSION_SETTINGS_SQL = "set DateStyle = 'ISO, MDY'; set TimeZone = 
  * `options` would win. `pin` is replaced only in tests.
  */
 export function createPinnedPool(config: pg.PoolConfig, pin = SESSION_SETTINGS_SQL): pg.Pool {
-  // pg-pool awaits the promise `onConnect` returns and discards the client when it rejects;
-  // the published type still says `void`.
-  const onConnect = (client: pg.ClientBase): Promise<void> =>
-    client.query(pin).then(() => undefined);
-  return new pg.Pool({ ...config, onConnect: onConnect as (client: pg.ClientBase) => void });
+  return new pg.Pool({
+    ...config,
+    // pg-pool awaits the promise `onConnect` returns and discards the client when it rejects;
+    // the published type still says `void`.
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises
+    onConnect: (client) => client.query(pin).then(() => undefined),
+  });
 }
