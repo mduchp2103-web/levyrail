@@ -52,8 +52,8 @@ The three routes that create something (Propose, Request Execution Token, Report
 failed node sends the **same** key and cannot create a second action; another item or another
 node gets another key. In a **manual test run** the execution id is the same every time, so a
 second run replays the first answer (or says `idempotency_key_mismatch` if the input changed): set
-the **Idempotency Key** field to something of your own to change that. A key is printable ASCII
-and must not contain a quote or a backslash.
+the **Idempotency Key** field to something of your own to change that. A key is printable ASCII (1 to 255
+characters); a quote or a backslash in it is escaped for you.
 
 Cancel has no key and must not be retried automatically: if a Cancel node fails without an answer,
 read the action with **Get** instead of repeating it (spec §1.8).

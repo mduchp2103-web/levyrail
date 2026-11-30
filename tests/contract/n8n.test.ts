@@ -195,6 +195,8 @@ describe("what each operation sends", () => {
     expect(evaluate("", 0)).toBe(evaluate("", 0)); // the same on a retry
     expect(evaluate("", 1)).not.toBe(evaluate("", 0)); // another item, another action
     expect(evaluate("my-key-7", 3)).toBe('"my-key-7"'); // the user's own key wins
+    // a quote and a backslash inside are escaped, so any printable key is a valid RFC 9651 string
+    expect(evaluate('run "7" a\\b', 0)).toBe('"run \\"7\\" a\\\\b"');
     for (const key of [evaluate("", 0), evaluate("x", 0)])
       expect(key).toMatch(/^"[\x20-\x7E]{1,255}"$/);
   });

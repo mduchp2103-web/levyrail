@@ -19,7 +19,7 @@ const ACTION_ID = '{{ encodeURIComponent($parameter["actionId"]) }}';
  * change that.)
  */
 const IDEMPOTENCY_KEY =
-  "={{ '\"' + ($parameter[\"idempotencyKey\"] || ($execution.id + ':' + $nodeId + ':' + $itemIndex)) + '\"' }}";
+  "={{ '\"' + String($parameter[\"idempotencyKey\"] || ($execution.id + ':' + $nodeId + ':' + $itemIndex)).replace(/[\\\\\"]/g, '\\\\$&') + '\"' }}";
 
 const create = (url: string): Routing => ({
   request: { method: "POST", url, headers: { "Idempotency-Key": IDEMPOTENCY_KEY } },
