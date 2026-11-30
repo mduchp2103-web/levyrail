@@ -127,7 +127,13 @@ receipt in the dashboard and, if it is verified, publish a link that anyone can 
   same key and body** after a network error, a timeout or an answer with `retryable: true`;
   you get the first answer back.
 - A `409 idempotency_key_mismatch` means the key was used for a different body: use a new key.
-- A `429` carries `Retry-After`: wait that long, never less.
+- A `429` carries `Retry-After` (whole seconds, or an HTTP date): wait that long, never less, and if
+  you cannot read it do not retry on your own.
+- **No answer is an unknown outcome**, with a key or without: after a timeout or a dropped
+  connection on a `POST` the server may have done it. With a key, repeat it later with **that same
+  key** (the server answers with what it already made, never a second action); without one, read
+  the result (`GET /v1/actions/{id}`) instead of repeating it. The same goes for a `5xx` from a
+  proxy with no problem body, and for an answer you cannot read.
 - Never repeat the _work_ after an `unknown`. A failed action is retried as a **new proposal**.
 
 All errors are `application/problem+json` with a stable `code`; see

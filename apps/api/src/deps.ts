@@ -36,4 +36,6 @@ export interface ApiDeps {
   readonly costCurrency?: string;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
+  /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
+  readonly maxLiveKeys?: number;
 }

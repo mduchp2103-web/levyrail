@@ -41,10 +41,10 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 - Nhánh: `claude/c1-…` tới `claude/c7-…`; Codex: `codex/…`.
 - Tiêu đề PR có ID: `LEV-0xx: …` hoặc `ADR-00x: …`.
 - Bảy phiên và Codex dùng chung một tài khoản GitHub: **mọi** comment, review và mô tả PR mở đầu bằng `[C1]` … `[C7]` (Codex: `[Codex]`).
-- Nhãn: `core` (vùng lõi; cổng là C4 hoặc C6 theo tác giả, điều kiện §4b), `c4-review` (cũ, trước Brief 34c; PR mới không dùng), `need-migration` (issue xin C1 viết migration), `api-v1-freeze` (PR hoặc issue đụng hợp đồng API v1 đã đóng băng).
+- Nhãn: `core` (vùng lõi; cổng là C4 hoặc C6 theo tác giả, điều kiện §4b), `c4-review` (cũ, trước Brief 34c; PR mới không dùng), `need-migration` (issue xin C1 viết migration). Không có nhãn `api-v1-freeze` (founder 30/11, #278 câu 10 (b)); `api-v1-freeze` chỉ còn là tag.
 - Một mối quan tâm một PR, dưới khoảng 400 dòng viết tay (§4a, R2). Chồng PR tối đa hai tầng.
 
-**Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. PR đụng hợp đồng sau mốc này gắn nhãn `api-v1-freeze`.
+**Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. Không cần nhãn: `tests/contract/freeze.test.ts` chặn trong CI mọi thay đổi phá vỡ hợp đồng (founder 30/11, #278 câu 10 (b); spec §1.9).
 
 ## 4. Review và merge (v3)
 
@@ -63,11 +63,18 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 - "Test thuần" (PR chỉ thêm hoặc đổi file test, fixture và cấu hình của bộ test) **không** còn tự merge: nó là PR không core, cần một phiên khác model duyệt; test của C4, C6 do C1 duyệt. Sửa một test **đã có** luôn phải hỏi trước (luật 9).
 - **Kết luận ghi ngay khi xong, đúng một dòng:** `[Cn] No blocking findings at <SHA>` hoặc danh sách finding. Không gom nhiều PR vào một lần kết luận.
 - **Merge:** review trên đúng head SHA, kết luận `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (head đó chứa `main` mới nhất theo nghĩa ở mục dưới) thì **tác giả tự merge** bằng merge commit (không squash, không rebase).
-- **"`main` mới nhất" (founder quyết 29/11 20:00, issue #218, phương án 1).** CI phải xanh trên một head chứa **mọi commit của `main` có đổi file ngoài `docs/**` và `*.md`**. Khi `main` chỉ đi trước head bằng commit docs (mọi file đổi đều thuộc `docs/**` hoặc là `*.md`), không cần merge lại hay chạy CI lại: tác giả merge luôn và comment carry liệt kê các commit docs đó. Lệnh liệt kê commit `main` mà head chưa có, kèm việc chúng có đổi file ngoài docs hay không:
+- **"`main` mới nhất" (founder quyết 30/11 08:30, issue #278, phương án (a) của C1; thay quyết định 29/11 của #218).** Merge queue không dùng được (repo riêng của tài khoản cá nhân). Review và CI xanh ở head Y **vẫn có hiệu lực** khi mọi commit của `main` mà Y chưa có đều thoả cả hai điều:
+  1. không đổi file nào mà PR đổi (so với điểm rẽ nhánh của PR và `main`);
+  2. không đổi `packages/db/drizzle/**`, `packages/db/src/schema.ts`, `pnpm-lock.yaml`, bất kỳ `package.json`, `pnpm-workspace.yaml`, `tsconfig*`, `eslint.config.*`, `.github/**`.
+
+  Khi đó tác giả merge luôn, không merge `main`, không chạy CI lại. Comment carry liệt kê các commit được miễn và output của lệnh kiểm:
   ```
-  H=$(git rev-parse HEAD); for c in $(git rev-list --no-merges "$H..origin/main"); do n=$(git diff-tree --no-commit-id --name-only -r "$c" | grep -Ev '^docs/|\.md$' | wc -l); echo "$c $([ "$n" = 0 ] && echo docs-only || echo CODE)"; done
+  H=$(git rev-parse HEAD); B=$(git merge-base "$H" origin/main); P=$(git diff --name-only "$B" "$H"); for c in $(git rev-list --no-merges "$H..origin/main"); do f=$(git diff-tree --no-commit-id --name-only -r "$c"); hit=$( { printf '%s\n' "$f" | grep -Fxf <(printf '%s\n' "$P"); printf '%s\n' "$f" | grep -E '^(packages/db/drizzle/|packages/db/src/schema\.ts$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/)|(^|/)package\.json$|(^|/)tsconfig[^/]*$|(^|/)eslint\.config\.[^/]*$'; } | head -1); echo "$c $([ -z "$hit" ] && echo exempt || echo "MERGE: $hit")"; done
   ```
-  Có dòng `CODE` thì phải merge `main` và chờ CI xanh trên head mới.
+  Có dòng `MERGE` thì phải merge `main` và chờ CI xanh trên head mới (luật carry ở dưới vẫn áp dụng).
+  - **Lưới an toàn:** CI của `main` chạy sau mỗi merge. `main` đỏ → **người merge cuối** mở ngay một PR revert commit merge của mình (revert thuần không cần review, merge khi CI xanh), rồi mới sửa trong PR riêng.
+  - Không xin các phiên khác hoãn merge để chờ PR của mình.
+  - C4 theo dõi: `main` đỏ vì luật này **quá 2 lần** → báo founder để quyết lại.
 - **Review còn hiệu lực sau khi merge `main`.** Review `No blocking findings at X` vẫn có hiệu lực cho head Y mới khi đủ ba điều:
   1. `git rev-list --no-merges X..Y ^origin/main` trả về rỗng (từ X tới Y chỉ có commit merge `main`);
   2. lúc merge `main` không phải giải xung đột;
