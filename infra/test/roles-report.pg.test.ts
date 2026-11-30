@@ -44,10 +44,8 @@ describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => 
     await admin(async (c) => {
       await c.query(
         `do $$ begin
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
-             then create role levyrail_app nologin nosuperuser nobypassrls; end if;
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_auth')
-             then create role levyrail_auth nologin nosuperuser nobypassrls; end if;
+           begin create role levyrail_app nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end;
+           begin create role levyrail_auth nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end;
          end $$`,
       );
       for (const r of [runtime, auth, stranger]) await c.query(`create role ${r} login`);
