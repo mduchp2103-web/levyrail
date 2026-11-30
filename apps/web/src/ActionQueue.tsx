@@ -43,7 +43,12 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         .then(
           (page) => {
             if (mine !== latest.current) return;
-            setItems((old) => (from === null ? page.data : [...old, ...page.data]));
+            setItems((old) => {
+              if (from === null) return page.data;
+              // A row can come back on a later page when the list moved in between.
+              const seen = new Set(old.map((a) => a.action_id));
+              return [...old, ...page.data.filter((a) => !seen.has(a.action_id))];
+            });
             setCursor(page.next_cursor);
             setLoad("ready");
           },
@@ -138,7 +143,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           </button>
         </p>
       )}
-      {load === "ready" && shown.length === 0 && <p>No actions.</p>}
+      {load === "ready" && shown.length === 0 && (
+        <p>{cursor === null ? "No actions." : "No matching actions among those loaded so far."}</p>
+      )}
       {load === "ready" && cursor !== null && (
         <button
           type="button"
