@@ -1,5 +1,5 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ApiProblem } from "./api.js";
+import { isDefiniteRefusal } from "./api.js";
 import type { AccountApi, KillSwitchStatus, Usage } from "./planned-account.js";
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch">;
@@ -52,11 +52,11 @@ export function UsageAndSwitch({ api }: { api: Api }) {
       setReason("");
     } catch (err) {
       setMessage(
-        err instanceof ApiProblem && err.problem.code === "validation_failed"
-          ? "Give a reason a person can read (at most 500 characters)."
-          : err instanceof ApiProblem
-            ? "The switch was not changed."
-            : "No answer arrived. The state below is what the server has now.",
+        !isDefiniteRefusal(err)
+          ? "No clear answer arrived, so the switch may or may not have changed. The state below is what the server has now."
+          : err.problem.code === "validation_failed"
+            ? "Give a reason a person can read (at most 500 characters)."
+            : `The switch was not changed (${err.problem.code}).`,
       );
     }
     await readSwitch();
@@ -66,6 +66,9 @@ export function UsageAndSwitch({ api }: { api: Api }) {
   const actions = usage.kind === "ready" ? usage.value.actions : null;
   const org = status.kind === "ready" ? status.value.org : null;
   const turnTo = org?.state === "on" ? "off" : "on";
+  const othersOn =
+    status.kind === "ready" &&
+    (status.value.global.state === "on" || status.value.api_keys.some((k) => k.state === "on"));
   return (
     <section>
       <h1>Usage and kill switch</h1>
@@ -102,24 +105,29 @@ export function UsageAndSwitch({ api }: { api: Api }) {
         {status.kind === "ready" && org !== null && (
           <>
             {status.value.global.state === "on" && (
-              <p role="alert">Levyrail has stopped all execution for every workspace.</p>
+              <p role="alert">
+                Levyrail's system-wide switch is ON: new proposals and execution tokens are refused
+                for every workspace.
+              </p>
             )}
             <p data-testid="org-switch">
               {org.state === "on"
-                ? `ON since ${org.since ?? "an unknown time"}: this workspace executes nothing new.`
-                : "OFF: this workspace runs normally."}
+                ? `Workspace switch ON since ${org.since ?? "an unknown time"}: Levyrail refuses new proposals and execution tokens for this workspace.`
+                : othersOn
+                  ? "Workspace switch OFF, but another switch above or below still applies."
+                  : "Workspace switch OFF: proposals and execution tokens are accepted."}
             </p>
             <ul>
               {status.value.api_keys.map((k) => (
                 <li key={k.api_key_id}>
-                  Key {k.api_key_id}: {k.state} since {k.since}
+                  Key {k.api_key_id}: switch {k.state} since {k.since}
                 </li>
               ))}
             </ul>
             <p>
               {org.state === "on"
                 ? "Switching off restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."
-                : "Switching on refuses every new proposal and execution token of this workspace, revokes the tokens already issued (their actions become UNKNOWN unless a result was reported) and stops dispatch. Approvals, result reports and reads continue."}
+                : "Switching on makes Levyrail refuse every new proposal and execution token of this workspace, revoke the tokens already issued (their actions become UNKNOWN unless a result was reported) and stop its own dispatch. It cannot stop a call your agent has already started. Approvals, rejections, cancels, result reports and reads continue."}
             </p>
             <form onSubmit={(e) => void change(e, turnTo)}>
               <label>
@@ -127,14 +135,13 @@ export function UsageAndSwitch({ api }: { api: Api }) {
                 <input
                   value={reason}
                   required
-                  maxLength={500}
                   onChange={(e) => {
                     setReason(e.target.value);
                   }}
                 />
               </label>
               <button type="submit" disabled={busy || reason.trim() === ""}>
-                {turnTo === "on" ? "Stop all execution for this workspace" : "Switch off"}
+                {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Switch off"}
               </button>
             </form>
           </>
