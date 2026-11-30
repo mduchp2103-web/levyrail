@@ -10,16 +10,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MigrateError, loadMigrateConfig } from "../src/config.js";
 import { runMigrations } from "../src/main.js";
 
-const EXTRA = "public.extra_sign_in_for_list_test()";
+// vi.mock is hoisted above every other statement, so the name it adds is declared with vi.hoisted.
+const { EXTRA } = vi.hoisted(() => ({ EXTRA: "public.extra_sign_in_for_list_test()" }));
 
 vi.mock("@levyrail/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@levyrail/db")>();
   return {
     ...real,
-    AUTH_ROLE_FUNCTIONS: Object.freeze([
-      ...real.AUTH_ROLE_FUNCTIONS,
-      "public.extra_sign_in_for_list_test()",
-    ]),
+    AUTH_ROLE_FUNCTIONS: Object.freeze([...real.AUTH_ROLE_FUNCTIONS, EXTRA]),
   };
 });
 
