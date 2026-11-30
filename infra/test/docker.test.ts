@@ -31,18 +31,23 @@ function stagesOf(text: string): Stage[] {
 
 // One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
 // so the last stage of the file is what Render builds, and Compose builds the same file.
-const FILES: Record<string, { app: string; pkg: string; infra: string[] }> = {
+const FILES: Record<string, { app: string; pkg: string; infra: string[]; infraFilter?: string }> = {
   worker: {
     app: "worker",
     pkg: "@levyrail/worker",
     infra: ["/app/infra/package.json", "/app/infra/node_modules"],
   },
   // The migration job (its CMD) and the scripts of infra/ that run in the same image.
-  tools: { app: "migrate", pkg: "@levyrail/migrate", infra: ["/app/infra"] },
+  tools: {
+    app: "migrate",
+    pkg: "@levyrail/migrate",
+    infra: ["/app/infra"],
+    infraFilter: "@levyrail/infra...",
+  },
 };
 
 describe("infra/docker/*.Dockerfile", () => {
-  for (const [name, { app, pkg, infra: infraSources }] of Object.entries(FILES))
+  for (const [name, { app, pkg, infra: infraSources, infraFilter }] of Object.entries(FILES))
     describe(`${name}.Dockerfile`, () => {
       const text = read(`infra/docker/${name}.Dockerfile`);
       const stages = stagesOf(text);
@@ -54,7 +59,7 @@ describe("infra/docker/*.Dockerfile", () => {
 
       it("installs production dependencies of its own package and tsx, from the lockfile", () => {
         expect(install?.lines).toContain(
-          `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "@levyrail/infra"`,
+          `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "${infraFilter ?? "@levyrail/infra"}"`,
         );
         expect((JSON.parse(read(`apps/${app}/package.json`)) as { name: string }).name).toBe(pkg);
         // tsx is a dependency of the infra package at the version the lockfile resolves for the root

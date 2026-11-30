@@ -18,7 +18,9 @@ ENV CI=true
 RUN npm install --global --no-fund --no-audit pnpm@${PNPM_VERSION}
 WORKDIR /app
 COPY . .
-RUN pnpm install --frozen-lockfile --prod --filter "@levyrail/migrate..." --filter "@levyrail/infra"
+# `infra...` brings the workspace packages the scripts of infra/ import (the probe uses
+# @levyrail/contracts), not only whatever the migration job happens to need.
+RUN pnpm install --frozen-lockfile --prod --filter "@levyrail/migrate..." --filter "@levyrail/infra..."
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production

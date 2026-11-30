@@ -1,9 +1,11 @@
 // levyrail-probe (deploy spec §6): each state of the API gives the verdict rules.json promises.
 // The API is a stub on a loopback port; time is a fake clock, not a sleep. Two-tenant data: N/A
 // (the probe reads /health and /ready, which carry no tenant data).
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { type Server, createServer } from "node:http";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   OBSERVABLE,
@@ -66,6 +68,8 @@ const clock = (step: number) => {
   return () => (t += step);
 };
 const ids = (r: { breaches: readonly { id: string }[] }) => r.breaches.map((b) => b.id);
+const enabledCount = rules.filter((r) => r.enabled).length;
+const disabledIds = rules.filter((r) => !r.enabled).map((r) => r.id);
 
 describe("rules.json", () => {
   it("is well formed: unique ids, known operators, a reason for every disabled rule", () => {
@@ -124,7 +128,9 @@ describe("runProbe against a stub API", () => {
     const url = await stub(healthy);
     const out = await runProbe(dev(url), rules, { clock: clock(10) });
     expect(out.exitCode).toBe(0);
-    expect(out.lines).toEqual(["probe ok"]);
+    expect(out.lines).toEqual([
+      `probe ok (${String(enabledCount)} rules checked; NOT watched, needs code elsewhere: ${disabledIds.join(", ")})`,
+    ]);
   });
 
   it("/ready 503 (database or schema) → api_ready", async () => {
@@ -146,7 +152,7 @@ describe("runProbe against a stub API", () => {
   });
 
   it("stale, missing or malformed worker heartbeat → worker_heartbeat_stale", async () => {
-    for (const body of [ready(120_000), ready(null), ready("soon"), ready(-5), "not json"]) {
+    for (const body of [ready(130_000), ready(null), ready("soon"), ready(-5), "not json"]) {
       const url = await stub({ ...healthy, "/ready": { status: 200, body } });
       const out = await runProbe(dev(url), rules, { clock: clock(10) });
       expect([body, ids(out)]).toEqual([body, ["worker_heartbeat_stale"]]);
@@ -155,7 +161,7 @@ describe("runProbe against a stub API", () => {
   });
 
   it("a fresh heartbeat on the boundary passes", async () => {
-    const url = await stub({ ...healthy, "/ready": { status: 200, body: ready(60_000) } });
+    const url = await stub({ ...healthy, "/ready": { status: 200, body: ready(120_000) } });
     expect((await runProbe(dev(url), rules, { clock: clock(10) })).exitCode).toBe(0);
   });
 
@@ -189,13 +195,48 @@ describe("runProbe against a stub API", () => {
     );
   });
 
-  it("a redirect is not followed and is not a healthy answer", async () => {
+  it("a redirect is not followed, even to an answer that would be healthy", async () => {
     const url = await stub({
       ...healthy,
-      "/ready": { status: 302, headers: { location: "http://127.0.0.1:9/elsewhere" } },
+      "/ready": { status: 302, headers: { location: "/ready-elsewhere" } },
+      "/ready-elsewhere": { status: 200, body: ready(900) }, // followed, this would pass every rule
     });
     const out = await runProbe(dev(url), rules, { clock: clock(10) });
     expect(ids(out)).toContain("api_ready");
+  });
+
+  it("503 for the database prints the rule's own line, as 503 for the schema does", async () => {
+    const url = await stub({
+      ...healthy,
+      "/ready": { status: 503, body: JSON.stringify({ status: "not_ready", reason: "database" }) },
+    });
+    const out = await runProbe(dev(url), rules, { clock: clock(10) });
+    expect(out.exitCode).toBe(1);
+    expect(out.lines).toContain(
+      "[critical] api_ready: GET /ready of the API is not 200 (database, schema or process)",
+    );
+  });
+
+  it("a breach also names the rules that are not watched", async () => {
+    const url = await stub({ ...healthy, "/health": { status: 500 } });
+    const out = await runProbe(dev(url), rules, { clock: clock(10) });
+    expect(out.lines.at(-1)).toBe(`NOT watched, needs code elsewhere: ${disabledIds.join(", ")}`);
+  });
+
+  it("a body above 64 KiB is unusable: the heartbeat in it is not read, so the probe fails", async () => {
+    const big = JSON.stringify({
+      status: "ready",
+      pad: "x".repeat(70_000),
+      worker: { heartbeat_age_ms: 5 },
+    });
+    const url = await stub({ ...healthy, "/ready": { status: 200, body: big } });
+    const out = await runProbe(dev(url), rules, { clock: clock(10) });
+    expect(ids(out)).toEqual(["worker_heartbeat_stale"]);
+  });
+
+  it("an API that does not answer is reported as such, not as a slow one", () => {
+    const slow = rules.find((r) => r.id === "api_ready_slow");
+    expect(slow?.message).toMatch(/slower than 2 s or did not answer/);
   });
 
   it("never prints the URL, a header or a body", async () => {
@@ -211,6 +252,71 @@ describe("runProbe against a stub API", () => {
     const text = out.lines.join("\n");
     expect(text).not.toContain("canary");
     expect(text).not.toContain("127.0.0.1");
+  });
+});
+
+describe("parseRules refuses a file that could hide an outage", () => {
+  const rule = (over: Record<string, unknown>) => ({
+    id: "r",
+    severity: "critical",
+    enabled: true,
+    source: "api.ready.status",
+    op: "equals",
+    threshold: 200,
+    message: "m",
+    ...over,
+  });
+  const file = (...rs: unknown[]) => JSON.stringify({ version: 1, rules: rs });
+  it("accepts a good file", () => {
+    expect(parseRules(file(rule({})))).toHaveLength(1);
+  });
+  it.each([
+    ["an unknown operator (a typo would turn equals into at_most)", rule({ op: "equal" })],
+    ["enabled as a string (truthy by accident)", rule({ enabled: "false" })],
+    ["a threshold that is not a number", rule({ threshold: "200" })],
+    ["a severity that is not critical or warning", rule({ severity: "info" })],
+    ["an enabled rule on a source the probe cannot observe", rule({ source: "db.ops.x" })],
+    [
+      "a disabled rule without the reason it is disabled",
+      rule({ enabled: false, source: "db.ops.x" }),
+    ],
+    ["a rule without a message", rule({ message: "" })],
+  ])("refuses %s", (_name, bad) => {
+    expect(() => parseRules(file(bad))).toThrow(ProbeError);
+  });
+  it("refuses a duplicate id, an unknown version and a file that is not JSON", () => {
+    expect(() => parseRules(file(rule({}), rule({})))).toThrow(ProbeError);
+    expect(() => parseRules(JSON.stringify({ version: 2, rules: [] }))).toThrow(ProbeError);
+    expect(() => parseRules("not json")).toThrow(ProbeError);
+  });
+  it("evaluates only the two operators it knows, by name", () => {
+    const only = [rule({ op: "at_most", threshold: 5 }) as unknown as Rule];
+    expect(evaluate(only, { "api.ready.status": 5 })).toEqual([]);
+    expect(evaluate(only, { "api.ready.status": 6 })).toHaveLength(1);
+  });
+});
+
+describe("the entry point", () => {
+  it("runs, and exits 1 with its diagnostic, when started through a symlink (never a silent exit 0)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "levyrail-probe-"));
+    try {
+      const link = join(dir, "probe-link.ts");
+      symlinkSync(resolve(import.meta.dirname, "../alerts/probe.ts"), link);
+      for (const entry of [resolve(import.meta.dirname, "../alerts/probe.ts"), link]) {
+        const r = spawnSync(process.execPath, ["--import", "tsx", entry], {
+          encoding: "utf8",
+          cwd: resolve(import.meta.dirname, ".."),
+          env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "/" },
+        });
+        expect([entry === link ? "symlink" : "direct", r.status, r.stderr.trim()]).toEqual([
+          entry === link ? "symlink" : "direct",
+          1,
+          "ProbeError: LEVYRAIL_PROBE_API_URL is required",
+        ]);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

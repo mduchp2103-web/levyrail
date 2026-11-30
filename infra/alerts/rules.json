@@ -18,7 +18,7 @@
       "source": "api.ready.latency_ms",
       "op": "at_most",
       "threshold": 2000,
-      "message": "GET /ready took longer than 2 s"
+      "message": "GET /ready was slower than 2 s or did not answer"
     },
     {
       "id": "api_health",
@@ -35,8 +35,8 @@
       "enabled": true,
       "source": "api.ready.worker_heartbeat_age_ms",
       "op": "at_most",
-      "threshold": 60000,
-      "message": "no worker heartbeat for more than 60 s (the worker polls every second)"
+      "threshold": 120000,
+      "message": "no worker heartbeat for more than 2 minutes (the worker beats before each claim and a claimed batch may run for a whole 60 s lease)"
     },
     {
       "id": "api_5xx_rate",

@@ -125,8 +125,13 @@ signal into a failed cron run:
 - `infra/alerts/probe.ts` fetches `GET /ready` and `GET /health` of `LEVYRAIL_PROBE_API_URL` and
   evaluates the rules; exit code 1 and a one-line reason (no tenant data, no URL with secrets) when
   a rule is breached.
-- **Now:** API answers `200` within 2 s; `/ready` not older than 3 polls on worker heartbeat
-  (`worker.heartbeat_age_ms`, LEV-005 §1.6).
+- **Now:** API answers `200` within 2 s; the worker heartbeat in `/ready`
+  (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
+  claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
+  would alert on a healthy, busy worker. A healthy run prints which rules are **not watched**
+  (`probe ok (4 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
+  `rules.json` is validated at every run (known operator, boolean `enabled`, an enabled rule only on
+  what the probe can observe) and a bad file fails the run.
 - **Not yet possible without code in another area** (rules exist with `enabled: false` and a
   `needs:` field; each has an issue):
   - 5xx rate of real traffic → C2 (a counter on `/ready`, or Render log streams, which need the
