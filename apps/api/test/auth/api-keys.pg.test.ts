@@ -130,5 +130,12 @@ describePg("API key routes as the runtime role (real Postgres)", () => {
     const made = await pg.admin.select().from(apiKeys).where(eq(apiKeys.orgId, b.org));
     expect(made.every((k) => k.createdByUserId === b.user)).toBe(true);
     expect((await create(b, "one-more")).status).toBe(409);
+    // Refused creates left no agent behind: w0, w1, w2 at most, never "one-more".
+    const agents: unknown = await pg.admin.execute(
+      sql`select name from action_agents where org_id = ${b.org}::uuid order by name`,
+    );
+    const names = (agents as { rows: { name: string }[] }).rows.map((r) => r.name);
+    expect(names).not.toContain("one-more");
+    expect(names.every((n) => ["w0", "w1", "w2"].includes(n))).toBe(true);
   });
 });

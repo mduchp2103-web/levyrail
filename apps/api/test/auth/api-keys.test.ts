@@ -163,6 +163,11 @@ describe("POST /v1/api-keys", () => {
     expect(over.status).toBe(409);
     expect(await code(over)).toBe("key_limit_reached");
     expect(JSON.stringify(await list(a))).not.toContain("w3");
+    // The refused request left nothing behind: no agent of that name either.
+    const agents: unknown = await t.db.execute(
+      sql`select name from action_agents where org_id = ${a.org}::uuid and name = 'w3'`,
+    );
+    expect((agents as { rows: unknown[] }).rows).toEqual([]);
     // Tenant B has its own count.
     await create(b, "w1");
     expect((await req(a, "POST", `/v1/api-keys/${first.id}/revoke`)).status).toBe(200);
@@ -228,8 +233,11 @@ describe("GET /v1/api-keys", () => {
     expect(JSON.stringify(la)).not.toContain(human.slice(17));
     expect((await list(b)).data.map((k) => k.id)).toEqual([kb.id]);
     // The agency P sees its client A through row-level visibility, but not in this list.
-    const lp = await list(p);
-    expect(lp.data).toEqual([]);
+    expect((await list(p)).data).toEqual([]);
+    // And the other way: the agency's own key is in its list and not in its client's.
+    const kp = await create(p, "writer-p");
+    expect((await list(p)).data.map((k) => k.id)).toEqual([kp.id]);
+    expect(JSON.stringify(await list(a))).not.toContain(kp.id);
     for (const k of la.data) expect(Object.keys(k)).not.toContain("key");
   });
 
@@ -246,6 +254,17 @@ describe("GET /v1/api-keys", () => {
     }
     expect([...seen].sort()).toEqual([...ids].sort());
     expect(new Set(seen).size).toBe(5);
+    // Cursors that look like timestamps to JavaScript but not to the database are 400, not 500.
+    const forged = (at: string) =>
+      `?cursor=${Buffer.from(`${at}|${ids[0] ?? ""}`, "utf8").toString("base64url")}`;
+    for (const at of [
+      "0000-01-01T00:00:00.000000Z",
+      "+010000-01-01T00:00:00.000Z",
+      "-000001-01-01T00:00:00.000Z",
+      "2026-02-31T00:00:00.000000Z",
+      "2026-11-30T00:00:00.000Z",
+    ])
+      expect((await req(b, "GET", `/v1/api-keys${forged(at)}`)).status).toBe(400);
     for (const q of [
       "?limit=0",
       "?limit=101",
@@ -261,6 +280,36 @@ describe("GET /v1/api-keys", () => {
   });
 });
 
+describe("GET /v1/api-keys paging (independent review)", () => {
+  it("keys created within one millisecond are all listed across pages", async () => {
+    const made = [await create(b, "w1"), await create(b, "w2"), await create(b, "w3")];
+    // The same millisecond, different microseconds (the guard trigger keeps created_at fixed).
+    await t.db.execute(sql`alter table api_keys disable trigger user`);
+    for (const [i, k] of made.entries())
+      await t.db.execute(
+        sql`update api_keys set created_at = '2026-11-30T10:00:00.123000Z'::timestamptz + ${String(i * 300)}::int * interval '1 microsecond' where id = ${k.id}::uuid`,
+      );
+    await t.db.execute(sql`alter table api_keys enable trigger user`);
+    const seen: string[] = [];
+    let query = "?limit=1";
+    for (let pages = 0; pages < 4; pages++) {
+      const page = await list(b, query);
+      seen.push(...page.data.map((k) => k.id));
+      if (page.next_cursor === null) break;
+      query = `?limit=1&cursor=${page.next_cursor}`;
+    }
+    expect(seen).toEqual([made[2]?.id, made[1]?.id, made[0]?.id]);
+  });
+
+  it("the default page is 25 keys", async () => {
+    app = build(40);
+    for (let i = 0; i < 27; i++) await create(b, "w");
+    const page = await list(b);
+    expect(page.data).toHaveLength(25);
+    expect(page.next_cursor).not.toBeNull();
+  });
+});
+
 describe("POST /v1/api-keys/{id}/revoke", () => {
   it("revokes at once, records who, and answers the same body the second time", async () => {
     const key = await create(a, "writer");
@@ -269,7 +318,9 @@ describe("POST /v1/api-keys/{id}/revoke", () => {
     expect(first.status).toBe(200);
     const body = (await first.json()) as Key;
     expect(body).toMatchObject({ id: key.id, kind: "agent", agent_name: "writer" });
-    expect(body.revoked_at).not.toBeNull();
+    // Dated by the database's clock, not the action routes' fixed test clock (T0, 2027).
+    expect(Date.parse(body.revoked_at ?? "")).toBeGreaterThanOrEqual(Date.parse(body.created_at));
+    expect(Math.abs(Date.parse(body.revoked_at ?? "") - Date.now())).toBeLessThan(60_000);
     expect(Object.keys(body)).not.toContain("key");
     // Immediate: the very next request with the key is 401.
     expect((await call(app, "GET", `/v1/actions/${randomUUID()}`, key.key ?? "")).status).toBe(401);
@@ -344,6 +395,9 @@ describe("session only, CSRF on all three", () => {
   it("the routes do not exist without the session secret", async () => {
     const bare = createApp({ db: t.db, apiKey: { pepper: PEPPER } });
     expect((await bare.request("/v1/api-keys")).status).toBe(404);
+  });
+
+  it("a limit outside 1..1000 refuses to build the app", () => {
     expect(() =>
       createApp({ db: t.db, session: { sessionSecret: SECRET }, maxLiveKeys: 0 }),
     ).toThrow(RangeError);

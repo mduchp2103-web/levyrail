@@ -48,7 +48,6 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       sessionSecret: deps.session.sessionSecret,
       ...(deps.apiKey === undefined ? {} : { apiKey: deps.apiKey }),
       ...(deps.maxLiveKeys === undefined ? {} : { maxLiveKeys: deps.maxLiveKeys }),
-      ...(deps.now === undefined ? {} : { now: deps.now }),
     });
 
   app.notFound((c) => problemResponse(c, "not_found"));

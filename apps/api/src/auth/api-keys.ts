@@ -31,8 +31,6 @@ export interface ApiKeyRouteDeps extends SessionDeps {
   readonly apiKey?: ApiKeyOptions;
   /** `LEVYRAIL_FREE_MAX_KEYS` (default 10): unrevoked keys per org. */
   readonly maxLiveKeys?: number;
-  /** Clock of a revocation; default: the system clock. */
-  readonly now?: () => Date;
 }
 
 /**
@@ -71,6 +69,8 @@ interface KeyRow {
   prefix: string;
   scopes: string[];
   createdAt: Date;
+  /** `created_at` to the microsecond, as text: a JS Date keeps milliseconds only. */
+  createdAtUs: string;
   revokedAt: Date | null;
   agentName: string | null;
   userId: string | null;
@@ -104,6 +104,7 @@ const keysOf = (tx: Db) =>
       prefix: apiKeys.prefix,
       scopes: apiKeys.scopes,
       createdAt: apiKeys.createdAt,
+      createdAtUs: sql<string>`to_char(${apiKeys.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       revokedAt: apiKeys.revokedAt,
       agentName: actionAgents.name,
       userId: apiKeys.userId,
@@ -116,12 +117,20 @@ const keysOf = (tx: Db) =>
 const ownKey = (orgId: string) =>
   and(eq(apiKeys.orgId, orgId), or(isNotNull(apiKeys.agentId), isNotNull(apiKeys.userId)));
 
+/**
+ * The cursor is the last key of the page: its `created_at` to the microsecond and its id. With
+ * milliseconds only, a key created in the same millisecond as the cursor's would be skipped.
+ */
 const encodeCursor = (r: KeyRow) =>
-  Buffer.from(`${r.createdAt.toISOString()}|${r.id}`, "utf8").toString("base64url");
+  Buffer.from(`${r.createdAtUs}|${r.id}`, "utf8").toString("base64url");
+const CURSOR_AT = /^2[0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$/;
 function decodeCursor(raw: string): { at: string; id: string } | null {
   if (!CURSOR.test(raw)) return null;
   const [at = "", id = ""] = Buffer.from(raw, "base64url").toString("utf8").split("|");
-  return UUID.test(id) && !Number.isNaN(Date.parse(at)) && new Date(at).toISOString() === at
+  // Only what the database will take as a timestamp: its own format, a real calendar date.
+  if (!UUID.test(id) || !CURSOR_AT.test(at)) return null;
+  const ms = Date.parse(`${at.slice(0, 23)}Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 23) === at.slice(0, 23)
     ? { at, id }
     : null;
 }
@@ -137,7 +146,6 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
   const maxLiveKeys = deps.maxLiveKeys ?? 10;
   if (!Number.isInteger(maxLiveKeys) || maxLiveKeys < 1 || maxLiveKeys > 1000)
     throw new RangeError("LEVYRAIL_FREE_MAX_KEYS must be an integer from 1 to 1000");
-  const now = deps.now ?? (() => new Date());
 
   /** The session of the request, or the answer that refuses it. */
   const signedIn = async (c: Context): Promise<Active | Response> => {
@@ -162,7 +170,7 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
       return refused("validation_failed", "limit must be 1 to 100");
     const cursor = rawCursor === undefined ? undefined : decodeCursor(rawCursor);
     if (cursor === null) return refused("validation_failed", "cursor is not valid");
-    const limit = rawLimit === undefined ? 50 : Number(rawLimit);
+    const limit = rawLimit === undefined ? 25 : Number(rawLimit); // spec §1: default 25
     const { orgId } = state.session;
     const rows: KeyRow[] = await withOrg(deps.db, orgId, (tx) =>
       keysOf(tx)
@@ -264,7 +272,15 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
         .where(and(ownKey(orgId), eq(apiKeys.id, id)));
       if (own === undefined) return undefined;
       // Already revoked changes nothing and answers the same body.
-      await revokeApiKey(tx, id, now(), { revokedByUserId: userId });
+      // The database's clock, like `created_at`: the audit trail never shows a revocation
+      // before the creation because this host's clock is behind. Rounded up to the millisecond
+      // a JS Date can carry.
+      const clock: unknown = await tx.execute(
+        sql`select (date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond')::text as at`,
+      );
+      const at = new Date((clock as { rows: { at: string }[] }).rows[0]?.at ?? Number.NaN);
+      if (Number.isNaN(at.getTime())) throw new Error("database clock unreadable");
+      await revokeApiKey(tx, id, at, { revokedByUserId: userId });
       const [after] = await keysOf(tx).where(and(ownKey(orgId), eq(apiKeys.id, id)));
       return after;
     });
