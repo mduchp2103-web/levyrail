@@ -358,7 +358,7 @@ describePg("generic actions, execution mode and evidence level (0024, real Postg
     expect((await read(d.id)).evidenceLevel).toBe("observed");
   });
 
-  it("an action that never executed is never verified, even when a VERIFIED event commits (issue #193)", async () => {
+  it("an action that never executed is never verified: its VERIFIED event is refused (issue #193)", async () => {
     // Changed with issue #193 (founder decision a1, ADR-007 §2.8): the verification axis now has
     // the execution precondition, so the VERIFIED event of this test no longer commits. The two
     // lines that wrote it now assert its refusal; the assertion below is unchanged.
