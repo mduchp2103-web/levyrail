@@ -18,24 +18,9 @@ export interface MigrateConfig {
 /** The group role every table grant goes to (migration 0002). */
 export const APP_ROLE = "levyrail_app";
 
-/**
- * Development allowances (spec LEV-005 §1.4): outside development the job refuses to start when
- * one is present, even empty. The same list is in the API's start-up check; issue #192 asks C1
- * to move it into `checkRuntimeEnv`, after which this copy goes.
- */
-const DEV_ONLY_VARIABLES = [
-  "LEVYRAIL_DEV_PRIVATE_HOSTS",
-  "NODE_EXTRA_CA_CERTS",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_CUSTOM_HEADERS",
-] as const;
-
 export function loadMigrateConfig(env: Env): MigrateConfig {
-  const runtime = checkRuntimeEnv(env);
-  if (runtime.env !== "development")
-    for (const name of DEV_ONLY_VARIABLES)
-      if (env[name] !== undefined)
-        throw new MigrateError(`${name} must not be set unless LEVYRAIL_ENV=development`);
+  // Also refuses every development variable (the one shared list, issue #192) outside development.
+  checkRuntimeEnv(env);
   const migrationUrl = env.MIGRATION_DATABASE_URL;
   if (migrationUrl === undefined || migrationUrl === "")
     throw new MigrateError("MIGRATION_DATABASE_URL is required");
