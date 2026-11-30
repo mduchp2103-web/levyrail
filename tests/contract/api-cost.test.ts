@@ -344,8 +344,9 @@ describe("a cost line", () => {
     expect(ok(CostLineV1, without(rec, "metered"))).toBe(true);
     for (const field of ["estimated", "reserved", "reconciled"])
       expect(ok(CostLineV1, without(metered, field)), field).toBe(true);
+    // (an open line must still show its hold: see "says how much a line holds")
     for (const status of ["RESERVED", "PENDING"])
-      for (const field of ["estimated", "reserved", "metered", "reconciled"])
+      for (const field of ["estimated", "metered", "reconciled"])
         expect(ok(CostLineV1, without(row(status, reserved), field)), `${status} ${field}`).toBe(
           true,
         );
@@ -357,7 +358,7 @@ describe("a cost line", () => {
     expect(open({ amount: bare })).toBe(true);
     expect(open({ amount: { state: "pending", reserved_micros: "1" } })).toBe(false);
     expect(open({ amount: { state: "pending", reserved_micros: "250001" } })).toBe(false);
-    expect(open({ reserved: undefined })).toBe(true); // nothing to compare with
+    expect(open({ reserved: undefined })).toBe(false); // the hold is shown, or the line is refused
     expect(open({ reserved: known("1", "server_cap") })).toBe(false); // amount says 250000
     // only `amount` can carry a held figure: no other value is money that is held
     expect(open({ metered: { state: "pending", reserved_micros: "250000" } })).toBe(false);
@@ -571,9 +572,38 @@ describe("a cost line", () => {
     expect(open({ estimated: known("1", "server_cap") })).toBe(false);
     expect(open({ estimated: known("250001", "server_cap") })).toBe(false);
     expect(open({ reserved: known("249999", "server_cap"), amount: bare })).toBe(false);
-    // the hold alone, or the estimate alone, has nothing to be compared with
+    // the hold alone has nothing to be compared with
     expect(ok(CostLineV1, without(row("RESERVED", reserved), "estimated"))).toBe(true);
-    expect(ok(CostLineV1, without(row("RESERVED", reserved), "reserved"))).toBe(true);
+  });
+
+  it("says how much a line holds: an open line without its hold is refused (C4 review of #305)", () => {
+    // a line whose money is held but whose hold is not shown reads as nothing held (hard rule 7)
+    for (const status of ["RESERVED", "PENDING"]) {
+      expect(ok(CostLineV1, row(status, reserved)), status).toBe(true);
+      expect(ok(CostLineV1, without(row(status, reserved), "reserved")), status).toBe(false);
+      // the figure is not carried by the estimate or by the amount alone either
+      expect(
+        ok(CostLineV1, without(row(status, { ...reserved, amount: pending }), "reserved")),
+        status,
+      ).toBe(false);
+    }
+    // a settled line has no hold, and so none is asked of it
+    expect(ok(CostLineV1, without(generation, "reserved"))).toBe(true);
+    expect(
+      ok(
+        CostLineV1,
+        without(
+          {
+            ...generation,
+            cost_status: "RELEASED",
+            amount: known("0", "server_cap"),
+            metered: na("x"),
+            reconciled: na("x"),
+          },
+          "reserved",
+        ),
+      ),
+    ).toBe(true);
   });
 
   it("lets an operator's decision stand as what was metered: charged at the cap (ADR-004b §3)", () => {
