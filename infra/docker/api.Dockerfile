@@ -17,7 +17,10 @@ ENV CI=true
 RUN npm install --global --no-fund --no-audit pnpm@${PNPM_VERSION}
 WORKDIR /app
 COPY . .
-RUN pnpm install --frozen-lockfile --prod --filter "@levyrail/api..." --filter "@levyrail/infra"
+# `infra...` brings the workspace packages the scripts of infra/ import (the release checks use
+# @levyrail/contracts); the image carries the scripts it runs, not the tests, images or backup scripts.
+RUN pnpm install --frozen-lockfile --prod --filter "@levyrail/api..." --filter "@levyrail/infra..." \
+    && rm -rf infra/test infra/docker infra/backup infra/landing
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
@@ -27,10 +30,6 @@ COPY --from=install /app/package.json /app/pnpm-workspace.yaml /app/tsconfig.bas
 COPY --from=install /app/node_modules ./node_modules
 COPY --from=install /app/packages ./packages
 COPY --from=install /app/apps/api ./apps/api
-COPY --from=install /app/infra/package.json ./infra/package.json
-COPY --from=install /app/infra/node_modules ./infra/node_modules
-# The release checks that run as one-off jobs on this image with the runtime role (spec §8).
-COPY --from=install /app/infra/checks ./infra/checks
-COPY --from=install /app/infra/seed ./infra/seed
+COPY --from=install /app/infra ./infra
 USER node
 CMD ["tsx", "apps/api/src/main.ts"]

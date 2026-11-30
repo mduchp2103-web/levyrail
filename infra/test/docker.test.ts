@@ -31,18 +31,20 @@ function stagesOf(text: string): Stage[] {
 
 // One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
 // so the last stage of the file is what Render builds, and Compose builds the same file.
-const FILES: Record<string, { app: string; pkg: string; infra: string[]; infraFilter?: string }> = {
+const FILES: Record<
+  string,
+  { app: string; pkg: string; infra: string[]; infraFilter?: string; trimmed?: boolean }
+> = {
   // The API image also carries the release checks that run as one-off jobs on it with the runtime
-  // role (rls-smoke, roles-report, outbound) and the seed manifest they read (deploy spec §8).
+  // role (rls-smoke, roles-report, outbound) and the seed manifest they read (deploy spec §8). It
+  // takes the whole of infra/, trimmed of what it does not run, so that it builds whichever of
+  // those scripts have been merged.
   api: {
     app: "api",
     pkg: "@levyrail/api",
-    infra: [
-      "/app/infra/package.json",
-      "/app/infra/node_modules",
-      "/app/infra/checks",
-      "/app/infra/seed",
-    ],
+    infra: ["/app/infra"],
+    infraFilter: "@levyrail/infra...",
+    trimmed: true,
   },
   worker: {
     app: "worker",
@@ -55,11 +57,14 @@ const FILES: Record<string, { app: string; pkg: string; infra: string[]; infraFi
     pkg: "@levyrail/migrate",
     infra: ["/app/infra"],
     infraFilter: "@levyrail/infra...",
+    trimmed: true,
   },
 };
 
 describe("infra/docker/*.Dockerfile", () => {
-  for (const [name, { app, pkg, infra: infraSources, infraFilter }] of Object.entries(FILES))
+  for (const [name, { app, pkg, infra: infraSources, infraFilter, trimmed }] of Object.entries(
+    FILES,
+  ))
     describe(`${name}.Dockerfile`, () => {
       const text = read(`infra/docker/${name}.Dockerfile`);
       const stages = stagesOf(text);
@@ -73,7 +78,7 @@ describe("infra/docker/*.Dockerfile", () => {
         const lines = install?.lines ?? [];
         const at = lines.findIndex((l) => l.startsWith("RUN pnpm install"));
         const base = `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "${infraFilter ?? "@levyrail/infra"}"`;
-        if (name === "tools") {
+        if (trimmed === true) {
           // The image carries the scripts of infra/ it runs, not its tests, images or backup scripts.
           expect(lines[at]).toBe(`${base} \\`);
           expect(lines[at + 1]).toBe(
