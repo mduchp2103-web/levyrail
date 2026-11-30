@@ -289,6 +289,21 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    (`kind`: `user`, `agent`, `system`), `source`, `reason`, `occurred_at`. A later receipt is the
    earlier one plus events.
 5. **Approver identity** is `{user_id, display_name}` of the person who decided.
+6. **The decision and the person.** `receipt_id` is `rcpt_` and the action id. An action is `DENIED`
+   exactly when `policy.decision` is `DENY`; an `ALLOW` or a `DENY` has no approval (it was decided
+   without a person); an approval is of **this** snapshot (`approval.snapshot_hash` equals
+   `snapshot.hash`, hard rule 4). With no policy, `policy` is `{ "version": null, "decision":
+"REQUIRE_APPROVAL", "matched_rules": [], "document_hash": null, "reason": "no_policy" }`.
+7. **Verification rests on stored evidence.** `VERIFIED` has at least one result and every result is
+   a `pass`; `FAILED` has a `fail`; `UNKNOWN` has none; `NOT_CHECKED` has no result. The evidence
+   level follows the three axes as in §3.1 (`verified` only for a `VERIFIED` action that
+   `SUCCEEDED`). The evidence of `rest_readback`, `public_url` and `http_check` is typed; an
+   `http_check` is a `pass` only with no error and every declared expectation met, and a `fail`
+   only with the expected status and a declared body check that did not match
+   (docs/lev-013/spec.md §5).
+8. **The mode shapes the receipt.** A delegated action has no workflow and no dispatch attempts; a
+   managed one has no customer report and no token; a CMS target means managed.
+9. **Events** are in `seq` order, each by an actor of kind `user`, `agent` or `system`.
 
 Additions for delegated mode (`execution_mode`, `evidence_level`, `policy`, the four cost
 values, nullable site and post) are in §4.9.
