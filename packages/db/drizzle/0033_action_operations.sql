@@ -27,7 +27,8 @@ ALTER TABLE "model_operations" ADD CONSTRAINT "model_operations_kind_shape" CHEC
             AND "model_operations"."model" IS NOT NULL AND "model_operations"."price_version_id" IS NOT NULL
             AND "model_operations"."max_input_tokens" IS NOT NULL AND "model_operations"."max_output_tokens" IS NOT NULL
             AND "model_operations"."action_id" IS NULL AND "model_operations"."currency" IS NULL)
-        OR ("model_operations"."kind" = 'action' AND "model_operations"."action_id" IS NOT NULL AND "model_operations"."currency" ~ '^[A-Z]{3}$'
+        OR ("model_operations"."kind" = 'action' AND "model_operations"."action_id" IS NOT NULL
+            AND "model_operations"."currency" IS NOT NULL AND "model_operations"."currency" ~ '^[A-Z]{3}$'
             AND "model_operations"."workflow_id" IS NULL AND "model_operations"."provider" IS NULL AND "model_operations"."model" IS NULL
             AND "model_operations"."price_version_id" IS NULL AND "model_operations"."max_input_tokens" IS NULL
             AND "model_operations"."max_output_tokens" IS NULL AND "model_operations"."provider_request_id" IS NULL));--> statement-breakpoint

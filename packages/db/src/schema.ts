@@ -2248,7 +2248,8 @@ export const modelOperations = pgTable(
             AND ${t.model} IS NOT NULL AND ${t.priceVersionId} IS NOT NULL
             AND ${t.maxInputTokens} IS NOT NULL AND ${t.maxOutputTokens} IS NOT NULL
             AND ${t.actionId} IS NULL AND ${t.currency} IS NULL)
-        OR (${t.kind} = 'action' AND ${t.actionId} IS NOT NULL AND ${t.currency} ~ '^[A-Z]{3}$'
+        OR (${t.kind} = 'action' AND ${t.actionId} IS NOT NULL
+            AND ${t.currency} IS NOT NULL AND ${t.currency} ~ '^[A-Z]{3}$'
             AND ${t.workflowId} IS NULL AND ${t.provider} IS NULL AND ${t.model} IS NULL
             AND ${t.priceVersionId} IS NULL AND ${t.maxInputTokens} IS NULL
             AND ${t.maxOutputTokens} IS NULL AND ${t.providerRequestId} IS NULL)`,

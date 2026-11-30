@@ -1,5 +1,5 @@
 {
-  "id": "c2bb6954-e2f4-4aba-a291-49a208abb854",
+  "id": "4d1682b0-8d7b-457c-9331-15bbf5080c5d",
   "prevId": "f683918a-cde1-4438-be73-905661e8e9b1",
   "version": "7",
   "dialect": "postgresql",
@@ -3808,7 +3808,7 @@
         },
         "model_operations_kind_shape": {
           "name": "model_operations_kind_shape",
-          "value": "(\"model_operations\".\"kind\" = 'generate' AND \"model_operations\".\"workflow_id\" IS NOT NULL AND \"model_operations\".\"provider\" IS NOT NULL\n            AND \"model_operations\".\"model\" IS NOT NULL AND \"model_operations\".\"price_version_id\" IS NOT NULL\n            AND \"model_operations\".\"max_input_tokens\" IS NOT NULL AND \"model_operations\".\"max_output_tokens\" IS NOT NULL\n            AND \"model_operations\".\"action_id\" IS NULL AND \"model_operations\".\"currency\" IS NULL)\n        OR (\"model_operations\".\"kind\" = 'action' AND \"model_operations\".\"action_id\" IS NOT NULL AND \"model_operations\".\"currency\" ~ '^[A-Z]{3}$'\n            AND \"model_operations\".\"workflow_id\" IS NULL AND \"model_operations\".\"provider\" IS NULL AND \"model_operations\".\"model\" IS NULL\n            AND \"model_operations\".\"price_version_id\" IS NULL AND \"model_operations\".\"max_input_tokens\" IS NULL\n            AND \"model_operations\".\"max_output_tokens\" IS NULL AND \"model_operations\".\"provider_request_id\" IS NULL)"
+          "value": "(\"model_operations\".\"kind\" = 'generate' AND \"model_operations\".\"workflow_id\" IS NOT NULL AND \"model_operations\".\"provider\" IS NOT NULL\n            AND \"model_operations\".\"model\" IS NOT NULL AND \"model_operations\".\"price_version_id\" IS NOT NULL\n            AND \"model_operations\".\"max_input_tokens\" IS NOT NULL AND \"model_operations\".\"max_output_tokens\" IS NOT NULL\n            AND \"model_operations\".\"action_id\" IS NULL AND \"model_operations\".\"currency\" IS NULL)\n        OR (\"model_operations\".\"kind\" = 'action' AND \"model_operations\".\"action_id\" IS NOT NULL\n            AND \"model_operations\".\"currency\" IS NOT NULL AND \"model_operations\".\"currency\" ~ '^[A-Z]{3}$'\n            AND \"model_operations\".\"workflow_id\" IS NULL AND \"model_operations\".\"provider\" IS NULL AND \"model_operations\".\"model\" IS NULL\n            AND \"model_operations\".\"price_version_id\" IS NULL AND \"model_operations\".\"max_input_tokens\" IS NULL\n            AND \"model_operations\".\"max_output_tokens\" IS NULL AND \"model_operations\".\"provider_request_id\" IS NULL)"
         }
       },
       "isRLSEnabled": false
