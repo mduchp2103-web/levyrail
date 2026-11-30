@@ -106,6 +106,16 @@ Mọi cờ là biến môi trường đọc lúc khởi động: **sửa trong D
 
 Tăng hạn mức sau tuần đầu là sửa một dòng ở đây và ở `render.yaml` cho khớp.
 
+### Chạy load test trên staging (C4, `tests/load`, 18–21/12)
+
+Mục tiêu của C4 là 50 request/giây trong 10 phút, vượt hạn mức Free và giới hạn tốc độ (ADR-005 §2.5, §2.10). Cách làm (phương án (a) của C4: nâng giới hạn **chỉ ở staging**, trong lúc chạy, rồi đặt lại):
+
+1. Chỉ làm trên môi trường staging, **trước khi có khách thật**. Ghi vào bằng chứng release giá trị cũ của từng biến dưới đây (lấy từ `render.yaml` hoặc từ Dashboard).
+2. Dashboard → `levyrail-api` → Environment: đặt `LEVYRAIL_FREE_DAILY_ACTIONS` đủ lớn cho cả lượt chạy (ví dụ 100000), và nếu cần `LEVYRAIL_RL_IP_PER_MIN`, `LEVYRAIL_RL_KEY_PER_MIN` (mặc định 120 và 60 mỗi phút; 50 request/giây từ một IP và một key là 3000 mỗi phút). Lưu → API khởi động lại.
+3. Chạy load test. Sau đó **đặt lại đúng giá trị cũ** (hoặc xoá biến đã thêm; với biến đã có trong `render.yaml`, Dashboard → Blueprint → Manual Sync đưa nó về giá trị của file), lưu, chờ API khởi động lại.
+4. Chạy kịch bản ngắn của C4 kiểm `429 quota_exceeded` và `429` của giới hạn tốc độ ở **giá trị thật** (bước này chứng minh đã đặt lại).
+5. Không bao giờ để giá trị nâng lên lúc mở onboarding; hạn mức tuần đầu (bảng trên) là giá trị của beta.
+
 ## 9. Việc chưa làm hoặc chưa kiểm được ở phiên viết (để người sau khỏi hiểu nhầm)
 
 - Image chưa được **build thật** (phiên viết không có Docker daemon); C6 build trong stack e2e (#176). Lần build đầu trên Render là lần kiểm thật: nếu hỏng, log build nói rõ bước nào.
