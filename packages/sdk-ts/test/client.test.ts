@@ -107,6 +107,12 @@ describe("what a request looks like", () => {
     ]);
   });
 
+  it("writes a key with a quote or a backslash as an RFC 9651 string, escaped", async () => {
+    const { client, seen } = setup([json({}, 201)]);
+    await client.actions.propose(PROPOSE, { idempotencyKey: 'run "7" a\\b' });
+    expect(seen[0]?.headers["Idempotency-Key"]).toBe('"run \\"7\\" a\\\\b"');
+  });
+
   it("makes a new key for each call and honours one the caller chose", async () => {
     const { client, seen } = setup([json({}, 201), json({}, 201), json({}, 201)]);
     await client.actions.propose(PROPOSE);

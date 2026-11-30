@@ -113,6 +113,15 @@ describe("the sample workflow", () => {
     expect(sent).toEqual(['"e2e-replay-1"', '"e2e-replay-1"', '"e2e-replay-1"']);
   });
 
+  it("replays a proposal whose key has a quote and a backslash in it", async () => {
+    const client = agent();
+    const body = proposal("odd key");
+    const key = 'run "7" a\\b';
+    const a = await client.actions.propose(body, { idempotencyKey: key });
+    const b = await client.actions.propose(body, { idempotencyKey: key });
+    expect(b).toEqual(a);
+  });
+
   it("surfaces a problem with its code and what to fix", async () => {
     const bad = { ...proposal("bad"), estimate: { amount_micros: "250000", currency: "usd" } };
     const e = (await agent()
