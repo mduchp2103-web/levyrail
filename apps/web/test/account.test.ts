@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { ApiProblem, isDefiniteRefusal, type ApiClient } from "../src/api.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
-import { createAccountApi } from "../src/planned-account.js";
+import { createAccountApi, listAllApiKeys } from "../src/planned-account.js";
+import type { ApiKeyPage } from "../src/planned-account.js";
 import { KEY_B, twoAccounts } from "./fixtures-account.js";
 import { ORG_A, ORG_B, USER_A } from "./fixtures.js";
 
@@ -47,7 +48,7 @@ describe("account client: paths of api-spec §4.6, §6.4, §6.5", () => {
     await api.getKillSwitch();
     await api.setKillSwitch({ scope: "org", state: "on", reason: "leaked key" });
     expect(calls).toEqual([
-      ["GET", "/v1/api-keys"],
+      ["GET", "/v1/api-keys?limit=100"],
       ["POST", "/v1/api-keys", { kind: "agent", agent_name: "sample-agent" }],
       ["POST", "/v1/api-keys/key%2F1/revoke"],
       ["GET", "/v1/usage"],
@@ -167,5 +168,86 @@ describe("fake account API: usage and kill switch", () => {
     const api = asA();
     api.setGlobalSwitch("on");
     expect((await api.getKillSwitch()).global).toEqual({ state: "on" });
+  });
+});
+
+describe("the key list is paged and read to its end (api-spec §1.9; C7 review of #389)", () => {
+  const key = (id: string) => ({
+    id,
+    prefix: `lr_test_${id.padStart(8, "0")}`,
+    kind: "human" as const,
+    scopes: [],
+    created_at: "2026-12-01T00:00:00Z",
+    revoked_at: null,
+  });
+
+  it("follows next_cursor over every page and sends the cursor as given", async () => {
+    const api = createFakeAccountApi(twoAccounts(), { maxKeys: 9, pageSize: 2 });
+    api.signInAs(ORG_A);
+    const made = [];
+    for (let i = 0; i < 5; i++) made.push((await api.createApiKey({ kind: "human" })).id);
+    const first = await api.listApiKeys();
+    expect([first.data.length, first.next_cursor]).toEqual([2, "2"]);
+    expect((await listAllApiKeys(api)).map((k) => k.id)).toEqual(made);
+    const calls: string[] = [];
+    await createAccountApi({
+      resetScope: () => undefined,
+      request: <T>(_: string, path: string) => {
+        calls.push(path);
+        return Promise.resolve({ data: [], next_cursor: null } as T);
+      },
+    }).listApiKeys("a&b=c");
+    expect(calls).toEqual(["/v1/api-keys?limit=100&cursor=a%26b%3Dc"]);
+  });
+
+  it("a list that never ends is an error, not a shortened list", async () => {
+    let n = 0;
+    const endless = {
+      listApiKeys: () => Promise.resolve({ data: [], next_cursor: `c${String(n++)}` }),
+    };
+    await expect(listAllApiKeys(endless, 3)).rejects.toThrow("the key list did not end");
+  });
+
+  it("a key that appears on two pages is listed once", async () => {
+    const pages = [
+      { data: [key("1"), key("2")], next_cursor: "p2" },
+      { data: [key("2"), key("3")], next_cursor: null },
+    ];
+    const api = {
+      listApiKeys: () => Promise.resolve(pages.shift() ?? { data: [], next_cursor: null }),
+    };
+    expect((await listAllApiKeys(api)).map((k) => k.id)).toEqual(["1", "2", "3"]);
+  });
+
+  it("an answer without next_cursor ends the list after one request", async () => {
+    let asked = 0;
+    const api = {
+      listApiKeys: () => {
+        asked += 1;
+        return Promise.resolve({ data: [key("1")] } as unknown as ApiKeyPage);
+      },
+    };
+    expect(await listAllApiKeys(api)).toHaveLength(1);
+    expect(asked).toBe(1);
+  });
+
+  it("the same cursor twice is an error at once, not twenty requests", async () => {
+    let asked = 0;
+    const api = {
+      listApiKeys: () => {
+        asked += 1;
+        return Promise.resolve({ data: [], next_cursor: "same" });
+      },
+    };
+    await expect(listAllApiKeys(api)).rejects.toThrow("the key list did not end");
+    expect(asked).toBe(2);
+  });
+
+  it("the fake's secret has the shape of a real one (C3's KeySecret)", async () => {
+    const api = createFakeAccountApi(twoAccounts());
+    api.signInAs(ORG_A);
+    const created = await api.createApiKey({ kind: "human" });
+    expect(created.key).toMatch(/^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
+    expect(created.key.startsWith(created.prefix)).toBe(true);
   });
 });

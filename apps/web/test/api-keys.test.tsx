@@ -209,4 +209,24 @@ describe("API keys (ADR-005 §2.9)", () => {
     await screen.findByText("Could not load the keys.");
     expect(screen.queryAllByRole("row")).toHaveLength(1);
   });
+
+  it("keys beyond the first page of the list are shown too, so a live key can always be revoked", async () => {
+    const { api, fake } = setup(ORG_A, (real) => ({
+      // The API as it pages: one key per page here.
+      listApiKeys: async (cursor = "0") => {
+        const all = (await real.listApiKeys()).data;
+        const at = Number(cursor);
+        return {
+          data: all.slice(at, at + 1),
+          next_cursor: at + 1 < all.length ? String(at + 1) : null,
+        };
+      },
+    }));
+    await fake.createApiKey({ kind: "human" });
+    await fake.createApiKey({ kind: "agent", agent_name: "second-agent" });
+    render(<ApiKeys api={api} />);
+    await screen.findByText("second-agent");
+    expect(rows()).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(2);
+  });
 });
