@@ -551,6 +551,22 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
     expect(await counts()).toEqual(before);
   });
 
+  it('`unset`, empty and absent all mean "not configured yet" for a site, whatever the drafts say', async () => {
+    for (const url of ["unset", "UNSET", " unset ", "", undefined])
+      for (const list of ["unset", "", undefined, "not,ids"]) {
+        const report = await run(manifest, {
+          ...env,
+          LEVYRAIL_DEMO_BLOG_URL: url,
+          LEVYRAIL_DEMO_BLOG_DRAFTS: list === "not,ids" ? "unset" : list,
+        });
+        expect([url, list, report.skippedSites]).toEqual([url, list, ["eurovn/blog"]]);
+      }
+    // A real list is still checked when the address is unset: a typo is caught before the release.
+    await expect(
+      run(manifest, { ...env, LEVYRAIL_DEMO_BLOG_URL: "unset", LEVYRAIL_DEMO_BLOG_DRAFTS: "abc" }),
+    ).rejects.toThrow(/must be at most 1000 distinct post ids/);
+  });
+
   it("skips a site with no address configured, and says which", async () => {
     const report = await run(manifest, { LEVYRAIL_DEMO_SHOP_URL: env.LEVYRAIL_DEMO_SHOP_URL });
     expect(report.skippedSites).toEqual(["eurovn/blog"]);

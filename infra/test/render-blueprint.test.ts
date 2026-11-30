@@ -15,7 +15,7 @@ const read = (p: string): string => readFileSync(resolve(root, p), "utf8");
 
 interface EnvVar {
   key?: string;
-  value?: string | number;
+  value?: string;
   sync?: boolean;
   generateValue?: boolean;
   fromDatabase?: { name: string; property: string };
