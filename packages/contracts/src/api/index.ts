@@ -4,5 +4,6 @@ export * from "./delegated.js";
 export * from "./status.js";
 export * from "./budget.js";
 export * from "./cost.js";
+export * from "./receipt.js";
 export * from "./policy.js";
 export * from "./killswitch.js";
