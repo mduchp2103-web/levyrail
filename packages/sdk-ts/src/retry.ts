@@ -105,7 +105,8 @@ const HTTP_DATE =
  */
 export function parseRetryAfter(header: string | null, nowMs: number): RetryAfter {
   if (header === null) return undefined;
-  const value = header.trim();
+  // white space in a header value is a space or a tab (RFC 9110 OWS), as in Python, nothing else
+  const value = header.replace(/^[ \t]+|[ \t]+$/g, "");
   if (/^[0-9]{1,9}$/.test(value)) return { seconds: Number(value) };
   const m = HTTP_DATE.exec(value);
   const month = m === null ? -1 : MONTHS.indexOf(m[2] as string);

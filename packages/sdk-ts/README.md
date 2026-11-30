@@ -38,6 +38,9 @@ try {
   key, the error hands it back as `idempotencyKey`: resend **with that key**
   (`actions.propose(body, { idempotencyKey: e.idempotencyKey })`) and the server answers with what it
   already did, never a second action. A call with no key is settled by reading, not by repeating it.
+  The unknown outcome is that of the **call**: if any attempt got no answer, a later attempt that is
+  answered with a problem (a rate limit, a refusal) does not make it known. An answer the SDK cannot
+  read (a success that is not JSON, one over 1 MiB) is the same: replay with the key, or read.
 - It waits exactly `Retry-After` (whole seconds, or an HTTP date); a wait longer than `maxWaitMs` (a
   daily quota asks for hours) is left to you (`error.retryAfterSeconds`). A `Retry-After` it cannot
   read ends the retrying: it never retries sooner than the server meant.
@@ -53,7 +56,9 @@ header is read; this SDK and the Python one pass all of them.
 ## Options
 
 `createClient({ apiKey, baseUrl, fetch, maxRetries = 2, maxWaitMs = 10_000, timeoutMs = 30_000 })`:
-`maxRetries` is a whole number from 0 to 10, the two times are finite numbers of milliseconds
-(`timeoutMs` at least 1); anything else throws a `TypeError`.
+`maxRetries` is a whole number from 0 to 10, the two times are numbers of milliseconds up to one
+day (`timeoutMs` at least 1); anything else throws a `TypeError`. The API key goes to `baseUrl` with
+every request, so `baseUrl` must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`,
+for a mock) with no user name, query or fragment.
 Test it without the real API: `pnpm exec tsx tests/contract/mock/cli.ts` prints the URL of a mock
 that speaks the same routes (keys `lr_test_agent_<8+>` and `lr_test_human_<8+>`).

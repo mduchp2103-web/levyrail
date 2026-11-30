@@ -36,20 +36,20 @@ class ActionReceiptSnapshot(TypedDict):
     hash: str
     content: Any
 
-class ActionReceiptAuthorizationApprovalApprover(TypedDict):
+class ActionReceiptAuthorizationApprovalOption0Approver(TypedDict):
     user_id: str
     display_name: str
 
-class ActionReceiptAuthorizationApproval(TypedDict):
+class ActionReceiptAuthorizationApprovalOption0(TypedDict):
     decision: Literal["approve", "reject"]
     snapshot_hash: str
-    approver: ActionReceiptAuthorizationApprovalApprover
+    approver: ActionReceiptAuthorizationApprovalOption0Approver
     decided_at: str
 
 class ActionReceiptAuthorization(TypedDict):
     status: str
     expires_at: str
-    approval: ActionReceiptAuthorizationApproval | None
+    approval: ActionReceiptAuthorizationApprovalOption0 | None
 
 class ActionReceiptExecutionAttempts(TypedDict):
     attempt_no: int
@@ -63,63 +63,96 @@ class ActionReceiptExecution(TypedDict):
     manual_check_required: bool
     attempts: list[ActionReceiptExecutionAttempts]
 
-class ActionReceiptVerificationResultsEvidenceChecks(TypedDict):
+class ActionReceiptVerificationResultsOption0EvidenceChecksOption0(TypedDict):
     post_id: bool
     published: bool
     content: bool
 
-class ActionReceiptVerificationResultsEvidence(TypedDict):
+class ActionReceiptVerificationResultsOption0Evidence(TypedDict):
     fetched_at: str
     post_id: str | None
     status: str | None
     modified_gmt: str | None
     content_hash: str | None
     expected_content_hash: str | None
-    checks: ActionReceiptVerificationResultsEvidenceChecks | None
+    checks: ActionReceiptVerificationResultsOption0EvidenceChecksOption0 | None
     link: str | None
     error: Literal["read_failed", "incomplete_readback", "unrecognised"] | None
 
-class ActionReceiptVerificationResults(TypedDict):
+class ActionReceiptVerificationResultsOption0(TypedDict):
     result_id: str
     check: Literal["rest_readback"]
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
-    evidence: ActionReceiptVerificationResultsEvidence
+    evidence: ActionReceiptVerificationResultsOption0Evidence
 
-class ActionReceiptVerificationResultsEvidenceRedirects(TypedDict):
+class ActionReceiptVerificationResultsOption1EvidenceRedirects(TypedDict):
     status: int
     location: str | None
 
-class ActionReceiptVerificationResultsEvidenceMarkers(TypedDict):
+class ActionReceiptVerificationResultsOption1EvidenceMarkersOption0(TypedDict):
     postid_class: bool | Literal["other"]
     title: bool
 
+class ActionReceiptVerificationResultsOption1Evidence(TypedDict):
+    fetched_at: str
+    url: str | None
+    final_url: str | None
+    redirects: list[ActionReceiptVerificationResultsOption1EvidenceRedirects]
+    http_status: int | None
+    address_class: Literal["public", "dev_allowed"] | None
+    body_bytes: int | None
+    body_sha256: str | None
+    markers: ActionReceiptVerificationResultsOption1EvidenceMarkersOption0 | None
+    error: Literal["blocked_host", "blocked_address", "redirect_limit", "timeout", "too_large", "http_error", "transport", "invalid_url", "no_link_from_readback", "unrecognised"] | None
+
+class ActionReceiptVerificationResultsOption1(TypedDict):
+    result_id: str
+    check: Literal["public_url"]
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
+    evidence: ActionReceiptVerificationResultsOption1Evidence
+
 class ActionReceiptVerification(TypedDict):
     status: str
-    results: list[ActionReceiptVerificationResults]
+    results: list[ActionReceiptVerificationResultsOption0 | ActionReceiptVerificationResultsOption1]
 
-class _ActionReceiptCostLinesAmountRequired(TypedDict):
+class _ActionReceiptCostLinesAmountOption0Required(TypedDict):
     state: Literal["known"]
     amount_micros: str
     basis: Literal["provider_usage", "provider_billing"]
 
-class ActionReceiptCostLinesAmount(_ActionReceiptCostLinesAmountRequired, total=False):
+class ActionReceiptCostLinesAmountOption0(_ActionReceiptCostLinesAmountOption0Required, total=False):
     level: str
+
+class _ActionReceiptCostLinesAmountOption1Required(TypedDict):
+    state: Literal["pending"]
+
+class ActionReceiptCostLinesAmountOption1(_ActionReceiptCostLinesAmountOption1Required, total=False):
+    reserved_micros: str
+
+class ActionReceiptCostLinesAmountOption2(TypedDict):
+    state: Literal["not_applicable"]
+    note: str
 
 class ActionReceiptCostLines(TypedDict):
     kind: Literal["publish", "generation"]
     operation_id: str | None
     cost_status: Literal["NOT_APPLICABLE", "RESERVED", "PENDING", "METERED", "RECONCILED", "RELEASED"]
-    amount: ActionReceiptCostLinesAmount
+    amount: ActionReceiptCostLinesAmountOption0 | ActionReceiptCostLinesAmountOption1 | ActionReceiptCostLinesAmountOption2
 
-class ActionReceiptCostTotal(TypedDict):
+class ActionReceiptCostTotalOption0(TypedDict):
     state: Literal["known"]
     amount_micros: str
+
+class ActionReceiptCostTotalOption1(TypedDict):
+    state: Literal["pending"]
+    known_micros: str
 
 class ActionReceiptCost(TypedDict):
     currency: str
     lines: list[ActionReceiptCostLines]
-    total: ActionReceiptCostTotal
+    total: ActionReceiptCostTotalOption0 | ActionReceiptCostTotalOption1
 
 class ActionReceiptEventsActor(TypedDict):
     kind: str
@@ -237,21 +270,25 @@ class ProposeGenericActionRequest(_ProposeGenericActionRequestRequired, total=Fa
 class ExecutionTokenRequest(TypedDict, total=False):
     ttl_seconds: int
 
-class ReportResultRequestCost(TypedDict):
+class ReportResultRequestCostOption0(TypedDict):
     state: Literal["unknown"]
 
-class _ReportResultRequestCostItemsRequired(TypedDict):
+class _ReportResultRequestCostOption1ItemsRequired(TypedDict):
     provider_id: str
     provider_request_id: str
     amount_micros: str
 
-class ReportResultRequestCostItems(_ReportResultRequestCostItemsRequired, total=False):
+class ReportResultRequestCostOption1Items(_ReportResultRequestCostOption1ItemsRequired, total=False):
     usage: dict[str, str | int | bool]
+
+class ReportResultRequestCostOption1(TypedDict):
+    state: Literal["reported"]
+    items: list[ReportResultRequestCostOption1Items]
 
 class _ReportResultRequestRequired(TypedDict):
     execution_token: str
     outcome: Literal["succeeded", "failed", "unknown"]
-    cost: ReportResultRequestCost
+    cost: ReportResultRequestCostOption0 | ReportResultRequestCostOption1
 
 class ReportResultRequest(_ReportResultRequestRequired, total=False):
     external_action_id: str
@@ -320,11 +357,14 @@ class MagicLinkRequest(TypedDict):
 class VerifyRequest(TypedDict):
     token: str
 
-class CreateApiKeyRequest(TypedDict):
+class CreateApiKeyRequestOption0(TypedDict):
     kind: Literal["agent"]
     agent_name: str
 
-CreateApiKeyRequest = CreateApiKeyRequest
+class CreateApiKeyRequestOption1(TypedDict):
+    kind: Literal["human"]
+
+CreateApiKeyRequest = CreateApiKeyRequestOption0 | CreateApiKeyRequestOption1
 
 class PublicationRequest(TypedDict):
     public: bool
@@ -348,21 +388,25 @@ class ExecutionTokenResponse(TypedDict):
     expires_at: str
     snapshot_hash: str
 
-class ReportResultResponseCost(TypedDict):
+class ReportResultResponseCostOption0(TypedDict):
     state: Literal["unknown"]
 
-class ReportResultResponseCostItems(TypedDict):
+class ReportResultResponseCostOption1Items(TypedDict):
     provider_id: str
     provider_request_id: str
     amount_micros: str
     status: Literal["recorded", "duplicate"]
+
+class ReportResultResponseCostOption1(TypedDict):
+    state: Literal["reported"]
+    items: list[ReportResultResponseCostOption1Items]
 
 class ReportResultResponse(TypedDict):
     action_id: str
     execution_status: Literal["NOT_STARTED", "QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]
     evidence_level: Literal["self_reported", "observed", "verified"] | None
     late: bool
-    cost: ReportResultResponseCost
+    cost: ReportResultResponseCostOption0 | ReportResultResponseCostOption1
 
 class ResolveUnknownResponse(TypedDict):
     action_id: str
@@ -384,10 +428,16 @@ class BudgetStatus(TypedDict):
     blocked: bool
     blocked_reason: str | None
 
-class PolicyVersion(TypedDict):
+class PolicyVersionOption0(TypedDict):
     version: None
 
-PolicyVersion = PolicyVersion
+class PolicyVersionOption1(TypedDict):
+    version: int
+    document_hash: str
+    created_at: str
+    document: PolicyDocumentRead
+
+PolicyVersion = PolicyVersionOption0 | PolicyVersionOption1
 
 class PublishPolicyResponse(TypedDict):
     version: int
@@ -430,51 +480,67 @@ class ListActionsResponse(TypedDict):
     data: list[ActionStatusV1]
     next_cursor: str | None
 
-class ActionReceiptV1Target(TypedDict):
+class ActionReceiptV1TargetOption0(TypedDict):
     kind: Literal["cms_post"]
     site_id: str
     post_id: str
     draft_version: str
+
+class _ActionReceiptV1TargetOption1Required(TypedDict):
+    kind: Literal["generic"]
+
+class ActionReceiptV1TargetOption1(_ActionReceiptV1TargetOption1Required, total=False):
+    host: str
+    url: str
 
 class ActionReceiptV1Snapshot(TypedDict):
     schema: str
     hash: str
     content: JsonValue
 
-class ActionReceiptV1Policy(TypedDict):
+class ActionReceiptV1PolicyOption0(TypedDict):
     version: None
     decision: Literal["REQUIRE_APPROVAL"]
     matched_rules: list[Any]
     document_hash: None
     reason: Literal["no_policy"]
 
-class ActionReceiptV1AuthorizationApprovalApprover(TypedDict):
+class _ActionReceiptV1PolicyOption1Required(TypedDict):
+    version: int
+    decision: Literal["ALLOW", "DENY", "REQUIRE_APPROVAL"]
+    matched_rules: list[str]
+    document_hash: str
+
+class ActionReceiptV1PolicyOption1(_ActionReceiptV1PolicyOption1Required, total=False):
+    reason: Literal["policy_unreadable"]
+
+class ActionReceiptV1AuthorizationApprovalOption0Approver(TypedDict):
     user_id: str
     display_name: str
 
-class ActionReceiptV1AuthorizationApproval(TypedDict):
+class ActionReceiptV1AuthorizationApprovalOption0(TypedDict):
     decision: Literal["approve", "reject"]
     snapshot_hash: str
-    approver: ActionReceiptV1AuthorizationApprovalApprover
+    approver: ActionReceiptV1AuthorizationApprovalOption0Approver
     decided_at: str
 
 class ActionReceiptV1Authorization(TypedDict):
     status: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]
     expires_at: str
-    approval: ActionReceiptV1AuthorizationApproval | None
+    approval: ActionReceiptV1AuthorizationApprovalOption0 | None
 
 class ActionReceiptV1ExecutionAttempts(TypedDict):
     attempt_no: int
     started_at: str
     outcome: Literal["succeeded", "failed", "unknown"] | None
 
-class ActionReceiptV1ExecutionReport(TypedDict):
+class ActionReceiptV1ExecutionReportOption0(TypedDict):
     outcome: Literal["succeeded", "failed", "unknown"]
     late: bool
     external_action_id: str | None
     reported_at: str
 
-class ActionReceiptV1ExecutionToken(TypedDict):
+class ActionReceiptV1ExecutionTokenOption0(TypedDict):
     issued_at: str
     expires_at: str
     state: Literal["live", "redeemed", "expired", "revoked"]
@@ -485,49 +551,97 @@ class ActionReceiptV1Execution(TypedDict):
     reconciliation_pending: bool
     manual_check_required: bool
     attempts: list[ActionReceiptV1ExecutionAttempts]
-    report: ActionReceiptV1ExecutionReport | None
-    token: ActionReceiptV1ExecutionToken | None
+    report: ActionReceiptV1ExecutionReportOption0 | None
+    token: ActionReceiptV1ExecutionTokenOption0 | None
 
-class ActionReceiptV1VerificationResultsEvidenceChecks(TypedDict):
+class ActionReceiptV1VerificationResultsOption0EvidenceChecksOption0(TypedDict):
     post_id: bool
     published: bool
     content: bool
 
-class ActionReceiptV1VerificationResultsEvidence(TypedDict):
+class ActionReceiptV1VerificationResultsOption0Evidence(TypedDict):
     fetched_at: str
     post_id: str | None
     status: str | None
     modified_gmt: str | None
     content_hash: str | None
     expected_content_hash: str | None
-    checks: ActionReceiptV1VerificationResultsEvidenceChecks | None
+    checks: ActionReceiptV1VerificationResultsOption0EvidenceChecksOption0 | None
     link: str | None
     error: Literal["read_failed", "incomplete_readback", "unrecognised"] | None
 
-class ActionReceiptV1VerificationResults(TypedDict):
+class ActionReceiptV1VerificationResultsOption0(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
-    evidence: ActionReceiptV1VerificationResultsEvidence
+    evidence: ActionReceiptV1VerificationResultsOption0Evidence
 
-class ActionReceiptV1VerificationResultsEvidenceRedirects(TypedDict):
+class ActionReceiptV1VerificationResultsOption1EvidenceRedirects(TypedDict):
     status: int
     location: str | None
 
-class ActionReceiptV1VerificationResultsEvidenceMarkers(TypedDict):
+class ActionReceiptV1VerificationResultsOption1EvidenceMarkersOption0(TypedDict):
     postid_class: bool | Literal["other"]
     title: bool
 
-class ActionReceiptV1VerificationResultsEvidenceExpected(TypedDict):
+class ActionReceiptV1VerificationResultsOption1Evidence(TypedDict):
+    fetched_at: str
+    url: str | None
+    final_url: str | None
+    redirects: list[ActionReceiptV1VerificationResultsOption1EvidenceRedirects]
+    http_status: int | None
+    address_class: Literal["public", "dev_allowed"] | None
+    body_bytes: int | None
+    body_sha256: str | None
+    markers: ActionReceiptV1VerificationResultsOption1EvidenceMarkersOption0 | None
+    error: Literal["blocked_host", "blocked_address", "redirect_limit", "timeout", "too_large", "http_error", "transport", "invalid_url", "no_link_from_readback", "unrecognised"] | None
+
+class ActionReceiptV1VerificationResultsOption1(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
+    evidence: ActionReceiptV1VerificationResultsOption1Evidence
+
+class ActionReceiptV1VerificationResultsOption2EvidenceRedirects(TypedDict):
+    status: int
+    location: str | None
+
+class ActionReceiptV1VerificationResultsOption2EvidenceExpected(TypedDict):
     status: int
     body_contains: bool
     body_sha256: bool
 
+class ActionReceiptV1VerificationResultsOption2EvidenceChecks(TypedDict):
+    status: bool | None
+    body_contains: bool | None
+    body_sha256: bool | None
+
+class ActionReceiptV1VerificationResultsOption2Evidence(TypedDict):
+    fetched_at: str
+    url: str | None
+    final_url: str | None
+    redirects: list[ActionReceiptV1VerificationResultsOption2EvidenceRedirects]
+    http_status: int | None
+    address_class: Literal["public", "dev_allowed"] | None
+    body_bytes: int | None
+    body_sha256: str | None
+    expected: ActionReceiptV1VerificationResultsOption2EvidenceExpected
+    checks: ActionReceiptV1VerificationResultsOption2EvidenceChecks
+    error: Literal["blocked_host", "blocked_address", "redirect_limit", "timeout", "too_large", "http_error", "transport", "invalid_url", "unrecognised"] | None
+
+class ActionReceiptV1VerificationResultsOption2(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
+    evidence: ActionReceiptV1VerificationResultsOption2Evidence
+
 class ActionReceiptV1Verification(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
-    results: list[ActionReceiptV1VerificationResults]
+    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2]
 
 class ActionReceiptV1EventsActor(TypedDict):
     kind: Literal["user", "agent", "system"]
@@ -559,9 +673,9 @@ class ActionReceiptV1(TypedDict):
     type: str
     execution_mode: Literal["managed", "delegated"]
     evidence_level: Literal["self_reported", "observed", "verified"] | None
-    target: ActionReceiptV1Target
+    target: ActionReceiptV1TargetOption0 | ActionReceiptV1TargetOption1
     snapshot: ActionReceiptV1Snapshot
-    policy: ActionReceiptV1Policy
+    policy: ActionReceiptV1PolicyOption0 | ActionReceiptV1PolicyOption1
     authorization: ActionReceiptV1Authorization
     execution: ActionReceiptV1Execution
     verification: ActionReceiptV1Verification
@@ -605,7 +719,7 @@ class ListApiKeysResponse(TypedDict):
     data: list[ApiKeyV1]
     next_cursor: str | None
 
-class CreateApiKeyResponse(TypedDict):
+class CreateApiKeyResponseOption0(TypedDict):
     id: str
     prefix: str
     created_at: str
@@ -615,11 +729,21 @@ class CreateApiKeyResponse(TypedDict):
     scopes: list[Literal["actions:write", "actions:read", "receipts:read"]]
     key: str
 
-class CreateApiKeyResponseUser(TypedDict):
+class CreateApiKeyResponseOption1User(TypedDict):
     id: str
     display_name: str
 
-CreateApiKeyResponse = CreateApiKeyResponse
+class CreateApiKeyResponseOption1(TypedDict):
+    id: str
+    prefix: str
+    created_at: str
+    revoked_at: None
+    kind: Literal["human"]
+    user: CreateApiKeyResponseOption1User
+    scopes: list[Literal["actions:read", "receipts:read", "approvals:decide", "policies:write", "kill_switch:write"]]
+    key: str
+
+CreateApiKeyResponse = CreateApiKeyResponseOption0 | CreateApiKeyResponseOption1
 
 class UsageResponseActions(TypedDict):
     limit: int
@@ -680,7 +804,7 @@ class ActionStatusV1(TypedDict):
     expires_at: str
     closed_at: str | None
 
-class ApiKeyV1(TypedDict):
+class ApiKeyV1Option0(TypedDict):
     id: str
     prefix: str
     created_at: str
@@ -689,26 +813,45 @@ class ApiKeyV1(TypedDict):
     agent_name: str
     scopes: list[Literal["actions:write", "actions:read", "receipts:read"]]
 
-class ApiKeyV1User(TypedDict):
+class ApiKeyV1Option1User(TypedDict):
     id: str
     display_name: str
 
-ApiKeyV1 = ApiKeyV1
+class ApiKeyV1Option1(TypedDict):
+    id: str
+    prefix: str
+    created_at: str
+    revoked_at: str | None
+    kind: Literal["human"]
+    user: ApiKeyV1Option1User
+    scopes: list[Literal["actions:read", "receipts:read", "approvals:decide", "policies:write", "kill_switch:write"]]
 
-class MoneyAmountV1Exact(TypedDict):
+ApiKeyV1 = ApiKeyV1Option0 | ApiKeyV1Option1
+
+class MoneyAmountV1Option0Exact(TypedDict):
     num: str
     den: str
 
-class _MoneyAmountV1Required(TypedDict):
+class _MoneyAmountV1Option0Required(TypedDict):
     state: Literal["known"]
     amount_micros: str
     basis: str
 
-class MoneyAmountV1(_MoneyAmountV1Required, total=False):
+class MoneyAmountV1Option0(_MoneyAmountV1Option0Required, total=False):
     level: str
-    exact: MoneyAmountV1Exact
+    exact: MoneyAmountV1Option0Exact
 
-MoneyAmountV1 = MoneyAmountV1
+class _MoneyAmountV1Option1Required(TypedDict):
+    state: Literal["pending"]
+
+class MoneyAmountV1Option1(_MoneyAmountV1Option1Required, total=False):
+    reserved_micros: str
+
+class MoneyAmountV1Option2(TypedDict):
+    state: Literal["not_applicable"]
+    note: str
+
+MoneyAmountV1 = MoneyAmountV1Option0 | MoneyAmountV1Option1 | MoneyAmountV1Option2
 
 class CostLineV1Duplicates(TypedDict):
     provider_id: str
@@ -728,18 +871,29 @@ class CostLineV1(_CostLineV1Required, total=False):
     reconciled: MoneyAmountV1
     duplicates: list[CostLineV1Duplicates]
 
-class CostTotalV1Exact(TypedDict):
+class CostTotalV1Option0Exact(TypedDict):
     num: str
     den: str
 
-class _CostTotalV1Required(TypedDict):
+class _CostTotalV1Option0Required(TypedDict):
     state: Literal["known"]
     amount_micros: str
 
-class CostTotalV1(_CostTotalV1Required, total=False):
-    exact: CostTotalV1Exact
+class CostTotalV1Option0(_CostTotalV1Option0Required, total=False):
+    exact: CostTotalV1Option0Exact
 
-CostTotalV1 = CostTotalV1
+class CostTotalV1Option1Exact(TypedDict):
+    num: str
+    den: str
+
+class _CostTotalV1Option1Required(TypedDict):
+    state: Literal["pending"]
+    known_micros: str
+
+class CostTotalV1Option1(_CostTotalV1Option1Required, total=False):
+    exact: CostTotalV1Option1Exact
+
+CostTotalV1 = CostTotalV1Option0 | CostTotalV1Option1
 
 class CostV1(TypedDict):
     currency: str

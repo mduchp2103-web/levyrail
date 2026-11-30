@@ -472,14 +472,20 @@ describe("what it will send again, and what never", () => {
       "key-1",
       3,
     ]);
-    // a success whose body cannot be read is done, and the key replays its answer
+    // Reversal of an expectation of this unmerged branch ("a success whose body cannot be read is
+    // done": outcomeUnknown false): the second independent review said an answer the SDK cannot
+    // read leaves nothing to rely on. The remedy is the same as for no answer: replay with the key.
     const { client: c2 } = setup([new Response("<html>", { status: 201 })]);
     const bad = (await c2.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
     expect([bad.code, bad.outcomeUnknown, bad.idempotencyKey]).toEqual([
       "invalid_response",
-      false,
+      true,
       "key-1",
     ]);
+    // a read has nothing to settle
+    const { client: c3 } = setup([new Response("<html>", { status: 200 })]);
+    const readBad = (await c3.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([readBad.code, readBad.outcomeUnknown]).toEqual(["invalid_response", false]);
   });
 
   it("never retries a problem that is not retryable", async () => {
@@ -766,7 +772,7 @@ describe("review: an answer that is too big is not read into memory without end"
       const e = (await c3.actions.cancel(ID).catch((x: unknown) => x)) as LevyrailError;
       flags.push(e.outcomeUnknown);
     }
-    expect(flags).toEqual([true, false, false]);
+    expect(flags).toEqual([true, true, false]); // 502 and an unreadable 200 are unknown, a 404 is not
     // a declared length of exactly 1 MiB is not too big
     const { client: c4 } = setup([
       new Response("{}", { status: 200, headers: { "Content-Length": "1048576" } }),
@@ -777,5 +783,129 @@ describe("review: an answer that is too big is not read into memory without end"
     expect(exact.length).toBe(1_048_576);
     const { client: c2 } = setup([new Response(exact, { status: 200 })]);
     expect(await c2.usage.get()).toMatchObject({ filler: expect.any(String) as string });
+  });
+});
+
+describe("review 2: an earlier attempt that got no answer is not forgotten", () => {
+  const down = () => new TypeError("fetch failed");
+
+  it("keeps the outcome unknown when a later attempt is answered with a problem", async () => {
+    // attempt 1 may have been done; a rate limit on attempts 2 and 3 refused before any work, so
+    // the server never looked at the key then. The call's outcome is still unknown.
+    const { client } = setup([
+      down(),
+      problem(429, "rate_limited", true, { retryable: true }),
+      problem(429, "rate_limited", true),
+    ]);
+    const e = (await client.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.attempts, e.outcomeUnknown, e.idempotencyKey]).toEqual([
+      "rate_limited",
+      3,
+      true,
+      "key-1",
+    ]);
+  });
+
+  it("keeps it unknown after a problem that is not retryable, an unreadable answer and a redirect", async () => {
+    const answers: [string, Response][] = [
+      ["conflict", problem(409, "idempotency_key_mismatch", false)],
+      ["invalid_response", new Response("<html>", { status: 201 })],
+      ["unexpected_redirect", new Response(null, { status: 307, headers: { Location: "/x" } })],
+    ];
+    for (const [code, last] of answers) {
+      const { client } = setup([down(), last]);
+      const e = (await client.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+      expect([e.attempts, e.outcomeUnknown], code).toEqual([2, true]);
+    }
+  });
+
+  it("keeps it unknown after a bare gateway error, and does not invent it for a read or a clean refusal", async () => {
+    const bad = new Response("gateway", { status: 502 });
+    const { client } = setup([bad, problem(400, "validation_failed", false)]);
+    const e = (await client.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([e.code, e.attempts, e.outcomeUnknown]).toEqual(["validation_failed", 2, true]);
+    // a bare 404 after an attempt that got no answer: still unknown (it says nothing about attempt 1)
+    const { client: c4 } = setup([down(), new Response("not here", { status: 404 })]);
+    const bare = (await c4.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([bare.code, bare.attempts, bare.outcomeUnknown]).toEqual(["unknown", 2, true]);
+    // a refusal at the first attempt says nothing is unknown
+    const { client: c2 } = setup([problem(400, "validation_failed", false)]);
+    const clean = (await c2.actions.propose(PROPOSE).catch((x: unknown) => x)) as LevyrailError;
+    expect([clean.attempts, clean.outcomeUnknown]).toEqual([1, false]);
+    // a read that failed and was retried has nothing to settle
+    const { client: c3 } = setup([down(), problem(400, "validation_failed", false)]);
+    const read = (await c3.usage.get().catch((x: unknown) => x)) as LevyrailError;
+    expect([read.attempts, read.outcomeUnknown]).toEqual([2, false]);
+  });
+});
+
+describe("review 2: where a key may be sent, and numbers that would not wait", () => {
+  it("sends the key only over https, or over http to this computer", () => {
+    const make = (baseUrl: string) => () => setup([], { baseUrl });
+    for (const ok of [
+      "https://api.example.test",
+      "https://api.example.test/",
+      "https://api.example.test:8443/prefix",
+      "http://localhost:3000",
+      "http://localhost",
+      "http://127.0.0.1:41999",
+      "http://[::1]:8080",
+    ])
+      expect(make(ok), ok).not.toThrow();
+    for (const bad of [
+      "http://api.example.test",
+      "http://localhost.evil.test",
+      "http://127.0.0.1.evil.test",
+      "http://127.0.0.2",
+      "ftp://api.example.test",
+      "api.example.test",
+      "",
+      "https://user:pw@api.example.test",
+      "https://user@api.example.test",
+      "https://:pw@api.example.test",
+      "https://api.example.test/?a=1",
+      "https://api.example.test/#x",
+      "//api.example.test",
+    ])
+      expect(make(bad), JSON.stringify(bad)).toThrow(TypeError);
+    // the message does not repeat the address, which may hold a secret
+    try {
+      setup([], { baseUrl: "https://user:hunter2@api.example.test" });
+    } catch (e) {
+      expect(String(e)).not.toContain("hunter2");
+    }
+  });
+
+  it("refuses a wait or a timeout longer than a day: a timer that long fires at once", () => {
+    const make = (over: Partial<ClientOptions>) => () => setup([], over);
+    expect(make({ maxWaitMs: 86_400_001 })).toThrow(TypeError);
+    expect(make({ timeoutMs: 86_400_001 })).toThrow(TypeError);
+    expect(make({ maxWaitMs: 1e300 })).toThrow(TypeError);
+    expect(make({ maxWaitMs: 86_400_000, timeoutMs: 86_400_000 })).not.toThrow();
+  });
+
+  it("reads Retry-After with spaces and tabs around it, and with nothing else", async () => {
+    const limited = (h: string) =>
+      new Response(
+        JSON.stringify({
+          type: "t",
+          title: "t",
+          status: 429,
+          code: "rate_limited",
+          retryable: true,
+        }),
+        { status: 429, headers: { "Content-Type": "application/problem+json", "Retry-After": h } },
+      );
+    for (const [header, read] of [
+      [" \t4\t ", true],
+      ["\u00a04", false], // a no-break space is not white space here
+      ["\u000c4", false],
+      ["\u00854", false],
+    ] as const) {
+      const { client, slept } = setup([limited(header), json({})]);
+      const result = await client.usage.get().catch((x: unknown) => x);
+      expect(result instanceof LevyrailError, JSON.stringify(header)).toBe(!read);
+      expect(slept, JSON.stringify(header)).toEqual(read ? [4000] : []);
+    }
   });
 });

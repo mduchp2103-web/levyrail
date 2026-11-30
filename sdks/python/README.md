@@ -60,6 +60,10 @@ list yet.
   (`client.actions.propose(body, idempotency_key=e.idempotency_key)`) and the server answers with
   what it already did, never a second action. A call with no key is settled by reading, not by
   repeating it.
+  The unknown outcome is that of the **call**: if any attempt got no answer, a later attempt that
+  is answered with a problem (a rate limit, a refusal) does not make it known. An answer the SDK
+  cannot read (a success that is not JSON, one over 1 MiB) is the same: replay with the key, or
+  read.
 - It waits exactly `Retry-After` (whole seconds, or an HTTP date); a wait longer than `max_wait_ms`
   (a daily quota asks for hours) is left to you (`e.retry_after_seconds`). A `Retry-After` it cannot
   read ends the retrying: it never retries sooner than the server meant.
@@ -76,10 +80,16 @@ the header is read; this SDK and the TypeScript one pass all of them.
 ## Options
 
 `Client(api_key, base_url=…, max_retries=2, max_wait_ms=10_000, timeout_ms=30_000, transport=…)`:
-`max_retries` is a whole number from 0 to 10, the two times are finite numbers of milliseconds
-(`timeout_ms` at least 1); anything else raises `TypeError`.
+`max_retries` is a whole number from 0 to 10, the two times are numbers of milliseconds up to one
+day (`timeout_ms` at least 1); anything else raises `TypeError`. The API key goes to `base_url` with
+every request, so `base_url` must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `::1`,
+for a mock) with no user name, query or fragment. `timeout_ms` bounds the whole request after the
+connection is made (a body that drips is cut off); the name lookup is not covered.
 The default transport is `urllib` and **never follows a redirect** (it would carry the key to
 another host); pass your own `transport(request) -> response` to use another HTTP library.
+Your own transport must raise `TransportError` for a failure to get an answer (anything else reaches
+you as it is, with the call's key lost), must not follow redirects, and must not print the request:
+`HttpRequest` hides its headers from `repr`, which hold the key.
 
 ## Develop
 

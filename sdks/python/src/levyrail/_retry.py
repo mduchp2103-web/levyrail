@@ -125,7 +125,7 @@ def parse_retry_after(header: str | None, now_ms: float) -> RetryAfter | None:
     ``tests/contract/vectors/retry-after.json``). ``None`` is no header."""
     if header is None:
         return None
-    value = header.strip()
+    value = header.strip(" \t")  # white space in a header value is a space or a tab (RFC 9110)
     if _SECONDS.fullmatch(value):
         return RetryAfter(seconds=int(value))
     m = _HTTP_DATE.fullmatch(value)

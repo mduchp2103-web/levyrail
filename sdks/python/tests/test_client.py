@@ -536,14 +536,20 @@ class TestGatewayErrorsOnChanges:
             "key-1",
             3,
         )
+        # Reversal of an expectation of this unmerged branch (a success whose body cannot be read is
+        # done: outcome_unknown False): the second independent review said an answer the SDK
+        # cannot read leaves nothing to rely on. The remedy is the same as for no answer.
         broken = Fake([HttpResponse(201, {}, b"<html>")])
         with pytest.raises(LevyrailError) as bad:
             broken.client().actions.propose(PROPOSE)
         assert (bad.value.code, bad.value.outcome_unknown, bad.value.idempotency_key) == (
             "invalid_response",
-            False,
+            True,
             "key-1",
         )
+        with pytest.raises(LevyrailError) as read_bad:
+            Fake([HttpResponse(200, {}, b"<html>")]).client().usage.get()
+        assert (read_bad.value.code, read_bad.value.outcome_unknown) == ("invalid_response", False)
 
 
 class TestRetryAfterThatIsADateOrCannotBeRead:
@@ -733,7 +739,7 @@ class TestAnAnswerThatIsTooBig:
             with pytest.raises(LevyrailError) as caught:
                 client.actions.cancel(ID)
             flags.append(caught.value.outcome_unknown)
-        assert flags == [True, False, False]
+        assert flags == [True, True, False]  # 502 and an unreadable 200 are unknown, a 404 is not
 
     def test_a_content_length_that_is_not_a_number_is_ignored(self) -> None:
         fake = Fake([HttpResponse(200, {"content-length": "many"}, b"{}")])
@@ -751,3 +757,142 @@ class TestAnAnswerThatIsTooBig:
         client = fake.client()
         assert client.usage.get() == {}
         assert client.usage.get()["filler"].startswith("y")
+
+
+class TestAnEarlierAttemptThatGotNoAnswerIsNotForgotten:
+    def test_a_later_problem_does_not_make_the_outcome_known(self) -> None:
+        fake = Fake(
+            [down(), problem(429, "rate_limited", True), problem(429, "rate_limited", True)]
+        )
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        e = caught.value
+        assert (e.code, e.attempts, e.outcome_unknown, e.idempotency_key) == (
+            "rate_limited",
+            3,
+            True,
+            "key-1",
+        )
+
+    @pytest.mark.parametrize(
+        "last",
+        [
+            problem(409, "idempotency_key_mismatch", False),
+            HttpResponse(201, {}, b"<html>"),
+            reply(b"", 307, location="/x"),
+            reply(b"not here", 404),
+        ],
+        ids=["conflict", "unreadable", "redirect", "bare 404"],
+    )
+    def test_after_a_problem_an_unreadable_answer_a_redirect_or_a_bare_error(
+        self, last: HttpResponse
+    ) -> None:
+        fake = Fake([down(), last])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        assert (caught.value.attempts, caught.value.outcome_unknown) == (2, True)
+
+    def test_after_an_answer_that_is_too_big(self) -> None:
+        fake = Fake([down(), HttpResponse(404, {}, b"x" * 1_048_577)])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        assert (caught.value.code, caught.value.attempts, caught.value.outcome_unknown) == (
+            "invalid_response",
+            2,
+            True,
+        )
+
+    def test_after_a_bare_gateway_error(self) -> None:
+        fake = Fake([reply(b"gateway", 502), problem(400, "validation_failed", False)])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        assert (caught.value.code, caught.value.attempts, caught.value.outcome_unknown) == (
+            "validation_failed",
+            2,
+            True,
+        )
+
+    def test_not_invented_for_a_clean_refusal_or_a_read(self) -> None:
+        with pytest.raises(LevyrailError) as clean:
+            Fake([problem(400, "validation_failed", False)]).client().actions.propose(PROPOSE)
+        assert (clean.value.attempts, clean.value.outcome_unknown) == (1, False)
+        with pytest.raises(LevyrailError) as read:
+            Fake([down(), problem(400, "validation_failed", False)]).client().usage.get()
+        assert (read.value.attempts, read.value.outcome_unknown) == (2, False)
+
+
+class TestWhereTheKeyMayBeSentAndNumbersThatWouldNotWait:
+    @pytest.mark.parametrize(
+        "base_url",
+        [
+            "https://api.example.test",
+            "https://api.example.test/",
+            "https://api.example.test:8443/prefix",
+            "http://localhost:3000",
+            "http://localhost",
+            "http://127.0.0.1:41999",
+            "http://[::1]:8080",
+        ],
+    )
+    def test_https_or_http_to_this_computer_is_fine(self, base_url: str) -> None:
+        Fake([]).client(base_url=base_url)
+
+    @pytest.mark.parametrize(
+        "base_url",
+        [
+            "http://api.example.test",
+            "http://localhost.evil.test",
+            "http://127.0.0.1.evil.test",
+            "http://127.0.0.2",
+            "ftp://api.example.test",
+            "api.example.test",
+            "",
+            "https://user:pw@api.example.test",
+            "https://user@api.example.test",
+            "https://:pw@api.example.test",
+            "https://api.example.test/?a=1",
+            "https://api.example.test/#x",
+            "//api.example.test",
+            "http://[::1",
+        ],
+    )
+    def test_anything_else_is_refused_without_repeating_the_address(self, base_url: str) -> None:
+        with pytest.raises(TypeError) as caught:
+            Fake([]).client(base_url=base_url)
+        assert "pw" not in str(caught.value)
+
+    def test_a_wait_or_a_timeout_longer_than_a_day_is_refused(self) -> None:
+        for name in ("max_wait_ms", "timeout_ms"):
+            with pytest.raises(TypeError):
+                Fake([]).client(**{name: 86_400_001})
+            with pytest.raises(TypeError):
+                Fake([]).client(**{name: 1e300})
+        Fake([]).client(max_wait_ms=86_400_000, timeout_ms=86_400_000)
+
+    def test_an_empty_idempotency_key_is_refused_not_replaced(self) -> None:
+        fake = Fake([reply({}, 201)])
+        with pytest.raises(TypeError):
+            fake.client().actions.propose(PROPOSE, idempotency_key="")
+        assert fake.seen == []
+
+    def test_a_json_nesting_that_is_too_deep_is_an_unreadable_answer(self) -> None:
+        fake = Fake([HttpResponse(201, {}, b"[" * 200_000)])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        assert (caught.value.code, caught.value.outcome_unknown, caught.value.idempotency_key) == (
+            "invalid_response",
+            True,
+            "key-1",
+        )
+
+    @pytest.mark.parametrize("header", ["\x1c3", "\x854", "\x0c4", "\xa04"])
+    def test_retry_after_is_trimmed_of_spaces_and_tabs_only(self, header: str) -> None:
+        fake = Fake([limited(header), reply({})])
+        with pytest.raises(LevyrailError):
+            fake.client(now=lambda: AT).usage.get()
+        assert (len(fake.seen), fake.slept) == (1, [])
+
+
+def test_a_request_does_not_print_the_key() -> None:
+    request = HttpRequest("GET", "https://x.test", {"Authorization": f"Bearer {KEY}"}, None, 1.0)
+    assert KEY not in repr(request)
