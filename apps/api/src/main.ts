@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { createApp } from "./app.js";
 import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
-import { type EmailSender, consoleEmailSender } from "./auth/email-sender.js";
+import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
@@ -134,14 +134,25 @@ export function createAuthPool(
   return pool;
 }
 
-function emailSender(auth: SignInConfig): EmailSender {
-  // Both exist only in development (loadAuthConfig refuses them elsewhere). A running server
-  // never keeps a message: `fake` drops it (tests that read the link build their own sender).
-  return auth.email.provider === "console"
-    ? consoleEmailSender((line) => {
-        console.log(line);
-      })
-    : { send: () => Promise.resolve() };
+/**
+ * The sender of a running server. `loadAuthConfig` decided where each may run: `console` in
+ * development, `fake` in development and staging, `outbox` never in production. `fake` drops the
+ * message; `outbox` keeps it in this process for the end-to-end test (ADR-005 §8 item 1).
+ */
+export function emailSender(
+  email: SignInConfig["email"],
+  print: (line: string) => void = (line) => {
+    console.log(line);
+  },
+): EmailSender {
+  switch (email.provider) {
+    case "outbox":
+      return new OutboxEmailSender();
+    case "console":
+      return consoleEmailSender(print);
+    case "fake":
+      return { send: () => Promise.resolve() };
+  }
 }
 
 export interface RunningApi {
@@ -181,6 +192,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
       logger,
     },
     session: { sessionSecret: auth.sessionSecret },
+    maxLiveKeys: auth.limits.maxLiveKeys,
     auth:
       signIn === null || authPool === null
         ? { disabled: true }
@@ -194,7 +206,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
                     secret: signIn.humanCheck.secret,
                     hostname: signIn.humanCheck.hostname,
                   }),
-            emailSender: emailSender(signIn),
+            emailSender: emailSender(signIn.email),
             ipHashKey: auth.ipHashKey,
             appOrigin: signIn.appOrigin,
             trustedProxyHops: auth.trustedProxyHops,

@@ -6,11 +6,13 @@ import {
   ApiConfigError,
   createAuthPool,
   createPool,
+  emailSender,
   loadApiConfig,
   main,
   startupDiagnostic,
 } from "../src/main.js";
 import { AuthConfigError } from "../src/auth/config.js";
+import { OutboxEmailSender } from "../src/auth/email-sender.js";
 import { RuntimeEnvError } from "@levyrail/contracts";
 
 // 32 random bytes, base64 (spec LEV-005 §1.4); a fixed value here.
@@ -207,6 +209,30 @@ describe("the auth pool (ADR-005a)", () => {
     expect(() => pool.emit("error", new Error(`terminating ${AUTH_URL}`))).not.toThrow();
     expect(lines).toEqual(["auth database pool error: Error"]);
     await pool.end();
+  });
+});
+
+describe("the e-mail sender of a running server", () => {
+  const message = { to: "Ann@Example.com", subject: "s", text: "link-canary" };
+
+  it("outbox keeps the message for the end-to-end test (ADR-005 §8 item 1)", async () => {
+    const sender = emailSender({ provider: "outbox", e2eSecret: "e".repeat(40) }, () => {
+      throw new Error("outbox prints nothing");
+    });
+    if (!(sender instanceof OutboxEmailSender)) throw new Error("not an outbox");
+    await sender.send(message);
+    expect(sender.newestFor("ann@example.com")?.text).toBe("link-canary");
+  });
+
+  it("fake keeps and prints nothing; console prints", async () => {
+    const lines: string[] = [];
+    const print = (line: string) => lines.push(line);
+    const fake = emailSender({ provider: "fake" }, print);
+    expect(fake).not.toBeInstanceOf(OutboxEmailSender);
+    await fake.send(message);
+    expect(lines).toEqual([]);
+    await emailSender({ provider: "console" }, print).send(message);
+    expect(lines.join("\n")).toContain("link-canary");
   });
 });
 

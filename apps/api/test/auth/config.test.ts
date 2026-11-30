@@ -60,7 +60,16 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
       [{ ...deployed, LEVYRAIL_RL_PUBLIC_IP_PER_MIN: "100001" }, /LEVYRAIL_RL_PUBLIC_IP_PER_MIN/],
       [{ ...deployed, LEVYRAIL_RL_MAGIC_IP_PER_HOUR: "x" }, /LEVYRAIL_RL_MAGIC_IP_PER_HOUR/],
       [{ ...deployed, LEVYRAIL_SIGNUPS_ENABLED: "no" }, /LEVYRAIL_SIGNUPS_ENABLED/],
+      [{ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "0" }, /LEVYRAIL_FREE_MAX_KEYS/],
+      [{ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "1001" }, /LEVYRAIL_FREE_MAX_KEYS/],
+      [{ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "3.5" }, /LEVYRAIL_FREE_MAX_KEYS/],
     ]);
+    // ADR-005 §2.9: unrevoked keys per org, default 10.
+    expect(loadAuthConfig(deployed, "production", URL_).limits.maxLiveKeys).toBe(10);
+    expect(
+      loadAuthConfig({ ...deployed, LEVYRAIL_FREE_MAX_KEYS: "3" }, "production", URL_).limits
+        .maxLiveKeys,
+    ).toBe(3);
     expect(
       loadAuthConfig({ ...DEV, LEVYRAIL_TRUSTED_PROXY_HOPS: undefined }, "development", URL_),
     ).toMatchObject({ trustedProxyHops: 0 });
@@ -81,11 +90,14 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
         /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
       ],
       [{ ...deployed, LEVYRAIL_HUMAN_CHECK: "nope" }, /LEVYRAIL_HUMAN_CHECK/],
-      [{ ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "nope" }, /LEVYRAIL_HUMAN_CHECK/],
+      [
+        { ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "nope" },
+        /LEVYRAIL_HUMAN_CHECK/,
+      ],
     ]);
-    expect(
-      diagnostic({ ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "fake" }),
-    ).toBe("accepted");
+    expect(diagnostic({ ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "fake" })).toBe(
+      "accepted",
+    );
   });
 
   /** A deployed environment with sign-in on and everything else in order. */
