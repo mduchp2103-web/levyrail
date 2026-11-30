@@ -9,8 +9,9 @@ import { isIP } from "node:net";
  */
 export function normalizeEmail(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  // NFC first: one address typed composed or decomposed is one person and one limit.
-  const email = raw.normalize("NFC").trim().toLowerCase();
+  // NFC, so one address typed composed or decomposed is one person and one limit; and again
+  // after lower-casing, which can leave a letter and its accent uncomposed ("J̌" → "ǰ").
+  const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
   if (email.length < 3 || Buffer.byteLength(email, "utf8") > 254) return null;
   // No whitespace, control or invisible format character anywhere.
   if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;

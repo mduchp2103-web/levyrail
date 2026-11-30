@@ -115,6 +115,30 @@ describe("normalizeEmail applies NFC", () => {
     expect(normalizeEmail(composed)).toBe(composed);
     expect(normalizeEmail("JOSE\u0301@Example.COM")).toBe(composed);
   });
+  it("lower-casing cannot undo the normalisation: the result is NFC and idempotent", () => {
+    // "J" + caron lower-cases to "j" + caron, which composes to U+01F0; so do these others.
+    const pairs: [string, string][] = [
+      ["J\u030c@x.io", "\u01f0@x.io"],
+      ["H\u0331@x.io", "\u1e96@x.io"],
+      ["T\u0308@x.io", "\u1e97@x.io"],
+    ];
+    for (const [typed, composed] of pairs) {
+      expect(normalizeEmail(typed)).toBe(composed);
+      expect(normalizeEmail(composed)).toBe(composed);
+    }
+    for (const x of [
+      "J\u030c@x.io",
+      "\u0130stanbul@x.io",
+      "STRA\u1e9eE@x.io",
+      "\u03aa\u0301@x.io",
+    ]) {
+      const once = normalizeEmail(x);
+      expect(once).not.toBeNull();
+      expect(normalizeEmail(once)).toBe(once);
+      expect(once?.normalize("NFC")).toBe(once);
+    }
+  });
+
   it("the byte limit is counted after NFC", () => {
     // 127 decomposed letters are 381 bytes before NFC and 254 after: 266 with the domain, refused.
     expect(normalizeEmail(`${"e\u0301".repeat(127)}@example.com`)).toBeNull();
