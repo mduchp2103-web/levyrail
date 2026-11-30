@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { CostTable } from "./CostTable.js";
 import { NOT_REPORTED, evidenceLabel, evidenced, verifiedHolds } from "./evidence.js";
+import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -88,12 +89,13 @@ export function ReceiptPage({
         <dt>Evidence level</dt>
         <dd>{levelShown}</dd>
         <dt>Workflow</dt>
-        <dd>{receipt.workflow_id}</dd>
-        <dt>Target</dt>
-        <dd>
-          site {receipt.target.site_id}, post {receipt.target.post_id}, draft version{" "}
-          {receipt.target.draft_version}
-        </dd>
+        <dd>{receipt.workflow_id ?? "none"}</dd>
+        {describeTarget(receipt.target).map(([label, text]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
       </dl>
 
       <section aria-label="Authorization">

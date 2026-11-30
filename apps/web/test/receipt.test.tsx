@@ -63,7 +63,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
   it("shows the action, its target and the four axes as separate sections", async () => {
     await receiptPage();
     expect(document.body.textContent).toContain(HASH_A);
-    expect(term("Target")).toBe(`site ${SITE_A}, post 42, draft version 1`);
+    expect([term("Site"), term("Post"), term("Draft version")]).toEqual([SITE_A, "42", "1"]);
     expect(term("Workflow")).toBe("00000000-0000-4000-8000-0000000000f1");
     expect([axis("Authorization"), axis("Execution"), axis("Verification")]).toEqual([
       "PENDING",
@@ -152,5 +152,37 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     render(<ReceiptPage api={fake} id={ACTION_B1} />);
     expect((await screen.findByRole("alert")).textContent).toMatch(/^Not found\./);
     expect(document.body.innerHTML).not.toContain(HASH_B);
+  });
+
+  it("a delegated action's receipt (no workflow, generic target) shows the host and the URL as text", async () => {
+    const orgs = twoOrgs();
+    const delegated = orgs[0]?.actions[0];
+    if (!delegated) throw new Error("fixture");
+    Object.assign(delegated.status, { workflow_id: null, site_id: null, post_id: null });
+    Object.assign(delegated, {
+      target: { host: "api.example.com", url: "https://api.example.com/v1/orders" },
+    });
+    const fake = createFakeApi(orgs);
+    fake.signInAs(ORG_A);
+    render(<ReceiptPage api={fake} id={ACTION_A1} />);
+    await screen.findByRole("heading", { name: "Receipt" });
+    expect([term("Workflow"), term("Target"), term("URL")]).toEqual([
+      "none",
+      "api.example.com",
+      "https://api.example.com/v1/orders",
+    ]);
+    expect(screen.queryByText("Site", { selector: "dt" })).toBeNull();
+    expect(document.querySelector("a[href^='https://api.example.com']")).toBeNull();
+  });
+
+  it("a generic target that names nothing says so", async () => {
+    const orgs = twoOrgs();
+    Object.assign(orgs[0]?.actions[0]?.status ?? {}, { site_id: null, post_id: null });
+    const fake = createFakeApi(orgs);
+    fake.signInAs(ORG_A);
+    render(<ReceiptPage api={fake} id={ACTION_A1} />);
+    await screen.findByRole("heading", { name: "Receipt" });
+    expect(term("Target")).toBe("not named by this action");
+    expect(screen.queryByText("URL", { selector: "dt" })).toBeNull();
   });
 });

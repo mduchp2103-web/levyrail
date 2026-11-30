@@ -290,4 +290,29 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
       else expect(shown).toMatch(text);
     },
   );
+
+  it("a delegated action shows its generic target instead of site and post, and can be approved", async () => {
+    const orgs = twoOrgs();
+    const delegated = orgs[0]?.actions[0];
+    if (!delegated) throw new Error("fixture");
+    Object.assign(delegated.status, {
+      workflow_id: null,
+      site_id: null,
+      post_id: null,
+      execution_mode: "delegated",
+    });
+    Object.assign(delegated, {
+      content: { summary: "Create order 1234" },
+      target: { host: "api.example.com" },
+    });
+    const fake = createFakeApi(orgs);
+    fake.signInAs(ORG_A);
+    render(<ActionDetail api={fake} id={ACTION_A1} />);
+    await screen.findByText("Create order 1234");
+    expect(term("Target")).toBe("api.example.com");
+    expect(screen.queryByText("Site", { selector: "dt" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Approve this version" }));
+    await screen.findByText("Approved.");
+    expect([term("Authorization"), term("Execution")]).toEqual(["AUTHORIZED", "NOT_STARTED"]);
+  });
 });

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { NOT_REPORTED, evidenceLabel, verifiedHolds } from "./evidence.js";
+import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -123,12 +124,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       <h1>{receipt.type}</h1>
       {notice !== null && <p role="status">{notice}</p>}
       <dl>
-        <dt>Site</dt>
-        <dd>{target.site_id}</dd>
-        <dt>Post</dt>
-        <dd>{target.post_id}</dd>
-        <dt>Draft version</dt>
-        <dd>{target.draft_version}</dd>
+        {describeTarget(target).map(([label, text]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
         <dt>Authorization</dt>
