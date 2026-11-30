@@ -93,6 +93,10 @@ export const SIGNUP_THROTTLED = "LRS01";
  * Call it as its own statement on the auth pool (`levyrail_auth`, READ COMMITTED), never the
  * tenant pool. An error with SQLSTATE `SIGNUP_THROTTLED` means nothing was written and the
  * token is still valid. The session secret itself never reaches the database.
+ * Never log a database error's `detail` from this call: a failed insert names its row there
+ * (the local part of the address, the IP HMAC, the hash of the session secret).
+ * `budgetCurrency` is `USD` in the beta (ADR-005 §2.2); it is a parameter so that the currency
+ * is the caller's configuration, not a constant of the database.
  */
 export async function signInWithMagicLink(db: Db, input: SignInInput): Promise<SignedIn | null> {
   if (!Number.isInteger(input.sessionTtlSeconds) || !Number.isInteger(input.signupsPerIpDay)) {

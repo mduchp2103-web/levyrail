@@ -434,4 +434,126 @@ describePg("sign-in with a magic link (0032, real Postgres)", () => {
         .length,
     ).toBe(0);
   });
+  /** Runs `second` while `first` holds its sign-in open; resolves once `second` waits on a lock. */
+  const overlapped = async (email: string, finish: "commit" | "rollback") => {
+    const [t1, t2] = [await link(email), await link(email)];
+    let release: (() => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let firstResult: Awaited<ReturnType<typeof signIn>> = null;
+    const first = auth
+      .transaction(async (tx) => {
+        firstResult = await signInWithMagicLink(tx, input(t1));
+        await held;
+        if (finish === "rollback") throw new Error("rollback");
+      })
+      .catch((e: unknown) => {
+        if (!(e instanceof Error) || e.message !== "rollback") throw e;
+      });
+    // Wait until the first transaction has done its work, then start the second.
+    for (let i = 0; i < 200 && firstResult === null; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    const second = signIn(t2);
+    // The second call must really be waiting on a lock before the first one ends.
+    let waiting = false;
+    for (let i = 0; i < 300 && !waiting; i++) {
+      const rows = await queryRows<{ n: string }>(
+        pgx.admin,
+        sql`select count(*)::text as n from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'
+              and query like '%sign_in_with_magic_link%'`,
+      );
+      waiting = Number(rows[0]?.n) > 0;
+      if (!waiting) await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(waiting).toBe(true);
+    release?.();
+    await first;
+    return { first: firstResult as Awaited<ReturnType<typeof signIn>>, second: await second };
+  };
+  const accountsOf = async (email: string) =>
+    Number(
+      (
+        await queryRows<{ n: string }>(
+          pgx.admin,
+          sql`select count(*)::text as n from users u join people p on p.id = u.person_id where p.email = ${email}`,
+        )
+      )[0]?.n,
+    );
+
+  it("a second first-sign-in that waits behind the first: after its commit it joins that account", async () => {
+    const email = address("overlap-commit");
+    const { first, second } = await overlapped(email, "commit");
+    expect([first?.created, second?.created]).toEqual([true, false]);
+    expect(second?.orgId).toBe(first?.orgId);
+    expect(second?.sessionId).not.toBe(first?.sessionId);
+    expect(await accountsOf(email)).toBe(1);
+  });
+
+  it("a second first-sign-in that waits behind the first: after its rollback it creates the account itself", async () => {
+    const email = address("overlap-rollback");
+    const { second } = await overlapped(email, "rollback");
+    expect(second?.created).toBe(true);
+    expect(await accountsOf(email)).toBe(1);
+  });
+
+  it("the signup counters belong to the sign-in function: the tenant role cannot use up an IP's sign-ups", async () => {
+    const ip = fresh();
+    await expectDbError(
+      app.execute(sql`select * from rate_limit_hit(${`signup:${ip}`}, 86400, 1000000)`),
+      /rate_limit_hit: invalid argument/,
+    );
+    await expectDbError(
+      app.execute(sql`select * from rate_limit_hit(${`signup:${ip}`}, 60, 5)`),
+      /rate_limit_hit: invalid argument/,
+    );
+    // Other classes still count as before.
+    const other = await queryRows<{ allowed: boolean }>(
+      app,
+      sql`select allowed from rate_limit_hit(${`ip:${ip}`}, 60, 1)`,
+    );
+    expect(other[0]?.allowed).toBe(true);
+    // The IP's full allowance is still there for a real sign-up.
+    expect(
+      (await signIn(await link(address("untouched")), { ipHmac: ip, signupsPerIpDay: 1 }))?.created,
+    ).toBe(true);
+  });
+
+  it("all or nothing at the last write too; the session row holds the hash it was given and nothing more", async () => {
+    const email = address("last-write");
+    const token = await link(email);
+    const before = await everything();
+    await pgx.admin.execute(
+      sql`alter table auth_events add constraint test_no_sign_in check (kind <> 'signed_in') not valid`,
+    );
+    try {
+      expect(await sqlstate(signIn(token))).toBe("23514");
+    } finally {
+      await pgx.admin.execute(sql`alter table auth_events drop constraint test_no_sign_in`);
+    }
+    expect(await everything()).toEqual(before);
+    const secret = fresh();
+    const ip = fresh();
+    const s1 = await signIn(token, { sessionSecretHash: secret, ipHmac: ip });
+    if (s1 === null) throw new Error("no sign-in");
+    const [row] = await queryRows<Record<string, unknown>>(
+      pgx.admin,
+      sql`select * from sessions where id = ${s1.sessionId}::uuid`,
+    );
+    expect(Object.keys(row ?? {}).sort()).toEqual(
+      [
+        "created_at",
+        "expires_at",
+        "id",
+        "ip_hmac",
+        "org_id",
+        "person_id",
+        "revoked_at",
+        "secret_hash",
+        "user_id",
+      ].sort(),
+    );
+    expect([row?.secret_hash, row?.ip_hmac, row?.revoked_at]).toEqual([secret, ip, null]);
+  });
 });

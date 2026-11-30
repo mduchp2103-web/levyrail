@@ -11,7 +11,9 @@
 --
 -- The throttle counts in rate_limit_buckets (0029), class `signup`, one fixed UTC-day window per
 -- IP HMAC: its row lock makes concurrent sign-ups from one IP queue, and a sign-up that fails
--- for any reason uncounts itself with the rollback. The class name `signup` is reserved for it.
+-- for any reason uncounts itself with the rollback. The class `signup` belongs to this function
+-- alone: rate_limit_hit (below) refuses it, so the tenant role cannot use up an IP's sign-ups
+-- (independent review of this migration; ADR-005a: the tenant role cannot affect sign-in).
 -- READ COMMITTED only (as create_magic_link): under an older snapshot the "is this address
 -- new?" answer could be stale.
 CREATE FUNCTION sign_in_with_magic_link(
@@ -75,8 +77,12 @@ BEGIN
     IF p_signups_per_ip_day = 0 THEN
       v_allowed := false;
     ELSE
-      SELECT h.allowed INTO v_allowed
-        FROM public.rate_limit_hit('signup:' || p_ip_hmac, 86400, p_signups_per_ip_day) h;
+      INSERT INTO public.rate_limit_buckets AS b (bucket, window_seconds, window_start, count)
+        VALUES ('signup:' || p_ip_hmac, 86400,
+                to_timestamp(floor(extract(epoch FROM clock_timestamp()) / 86400) * 86400), 1)
+        ON CONFLICT (bucket, window_seconds, window_start)
+          DO UPDATE SET count = CASE WHEN b.count < 2147483647 THEN b.count + 1 ELSE b.count END
+        RETURNING b.count <= p_signups_per_ip_day INTO v_allowed;
     END IF;
     IF v_allowed IS NOT TRUE THEN
       RAISE EXCEPTION 'signup_throttled: too many new accounts from this address today'
@@ -94,6 +100,8 @@ BEGIN
       VALUES (v_user, v_org, v_local, v_person);
     INSERT INTO public.budgets (id, org_id, currency, limit_micros, period)
       VALUES (gen_random_uuid(), v_org, p_budget_currency, p_budget_limit_micros, 'month');
+    -- (A login role that is a member of both levyrail_auth and levyrail_app is refused here by
+    -- check_policy_own_org, with the row-level-security error: ADR-005a §2.4 forbids that role.)
     INSERT INTO public.policies (id, org_id, document, document_hash, created_by_user_id)
       VALUES (gen_random_uuid(), v_org, c_policy,
               encode(sha256(convert_to(c_policy_jcs, 'UTF8')), 'hex'), v_user);
@@ -122,6 +130,32 @@ BEGIN
     VALUES (gen_random_uuid(), v_org, 'signed_in', v_user, t);
   UPDATE public.people p SET last_sign_in_at = t WHERE p.id = v_person;
   RETURN QUERY SELECT v_session, v_org, v_user, v_person, v_created, t + p_session_ttl;
+END
+$$;
+--> statement-breakpoint
+-- rate_limit_hit (0029, otherwise unchanged) refuses the class `signup`: those counters move
+-- only inside sign_in_with_magic_link.
+CREATE OR REPLACE FUNCTION rate_limit_hit(p_bucket text, p_window_seconds integer, p_max integer)
+RETURNS TABLE(allowed boolean, max_hits integer, remaining integer, reset_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  t timestamptz := clock_timestamp();
+  w timestamptz;
+  n integer;
+BEGIN
+  IF p_bucket IS NULL OR p_window_seconds IS NULL OR p_max IS NULL
+     OR p_window_seconds < 1 OR p_window_seconds > 86400 OR p_max < 1
+     OR p_bucket LIKE 'signup:%' THEN
+    RAISE EXCEPTION 'rate_limit_hit: invalid argument' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  w := to_timestamp(floor(extract(epoch FROM t) / p_window_seconds) * p_window_seconds);
+  INSERT INTO public.rate_limit_buckets AS b (bucket, window_seconds, window_start, count)
+    VALUES (p_bucket, p_window_seconds, w, 1)
+    ON CONFLICT (bucket, window_seconds, window_start)
+      DO UPDATE SET count = CASE WHEN b.count < 2147483647 THEN b.count + 1 ELSE b.count END
+    RETURNING b.count INTO n;
+  RETURN QUERY SELECT n <= p_max, p_max, greatest(p_max - n, 0),
+                      w + make_interval(secs => p_window_seconds);
 END
 $$;
 --> statement-breakpoint
