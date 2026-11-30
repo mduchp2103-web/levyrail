@@ -132,3 +132,11 @@ maxLiveKeys: number }`. Both or neither (one type), so a caller cannot name a cr
 - **Event times** are `created_at` and `revoked_at` of the key, which the API supplies (as for
   `api_key_events` since 0011). A key inserted already revoked (scripts only) gets its
   `api_key_created` event and no `api_key_revoked` event.
+- **Follow-up from the C4 review of #344 (not done in 0033):** for an audit trail the database
+  clock is the stronger source. A later migration may write `clock_timestamp()` into
+  `auth_events.occurred_at` for key events and keep the caller's `at` for `api_keys.revoked_at`
+  only. Until then `occurred_at` equals `created_at` / `revoked_at` as described above.
+- **For the routes (C2), also from that review:** the limit and the actor are recorded only when
+  the route passes `createdBy` / `revokedByUserId`. The route tests must show that every key
+  made through `POST /v1/api-keys` carries the session's user, that the key over the limit is
+  `409 key_limit_reached`, and that a revocation through the route names the session's user.
