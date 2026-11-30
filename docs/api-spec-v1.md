@@ -202,9 +202,9 @@ reference (a shared response, parameter, header or request body), or a reference
 not in the document, makes it stop with an error instead of reading the target as empty; the
 document is written out in full until the checker is extended.
 
-**Open sets.** An enum cannot grow after the freeze, so five sets are open from the start: the
-problem `code`, the cost-line `kind`, the cost `basis`, the verification `check` and the action
-`type`. Their documented values are listed, a new value is **not** a breaking change, and a client
+**Open sets.** An enum cannot grow after the freeze, so six sets are open from the start: the
+problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`
+and the action `type`. Their documented values are listed, a new value is **not** a breaking change, and a client
 treats a value it does not know as "unknown" and never fails on it. In OpenAPI they are plain
 strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
 `execution_mode`, scopes) is closed.
@@ -800,14 +800,26 @@ and session.
 `POST /v1/auth/magic-link` — body `{ "email", "turnstile_token" }`, no credential. Always `202
 { "status": "sent" }`, the same body whether the address is known, unknown or throttled per
 address (nothing reveals who asked). The e-mail carries a link whose token is in the **fragment**.
-Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`.
+Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`. `email` is taken as
+typed: the server composes it (Unicode NFC), trims it, lower-cases it and composes it again (ADR-005
+§7.3), and then it has one `@` with text on both sides, no whitespace, control or invisible format
+character, and at most 254 bytes of UTF-8 (`normalizeEmail`, exported from `@levyrail/contracts`
+with these schemas, is the one implementation of those steps). `turnstile_token` is any string: a
+missing or non-string one is `400 validation_failed`, and every string, the empty one and one longer
+than 2048 characters included, goes to the human check, which answers `400 turnstile_failed` (an
+empty or oversized token is refused without calling the provider). The request
+is `application/json` only, at most 4 KiB, with exactly these two fields and no `Authorization`
+header.
 
 `POST /v1/auth/magic-link/verify` — body `{ "token" }`, no credential. A token works once.
 `200 { "user": { "id", "display_name", "email" }, "org": { "id", "name" }, "csrf_token",
 "expires_at" }` and the two cookies. The first verification creates the account, the sample
 workspace (a client org with a budget, an empty policy and `sample-agent`) and the user.
 Errors: `400 invalid_token` (unknown, expired, used or malformed: one answer), `403 account_locked`,
-`429 rate_limited` (sign-up throttle; the token is then **not** consumed).
+`429 rate_limited` (sign-up throttle; the token is then **not** consumed). `token` is any string, so
+a malformed one is `invalid_token` and never a different answer. `email` in an answer is in its
+normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters of `A-Z a-z 0-9 _ -`;
+`display_name` and the org `name` are text.
 
 ### 6.3 Session
 
@@ -817,11 +829,11 @@ No cookie, or a revoked or expired one, is `401 unauthorized`.
 
 ### 6.4 API keys (session only, every call needs CSRF)
 
-| Route                           | Answer                                                                                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/api-keys`              | `{ "data": [ApiKey] }` of the session's org. Never a secret or a hash.                                                                   |
-| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.   |
-| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate. |
+| Route                           | Answer                                                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash. |
+| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.          |
+| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.        |
 
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
@@ -830,11 +842,20 @@ No cookie, or a revoked or expired one, is `401 unauthorized`.
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
 
+`agent_name` (proposal for C2 to confirm) matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`. A key's
+`scopes` are exactly the ones of its kind, each once, in any order; a request that names `scopes`,
+an org or a user is `400`. The secret `key` of a `201` is `lr_live_` or `lr_test_`, the 8 characters
+of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url characters (the
+encoding of 32 bytes); it starts with that `prefix`, it comes with `revoked_at: null` (a new key is
+live), and it is in no other answer.
+
 ### 6.5 Usage, daily quota and rate-limit headers
 
 `GET /v1/usage` — session or any key with `actions:read`:
-`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`.
-These are counts, not money. An action is counted when it is **created**, a replay or a refused
+`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`;
+`plan` is an open label (`^[a-z][a-z0-9_]{0,63}$`) whose only value today is `free`.
+These are counts, not money: plain non-negative integers, with `remaining` equal to what is left of
+`limit` (never below 0) and `resets_at` the next UTC midnight after `day`. An action is counted when it is **created**, a replay or a refused
 body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
 `429 quota_exceeded` with `Retry-After` (seconds to UTC midnight); nothing is written.
 
@@ -848,7 +869,8 @@ before (§1.8).
 
 `POST /v1/actions/{id}/publication` (proposal for the answer) — session only, CSRF; body
 `{ "public": true | false }`. `200 { "action_id", "public", "public_id", "occurred_at" }`, with
-`public_id` a 128-bit random string while public and `null` after a withdrawal; publishing again
+`public_id` a 128-bit random value in base64url (22 characters, the last one of `A`, `Q`, `g`, `w`)
+while public and `null` after a withdrawal; publishing again
 mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
 `evidence_level` is `verified` and every evidence row passed with `address_class = public`
 (`dev_allowed` is never public); otherwise `409 not_publishable`. Another org's action is the
@@ -859,13 +881,13 @@ never selected, ineligible, dev-allowed or another tenant's: the **same generic 
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
-| Field                 | Notes                                                                       |
-| --------------------- | --------------------------------------------------------------------------- |
-| `schema`              | `levyrail.public_receipt.v1`                                                |
-| `action_id`, `type`   |                                                                             |
-| `snapshot.hash`       | 64 hex                                                                      |
-| `target.host`         | The public host of the target, only if the adapter names one                |
-| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only |
+| Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`              | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `action_id`, `type`   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `snapshot.hash`       | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `target.host`         | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
+| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
