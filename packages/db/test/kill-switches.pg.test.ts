@@ -4,7 +4,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type Db, actions, apiKeys, users, withOrg } from "../src/index.js";
-import { T0, type Tenant, hex, tenant, workflow } from "./action-fixtures.js";
+import { T0, type Tenant, failure, hex, tenant, workflow } from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows } from "./pg.js";
 
@@ -118,8 +118,27 @@ describePg("kill switches (0037, real Postgres)", () => {
       3,
     );
 
-    for (const reason of ["", "  \n\t ", null])
-      await expectDbError(set("C", "off", { reason }), /reason/);
+    // A reason is a short note: not blank (no-break and zero-width spaces count as blank),
+    // at most 500 characters, and never an API key, which an append-only row would keep
+    // forever (issue #298). Checked even when the call changes nothing ("on" while on).
+    const secret = `lr_live_ab12cd34_${"x".repeat(43)}`;
+    for (const reason of [
+      "",
+      "  \n\t ",
+      "\u00a0\u200b\ufeff",
+      null,
+      "r".repeat(501),
+      `leaked ${secret}`,
+    ])
+      for (const state of ["off", "on"])
+        await expectDbError(set("C", state, { reason }), /kill switch: a reason is required/);
+    await expectDbError(
+      pgx.admin.execute(
+        sql`insert into kill_switches (id, scope, org_id, state, actor_kind, actor_user_id, reason)
+            values (gen_random_uuid(), 'org', ${ten.C.org}::uuid, 'off', 'user', ${ten.C.user}::uuid, ${secret})`,
+      ),
+      /kill_switches_reason_note/,
+    );
     for (const q of [
       sql`update kill_switches set reason = 'x' where id = ${on1.id}::uuid`,
       sql`delete from kill_switches where id = ${on1.id}::uuid`,
@@ -227,10 +246,10 @@ describePg("kill switches (0037, real Postgres)", () => {
       ),
       /not a user of the organization/,
     );
-    await expectDbError(set("A", "on", { scope: "global" }), /scope/);
-    await expectDbError(set("A", "on", { scope: "api_key", key: null }), /scope/);
-    await expectDbError(set("A", "on", { scope: "org", key: keys.A1 }), /scope/);
-    await expectDbError(set("A", "paused"), /state/);
+    await expectDbError(set("A", "on", { scope: "global" }), /scope is org/);
+    await expectDbError(set("A", "on", { scope: "api_key", key: null }), /scope is org/);
+    await expectDbError(set("A", "on", { scope: "org", key: keys.A1 }), /scope is org/);
+    await expectDbError(set("A", "paused"), /state is on or off/);
     await expectDbError(
       app.execute(sql`select set_kill_switch('org', null, 'on', ${A.user}::uuid, 'r')`),
       /no organization/,
@@ -300,14 +319,27 @@ describePg("kill switches (0037, real Postgres)", () => {
       ),
       /permission denied for table kill_switches/,
     );
-    await expectDbError(setGlobal("on", " "), /actor_label|kill_switches/);
-    await expectDbError(setGlobal("on", "ops", " "), /reason/);
+    // Label and reason are checked before anything else, also on a call that changes nothing.
+    for (const state of ["on", "off"]) {
+      for (const label of [
+        " ",
+        "\u00a0",
+        null,
+        "l".repeat(201),
+        `lr_test_ab12cd34_${"x".repeat(43)}`,
+      ])
+        await expectDbError(setGlobal(state, label), /kill switch: an operator label is required/);
+      await expectDbError(setGlobal(state, "ops", " "), /kill switch: a reason is required/);
+    }
     expect((await setGlobal("off")).id).toBeNull();
     try {
       const on = await setGlobal("on", "ops:on-call", "provider outage");
       expect((await setGlobal("on")).id).toBe(on.id);
       expect(await covers("B", B.org, keys.B1)).toBe("global");
-      expect(await covers("A", A.org, keys.A1)).toBe("global"); // not the narrower scope
+      await set("A", "on"); // org, key and global all on: the widest scope answers
+      expect(await covers("A", A.org, keys.A1)).toBe("global");
+      await set("A", "off");
+      expect(await covers("A", A.org, keys.A1)).toBe("global");
       for (const k of ["A", "B"] as const)
         expect(
           await withOrg(app, ten[k].org, (tx) => rowsOf(tx, sql`scope = 'global'`)),
@@ -379,6 +411,35 @@ describePg("kill switches (0037, real Postgres)", () => {
       });
     await expectDbError(propose("other-org", keys.B1), /cross-tenant reference: api_key_id/);
     await expectDbError(propose("unknown", crypto.randomUUID()), /cross-tenant|foreign key/);
+    // An org the session cannot see is refused by row-level security BEFORE the key is looked
+    // at: the answer is the same whoever owns the key, so no key's org can be probed (#150).
+    const w = await withOrg(app, A.org, (tx) => workflow(tx, A, "probe"));
+    const probes: string[] = [];
+    for (const k of [keys.B1, keys.A1, crypto.randomUUID()])
+      probes.push(
+        await failure(
+          withOrg(app, A.org, (tx) =>
+            tx.insert(actions).values({
+              orgId: ten.B.org,
+              workflowId: w.id,
+              type: "cms.publish_post",
+              agentId: A.agent,
+              apiKeyId: k,
+              idempotencyKey: "probe",
+              fingerprint: hex("probe"),
+              siteId: A.site,
+              postId: w.postId,
+              draftVersion: "2027-03-04T09:00:00",
+              sourceDraftDigest: hex("draft"),
+              snapshotSchema: "levyrail.cms_publish.v1",
+              snapshotHash: hex("probe"),
+              expiresAt: new Date(T0.getTime() + 3_600_000),
+            }),
+          ),
+        ),
+      );
+    expect(probes[0]).toMatch(/row-level security policy for table "actions"/);
+    expect(new Set(probes.map((m) => m.replace(/^.*<- /s, ""))).size).toBe(1);
     const withKey = await propose("with-key", keys.A1);
     expect(withKey?.apiKeyId).toBe(keys.A1);
     expect((await propose("no-key", null))?.apiKeyId).toBeNull();

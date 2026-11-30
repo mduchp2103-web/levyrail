@@ -40,9 +40,14 @@ CREATE TABLE "kill_switches" (
         ELSE false END),
 	CONSTRAINT "kill_switches_actor_shape" CHECK (CASE "kill_switches"."actor_kind"
         WHEN 'user' THEN "kill_switches"."actor_user_id" IS NOT NULL AND "kill_switches"."actor_label" IS NULL
-        WHEN 'operator' THEN "kill_switches"."actor_user_id" IS NULL AND "kill_switches"."actor_label" IS NOT NULL AND "kill_switches"."actor_label" !~ '^\s*$'
+        WHEN 'operator' THEN "kill_switches"."actor_user_id" IS NULL AND "kill_switches"."actor_label" IS NOT NULL
         ELSE false END),
-	CONSTRAINT "kill_switches_reason_not_blank" CHECK ("kill_switches"."reason" !~ '^\s*$')
+	CONSTRAINT "kill_switches_reason_note" CHECK (char_length("kill_switches"."reason") <= 500
+      AND btrim("kill_switches"."reason", U&' \0009\000A\000D\00A0\200B\FEFF') <> ''
+      AND "kill_switches"."reason" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}'),
+	CONSTRAINT "kill_switches_actor_label_note" CHECK (char_length("kill_switches"."actor_label") <= 200
+      AND btrim("kill_switches"."actor_label", U&' \0009\000A\000D\00A0\200B\FEFF') <> ''
+      AND "kill_switches"."actor_label" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}')
 );
 --> statement-breakpoint
 ALTER TABLE "actions" ADD COLUMN "api_key_id" uuid;--> statement-breakpoint
@@ -101,8 +106,11 @@ CREATE TRIGGER kill_switches_stamp BEFORE INSERT ON "kill_switches"
   FOR EACH ROW EXECUTE FUNCTION stamp_kill_switch();
 --> statement-breakpoint
 -- The key of an action belongs to exactly the action's org (check_refs_same_org is strict for
--- every table but users). A separate trigger: the arguments of actions_same_org stay as they are.
-CREATE TRIGGER actions_api_key_same_org BEFORE INSERT ON "actions"
+-- every table but users). A separate trigger: the arguments of actions_same_org stay as they
+-- are. Its name sorts AFTER actions_policy_current (0031), which refuses an org the session
+-- cannot see with the row-level-security error: so the answer for another org never depends on
+-- whose key was named (independent review; the pattern of escape #150).
+CREATE TRIGGER actions_same_org_api_key BEFORE INSERT ON "actions"
   FOR EACH ROW EXECUTE FUNCTION check_refs_same_org('api_key_id:api_keys');
 --> statement-breakpoint
 -- Internal: the widest switch that is on for this org and key (global, then org, then api_key),
@@ -142,10 +150,21 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
+-- Internal: the rule of a note kept for ever (reason, operator label), as the CHECK constraints
+-- kill_switches_reason_note and kill_switches_actor_label_note state it: not blank (no-break and
+-- zero-width spaces count as blank), at most p_max characters, and no API key (issue #298).
+CREATE FUNCTION kill_switch_note_ok(p_note text, p_max integer) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT coalesce(char_length(p_note) <= p_max
+    AND btrim(p_note, U&' \0009\000A\000D\00A0\200B\FEFF') <> ''
+    AND p_note !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}', false)
+$$;
+--> statement-breakpoint
 -- Internal: appends a change unless the switch is already in that state, under the exclusive
 -- lock of its scope's row (created on first use for an org). The lock is taken BEFORE the state
 -- is read and held to commit, so changes of one scope are serial and seq order is commit order.
 -- READ COMMITTED only: an older snapshot would decide on a state that is no longer the latest.
+-- Reason and label are checked first, so a call that changes nothing is held to the same rule.
 -- Returns the switch's current row; all null when it was never switched and stays off.
 CREATE FUNCTION apply_kill_switch(p_scope text, p_org uuid, p_api_key uuid, p_state text,
   p_actor_kind text, p_actor_user uuid, p_actor_label text, p_reason text)
@@ -158,8 +177,13 @@ BEGIN
   IF p_state IS NULL OR p_state NOT IN ('on', 'off') THEN
     RAISE EXCEPTION 'kill switch: state is on or off' USING ERRCODE = 'check_violation';
   END IF;
-  IF p_reason IS NULL OR p_reason ~ '^\s*$' THEN
-    RAISE EXCEPTION 'kill switch: a reason is required' USING ERRCODE = 'check_violation';
+  IF NOT public.kill_switch_note_ok(p_reason, 500) THEN
+    RAISE EXCEPTION 'kill switch: a reason is required: 1 to 500 characters, not blank, no API key'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF p_actor_kind = 'operator' AND NOT public.kill_switch_note_ok(p_actor_label, 200) THEN
+    RAISE EXCEPTION 'kill switch: an operator label is required: 1 to 200 characters, not blank, no API key'
+      USING ERRCODE = 'check_violation';
   END IF;
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'kill switch: a switch is set under READ COMMITTED only'
@@ -226,7 +250,8 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION stamp_kill_switch(), kill_switch_covering(uuid, uuid),
+REVOKE ALL ON FUNCTION stamp_kill_switch(), kill_switch_note_ok(text, integer),
+  kill_switch_covering(uuid, uuid),
   kill_switch_covers(uuid, uuid),
   apply_kill_switch(text, uuid, uuid, text, text, uuid, text, text),
   set_kill_switch(text, uuid, text, uuid, text), set_global_kill_switch(text, text, text)

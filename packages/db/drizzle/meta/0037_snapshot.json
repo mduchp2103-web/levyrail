@@ -1,5 +1,5 @@
 {
-  "id": "782bc8ca-2dd5-470a-90ba-1f7b1bdd1bdb",
+  "id": "eb21401d-bf7e-4707-8a97-12ab1a3f14da",
   "prevId": "d9337170-7274-4846-b2a0-3e986be2741e",
   "version": "7",
   "dialect": "postgresql",
@@ -3436,11 +3436,15 @@
         },
         "kill_switches_actor_shape": {
           "name": "kill_switches_actor_shape",
-          "value": "CASE \"kill_switches\".\"actor_kind\"\n        WHEN 'user' THEN \"kill_switches\".\"actor_user_id\" IS NOT NULL AND \"kill_switches\".\"actor_label\" IS NULL\n        WHEN 'operator' THEN \"kill_switches\".\"actor_user_id\" IS NULL AND \"kill_switches\".\"actor_label\" IS NOT NULL AND \"kill_switches\".\"actor_label\" !~ '^\\s*$'\n        ELSE false END"
+          "value": "CASE \"kill_switches\".\"actor_kind\"\n        WHEN 'user' THEN \"kill_switches\".\"actor_user_id\" IS NOT NULL AND \"kill_switches\".\"actor_label\" IS NULL\n        WHEN 'operator' THEN \"kill_switches\".\"actor_user_id\" IS NULL AND \"kill_switches\".\"actor_label\" IS NOT NULL\n        ELSE false END"
         },
-        "kill_switches_reason_not_blank": {
-          "name": "kill_switches_reason_not_blank",
-          "value": "\"kill_switches\".\"reason\" !~ '^\\s*$'"
+        "kill_switches_reason_note": {
+          "name": "kill_switches_reason_note",
+          "value": "char_length(\"kill_switches\".\"reason\") <= 500\n      AND btrim(\"kill_switches\".\"reason\", U&' \\0009\\000A\\000D\\00A0\\200B\\FEFF') <> ''\n      AND \"kill_switches\".\"reason\" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}'"
+        },
+        "kill_switches_actor_label_note": {
+          "name": "kill_switches_actor_label_note",
+          "value": "char_length(\"kill_switches\".\"actor_label\") <= 200\n      AND btrim(\"kill_switches\".\"actor_label\", U&' \\0009\\000A\\000D\\00A0\\200B\\FEFF') <> ''\n      AND \"kill_switches\".\"actor_label\" !~ 'lr_(test|live)_[0-9a-z]{8}_[0-9A-Za-z_-]{20}'"
         }
       },
       "isRLSEnabled": false
