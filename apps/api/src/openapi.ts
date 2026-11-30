@@ -22,6 +22,23 @@ const schema = (s: z.ZodType): Record<string, unknown> => {
   return out;
 };
 
+/**
+ * The limit of a text the managed demo's schema checks with a refinement (`normalizedLength` of
+ * action-api.ts, not C3's file), as a sentence like the `freeText` ones (spec §1.5).
+ */
+const withLimits = (
+  s: Record<string, unknown>,
+  limits: Record<string, number>,
+): Record<string, unknown> => {
+  const properties = { ...(s.properties as Record<string, Record<string, unknown>>) };
+  for (const [name, max] of Object.entries(limits))
+    properties[name] = {
+      ...properties[name],
+      description: `At most ${String(max)} characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5).`,
+    };
+  return { ...s, properties };
+};
+
 const internal = (s: Record<string, unknown>): Record<string, unknown> => ({
   ...s,
   "x-levyrail-status": "internal",
@@ -72,7 +89,9 @@ export function buildOpenApi(): Record<string, unknown> {
         OpenWorkflowResponse: internal(
           openResponse("OpenWorkflowResponse", schema(OpenWorkflowResponse)),
         ),
-        ProposeActionRequest: internal(schema(ProposeActionRequest)),
+        ProposeActionRequest: internal(
+          withLimits(schema(ProposeActionRequest), { title: 500, content: 200_000 }),
+        ),
         ProposeActionResponse: internal(
           openResponse("ProposeActionResponse", schema(ProposeActionResponse)),
         ),

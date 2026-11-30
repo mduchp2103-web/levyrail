@@ -4335,10 +4335,12 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5)."
           },
           "content": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 200000 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5)."
           },
           "expires_at": {
             "type": "string",
@@ -4692,7 +4694,8 @@
             "enum": ["confirmed_not_written", "confirmed_executed"]
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 1000 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
           }
         },
         "required": ["resolution", "note"],
@@ -4846,7 +4849,8 @@
             "enum": ["on", "off"]
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "description": "At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
           }
         },
         "required": ["scope", "state", "reason"],
@@ -4856,7 +4860,8 @@
         "type": "object",
         "properties": {
           "email": {
-            "type": "string"
+            "type": "string",
+            "description": "An address with one `@`, no blank or control character, at most 254 bytes of UTF-8 after the server normalises it (NFC, trimmed, lower case; spec §6.2)."
           },
           "turnstile_token": {
             "type": "string"
@@ -5547,7 +5552,15 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "display_name": {
-                            "type": ["string", "null"]
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "description": "At most 200 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": ["user_id", "display_name"]
@@ -6340,7 +6353,15 @@
                   "pattern": "^[a-z][a-z0-9_]{0,63}$"
                 },
                 "reason": {
-                  "type": ["string", "null"]
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "occurred_at": {
                   "type": "string",

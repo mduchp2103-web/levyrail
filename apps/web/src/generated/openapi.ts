@@ -573,7 +573,9 @@ export interface components {
         ProposeActionRequest: {
             /** Format: uuid */
             workflow_id: string;
+            /** @description At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5). */
             title: string;
+            /** @description At most 200000 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5). */
             content: string;
             /** Format: date-time */
             expires_at: string;
@@ -685,6 +687,7 @@ export interface components {
         ResolveUnknownRequest: {
             /** @enum {string} */
             resolution: "confirmed_not_written" | "confirmed_executed";
+            /** @description At most 1000 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab. */
             note: string;
         };
         PublishPolicyRequest: {
@@ -724,9 +727,11 @@ export interface components {
             api_key_id?: string | null;
             /** @enum {string} */
             state: "on" | "off";
+            /** @description At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab. */
             reason: string;
         };
         MagicLinkRequest: {
+            /** @description An address with one `@`, no blank or control character, at most 254 bytes of UTF-8 after the server normalises it (NFC, trimmed, lower case; spec §6.2). */
             email: string;
             turnstile_token: string;
         };

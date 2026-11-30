@@ -599,3 +599,24 @@ describe("the errors each operation names, one by one (second review, findings 1
     expect(valid('""')).toBe(false);
   });
 });
+
+describe("the length limits a request meets are in the document, as text (second review, finding 5)", () => {
+  // A `maxLength` cannot be added after the freeze, and it cannot be exact: the server counts code
+  // points after NFC and LF (spec §1.5), a JSON Schema counts them before. The limit is a sentence.
+  const LIMITS: readonly (readonly [string, string, string])[] = [
+    ["ProposeActionRequest", "title", "500"],
+    ["ProposeActionRequest", "content", "200000"],
+    ["ResolveUnknownRequest", "note", "1000"],
+    ["SetKillSwitchRequest", "reason", "500"],
+    ["MagicLinkRequest", "email", "254"],
+  ];
+  for (const [component, field, limit] of LIMITS)
+    it(`${component}.${field} says ${limit}`, () => {
+      const prop = props(component)[field] as Obj;
+      expect(String(prop.description)).toContain(limit);
+      expect(
+        prop,
+        "no maxLength: it would be wrong for a string that normalises shorter",
+      ).not.toHaveProperty("maxLength");
+    });
+});
