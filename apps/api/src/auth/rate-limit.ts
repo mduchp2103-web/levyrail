@@ -13,6 +13,8 @@ export interface RateLimitDeps {
   readonly ipPerMinute?: number;
   /** `LEVYRAIL_RL_PUBLIC_IP_PER_MIN` (default 60): every `/public` request, its own counter. */
   readonly publicIpPerMinute?: number;
+  /** `LEVYRAIL_RL_KEY_PER_MIN` (default 60): requests per API key or per session. */
+  readonly keyPerMinute?: number;
   /** Budget for one counter write, ms (default 2 000). Slower → 503, the route does not run. */
   readonly hitTimeoutMs?: number;
   /** The clock `Retry-After` is computed with; default: the system clock. Tests only. */

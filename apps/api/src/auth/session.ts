@@ -47,6 +47,10 @@ function namesSessionCookie(header: string | undefined): boolean {
   });
 }
 
+/** True when the request names the session cookie at all (whatever its value). */
+export const sessionCookiePresent = (c: Context): boolean =>
+  namesSessionCookie(c.req.header("Cookie"));
+
 /**
  * Reads the session of a request. The signature is checked first, so a forged cookie costs no
  * database work; then the database decides (id and secret hash must both match, and `active` is
