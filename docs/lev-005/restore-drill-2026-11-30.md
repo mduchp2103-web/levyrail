@@ -7,7 +7,7 @@ same drill on the deployed staging database (a point-in-time restore of the mana
 |              |                                                                                                                                                                                                                                        |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Date         | 30/11/2026, about 00:41 UTC                                                                                                                                                                                                            |
-| Code         | branch `claude/c7-lev-005-backup-drill` (the PR that adds `infra/backup/drill.sh` and the `verify-restore.sh` fix; the nightly job `daily.sh` is the next PR)                                                                          |
+| Code         | branch `claude/c7-lev-005-backup-drill` (the PR that adds `infra/backup/drill.sh` and the `verify-restore.sh` fix) and the PR after it, which adds the nightly job `daily.sh`)                                                         |
 | Server       | PostgreSQL **16.15** on the author's machine, **not 17**: the container cannot run a PostgreSQL 17 server (it refuses to run as root) and `pg_dump` must match the server's major version. The drill must be repeated on 17 on staging |
 | Client tools | `pg_dump` and `psql` 16.15, `gpg` 2.4.4                                                                                                                                                                                                |
 | Source       | a database migrated by the migration job (`apps/migrate`, last migration `8b562fd1…a8b8`, all tables, RLS and append-only triggers), plus two organisations                                                                            |
@@ -35,13 +35,14 @@ is now in `id` order. The script had never been run against the real journal, so
 ADR-003 would have failed on the first staging attempt. Red before, green after:
 `infra/test/drill.test.ts` ("backs up, restores into a scratch database and verifies").
 
-## Also covered by tests (real PostgreSQL, real gpg; `infra/test/drill.test.ts`)
+## Also covered by tests (real PostgreSQL, real gpg; `infra/test/backup.test.ts`, `drill.test.ts`)
 
+- the nightly job (`daily.sh`) uploads an encrypted dump and its checksum; only the private key
+  restores it, and `restore.sh` brings the rows back from the remote copy;
+- retention keeps 14 daily and 8 weekly copies, both files of each, and never prunes the new one;
+- a failed upload, or a copy that is not on the remote after the upload, fails the run before
+  anything is deleted;
 - a source that changed after the backup, and a corrupted archive, fail verification and restore.
-
-The nightly job (`daily.sh`: encrypted upload, retention of 14 daily and 8 weekly copies, a failed
-or cut-short upload failing the run before anything is deleted) and its tests
-(`infra/test/backup.test.ts`) are the next PR.
 
 ## Not covered here
 
