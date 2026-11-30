@@ -52,17 +52,32 @@ list yet.
   `actions.report_result`) carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the
   **same** on every attempt, so a resend is safe.
 - A request that changes state and has no key (`cancel`, `decide`, `resolve_unknown`,
-  `policy.publish`, `kill_switch.set`) is **never** resent. If no answer arrived, the error says
-  `outcome_unknown=True` and you read the result instead of repeating the call.
-- It waits exactly `Retry-After` when the server gave one; a wait longer than `max_wait_ms` (a
-  daily quota asks for hours) is left to you (`e.retry_after_seconds`).
+  `policy.publish`, `kill_switch.set`) is **never** resent.
+- **No answer is an unknown outcome**, with or without a key: after a network error or a timeout of
+  a request that changes state, `outcome_unknown` is `True`, because the server may have done it. A
+  bare gateway error (a 5xx with no problem body from the API) is the same. If the call carried a
+  key, the error hands it back as `idempotency_key`: resend **with that key**
+  (`client.actions.propose(body, idempotency_key=e.idempotency_key)`) and the server answers with
+  what it already did, never a second action. A call with no key is settled by reading, not by
+  repeating it.
+- It waits exactly `Retry-After` (whole seconds, or an HTTP date); a wait longer than `max_wait_ms`
+  (a daily quota asks for hours) is left to you (`e.retry_after_seconds`). A `Retry-After` it cannot
+  read ends the retrying: it never retries sooner than the server meant.
+- It never follows a redirect (the API does not redirect; a redirect would carry your key and your
+  request somewhere you did not name): `LevyrailError` with code `unexpected_redirect`.
+- An id is a UUID: `client.actions.get("../x")` raises `TypeError` before anything is sent.
+- `client.actions.list_all` stops with `invalid_response` if the server repeats a cursor or sends an
+  empty one.
+- An answer over 1 MiB is not read (`invalid_response`).
 
-`../../tests/contract/vectors/retry.json` lists every case of that rule; this SDK and the
-TypeScript one pass all of them.
+`../../tests/contract/vectors/retry.json` lists every case of that rule, and `retry-after.json` how
+the header is read; this SDK and the TypeScript one pass all of them.
 
 ## Options
 
-`Client(api_key, base_url=…, max_retries=2, max_wait_ms=10_000, timeout_ms=30_000, transport=…)`.
+`Client(api_key, base_url=…, max_retries=2, max_wait_ms=10_000, timeout_ms=30_000, transport=…)`:
+`max_retries` is a whole number from 0 to 10, the two times are finite numbers of milliseconds
+(`timeout_ms` at least 1); anything else raises `TypeError`.
 The default transport is `urllib` and **never follows a redirect** (it would carry the key to
 another host); pass your own `transport(request) -> response` to use another HTTP library.
 

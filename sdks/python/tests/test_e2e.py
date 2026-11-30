@@ -163,6 +163,61 @@ def test_a_cancel_that_got_no_answer_is_never_resent(mock_url: str) -> None:
     assert client.actions.get(action_id)["status"]["authorization"] == "PENDING"
 
 
+def test_a_proposal_whose_answer_was_lost_after_the_work_is_resent_with_the_same_key_once(
+    mock_url: str,
+) -> None:
+    client = agent(mock_url)
+    body = proposal("answer lost")
+    before = len(list(client.actions.list_all()))
+    control(mock_url, "/__mock/inject", {"match": "POST /v1/actions$", "fault": "drop_after"})
+    proposed = client.actions.propose(body)
+    assert len(list(client.actions.list_all())) == before + 1
+    posts = [
+        r
+        for r in control(mock_url, "/__mock/requests")
+        if r["method"] == "POST" and r["path"] == "/v1/actions"
+    ]
+    assert posts[-2]["headers"]["idempotency-key"] == posts[-1]["headers"]["idempotency-key"]
+    assert proposed["action_id"]
+
+
+def test_the_key_comes_back_when_a_proposal_never_gets_an_answer_and_replays_the_action(
+    mock_url: str,
+) -> None:
+    client = agent(mock_url, max_retries=1)
+    body = proposal("never answered")
+    before = len(list(client.actions.list_all()))
+    control(
+        mock_url,
+        "/__mock/inject",
+        {"match": "POST /v1/actions$", "fault": "drop_after", "times": 2},
+    )
+    with pytest.raises(LevyrailNetworkError) as caught:
+        client.actions.propose(body)
+    e = caught.value
+    assert (e.outcome_unknown, e.attempts) == (True, 2)
+    assert e.idempotency_key is not None
+    assert len(list(client.actions.list_all())) == before + 1  # done, and nobody was told
+    same = client.actions.propose(body, idempotency_key=e.idempotency_key)
+    assert len(list(client.actions.list_all())) == before + 1
+    assert same["action_id"]
+
+
+def test_a_cancel_whose_answer_was_lost_after_it_was_done_is_not_resent_and_reading_shows_it(
+    mock_url: str,
+) -> None:
+    client = agent(mock_url)
+    action_id = client.actions.propose(proposal("cancelled, answer lost"))["action_id"]
+    control(
+        mock_url, "/__mock/inject", {"match": "POST /v1/actions/.+/cancel", "fault": "drop_after"}
+    )
+    with pytest.raises(LevyrailNetworkError) as caught:
+        client.actions.cancel(action_id)
+    e = caught.value
+    assert (e.outcome_unknown, e.attempts, e.idempotency_key) == (True, 1, None)
+    assert client.actions.get(action_id)["status"]["authorization"] == "CANCELLED"
+
+
 def test_a_slow_answer_is_a_timeout(mock_url: str) -> None:
     control(mock_url, "/__mock/inject", {"match": "GET /v1/usage", "fault": "slow", "times": 2})
     client = agent(mock_url, timeout_ms=200, max_retries=1)
