@@ -101,7 +101,8 @@ export function createClient(options: ClientOptions) {
     };
     if (call.body !== undefined) headers["Content-Type"] = "application/json";
     // The same key on every attempt of this call: that is what makes a resend safe.
-    if (key !== undefined) headers["Idempotency-Key"] = `"${key}"`;
+    // (an RFC 9651 string: a quote and a backslash inside are escaped with a backslash)
+    if (key !== undefined) headers["Idempotency-Key"] = `"${key.replace(/[\\"]/g, "\\$&")}"`;
     const init = (signal: AbortSignal): RequestInit => ({
       method: call.method,
       headers,
