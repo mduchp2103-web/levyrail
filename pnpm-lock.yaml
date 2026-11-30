@@ -103,6 +103,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       react:
         specifier: ^19.3.1
         version: 19.3.1
