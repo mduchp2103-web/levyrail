@@ -179,14 +179,17 @@ language passes every case.
 `Retry-After` is whole seconds (up to nine digits) or an HTTP date in the preferred form (year 1970
 or later); a date is worth the whole seconds until it, rounded up, and none once it has passed. A
 `Retry-After` that is neither ends the retrying: a client never retries sooner than the server
-meant (`tests/contract/vectors/retry-after.json`).
+meant (`tests/contract/vectors/retry-after.json`). White space around the value is a space or a tab.
 
 A request that changes state and got no answer (a network error, a timeout, or a gateway's 5xx with
 no problem body) has an **unknown outcome**, whether or not it carried a key: the server may have
 done it. With a key, the client resends it with the **same** key and, when its retries run out,
 hands that key to the caller, who may resend later with it; the server answers with what it
-already did. Without a key the caller reads the result. A client never follows a redirect (the API
-does not redirect) and puts an id in a path only if it is a UUID.
+already did. Without a key the caller reads the result. The outcome is that of the whole call: an
+earlier attempt that got no answer keeps it unknown even when a later attempt is answered with a
+problem, and an answer the client cannot read leaves it unknown too. A client never follows a redirect (the API
+does not redirect), puts an id in a path only if it is a UUID, and sends the key only over `https`
+(or `http` to the local computer, for a mock).
 
 ### 1.9 Limits, pagination, and what changes after the freeze
 

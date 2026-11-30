@@ -122,6 +122,66 @@
       }
     },
     {
+      "name": "tabs around the number are ignored",
+      "input": {
+        "header": "\t4\t",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 4
+      }
+    },
+    {
+      "name": "spaces and tabs around a date are ignored",
+      "input": {
+        "header": " \tTue, 01 Dec 2026 10:00:03 GMT\t ",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 3
+      }
+    },
+    {
+      "name": "a form feed is not white space here",
+      "input": {
+        "header": "\f4",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a no-break space is not white space here",
+      "input": {
+        "header": " 4",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a next-line character is not white space here",
+      "input": {
+        "header": "4",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "a file separator is not white space here",
+      "input": {
+        "header": "\u001c3",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
       "name": "a word is not read",
       "input": {
         "header": "soon",
