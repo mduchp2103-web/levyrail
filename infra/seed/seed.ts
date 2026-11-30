@@ -211,10 +211,17 @@ export interface SeedReport {
   readonly skippedSites: readonly string[];
 }
 
+/**
+ * "Not configured yet": absent, empty or the word `unset`. Render asks for every `sync: false`
+ * variable when the Blueprint is created; the operator who has no blog yet types `unset`, and the
+ * release (migrations first) must not fail because of it.
+ */
+const isUnset = (v: string): boolean => v.trim() === "" || v.trim().toLowerCase() === "unset";
+
 /** One site's draft list: comma separated post ids, each a positive integer the worker can use. */
 function drafts(env: Env, spec: SiteSpec): string[] {
   const raw = env[spec.draftsEnv];
-  if (raw === undefined || raw.trim() === "") return [];
+  if (raw === undefined || isUnset(raw)) return [];
   const ids = raw.split(",").map((s) => s.trim());
   const ok =
     ids.length <= MAX_DRAFTS &&
@@ -309,7 +316,7 @@ export async function seed(
       );
       for (const s of t.sites) {
         const raw = env[s.urlEnv];
-        if (raw === undefined || raw === "") {
+        if (raw === undefined || isUnset(raw)) {
           skippedSites.push(`${t.key}/${s.key}`);
           continue;
         }
