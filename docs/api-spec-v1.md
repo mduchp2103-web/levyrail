@@ -536,6 +536,11 @@ carries a `scope` member, `global`, `org` or `api_key`, and never a reason); iss
 revoked and their actions reach `UNKNOWN` (`token_revoked`); result reports are **still
 accepted**; approve, reject, cancel and every read are unchanged (ADR-008 §2.5).
 
+A locked account (ADR-005 §2.4) is the org kill switch set by the operator, and it answers differently:
+`403 account_locked` on every route for every key and session (§6.1), not `kill_switch_active`.
+A switch a tenant sets itself blocks propose and token requests only, as above; it never locks the
+account.
+
 - `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
   `{ "scope": "org" | "api_key", "api_key_id"?: uuid | null, "state": "on" | "off", "reason": string }`
   → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
