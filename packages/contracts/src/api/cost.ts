@@ -9,8 +9,8 @@ import { AsciiId, Currency, ProviderId, Uuid } from "./common.js";
  *
  * What a line may say follows from its `cost_status`, and the total from its lines: the schema
  * checks both, so a server cannot show a hold as a known zero or a total that its lines do not add
- * up to. `kind`, `basis` and `note` are open sets (spec §1.9): a client treats a value it does not
- * know as unknown.
+ * up to. `kind` and `basis` are open sets (spec §1.9): a client treats a value it does not know as
+ * unknown.
  *
  * A malformed answer is a failed parse, never an exception: every pattern that guards a number
  * aborts the parse of what follows it, because Zod would otherwise run the refinements below on a
@@ -39,7 +39,14 @@ const Exact = z
   .strict();
 /** The exact sum of up to 200 lines: its denominator has at most 200 × 19 digits. */
 const TotalExact = z
-  .object({ num: Micros, den: z.string().regex(/^[1-9][0-9]{0,3799}$/, { abort: true }) })
+  .object({
+    num: Micros,
+    // (a length bound, not `{0,3799}`: RE2, which Go clients use, refuses a repeat count over 1000)
+    den: z
+      .string()
+      .max(3800, { abort: true })
+      .regex(/^[1-9][0-9]*$/, { abort: true }),
+  })
   .strict();
 interface Fraction {
   readonly num: string;
@@ -147,8 +154,10 @@ const BEST: Partial<Record<CostStatus, "metered" | "reconciled">> = {
   RECONCILED: "reconciled",
 };
 
-/** `basis` of an estimate or a hold on an action line: the customer's figure or Levyrail's cap. */
+/** `basis` of an estimate or a hold: Levyrail's cap or the customer's figure (ADR-004b §4, ADR-007). */
 const ESTIMATE_BASES: ReadonlySet<string> = new Set(["server_cap", "customer_estimate"]);
+/** `basis` of what an action was metered at: the customer's report, or an operator's decision. */
+const METERED_BASES: ReadonlySet<string> = new Set(["customer_reported", "operator_decision"]);
 
 /** The same figure, from the same source, at the same level, with the same exact value. */
 const same = (a: MoneyAmountV1, b: MoneyAmountV1): boolean =>
@@ -213,7 +222,8 @@ export const CostLineV1 = z
       if (value?.state === "pending" && value.reserved_micros !== undefined)
         fail(name, "only amount names a held figure");
     }
-    // A billing level belongs to a reconciled amount, and so to the amount of a reconciled line.
+    // A billing level belongs to a reconciled amount, and so to the amount of a reconciled line;
+    // and every reconciled value names its level (cost_entries_level).
     for (const name of ["estimated", "reserved", "metered"] as const) {
       const value = line[name];
       if (value?.state === "known" && value.level !== undefined)
@@ -225,6 +235,34 @@ export const CostLineV1 = z
       line.cost_status !== "RECONCILED"
     )
       fail("amount", "level belongs to a reconciled amount");
+    if (line.reconciled?.state === "known" && line.reconciled.level === undefined)
+      fail("reconciled", "a reconciled value names its billing level");
+    // Only a line with nothing to meter has no operation.
+    if (line.operation_id === null && line.cost_status !== "NOT_APPLICABLE")
+      fail("operation_id", `a ${line.cost_status} line is of an operation`);
+    // An estimate and a hold are the cap or the customer's figure, and the hold is the estimate
+    // (ADR-004a §2: the reservation equals the cap; ADR-007 §2.6: it equals the estimate).
+    for (const name of ["estimated", "reserved"] as const) {
+      const value = line[name];
+      if (value?.state === "known" && !ESTIMATE_BASES.has(value.basis))
+        fail(name, "an estimate or a hold is labelled server_cap or customer_estimate");
+    }
+    if (
+      line.estimated?.state === "known" &&
+      line.reserved?.state === "known" &&
+      line.estimated.amount_micros !== line.reserved.amount_micros
+    )
+      fail("reserved", "the hold is the estimate");
+    // A released hold spent nothing: an estimate shown on it is 0, so a cap or an estimate can
+    // never stand as money spent (hard rule 7). A charge billed after the release keeps its own
+    // label (ADR-004b §3).
+    if (
+      line.cost_status === "RELEASED" &&
+      line.amount.state === "known" &&
+      ESTIMATE_BASES.has(line.amount.basis) &&
+      line.amount.amount_micros !== "0"
+    )
+      fail("amount", "a released hold spent nothing");
     if (line.duplicates !== undefined && line.kind !== "action")
       fail("duplicates", "only a line of an action lists the duplicates of a report");
     // An action is the customer's word and Levyrail's own cap: never a provider's figure, and
@@ -236,16 +274,11 @@ export const CostLineV1 = z
       if (
         line.amount.state === "known" &&
         !ESTIMATE_BASES.has(line.amount.basis) &&
-        line.amount.basis !== "customer_reported"
+        !METERED_BASES.has(line.amount.basis)
       )
         fail("amount", "an action line is never labelled provider_usage or provider_billing");
-      for (const name of ["estimated", "reserved"] as const) {
-        const value = line[name];
-        if (value?.state === "known" && !ESTIMATE_BASES.has(value.basis))
-          fail(name, "an action line is estimated by the customer or by the cap");
-      }
-      if (line.metered?.state === "known" && line.metered.basis !== "customer_reported")
-        fail("metered", "an action line is metered by the customer's report");
+      if (line.metered?.state === "known" && !METERED_BASES.has(line.metered.basis))
+        fail("metered", "an action line is metered by the customer's report or an operator");
     }
   });
 export type CostLineV1 = z.infer<typeof CostLineV1>;
@@ -268,7 +301,12 @@ export const CostTotalV1 = z.discriminatedUnion("state", [
 ]);
 export type CostTotalV1 = z.infer<typeof CostTotalV1>;
 
-/** The exact sum of the known amounts of the lines, as a fraction in lowest terms. */
+/**
+ * The exact sum of the known amounts of the lines, as a fraction in lowest terms. Each step adds
+ * `n/d` with the common-denominator method (Knuth 4.5.1): a line's `d` has at most 19 digits, so
+ * both gcds are of one small number and the result stays reduced without ever taking the gcd of
+ * two large ones.
+ */
 const exactSum = (lines: readonly CostLineV1[]): { num: bigint; den: bigint } => {
   let num = 0n;
   let den = 1n;
@@ -276,11 +314,11 @@ const exactSum = (lines: readonly CostLineV1[]): { num: bigint; den: bigint } =>
     if (amount.state !== "known") continue;
     const n = BigInt(amount.exact?.num ?? amount.amount_micros);
     const d = BigInt(amount.exact?.den ?? "1");
-    num = num * d + n * den;
-    den *= d;
-    const g = gcd(num, den);
-    num /= g;
-    den /= g;
+    const g = gcd(d, den);
+    const t = num * (d / g) + n * (den / g);
+    const h = gcd(g, t % g);
+    num = t / h;
+    den = (den / g) * (d / h);
   }
   return { num, den };
 };

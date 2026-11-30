@@ -579,27 +579,32 @@ pending, `k` known, `n` not applicable:
 | `RELEASED`       | `k` or `n` | `k`         | `n`        | `n`       | `n`          |
 
 - **A hold is spelled one way.** While a line is `RESERVED` or `PENDING`, its `amount` is
-  `pending` (never a known 0, hard rule 7) and `reserved` is the hold as a `known` amount, with
-  basis `server_cap` or `customer_estimate`. A `pending` amount may name the held figure as
-  `reserved_micros`; when the line also has `reserved`, the two are equal. `reserved_micros`
-  appears on no other value.
+  `pending` (never a known 0, hard rule 7) and `reserved` is the hold as a `known` amount. A
+  `pending` amount may name the held figure as `reserved_micros`; when the line also has
+  `reserved`, the two are equal. `reserved_micros` appears on no other value. An estimate and a
+  hold are labelled `server_cap` or `customer_estimate` on every line, and the hold is the
+  estimate: while both are known they have the same `amount_micros` (ADR-004a §2, ADR-007 §2.6).
 - **`amount` is a value the line shows.** A `METERED` line has `metered` and a `RECONCILED` line has
   `reconciled`, and `amount` is that value: the same figure, `basis`, `level` and `exact`. The
-  other values are optional. A `RELEASED` line spent nothing, so its `amount` is `known`
-  (normally 0) or `not_applicable`, never `pending`.
+  other values are optional. A `RELEASED` line spent nothing, so its `amount` is `known` or
+  `not_applicable`, never `pending`; a cap or an estimate on it is `0`, so an estimate can never
+  stand as money spent. A charge billed after the release is real and keeps its own label
+  (`provider_billing`, or `operator_decision`; ADR-004b §3).
+- **A line has an operation** (`operation_id` is not null) unless its status is `NOT_APPLICABLE`.
 - **A line of kind `action` never carries `provider_usage` or `provider_billing`**, because a
-  customer's figure is never the provider's. Its `amount` uses `server_cap`, `customer_estimate`
-  or `customer_reported`; its `estimated` and `reserved` use `customer_estimate` or `server_cap`;
-  its `metered` is `customer_reported`; its `reconciled` is `not_applicable` and its status is
-  never `RECONCILED`.
+  customer's figure is never the provider's. Its `amount` uses `server_cap`, `customer_estimate`,
+  `customer_reported` or `operator_decision`; its `metered` is `customer_reported`, or
+  `operator_decision` when an operator settled an unknown outcome at the cap (ADR-004b §3, a new
+  `basis`); its `reconciled` is `not_applicable` and its status is never `RECONCILED`.
 - **`level`** (the billing level of a reconciled amount) appears only on `reconciled` and on the
-  `amount` of a `RECONCILED` line. **`duplicates`** (≤ 50, only on a line of kind `action`) lists
-  the items of the customer's reports that were already recorded (§4.3), each
-  `{ provider_id, provider_request_id, amount_micros }`; they are shown, not counted again.
+  `amount` of a `RECONCILED` line, and every reconciled value has one (`cost_entries_level`).
+  **`duplicates`** (≤ 50, only on a line of kind `action`) lists the items of the customer's
+  reports that were already recorded (§4.3). Each is an item of §4.3 with its three
+  fields `provider_id`, `provider_request_id` and `amount_micros`; they are shown, not counted again.
 
 An `exact: { num, den }` is a fraction in lowest terms with `den` ≥ 2, and `amount_micros` is its
 ceiling: a receipt never states less than the exact value. On a line, `num` and `den` have at most
-19 digits (the database keeps them as `bigint`). The total follows from the lines. It is `pending`
+19 digits, which keeps reducing them cheap. The total follows from the lines. It is `pending`
 exactly when a line is `pending`, with `known_micros` for what is known so far; and its
 `amount_micros` (or `known_micros`) is the ceiling of the **exact sum** of the known lines' exact
 values, never the sum of rounded lines. When that sum is not a whole number the total carries it as

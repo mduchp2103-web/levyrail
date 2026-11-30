@@ -37,7 +37,7 @@ const generation = {
   operation_id: ID,
   cost_status: "METERED",
   amount: known("8341", "provider_usage"),
-  estimated: known("120000", "server_cap"),
+  estimated: known("250000", "server_cap"),
   reserved: na("settled"),
   metered: known("8341", "provider_usage"),
   reconciled: na("no_billing_source"),
@@ -140,7 +140,7 @@ describe("a money amount", () => {
       ).toBe(false);
   });
 
-  it("bounds the two numbers of a line's exact value to what the database holds (bigint)", () => {
+  it("bounds the two numbers of a line's exact value to 19 digits, as the database's bigint", () => {
     // consecutive numbers are coprime, and (n - 1) / n rounds up to 1
     const at = (digits: number) => ({
       num: "9".repeat(digits - 1) + "8",
@@ -269,18 +269,19 @@ describe("a cost line", () => {
   // from spec §4.9, so the spec and the schema cannot drift apart. Every cell is tried with each
   // of the three states, on a line that is valid in every other respect.
   it("gives each value, in each status, exactly the states of the table in the spec", () => {
-    const K = known("8341", "provider_usage");
-    const H = known("250000", "server_cap");
-    const open = { amount: bare, estimated: K, reserved: H, metered: bare, reconciled: na("x") };
+    const K = known("8341", "provider_usage"); // a measurement
+    const E = known("250000", "server_cap"); // the cap, which is also the hold
+    const R = known("8341", "provider_billing", { level: "project_period" }); // a reconciled amount
+    const open = { amount: bare, estimated: E, reserved: E, metered: bare, reconciled: na("x") };
     const base: Record<string, object> = {
       NOT_APPLICABLE: { amount: na("x") },
       RESERVED: open,
       PENDING: open,
-      METERED: { amount: K, estimated: K, reserved: na("x"), metered: K, reconciled: na("x") },
-      RECONCILED: { amount: K, estimated: K, reserved: na("x"), metered: K, reconciled: K },
+      METERED: { amount: K, estimated: E, reserved: na("x"), metered: K, reconciled: na("x") },
+      RECONCILED: { amount: R, estimated: E, reserved: na("x"), metered: K, reconciled: R },
       RELEASED: {
         amount: na("x"),
-        estimated: K,
+        estimated: E,
         reserved: na("x"),
         metered: na("x"),
         reconciled: na("x"),
@@ -302,13 +303,25 @@ describe("a cost line", () => {
       ]),
     );
     expect(Object.keys(table).sort()).toEqual(Object.keys(base).sort());
-    const sample: Record<string, object> = { p: bare, k: K, n: na("x") };
+    // the known sample of a slot is a figure that fits it: the cap for an estimate or a hold, the
+    // billing figure for a reconciled value (and so for the amount of a reconciled line)
+    const known1 = (status: string, slot: string) =>
+      slot === "estimated" || slot === "reserved"
+        ? E
+        : slot === "reconciled" || (slot === "amount" && status === "RECONCILED")
+          ? R
+          : K;
     for (const [status, cells] of Object.entries(table)) {
+      const sample = (slot: string): Record<string, object> => ({
+        p: bare,
+        k: known1(status, slot),
+        n: na("x"),
+      });
       const line = { kind: "generation", operation_id: ID, ...base[status], cost_status: status };
       expect(ok(CostLineV1, line), `${status} base`).toBe(true);
       for (const [slot, allowed] of Object.entries(cells)) {
         expect(allowed, `${status}.${slot} in the spec`).not.toBe("");
-        for (const [code, value] of Object.entries(sample))
+        for (const [code, value] of Object.entries(sample(slot)))
           expect(ok(CostLineV1, { ...line, [slot]: value }), `${status}.${slot} as ${code}`).toBe(
             allowed.includes(code),
           );
@@ -356,7 +369,7 @@ describe("a cost line", () => {
 
   it("puts a billing level on a reconciled amount only", () => {
     const lv = { level: "project_period" };
-    expect(gen({ estimated: known("120000", "server_cap", lv) })).toBe(false);
+    expect(gen({ estimated: known("250000", "server_cap", lv) })).toBe(false);
     // (on a RECONCILED line `metered` is tied to no amount, so only the level rule can refuse it)
     expect(
       ok(
@@ -398,16 +411,19 @@ describe("a cost line", () => {
       ),
     ).toBe(false);
     // the exact value is part of the figure: 4 is the ceiling of both 10/3 and 11/3
-    const a = known("4", "provider_billing", { exact: { num: "10", den: "3" } });
-    const b = known("4", "provider_billing", { exact: { num: "11", den: "3" } });
+    const a = known("4", "provider_billing", { ...level, exact: { num: "10", den: "3" } });
+    const b = known("4", "provider_billing", { ...level, exact: { num: "11", den: "3" } });
     expect(ok(CostLineV1, row("RECONCILED", { amount: a, reconciled: a }))).toBe(true);
     expect(ok(CostLineV1, row("RECONCILED", { amount: a, reconciled: b }))).toBe(false);
     expect(
-      ok(CostLineV1, row("RECONCILED", { amount: known("4", "provider_billing"), reconciled: a })),
+      ok(
+        CostLineV1,
+        row("RECONCILED", { amount: known("4", "provider_billing", level), reconciled: a }),
+      ),
     ).toBe(false);
     // and the denominator too: 7/4 and 7/5 both round up to 2
-    const c = known("2", "provider_billing", { exact: { num: "7", den: "4" } });
-    const d = known("2", "provider_billing", { exact: { num: "7", den: "5" } });
+    const c = known("2", "provider_billing", { ...level, exact: { num: "7", den: "4" } });
+    const d = known("2", "provider_billing", { ...level, exact: { num: "7", den: "5" } });
     expect(ok(CostLineV1, row("RECONCILED", { amount: c, reconciled: d }))).toBe(false);
   });
 
@@ -477,7 +493,8 @@ describe("a cost line", () => {
         ok(CostLineV1, { ...waiting, reserved: known("250000", basis) }),
         `reserved ${basis}`,
       ).toBe(true);
-    // a generation line is Levyrail's own measurement and keeps the provider's labels
+    // a generation line is Levyrail's own measurement: it has the provider's labels, and may also
+    // show a figure the customer told us (an action line's rules do not apply to it)
     expect(gen({})).toBe(true);
     const told = known("8341", "customer_reported");
     expect(gen({ amount: told, metered: told })).toBe(true);
@@ -504,6 +521,94 @@ describe("a cost line", () => {
       without(dup, "provider_id"),
     ];
     for (const b of bad) expect(act({ duplicates: [b] }), JSON.stringify(b)).toBe(false);
+  });
+
+  it("shows a released hold as nothing spent: an estimate on it is 0, a late charge keeps its label", () => {
+    const released = (amount: object, over: object = {}) => ({
+      ...generation,
+      cost_status: "RELEASED",
+      amount,
+      reserved: na("released"),
+      metered: na("released"),
+      ...over,
+    });
+    for (const basis of ["server_cap", "customer_estimate"]) {
+      expect(ok(CostLineV1, released(known("0", basis))), basis).toBe(true);
+      expect(ok(CostLineV1, released(known("510000", basis))), `${basis} 510000`).toBe(false);
+      expect(ok(CostLineV1, released(known("1", basis))), `${basis} 1`).toBe(false);
+    }
+    // a charge billed after the release is real money, and says whose figure it is (ADR-004b §3)
+    expect(ok(CostLineV1, released(known("300", "provider_billing")))).toBe(true);
+    expect(ok(CostLineV1, released(known("300", "operator_decision")))).toBe(true);
+    // the same on an action line, where the estimate is the customer's
+    const releasedAction = (amount: object) => ({
+      ...released(amount),
+      kind: "action",
+      estimated: known("250000", "customer_estimate"),
+    });
+    expect(ok(CostLineV1, releasedAction(known("0", "customer_estimate")))).toBe(true);
+    expect(ok(CostLineV1, releasedAction(known("250000", "customer_estimate")))).toBe(false);
+    expect(ok(CostLineV1, releasedAction(known("250000", "server_cap")))).toBe(false);
+    expect(ok(CostLineV1, releasedAction(known("0", "operator_decision")))).toBe(true);
+  });
+
+  it("labels an estimate and a hold as an estimate, whatever kind of line they are on", () => {
+    const open = (over: object) => ok(CostLineV1, row("RESERVED", { ...reserved, ...over }));
+    for (const basis of ["provider_usage", "provider_billing", "customer_reported", "fx_ecb"]) {
+      expect(open({ reserved: known("250000", basis) }), `reserved ${basis}`).toBe(false);
+      expect(open({ estimated: known("250000", basis) }), `estimated ${basis}`).toBe(false);
+      expect(gen({ estimated: known("250000", basis) }), `estimated ${basis}`).toBe(false);
+    }
+    for (const basis of ["server_cap", "customer_estimate"]) {
+      expect(open({ reserved: known("250000", basis) }), `reserved ${basis}`).toBe(true);
+      expect(open({ estimated: known("250000", basis) }), `estimated ${basis}`).toBe(true);
+    }
+  });
+
+  it("makes the hold the estimate: one figure while both are known (ADR-004a §2, ADR-007 §2.6)", () => {
+    const open = (over: object) => ok(CostLineV1, row("RESERVED", { ...reserved, ...over }));
+    expect(open({ estimated: known("250000", "customer_estimate") })).toBe(true); // other label, same figure
+    expect(open({ estimated: known("1", "server_cap") })).toBe(false);
+    expect(open({ estimated: known("250001", "server_cap") })).toBe(false);
+    expect(open({ reserved: known("249999", "server_cap"), amount: bare })).toBe(false);
+    // the hold alone, or the estimate alone, has nothing to be compared with
+    expect(ok(CostLineV1, without(row("RESERVED", reserved), "estimated"))).toBe(true);
+    expect(ok(CostLineV1, without(row("RESERVED", reserved), "reserved"))).toBe(true);
+  });
+
+  it("lets an operator's decision stand as what was metered: charged at the cap (ADR-004b §3)", () => {
+    const decided = known("250000", "operator_decision");
+    expect(act({ amount: decided, metered: decided })).toBe(true);
+    expect(gen({ amount: decided, metered: decided })).toBe(true);
+    // it is a measurement, not an estimate or a hold
+    expect(act({ estimated: decided })).toBe(false);
+    expect(gen({ estimated: decided })).toBe(false);
+    expect(ok(CostLineV1, { ...waiting, reserved: decided })).toBe(false);
+  });
+
+  it("has an operation id on every line that has a cost status of an operation", () => {
+    const lines: [string, object][] = [
+      ["RESERVED", row("RESERVED", reserved)],
+      ["PENDING", row("PENDING", reserved)],
+      ["METERED", row("METERED", {})],
+      ["RECONCILED", row("RECONCILED", reconciled)],
+      ["RELEASED", row("RELEASED", { amount: known("0", "server_cap"), metered: na("released") })],
+    ];
+    for (const [status, line] of lines) {
+      expect(ok(CostLineV1, line), status).toBe(true);
+      expect(
+        ok(CostLineV1, { ...line, operation_id: null }),
+        `${status} without an operation`,
+      ).toBe(false);
+    }
+    expect(ok(CostLineV1, { ...publish, operation_id: ID })).toBe(true);
+    expect(ok(CostLineV1, publish)).toBe(true); // nothing to meter, so no operation
+  });
+
+  it("names the billing level of a reconciled value, as the database requires", () => {
+    const billed = known("8341", "provider_billing");
+    expect(ok(CostLineV1, row("RECONCILED", { amount: billed, reconciled: billed }))).toBe(false);
+    expect(ok(CostLineV1, row("RECONCILED", reconciled))).toBe(true);
   });
 
   it("is strict and names no tenant", () => {
@@ -556,6 +661,8 @@ describe("the cost of a receipt", () => {
     expect(total(sum("1", { exact: half }))).toBe(true);
     expect(total(sum("1", { exact: { ...half, extra: 1 } }))).toBe(false);
     expect(total(sum("1", { exact: { num: "01", den: "2" } }))).toBe(false);
+    expect(total(sum("1", { exact: { num: "1", den: "02" } }))).toBe(false);
+    expect(total(sum("1", { exact: { num: "1", den: "0" } }))).toBe(false);
     expect(total(sum("1", { exact: { num: 1, den: "2" } }))).toBe(false);
     expect(total(sum("1", { exact: { num: "1" } }))).toBe(false);
   });
@@ -567,6 +674,14 @@ describe("the cost of a receipt", () => {
     expect(total({ state: "pending", known_micros: "1", exact: { num: "4", den: "2" } })).toBe(
       false,
     );
+  });
+
+  it("stops at a total's exact value that is too long, with that one issue and no work on it", () => {
+    // without the stop the amount check would run on the long number and add a second issue
+    const long = { num: "1", den: "1" + "0".repeat(3800) };
+    const result = CostTotalV1.safeParse({ state: "known", amount_micros: "2", exact: long });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues).toHaveLength(1);
   });
 
   it("bounds the denominator of a total's exact value to what 200 lines can add up to", () => {
@@ -637,6 +752,83 @@ describe("the cost of a receipt", () => {
     expect(
       cost([part("1", half), waiting], { state: "pending", known_micros: "1", exact: half }),
     ).toBe(true);
+  });
+
+  it("adds many fractions exactly, whatever their denominators have in common", () => {
+    const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? a : gcd(b, a % b));
+    const fractions = (pairs: [number, number][]) =>
+      pairs.map(([n, d]) =>
+        part(String((BigInt(n) + BigInt(d) - 1n) / BigInt(d)), { num: String(n), den: String(d) }),
+      );
+    const expected = (pairs: [number, number][]) => {
+      const L = pairs.reduce((l, [, d]) => (l * BigInt(d)) / gcd(l, BigInt(d)), 1n);
+      const N = pairs.reduce((s, [n, d]) => s + BigInt(n) * (L / BigInt(d)), 0n);
+      const g = gcd(N, L);
+      return { num: N / g, den: L / g };
+    };
+    const check = (pairs: [number, number][]) => {
+      const { num, den } = expected(pairs);
+      const micros = String((num + den - 1n) / den);
+      const total =
+        den === 1n ? sum(micros) : sum(micros, { exact: { num: String(num), den: String(den) } });
+      expect(cost(fractions(pairs), total), JSON.stringify(pairs)).toBe(true);
+      // the same lines with the sum off by one micro-unit in its fraction are refused
+      if (den !== 1n)
+        expect(
+          cost(
+            fractions(pairs),
+            sum(micros, { exact: { num: String(num + 1n), den: String(den) } }),
+          ),
+        ).toBe(false);
+    };
+    // pairwise coprime denominators, denominators that share factors, repeats, and a whole sum
+    check([
+      [1, 2],
+      [1, 3],
+      [1, 5],
+      [1, 7],
+      [1, 11],
+      [1, 13],
+      [1, 97],
+      [1, 101],
+      [5, 10007],
+    ]);
+    check([
+      [1, 4],
+      [1, 6],
+      [5, 12],
+      [7, 8],
+      [1, 9],
+      [11, 18],
+      [1, 25],
+      [3, 50],
+      [1, 12],
+    ]);
+    check([
+      [1, 3],
+      [1, 3],
+      [1, 3],
+      [2, 3],
+      [1, 6],
+      [1, 6],
+      [1, 6],
+    ]);
+    check([
+      [1, 2],
+      [1, 2],
+    ]);
+    check([
+      [1, 6],
+      [1, 3],
+      [1, 2],
+    ]);
+    const primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29];
+    check(
+      Array.from(
+        { length: 60 },
+        (_, i) => [1, (primes[i % primes.length] ?? 2) ** (1 + (i % 3))] as [number, number],
+      ),
+    );
   });
 
   it("names a three-letter upper-case currency, bounds its lines, and is strict", () => {
@@ -730,7 +922,8 @@ describe("a malformed cost", () => {
       {
         currency: "USD",
         lines: [fractional, ...lines],
-        total: { state: "pending", known_micros: "8345", exact: { num: "8345", den: "1" } },
+        // 10/3 + 8341 + 8341 = 50056/3, rounded up; the waiting line is still pending
+        total: { state: "pending", known_micros: "16686", exact: { num: "50056", den: "3" } },
       },
     ],
     [
@@ -745,6 +938,10 @@ describe("a malformed cost", () => {
   ];
 
   it("is a failed parse, never a thrown error", () => {
+    for (const [name, schema, sample] of samples)
+      expect((schema.safeParse(sample) as { success: boolean }).success, `${name} is valid`).toBe(
+        true,
+      );
     const thrown: string[] = [];
     let n = 0;
     for (const [name, schema, sample] of samples)
