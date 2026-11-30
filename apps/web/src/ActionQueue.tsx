@@ -1,0 +1,161 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ActionStatus } from "./levyrail-api.js";
+import type { PlannedApi } from "./planned.js";
+import { Link } from "./router.js";
+
+const STATES = [
+  "PENDING",
+  "AUTHORIZED",
+  "DENIED",
+  "REJECTED",
+  "EXPIRED",
+  "CANCELLED",
+  "INVALIDATED",
+] as const;
+const PAGE = 25;
+
+type Load = "loading" | "ready" | "failed";
+
+/**
+ * Work queue (spec LEV-005 §3.1): the actions of the signed-in user's org, pending first. Which
+ * org is never chosen here: the API takes it from the session (hard rule 2). The three status
+ * axes are shown separately; none is derived from another.
+ */
+export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
+  const [state, setState] = useState<string>("PENDING");
+  const [site, setSite] = useState("");
+  const [items, setItems] = useState<readonly ActionStatus[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [load, setLoad] = useState<Load>("loading");
+  // Only the latest request may write: an answer to an earlier filter is dropped.
+  const latest = useRef(0);
+
+  const fetchPage = useCallback(
+    (authorization: string, from: string | null) => {
+      const mine = ++latest.current;
+      setLoad("loading");
+      api
+        .listActions({
+          ...(authorization === "" ? {} : { authorization_status: authorization }),
+          limit: PAGE,
+          ...(from === null ? {} : { cursor: from }),
+        })
+        .then(
+          (page) => {
+            if (mine !== latest.current) return;
+            setItems((old) => {
+              if (from === null) return page.data;
+              // A row can come back on a later page when the list moved in between.
+              const seen = new Set(old.map((a) => a.action_id));
+              return [...old, ...page.data.filter((a) => !seen.has(a.action_id))];
+            });
+            setCursor(page.next_cursor);
+            setLoad("ready");
+          },
+          () => {
+            if (mine === latest.current) setLoad("failed");
+          },
+        );
+    },
+    [api],
+  );
+
+  useEffect(() => {
+    setItems([]);
+    setCursor(null);
+    setSite("");
+    fetchPage(state, null);
+  }, [fetchPage, state]);
+
+  const sites = [...new Set(items.map((a) => a.site_id))].sort();
+  const shown = site === "" ? items : items.filter((a) => a.site_id === site);
+
+  return (
+    <section>
+      <h1>Approvals</h1>
+      <label>
+        State
+        <select
+          value={state}
+          onChange={(e) => {
+            setState(e.target.value);
+          }}
+        >
+          <option value="">All</option>
+          {STATES.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Site (among the actions loaded)
+        <select
+          value={site}
+          onChange={(e) => {
+            setSite(e.target.value);
+          }}
+        >
+          <option value="">All</option>
+          {sites.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+      </label>
+      <table>
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Site</th>
+            <th>Post</th>
+            <th>Authorization</th>
+            <th>Execution</th>
+            <th>Verification</th>
+            <th>Offer ends</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((a) => (
+            <tr key={a.action_id}>
+              <td>
+                <Link to={`/actions/${encodeURIComponent(a.action_id)}`}>{a.type}</Link>
+              </td>
+              <td>{a.site_id}</td>
+              <td>{a.post_id}</td>
+              <td>{a.status.authorization}</td>
+              <td>{a.status.execution}</td>
+              <td>{a.status.verification}</td>
+              <td>{a.expires_at}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {load === "loading" && <p role="status">Loading…</p>}
+      {load === "failed" && (
+        <p role="alert">
+          Could not load the actions.{" "}
+          <button
+            type="button"
+            onClick={() => {
+              fetchPage(state, items.length === 0 ? null : cursor);
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      )}
+      {load === "ready" && shown.length === 0 && (
+        <p>{cursor === null ? "No actions." : "No matching actions among those loaded so far."}</p>
+      )}
+      {load === "ready" && cursor !== null && (
+        <button
+          type="button"
+          onClick={() => {
+            fetchPage(state, cursor);
+          }}
+        >
+          Load more
+        </button>
+      )}
+    </section>
+  );
+}

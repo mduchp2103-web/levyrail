@@ -184,12 +184,28 @@ SDKs implement exactly this rule.
 After the freeze, allowed: a new endpoint; a new **optional** request field; a new response
 field. Not allowed without `/v2`: removing or renaming a path, method, field or enum value;
 adding an enum value; making an optional request field required; changing a type, a format, the
-meaning of a status or of a field, or the set of status codes of an operation. A PR that touches
-the contract after 8 December carries the label `api-v1-freeze`.
+meaning of a status or of a field, or the set of status codes of an operation. There is no label
+for a PR that touches the contract after 8 December: the check below fails a forbidden change, and
+an allowed one needs nothing (founder, 30/11, issue #278 question 10).
 
-**Open sets.** An enum cannot grow after the freeze, so five sets are open from the start: the
-problem `code`, the cost-line `kind`, the cost `basis`, the verification `check` and the action
-`type`. Their documented values are listed, a new value is **not** a breaking change, and a client
+**How the freeze is checked.** At the tag, `apps/api/openapi.json` is copied to
+`apps/api/openapi.v1.frozen.json`. From then on `tests/contract/freeze.test.ts` compares the
+current document with that copy (`breakingChanges` in `tests/contract/freeze.ts`) and fails on
+anything the rules above forbid: a removed path, method, field or enum value, a new required
+request field, a field a response no longer always has, a type, format or limit that changed in the
+direction a client depends on, a new status code, a changed scope, a security scheme that is
+removed or sends the credential another way (`type`, `scheme`, `in`, `name`), and a response header
+that is removed, changes type or is no longer always present. It judges each schema in the
+direction it is used (a request may accept more, never less; a response may send more, never
+less), so a new optional request field and a new response field pass. Only a `planned` operation
+may become `implemented`. The checker reads only `$ref` into `#/components/schemas`: any other
+reference (a shared response, parameter, header or request body), or a reference to a schema that is
+not in the document, makes it stop with an error instead of reading the target as empty; the
+document is written out in full until the checker is extended.
+
+**Open sets.** An enum cannot grow after the freeze, so six sets are open from the start: the
+problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`
+and the action `type`. Their documented values are listed, a new value is **not** a breaking change, and a client
 treats a value it does not know as "unknown" and never fails on it. In OpenAPI they are plain
 strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
 `execution_mode`, scopes) is closed.
@@ -498,21 +514,79 @@ once at propose and shown on the receipt (§4.9); a new version never re-decides
   key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`.
 
 The policy document is public contract and is part of the OpenAPI schemas (`PolicyDocument`).
-Cost thresholds in it are integer micro-unit strings.
+Cost thresholds in it are canonical integer micro-unit strings with a currency; a cost condition
+names `lte_micros` or `gte_micros` (a currency alone would match every amount), and `gte_micros`
+is not above `lte_micros`. An `ALLOW` rule decides without a person, so the schema refuses
+everything that could make a rule broader than it reads:
+
+- an `ALLOW` rule **must name `action_type`** (ADR-008 §2.3); a rule without it is refused, also
+  when the stored document is parsed, which then fails closed to `DENY` (`policy_unreadable`);
+- an `action_type` is an exact type or `<domain>.*`, never a bare `*`;
+- a host is lower case, exact or `*.suffix` with **at least two labels** after the star (`*.com`
+  is refused; a public-suffix list is not applied, so `*.co.uk` passes), at most 253 characters;
+- a `url_prefixes` entry is `http://` or `https://`, a lower-case host, an optional port and a
+  path, at most 2048 characters, and **nothing else**: no userinfo, query, fragment, backslash,
+  `*`, empty host, `.` or `..` segment, or encoded `.`, `/` or `\`, because the server compares
+  scheme, host and path of the normalised URL and would drop the rest; nor an empty path segment
+  (`//`); a port is 1 to 65535 without a leading zero; a `%` is followed by two hex digits. A
+  prefix matches on a path-segment boundary (`/v1` does not match `/v10/`) and on the whole host
+  (`https://api.example.com` does not match `api.example.com.evil.com`), after one normalisation
+  on both sides (decode percent-encoded unreserved characters, upper-case the hex of the rest):
+  that is the evaluator's rule (ADR-008 §5.4). A host or prefix in a policy never widens what the
+  verifier may fetch: it keeps its own address blocks (ADR-001c);
+- `target` names `hosts` or `url_prefixes` (an empty `target` is refused); `action_type`, `hosts`
+  and `url_prefixes` lists are never empty;
+- a time window is UTC `HH:MM` to `HH:MM`, may wrap midnight, `from` differs from `to`, and names
+  one to seven distinct days;
+- a rule `id` is `^[a-z0-9][a-z0-9_-]{0,63}$` and unique in the document, because receipts cite
+  rules by id; at most 100 rules; every object is strict.
+
+A document that fails any of this is `422 invalid_policy` on publish. Only the canonical size
+(at most 64 KiB) is left to the server.
+
+**How a rule is read** (the evaluator of ADR-008 §2.2, written out in
+`docs/lev-012/spec-policy-evaluator.md`; this is what a policy author can rely on):
+
+- A rule matches when every condition in its `when` matches; an empty `when` matches every action.
+  The `hosts` and the `url_prefixes` of one `target` are ORed: one entry matching is enough.
+- **A time window** is read in UTC: `from` is inclusive, `to` is exclusive, and a window that wraps
+  midnight belongs to the day it starts on (`days` names the day the window starts, so a window
+  from `22:00` to `06:00` listed for `fri` covers Friday 22:00 up to Saturday 06:00).
+- **A condition that cannot be evaluated is read against the caller:** it does not match an `ALLOW`
+  rule and it matches a `DENY` or `REQUIRE_APPROVAL` rule. For `url_prefixes` that is a target URL
+  whose path contains an encoded `.`, `/`, `\` or `%`, a backslash, a `;`, a `%` not followed by two
+  hex digits or an empty segment (`//`): a server may read such a path as another one, so no prefix
+  is trusted to have matched it (a `DENY` prefix still holds). Host entries are evaluated anyway.
+- A path is compared byte for byte after the one normalisation above, so `/Admin` is not `/admin`;
+  a `DENY` for a server that treats paths case-insensitively is written as a host rule. A host
+  entry names the host on every port.
+- A rule that matches is listed in the receipt's `matched_rules` in document order, the winning
+  one included; the most restrictive effect wins whatever the order of the rules (`DENY` over
+  `REQUIRE_APPROVAL` over `ALLOW`).
 
 ### 4.6 Kill switch
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
 org). While one applies: propose and token requests answer `403 kill_switch_active` (the problem
-carries a `scope` member, `global`, `org` or `api_key`, and never a reason); issued tokens are revoked and their actions reach `UNKNOWN`
-(`token_revoked`); result reports are **still accepted**; approve, reject, cancel and every read
-are unchanged (ADR-008 §2.5).
+carries a `scope` member, `global`, `org` or `api_key`, and never a reason); issued tokens are
+revoked and their actions reach `UNKNOWN` (`token_revoked`); result reports are **still
+accepted**; approve, reject, cancel and every read are unchanged (ADR-008 §2.5).
+
+A locked account (ADR-005 §2.4) is the org kill switch set by the operator, and it answers differently:
+`403 account_locked` on every route for every key and session (§6.1), not `kill_switch_active`.
+A switch a tenant sets itself blocks propose and token requests only, as above; it never locks the
+account.
 
 - `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
-  `{ "scope": "org" | "api_key", "api_key_id"?: uuid, "state": "on" | "off", "reason": string }`
-  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `reason` is text a person can read (below).
-- `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": {state, since}, "api_keys":
-[...], "global": { "state": "on" | "off" } }`. A tenant sees "global on", never the reason.
+  `{ "scope": "org" | "api_key", "api_key_id"?: uuid | null, "state": "on" | "off", "reason": string }`
+  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
+  for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
+  read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
+  500 characters, under the rule of §4.7.
+- `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": { "state", "since" },
+"api_keys": [{ "api_key_id", "state", "since" }], "global": { "state": "on" | "off" } }`. A
+  tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of
+  the latest row (UTC); it is `null` only for an `off` switch that never had a row.
 
 ### 4.7 `POST /v1/actions/{id}/resolution` — settle an `UNKNOWN` (proposal)
 
@@ -564,6 +638,58 @@ never labelled `provider_usage`. `kind`, `basis` and the verification `check` (`
 are open sets (§1.9). Amounts that are fractional
 carry `exact: { "num", "den" }` and `amount_micros` rounded **up** (ADR-004b §4).
 
+A cost line is `{ kind, operation_id, cost_status, amount, estimated?, reserved?, metered?,
+reconciled?, duplicates? }`: `amount` is the best known value (the reconciled one, else the
+metered one). `cost_status` says what each value can be (ADR-004a §2, ADR-004b §4). `p` is
+pending, `k` known, `n` not applicable:
+
+| `cost_status`    | `amount`   | `estimated` | `reserved` | `metered` | `reconciled` |
+| ---------------- | ---------- | ----------- | ---------- | --------- | ------------ |
+| `NOT_APPLICABLE` | `n`        | `n`         | `n`        | `n`       | `n`          |
+| `RESERVED`       | `p`        | `k`         | `k`        | `p`       | `p` or `n`   |
+| `PENDING`        | `p`        | `k`         | `k`        | `p`       | `p` or `n`   |
+| `METERED`        | `k`        | `k`         | `n`        | `k`       | `p` or `n`   |
+| `RECONCILED`     | `k`        | `k`         | `n`        | `k`       | `k`          |
+| `RELEASED`       | `k` or `n` | `k`         | `n`        | `n`       | `n`          |
+
+- **A hold is spelled one way.** While a line is `RESERVED` or `PENDING`, its `amount` is
+  `pending` (never a known 0, hard rule 7) and `reserved` is always present, as the hold, a `known`
+  amount: a line that holds money says how much. A `pending` amount may name the held figure as `reserved_micros`; when the line also has
+  `reserved`, the two are equal. `reserved_micros` appears on no other value. An estimate and a
+  hold are labelled `server_cap` or `customer_estimate` on every line, and the hold is the
+  estimate: while both are known they have the same `amount_micros` (ADR-004a §2, ADR-007 §2.6).
+- **`amount` is a value the line shows.** A `METERED` line has `metered` and a `RECONCILED` line has
+  `reconciled`, and `amount` is that value: the same figure, `basis`, `level` and `exact`. The
+  other values are optional (`reserved` is required on an open line, above). A `RELEASED` line spent nothing, so its `amount` is `known` or
+  `not_applicable`, never `pending`; a cap or an estimate on it is `0`, so an estimate can never
+  stand as money spent. A charge billed after the release is real and keeps its own label
+  (`provider_billing`, or `operator_decision`; ADR-004b §3).
+- **A line has an operation** (`operation_id` is not null) unless its status is `NOT_APPLICABLE`.
+- **A line of kind `action` never carries `provider_usage` or `provider_billing`**, because a
+  customer's figure is never the provider's. Its `amount` uses `server_cap`, `customer_estimate`,
+  `customer_reported` or `operator_decision`; its `metered` is `customer_reported`, or
+  `operator_decision` when an operator settled an unknown outcome at the cap (ADR-004b §3, a new
+  `basis`); its `reconciled` is `not_applicable` and its status is never `RECONCILED`.
+- **`level`** (the billing level of a reconciled amount) appears only on `reconciled` and on the
+  `amount` of a `RECONCILED` line, and every reconciled value has one (`cost_entries_level`).
+  **`duplicates`** (≤ 50, only on a line of kind `action`) lists the items of the customer's
+  reports that were already recorded (§4.3). Each is an item of §4.3 with its three
+  fields `provider_id`, `provider_request_id` and `amount_micros`; they are shown, not counted again.
+
+An `exact: { num, den }` is a fraction in lowest terms with `den` ≥ 2, and `amount_micros` is its
+ceiling: a receipt never states less than the exact value. On a line, `num` and `den` have at most
+19 digits, which keeps reducing them cheap. The total follows from the lines. It is `pending`
+exactly when a line is `pending`, with `known_micros` for what is known so far; and its
+`amount_micros` (or `known_micros`) is the ceiling of the **exact sum** of the known lines' exact
+values, never the sum of rounded lines. When that sum is not a whole number the total carries it as
+`exact` (its `den` has at most 3800 digits, what 200 lines can add up to), and only then. Example:
+two lines of 1/3 each total `1` with `exact` 2/3, not 2.
+
+`basis`, `kind` and `note` are lower-case labels (`^[a-z][a-z0-9_]{0,63}$`); `level` is
+`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`. The database keeps `cost_entries.level` as free text, so the
+same shape is asked of it by an issue to C1. Answer amounts are canonical, non-negative and have
+no digit bound.
+
 ### 4.10 Problem codes of delegated mode
 
 Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added to `PROBLEMS`
@@ -585,13 +711,46 @@ Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added
 | `hold_not_startable`         | 409    | no        | The budget hold expired or its budget is blocked.             |
 | `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.     |
 
+### 4.11 The `http.request` payload (public contract)
+
+`type: "http.request"` is the generic adapter: the customer performs the request, Levyrail never
+sends it. Its payload, `levyrail.http_request.v1`, says what will be done, so that a policy can decide
+on the target and an approver can read it. The full rules are in docs/lev-013/spec.md §4; the
+evidence of its verification is `http_check` (§5 there). The shape is closed: any other key, at
+any level, is `422 invalid_payload`.
+
+| Field                 | Type   | Notes                                                                                          |
+| --------------------- | ------ | ---------------------------------------------------------------------------------------------- |
+| `method`              | string | `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`, upper case                                  |
+| `url`                 | string | Absolute `https` URL, see below                                                                |
+| `summary`             | string | 1–500 characters, shown to the approver                                                        |
+| `body_sha256`         | string | Optional, 64 hex: binds the body the customer will send, without storing it                    |
+| `verification`        | object | Optional. Without it the result is self-reported and never `verified`                          |
+| `verification.check`  | string | `http_check`                                                                                   |
+| `verification.url`    | string | A public `https` URL whose host is a DNS name; Levyrail reads it anonymously                   |
+| `verification.expect` | object | `status` (integer 200–299), and optionally `body_contains` (1–256 characters) or `body_sha256` |
+
+`url` and `verification.url` are parsed by the WHATWG URL rules: scheme `https` only, no userinfo,
+no fragment, **no query string** (a query is where keys and signed tokens travel, and the URL is
+hashed, shown to the approver and kept in append-only rows; what the request asks for goes in
+`summary`), at most 2 048 characters. The canonical value is the parser's `href` (host
+lower-cased, IDN as punycode, default port dropped); a URL that needs repair is refused. There is
+no header, cookie, token or body field: a secret has no place to go, so none is stored or hashed.
+
+The action's **target** is `{ host, url }` of `url` (`host` with a non-default port, for example
+`api.example.com:8443`), and a policy condition reads it (§4.5). `url` may point anywhere the
+customer can reach, a private address included, because Levyrail does not call it; the public
+receipt leaves such a host out (§6.6). The `estimate` is the customer's declared figure, basis
+`customer_estimate`. A refusal is `422 invalid_payload` with a closed `code`: `unknown_field`,
+`missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
+`invalid_verification`.
+
 ## 5. Still open
 
 ### 5.1 From C1
 
-- **`http.request` payload and `http_check` evidence.** `levyrail.http_request.v1` is what an
-  agent sends and so is public contract. ADR-006 §2.6 leaves its exact shape to the LEV-013
-  spec. C3 references that spec and does not invent the shape; it is needed before the freeze.
+- **`http.request` payload and `http_check` evidence.** Defined by C1 in docs/lev-013/spec.md §4
+  and §5 and summarised in §4.11; the receipt types the evidence (`HttpCheckEvidence`).
 - **Confirmation of every "proposal" above.** Names of routes, request and response fields and
   problem codes of §4. A renamed route or code is cheap now and impossible after 8 December.
 - **Timeout code.** `apps/api/src/app.ts` answers a timed-out request with
@@ -642,14 +801,26 @@ and session.
 `POST /v1/auth/magic-link` — body `{ "email", "turnstile_token" }`, no credential. Always `202
 { "status": "sent" }`, the same body whether the address is known, unknown or throttled per
 address (nothing reveals who asked). The e-mail carries a link whose token is in the **fragment**.
-Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`.
+Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`. `email` is taken as
+typed: the server composes it (Unicode NFC), trims it, lower-cases it and composes it again (ADR-005
+§7.3), and then it has one `@` with text on both sides, no whitespace, control or invisible format
+character, and at most 254 bytes of UTF-8 (`normalizeEmail`, exported from `@levyrail/contracts`
+with these schemas, is the one implementation of those steps). `turnstile_token` is any string: a
+missing or non-string one is `400 validation_failed`, and every string, the empty one and one longer
+than 2048 characters included, goes to the human check, which answers `400 turnstile_failed` (an
+empty or oversized token is refused without calling the provider). The request
+is `application/json` only, at most 4 KiB, with exactly these two fields and no `Authorization`
+header.
 
 `POST /v1/auth/magic-link/verify` — body `{ "token" }`, no credential. A token works once.
 `200 { "user": { "id", "display_name", "email" }, "org": { "id", "name" }, "csrf_token",
 "expires_at" }` and the two cookies. The first verification creates the account, the sample
 workspace (a client org with a budget, an empty policy and `sample-agent`) and the user.
 Errors: `400 invalid_token` (unknown, expired, used or malformed: one answer), `403 account_locked`,
-`429 rate_limited` (sign-up throttle; the token is then **not** consumed).
+`429 rate_limited` (sign-up throttle; the token is then **not** consumed). `token` is any string, so
+a malformed one is `invalid_token` and never a different answer. `email` in an answer is in its
+normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters of `A-Z a-z 0-9 _ -`;
+`display_name` and the org `name` are text.
 
 ### 6.3 Session
 
@@ -659,11 +830,11 @@ No cookie, or a revoked or expired one, is `401 unauthorized`.
 
 ### 6.4 API keys (session only, every call needs CSRF)
 
-| Route                           | Answer                                                                                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /v1/api-keys`              | `{ "data": [ApiKey] }` of the session's org. Never a secret or a hash.                                                                   |
-| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.   |
-| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate. |
+| Route                           | Answer                                                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/api-keys`              | `{ "data": [ApiKey], "next_cursor" }` of the session's org, revoked keys included, paged as §4.8 (`limit`, `cursor`). Never a secret or a hash. |
+| `POST /v1/api-keys`             | Body `{ "kind": "agent", "agent_name" }` or `{ "kind": "human" }`. `201` an `ApiKey` plus `key`, **shown once**. No `Idempotency-Key`.          |
+| `POST /v1/api-keys/{id}/revoke` | `200` the `ApiKey` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. Revocation is immediate.        |
 
 `ApiKey`: `id`, `prefix` (`lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`), `kind` (`agent` or `human`),
 `agent_name` (agent keys) or `user` (`{ id, display_name }`, human keys), `scopes`, `created_at`,
@@ -672,11 +843,20 @@ No cookie, or a revoked or expired one, is `401 unauthorized`.
 `policies:write`, `kill_switch:write`. A Bearer key on these routes is `403 session_required`;
 more than `LEVYRAIL_FREE_MAX_KEYS` live keys is `409 key_limit_reached`.
 
+`agent_name` (proposal for C2 to confirm) matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`. A key's
+`scopes` are exactly the ones of its kind, each once, in any order; a request that names `scopes`,
+an org or a user is `400`. The secret `key` of a `201` is `lr_live_` or `lr_test_`, the 8 characters
+of the key's `prefix` (lower-case letters and digits), `_`, and 43 base64url characters (the
+encoding of 32 bytes); it starts with that `prefix`, it comes with `revoked_at: null` (a new key is
+live), and it is in no other answer.
+
 ### 6.5 Usage, daily quota and rate-limit headers
 
 `GET /v1/usage` — session or any key with `actions:read`:
-`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`.
-These are counts, not money. An action is counted when it is **created**, a replay or a refused
+`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`;
+`plan` is an open label (`^[a-z][a-z0-9_]{0,63}$`) whose only value today is `free`.
+These are counts, not money: plain non-negative integers, with `remaining` equal to what is left of
+`limit` (never below 0) and `resets_at` the next UTC midnight after `day`. An action is counted when it is **created**, a replay or a refused
 body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
 `429 quota_exceeded` with `Retry-After` (seconds to UTC midnight); nothing is written.
 
@@ -690,7 +870,8 @@ before (§1.8).
 
 `POST /v1/actions/{id}/publication` (proposal for the answer) — session only, CSRF; body
 `{ "public": true | false }`. `200 { "action_id", "public", "public_id", "occurred_at" }`, with
-`public_id` a 128-bit random string while public and `null` after a withdrawal; publishing again
+`public_id` a 128-bit random value in base64url (22 characters, the last one of `A`, `Q`, `g`, `w`)
+while public and `null` after a withdrawal; publishing again
 mints a new id and the old one stays `404`. Eligible only when execution is `SUCCEEDED`,
 `evidence_level` is `verified` and every evidence row passed with `address_class = public`
 (`dev_allowed` is never public); otherwise `409 not_publishable`. Another org's action is the
@@ -701,13 +882,13 @@ never selected, ineligible, dev-allowed or another tenant's: the **same generic 
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
-| Field                 | Notes                                                                       |
-| --------------------- | --------------------------------------------------------------------------- |
-| `schema`              | `levyrail.public_receipt.v1`                                                |
-| `action_id`, `type`   |                                                                             |
-| `snapshot.hash`       | 64 hex                                                                      |
-| `target.host`         | The public host of the target, only if the adapter names one                |
-| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only |
+| Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`              | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `action_id`, `type`   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `snapshot.hash`       | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `target.host`         | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
+| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
