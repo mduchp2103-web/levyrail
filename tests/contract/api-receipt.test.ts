@@ -347,11 +347,11 @@ describe("the policy", () => {
       [""],
       [1],
       "a",
-      Array.from({ length: 51 }, (_, i) => `r${String(i)}`),
+      Array.from({ length: 101 }, (_, i) => `r${String(i)}`),
     ])
       expect(policy({ matched_rules }), JSON.stringify(matched_rules)).toBe(false);
     expect(policy({ matched_rules: [] })).toBe(true);
-    expect(policy({ matched_rules: Array.from({ length: 50 }, (_, i) => `r${String(i)}`) })).toBe(
+    expect(policy({ matched_rules: Array.from({ length: 100 }, (_, i) => `r${String(i)}`) })).toBe(
       true,
     );
     for (const decision of ["allow", "MAYBE", null])

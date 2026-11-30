@@ -173,7 +173,8 @@ const Policy = z.union([
     .object({
       version: z.number().int().min(1),
       decision: z.enum(POLICY_DECISIONS),
-      matched_rules: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)).max(50),
+      // every matching rule, and a document has at most 100 rules (docs/lev-012/spec-policy-evaluator.md §2)
+      matched_rules: z.array(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)).max(100),
       document_hash: Hash,
     })
     .strict()
