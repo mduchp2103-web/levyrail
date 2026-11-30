@@ -136,6 +136,12 @@ function e2eSecret(env: Env): string {
   return value;
 }
 
+/**
+ * Where the `fake` e-mail sender and the `fake` human check may run (ADR-005 §8 item 2). Named,
+ * not "everything but production": an environment added later gets no fake until it is listed.
+ */
+const FAKES_ALLOWED: readonly RuntimeEnv[] = ["development", "staging"];
+
 function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig | null {
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false")
@@ -146,7 +152,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   if (check !== "fake" && check !== "turnstile")
     throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK must be turnstile or fake");
   // ADR-005 §8 item 2: the end-to-end test on staging cannot solve a real challenge.
-  if (check === "fake" && mode === "production")
+  if (check === "fake" && !FAKES_ALLOWED.includes(mode))
     throw new AuthConfigError(
       "LEVYRAIL_HUMAN_CHECK=fake is allowed only in development and staging",
     );
@@ -162,7 +168,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     throw new AuthConfigError(
       "LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
     );
-  if (provider === "fake" && mode === "production")
+  if (provider === "fake" && !FAKES_ALLOWED.includes(mode))
     throw new AuthConfigError(
       "LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development and staging (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
     );
