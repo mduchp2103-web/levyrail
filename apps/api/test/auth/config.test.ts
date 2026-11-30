@@ -1,6 +1,6 @@
 // The sign-in, session and rate-limit settings (ADR-005 §2.13, ADR-005a; docs/lev-005/deploy-spec.md
 // §4, §9): read once at start-up, refused before anything is opened, and no value in a message.
-import { checkRuntimeEnv } from "@levyrail/contracts";
+import { type RuntimeEnv, checkRuntimeEnv } from "@levyrail/contracts";
 import { describe, expect, it } from "vitest";
 import { AuthConfigError, loadAuthConfig } from "../../src/auth/config.js";
 
@@ -14,7 +14,7 @@ const DEPLOYED = {
   LEVYRAIL_SIGNUPS_ENABLED: "false",
 };
 const AUTH_URL = "postgres://auth:pw-canary-88@127.0.0.1:1/none";
-/** Development with sign-in on: the only place the fake sender and the fake check may run. */
+/** Development with sign-in on. */
 const DEV = {
   ...good,
   LEVYRAIL_ENV: "development",
@@ -73,41 +73,107 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
       URL_,
     );
     expect(off.signIn).toBeNull();
-    // The fake human check is a development tool whatever the switch says (ADR-005 §2.6; C6
-    // review of #346, note 2).
-    for (const LEVYRAIL_ENV of ["staging", "production"])
-      refusedAll([
-        [
-          { ...deployed, LEVYRAIL_ENV, LEVYRAIL_HUMAN_CHECK: "fake" },
-          /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
-        ],
-        [{ ...deployed, LEVYRAIL_ENV, LEVYRAIL_HUMAN_CHECK: "nope" }, /LEVYRAIL_HUMAN_CHECK/],
-      ]);
+    // Production refuses the fake human check whatever the switch says (ADR-005 §8 item 2; C6
+    // review of #346, note 2); an unknown value is refused everywhere.
+    refusedAll([
+      [
+        { ...deployed, LEVYRAIL_HUMAN_CHECK: "fake" },
+        /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
+      ],
+      [{ ...deployed, LEVYRAIL_HUMAN_CHECK: "nope" }, /LEVYRAIL_HUMAN_CHECK/],
+      [{ ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "nope" }, /LEVYRAIL_HUMAN_CHECK/],
+    ]);
+    expect(
+      diagnostic({ ...deployed, LEVYRAIL_ENV: "staging", LEVYRAIL_HUMAN_CHECK: "fake" }),
+    ).toBe("accepted");
   });
 
-  it("outside development the fake and console senders and the fake human check are refused", () => {
-    for (const LEVYRAIL_ENV of ["staging", "production"]) {
-      const on = {
-        ...DEV,
-        LEVYRAIL_ENV,
-        LEVYRAIL_TRUSTED_PROXY_HOPS: "1",
-        LEVYRAIL_APP_ORIGIN: "https://app.example.com",
-        DATABASE_URL_AUTH: AUTH_URL,
-      };
-      refusedAll([
-        [on, /LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development/],
-        [
-          { ...on, LEVYRAIL_EMAIL_PROVIDER: "console" },
-          /LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development/,
-        ],
-        [
-          { ...on, LEVYRAIL_HUMAN_CHECK: "fake" },
-          /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
-        ],
-      ]);
-    }
-    // No real provider exists yet: the auth-URL refusals cannot be reached outside development
-    // through an accepted provider; they are shown in development below.
+  /** A deployed environment with sign-in on and everything else in order. */
+  const deployedOn = (LEVYRAIL_ENV: string) => ({
+    ...DEV,
+    LEVYRAIL_ENV,
+    LEVYRAIL_TRUSTED_PROXY_HOPS: "1",
+    LEVYRAIL_APP_ORIGIN: "https://app.example.com",
+    DATABASE_URL_AUTH: AUTH_URL,
+  });
+
+  it("production refuses the fake and console senders and the fake human check; staging refuses console", () => {
+    const on = deployedOn("production");
+    refusedAll([
+      [on, /LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development/],
+      [
+        { ...on, LEVYRAIL_EMAIL_PROVIDER: "console" },
+        /LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development/,
+      ],
+      [
+        { ...on, LEVYRAIL_HUMAN_CHECK: "fake" },
+        /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
+      ],
+    ]);
+    // ADR-005 §8 item 2: `console` prints sign-in links into the log and stays development only.
+    refusedAll([
+      [
+        { ...deployedOn("staging"), LEVYRAIL_EMAIL_PROVIDER: "console" },
+        /LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development/,
+      ],
+    ]);
+  });
+
+  it("staging accepts the fake sender and the fake human check (ADR-005 §8 item 2)", () => {
+    const staging = deployedOn("staging");
+    expect(diagnostic(staging)).toBe("accepted");
+    expect(
+      loadAuthConfig({ ...staging, LEVYRAIL_HUMAN_CHECK: "fake" }, "staging", URL_).signIn,
+    ).toMatchObject({
+      email: { provider: "fake" },
+      humanCheck: { kind: "fake" },
+      authDatabaseUrl: AUTH_URL,
+    });
+    // Nothing else of a deployed environment is relaxed with them: https and the auth role stay.
+    refusedAll([
+      [{ ...staging, DATABASE_URL_AUTH: undefined }, /DATABASE_URL_AUTH is required/],
+      [{ ...staging, DATABASE_URL_AUTH: URL_ }, /DATABASE_URL_AUTH must name another role/],
+      [{ ...staging, LEVYRAIL_APP_ORIGIN: "http://localhost:5173" }, /must be https/],
+      [{ ...staging, LEVYRAIL_TRUSTED_PROXY_HOPS: undefined }, /LEVYRAIL_TRUSTED_PROXY_HOPS must/],
+    ]);
+  });
+
+  it("the fakes are allowed by name: an unset or unknown environment refuses them", () => {
+    // Unset LEVYRAIL_ENV is production (checkRuntimeEnv).
+    const unset = { ...deployedOn("production"), LEVYRAIL_ENV: undefined };
+    refusedAll([
+      [unset, /LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development/],
+      [
+        { ...unset, LEVYRAIL_EMAIL_PROVIDER: "console", LEVYRAIL_HUMAN_CHECK: "fake" },
+        /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
+      ],
+    ]);
+    // A mode added to RUNTIME_ENVS later gets no fake until it is named here (default deny).
+    const preview = "preview" as RuntimeEnv;
+    const on = deployedOn("preview");
+    expect(() => loadAuthConfig(on, preview, URL_)).toThrow(/LEVYRAIL_EMAIL_PROVIDER=fake/);
+    expect(() =>
+      loadAuthConfig(
+        { ...on, LEVYRAIL_EMAIL_PROVIDER: "console", LEVYRAIL_HUMAN_CHECK: "fake" },
+        preview,
+        URL_,
+      ),
+    ).toThrow(/LEVYRAIL_HUMAN_CHECK=fake/);
+  });
+
+  it("the end-to-end set-up of staging: outbox sender, fake human check, no Turnstile secret", () => {
+    const e2e = {
+      ...deployedOn("staging"),
+      LEVYRAIL_EMAIL_PROVIDER: "outbox",
+      LEVYRAIL_E2E_SECRET: "e2e-canary-".padEnd(40, "e"),
+      LEVYRAIL_HUMAN_CHECK: "fake",
+      LEVYRAIL_TURNSTILE_SECRET: undefined,
+    };
+    expect(loadAuthConfig(e2e, "staging", URL_).signIn).toMatchObject({
+      email: { provider: "outbox" },
+      humanCheck: { kind: "fake" },
+    });
+    refusedAll([[{ ...e2e, LEVYRAIL_ENV: "production" }, /LEVYRAIL_E2E_SECRET must not be set/]]);
   });
 
   it("with sign-in on: origin, provider, human check and Turnstile secret", () => {

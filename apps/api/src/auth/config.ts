@@ -137,6 +137,12 @@ function e2eSecret(env: Env): string {
   return value;
 }
 
+/**
+ * Where the `fake` e-mail sender and the `fake` human check may run (ADR-005 §8 item 2). Named,
+ * not "everything but production": an environment added later gets no fake until it is listed.
+ */
+const FAKES_ALLOWED: readonly RuntimeEnv[] = ["development", "staging"];
+
 function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig | null {
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false")
@@ -145,20 +151,28 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
   if (check !== "fake" && check !== "turnstile")
     throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK must be turnstile or fake");
-  // ADR-005 §2.6: the fake joins the development-only list.
-  if (check === "fake" && mode !== "development")
-    throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK=fake is allowed only in development");
+  // ADR-005 §8 item 2: the end-to-end test on staging cannot solve a real challenge.
+  if (check === "fake" && !FAKES_ALLOWED.includes(mode))
+    throw new AuthConfigError(
+      "LEVYRAIL_HUMAN_CHECK=fake is allowed only in development and staging",
+    );
+  // Before the switch: a fake check in production is refused whatever the switch says.
   if (enabled === "false") return null;
 
   const provider = env.LEVYRAIL_EMAIL_PROVIDER;
   if (provider !== "fake" && provider !== "console" && provider !== "outbox")
     throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER must be set to a known provider");
-  // ADR-005 §2.13 and deploy-spec §4: both are development tools (one prints sign-in links, the
-  // other sends nothing). Until a real provider exists, a deployed API sets
-  // LEVYRAIL_SIGNUPS_ENABLED=false.
-  if (provider !== "outbox" && mode !== "development")
+  // ADR-005 §2.13, §8 item 2 and deploy-spec §4: `console` prints sign-in links into the log and
+  // is a development tool; `fake` sends nothing and may also run on staging. Until a real
+  // provider exists, production sets LEVYRAIL_SIGNUPS_ENABLED=false. (`outbox` in production was
+  // refused in loadAuthConfig, whatever the sign-ups switch says.)
+  if (provider === "console" && mode !== "development")
     throw new AuthConfigError(
-      `LEVYRAIL_EMAIL_PROVIDER=${provider} is allowed only in development (or set LEVYRAIL_SIGNUPS_ENABLED=false)`,
+      "LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
+    );
+  if (provider === "fake" && !FAKES_ALLOWED.includes(mode))
+    throw new AuthConfigError(
+      "LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development and staging (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
     );
 
   const origin = appOrigin(env, mode);
@@ -188,8 +202,9 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
  * - outside development: `LEVYRAIL_TRUSTED_PROXY_HOPS` not set (behind a proxy the default 0
  *   would count every client as the proxy: one shared limit; the operator states it);
  * - with sign-in enabled (the default): a bad origin; a missing or short Turnstile secret; and
- *   outside development the `fake` and `console` e-mail senders, the `fake` human check, and a
- *   `DATABASE_URL_AUTH` that is missing or names the role of `DATABASE_URL` (ADR-005a);
+ *   outside development the `console` e-mail sender and a `DATABASE_URL_AUTH` that is missing or
+ *   names the role of `DATABASE_URL` (ADR-005a); in production the `fake` e-mail sender and the
+ *   `fake` human check (ADR-005 §8 item 2: both may run on staging);
  * - also with sign-ups off (ADR-005 §8 item 1): the `outbox` sender in production, or anywhere
  *   without a `LEVYRAIL_E2E_SECRET` of 32 bytes that differs from the two secrets above; and in
  *   production `LEVYRAIL_E2E_SECRET` present at all, also empty.
