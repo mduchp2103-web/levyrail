@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
+import { registerSessionRoutes } from "./auth/session.js";
 import { registerMagicLinkRequest } from "./auth/magic-link.js";
 import type { ApiDeps } from "./deps.js";
 import { problemResponse } from "./problems.js";
@@ -29,6 +30,12 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   app.get("/health", (c) => c.json({ status: "ok" }));
   registerReadyRoute(app, deps);
 
+  // Dashboard session routes exist only when the session secret is wired (ADR-005 §2.3).
+  if (deps.session !== undefined)
+    registerSessionRoutes(app as unknown as Hono, {
+      db: deps.db,
+      sessionSecret: deps.session.sessionSecret,
+    });
   // Sign-in routes exist only when their dependencies are wired (auth pool, ADR-005a).
   if (deps.auth !== undefined) registerMagicLinkRequest(app as unknown as Hono, deps.auth);
   registerActionWriteRoutes(app, deps);
