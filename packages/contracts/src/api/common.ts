@@ -23,6 +23,11 @@ export const OutMicros = z.string().regex(/^(0|[1-9][0-9]*)$/);
 /** Signed, for the one field that can be negative: an overdrawn `available_micros`. */
 export const OutSignedMicros = z.string().regex(/^(0|-?[1-9][0-9]*)$/);
 
+/** An id a provider gives its own requests: lower-case, at most 63 characters. */
+export const ProviderId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/);
+/** 1–255 printable ASCII characters, no space: the form of an id, so it never needs NFC. */
+export const AsciiId = z.string().regex(/^[\x21-\x7E]{1,255}$/);
+
 export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
