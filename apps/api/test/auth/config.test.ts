@@ -73,6 +73,16 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
       URL_,
     );
     expect(off.signIn).toBeNull();
+    // The fake human check is a development tool whatever the switch says (ADR-005 §2.6; C6
+    // review of #346, note 2).
+    for (const LEVYRAIL_ENV of ["staging", "production"])
+      refusedAll([
+        [
+          { ...deployed, LEVYRAIL_ENV, LEVYRAIL_HUMAN_CHECK: "fake" },
+          /LEVYRAIL_HUMAN_CHECK=fake is allowed only in development/,
+        ],
+        [{ ...deployed, LEVYRAIL_ENV, LEVYRAIL_HUMAN_CHECK: "nope" }, /LEVYRAIL_HUMAN_CHECK/],
+      ]);
   });
 
   it("outside development the fake and console senders and the fake human check are refused", () => {
@@ -144,6 +154,23 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
         /DATABASE_URL_AUTH must name another role/,
       ],
       [{ ...dev, DATABASE_URL_AUTH: "postgres://runtime:x@other/d" }, /must name another role/],
+      // The role given as a parameter, on either URL (C6 review of #346, note 1).
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://127.0.0.1/none?user=runtime&password=canary" },
+        /must name another role/,
+      ],
+      [
+        { ...dev, DATABASE_URL_AUTH: "postgres://auth:canary@127.0.0.1/none?user=runtime" },
+        /must name another role/,
+      ],
+      [
+        {
+          ...dev,
+          DATABASE_URL: "postgres://127.0.0.1/none?user=auth&password=canary",
+          DATABASE_URL_AUTH: AUTH_URL,
+        },
+        /must name another role/,
+      ],
       [{ ...dev, DATABASE_URL_AUTH: " " }, /DATABASE_URL_AUTH must be a postgres/],
       [{ ...dev, DATABASE_URL_AUTH: "https://auth:canary@h/d" }, /DATABASE_URL_AUTH must be/],
       [{ ...dev, DATABASE_URL_AUTH: "postgres://127.0.0.1/none" }, /DATABASE_URL_AUTH must be/],
