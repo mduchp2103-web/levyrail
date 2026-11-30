@@ -1167,8 +1167,16 @@ export const apiKeys = pgTable(
     agentId: uuid("agent_id").references((): AnyPgColumn => actionAgents.id),
     /** Human keys: the person who decides approvals (F06). */
     userId: uuid("user_id").references((): AnyPgColumn => users.id),
+    /** The person who created the key (ADR-005 §2.9). Null for script-made and older keys. */
+    createdByUserId: uuid("created_by_user_id").references((): AnyPgColumn => users.id),
+    /** The person who revoked it. Null while live, and for a revocation with no person. */
+    revokedByUserId: uuid("revoked_by_user_id").references((): AnyPgColumn => users.id),
   },
   (t) => [
+    check(
+      "api_keys_revoker_needs_revocation",
+      sql`${t.revokedByUserId} IS NULL OR ${t.revokedAt} IS NOT NULL`,
+    ),
     check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
     check(
       "api_keys_decide_needs_user",
