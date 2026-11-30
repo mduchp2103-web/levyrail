@@ -218,6 +218,20 @@
       "when": 1795992945165,
       "tag": "0030_sessions_auth_events",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795997753263,
+      "tag": "0031_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796005415995,
+      "tag": "0032_session_email",
+      "breakpoints": true
     }
   ]
 }
