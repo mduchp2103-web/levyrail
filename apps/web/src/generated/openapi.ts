@@ -891,7 +891,7 @@ export interface components {
             snapshot: {
                 schema: string;
                 hash: string;
-                content: components["schemas"]["JsonValue"];
+                content: unknown;
             };
             policy: {
                 version: null;
@@ -923,7 +923,7 @@ export interface components {
                     approver: {
                         /** Format: uuid */
                         user_id: string;
-                        display_name: string;
+                        display_name: string | null;
                     };
                     /** Format: date-time */
                     decided_at: string;
@@ -1312,8 +1312,6 @@ export interface components {
                 };
             }[];
         };
-        /** @description Any JSON value. */
-        JsonValue: unknown;
     };
     responses: never;
     parameters: never;

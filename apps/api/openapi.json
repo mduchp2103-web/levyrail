@@ -4683,9 +4683,7 @@
             "type": "string"
           },
           "turnstile_token": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 2048
+            "type": "string"
           }
         },
         "required": ["email", "turnstile_token"],
@@ -5224,13 +5222,11 @@
                   },
                   "post_id": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
+                    "pattern": "^[\\x21-\\x7e]{1,255}$"
                   },
                   "draft_version": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 255
+                    "pattern": "^[\\x20-\\x7e]{1,255}$"
                   }
                 },
                 "required": ["kind", "site_id", "post_id", "draft_version"]
@@ -5262,16 +5258,13 @@
             "properties": {
               "schema": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 64
+                "pattern": "^[a-z][a-z0-9._-]{0,63}$"
               },
               "hash": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$"
               },
-              "content": {
-                "$ref": "#/components/schemas/JsonValue"
-              }
+              "content": {}
             },
             "required": ["schema", "hash", "content"]
           },
@@ -5378,9 +5371,7 @@
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                           },
                           "display_name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 200
+                            "type": ["string", "null"]
                           }
                         },
                         "required": ["user_id", "display_name"]
@@ -6111,11 +6102,13 @@
                 },
                 "from": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "maxLength": 32
                 },
                 "to": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "maxLength": 32
                 },
                 "actor": {
                   "type": "object",
@@ -6141,19 +6134,10 @@
                 },
                 "source": {
                   "type": "string",
-                  "minLength": 1,
-                  "maxLength": 64
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$"
                 },
                 "reason": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 500
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
+                  "type": ["string", "null"]
                 },
                 "occurred_at": {
                   "type": "string",
@@ -7127,9 +7111,6 @@
           }
         },
         "required": ["schema", "default", "rules"]
-      },
-      "JsonValue": {
-        "description": "Any JSON value."
       }
     }
   }
