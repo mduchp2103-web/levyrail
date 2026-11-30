@@ -12,7 +12,11 @@ try:
     action = client.actions.propose(
         {
             "type": "http.request",
-            "payload": {"method": "POST", "url": "https://api.example.com/v1/orders", "summary": "x"},
+            "payload": {
+                "method": "POST",
+                "url": "https://api.example.com/v1/orders",
+                "summary": "x",
+            },
             "estimate": {"amount_micros": "250000", "currency": "USD"},  # a string, never a number
             "expires_at": "2026-12-11T10:00:00Z",
         }
