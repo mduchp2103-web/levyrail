@@ -15,7 +15,13 @@ export interface SignInConfig {
   readonly authDatabaseUrl: string | null;
   /** The dashboard origin, e.g. `https://app.levyrail.com`: scheme and host, no path. */
   readonly appOrigin: string;
-  readonly email: { readonly provider: "fake" | "console" };
+  /**
+   * `outbox` (ADR-005 §8 item 1): nothing is sent; the end-to-end test reads the message through
+   * a route that needs `e2eSecret`. Never in production.
+   */
+  readonly email:
+    | { readonly provider: "fake" | "console" }
+    | { readonly provider: "outbox"; readonly e2eSecret: string };
   readonly humanCheck:
     | { readonly kind: "fake" }
     | { readonly kind: "turnstile"; readonly secret: string; readonly hostname: string };
@@ -113,6 +119,23 @@ function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): strin
   return raw;
 }
 
+/**
+ * The secret of the outbox route (ADR-005 §8 item 1). Its own value: whoever holds it reads
+ * sign-in links, so a leak of it must not also open sessions or reverse the IP hashes.
+ */
+function e2eSecret(env: Env): string {
+  const value = env.LEVYRAIL_E2E_SECRET;
+  if (value === undefined || Buffer.byteLength(value, "utf8") < 32)
+    throw new AuthConfigError(
+      "LEVYRAIL_E2E_SECRET must be set to at least 32 bytes with LEVYRAIL_EMAIL_PROVIDER=outbox",
+    );
+  if (value === env.LEVYRAIL_SESSION_SECRET || value === env.LEVYRAIL_IP_HASH_KEY)
+    throw new AuthConfigError(
+      "LEVYRAIL_E2E_SECRET must differ from LEVYRAIL_SESSION_SECRET and LEVYRAIL_IP_HASH_KEY",
+    );
+  return value;
+}
+
 function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig | null {
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false")
@@ -127,12 +150,12 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK=fake is allowed only in development");
 
   const provider = env.LEVYRAIL_EMAIL_PROVIDER;
-  if (provider !== "fake" && provider !== "console")
+  if (provider !== "fake" && provider !== "console" && provider !== "outbox")
     throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER must be set to a known provider");
   // ADR-005 §2.13 and deploy-spec §4: both are development tools (one prints sign-in links, the
   // other sends nothing). Until a real provider exists, a deployed API sets
   // LEVYRAIL_SIGNUPS_ENABLED=false.
-  if (mode !== "development")
+  if (provider !== "outbox" && mode !== "development")
     throw new AuthConfigError(
       `LEVYRAIL_EMAIL_PROVIDER=${provider} is allowed only in development (or set LEVYRAIL_SIGNUPS_ENABLED=false)`,
     );
@@ -150,7 +173,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   return {
     authDatabaseUrl: authDatabaseUrl(env, mode, databaseUrl),
     appOrigin: origin,
-    email: { provider },
+    email: provider === "outbox" ? { provider, e2eSecret: e2eSecret(env) } : { provider },
     humanCheck,
   };
 }
@@ -165,13 +188,25 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
  *   would count every client as the proxy: one shared limit; the operator states it);
  * - with sign-in enabled (the default): a bad origin; a missing or short Turnstile secret; and
  *   outside development the `fake` and `console` e-mail senders, the `fake` human check, and a
- *   `DATABASE_URL_AUTH` that is missing or names the role of `DATABASE_URL` (ADR-005a).
+ *   `DATABASE_URL_AUTH` that is missing or names the role of `DATABASE_URL` (ADR-005a);
+ * - also with sign-ups off (ADR-005 §8 item 1): the `outbox` sender in production, or anywhere
+ *   without a `LEVYRAIL_E2E_SECRET` of 32 bytes that differs from the two secrets above; and in
+ *   production `LEVYRAIL_E2E_SECRET` present at all, also empty.
  */
 export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string): AuthConfig {
   const sessionSecret = secret(env, "LEVYRAIL_SESSION_SECRET");
   const ipHashKey = secret(env, "LEVYRAIL_IP_HASH_KEY");
   if (sessionSecret === ipHashKey)
     throw new AuthConfigError("LEVYRAIL_IP_HASH_KEY must differ from LEVYRAIL_SESSION_SECRET");
+  // Whatever the sign-ups switch says (a variable copied from staging): production has no
+  // outbox and no key to one, and an outbox anywhere has its secret.
+  if (mode === "production" && env.LEVYRAIL_E2E_SECRET !== undefined)
+    throw new AuthConfigError("LEVYRAIL_E2E_SECRET must not be set in production");
+  if (env.LEVYRAIL_EMAIL_PROVIDER === "outbox") {
+    if (mode === "production")
+      throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER=outbox is not allowed in production");
+    e2eSecret(env);
+  }
   if (mode !== "development" && env.LEVYRAIL_TRUSTED_PROXY_HOPS === undefined)
     throw new AuthConfigError("LEVYRAIL_TRUSTED_PROXY_HOPS must be set (0 when no proxy)");
 
