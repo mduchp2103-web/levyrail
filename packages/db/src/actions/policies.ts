@@ -17,6 +17,8 @@ export interface PolicyVersion {
  * a tenant writes only its own org's policy. The database assigns the version (1, 2, … per org)
  * and refuses an author who is not a user of exactly this org. `documentHash` is the hex SHA-256
  * of the canonical document, computed by the caller after it validated the document.
+ * READ COMMITTED only (`withOrg`): under REPEATABLE READ a concurrent publish raises 40001.
+ * From the commit on, every new action of the org must name this version.
  */
 export async function insertPolicyVersion(
   tx: Db,

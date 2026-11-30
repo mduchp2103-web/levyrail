@@ -1631,6 +1631,22 @@ export const authEvents = pgTable(
 );
 
 /**
+ * The current policy version of each org: the counter `stamp_policy()` increments under its row
+ * lock, and what a new action's `policy_version` must equal. No runtime role has a grant, so no
+ * tenant can hold that lock (an advisory lock could be taken by anyone, as 0027 learned).
+ */
+export const policyHeads = pgTable(
+  "policy_heads",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    version: integer("version").notNull(),
+  },
+  (t) => [check("policy_heads_version_positive", sql`${t.version} >= 1`)],
+);
+
+/**
  * One policy document per org, in immutable versions (ADR-008 §2.1). The database assigns the
  * version; a tenant writes only its own org's policy (an agency reads its clients' and writes
  * none); rows are never changed.

@@ -70,8 +70,16 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
         ...over,
       }),
     );
-  /** A cms_post action of tenant `k` with the given policy columns (omitted: the defaults). */
-  const actionWith = async (k: K, p?: { version: number | null; decision: string }) => {
+  /**
+   * A cms_post action of tenant `k` with the given policy columns (omitted: the defaults), plus
+   * whatever `first` writes in the SAME transaction. An ALLOW or DENY action must be settled
+   * there; by default `first` is the policy's own event.
+   */
+  const actionWith = async (
+    k: K,
+    p?: { version: number | null; decision: string },
+    first?: (tx: Db, a: { id: string; snapshotHash: string }) => Promise<unknown>,
+  ) => {
     const key = `p${String(++n)}`;
     return withOrg(app, ten[k].org, async (tx) => {
       const w = await workflow(tx, ten[k], key);
@@ -97,22 +105,35 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
         })
         .returning();
       if (row === undefined) throw new Error("no action");
+      const settle =
+        first ??
+        (p.decision === "ALLOW"
+          ? (t: Db) => t.insert(actionEvents).values(policyEvent(k, row.id, "AUTHORIZED"))
+          : p.decision === "DENY"
+            ? (t: Db) => t.insert(actionEvents).values(policyEvent(k, row.id, "DENIED"))
+            : undefined);
+      await settle?.(tx, row);
       return row;
     });
   };
+  const policyEvent = (k: K, id: string, to: string, over: object = {}, from = "PENDING") => ({
+    orgId: ten[k].org,
+    actionId: id,
+    axis: "authorization",
+    fromStatus: from,
+    toStatus: to,
+    actorKind: "system",
+    source: "policy",
+    occurredAt: T0,
+    ...over,
+  });
+  /** The org's current version (publishing one when it has none). */
+  const current = async (k: K) =>
+    (await withOrg(app, ten[k].org, (tx) => latestPolicyVersion(tx, ten[k].org)))?.version ??
+    (await policy(k)).version;
   const event = (k: K, id: string, to: string, over: object = {}, from = "PENDING") =>
     withOrg(app, ten[k].org, (tx) =>
-      tx.insert(actionEvents).values({
-        orgId: ten[k].org,
-        actionId: id,
-        axis: "authorization",
-        fromStatus: from,
-        toStatus: to,
-        actorKind: "system",
-        source: "policy",
-        occurredAt: T0,
-        ...over,
-      }),
+      tx.insert(actionEvents).values(policyEvent(k, id, to, over, from)),
     );
   const approve = (k: K, a: { id: string; snapshotHash: string }, decision = "approve") =>
     withOrg(app, ten[k].org, (tx) =>
@@ -171,7 +192,7 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
     await expectDbError(policy("A", { documentHash: "abc" }), /policies_document_hash_sha256/);
     await expectDbError(
       policy("A", { document: { blob: "x".repeat(400_000), salt: Math.random() } }),
-      /policies_document_size|row is too big/,
+      /policies_document_size/,
     );
     for (const db of [pgx.admin, app]) {
       const run = (q: ReturnType<typeof sql>) =>
@@ -251,32 +272,22 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
     expect(new Set(byClient.map((x) => x.orgId))).toEqual(new Set([ten.C.org]));
   });
 
-  it("action columns: default is no policy and REQUIRE_APPROVAL; ALLOW or DENY needs a version of its own org", async () => {
-    const plain = await actionWith("A");
+  it("action columns: no policy means null and REQUIRE_APPROVAL; ALLOW or DENY needs a version", async () => {
+    // Tenant C has no policy in this test: the defaults are the only valid pair.
+    const fresh = await createOrg(pgx.admin, "Fresh");
+    ten.C = await withOrg(app, fresh, (tx) => tenant(tx, "C2", 6, fresh));
+    const plain = await actionWith("C");
     expect([plain.policyVersion, plain.policyDecision]).toEqual([null, "REQUIRE_APPROVAL"]);
     for (const decision of ["ALLOW", "DENY"])
       await expectDbError(
-        actionWith("A", { version: null, decision }),
+        actionWith("C", { version: null, decision }),
         /actions_policy_decision_needs_version/,
       );
     await expectDbError(
-      actionWith("A", { version: 1, decision: "MAYBE" }),
+      actionWith("A", { version: await current("A"), decision: "MAYBE" }),
       /actions_policy_decision_known/,
     );
-    await expectDbError(
-      actionWith("A", { version: 9999, decision: "ALLOW" }),
-      /actions_policy_version_fk/,
-    );
-    // B has more versions than C: a number that exists only for another org is no version here.
-    const highB = (await policy("B")).version;
-    const lowC =
-      (await withOrg(app, ten.C.org, (tx) => latestPolicyVersion(tx, ten.C.org)))?.version ?? 0;
-    expect(highB).toBeGreaterThan(lowC);
-    await expectDbError(
-      actionWith("C", { version: highB, decision: "ALLOW" }),
-      /actions_policy_version_fk/,
-    );
-    const v = (await policy("A")).version;
+    const v = await current("A");
     const allowed = await actionWith("A", { version: v, decision: "ALLOW" });
     expect([allowed.policyVersion, allowed.policyDecision]).toEqual([v, "ALLOW"]);
     expect(
@@ -284,13 +295,74 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
     ).toBe(v);
   });
 
-  it("the policy columns of an action never change, for the tenant and for the owner with the flag", async () => {
+  it("a new action names the org's CURRENT version: not a stale one, not another org's, not none", async () => {
+    await policy("A");
     const v = (await policy("A")).version;
+    for (const stale of [v - 1, 1, v + 1, 9999])
+      await expectDbError(
+        actionWith("A", { version: stale, decision: "ALLOW" }),
+        /not the current policy version/,
+      );
+    // "No policy" cannot be claimed once the org has one.
+    await expectDbError(actionWith("A"), /not the current policy version/);
+    await expectDbError(
+      actionWith("A", { version: null, decision: "REQUIRE_APPROVAL" }),
+      /not the current policy version/,
+    );
+    // B's current number is not C's: C (no policy) cannot borrow it.
+    const vb = await current("B");
+    await expectDbError(
+      actionWith("C", { version: vb, decision: "ALLOW" }),
+      /not the current policy version/,
+    );
+    expect((await actionWith("A", { version: v, decision: "ALLOW" })).policyVersion).toBe(v);
+    // A publish makes the next proposal use the new version; the old action keeps its own.
+    const old = await actionWith("A", { version: v, decision: "REQUIRE_APPROVAL" });
+    const next = (await policy("A")).version;
+    await expectDbError(
+      actionWith("A", { version: v, decision: "ALLOW" }),
+      /not the current policy version/,
+    );
+    expect((await actionWith("A", { version: next, decision: "ALLOW" })).policyVersion).toBe(next);
+    expect((await status(old.id))?.policyVersion).toBe(v);
+  });
+
+  it("an action for an org the session cannot see gets the row-level-security error, whatever its policy", async () => {
+    const vb = await current("B");
+    for (const version of [vb, null, 9999]) {
+      const result = await failure(
+        withOrg(app, ten.A.org, (tx) =>
+          tx.insert(actions).values({
+            orgId: ten.B.org,
+            workflowId: null,
+            type: "custom.probe",
+            targetKind: "generic",
+            executionMode: "delegated",
+            agentId: ten.A.agent,
+            idempotencyKey: `probe-${String(++n)}`,
+            fingerprint: hex("probe"),
+            snapshotSchema: "levyrail.action.v1",
+            snapshotHash: hex("probe"),
+            expiresAt: new Date(T0.getTime() + 3_600_000),
+            policyVersion: version,
+            policyDecision: "REQUIRE_APPROVAL",
+          }),
+        ),
+      );
+      expect(result).toMatch(
+        /row-level security policy for table "actions"|cross-tenant reference/,
+      );
+      expect(result).not.toMatch(/current policy version/);
+    }
+  });
+
+  it("the policy columns of an action never change, for the tenant and for the owner with the flag", async () => {
+    const v = await current("A");
     const a = await actionWith("A", { version: v, decision: "REQUIRE_APPROVAL" });
     const attempts = [
       sql`update actions set policy_decision = 'ALLOW' where id = ${a.id}`,
       sql`update actions set policy_version = null where id = ${a.id}`,
-      sql`update actions set policy_version = ${v - 1 || v} , policy_decision = 'DENY' where id = ${a.id}`,
+      sql`update actions set policy_decision = 'DENY' where id = ${a.id}`,
     ];
     for (const q of attempts) {
       await expectDbError(
@@ -305,43 +377,115 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
         /state changes only through action_events/,
       );
     }
-    // A new version leaves the action on the version that decided it.
-    await policy("A");
-    expect((await status(a.id))?.policyVersion).toBe(v);
   });
 
-  it("ALLOW: authorized by the policy with no approval; an approval for it is refused", async () => {
-    const v = (await policy("A")).version;
+  it("ALLOW: authorized by the policy in the transaction that creates it, with no approval", async () => {
+    const v = await current("A");
     const a = await actionWith("A", { version: v, decision: "ALLOW" });
-    await expectDbError(approve("A", a), /the policy decided ALLOW/);
-    await expectDbError(approve("A", a, "reject"), /the policy decided ALLOW/);
-    // Not by a person or an agent, and not by another source without an approval.
-    expect(
-      await failure(event("A", a.id, "AUTHORIZED", { actorKind: "user", actorId: ten.A.user })),
-    ).toMatch(/without its evidence/);
-    expect(
-      await failure(event("A", a.id, "AUTHORIZED", { actorKind: "agent", actorId: ten.A.agent })),
-    ).toMatch(/without its evidence/);
-    expect(await failure(event("A", a.id, "AUTHORIZED", { source: "api" }))).toMatch(
-      /AUTHORIZED without an approve decision/,
-    );
-    expect(await failure(event("A", a.id, "DENIED"))).toMatch(/without its evidence/);
-    expect((await status(a.id))?.authorizationStatus).toBe("PENDING");
-    await event("A", a.id, "AUTHORIZED");
     expect((await status(a.id))?.authorizationStatus).toBe("AUTHORIZED");
     expect(await pgx.admin.select().from(approvals).where(eq(approvals.actionId, a.id))).toEqual(
       [],
     );
+    // Left PENDING at commit: refused (it would wait for an approval that cannot come).
+    await expectDbError(
+      actionWith("A", { version: v, decision: "ALLOW" }, () => Promise.resolve()),
+      /not settled in the transaction that created it/,
+    );
+    const p = { version: v, decision: "ALLOW" };
+    const ev =
+      (to: string, over: object = {}) =>
+      (tx: Db, row: { id: string }) =>
+        tx.insert(actionEvents).values(policyEvent("A", row.id, to, over));
+    // Not by a person or an agent, not by another source, and never another ending.
+    for (const first of [
+      ev("AUTHORIZED", { actorKind: "user", actorId: ten.A.user }),
+      ev("AUTHORIZED", { actorKind: "agent", actorId: ten.A.agent }),
+      ev("DENIED"),
+      ev("REJECTED", { source: "api" }),
+      ev("CANCELLED", { source: "api" }),
+      ev("EXPIRED", { source: "expiry" }),
+    ])
+      expect(await failure(actionWith("A", p, first))).toMatch(/without its evidence/);
+    expect(await failure(actionWith("A", p, ev("AUTHORIZED", { source: "api" })))).toMatch(
+      /AUTHORIZED without an approve decision/,
+    );
+    // An approval row for it is refused, before and after it is authorized.
+    for (const decision of ["approve", "reject"])
+      expect(
+        await failure(
+          actionWith("A", p, (tx, row) =>
+            tx.insert(approvals).values({
+              orgId: ten.A.org,
+              actionId: row.id,
+              decision,
+              approverUserId: ten.A.user,
+              snapshotHash: row.snapshotHash,
+              decidedAt: T0,
+            }),
+          ),
+        ),
+      ).toMatch(/the policy decided ALLOW/);
+    await expectDbError(approve("A", a), /is AUTHORIZED, not PENDING/);
+  });
+
+  it("DENY: denied by the policy in the transaction that creates it; that is the end", async () => {
+    const v = await current("B");
+    const p = { version: v, decision: "DENY" };
+    const a = await actionWith("B", p);
+    const s = await status(a.id);
+    expect([s?.authorizationStatus, s?.executionStatus]).toEqual(["DENIED", "NOT_STARTED"]);
+    expect(s?.closedAt).not.toBeNull();
+    await expectDbError(
+      actionWith("B", p, () => Promise.resolve()),
+      /not settled in the transaction that created it/,
+    );
+    const ev =
+      (to: string, over: object = {}) =>
+      (tx: Db, row: { id: string }) =>
+        tx.insert(actionEvents).values(policyEvent("B", row.id, to, over));
+    for (const first of [
+      ev("AUTHORIZED"),
+      ev("DENIED", { source: "api" }),
+      ev("DENIED", { actorKind: "user", actorId: ten.B.user }),
+      ev("REJECTED", { source: "api" }),
+      ev("CANCELLED", { source: "api" }),
+      ev("EXPIRED", { source: "expiry" }),
+    ])
+      // Refused at commit by the event's evidence rule or by the "settled" rule, whichever
+      // fires first: both mean the same thing here.
+      expect(await failure(actionWith("B", p, first))).toMatch(
+        /without its evidence|not settled in the transaction that created it/,
+      );
+    expect(
+      await failure(
+        actionWith("B", p, (tx, row) =>
+          tx.insert(approvals).values({
+            orgId: ten.B.org,
+            actionId: row.id,
+            decision: "approve",
+            approverUserId: ten.B.user,
+            snapshotHash: row.snapshotHash,
+            decidedAt: T0,
+          }),
+        ),
+      ),
+    ).toMatch(/the policy decided DENY/);
+    for (const to of ["AUTHORIZED", "PENDING", "CANCELLED", "EXPIRED"])
+      expect(await failure(event("B", a.id, to, {}, "DENIED"))).toMatch(/is not allowed|closed/);
   });
 
   it("defence in depth: an approve row that got past check_approval still does not authorize an ALLOW or DENY action", async () => {
-    const v = (await policy("A")).version;
+    const v = await current("A");
     for (const decision of ["ALLOW", "DENY"]) {
-      const a = await actionWith("A", { version: v, decision });
-      // The owner plants the row with triggers off; the event then goes through every trigger.
-      const result = await failure(
+      const a = await actionWith("A", { version: v, decision: "REQUIRE_APPROVAL" });
+      // The owner, with triggers off, turns the pending action into a decided one and plants an
+      // approval; the event then goes through every trigger again.
+      const outcome = await failure(
         pgx.admin.transaction(async (tx) => {
           await tx.execute(sql`set local session_replication_role = replica`);
+          await tx.execute(
+            sql`update actions set policy_decision = ${decision} where id = ${a.id}`,
+          );
           await tx.insert(approvals).values({
             orgId: ten.A.org,
             actionId: a.id,
@@ -351,103 +495,96 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
             decidedAt: T0,
           });
           await tx.execute(sql`set local session_replication_role = origin`);
-          await tx.insert(actionEvents).values({
-            orgId: ten.A.org,
-            actionId: a.id,
-            axis: "authorization",
-            fromStatus: "PENDING",
-            toStatus: "AUTHORIZED",
-            actorKind: "user",
-            actorId: ten.A.user,
-            source: "api",
-            occurredAt: T0,
-          });
+          await tx.insert(actionEvents).values(
+            policyEvent("A", a.id, "AUTHORIZED", {
+              actorKind: "user",
+              actorId: ten.A.user,
+              source: "api",
+            }),
+          );
         }),
       );
-      expect(result).toMatch(/without its evidence/);
+      expect(outcome).toMatch(/without its evidence/);
       expect((await status(a.id))?.authorizationStatus).toBe("PENDING");
     }
   });
 
-  it("DENY: closed by the policy; nothing approves it and nothing leaves DENIED", async () => {
-    const v = (await policy("B")).version;
-    const a = await actionWith("B", { version: v, decision: "DENY" });
-    await expectDbError(approve("B", a), /the policy decided DENY/);
-    expect(await failure(event("B", a.id, "AUTHORIZED"))).toMatch(/without its evidence/);
-    expect(await failure(event("B", a.id, "DENIED", { source: "api" }))).toMatch(
-      /without its evidence/,
-    );
-    expect(
-      await failure(event("B", a.id, "DENIED", { actorKind: "user", actorId: ten.B.user })),
-    ).toMatch(/without its evidence/);
-    await event("B", a.id, "DENIED");
-    const s = await status(a.id);
-    expect([s?.authorizationStatus, s?.executionStatus]).toEqual(["DENIED", "NOT_STARTED"]);
-    expect(s?.closedAt).not.toBeNull();
-    for (const to of ["AUTHORIZED", "PENDING", "CANCELLED", "EXPIRED"])
-      expect(await failure(event("B", a.id, to, {}, "DENIED"))).toMatch(/is not allowed|closed/);
-  });
-
   it("REQUIRE_APPROVAL: the approval path is as before; the policy cannot authorize or deny it", async () => {
-    const v = (await policy("A")).version;
-    for (const a of [
-      await actionWith("A"),
-      await actionWith("A", { version: v, decision: "REQUIRE_APPROVAL" }),
-    ]) {
-      expect(await failure(event("A", a.id, "AUTHORIZED"))).toMatch(/without its evidence/);
-      expect(await failure(event("A", a.id, "DENIED"))).toMatch(/without its evidence/);
-      expect(await failure(event("A", a.id, "AUTHORIZED", { source: "api" }))).toMatch(
-        /AUTHORIZED without an approve decision/,
-      );
-      await withOrg(app, ten.A.org, (tx) => authorize(tx, ten.A, a));
-      expect((await status(a.id))?.authorizationStatus).toBe("AUTHORIZED");
-    }
+    const v = await current("A");
+    const a = await actionWith("A", { version: v, decision: "REQUIRE_APPROVAL" });
+    expect((await status(a.id))?.authorizationStatus).toBe("PENDING");
+    expect(await failure(event("A", a.id, "AUTHORIZED"))).toMatch(/without its evidence/);
+    expect(await failure(event("A", a.id, "DENIED"))).toMatch(/without its evidence/);
+    expect(await failure(event("A", a.id, "AUTHORIZED", { source: "api" }))).toMatch(
+      /AUTHORIZED without an approve decision/,
+    );
     // An approval together with a policy-sourced event is still not the policy's decision.
-    const b = await actionWith("A");
     expect(
       await failure(
         withOrg(app, ten.A.org, async (tx) => {
           await tx.insert(approvals).values({
             orgId: ten.A.org,
-            actionId: b.id,
+            actionId: a.id,
             decision: "approve",
             approverUserId: ten.A.user,
-            snapshotHash: b.snapshotHash,
+            snapshotHash: a.snapshotHash,
             decidedAt: T0,
           });
-          await tx.insert(actionEvents).values({
-            orgId: ten.A.org,
-            actionId: b.id,
-            axis: "authorization",
-            fromStatus: "PENDING",
-            toStatus: "AUTHORIZED",
-            actorKind: "system",
-            source: "policy",
-            occurredAt: T0,
-          });
+          await tx.insert(actionEvents).values(policyEvent("A", a.id, "AUTHORIZED"));
         }),
       ),
     ).toMatch(/without its evidence/);
+    await withOrg(app, ten.A.org, (tx) => authorize(tx, ten.A, a));
+    expect((await status(a.id))?.authorizationStatus).toBe("AUTHORIZED");
+    // It may still be rejected or cancelled by its own paths.
+    const b = await actionWith("A", { version: v, decision: "REQUIRE_APPROVAL" });
+    await event("A", b.id, "CANCELLED", {
+      source: "api",
+      actorKind: "agent",
+      actorId: ten.A.agent,
+    });
+    expect((await status(b.id))?.authorizationStatus).toBe("CANCELLED");
   });
 
-  it("tenant: B cannot authorize or deny A's action through the policy path", async () => {
-    const v = (await policy("A")).version;
-    const a = await actionWith("A", { version: v, decision: "ALLOW" });
-    const asB = (to: string) =>
-      withOrg(app, ten.B.org, (tx) =>
-        tx.insert(actionEvents).values({
-          orgId: ten.B.org,
-          actionId: a.id,
-          axis: "authorization",
-          fromStatus: "PENDING",
-          toStatus: to,
-          actorKind: "system",
-          source: "policy",
-          occurredAt: T0,
-        }),
-      );
-    for (const to of ["AUTHORIZED", "DENIED"]) expect(await failure(asB(to))).not.toBe("succeeded");
+  it("tenant: B cannot move A's action through the policy path", async () => {
+    const a = await actionWith("A", { version: await current("A"), decision: "REQUIRE_APPROVAL" });
+    for (const to of ["AUTHORIZED", "DENIED"])
+      expect(
+        await failure(
+          withOrg(app, ten.B.org, (tx) =>
+            tx.insert(actionEvents).values({ ...policyEvent("A", a.id, to), orgId: ten.B.org }),
+          ),
+        ),
+      ).toMatch(/cross-tenant reference|row-level security/);
     expect((await status(a.id))?.authorizationStatus).toBe("PENDING");
+  });
+
+  it("no tenant can hold the lock that orders another org's publishes", async () => {
+    // The counter row is unreachable for the runtime role, and so is every advisory key a tenant
+    // could guess: B publishes while A holds whatever it can take.
+    await policy("B");
+    const release = await new Promise<() => void>((resolve, reject) => {
+      withOrg(app, ten.A.org, async (tx) => {
+        for (const q of [
+          sql`select * from policy_heads for update`,
+          sql`update policy_heads set version = 1`,
+          sql`insert into policy_heads (org_id, version) values (${ten.A.org}, 1)`,
+        ]) {
+          const r = await failure(tx.transaction((sp) => sp.execute(q)));
+          if (!/permission denied/.test(r)) throw new Error(`policy_heads reachable: ${r}`);
+        }
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`levyrail.policy:${ten.B.org}`}, 0))`,
+        );
+        await new Promise<void>((done) => resolve(done));
+      }).catch(reject);
+    });
+    try {
+      const before = await current("B");
+      expect((await policy("B")).version).toBe(before + 1);
+    } finally {
+      release();
+    }
   });
 
   it("scopes policies:write and kill_switch:write belong to a person", async () => {
