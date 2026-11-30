@@ -1,9 +1,17 @@
 // REAL POSTGRES: the wired process against a migrated database (ADR-005a §6.4; independent
 // review of the wiring). Without a database every /v1 request ends at the rate limit (503), so
 // only this file can tell a registered route from a missing one.
+import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { createOrg } from "../../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import {
+  SESSION_COOKIE,
+  csrfToken,
+  newSessionSecret,
+  sealSession,
+} from "../src/auth/session-cookie.js";
 import { createAuthPool, loadApiConfig, main } from "../src/main.js";
 
 const base = {
@@ -88,6 +96,81 @@ describePg("the wired API process (real Postgres)", () => {
           sql`select count(*)::int as n from magic_link_tokens`,
         );
         expect((rows as { rows: { n: number }[] }).rows[0]?.n).toBe(1);
+      },
+    );
+  });
+
+  /** Connections of the auth pool that the server still holds on this database. */
+  const authConnections = async (): Promise<number> => {
+    const r: unknown = await pg.admin.execute(sql`
+      select count(*)::int as n from pg_stat_activity
+      where datname = current_database() and application_name = 'levyrail-api-auth'`);
+    return (r as { rows: { n: number }[] }).rows[0]?.n ?? -1;
+  };
+
+  it("closing the process ends the auth pool's connections too", async () => {
+    await started(
+      {
+        LEVYRAIL_ENV: "development",
+        LEVYRAIL_APP_ORIGIN: "http://localhost:5173",
+        LEVYRAIL_EMAIL_PROVIDER: "fake",
+        LEVYRAIL_HUMAN_CHECK: "fake",
+      },
+      async (origin) => {
+        const ok = await link(
+          origin,
+          '{"email":"cleo@example.com","turnstile_token":"fake-human-token"}',
+        );
+        expect(ok.status).toBe(202);
+        expect(await authConnections()).toBeGreaterThan(0);
+      },
+    );
+    // The server has let go; a backend may take a moment to leave pg_stat_activity.
+    await expect.poll(authConnections, { timeout: 5_000 }).toBe(0);
+  });
+
+  it("LEVYRAIL_FREE_MAX_KEYS reaches the key routes: per org, two tenants", async () => {
+    const signedIn = async (name: string) => {
+      const org = await createOrg(pg.admin, `${name}-${randomUUID().slice(0, 8)}`, "seller");
+      const [person, user, id] = [randomUUID(), randomUUID(), randomUUID()];
+      const { secret, secretHash } = newSessionSecret();
+      await pg.admin.execute(
+        sql`insert into people (id, email) values (${person}::uuid, ${`${name}-${id.slice(0, 8)}@example.com`})`,
+      );
+      await pg.admin.execute(
+        sql`insert into users (id, org_id, display_name, person_id) values (${user}::uuid, ${org}::uuid, ${name}, ${person}::uuid)`,
+      );
+      await pg.admin.execute(sql`
+        insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+        select ${id}::uuid, ${org}::uuid, ${user}::uuid, ${person}::uuid, ${secretHash}, ${"0".repeat(64)},
+               t.c, t.c + interval '8 hours'
+        from (select clock_timestamp() as c) t`);
+      return {
+        Cookie: `${SESSION_COOKIE}=${sealSession(base.LEVYRAIL_SESSION_SECRET, id, secret)}`,
+        "X-CSRF-Token": csrfToken(base.LEVYRAIL_SESSION_SECRET, id),
+        "Content-Type": "application/json",
+      };
+    };
+    const [a, b] = [await signedIn("ann"), await signedIn("bob")];
+    await started(
+      {
+        LEVYRAIL_ENV: "development",
+        LEVYRAIL_SIGNUPS_ENABLED: "false",
+        LEVYRAIL_FREE_MAX_KEYS: "1",
+      },
+      async (origin) => {
+        const create = (headers: Record<string, string>) =>
+          fetch(`${origin}/v1/api-keys`, {
+            method: "POST",
+            headers,
+            body: '{"kind":"agent","agent_name":"writer"}',
+          });
+        expect((await create(a)).status).toBe(201);
+        const over = await create(a);
+        expect(over.status).toBe(409);
+        expect(((await over.json()) as { code: string }).code).toBe("key_limit_reached");
+        // Tenant B has its own count.
+        expect((await create(b)).status).toBe(201);
       },
     );
   });
