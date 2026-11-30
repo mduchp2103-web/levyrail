@@ -206,6 +206,49 @@ describe("DELETE /v1/session", () => {
   });
 });
 
+// Independent review (opus) at d711e17.
+describe("review fixes", () => {
+  it("an API key alone on a session-only route is 403 session_required, not 'ambiguous'", async () => {
+    const key = await t.humanKey(t.A);
+    for (const method of ["GET", "DELETE"]) {
+      const res = await call(method, { Authorization: `Bearer ${key}` });
+      expect([method, res.status]).toEqual([method, 403]);
+      expect(((await res.json()) as { code: string }).code).toBe("session_required");
+    }
+    // Both credentials together stay 400 ambiguous_credentials, also with an empty header.
+    for (const authorization of [`Bearer ${key}`, ""]) {
+      const res = await call("GET", { Cookie: a.cookie, Authorization: authorization });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("every answer of these routes is Cache-Control: no-store", async () => {
+    const key = await t.humanKey(t.A);
+    const answers = [
+      await call("GET", { Cookie: a.cookie }), // 200
+      await call("GET", {}), // 401
+      await call("GET", { Cookie: `${SESSION_COOKIE}=x` }), // 401, cleared
+      await call("GET", { Authorization: `Bearer ${key}` }), // 403
+      await call("GET", { Cookie: a.cookie, Authorization: `Bearer ${key}` }), // 400
+      await call("DELETE", { Cookie: a.cookie }), // 403 csrf
+      await call("DELETE", {}), // 204
+      await call("DELETE", { Cookie: a.cookie, "X-CSRF-Token": a.csrf }), // 204
+    ];
+    expect(answers.map((r) => r.status)).toEqual([200, 401, 401, 403, 400, 403, 204, 204]);
+    for (const r of answers) expect(r.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("a session whose person was deleted is not a live session: 401 and cleared cookies", async () => {
+    await t.db.execute(
+      sql`update people set deleted_at = clock_timestamp() where id = (select person_id from users where id = ${a.user}::uuid)`,
+    );
+    const res = await call("GET", { Cookie: a.cookie });
+    expect(res.status).toBe(401);
+    expect(cleared(res)).toEqual([CSRF_COOKIE, SESSION_COOKIE]);
+    expect((await call("GET", { Cookie: b.cookie })).status).toBe(200);
+  });
+});
+
 describe("wiring", () => {
   it("the routes do not exist without the session secret, and refuse a weak one", async () => {
     expect((await t.app.request("/v1/session")).status).toBe(404);

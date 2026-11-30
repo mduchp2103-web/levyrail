@@ -34,7 +34,6 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     registerSessionRoutes(app as unknown as Hono, {
       db: deps.db,
       sessionSecret: deps.session.sessionSecret,
-      ...(deps.logger === undefined ? {} : { logger: deps.logger }),
     });
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);

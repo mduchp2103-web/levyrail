@@ -25,7 +25,6 @@ export interface SessionDeps {
   readonly db: Db;
   /** `LEVYRAIL_SESSION_SECRET`, at least 32 bytes. */
   readonly sessionSecret: string;
-  readonly logger?: { error(message: string, error?: unknown): void };
 }
 
 export type SessionState =
@@ -90,7 +89,7 @@ export function unauthorized(state: SessionState): Response {
  * 9457 shape as `problem()`, so nothing changes for a client when they move there.
  */
 function localProblem(
-  code: "csrf_failed" | "ambiguous_credentials",
+  code: "csrf_failed" | "ambiguous_credentials" | "session_required",
   status: number,
   title: string,
 ) {
@@ -107,16 +106,30 @@ export const ambiguousCredentials = () =>
     "Send either a session cookie or an API key, not both",
   );
 
+export const sessionRequired = () =>
+  localProblem("session_required", 403, "This route needs a signed-in user, not an API key");
+
 /**
- * `GET /v1/session` and `DELETE /v1/session` (ADR-005 §2.3). Both are for the dashboard: an
- * `Authorization` header next to the cookie is refused (one credential per request).
+ * These routes are session only (ADR-005 §2.12). An `Authorization` header next to a session
+ * cookie is two credentials → 400; an `Authorization` header alone is a key on a session-only
+ * route → 403 `session_required`. Null: go on.
+ */
+function refuseKey(c: Context): Response | null {
+  if (c.req.header("Authorization") === undefined) return null;
+  return namesSessionCookie(c.req.header("Cookie")) ? ambiguousCredentials() : sessionRequired();
+}
+
+/**
+ * `GET /v1/session` and `DELETE /v1/session` (ADR-005 §2.3). Both are for the dashboard and
+ * take the session cookie only (`refuseKey`).
  */
 export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
   if (Buffer.byteLength(deps.sessionSecret, "utf8") < 32)
     throw new RangeError("LEVYRAIL_SESSION_SECRET must be at least 32 bytes");
 
   app.get("/v1/session", async (c) => {
-    if (c.req.header("Authorization") !== undefined) return ambiguousCredentials();
+    const refused = refuseKey(c);
+    if (refused !== null) return refused;
     const state = await readSession(deps, c);
     if (state.kind !== "active") return unauthorized(state);
     const { session } = state;
@@ -146,7 +159,8 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
   });
 
   app.delete("/v1/session", async (c) => {
-    if (c.req.header("Authorization") !== undefined) return ambiguousCredentials();
+    const refused = refuseKey(c);
+    if (refused !== null) return refused;
     const state = await readSession(deps, c);
     // Signing out of nothing is done already: 204 and cleared cookies, never an error that
     // would tell a live session from a dead one.
