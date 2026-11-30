@@ -111,7 +111,12 @@ describe("the OpenAPI document", () => {
       }
     };
     for (const name of responses)
-      if (V1.test(name) && !/^(Open|Propose|Cancel|Decision|ActionStatusResponse)/.test(name))
+      if (
+        V1.test(name) &&
+        !/^(OpenWorkflowRequest|ProposeActionRequest|CancelActionRequest|DecisionRequest|ActionStatusResponse)/.test(
+          name,
+        )
+      )
         open(schemaOf(name), name);
   });
 

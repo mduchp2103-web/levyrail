@@ -261,6 +261,9 @@ const PROBLEM: Json = {
   },
 };
 
+/** A response of the implemented routes, open like every response (spec §1.5, §1.9). */
+export const openResponse = (name: string, schema: Json): Json => open(schema, name) as Json;
+
 export const v1Schemas = (): Record<string, unknown> => {
   const requests = Object.fromEntries(
     Object.entries(REQUESTS).map(([n, s]) => [n, withRefs(n, s, "request")]),

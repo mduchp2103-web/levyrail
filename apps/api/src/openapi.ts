@@ -11,7 +11,7 @@ import {
   ProposeActionResponse,
 } from "@levyrail/contracts";
 import { z } from "zod";
-import { v1Paths, v1Schemas } from "./openapi-v1.js";
+import { openResponse, v1Paths, v1Schemas } from "./openapi-v1.js";
 
 const schema = (s: z.ZodType): Record<string, unknown> => {
   const out = z.toJSONSchema(s, {
@@ -69,13 +69,17 @@ export function buildOpenApi(): Record<string, unknown> {
         ActionReceipt: schema(ActionReceipt),
         // the managed demo: internal, so the public projection can drop them (spec §0)
         OpenWorkflowRequest: internal(schema(OpenWorkflowRequest)),
-        OpenWorkflowResponse: internal(schema(OpenWorkflowResponse)),
+        OpenWorkflowResponse: internal(
+          openResponse("OpenWorkflowResponse", schema(OpenWorkflowResponse)),
+        ),
         ProposeActionRequest: internal(schema(ProposeActionRequest)),
-        ProposeActionResponse: internal(schema(ProposeActionResponse)),
+        ProposeActionResponse: internal(
+          openResponse("ProposeActionResponse", schema(ProposeActionResponse)),
+        ),
         CancelActionRequest: schema(CancelActionRequest),
-        CancelActionResponse: schema(CancelActionResponse),
+        CancelActionResponse: openResponse("CancelActionResponse", schema(CancelActionResponse)),
         DecisionRequest: schema(DecisionRequest),
-        DecisionResponse: schema(DecisionResponse),
+        DecisionResponse: openResponse("DecisionResponse", schema(DecisionResponse)),
         ...v1Schemas(),
       },
     },
