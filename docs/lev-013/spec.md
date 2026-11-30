@@ -326,3 +326,84 @@ As ADR-006 §2.4: `prepare` → the existing normalisation and `levyrail.cms_pub
 resolves the adapter from the registry instead of importing the WordPress package. No test
 file of LEV-002 or LEV-003 is edited; ADR-006 §5 item 7 (the timeout case through the registry
 ends with a write counter of 1) is a new test.
+
+Two PRs (written out 30/11, before any code): **A4.4a** the adapter in `packages/actions-core`
+(no worker change), **A4.4b** the worker resolves it from the registry (`core`).
+
+### 6.1 A4.4a — the adapter (`packages/actions-core/src/adapters/cms-publish.ts`)
+
+`cmsPublishAdapter`: types `["cms.publish_post"]`, modes `["managed"]`, capabilities
+`{ execute: true, observe: true, verify: true, report_cost: false }`.
+
+- **`prepare(payload)`** — closed shape `{ site_id, post_id, draft_version, title, content }`,
+  all non-empty strings (`site_id` a UUID). Returns `payload_schema: "levyrail.cms_publish.v1"`,
+  the payload with `title` and `content` through `normalizeText` (the same function
+  `cmsPublishSnapshot` uses), and `target: null` (the site's address is not part of the
+  approved snapshot; see the note below). Closed codes: `unknown_field`, `missing_field`,
+  `invalid_field`. The adapter does not build the snapshot: the propose code keeps calling
+  `cmsPublishSnapshot`, and a test proves that for the same input the prepared `title` and
+  `content` are exactly the snapshot's.
+- **`estimate`** → `{ state: "not_applicable", note: "no_per_publish_fee" }`, whatever was
+  declared.
+- **`verification_plan(snapshot)`** → `rest_readback` then `public_url` for a
+  `levyrail.cms_publish.v1` snapshot (params: `{ post_id }` and `{}`); `[]` for anything else.
+- **Ports** (typed, checked at run time): `{ cms_site: CmsSiteRef, cms_writer: CmsWriter,
+cms_reader: CmsReader }`. The site (base URL and `credentialRef`) is read by the worker from
+  the stored action's site, never from a request (rules 2, 16).
+- **`execute(ctx)`** — exactly one `cms_writer.publishPost(site, { postId, title, content })`
+  with the snapshot's fields, never a second call (rule 5):
+  - `succeeded` → `{ kind: "succeeded", external_action_id: <post id> }`;
+  - `failed` → `{ kind: "failed", code: <errorClass> }`;
+  - `unknown` → `{ kind: "unknown", code: <reason> }`;
+  - the writer throws → `{ kind: "unknown", code: "adapter_error" }` (only the writer can prove
+    nothing was written; as the worker does today);
+  - a snapshot of another schema or a missing port → `{ kind: "failed", code:
+"adapter_misconfigured" }` **before** any call (nothing was sent, so `failed` is true).
+- **`observe_result(ctx)`** — one `cms_reader.readPost`; it throws → `{ kind: "inconclusive",
+code: "read_failed" }`. Otherwise `present` when the post's status is `publish` and
+  `cmsContentHash(title, content)` equals the snapshot's, else `not_seen`. Evidence holds
+  `post_id`, `status`, `version`, `content_hash` only: no URL, no text, no header.
+- **`detail` (interface change, additive).** `ExecuteResult` and `ObserveResult` gain an
+  optional `readonly detail?: unknown`: the adapter's own full result (`CmsWriteResult`,
+  `CmsPost`) for **its own attempt record** — ADR-006 §2.4 keeps `publish_attempts` as the
+  attempt record of this adapter, and `recordDispatchOutcome` / `recordReconcile` need the
+  full result to behave exactly as today. `detail` is never stored generically, never hashed and
+  never shown; a generic caller ignores it.
+
+Note for A6.2 (policy): with `target: null`, a `target` condition cannot be evaluated for
+`cms.publish_post` (it is read against the caller). Whether the propose code may give the
+evaluator the stored site's host as the target is decided with A6.2, not here.
+
+Tests (`packages/actions-core/test/cms-publish.test.ts`, fake ports that count calls):
+
+1. `prepare`: the closed shape; each missing, unknown and wrong-typed field gets its code;
+   normalisation equals `cmsPublishSnapshot`'s for NFC/NFD and CR/LF inputs.
+2. `estimate` is `not_applicable` with and without a declared figure.
+3. Plan: the two checks in order for the CMS snapshot; empty for a `levyrail.action.v1`
+   snapshot; `effectiveCapabilities` follows.
+4. `execute`: each writer result maps as above with `detail` the writer's own object; the
+   writer is called exactly once in every case, with the snapshot's post id, title and content
+   and the port's site; a throwing writer → `unknown` / `adapter_error`, one call.
+5. Misconfiguration (other snapshot schema, each port missing) → `failed` /
+   `adapter_misconfigured`, **zero** writer calls.
+6. `observe_result`: present, not seen (other content; status not `publish`), inconclusive
+   (reader throws); evidence has exactly the four keys; the reader is called once and the
+   writer never.
+7. Registry: `createRegistry([cmsPublishAdapter, …])` resolves `cms.publish_post` for
+   `managed` and refuses it for `delegated`.
+
+### 6.2 A4.4b — the worker resolves the adapter (`apps/worker`, `core`)
+
+- `WorkerDeps` gains `registry` (default: the three built-in adapters). `runDispatch` resolves
+  the adapter of the stored action's type for `managed`; no adapter, or one without `execute`,
+  ends the run **before** the attempt is recorded and before any write (the action is not
+  dispatched; the job is reported `skipped`).
+- The phases do not change (ADR-001a, ADR-001c): D1 read → T1 attempt committed → claim
+  re-check → **`adapter.execute`** (no transaction open) → T2 `recordDispatchOutcome` with the
+  adapter's `detail`. `runReconcile` calls `adapter.observe_result` and passes `detail` (the
+  post, or null when inconclusive) to `recordReconcile`. Leases, fencing and the reconcile
+  schedule are untouched.
+- New tests only: ADR-006 §5 item 7 (a write that times out, through the registry: the fake's
+  write counter ends at 1 and the action is `UNKNOWN`); a registry without the CMS adapter →
+  zero writes, no attempt row; two tenants and two sites through the registry, each site's
+  writer called with its own site. Every LEV-002 and LEV-003 test file passes unedited.
