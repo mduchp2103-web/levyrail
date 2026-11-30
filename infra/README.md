@@ -82,3 +82,17 @@ Compose starts `postgres`, runs `migrate` to completion, then starts `worker`; b
 with `tsx` (the repository has no build step) and run as the unprivileged `node` user. Supply CMS
 credentials through the server credential resolver using distinct references for each site.
 The development CA is mounted from the host, never copied into an image.
+
+## Demo seed
+
+`infra/seed/seed.ts` creates the internal demo client **EuroVN** and a sample workspace from
+`infra/seed/demo.json`, idempotently and in one transaction, as the owner role (it is the second
+command of the release job, `levyrail-migrate`). It only inserts: a name, a budget or a site address
+already in the database is never changed, a draft that a workflow holds is never freed, and the
+manifest's keys are immutable. A site's address and draft post ids come from the variables the
+manifest names (`LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS`); a site without them is skipped,
+and an address that differs from the one already seeded is refused. It runs only with
+`LEVYRAIL_SEED_DEMO=true`. The seeded users have no `person_id`, so nobody can sign in as them by
+magic link; a demo sign-in uses an address of its own, which creates a provisioned workspace.
+Locally, after `docker compose --profile action-control up -d migrate`:
+`docker compose --profile action-control run --rm -e LEVYRAIL_SEED_DEMO=true migrate tsx infra/seed/seed.ts`.
