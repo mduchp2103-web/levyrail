@@ -82,7 +82,7 @@ function siteTarget(baseUrl: string): ActionTarget | null {
  * docs/lev-012/spec-policy-wiring.md): REQUIRE_APPROVAL leaves it PENDING as before; ALLOW
  * writes the authorization and QUEUED events (actor system, source policy) and the dispatch
  * job an approval would write; DENY writes the DENIED event, which closes it. The policy clock
- * is the database's. A version published between the read and the insert makes the code decide
+ * is the database's (`clock_timestamp()`). A version published between the read and the insert makes the code decide
  * again once; a second one is `policy_changed`.
  * Run inside `withOrg` (READ COMMITTED).
  */
@@ -173,10 +173,14 @@ export async function proposeAction(
   const attempt = (): Promise<PolicyResult> =>
     db.transaction(async (tx) => {
       const version = await latestPolicyVersion(tx, principal.orgId);
-      // The policy clock is the database's, never the API server's or a request field.
-      const clock: unknown = await tx.execute(sql`select now() as now`);
+      // The policy clock is the database's at this moment (not the start of a transaction
+      // that waited for the CMS read), never the API server's or a request field. Read as a
+      // number: a timestamp's text depends on the session's DateStyle and TimeZone (#374).
+      const clock: unknown = await tx.execute(
+        sql`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`,
+      );
       const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
-      const dbNow = new Date((rows[0] as { now: string | Date }).now);
+      const dbNow = new Date(Number((rows[0] as { ms: number | string }).ms));
       const result = evaluatePolicy(version?.document ?? null, {
         action_type: "cms.publish_post",
         estimate: { state: "not_applicable", note: "no_per_publish_fee" },
@@ -265,10 +269,11 @@ export async function proposeAction(
       result = await attempt();
     }
   } catch (e) {
-    if (e instanceof PolicyMoved)
-      throw new ActionError("policy_changed", "the policy changed during the proposal; try again");
+    // A concurrent proposal with the same key may have committed meanwhile: that is the answer.
     const again = await replay();
     if (again !== undefined) return again;
+    if (e instanceof PolicyMoved)
+      throw new ActionError("policy_changed", "the policy changed during the proposal; try again");
     throw e;
   }
   return { actionId: id, snapshotHash: hash, created: true, decision: result.decision };

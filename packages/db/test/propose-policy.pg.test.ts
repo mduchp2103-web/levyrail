@@ -3,7 +3,7 @@
 // sites for A, an agency P with its client C.
 import type { CmsPost, CmsReader } from "@levyrail/contracts";
 import { eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   ActionError,
   type Db,
@@ -71,7 +71,7 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
         .values({
           orgId: ten.A.org,
           kind: "wordpress",
-          baseUrl: "https://second.example/blog",
+          baseUrl: "https://Second.Example:8443/blog",
           credentialRef: "WP_DEMO",
         })
         .returning();
@@ -99,9 +99,10 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
   const propose = (
     k: K,
     key = `k-${String(++n)}`,
-    o: { site?: string; now?: Date; wrap?: (tx: Db) => Db } = {},
+    o: { site?: string; now?: Date; wrap?: (tx: Db) => Db; session?: string[] } = {},
   ) =>
     withOrg(app, ten[k].org, async (tx) => {
+      for (const q of o.session ?? []) await tx.execute(sql.raw(q));
       const p = { orgId: ten[k].org, agentId: ten[k].agent };
       const w = await openWorkflow(
         tx,
@@ -206,6 +207,13 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
     });
     expect(s.ap).toHaveLength(0);
     expect(s.js.map((j) => [j.kind, j.status])).toEqual([["dispatch", "queued"]]);
+    // Event and job times are the caller's `now`, as for an approval; only the policy window
+    // is read on the database clock.
+    expect([...s.ev.map((e) => e.occurredAt.getTime()), s.js[0]?.runAfter.getTime()]).toEqual([
+      T0.getTime(),
+      T0.getTime(),
+      T0.getTime(),
+    ]);
     await expect(approve("A", r.actionId, r.snapshotHash)).rejects.toMatchObject({
       code: "not_pending",
     });
@@ -310,12 +318,22 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
     ]);
     expect((await propose("A")).decision).toBe("ALLOW");
     expect((await propose("A", undefined, { site: siteA2 })).decision).toBe("REQUIRE_APPROVAL");
+    // The second site's stored URL has an upper-case host and a port: a host rule still sees it.
+    await publish("A", [
+      {
+        id: "site-two",
+        effect: "ALLOW",
+        when: { action_type: ["cms.*"], target: { hosts: ["second.example"] } },
+      },
+    ]);
+    expect((await propose("A", undefined, { site: siteA2 })).decision).toBe("ALLOW");
+    expect((await propose("A")).decision).toBe("REQUIRE_APPROVAL");
     await publish("A", [
       ALLOW_CMS,
       {
         id: "no-blog",
         effect: "DENY",
-        when: { target: { url_prefixes: ["https://second.example/blog"] } },
+        when: { target: { url_prefixes: ["https://second.example:8443/blog"] } },
       },
     ]);
     expect((await propose("A")).decision).toBe("ALLOW");
@@ -338,6 +356,22 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
     await publish("A", [windowRule(hh(-1), hh(2))]);
     for (const now of [T0, new Date(T0.getTime() + 12 * 3_600_000)])
       expect((await propose("A", undefined, { now })).decision).toBe("ALLOW");
+    // The clock is read as a number, so a session with another DateStyle and TimeZone decides
+    // the same (issue #374; independent review).
+    expect(
+      (
+        await propose("A", undefined, {
+          session: ["set local datestyle = 'German, DMY'", "set local timezone = 'Asia/Tokyo'"],
+        })
+      ).decision,
+    ).toBe("ALLOW");
+    // Not the server's clock either: with this process twelve hours ahead, still the database's.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 12 * 3_600_000 });
+    try {
+      expect((await propose("A")).decision).toBe("ALLOW");
+    } finally {
+      vi.useRealTimers();
+    }
     // The database's hour is outside [h+3, h+6): not allowed, for a caller clock inside it too.
     await publish("A", [windowRule(hh(3), hh(6))]);
     const inside = new Date();
@@ -350,6 +384,8 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
     await publish("B", [ALLOW_CMS]);
     // Publishes a new version for B on another connection each time the propose code, having
     // read the policy, asks the database for its clock: the insert then names a stale version.
+    // (This relies on the clock read being the only raw `execute` between the policy read and
+    // the insert; if that changes, the "always wins" half below goes red.)
     let publishes = 0;
     const racing =
       (times: number, rules: Rule[]) =>
@@ -408,6 +444,13 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
         sql`select (select count(*) from actions)::text as a, (select count(*) from action_events)::text as e, (select count(*) from jobs)::text as j`,
       ),
     ).toEqual(before);
+    // The same key proposed four times at once under ALLOW: one action, one job, one answer.
+    const same = await Promise.all(Array.from({ length: 4 }, () => propose("B", "same-key")));
+    expect(new Set(same.map((x) => x.actionId)).size).toBe(1);
+    expect(same.filter((x) => x.created)).toHaveLength(1);
+    expect(same.map((x) => x.decision)).toEqual(["ALLOW", "ALLOW", "ALLOW", "ALLOW"]);
+    const one = await state(same[0]?.actionId ?? "");
+    expect([one.ev.length, one.js.length]).toEqual([2, 1]);
     // Concurrent proposals under one version all carry it.
     const v = await head();
     const many = await Promise.all(Array.from({ length: 6 }, () => propose("B")));
