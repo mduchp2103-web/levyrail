@@ -28,17 +28,27 @@ export interface PlannedCheck {
   readonly params: Json;
 }
 
+/**
+ * `detail`, on a result: the adapter's own full result, for the adapter's own attempt record
+ * only (ADR-006 §2.4: `publish_attempts` stays the record of the WordPress adapter). It is never
+ * stored generically, never hashed and never shown; generic code ignores it.
+ */
 export type ExecuteResult =
-  | { readonly kind: "succeeded"; readonly external_action_id?: string }
+  | { readonly kind: "succeeded"; readonly external_action_id?: string; readonly detail?: unknown }
   /** Certainly not applied. */
-  | { readonly kind: "failed"; readonly code: string }
+  | { readonly kind: "failed"; readonly code: string; readonly detail?: unknown }
   /** May have been applied (hard rule 5: never resent). */
-  | { readonly kind: "unknown"; readonly code: string };
+  | { readonly kind: "unknown"; readonly code: string; readonly detail?: unknown };
 
 export type ObserveResult =
-  | { readonly kind: "present"; readonly evidence: Json; readonly external_action_id?: string }
+  | {
+      readonly kind: "present";
+      readonly evidence: Json;
+      readonly external_action_id?: string;
+      readonly detail?: unknown;
+    }
   /** Never proves that nothing was written (ADR-001c §1). */
-  | { readonly kind: "not_seen"; readonly evidence: Json }
+  | { readonly kind: "not_seen"; readonly evidence: Json; readonly detail?: unknown }
   | { readonly kind: "inconclusive"; readonly code: string };
 
 export type ReportedCost =

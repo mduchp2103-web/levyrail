@@ -184,12 +184,28 @@ SDKs implement exactly this rule.
 After the freeze, allowed: a new endpoint; a new **optional** request field; a new response
 field. Not allowed without `/v2`: removing or renaming a path, method, field or enum value;
 adding an enum value; making an optional request field required; changing a type, a format, the
-meaning of a status or of a field, or the set of status codes of an operation. A PR that touches
-the contract after 8 December carries the label `api-v1-freeze`.
+meaning of a status or of a field, or the set of status codes of an operation. There is no label
+for a PR that touches the contract after 8 December: the check below fails a forbidden change, and
+an allowed one needs nothing (founder, 30/11, issue #278 question 10).
 
-**Open sets.** An enum cannot grow after the freeze, so five sets are open from the start: the
-problem `code`, the cost-line `kind`, the cost `basis`, the verification `check` and the action
-`type`. Their documented values are listed, a new value is **not** a breaking change, and a client
+**How the freeze is checked.** At the tag, `apps/api/openapi.json` is copied to
+`apps/api/openapi.v1.frozen.json`. From then on `tests/contract/freeze.test.ts` compares the
+current document with that copy (`breakingChanges` in `tests/contract/freeze.ts`) and fails on
+anything the rules above forbid: a removed path, method, field or enum value, a new required
+request field, a field a response no longer always has, a type, format or limit that changed in the
+direction a client depends on, a new status code, a changed scope, a security scheme that is
+removed or sends the credential another way (`type`, `scheme`, `in`, `name`), and a response header
+that is removed, changes type or is no longer always present. It judges each schema in the
+direction it is used (a request may accept more, never less; a response may send more, never
+less), so a new optional request field and a new response field pass. Only a `planned` operation
+may become `implemented`. The checker reads only `$ref` into `#/components/schemas`: any other
+reference (a shared response, parameter, header or request body), or a reference to a schema that is
+not in the document, makes it stop with an error instead of reading the target as empty; the
+document is written out in full until the checker is extended.
+
+**Open sets.** An enum cannot grow after the freeze, so six sets are open from the start: the
+problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`
+and the action `type`. Their documented values are listed, a new value is **not** a breaking change, and a client
 treats a value it does not know as "unknown" and never fails on it. In OpenAPI they are plain
 strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
 `execution_mode`, scopes) is closed.
@@ -285,26 +301,39 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
 3. **Money:** every amount is a tagged object — `known` (`amount_micros`, `basis`), `pending`
    (no amount; optional `reserved_micros`) or `not_applicable` (`note`). `cost.total` is `pending`
    as soon as one line is pending. Pending is never `"0"`.
-4. **Events are append-only:** `events[]` in `seq` order, each with `axis`, `from`, `to`, `actor`
-   (`kind`: `user`, `agent`, `system`), `source`, `reason`, `occurred_at`. A later receipt is the
-   earlier one plus events.
-5. **Approver identity** is `{user_id, display_name}` of the person who decided.
+4. **Events are append-only:** `events[]` numbered `seq` 1, 2, 3 with none missing, each with
+   `axis`, `from`, `to`, `actor` (`kind`: `user`, `agent`, `system`), `source`, `reason`,
+   `occurred_at`. On each axis the events go from its first status (`PENDING`, `NOT_STARTED`,
+   `NOT_CHECKED`) one after the other, each leaving the status the previous one reached, to the
+   status the receipt shows. A later receipt is the earlier one plus events. The events are a
+   **history the database accepted** (rule 15): a receipt whose events tell another one is refused.
+5. **Approver identity** is `{user_id, display_name}` of the person who decided. `display_name`
+   is `null` when the stored name is not text a reader can be shown (rule 9).
 6. **The decision and the person.** `receipt_id` is `rcpt_` and the action id. An action is `DENIED`
    exactly when `policy.decision` is `DENY`; an `ALLOW` or a `DENY` has no approval (it was decided
    without a person); an approval is of **this** snapshot (`approval.snapshot_hash` equals
    `snapshot.hash`, hard rule 4). With no policy, `policy` is `{ "version": null, "decision":
 "REQUIRE_APPROVAL", "matched_rules": [], "document_hash": null, "reason": "no_policy" }`.
-7. **Verification rests on stored evidence.** `VERIFIED` has at least one result and every result is
-   a `pass`; `FAILED` has a `fail`; `UNKNOWN` has none; `NOT_CHECKED` has no result. The evidence
-   level follows the three axes as in §3.1 (`verified` only for a `VERIFIED` action that
-   `SUCCEEDED`). The evidence of `rest_readback`, `public_url` and `http_check` is typed; an
+7. **Verification rests on stored evidence.** `VERIFIED` is every planned check passed, with no
+   other result of a planned check and no `fail` anywhere (rule 13); `FAILED` has a `fail`;
+   `NOT_CHECKED` has no result. The evidence level follows the three axes as in §3.1 (`verified`
+   only for a `VERIFIED` action that `SUCCEEDED`), and `observed` or `self_reported` follows who
+   moved the execution to its outcome (rule 12). The evidence of `rest_readback`, `public_url` and
+   `http_check` is typed (a check this contract has no evidence type for is refused: the server
+   fails closed, and a new check ships with its type in the same release); an
    `http_check` is a `pass` only with no error and every declared expectation met, and a `fail`
    only with the expected status and a declared body check that did not match
    (docs/lev-013/spec.md §5).
 8. **The mode shapes the receipt.** A delegated action has no workflow and no dispatch attempts; a
    managed one has no customer report and no token; a CMS target means managed.
-9. **Events** are in `seq` order, each by an actor of kind `user`, `agent` or `system`; an event of
-   a `user` names the user.
+9. **Events** are each by an actor of kind `user`, `agent` or `system`; an event of a `user` names
+   the user. A `reason` and a person's `display_name` are text a reader sees as it is stored (no
+   control character, no bidirectional override, not blank). A stored value that is not such text
+   is shown as `null`, never copied and never a reason to refuse the whole receipt (events are
+   append-only, so the row cannot be repaired). `source` and `snapshot.schema` are names the server
+   gives (lower-case ASCII), and
+   a CMS post id is printable ASCII without a space (its `draft_version`, the site's own text, may
+   have spaces).
 10. **What authorizes, and what an authorization lets happen** (ADR-008 §2.2, migration 0028).
     `AUTHORIZED` (and `INVALIDATED`, which follows it) rests on an `approve` approval of this
     snapshot when the policy said `REQUIRE_APPROVAL`, and on **no** approval when it said `ALLOW`.
@@ -313,27 +342,92 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     by a rule, so `matched_rules` names at least one. A stored policy version that could not be
     read is a `DENY` with `reason: "policy_unreadable"` and no rule. An action executes
     (`DISPATCHING`, `SUCCEEDED`, `FAILED`, `UNKNOWN`) only while it is `AUTHORIZED`.
-11. **Nothing is closed or held that is not.** `execution.closed_at` is `null` while the action is
-    `PENDING` or `AUTHORIZED` and has no outcome. An action that was denied, rejected, expired,
-    cancelled or invalidated before it ran has no cost line that holds money (`RESERVED`,
+11. **Nothing is closed or held that is not.** `execution.closed_at` is set exactly when execution
+    is `SUCCEEDED` or `FAILED`, or the action ended before it started (`NOT_STARTED` and `DENIED`,
+    `REJECTED`, `EXPIRED`, `CANCELLED` or `INVALIDATED`); it is never set while the outcome is
+    `UNKNOWN` or the action is open. While execution is `UNKNOWN` exactly one of
+    `reconciliation_pending` and `manual_check_required` is true, and neither is true otherwise.
+    Only a managed action is `QUEUED`, while `AUTHORIZED` or withdrawn after (`INVALIDATED`,
+    `CANCELLED`, `EXPIRED`). A managed action has **one attempt, number 1, exactly when it was
+    dispatched** (the attempt is recorded as execution enters `DISPATCHING`, hard rule 5), and its
+    `outcome` is the one the dispatch recorded: `null` while it runs and when the worker was lost
+    before it could record one. There is never a second attempt. An action that was denied, rejected,
+    expired, cancelled or invalidated before it ran has no cost line that holds money (`RESERVED`,
     `PENDING`): its hold was released or never taken.
 12. **The customer's report.** A delegated action that has started has its `token`, which is issued
     as it starts, and a `report` is made with it. A report that is not late says the outcome the
     status shows (`succeeded` is `SUCCEEDED`, `failed` is `FAILED`; an `unknown` stays `UNKNOWN`
-    until a person settles it, §4.7), and its evidence level is never `observed`: Levyrail did not
-    see it.
+    until a person settles it, §4.7, or Levyrail's own read-back finds the effect, ADR-007 §2.4),
+    and the report redeems the token. A report is the customer's word, so the evidence level is
+    never null beside it. A report on time is the event that left `DISPATCHING` (source `report`) and
+    says the same outcome; a late one concludes nothing: at most it is the event that left
+    `DISPATCHING` for `UNKNOWN`, when it arrived before the expiry was recorded (ADR-007 §2.5). **Who saw the outcome** is the source of the last execution event
+    (`action_evidence_level` of migration 0024, first rule that applies): `verified`; `observed`
+    when the outcome is `SUCCEEDED` or `FAILED` and the source is Levyrail's own (`dispatch`,
+    `reconcile`); `self_reported` when it is the customer's `report` or a person's `operator`
+    decision, or a late report exists beside an outcome nobody else saw; otherwise `null` (an
+    `UNKNOWN` outcome nobody reported has no level, whatever the mode). A
+    delegated action is never dispatched by Levyrail, so it is `observed` only when a read-back
+    turned an `UNKNOWN` into `SUCCEEDED` (source `reconcile`), never as `FAILED`.
 13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
-    `verification.planned_checks` lists the checks planned for what was approved (the two
-    WordPress checks for a managed action, those of the adapter's plan for a delegated one; empty:
-    the action cannot be verified). `VERIFIED` has a `pass` for each of them and no result that is
-    not a pass; a result is shown once. A `rest_readback` passes with no error and every check
-    true; a `public_url` with no error, a 2xx page, both markers true and an address class; an
+    `verification.planned_checks` lists the checks planned for what was approved (for a managed
+    WordPress action **exactly** `rest_readback` and `public_url`, whatever has been checked so
+    far; those of the adapter's plan for a delegated one; empty:
+    the action cannot be verified and its verification stays `NOT_CHECKED`). Any status other than
+    `NOT_CHECKED` cites at least one stored result. `VERIFIED` has a `pass` for each planned check,
+    no other result of a planned check, and no `fail` anywhere; a result of a check that was not
+    planned does not count towards it. `UNKNOWN` is never shown where `VERIFIED` is supported. A
+    result is shown once. A `rest_readback` passes with no error and every check true, and it
+    read **this** post back (`post_id` is the target's), `status` is `publish`, and the content
+    hash is the approved one (`content_hash` equals a non-null `expected_content_hash`); it fails
+    with no error and a check that is false. A `public_url` passes with no error, a 2xx page, both
+    markers true and an address class, and fails on a 2xx page whose markers are those of another
+    post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
     status was the expected one), a final URL and an address class, and each body check that was
-    declared and only those. The error of an `http_check` is a closed list with `unrecognised` for
-    a stored value this contract does not know.
+    declared and only those. A pass or a fail is **only of the check the approved snapshot
+    declared**: `snapshot.content` is the stored `levyrail.action.v1` snapshot (ADR-006 §2.8), and
+    for a `levyrail.http_request.v1` payload `evidence.url` equals
+    `content.payload.verification.url`, `evidence.expected.status` equals its `expect.status`, and
+    `expected.body_contains` / `expected.body_sha256` are true exactly when it declares them
+    (docs/lev-013/spec.md §4); a read of another page, or with other expectations, is not evidence
+    of this action. The plan of an action with a **generic** target is exactly `["http_check"]`
+    when its snapshot declares that check and empty otherwise; a WordPress read is never part of
+    it. The error of an `http_check` is a closed list with
+    `unrecognised` for a stored value this contract does not know. Two bindings are **not** in the
+    schema, because the receipt does not carry what they need: the `rest_readback` content hash is
+    compared with the evidence's own `expected_content_hash`, which the worker computes from the
+    approved snapshot (the receipt's `snapshot.hash` is the hash of the whole snapshot, another
+    value), and a `public_url` read is of the site's address, which a `cms_post` target names only
+    by `site_id`. Both are the verifier's duty and are tested there.
 14. **Times are UTC** everywhere in an answer, the evidence's included; the kind of target says the
     type of the action (a CMS post is `cms.publish_post`).
+15. **The events are replayed, the three axes together** (migrations 0028 and 0031, ADR-001c §1,
+    ADR-007 §2.3 to §2.5; hard rules 4, 5 and 6). Each event is a step the database allows in the
+    state the axes were in at that moment:
+    - _authorization._ `PENDING → AUTHORIZED` by source `policy` only for an `ALLOW`, by the
+      system, as the first authorization event; by any other source only for a
+      `REQUIRE_APPROVAL`, by the `user` of the `approve` approval shown. `PENDING → REJECTED` is
+      by the `user` of the `reject` approval; an action with an approval never goes
+      `PENDING → EXPIRED | CANCELLED` (an approve row is written with its `AUTHORIZED` event). `PENDING → DENIED` only
+      by source `policy`, by the system, for a `DENY`. `PENDING → REJECTED | EXPIRED | CANCELLED`
+      only for a `REQUIRE_APPROVAL`. `AUTHORIZED → INVALIDATED | CANCELLED | EXPIRED` only while
+      execution is `NOT_STARTED` or `QUEUED`. Nothing else: no status is left twice.
+    - _execution, managed._ `NOT_STARTED → QUEUED` (only an action whose target is a CMS post)
+      and `QUEUED → DISPATCHING` (source `dispatch`) only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
+UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was lost).
+    - _execution, delegated._ `NOT_STARTED → DISPATCHING` by source `token` only while
+      `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report`, or
+      `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report) or by a late
+      `report`. The two
+      source names `token` and `token_expiry` are C3 proposals until C1's slice S4 writes them.
+    - _leaving `UNKNOWN`_ (never a second attempt, a timer, a late report or a new token):
+      `→ SUCCEEDED` by source `reconcile` (a read-back found the effect); `→ FAILED` by source
+      `operator`, a `user`, reason `confirmed_not_written`; and, delegated only, `→ SUCCEEDED` by
+      source `operator`, a `user`, reason `confirmed_executed`.
+    - _verification._ `→ VERIFIED | FAILED | UNKNOWN` only while execution is `SUCCEEDED`.
+    - _closed._ Once execution is `SUCCEEDED` or `FAILED`, or the action ended before it started
+      (rule 11), only verification events follow.
 
 Additions for delegated mode (`execution_mode`, `evidence_level`, `policy`, the four cost
 values, nullable site and post) are in §4.9.
@@ -611,6 +705,11 @@ carries a `scope` member, `global`, `org` or `api_key`, and never a reason); iss
 revoked and their actions reach `UNKNOWN` (`token_revoked`); result reports are **still
 accepted**; approve, reject, cancel and every read are unchanged (ADR-008 §2.5).
 
+A locked account (ADR-005 §2.4) is the org kill switch set by the operator, and it answers differently:
+`403 account_locked` on every route for every key and session (§6.1), not `kill_switch_active`.
+A switch a tenant sets itself blocks propose and token requests only, as above; it never locks the
+account.
+
 - `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
   `{ "scope": "org" | "api_key", "api_key_id"?: uuid | null, "state": "on" | "off", "reason": string }`
   → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
@@ -652,15 +751,15 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 
 `GET /v1/actions/{id}` and the receipt gain, as new response fields:
 
-| Field            | Where                | Values                                                                                                                                           |
-| ---------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `execution_mode` | status, receipt      | `managed`, `delegated`                                                                                                                           |
-| `evidence_level` | status, receipt      | `null`, `self_reported`, `observed`, `verified` (ADR-007 §2.8)                                                                                   |
-| `policy`         | receipt              | `{ version, decision, matched_rules, document_hash }`; `version: null`, reason `no_policy`                                                       |
-| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `external_action_id`, `reported_at`; `null` before one                                                 |
-| `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; `null` before one                                     |
-| `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                       |
-| `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object |
+| Field            | Where                | Values                                                                                                                                                                                           |
+| ---------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `execution_mode` | status, receipt      | `managed`, `delegated`                                                                                                                                                                           |
+| `evidence_level` | status, receipt      | `null`, `self_reported`, `observed`, `verified` (ADR-007 §2.8)                                                                                                                                   |
+| `policy`         | receipt              | `{ version, decision, matched_rules, document_hash, reason? }`; `version: null` and `reason: "no_policy"` with no policy, `reason: "policy_unreadable"` for a stored version that cannot be read |
+| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `external_action_id`, `reported_at`; `null` before one                                                                                                 |
+| `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; `null` before one                                                                                     |
+| `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                       |
+| `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                 |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -842,7 +941,11 @@ address (nothing reveals who asked). The e-mail carries a link whose token is in
 Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`. `email` is taken as
 typed: the server composes it (Unicode NFC), trims it, lower-cases it and composes it again (ADR-005
 §7.3), and then it has one `@` with text on both sides, no whitespace, control or invisible format
-character, and at most 254 bytes of UTF-8. `turnstile_token` is 1 to 2048 characters. The request
+character, and at most 254 bytes of UTF-8 (`normalizeEmail`, exported from `@levyrail/contracts`
+with these schemas, is the one implementation of those steps). `turnstile_token` is any string: a
+missing or non-string one is `400 validation_failed`, and every string, the empty one and one longer
+than 2048 characters included, goes to the human check, which answers `400 turnstile_failed` (an
+empty or oversized token is refused without calling the provider). The request
 is `application/json` only, at most 4 KiB, with exactly these two fields and no `Authorization`
 header.
 
@@ -887,7 +990,8 @@ live), and it is in no other answer.
 ### 6.5 Usage, daily quota and rate-limit headers
 
 `GET /v1/usage` — session or any key with `actions:read`:
-`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`.
+`{ "plan": "free", "day": "2026-12-10", "actions": { "limit", "used", "remaining", "resets_at" } }`;
+`plan` is an open label (`^[a-z][a-z0-9_]{0,63}$`) whose only value today is `free`.
 These are counts, not money: plain non-negative integers, with `remaining` equal to what is left of
 `limit` (never below 0) and `resets_at` the next UTC midnight after `day`. An action is counted when it is **created**, a replay or a refused
 body costs nothing, and a `DENY` decision counts. Over the limit, propose answers
@@ -915,13 +1019,13 @@ never selected, ineligible, dev-allowed or another tenant's: the **same generic 
 is built by copying an allowlist, never by deleting from the private receipt (proposal for the
 generic shape):
 
-| Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `schema`              | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `action_id`, `type`   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `snapshot.hash`       | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `target.host`         | The public host of the target, only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
-| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                       |
+| Field                 | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`              | `levyrail.public_receipt.v1`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `action_id`, `type`   |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `snapshot.hash`       | 64 hex                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `target.host`         | The public host of the target (without the port: a server that builds this answer from a target host that has one drops it, or leaves `target` out), only if the adapter names one **and** it is public: a name of at least two labels (at most 253 characters, no scheme, port or path) whose last label is not a number and not a local-only suffix (`localhost`, `local`, `internal`, `localdomain`, `lan`, `home`, `corp`, `intranet`, `test`, `invalid`, `example`), or a public IPv4 address in dotted-quad form (not private, loopback, link-local, shared, documentation, multicast or reserved). Otherwise `target` is left out; it is never `{}` |
+| `verification.checks` | `[{ "check", "result": "pass", "checked_at" }]`, public passing checks only, at least one and at most 50; `check` is a label as in `planned_checks` (`^[a-z][a-z0-9_]{0,63}$`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of

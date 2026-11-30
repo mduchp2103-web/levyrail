@@ -1,0 +1,20 @@
+{
+  "name": "@levyrail/infra",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deploy configuration of Levyrail (C7): images, compose, render.yaml, seed, backup, alerts. Only its tests are code.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "yaml": "^2.9.1"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "pg": "^8.23.1",
+    "tsx": "4.23.15"
+  }
+}

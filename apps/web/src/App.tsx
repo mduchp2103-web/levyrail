@@ -1,28 +1,283 @@
-import { useMemo, useState } from "react";
-import { createApiClient } from "./api.js";
-import { Callback, type SignedIn } from "./Callback.js";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActionDetail } from "./ActionDetail.js";
+import { ActionQueue } from "./ActionQueue.js";
+import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
+import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
+import { createSessionGuard, type Outcome } from "./session-guard.js";
+import { ApiKeys } from "./ApiKeys.js";
+import { createAccountApi, type AccountApi } from "./planned-account.js";
+import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
+import { ReceiptPage } from "./Receipt.js";
+import { createPlannedApi, type PlannedApi } from "./planned.js";
+import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
-import { turnstileCheck } from "./turnstile.js";
+import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 
-/** The routes of the scaffold. Onboarding, approvals and receipts arrive in the next PRs. */
-export function App() {
-  const api = useMemo(() => createApiClient(), []);
-  const [session, setSession] = useState<SignedIn | null>(null);
-  const path = window.location.pathname;
-  if (session !== null)
+const CHANNEL = "levyrail-session";
+
+type State =
+  | { readonly kind: "loading" }
+  | { readonly kind: "unreachable" }
+  | { readonly kind: "signed-out" }
+  | { readonly kind: "locked" }
+  | { readonly kind: "signed-in"; readonly session: SignedIn };
+
+export interface AppProps {
+  /** Tests pass their own; the browser uses same-origin fetch and the CSRF cookie. */
+  readonly client?: ApiClient;
+  readonly humanCheck?: HumanCheck;
+}
+
+/**
+ * Session and routes. Who is signed in is asked of the API on every load (`GET /v1/session`,
+ * ADR-005 §2.3): the browser keeps no session of its own. On sign-in, sign-out or a session that
+ * ended, the client scope is reset so an answer issued under the previous tenant is discarded,
+ * and the signed-in screens are remounted so nothing of that tenant stays on the page (ADR-002).
+ * Tabs share the session cookie: a sign-in or sign-out in another tab is announced on a
+ * BroadcastChannel and the session is asked again, also whenever the tab gets the focus back.
+ */
+export function App({ client, humanCheck }: AppProps) {
+  const base = useMemo(() => client ?? createApiClient(), [client]);
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const path = usePath();
+
+  const stateNow = useRef(state);
+  stateNow.current = state;
+  // One channel per tab: a channel does not hear its own messages, the other tabs do.
+  const channel = useRef<BroadcastChannel | null>(null);
+  const announce = useCallback(() => {
+    channel.current?.postMessage("changed"); // no data: every tab asks the API itself
+  }, []);
+
+  const end = useCallback(() => {
+    base.resetScope();
+    setState({ kind: "signed-out" });
+  }, [base]);
+  const loadLatest = useRef<(quiet?: boolean) => void>(() => undefined);
+  const guard = useMemo(
+    () =>
+      createSessionGuard(base, {
+        ended: end,
+        check: () => {
+          loadLatest.current(true);
+        },
+      }),
+    [base, end],
+  );
+  const api = guard.client;
+  const planned = useMemo(() => createPlannedApi(api), [api]);
+  const screens = useMemo(
+    () => ({ ...createLevyrailApi(api), ...planned, ...createAccountApi(api) }),
+    [api, planned],
+  );
+
+  /**
+   * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
+   * the guard holds every other request and answer until then, so nothing of another session
+   * can appear under this one's name.
+   */
+  const load = useCallback(
+    (quiet = false) => {
+      if (!quiet) setState({ kind: "loading" });
+      const found = guard.begin();
+      // Whatever happens below, the check ends, and it ends as "changed" unless the answer
+      // names the very user and org the page is showing.
+      let outcome: Outcome = "changed";
+      planned
+        .getSession()
+        .then(
+          (session) => {
+            if (!isSignedIn(session)) {
+              // Not an answer about the session: nothing is known, so nothing goes through.
+              guard.distrust();
+              if (!quiet) setState({ kind: "unreachable" });
+              return;
+            }
+            if ((session as { locked?: unknown }).locked === true) {
+              base.resetScope();
+              setState({ kind: "locked" });
+              return;
+            }
+            const now = stateNow.current;
+            if (
+              now.kind === "signed-in" &&
+              now.session.org.id === session.org.id &&
+              now.session.user.id === session.user.id
+            ) {
+              outcome = "same";
+              return;
+            }
+            // Another user or org than the page was showing: nothing of the previous one may stay.
+            base.resetScope();
+            setState({ kind: "signed-in", session });
+          },
+          (err: unknown) => {
+            // A 401 already ended the session in the guard.
+            if (!(err instanceof ApiProblem)) {
+              // No answer: the session is not confirmed, so the next request asks again first.
+              guard.distrust();
+              if (!quiet) setState((s) => (s.kind === "loading" ? { kind: "unreachable" } : s));
+            } else if (err.problem.code === "account_locked") {
+              base.resetScope();
+              setState({ kind: "locked" });
+            } else if (err.problem.status !== 401) {
+              guard.distrust();
+              if (!quiet) setState({ kind: "unreachable" });
+            }
+          },
+        )
+        .finally(() => {
+          found(outcome);
+        });
+    },
+    [base, guard, planned],
+  );
+  loadLatest.current = load;
+
+  // The callback page signs in by itself; asking first would only answer 401.
+  const signingIn = () =>
+    window.location.pathname === "/auth/callback" && window.location.hash.includes("token=");
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (signingIn()) setState({ kind: "signed-out" });
+    else load();
+  }, [load]);
+
+  useEffect(() => {
+    const recheck = () => {
+      const kind = stateNow.current.kind;
+      // Not the moment to ask (the first answer is on its way, this tab is signing in itself,
+      // or it is not shown): remembered, so the next request asks the session first.
+      if (kind === "loading" || signingIn() || document.visibilityState === "hidden") {
+        guard.distrust();
+        return;
+      }
+      load(kind === "signed-in");
+    };
+    const heard = (message: MessageEvent<unknown>) => {
+      // "changing": another tab is about to sign in; the cookie may change at any moment.
+      if (message.data === "changing") guard.distrust();
+      else recheck();
+    };
+    try {
+      channel.current = new BroadcastChannel(CHANNEL);
+      channel.current.addEventListener("message", heard);
+      if (signingIn()) channel.current.postMessage("changing");
+    } catch {
+      // No BroadcastChannel: the tab still asks again when it gets the focus back.
+    }
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      channel.current?.close();
+      channel.current = null;
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [guard, load]);
+
+  const signedIn = useCallback(
+    (session: SignedIn) => {
+      base.resetScope();
+      setSignOutFailed(false);
+      setState({ kind: "signed-in", session });
+      navigate("/", { replace: true }); // Back must not return to the used sign-in link
+      announce();
+    },
+    [announce, base],
+  );
+
+  async function signOut() {
+    setSignOutFailed(false);
+    try {
+      await planned.deleteSession();
+    } catch (err) {
+      if (!(err instanceof ApiProblem && err.problem.status === 401)) {
+        // Not confirmed by the server: the session may still be live, so do not pretend.
+        setSignOutFailed(true);
+        return;
+      }
+    }
+    end();
+    navigate("/", { replace: true });
+    announce();
+  }
+
+  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "unreachable")
     return (
       <main>
-        <p>
-          Signed in as {session.user.email} · {session.org.name}
-        </p>
+        <p role="alert">Could not reach Levyrail.</p>
+        <button
+          type="button"
+          onClick={() => {
+            load();
+          }}
+        >
+          Try again
+        </button>
       </main>
     );
-  if (path === "/auth/callback") return <Callback api={api} onSignedIn={setSession} />;
-  const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
+  if (state.kind === "locked")
+    return (
+      <main>
+        <p role="alert">This account is locked. Contact support.</p>
+      </main>
+    );
+  if (state.kind === "signed-out") {
+    if (path === "/auth/callback") return <Callback api={api} onSignedIn={signedIn} />;
+    const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
+    return (
+      <SignIn
+        api={api}
+        humanCheck={
+          humanCheck ?? turnstileCheck(() => document.getElementById("human-check"), siteKey)
+        }
+      />
+    );
+  }
+  const { session } = state;
   return (
-    <SignIn
-      api={api}
-      humanCheck={turnstileCheck(() => document.getElementById("human-check"), siteKey)}
-    />
+    <>
+      <header>
+        <Link to="/">Levyrail</Link>
+        <nav>
+          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>
+        </nav>
+        <span>
+          Signed in as {session.user.email} · {session.org.name}
+        </span>
+        <button type="button" onClick={() => void signOut()}>
+          Sign out
+        </button>
+        {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
+      </header>
+      {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
+      <main key={`${session.org.id}:${session.user.id}`}>{route(path, screens)}</main>
+    </>
+  );
+}
+
+/** More screens arrive in the next PRs (onboarding, keys, usage). */
+function route(path: string, api: LevyrailApi & PlannedApi & AccountApi): ReactNode {
+  if (path === "/") return <ActionQueue api={api} />;
+  if (path === "/keys") return <ApiKeys api={api} />;
+  const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
+  if (id !== undefined) {
+    try {
+      const actionId = decodeURIComponent(id);
+      if (receipt !== undefined) return <ReceiptPage key={actionId} api={api} id={actionId} />;
+      return <ActionDetail key={actionId} api={api} id={actionId} />;
+    } catch {
+      // A malformed escape is not an action id: fall through to "not found".
+    }
+  }
+  return (
+    <p>
+      Page not found. <Link to="/">Back to approvals</Link>
+    </p>
   );
 }
