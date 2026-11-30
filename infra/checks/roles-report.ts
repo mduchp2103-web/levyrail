@@ -10,7 +10,9 @@
 //   LEVYRAIL_OWNER_ROLE=<owner> tsx infra/checks/roles-report.ts     (with DATABASE_URL)
 //   tsx infra/checks/roles-report.ts                                 (with MIGRATION_DATABASE_URL)
 //
-// LEVYRAIL_RUNTIME_ROLE and LEVYRAIL_AUTH_RUNTIME_ROLE default to the names of render.yaml. A
+// LEVYRAIL_RUNTIME_ROLE defaults to the name in render.yaml; LEVYRAIL_AUTH_RUNTIME_ROLE has no default:
+// unset, the auth login is "not configured" (as in the release job) and only the owner may be in
+// levyrail_auth. A
 // finding names roles, never a password or a setting.
 import pg from "pg";
 import { isMain } from "../seed/seed.js";
@@ -25,8 +27,8 @@ export interface ExpectedRoles {
   readonly owner: string;
   /** The runtime pool's login: member of `levyrail_app` only. */
   readonly runtime: string;
-  /** The auth pool's login: member of `levyrail_auth` only. */
-  readonly auth: string;
+  /** The auth pool's login: member of `levyrail_auth` only. Absent: the sign-in pool does not exist yet. */
+  readonly auth?: string | undefined;
 }
 
 const GROUPS = ["levyrail_app", "levyrail_auth"] as const;
@@ -43,7 +45,10 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
       group by 1, 2 order by 1, 2`,
     [GROUPS],
   );
-  const loginOf = { levyrail_app: e.runtime, levyrail_auth: e.auth } as const;
+  const loginOf: Record<(typeof GROUPS)[number], string | undefined> = {
+    levyrail_app: e.runtime,
+    levyrail_auth: e.auth,
+  };
   for (const r of rows.rows) {
     if ((GROUPS as readonly string[]).includes(r.grp)) {
       const group = r.grp as (typeof GROUPS)[number];
@@ -104,7 +109,7 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
        join pg_roles m on m.oid = am.member
        join pg_roles g on g.oid = am.roleid
       where m.rolname = any($1::text[]) order by 1, 2`,
-    [[e.runtime, e.auth]],
+    [[e.runtime, ...(e.auth === undefined ? [] : [e.auth])]],
   );
   for (const r of logins.rows) {
     const own = r.member === e.runtime ? "levyrail_app" : "levyrail_auth";
@@ -118,8 +123,11 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
 
   for (const group of GROUPS) {
     const members = rows.rows.filter((r) => r.grp === group);
-    if (!members.some((r) => r.member === loginOf[group]))
-      add(false, `${group} members`, `${loginOf[group]} is not a member of ${group}`);
+    const login = loginOf[group];
+    if (login === undefined)
+      add(true, `${group} members`, "auth login not configured: only the owner may be a member");
+    else if (!members.some((r) => r.member === login))
+      add(false, `${group} members`, `${login} is not a member of ${group}`);
     add(
       true,
       `${group} members`,
@@ -158,7 +166,7 @@ export async function main(
     const findings = await rolesReport(client, {
       owner,
       runtime: env.LEVYRAIL_RUNTIME_ROLE ?? "levyrail_runtime",
-      auth: env.LEVYRAIL_AUTH_RUNTIME_ROLE ?? "levyrail_auth_runtime",
+      auth: env.LEVYRAIL_AUTH_RUNTIME_ROLE === "" ? undefined : env.LEVYRAIL_AUTH_RUNTIME_ROLE,
     });
     const lines = findings.map((f) => `${f.ok ? "ok  " : "FAIL"} ${f.check}: ${f.detail}`);
     const bad = findings.filter((f) => !f.ok).length;
