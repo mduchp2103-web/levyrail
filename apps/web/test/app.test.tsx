@@ -120,53 +120,6 @@ describe("app shell: the session comes from the API (ADR-005 §2.3)", () => {
     expect(window.location.pathname).toBe("/");
     expect(auth()).toHaveLength(1);
   });
-
-  it("after a change of tenant, a late answer for the previous tenant is never shown (§3.4)", async () => {
-    const SESSION_B = {
-      user: { id: "u-b", display_name: "Ben", email: "ben@b.example" },
-      org: { id: "org-b", name: "Client B" },
-      expires_at: "2026-12-01T08:00:00Z",
-    };
-    const item = (id: string, site: string) => ({
-      action_id: id,
-      workflow_id: "w",
-      type: "cms.publish_post",
-      site_id: site,
-      post_id: "1",
-      status: { authorization: "PENDING", execution: "NOT_STARTED", verification: "NOT_CHECKED" },
-      snapshot_hash: "a".repeat(64),
-      expires_at: "2026-12-24T00:00:00Z",
-      closed_at: null,
-    });
-    const page = (id: string, site: string) =>
-      json(200, { data: [item(id, site)], next_cursor: null });
-    let release: () => void = () => undefined;
-    const slowA = new Promise<Response>((resolve) => {
-      release = () => {
-        resolve(page("action-of-a", "site-of-a"));
-      };
-    });
-    const { client } = server({
-      "GET /v1/session": [() => json(200, SESSION_A)],
-      "GET /v1/actions?authorization_status=PENDING&limit=25": [
-        () => slowA,
-        () => page("action-of-b", "site-of-b"),
-      ],
-      "DELETE /v1/session": [() => new Response(null, { status: 204 })],
-      "POST /v1/auth/magic-link/verify": [() => json(200, SESSION_B)],
-    });
-    render(<App client={client} humanCheck={noHumanCheck} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-    await screen.findByLabelText("E-mail");
-    window.history.pushState(null, "", "/auth/callback#token=tok-b");
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    await screen.findByText("site-of-b", { selector: "td" });
-    release();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
-    expect(screen.queryByText("site-of-a")).toBeNull();
-    expect(document.body.innerHTML).not.toContain("action-of-a");
-  });
 });
 
 describe("app shell: the session can change outside this tab (ADR-002, independent review C1–C5)", () => {
@@ -276,5 +229,75 @@ describe("app shell: the session can change outside this tab (ADR-002, independe
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Client A");
     expect(auth().map((c) => c.key)).toEqual(["GET /v1/session"]);
+  });
+});
+
+describe("tenant switch during a pending fetch (spec LEV-005 §3.4, ADR-002)", () => {
+  const SESSION_B = {
+    user: { id: "u-b", display_name: "Ben", email: "ben@b.example" },
+    org: { id: "org-b", name: "Client B" },
+    expires_at: "2026-12-01T08:00:00Z",
+    locked: false,
+  };
+  const page = (id: string, site: string, next: string | null) =>
+    json(200, {
+      data: [
+        {
+          action_id: id,
+          workflow_id: "w",
+          type: "cms.publish_post",
+          site_id: site,
+          post_id: "1",
+          status: {
+            authorization: "PENDING",
+            execution: "NOT_STARTED",
+            verification: "NOT_CHECKED",
+          },
+          snapshot_hash: "a".repeat(64),
+          expires_at: "2026-12-24T00:00:00Z",
+          closed_at: null,
+        },
+      ],
+      next_cursor: next,
+    });
+  const LIST = "GET /v1/actions?authorization_status=PENDING&limit=25";
+
+  it("tenant A's rows leave the screen and A's late answer is discarded, never shown under tenant B", async () => {
+    let release: () => void = () => undefined;
+    const slowA = new Promise<Response>((resolve) => {
+      release = () => {
+        resolve(page("action-a2", "site-a2", null));
+      };
+    });
+    const { client } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), () => json(200, SESSION_B)],
+      [LIST]: [() => page("action-a1", "site-a1", "c1"), () => page("action-b1", "site-b1", null)],
+      [`${LIST}&cursor=c1`]: [() => slowA],
+    });
+    const outcomes: unknown[] = [];
+    const recording = {
+      resetScope: () => {
+        client.resetScope();
+      },
+      request: <T,>(method: string, path: string, body?: unknown) => {
+        const answer = client.request<T>(method, path, body);
+        if (path.endsWith("cursor=c1")) answer.catch((e: unknown) => outcomes.push(e));
+        return answer;
+      },
+    };
+    render(<App client={recording} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" })); // pending under tenant A
+    window.dispatchEvent(new Event("focus")); // the session is now tenant B's
+    await screen.findByText("site-b1", { selector: "td" });
+    expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("site-a1");
+    release();
+    await waitFor(() => {
+      expect(outcomes).toHaveLength(1);
+    });
+    expect(outcomes[0]).toBeInstanceOf(StaleResponse);
+    expect(document.body.innerHTML).not.toMatch(/site-a|action-a|Client A/);
+    expect(screen.getAllByRole("row")).toHaveLength(2);
   });
 });
