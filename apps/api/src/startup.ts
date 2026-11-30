@@ -1,17 +1,13 @@
-import { type RuntimeSettings, checkRuntimeEnv } from "@levyrail/contracts";
+import { DEV_ONLY_VARIABLES, type RuntimeSettings, checkRuntimeEnv } from "@levyrail/contracts";
+
+/** The one list of development allowances lives in `@levyrail/contracts` (issue #192). */
+export { DEV_ONLY_VARIABLES };
 
 /**
- * Development allowances (ADR-001b, ADR-001c; spec LEV-005 §1.4). Outside `development` the API
- * refuses to start when any of them is **present**, even set to an empty string: an empty value
- * on a production service is a leftover, not "off".
+ * Kept for callers that still name it. Since `checkRuntimeEnv` refuses every development
+ * variable itself (`RuntimeEnvError`, code `dev_variable_outside_development`), this is no
+ * longer thrown.
  */
-export const DEV_ONLY_VARIABLES = [
-  "LEVYRAIL_DEV_PRIVATE_HOSTS",
-  "NODE_EXTRA_CA_CERTS",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_CUSTOM_HEADERS",
-] as const;
-
 export class StartupError extends Error {
   override readonly name = "StartupError";
   /** The message names the variable, never its value. */
@@ -21,17 +17,12 @@ export class StartupError extends Error {
 }
 
 /**
- * The API's start-up check: the shared runtime check (LEVYRAIL_ENV exact; dev hosts and dev CA
- * only in development), then no development variable at all outside development. Runs before
- * any connection is opened.
+ * The API's start-up check (ADR-001b, ADR-001c; spec LEV-005 §1.4): the shared runtime check —
+ * LEVYRAIL_ENV exact, and no development variable present outside development, even empty.
+ * Runs before any connection is opened.
  */
 export function checkApiStartup(
   env: Readonly<Record<string, string | undefined>>,
 ): RuntimeSettings {
-  const runtime = checkRuntimeEnv(env);
-  if (runtime.env !== "development")
-    for (const name of DEV_ONLY_VARIABLES)
-      if (Object.prototype.hasOwnProperty.call(env, name) && env[name] !== undefined)
-        throw new StartupError(name);
-  return runtime;
+  return checkRuntimeEnv(env);
 }
