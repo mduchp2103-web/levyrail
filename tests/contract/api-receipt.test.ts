@@ -203,7 +203,7 @@ const managed = {
 const rec = (over: object) => ok(ActionReceiptV1, { ...delegated, ...over });
 const man = (over: object) => ok(ActionReceiptV1, { ...managed, ...over });
 const part = (name: string, over: object) => ({
-  [name]: { ...(delegated as Record<string, object>)[name], ...over },
+  [name]: { ...(delegated as unknown as Record<string, object>)[name], ...over },
 });
 
 describe("a receipt", () => {
@@ -236,7 +236,7 @@ describe("a receipt", () => {
       { a: undefined },
       new Date(0),
     ])
-      expect(rec({ snapshot: { ...delegated.snapshot, content } }), String(content)).toBe(false);
+      expect(rec({ snapshot: { ...delegated.snapshot, content } }), typeof content).toBe(false);
     for (const content of [null, 1, "x", [], {}, { a: [{ b: null }] }])
       expect(rec({ snapshot: { ...delegated.snapshot, content } }), JSON.stringify(content)).toBe(
         true,
@@ -471,7 +471,10 @@ describe("the verification", () => {
   const verification = (status: string, results: object[]) => ({
     verification: { status, results },
   });
-  const pass = managed.verification.results;
+  const pass = managed.verification.results as unknown as [
+    Record<string, unknown>,
+    Record<string, unknown>,
+  ];
   const failing = [
     {
       ...pass[0],
