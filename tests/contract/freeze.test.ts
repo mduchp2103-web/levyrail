@@ -15,8 +15,16 @@ const op = (over: S = {}): S => ({
   responses: { "200": { description: "ok" } },
   ...over,
 });
-const doc = (paths: Record<string, Record<string, S>>, schemas: Record<string, S> = {}) =>
-  ({ openapi: "3.1.0", paths, components: { schemas } }) as unknown as OpenApiDoc;
+const doc = (
+  paths: Record<string, Record<string, S>>,
+  schemas: Record<string, S> = {},
+  securitySchemes?: Record<string, S>,
+) =>
+  ({
+    openapi: "3.1.0",
+    paths,
+    components: { schemas, ...(securitySchemes === undefined ? {} : { securitySchemes }) },
+  }) as unknown as OpenApiDoc;
 const one = (o: S = op(), schemas: Record<string, S> = {}) =>
   doc({ "/v1/things": { post: o } }, schemas);
 const body = (schema: S, required = true): S => ({
@@ -386,6 +394,145 @@ describe("a response", () => {
         response({ oneOf: [obj({ a: str }), obj({ b: str })] }),
       ),
     ).toHaveLength(1);
+  });
+});
+
+describe("what a generated client reads besides the body (C4 review of #317)", () => {
+  const withSchemes = (securitySchemes: Record<string, S> | undefined) =>
+    doc({ "/v1/things": { post: op() } }, {}, securitySchemes);
+  const bearer: S = { type: "http", scheme: "bearer", bearerFormat: "opaque" };
+  const key: S = { type: "apiKey", in: "header", name: "X-Key" };
+
+  it("refuses a security scheme that goes away or changes how a credential is sent", () => {
+    const frozen = withSchemes({ bearer, key });
+    expect(broken(frozen, frozen)).toEqual([]);
+    expect(broken(frozen, withSchemes({ bearer }))).toEqual(["security scheme key removed"]);
+    expect(broken(frozen, withSchemes(undefined))).toHaveLength(2);
+    // bearer -> an API key in a header is the case C4 found: a client sends the credential another way
+    expect(
+      broken(frozen, withSchemes({ bearer: { type: "apiKey", in: "header", name: "X-Key" }, key })),
+    ).toEqual([
+      "security scheme bearer: type changed from http to apiKey",
+      "security scheme bearer: scheme changed from bearer to undefined",
+      "security scheme bearer: in changed from undefined to header",
+      "security scheme bearer: name changed from undefined to X-Key",
+    ]);
+    expect(broken(frozen, withSchemes({ bearer: { ...bearer, scheme: "basic" }, key }))).toEqual([
+      "security scheme bearer: scheme changed from bearer to basic",
+    ]);
+    expect(broken(frozen, withSchemes({ bearer, key: { ...key, in: "query" } }))).toEqual([
+      "security scheme key: in changed from header to query",
+    ]);
+    expect(broken(frozen, withSchemes({ bearer, key: { ...key, name: "X-Api-Key" } }))).toEqual([
+      "security scheme key: name changed from X-Key to X-Api-Key",
+    ]);
+  });
+
+  it("allows a new security scheme, and a change of what is only description", () => {
+    const frozen = withSchemes({ bearer });
+    expect(
+      broken(frozen, withSchemes({ bearer, session: { type: "apiKey", in: "cookie", name: "s" } })),
+    ).toEqual([]);
+    expect(
+      broken(frozen, withSchemes({ bearer: { ...bearer, bearerFormat: "lr_", description: "x" } })),
+    ).toEqual([]);
+    expect(broken(withSchemes(undefined), withSchemes({ bearer }))).toEqual([]);
+  });
+
+  const withHeader = (header: S | undefined) =>
+    one(
+      op({
+        responses: {
+          "429": reply(obj({}), { headers: header === undefined ? {} : { "Retry-After": header } }),
+        },
+      }),
+    );
+
+  it("judges the type of a response header like any other response value", () => {
+    expect(broken(withHeader({ schema: str }), withHeader({ schema: str }))).toEqual([]);
+    expect(
+      broken(withHeader({ schema: str }), withHeader({ schema: { type: "boolean" } })),
+    ).toEqual([
+      'POST /v1/things response 429 header Retry-After: type changed from ["string"] to ["boolean"]',
+    ]);
+    expect(
+      broken(withHeader({ schema: { type: "integer" } }), withHeader({ schema: str })),
+    ).toHaveLength(1);
+    expect(broken(withHeader({ schema: { type: "integer" } }), withHeader({}))).toHaveLength(1); // no type any more
+    expect(
+      broken(
+        withHeader({ schema: { type: "integer", minimum: 0 } }),
+        withHeader({ schema: { type: "integer" } }),
+      ),
+    ).toHaveLength(1);
+    expect(broken(withHeader({}), withHeader({ schema: str }))).toHaveLength(1); // a type is a change too
+  });
+
+  it("refuses a header that was always there and no longer is, and allows the reverse", () => {
+    const required = { schema: str, required: true };
+    expect(broken(withHeader(required), withHeader({ schema: str }))).toEqual([
+      "POST /v1/things: response 429 header Retry-After is no longer always present",
+    ]);
+    expect(broken(withHeader(required), withHeader({ schema: str, required: false }))).toHaveLength(
+      1,
+    );
+    expect(broken(withHeader({ schema: str }), withHeader(required))).toEqual([]);
+    expect(broken(withHeader(required), withHeader(required))).toEqual([]);
+  });
+
+  it("stops on a $ref it cannot follow, rather than reading it as nothing", () => {
+    const shared = { $ref: "#/components/responses/R" };
+    const frozen = one(op({ responses: { "200": reply(obj({ a: str })) } }));
+    const refResponse = (r: S) => one(op({ responses: { "200": r } }));
+    expect(() => broken(frozen, refResponse(shared))).toThrow("#/components/responses/R");
+    expect(() => broken(refResponse(shared), frozen)).toThrow("#/components/responses/R");
+    // every place a reference can stand
+    const param = { $ref: "#/components/parameters/P" };
+    expect(() =>
+      broken(one(op({ parameters: [param] })), one(op({ parameters: [param] }))),
+    ).toThrow("#/components/parameters/P");
+    expect(() =>
+      broken(one(op({ requestBody: { $ref: "#/components/requestBodies/B" } })), one(op())),
+    ).toThrow("#/components/requestBodies/B");
+    expect(() =>
+      broken(
+        withHeader({ $ref: "#/components/headers/H" }),
+        withHeader({ $ref: "#/components/headers/H" }),
+      ),
+    ).toThrow("#/components/headers/H");
+    expect(() =>
+      broken(
+        response({ $ref: "#/components/parameters/X" }),
+        response({ $ref: "#/components/parameters/X" }),
+      ),
+    ).toThrow("#/components/parameters/X");
+    // a reference on one side only is as bad, whichever side it is
+    const href = { $ref: "#/components/headers/H" };
+    expect(() => broken(withHeader({ schema: str }), withHeader(href))).toThrow("headers/H");
+    expect(() => broken(withHeader(href), withHeader({ schema: str }))).toThrow("headers/H");
+    const bref = { $ref: "#/components/requestBodies/B" };
+    expect(() =>
+      broken(one(op({ requestBody: body(obj({})) })), one(op({ requestBody: bref }))),
+    ).toThrow("requestBodies/B");
+    // the prefix is matched whole: another kind of component is not a schema of the same name
+    expect(() =>
+      broken(
+        response({ $ref: "#/components/schemaz/X" }, { X: obj({ a: str }) }),
+        response({ $ref: "#/components/schemaz/X" }, { X: obj({ a: str }) }),
+      ),
+    ).toThrow("schemaz/X");
+    // a schema reference to a schema that is not there is as bad
+    expect(() =>
+      broken(
+        response({ $ref: "#/components/schemas/Gone" }),
+        response({ $ref: "#/components/schemas/Gone" }),
+      ),
+    ).toThrow("#/components/schemas/Gone");
+    // and the references it does follow still work
+    const ref = { $ref: "#/components/schemas/X" };
+    expect(
+      broken(response(ref, { X: obj({ a: str }) }), response(ref, { X: obj({ a: str }) })),
+    ).toEqual([]);
   });
 });
 

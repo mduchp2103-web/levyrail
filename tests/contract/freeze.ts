@@ -31,9 +31,26 @@ interface Walk {
   readonly out: string[];
 }
 
+const SCHEMA_PREFIX = "#/components/schemas/";
+/**
+ * A reference this checker cannot follow must stop it: read as an empty object, its target could
+ * change in any way afterwards and the check would still pass.
+ */
+const cannotFollow = (ref: string, where: string): never => {
+  throw new Error(
+    `freeze check: ${where} refers to ${ref}, and only ${SCHEMA_PREFIX}* is understood; ` +
+      "write it out, or extend breakingChanges to follow it",
+  );
+};
 const refName = (s: unknown): string | undefined => {
   const ref = asObj(s).$ref;
-  return typeof ref === "string" ? ref : undefined;
+  if (typeof ref !== "string") return undefined;
+  return ref.startsWith(SCHEMA_PREFIX) ? ref : cannotFollow(ref, "a schema");
+};
+/** A part of an operation that is not a schema (a response, a parameter, a header, a body). */
+const plain = (v: unknown, where: string): Obj => {
+  const ref = asObj(v).$ref;
+  return typeof ref === "string" ? cannotFollow(ref, where) : asObj(v);
 };
 /** The schema a `$ref` points to (components only), or the schema itself. */
 const deref = (doc: OpenApiDoc, s: unknown): Obj => {
@@ -41,7 +58,9 @@ const deref = (doc: OpenApiDoc, s: unknown): Obj => {
   for (let i = 0; i < 32; i++) {
     const ref = refName(cur);
     if (ref === undefined) return asObj(cur);
-    cur = asObj(doc.components.schemas)[ref.replace("#/components/schemas/", "")];
+    const target = asObj(doc.components.schemas)[ref.slice(SCHEMA_PREFIX.length)];
+    if (target === undefined) return cannotFollow(ref, "a schema that is not in the document");
+    cur = target;
   }
   return {};
 };
@@ -167,7 +186,7 @@ function compareOperation(w: Walk, label: string, f: Obj, c: Obj): void {
     new Map(
       asList(o.parameters).map((p) => [
         `${String(asObj(p).in)} ${String(asObj(p).name)}`,
-        asObj(p),
+        plain(p, "a parameter"),
       ]),
     );
   const fp = params(f);
@@ -183,8 +202,8 @@ function compareOperation(w: Walk, label: string, f: Obj, c: Obj): void {
   for (const [name, p] of cp)
     if (!fp.has(name) && p.required === true) say(`new required parameter ${name}`);
 
-  const fb = asObj(f.requestBody);
-  const cb = asObj(c.requestBody);
+  const fb = plain(f.requestBody, "a request body");
+  const cb = plain(c.requestBody, "a request body");
   if (f.requestBody !== undefined && c.requestBody === undefined) say("request body removed");
   else if (f.requestBody === undefined && c.requestBody !== undefined && cb.required === true)
     say("a request body is now required");
@@ -206,10 +225,23 @@ function compareOperation(w: Walk, label: string, f: Obj, c: Obj): void {
 
   for (const code of fCodes) {
     if (!cCodes.includes(code)) continue;
-    const fr = asObj(asObj(f.responses)[code]);
-    const cr = asObj(asObj(c.responses)[code]);
-    for (const h of keys(fr.headers))
-      if (!(h in asObj(cr.headers))) say(`response ${code} header ${h} removed`);
+    const fr = plain(asObj(f.responses)[code], `response ${code}`);
+    const cr = plain(asObj(c.responses)[code], `response ${code}`);
+    // a header is read like any value of a response: it stays, keeps its type, stays when it was
+    // always there
+    for (const h of keys(fr.headers)) {
+      if (!(h in asObj(cr.headers))) {
+        say(`response ${code} header ${h} removed`);
+        continue;
+      }
+      const [a, b] = [
+        plain(asObj(fr.headers)[h], "a header"),
+        plain(asObj(cr.headers)[h], "a header"),
+      ];
+      if (a.required === true && b.required !== true)
+        say(`response ${code} header ${h} is no longer always present`);
+      compareSchema(w, a.schema, b.schema, "response", `${label} response ${code} header ${h}`);
+    }
     for (const type of keys(fr.content)) {
       if (!(type in content(cr))) say(`response ${code} type ${type} removed`);
       else
@@ -227,6 +259,17 @@ function compareOperation(w: Walk, label: string, f: Obj, c: Obj): void {
 /** Everything in `current` that the freeze of docs/api-spec-v1.md §1.9 does not allow. */
 export function breakingChanges(frozen: OpenApiDoc, current: OpenApiDoc): string[] {
   const w: Walk = { frozen, current, seen: new Set(), out: [] };
+  // how a credential is sent: a client built for one scheme cannot use another
+  const schemes = asObj(current.components.securitySchemes);
+  for (const [name, f] of Object.entries(asObj(frozen.components.securitySchemes))) {
+    if (!(name in schemes)) w.out.push(`security scheme ${name} removed`);
+    else
+      for (const k of ["type", "scheme", "in", "name"])
+        if (asObj(f)[k] !== asObj(schemes[name])[k])
+          w.out.push(
+            `security scheme ${name}: ${k} changed from ${String(asObj(f)[k])} to ${String(asObj(schemes[name])[k])}`,
+          );
+  }
   for (const [path, item] of Object.entries(frozen.paths)) {
     for (const method of METHODS) {
       const f = asObj(item)[method];
