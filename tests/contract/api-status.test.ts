@@ -73,7 +73,8 @@ describe("action status", () => {
       expect(st({ status: status({ execution: e }) }), e).toBe(true);
     for (const v of VERIFICATION_STATUSES) {
       if (v === "VERIFIED") continue; // needs evidence_level verified, tested below
-      expect(st({ status: status({ verification: v }) }), v).toBe(true);
+      // a verification status other than NOT_CHECKED needs execution SUCCEEDED (migration 0028)
+      expect(st({ status: status({ execution: "SUCCEEDED", verification: v }) }), v).toBe(true);
     }
     for (const bad of ["authorized", "DONE", "", null])
       expect(st({ status: status({ authorization: bad }) }), String(bad)).toBe(false);
@@ -93,6 +94,42 @@ describe("action status", () => {
       expect(st({ status: reported, evidence_level: level }), String(level)).toBe(true);
     expect(st({ status: reported, evidence_level: "verified" })).toBe(false);
     expect(st({ evidence_level: "trusted" })).toBe(false);
+  });
+
+  // ADR-007 §2.8 and migration 0028 (`actions_verification_needs_execution`): verification is
+  // about an executed effect, so an action that did not succeed is never checked, let alone
+  // verified (the lesson of #183 and #193).
+  it("never shows an action that did not succeed as verified or as checked", () => {
+    for (const e of ["NOT_STARTED", "QUEUED", "DISPATCHING", "FAILED", "UNKNOWN"]) {
+      for (const level of [null, "self_reported", "observed", "verified"])
+        expect(
+          st({ status: status({ execution: e, verification: "VERIFIED" }), evidence_level: level }),
+          `${e} VERIFIED ${String(level)}`,
+        ).toBe(false);
+      for (const v of ["FAILED", "UNKNOWN"])
+        expect(st({ status: status({ execution: e, verification: v }) }), `${e} ${v}`).toBe(false);
+    }
+    for (const v of ["FAILED", "UNKNOWN"])
+      expect(st({ status: status({ execution: "SUCCEEDED", verification: v }) }), v).toBe(true);
+  });
+
+  it("has an evidence level only once there is an outcome, as the database derives it", () => {
+    // action_evidence_level: observed needs an outcome Levyrail saw (SUCCEEDED or FAILED), a
+    // customer's word can also stand on an UNKNOWN one, and nothing before an outcome.
+    const allowed: Record<string, (string | null)[]> = {
+      NOT_STARTED: [null],
+      QUEUED: [null],
+      DISPATCHING: [null],
+      SUCCEEDED: [null, "self_reported", "observed"],
+      FAILED: [null, "self_reported", "observed"],
+      UNKNOWN: [null, "self_reported"],
+    };
+    for (const [execution, levels] of Object.entries(allowed))
+      for (const level of [null, "self_reported", "observed"])
+        expect(
+          st({ status: status({ execution }), evidence_level: level }),
+          `${execution} ${String(level)}`,
+        ).toBe(levels.includes(level));
   });
 
   it("has site and post together or neither, and a CMS action is managed", () => {

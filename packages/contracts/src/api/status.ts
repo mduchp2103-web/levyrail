@@ -27,6 +27,17 @@ export const AUTHORIZATION_STATUS_VALUES = [
 ] as const;
 export const VERIFICATION_STATUS_VALUES = ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"] as const;
 
+type ExecutionStatus = (typeof EXECUTION_STATUS_VALUES)[number];
+/** The levels other than `verified` that an execution status can have (ADR-007 §2.8). */
+const OUTCOME_LEVELS: Record<ExecutionStatus, readonly (typeof EVIDENCE_LEVELS)[number][]> = {
+  NOT_STARTED: [],
+  QUEUED: [],
+  DISPATCHING: [],
+  SUCCEEDED: ["self_reported", "observed"],
+  FAILED: ["self_reported", "observed"],
+  UNKNOWN: ["self_reported"],
+};
+
 const Axes = z
   .object({
     authorization: z.enum(AUTHORIZATION_STATUS_VALUES),
@@ -66,7 +77,22 @@ export const ActionStatusV1 = z
   .refine((a) => (a.evidence_level === "verified") === (a.status.verification === "VERIFIED"), {
     message: "evidence_level is verified exactly when verification is VERIFIED",
     path: ["evidence_level"],
-  });
+  })
+  // Verification is about an executed effect (actions_verification_needs_execution, issue #193):
+  // with the rule above, `verified` is never shown on an action that did not succeed (ADR-007 §2.8).
+  .refine((a) => a.status.verification === "NOT_CHECKED" || a.status.execution === "SUCCEEDED", {
+    message: "a verification status other than NOT_CHECKED needs execution SUCCEEDED",
+    path: ["status", "verification"],
+  })
+  // The other levels follow the outcome, as the database derives them (action_evidence_level):
+  // none before there is one, and `observed` only for an outcome Levyrail saw itself.
+  .refine(
+    (a) =>
+      a.evidence_level === null ||
+      a.evidence_level === "verified" ||
+      OUTCOME_LEVELS[a.status.execution].includes(a.evidence_level),
+    { message: "evidence_level does not fit the execution status", path: ["evidence_level"] },
+  );
 export type ActionStatusV1 = z.infer<typeof ActionStatusV1>;
 
 /** An opaque cursor: base64url, as the server writes it. */
