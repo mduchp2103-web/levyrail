@@ -208,6 +208,13 @@ export const CostLineV1 = z
       fail(slot, `a ${line.cost_status} line shows its ${slot} value`);
     if (best?.state === "known" && line.amount.state === "known" && !same(line.amount, best))
       fail("amount", "amount is the reconciled value, else the metered value");
+    // An open line says how much it holds: money held but not shown reads as nothing held
+    // (hard rule 7: the hold is one of the four values).
+    if (
+      (line.cost_status === "RESERVED" || line.cost_status === "PENDING") &&
+      line.reserved === undefined
+    )
+      fail("reserved", `a ${line.cost_status} line shows its hold`);
     // A hold has one spelling: the known `reserved`. A pending amount may name the held figure,
     // and then it is that one; no other value holds money.
     if (
