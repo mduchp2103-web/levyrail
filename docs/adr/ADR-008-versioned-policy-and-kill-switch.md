@@ -168,6 +168,13 @@ An open beta needs two more things:
   the "shared" key and kept a switch from ever turning on — the lesson of migration 0027 and
   of `policy_heads` in 0031. A row in a table nobody but the owner's functions can reach
   cannot be locked from outside.)_
+  _(Added 1/12, founder decision on issue #278, 30/11 23:40; the meaning above is unchanged.)_
+  Each scope has two such rows, a gate and a hold: PostgreSQL grants a new shared row lock
+  while an exclusive request is waiting, so with one row "switch on" could be starved by
+  overlapping inserts. An insert passes the gate (exclusive, released at once) before it takes
+  the hold row shared; a switch keeps the gate to commit. From the moment a switch is asked
+  for, no new token or attempt insert of its scope gets through, and the switch waits only for
+  the inserts already under way (docs/lev-012/spec.md §5.1).
 - **Revocation does not claim that nothing ran.** A revoked token's action goes to `UNKNOWN`,
   not to `FAILED`: the customer may have executed already (rule 5).
 - **Switching off** restores nothing by itself: revoked tokens stay revoked (one token per
