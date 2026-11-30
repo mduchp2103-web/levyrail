@@ -103,6 +103,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -168,10 +171,19 @@ importers:
 
   infra:
     dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       tsx:
         specifier: 4.23.15
         version: 4.23.15
     devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       yaml:
         specifier: ^2.9.1
         version: 2.9.1

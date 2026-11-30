@@ -184,8 +184,9 @@ SDKs implement exactly this rule.
 After the freeze, allowed: a new endpoint; a new **optional** request field; a new response
 field. Not allowed without `/v2`: removing or renaming a path, method, field or enum value;
 adding an enum value; making an optional request field required; changing a type, a format, the
-meaning of a status or of a field, or the set of status codes of an operation. A PR that touches
-the contract after 8 December carries the label `api-v1-freeze`.
+meaning of a status or of a field, or the set of status codes of an operation. There is no label
+for a PR that touches the contract after 8 December: the check below fails a forbidden change, and
+an allowed one needs nothing (founder, 30/11, issue #278 question 10).
 
 **How the freeze is checked.** At the tag, `apps/api/openapi.json` is copied to
 `apps/api/openapi.v1.frozen.json`. From then on `tests/contract/freeze.test.ts` compares the
