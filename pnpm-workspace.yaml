@@ -5,6 +5,7 @@ packages:
   - "tests/adversarial"
   - "tests/contract"
   - "tests/critical"
+  - "tests/e2e"
 
 overrides:
   # drizzle-kit pulls an old esbuild through @esbuild-kit (GHSA-67mh-4wv8-2f99, dev-only).
