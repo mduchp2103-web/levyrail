@@ -126,7 +126,7 @@ services:
     environment:
       LEVYRAIL_ENV: ${LEVYRAIL_ENV:?set development explicitly in .env}
       MIGRATION_DATABASE_URL: postgres://levyrail:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/levyrail
-      LEVYRAIL_RUNTIME_ROLE_PASSWORD: ${LEVYRAIL_RUNTIME_ROLE_PASSWORD:?set LEVYRAIL_RUNTIME_ROLE_PASSWORD}
+      LEVYRAIL_RUNTIME_ROLE_PASSWORD: ${LEVYRAIL_RUNTIME_ROLE_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -138,7 +138,7 @@ services:
     image: ${LEVYRAIL_API_IMAGE:-levyrail-api:dev}
     environment:
       <<: *action-control-env
-      DATABASE_URL: postgres://levyrail_runtime:${LEVYRAIL_RUNTIME_ROLE_PASSWORD:?set LEVYRAIL_RUNTIME_ROLE_PASSWORD}@postgres:5432/levyrail
+      DATABASE_URL: postgres://levyrail_runtime:${LEVYRAIL_RUNTIME_ROLE_PASSWORD:-}@postgres:5432/levyrail
     volumes:
       - type: bind
         source: ${LEVYRAIL_DEV_CA_PATH:?set absolute host CA path in .env}
@@ -156,9 +156,13 @@ services:
       context: ..
       dockerfile: infra/docker/worker.Dockerfile
     image: ${LEVYRAIL_WORKER_IMAGE:-levyrail-worker:dev}
+    # SIGTERM first, SIGKILL after this: longer than a job (2 x the CMS deadline + 5 s = 35 s with
+    # the default timeout), so a stop never cuts a dispatch in the middle (rule 5).
+    stop_grace_period: 45s
+    restart: on-failure:5
     environment:
       <<: *action-control-env
-      DATABASE_URL: postgres://levyrail_runtime:${LEVYRAIL_RUNTIME_ROLE_PASSWORD:?set LEVYRAIL_RUNTIME_ROLE_PASSWORD}@postgres:5432/levyrail
+      DATABASE_URL: postgres://levyrail_runtime:${LEVYRAIL_RUNTIME_ROLE_PASSWORD:-}@postgres:5432/levyrail
     volumes:
       - type: bind
         source: ${LEVYRAIL_DEV_CA_PATH:?set absolute host CA path in .env}
