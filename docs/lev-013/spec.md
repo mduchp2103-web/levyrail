@@ -351,10 +351,14 @@ cms_reader: CmsReader }`. The site (base URL and `credentialRef`) is read by the
   - `unknown` → `{ kind: "unknown", code: <reason> }`;
   - the writer throws → `{ kind: "unknown", code: "adapter_error" }` (only the writer can prove
     nothing was written; as the worker does today);
-  - a snapshot of another schema or a missing port → `{ kind: "failed", code:
-"adapter_misconfigured" }` **before** any call (nothing was sent, so `failed` is true).
-- **`observe_result(ctx)`** — one `cms_reader.readPost`; it throws → `{ kind: "inconclusive",
-code: "read_failed" }`. Otherwise `present` when the post's status is `publish` and
+  - a snapshot of another schema, a context whose `org_id` is not the snapshot's, a `cms_site`
+    whose id is not the snapshot's `site_id` (or without a base URL or a `credentialRef`), or a
+    missing port → `failed` with code `adapter_misconfigured` **before** any call (nothing was
+    sent, so `failed` is true). One tenant's snapshot is never written to another site,
+    whatever the caller wired (rules 2, 16).
+- **`observe_result(ctx)`** — one `cms_reader.readPost`; it throws → `inconclusive` with code
+  `read_failed`; the misconfigurations listed for `execute` → `inconclusive` with code
+  `adapter_misconfigured` and no read. Otherwise `present` when the post's status is `publish` and
   `cmsContentHash(title, content)` equals the snapshot's, else `not_seen`. Evidence holds
   `post_id`, `status`, `version`, `content_hash` only: no URL, no text, no header.
 - **`detail` (interface change, additive).** `ExecuteResult` and `ObserveResult` gain an
@@ -378,7 +382,7 @@ Tests (`packages/actions-core/test/cms-publish.test.ts`, fake ports that count c
 4. `execute`: each writer result maps as above with `detail` the writer's own object; the
    writer is called exactly once in every case, with the snapshot's post id, title and content
    and the port's site; a throwing writer → `unknown` / `adapter_error`, one call.
-5. Misconfiguration (other snapshot schema, each port missing) → `failed` /
+5. Misconfiguration (other snapshot schema, another org, another site, each port missing) → `failed` /
    `adapter_misconfigured`, **zero** writer calls.
 6. `observe_result`: present, not seen (other content; status not `publish`), inconclusive
    (reader throws); evidence has exactly the four keys; the reader is called once and the
