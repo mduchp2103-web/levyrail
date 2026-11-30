@@ -18,34 +18,65 @@ const toJson = (s: z.ZodType): Json => {
   return out;
 };
 
-const OPEN_SET_PROPERTIES = new Set(["code", "kind", "basis", "check", "type"]);
+/**
+ * The open sets of spec §1.9, by where they are (`Component.path.to[].member`, `[]` for the items
+ * of an array, a `oneOf` adds nothing). A name is not enough: `kind` of a key (`agent`, `human`)
+ * is closed and `kind` of a cost line is open. An open set is a plain string in an answer, so a
+ * value added after the freeze is not a breaking change.
+ */
+const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
+  "ProposeGenericActionResponse.type",
+  "ActionStatusV1.type",
+  "ActionReceiptV1.type",
+  "ActionReceiptV1.verification.results[].check",
+  "CostLineV1.kind",
+  "MoneyAmountV1.basis",
+  "PublicReceiptV1.type",
+  "PublicReceiptV1.verification.checks[].check",
+  "UsageResponse.plan",
+]);
 
 /** A response schema: unknown fields allowed, open sets plain (spec §1.9). */
-const open = (node: unknown): unknown => {
-  if (Array.isArray(node)) return node.map(open);
+const open = (node: unknown, path: string): unknown => {
+  if (Array.isArray(node)) return node.map((n) => open(n, path));
   if (typeof node !== "object" || node === null) return node;
   const out: Json = {};
   for (const [k, v] of Object.entries(node)) {
     if (k === "additionalProperties" && v === false) continue;
     if (k === "properties" && typeof v === "object" && v !== null) {
       out[k] = Object.fromEntries(
-        Object.entries(v as Json).map(([name, prop]) => [
-          name,
-          OPEN_SET_PROPERTIES.has(name) && typeof prop === "object" && prop !== null
-            ? open(withoutPattern(prop))
-            : open(prop),
-        ]),
+        Object.entries(v as Json).map(([name, prop]) => {
+          const here = `${path}.${name}`;
+          const opened = open(prop, here);
+          return [name, OPEN_SET_PATHS.has(here) ? asOpenSet(opened) : opened];
+        }),
       );
-    } else out[k] = open(v);
+    } else out[k] = open(v, k === "items" ? `${path}[]` : path);
   }
   return out;
 };
-const withoutPattern = (prop: object): object => {
+/**
+ * What an open set loses: its pattern and its const. What it keeps: that it is a string. An `enum`
+ * is not stripped: no open set has one, and the day a contract gives one an enum the test of the
+ * open sets fails, instead of the document quietly saying something the schema does not.
+ */
+const asOpenSet = (prop: unknown): unknown => {
   const rest: Json = { ...(prop as Json) };
   delete rest.pattern;
-  delete rest.enum;
+  delete rest.const;
   return { ...rest, "x-levyrail-open-set": true };
 };
+
+/** Components that are named, so that a copy of one inside another becomes a `$ref` to it. */
+const NAMED = {
+  ActionStatusV1: api.ActionStatusV1,
+  ApiKeyV1: api.ApiKeyV1,
+  MoneyAmountV1: api.MoneyAmountV1,
+  CostLineV1: api.CostLineV1,
+  CostTotalV1: api.CostTotalV1,
+  CostV1: api.CostV1,
+  PolicyDocument: api.PolicyDocument,
+} as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
 const REQUESTS = {
@@ -54,6 +85,7 @@ const REQUESTS = {
   ReportResultRequest: api.ReportResultRequest,
   ResolveUnknownRequest: api.ResolveUnknownRequest,
   PublishPolicyRequest: api.PublishPolicyRequest,
+  PolicyDocument: api.PolicyDocument,
   SetKillSwitchRequest: api.SetKillSwitchRequest,
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
@@ -70,28 +102,161 @@ const RESPONSES = {
   PublishPolicyResponse: api.PublishPolicyResponse,
   KillSwitchRecord: api.KillSwitchRecord,
   KillSwitchStatus: api.KillSwitchStatus,
-  ActionStatusV1: api.ActionStatusV1,
   ListActionsResponse: api.ListActionsResponse,
+  ActionReceiptV1: api.ActionReceiptV1,
   MagicLinkResponse: api.MagicLinkResponse,
   VerifyResponse: api.VerifyResponse,
   SessionResponse: api.SessionResponse,
-  ApiKeyV1: api.ApiKeyV1,
   ListApiKeysResponse: api.ListApiKeysResponse,
   CreateApiKeyResponse: api.CreateApiKeyResponse,
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
+  ActionStatusV1: api.ActionStatusV1,
+  ApiKeyV1: api.ApiKeyV1,
+  MoneyAmountV1: api.MoneyAmountV1,
+  CostLineV1: api.CostLineV1,
+  CostTotalV1: api.CostTotalV1,
+  CostV1: api.CostV1,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = { ListActionsQuery: api.ListActionsQuery, ListApiKeysQuery: api.ListApiKeysQuery };
 
-export const v1Schemas = (): Record<string, unknown> => ({
-  ...Object.fromEntries(Object.entries(REQUESTS).map(([n, s]) => [n, toJson(s)])),
-  ...Object.fromEntries(Object.entries(RESPONSES).map(([n, s]) => [n, open(toJson(s))])),
-});
+/**
+ * Inside `node`, a subtree that is a copy of a named component becomes a `$ref` to it (never the
+ * root, which is the component itself). A generator then makes one class, not one per copy. The
+ * policy document is sent strict and read open, so it is two components.
+ */
+const NAMED_JSON: readonly (readonly [string, string])[] = Object.entries(NAMED).map(
+  ([name, schema]) => [name, JSON.stringify(toJson(schema))],
+);
+const named = (node: unknown, self: string, side: "request" | "response"): unknown => {
+  if (Array.isArray(node)) return node.map((n) => named(n, self, side));
+  if (typeof node !== "object" || node === null) return node;
+  const text = JSON.stringify(node);
+  for (const [name, schema] of NAMED_JSON)
+    if (text === schema)
+      return {
+        $ref: `#/components/schemas/${name === "PolicyDocument" && side === "response" ? "PolicyDocumentRead" : name}`,
+      };
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, named(v, self, side)]));
+};
+/** A member of a usage object never names a tenant or a user (spec §4.3, hard rule 2). */
+const PRINCIPAL_KEYS = ["org_id", "client_id", "agent_id", "user_id", "tenant", "tenant_id"];
+const refuseTenantKeys = (node: unknown): unknown => {
+  if (Array.isArray(node)) return node.map(refuseTenantKeys);
+  if (typeof node !== "object" || node === null) return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([k, v]) => [
+      k,
+      k === "propertyNames" && typeof v === "object" && v !== null && "pattern" in v
+        ? { ...v, not: { enum: PRINCIPAL_KEYS } }
+        : refuseTenantKeys(v),
+    ]),
+  );
+};
+
+/** `$defs` of a generated schema (a recursive JSON value) become components: no `#/$defs` ref. */
+const hoist = (name: string, root: Json): { schema: Json; extra: Record<string, Json> } => {
+  const defs = (root.$defs ?? {}) as Record<string, Json>;
+  const target = (key: string) => (key.startsWith("__schema") ? "JsonValue" : `${name}${key}`);
+  const rewrite = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rewrite);
+    if (typeof node !== "object" || node === null) return node;
+    return Object.fromEntries(
+      Object.entries(node).map(([k, v]) => [
+        k,
+        k === "$ref" && typeof v === "string" && v.startsWith("#/$defs/")
+          ? `#/components/schemas/${target(v.slice("#/$defs/".length))}`
+          : rewrite(v),
+      ]),
+    );
+  };
+  const rest: Json = { ...root };
+  delete rest.$defs;
+  return {
+    schema: rewrite(rest) as Json,
+    // A recursive JSON value is written as the schema that accepts any value: a generator cannot
+    // make a type that refers to itself inside `components["schemas"]` (TypeScript refuses it), and
+    // "any JSON" is what it means.
+    extra: Object.fromEntries(
+      Object.entries(defs).map(([k, v]) => [
+        target(k),
+        k.startsWith("__schema") ? { description: "Any JSON value." } : (rewrite(v) as Json),
+      ]),
+    ),
+  };
+};
+
+const EXTRA: Record<string, Json> = {};
+const withRefs = (name: string, schema: z.ZodType, side: "request" | "response"): Json => {
+  const { schema: root, extra } = hoist(name, toJson(schema));
+  Object.assign(EXTRA, extra);
+  return Object.fromEntries(
+    Object.entries(root).map(([k, v]) => [k, refuseTenantKeys(named(v, name, side))]),
+  );
+};
+
+/** The `Problem` of RFC 9457 with the members of spec §1.7. `code` is an open set (spec §1.9). */
+const PROBLEM: Json = {
+  type: "object",
+  required: ["type", "title", "status", "code", "retryable"],
+  properties: {
+    type: { type: "string", description: "`https://levyrail.com/problems/<code>`" },
+    title: { type: "string" },
+    status: { type: "integer", minimum: 400, maximum: 599 },
+    detail: { type: "string" },
+    instance: { type: "string" },
+    code: {
+      type: "string",
+      description:
+        "Stable and machine-readable; branch on it. An open set: the codes of spec §1.7, §4.10 and §6.7 today, and a client treats one it does not know as an unknown error.",
+      "x-levyrail-open-set": true,
+    },
+    retryable: {
+      type: "boolean",
+      description: "Whether the same request may succeed later (spec §1.8).",
+    },
+    remediation: { type: "string", description: "What to do about it, in a sentence." },
+    errors: {
+      type: "array",
+      description: "Field errors of a `validation_failed`.",
+      items: {
+        type: "object",
+        required: ["path", "message"],
+        properties: { path: { type: "string" }, message: { type: "string" } },
+      },
+    },
+    scope: {
+      type: "string",
+      description: "Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key`.",
+    },
+  },
+};
+
+export const v1Schemas = (): Record<string, unknown> => {
+  const requests = Object.fromEntries(
+    Object.entries(REQUESTS).map(([n, s]) => [n, withRefs(n, s, "request")]),
+  );
+  const responses = Object.fromEntries(
+    Object.entries(RESPONSES).map(([n, s]) => [n, open(withRefs(n, s, "response"), n)]),
+  );
+  return {
+    Problem: PROBLEM,
+    ...requests,
+    ...responses,
+    PolicyDocumentRead: open(toJson(api.PolicyDocument), "PolicyDocumentRead"),
+    // what `$defs` of the generated schemas became (a recursive JSON value)
+    ...Object.fromEntries(Object.entries(EXTRA).map(([n, s]) => [n, open(s, n)])),
+  };
+};
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
-const json = (name: string) => ({ "application/json": { schema: ref(name) } });
+const json = (name: string | readonly string[]) => ({
+  "application/json": {
+    schema: typeof name === "string" ? ref(name) : { oneOf: name.map(ref) },
+  },
+});
 const problem = (description: string, headers?: Json) => ({
   description,
   content: { "application/problem+json": { schema: ref("Problem") } },
@@ -108,21 +273,29 @@ const RETRY_HEADERS = {
   "RateLimit-Reset": { schema: { type: "integer", minimum: 1 } },
 };
 
+/**
+ * An RFC 9651 string: double quotes round 1 to 255 printable ASCII characters, `\"` and `\\` the
+ * only escapes (the same grammar as `parseIdempotencyKey`). A bare value is `400`. At most 512
+ * characters are written: 255 characters, each escaped, and the quotes.
+ */
+const IDEMPOTENCY_KEY_PATTERN = '^"([ !#-\\[\\]-~]|\\\\["\\\\])+"$';
 const idempotencyKey = {
   name: "Idempotency-Key",
   in: "header",
   required: true,
   description:
-    "RFC 9651 string. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.",
-  schema: { type: "string" },
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.',
+  schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
-const csrfToken = {
+const csrfToken = (required: boolean) => ({
   name: "X-CSRF-Token",
   in: "header",
-  required: true,
-  description: "The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed.",
+  required,
+  description: required
+    ? "The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed."
+    : "The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it.",
   schema: { type: "string" },
-};
+});
 const pathParam = (name: string, schema: Json = { type: "string", format: "uuid" }) => ({
   name,
   in: "path",
@@ -130,36 +303,42 @@ const pathParam = (name: string, schema: Json = { type: "string", format: "uuid"
   schema,
 });
 
-/** Who may call: an agent key, a human key, either key or a session, a session only, no one. */
+/** Who may call, as the Kind column of spec §2: an agent key, a human key, either key or a session, a session only, no one. */
 type Credential = "agent" | "human" | "any" | "session" | "none";
 
 interface Def {
   readonly method: "get" | "post" | "delete";
   readonly path: string;
   readonly id: string;
-  readonly status: "planned" | "internal";
+  readonly status: "implemented" | "planned" | "internal";
   readonly summary: string;
   readonly credential: Credential;
   /** The scope a key needs (ignored for a session-only or an open route). */
   readonly scope?: string;
+  /** Scopes of which one is enough, each its own alternative (overrides `scope`). */
+  readonly scopes?: readonly string[];
   readonly params?: readonly Json[];
   readonly query?: keyof typeof QUERIES;
-  readonly request?: keyof typeof REQUESTS;
+  /** The request component, or the variants of a `oneOf`. */
+  readonly request?: string | readonly string[];
+  /** The body may be left out (every member of it is optional). */
+  readonly optionalBody?: boolean;
   readonly idempotent?: boolean;
-  /** Success answers: status, description, response component (none: no body). */
-  readonly ok: readonly (readonly [string, string, string?])[];
+  /** Success answers: status, description, response component or variants (none: no body). */
+  readonly ok: readonly (readonly [string, string, (string | readonly string[])?, Json?])[];
   /** Problem answers that are not the common ones: status → the codes. */
   readonly errors?: Readonly<Record<string, string>>;
 }
 
-const security = (d: Def): Json[] | undefined => {
-  const scope = d.scope === undefined ? [] : [d.scope];
+const security = (d: Def): Json[] => {
+  const scopes = d.scopes ?? (d.scope === undefined ? [] : [d.scope]);
+  const alternatives = scopes.length > 0 ? scopes.map((s) => ({ apiKey: [s] })) : [{ apiKey: [] }];
   switch (d.credential) {
     case "agent":
+      return alternatives;
     case "human":
-      return [{ apiKey: scope }];
     case "any":
-      return [{ apiKey: scope }, { sessionCookie: [] }];
+      return [...alternatives, { sessionCookie: [] }];
     case "session":
       return [{ sessionCookie: [] }];
     case "none":
@@ -167,59 +346,176 @@ const security = (d: Def): Json[] | undefined => {
   }
 };
 
+/** A query parameter of the document: `limit` is a number to a client, plain digits on the wire. */
 const queryParams = (name: keyof typeof QUERIES): Json[] => {
   const schema = toJson(QUERIES[name]) as { properties?: Record<string, Json> };
   return Object.entries(schema.properties ?? {}).map(([n, s]) => ({
     name: n,
     in: "query",
     required: false,
-    schema: s,
+    schema: n === "limit" ? { type: "integer", minimum: 1, maximum: 100, default: 25 } : s,
   }));
 };
 
 const operation = (d: Def): Json => {
   const secured = d.credential !== "none";
+  const cookie = d.credential !== "agent" && d.credential !== "none";
+  const write = d.method !== "get";
   const parameters = [
     ...(d.params ?? []),
     ...(d.query === undefined ? [] : queryParams(d.query)),
     ...(d.idempotent === true ? [idempotencyKey] : []),
-    ...(d.credential === "session" && d.method !== "get" ? [csrfToken] : []),
+    ...(cookie && write ? [csrfToken(d.credential === "session")] : []),
   ];
+  const hasQuery = d.query !== undefined || (d.params ?? []).some((p) => p.in === "query");
   const responses: Record<string, unknown> = {};
-  for (const [code, description, schema] of d.ok)
+  for (const [code, description, schema, headers] of d.ok)
     responses[code] = {
       description,
+      ...(headers === undefined ? {} : { headers }),
       ...(schema === undefined ? {} : { content: json(schema) }),
     };
-  if (d.request !== undefined || d.query !== undefined || d.idempotent === true)
-    responses["400"] = problem("validation_failed or idempotency_key_missing");
+  if (d.request !== undefined || hasQuery || d.idempotent === true)
+    responses["400"] = problem(
+      [
+        "validation_failed",
+        ...(d.idempotent === true ? ["idempotency_key_missing"] : []),
+        ...(cookie ? ["ambiguous_credentials (a cookie and an Authorization header)"] : []),
+      ].join(", "),
+    );
+  else if (cookie)
+    responses["400"] = problem("ambiguous_credentials (a cookie and an Authorization header)");
   if (secured) {
     responses["401"] = problem("unauthorized");
     responses["403"] = problem(
       d.credential === "session"
         ? "csrf_failed, session_required or account_locked"
-        : "forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active",
+        : `forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active${
+            cookie && write ? " (also csrf_failed, with a cookie)" : ""
+          }`,
     );
   }
-  if ((d.params ?? []).some((p) => (p as { in?: string }).in === "path"))
+  if ((d.params ?? []).some((p) => p.in === "path"))
     responses["404"] = problem("not_found (generic body: other tenant, other agent or no such id)");
-  for (const [code, codes] of Object.entries(d.errors ?? {})) responses[code] = problem(codes);
   responses["429"] = problem("rate_limited", RETRY_HEADERS);
+  // (a route that names its own 429 codes, `quota_exceeded`, still says how long to wait)
+  for (const [code, codes] of Object.entries(d.errors ?? {}))
+    responses[code] = problem(codes, code === "429" ? RETRY_HEADERS : undefined);
+  responses.default = problem(
+    "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+  );
   return {
     operationId: d.id,
     summary: d.summary,
     "x-levyrail-status": d.status,
-    ...(secured ? { security: security(d) } : { security: [] }),
+    "x-levyrail-kind": d.credential,
+    security: security(d),
     ...(parameters.length > 0 ? { parameters } : {}),
     ...(d.request === undefined
       ? {}
-      : { requestBody: { required: true, content: json(d.request) } }),
+      : { requestBody: { required: d.optionalBody !== true, content: json(d.request) } }),
     responses,
   };
 };
 
 const ACTION_ID = pathParam("id");
 const DEFS: readonly Def[] = [
+  // The routes that run today. Their answers are still the managed demo's shapes
+  // (`ActionStatusResponse`, `ActionReceipt`); they become `ActionStatusV1` and `ActionReceiptV1`
+  // before the freeze (issue to follow), when the routes of LEV-012 emit them.
+  {
+    method: "get",
+    path: "/v1/actions/{id}",
+    id: "getAction",
+    status: "implemented",
+    summary: "Current state of an action (agent key: own actions; human key: the org's)",
+    credential: "any",
+    scope: "actions:read",
+    params: [ACTION_ID],
+    ok: [["200", "State", "ActionStatusResponse"]],
+  },
+  {
+    method: "get",
+    path: "/v1/actions/{id}/receipt",
+    id: "getActionReceipt",
+    status: "implemented",
+    summary: "Receipt: four separate axes, events, approver; money as micro-unit strings",
+    credential: "any",
+    scope: "receipts:read",
+    params: [ACTION_ID],
+    ok: [["200", "Receipt", "ActionReceipt"]],
+  },
+  {
+    method: "post",
+    path: "/v1/workflows",
+    id: "openWorkflow",
+    status: "internal",
+    summary: "Open a workflow and take one free draft of the site (agent key)",
+    credential: "agent",
+    scope: "workflows:write",
+    request: "OpenWorkflowRequest",
+    idempotent: true,
+    ok: [
+      ["201", "Created", "OpenWorkflowResponse"],
+      ["200", "Replay", "OpenWorkflowResponse"],
+    ],
+    errors: { "409": "idempotency_key_mismatch or no_draft_available" },
+  },
+  {
+    method: "post",
+    path: "/v1/actions",
+    id: "proposeAction",
+    status: "planned",
+    summary:
+      "Propose an action (agent key). Delegated, generic: the public contract, planned (spec §4.1). The managed cms.publish_post body is the internal demo and runs today.",
+    credential: "agent",
+    scope: "actions:write",
+    request: ["ProposeGenericActionRequest", "ProposeActionRequest"],
+    idempotent: true,
+    ok: [
+      ["201", "Created", ["ProposeGenericActionResponse", "ProposeActionResponse"]],
+      ["200", "Replay", ["ProposeGenericActionResponse", "ProposeActionResponse"]],
+    ],
+    errors: {
+      "403":
+        "forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked",
+      "409":
+        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded or budget_blocked",
+      "422": "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
+      "429": "rate_limited or quota_exceeded",
+      "502": "cms_unavailable",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/cancel",
+    id: "cancelAction",
+    status: "implemented",
+    summary: "Cancel before the dispatch claim (agent key: own actions; human key)",
+    credential: "any",
+    scopes: ["actions:write", "approvals:decide"],
+    params: [ACTION_ID],
+    request: "CancelActionRequest",
+    optionalBody: true,
+    ok: [["200", "Cancelled, or already cancelled", "CancelActionResponse"]],
+    errors: { "409": "too_late" },
+  },
+  {
+    method: "post",
+    path: "/v1/approvals/{action_id}/decision",
+    id: "decideApproval",
+    status: "implemented",
+    summary: "Approve or reject the snapshot the approver was shown (human key)",
+    credential: "human",
+    scope: "approvals:decide",
+    params: [pathParam("action_id")],
+    request: "DecisionRequest",
+    ok: [
+      ["201", "Decision recorded", "DecisionResponse"],
+      ["200", "Same decision already recorded", "DecisionResponse"],
+    ],
+    errors: { "409": "snapshot_mismatch, not_pending or action_expired" },
+  },
   {
     method: "get",
     path: "/v1/actions",
@@ -241,6 +537,7 @@ const DEFS: readonly Def[] = [
     scope: "actions:write",
     params: [ACTION_ID],
     request: "ExecutionTokenRequest",
+    optionalBody: true,
     idempotent: true,
     ok: [
       ["201", "Issued", "ExecutionTokenResponse"],
@@ -298,6 +595,7 @@ const DEFS: readonly Def[] = [
       },
     ],
     ok: [["200", "Budget", "BudgetStatus"]],
+    errors: { "404": "not_found (no budget in that currency)" },
   },
   {
     method: "get",
@@ -371,7 +669,20 @@ const DEFS: readonly Def[] = [
     summary: "Exchange the token of the link for a session (spec §6.2)",
     credential: "none",
     request: "VerifyRequest",
-    ok: [["200", "Signed in; cookies set", "VerifyResponse"]],
+    ok: [
+      [
+        "200",
+        "Signed in; cookies set",
+        "VerifyResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
     errors: { "400": "invalid_token or validation_failed", "403": "account_locked" },
   },
   {
@@ -443,7 +754,19 @@ const DEFS: readonly Def[] = [
     summary: "The public receipt of a verified action; the same 404 for anything else (spec §6.6)",
     credential: "none",
     params: [pathParam("public_id", { type: "string" })],
-    ok: [["200", "The public receipt", "PublicReceiptV1"]],
+    ok: [
+      [
+        "200",
+        "The public receipt",
+        "PublicReceiptV1",
+        {
+          "Cache-Control": {
+            description: "`no-store` (spec §6.6).",
+            schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
   },
 ];
 
