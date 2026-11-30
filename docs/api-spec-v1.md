@@ -618,13 +618,46 @@ Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added
 | `hold_not_startable`         | 409    | no        | The budget hold expired or its budget is blocked.             |
 | `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.     |
 
+### 4.11 The `http.request` payload (public contract)
+
+`type: "http.request"` is the generic adapter: the customer performs the request, Levyrail never
+sends it. Its payload, `levyrail.http_request.v1`, says what will be done, so that a policy can decide
+on the target and an approver can read it. The full rules are in docs/lev-013/spec.md §4; the
+evidence of its verification is `http_check` (§5 there). The shape is closed: any other key, at
+any level, is `422 invalid_payload`.
+
+| Field                 | Type   | Notes                                                                                          |
+| --------------------- | ------ | ---------------------------------------------------------------------------------------------- |
+| `method`              | string | `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`, upper case                                  |
+| `url`                 | string | Absolute `https` URL, see below                                                                |
+| `summary`             | string | 1–500 characters, shown to the approver                                                        |
+| `body_sha256`         | string | Optional, 64 hex: binds the body the customer will send, without storing it                    |
+| `verification`        | object | Optional. Without it the result is self-reported and never `verified`                          |
+| `verification.check`  | string | `http_check`                                                                                   |
+| `verification.url`    | string | A public `https` URL whose host is a DNS name; Levyrail reads it anonymously                   |
+| `verification.expect` | object | `status` (integer 200–299), and optionally `body_contains` (1–256 characters) or `body_sha256` |
+
+`url` and `verification.url` are parsed by the WHATWG URL rules: scheme `https` only, no userinfo,
+no fragment, **no query string** (a query is where keys and signed tokens travel, and the URL is
+hashed, shown to the approver and kept in append-only rows; what the request asks for goes in
+`summary`), at most 2 048 characters. The canonical value is the parser's `href` (host
+lower-cased, IDN as punycode, default port dropped); a URL that needs repair is refused. There is
+no header, cookie, token or body field: a secret has no place to go, so none is stored or hashed.
+
+The action's **target** is `{ host, url }` of `url` (`host` with a non-default port, for example
+`api.example.com:8443`), and a policy condition reads it (§4.5). `url` may point anywhere the
+customer can reach, a private address included, because Levyrail does not call it; the public
+receipt leaves such a host out (§6.6). The `estimate` is the customer's declared figure, basis
+`customer_estimate`. A refusal is `422 invalid_payload` with a closed `code`: `unknown_field`,
+`missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
+`invalid_verification`.
+
 ## 5. Still open
 
 ### 5.1 From C1
 
-- **`http.request` payload and `http_check` evidence.** `levyrail.http_request.v1` is what an
-  agent sends and so is public contract. ADR-006 §2.6 leaves its exact shape to the LEV-013
-  spec. C3 references that spec and does not invent the shape; it is needed before the freeze.
+- **`http.request` payload and `http_check` evidence.** Defined by C1 in docs/lev-013/spec.md §4
+  and §5 and summarised in §4.11; the receipt types the evidence (`HttpCheckEvidence`).
 - **Confirmation of every "proposal" above.** Names of routes, request and response fields and
   problem codes of §4. A renamed route or code is cheap now and impossible after 8 December.
 - **Timeout code.** `apps/api/src/app.ts` answers a timed-out request with

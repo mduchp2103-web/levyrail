@@ -1,0 +1,141 @@
+# Quickstart: one agent action, from proposal to receipt
+
+Levyrail sits between an AI agent and the thing the agent wants to do. The agent **proposes** an
+action, a policy and a person decide, the agent **does it itself** with a one-time token, and
+Levyrail records what happened as one receipt. This page takes you through the whole path with
+`curl`. It is a reading guide: the contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
+[`apps/api/openapi.json`](../../apps/api/openapi.json); where they differ, they win.
+
+> **Status.** Every route below is marked in the spec: `implemented` runs today, `planned` is
+> specified and ships with its ticket (accounts: LEV-006; generic actions: LEV-012/013). Until a
+> route ships, the call answers `404 not_found`. A route's status is the `x-levyrail-status` field of its
+> OpenAPI operation. After the `api-v1-freeze` tag a route's shape only grows (additive changes),
+> so the calls on this page keep working.
+
+## What you need
+
+- An **agent key** (`lr_test_…` while you try things, `lr_live_…` in production) and a **human
+  key or a browser session** for the approver. Both are made in the dashboard after signing in
+  with an e-mail link; the secret is shown once ([spec §6.4](../api-spec-v1.md)).
+- `curl` and a way to make a UUID for `Idempotency-Key`.
+
+```sh
+export LEVYRAIL=https://api.levyrail.com/v1
+export KEY=lr_test_xxxxxxxx_...        # the agent key; never commit it
+```
+
+Every call sends `Authorization: Bearer $KEY`. Every route that **creates** something also sends
+`Idempotency-Key: "<uuid>"` (quotes included, an RFC 9651 string), so that a retry after a timeout
+cannot do it twice.
+
+## 1. Propose the action
+
+The agent says what it is about to do, and what it expects that to cost. Here: one HTTP request.
+
+```sh
+curl -sS "$LEVYRAIL/actions" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Idempotency-Key: \"$(uuidgen)\"" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type": "http.request",
+    "payload": {
+      "method": "POST",
+      "url": "https://api.example.com/v1/orders",
+      "summary": "Create order 1234 for ACME"
+    },
+    "estimate": { "amount_micros": "250000", "currency": "USD" },
+    "expires_at": "'"$(date -u -d "+1 day" +%Y-%m-%dT%H:%M:%SZ)"'"
+  }'
+```
+
+`expires_at` is the end of the approval offer: after now and at most 7 days away. The answer
+(`201`) holds `action_id`, `snapshot_hash` and the policy decision: `ALLOW` (go on),
+`REQUIRE_APPROVAL` (a person must approve) or `DENY` (final: the action exists, nothing is
+reserved, and its receipt says which rule decided). Money is always a **string** of micro-units
+(`"250000"` is 0.25), never a JSON number.
+
+Nothing about the tenant is in the body: who you are comes from the key, never from what you send.
+
+## 2. Get it approved
+
+With `REQUIRE_APPROVAL`, a person opens the dashboard, reads the summary, the target and the
+estimate, and approves **the exact `snapshot_hash`** they were shown. If the action changes before
+it runs, the approval no longer matches and the action becomes `INVALIDATED`.
+
+Read `GET $LEVYRAIL/actions/{action_id}` for `status.authorization`, or list your own actions with
+`GET $LEVYRAIL/actions?authorization_status=PENDING`. A `429` carries `Retry-After`; wait that long.
+
+## 3. Ask for permission to execute
+
+Only an `AUTHORIZED` action gets a token, and only once, ever:
+
+```sh
+curl -sS -X POST "$LEVYRAIL/actions/$ACTION_ID/execution-token" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: \"$(uuidgen)\""
+```
+
+The answer holds `execution_token` and `expires_at` (ten minutes at most). The token is a bearer
+secret for one report: keep it out of logs. The amount held at proposal now starts to count as
+pending against your budget; `GET $LEVYRAIL/budget` shows what is left. If the token expires
+before you report, the action becomes `UNKNOWN`: Levyrail never guesses that it failed.
+
+## 4. Do the work yourself
+
+Levyrail never makes your request: you do, with your own credentials. If you do not know whether
+it worked (a timeout, a crash), **do not repeat it**; go to step 5 and say `unknown`.
+
+## 5. Report the result
+
+```sh
+curl -sS "$LEVYRAIL/actions/$ACTION_ID/result" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: \"$(uuidgen)\"" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "execution_token": "'"$TOKEN"'",
+    "outcome": "succeeded",
+    "cost": { "state": "reported", "items": [
+      { "provider_id": "stripe", "provider_request_id": "req_8Zk2", "amount_micros": "8341" }
+    ] }
+  }'
+```
+
+`outcome` is `succeeded`, `failed` (it was **not** applied) or `unknown`. A report is **your
+word**: the receipt shows `evidence_level: "self_reported"`, never `verified`. To make it
+verifiable, name a public URL the proposal can be checked at (`payload.verification`): Levyrail
+reads it anonymously from outside after you report, and only a passing independent read produces
+`verified`.
+
+A cost is counted once per `provider_request_id`: send the same item again and it comes back as
+`"status": "duplicate"`. Pending cost is never shown as 0: until you report one, the receipt says
+`pending`.
+
+## 6. Read the receipt
+
+```sh
+curl -sS "$LEVYRAIL/actions/$ACTION_ID/receipt" -H "Authorization: Bearer $KEY"
+```
+
+One document with four separate answers: **authorization** (who decided, what they saw),
+**execution** (what the agent reported), **verification** (what Levyrail read back itself) and
+**cost** (estimated, reserved, metered and reconciled, each its own value). A person can open the
+receipt in the dashboard and, if it is verified, publish a link that anyone can read.
+
+## Retrying, and what not to retry
+
+- A `GET` can always be repeated. A `POST` with an `Idempotency-Key` can be repeated with **the
+  same key and body** after a network error, a timeout or an answer with `retryable: true`;
+  you get the first answer back.
+- A `409 idempotency_key_mismatch` means the key was used for a different body: use a new key.
+- A `429` carries `Retry-After`: wait that long, never less.
+- Never repeat the _work_ after an `unknown`. A failed action is retried as a **new proposal**.
+
+All errors are `application/problem+json` with a stable `code`; see
+[spec §1.7](../api-spec-v1.md) for the list.
+
+## Where to go next
+
+- The full list of routes and their status: [spec §2](../api-spec-v1.md).
+- Policies (what is allowed without a person) and the kill switch: spec §4.5 and §4.6.
+- SDKs for TypeScript and Python, an MCP server and an n8n node follow the freeze; they wrap
+  exactly the calls on this page, including its retry rule.

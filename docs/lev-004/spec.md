@@ -220,7 +220,7 @@ Required tests (real PostgreSQL, two tenants, two sites; fake provider only):
   last bullet, and "over budget → zero provider requests" — are not built now: in the beta
   Levyrail makes no model call on a customer's behalf (delegated mode only).
 - **Migration numbers moved.** The usage ledger of item 1 is on `main` as `0022`. The write paths
-  of item 2 are slice S5 of `docs/lev-012/spec.md` §1 (expected `0028` or later), where they also
+  of item 2 are slices S4 and S6 of `docs/lev-012/spec.md` (§6, §8; next free numbers), where they also
   gain the `self_reported` source and the `action` operation of ADR-007 §2.6.
 - **The receipt of item 3** is built for the `action` cost line of a delegated action (ADR-007
   §2.6) and, unchanged in rule, for a generation line when LEV-004c returns: four values, `exact`

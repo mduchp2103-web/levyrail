@@ -1455,6 +1455,53 @@ export const people = pgTable(
   (t) => [emailCheck("people", t.email)],
 );
 
+/**
+ * Fixed-window request counters (ADR-005 §2.5). No tenant data and no address in clear: a bucket
+ * is a class and an opaque id (`ip:<hmac>`, `key:<api key id>`, …). No runtime role has a grant;
+ * rows are written only by `rate_limit_hit()`.
+ */
+export const rateLimitBuckets = pgTable(
+  "rate_limit_buckets",
+  {
+    bucket: text("bucket").notNull(),
+    /** Part of the key: one name with two window lengths is two counters. */
+    windowSeconds: integer("window_seconds").notNull(),
+    windowStart: tstz("window_start").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.bucket, t.windowSeconds, t.windowStart] }),
+    // `<class>:<id>` where the id has the shape of a hash (64 hex) or of a uuid: an address or
+    // any other readable identifier cannot be stored (ADR-005 §2.5, §2.8).
+    check(
+      "rate_limit_buckets_bucket_format",
+      sql`${t.bucket} ~ '^[a-z][a-z_]{0,31}:([0-9a-f]{64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$'`,
+    ),
+    check("rate_limit_buckets_window_seconds_range", sql`${t.windowSeconds} BETWEEN 1 AND 86400`),
+    check("rate_limit_buckets_count_positive", sql`${t.count} >= 1`),
+    index("rate_limit_buckets_window_idx").on(t.windowStart),
+  ],
+);
+
+/**
+ * Actions created per org and UTC day (ADR-005 §2.10). A tenant reads its own rows; the count
+ * moves only through `take_action_quota()`, inside the propose transaction.
+ */
+export const orgDailyUsage = pgTable(
+  "org_daily_usage",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    day: date("day").notNull(),
+    actions: integer("actions").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.day] }),
+    check("org_daily_usage_actions_nonnegative", sql`${t.actions} >= 0`),
+  ],
+);
+
 /** A person who may approve (ADR-001 §2); `person_id` links a signed-in person (ADR-005 §2.2). */
 export const users = pgTable(
   "users",
@@ -1496,6 +1543,85 @@ export const magicLinkTokens = pgTable(
       sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '1 hour' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
     ),
     index("magic_link_tokens_email_idx").on(t.email, t.createdAt),
+  ],
+);
+
+/**
+ * A signed-in browser session (ADR-005 §2.3). Only hashes are stored. No runtime role has a grant:
+ * rows are read through `resolve_session()` (which needs the secret's hash), ended through
+ * `revoke_session()` and created by the sign-in function of the auth role (ADR-005a).
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    /** Hex SHA-256 of the cookie's random secret. */
+    secretHash: text("secret_hash").notNull(),
+    /** HMAC of the signing-in IP (never the IP), hex. */
+    ipHmac: text("ip_hmac").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    revokedAt: tstz("revoked_at"),
+  },
+  (t) => [
+    hexSha256Check("sessions", t.secretHash, "secret_hash"),
+    hexSha256Check("sessions", t.ipHmac, "ip_hmac"),
+    // Absolute lifetime, no sliding renewal: at most 8 hours (ADR-005 §2.3).
+    check(
+      "sessions_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '8 hours' AND (${t.revokedAt} IS NULL OR ${t.revokedAt} >= ${t.createdAt})`,
+    ),
+    index("sessions_org_idx").on(t.orgId),
+    index("sessions_expires_idx").on(t.expiresAt),
+  ],
+);
+
+export const AUTH_EVENT_KINDS = [
+  "account_created",
+  "signed_in",
+  "signed_out",
+  "api_key_created",
+  "api_key_revoked",
+  "account_locked",
+  "account_unlocked",
+  "receipt_published",
+  "receipt_withdrawn",
+] as const;
+
+/**
+ * Append-only log of account events (ADR-005 §2.8). A tenant reads its own rows; no runtime role
+ * inserts: each row is written by the database function that makes the change it records, in the
+ * same transaction (hard rule 3).
+ */
+export const authEvents = pgTable(
+  "auth_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    kind: text("kind").notNull(),
+    userId: uuid("user_id").references(() => users.id),
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    oneOf("auth_events", t.kind, "kind", AUTH_EVENT_KINDS),
+    // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
+    check(
+      "auth_events_kind_refs",
+      sql`(${t.kind} NOT IN ('signed_in', 'signed_out') OR ${t.userId} IS NOT NULL) AND (${t.kind} NOT IN ('api_key_created', 'api_key_revoked') OR ${t.apiKeyId} IS NOT NULL)`,
+    ),
+    index("auth_events_org_idx").on(t.orgId, t.occurredAt),
   ],
 );
 
