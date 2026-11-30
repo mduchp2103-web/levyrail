@@ -1,0 +1,85 @@
+/**
+ * Operations the dashboard needs that `apps/api/openapi.json` does not carry yet
+ * (`x-levyrail-status: planned`, docs/api-spec-v1.md §4.8 and §6.3). The shapes are written by
+ * hand from that spec and are proposals until C3 adds the operations to the OpenAPI document.
+ *
+ * To replace one with the real thing: regenerate (`pnpm generate`), move the method to
+ * `levyrail-api.ts` on top of the generated path, and delete its types here. Nothing else in the
+ * app imports these paths. Until the route exists the API answers the generic 404.
+ */
+import { ApiProblem, type ApiClient } from "./api.js";
+import type { ActionStatus } from "./levyrail-api.js";
+
+/** `GET /v1/session` (§6.3). */
+export interface Session {
+  readonly user: { readonly id: string; readonly display_name: string; readonly email: string };
+  readonly org: { readonly id: string; readonly name: string };
+  readonly expires_at: string;
+  readonly locked: boolean;
+}
+
+/** Query of `GET /v1/actions` (§4.8, §1.9). Tenant scope is never a parameter (hard rule 2). */
+export interface ActionListQuery {
+  readonly authorization_status?: string;
+  readonly execution_status?: string;
+  readonly verification_status?: string;
+  readonly type?: string;
+  readonly execution_mode?: string;
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+/** Cursor page of §1.9; `next_cursor` is null on the last page. */
+export interface ActionList {
+  readonly data: readonly ActionStatus[];
+  readonly next_cursor: string | null;
+}
+
+export interface PlannedApi {
+  getSession(): Promise<Session>;
+  /**
+   * Sign out. Once the server confirms it (204, or 401: the session was already gone) the client
+   * scope is reset, so an answer issued under that session is discarded (ADR-002). A failure
+   * that confirms nothing (network) leaves the scope alone: the same session is still live.
+   */
+  deleteSession(): Promise<void>;
+  listActions(query?: ActionListQuery): Promise<ActionList>;
+}
+
+const LIST_KEYS = [
+  "authorization_status",
+  "execution_status",
+  "verification_status",
+  "type",
+  "execution_mode",
+  "limit",
+  "cursor",
+] as const satisfies readonly (keyof ActionListQuery)[];
+
+/** Only the parameters of §4.8 are sent, whatever else the object carries (hard rule 2). */
+function queryString(query: ActionListQuery): string {
+  const q = new URLSearchParams();
+  for (const name of LIST_KEYS) {
+    const value = query[name];
+    if (value !== undefined) q.set(name, String(value));
+  }
+  const text = q.toString();
+  return text === "" ? "" : `?${text}`;
+}
+
+export function createPlannedApi(client: ApiClient): PlannedApi {
+  return {
+    getSession: () => client.request("GET", "/v1/session"),
+    deleteSession: async () => {
+      try {
+        await client.request("DELETE", "/v1/session");
+      } catch (err) {
+        if (!(err instanceof ApiProblem && err.problem.status === 401)) throw err;
+        client.resetScope();
+        throw err;
+      }
+      client.resetScope();
+    },
+    listActions: (query = {}) => client.request("GET", `/v1/actions${queryString(query)}`),
+  };
+}
