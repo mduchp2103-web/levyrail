@@ -213,7 +213,10 @@ so that policy can decide on the target and an approver can read it.
 - **Closed shape.** Any other key, at any level, is refused. There is no header, cookie, token
   or body field: a secret has no place to go, so none is stored or hashed.
 - `url` and `verification.url`: parsed by the WHATWG URL rules; scheme `https` only; no
-  userinfo; no fragment; at most 2 048 characters. The canonical value is the parser's `href`
+  userinfo; no fragment; **no query string** (changed 30/11, issue #298: a query is where API
+  keys and signed tokens travel, and the URL is hashed, shown to the approver and kept in
+  append-only rows and on the receipt; what the request asks for goes in `summary`, and
+  `body_sha256` binds the body); at most 2 048 characters. The canonical value is the parser's `href`
   (host lower-cased, IDN as punycode, default port dropped). Nothing else is rewritten: a URL
   that needs repair is refused.
 - `verification.url` additionally: the host is a DNS name (an IP literal and `localhost` are
