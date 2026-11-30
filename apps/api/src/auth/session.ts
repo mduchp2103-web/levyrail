@@ -89,7 +89,7 @@ export function unauthorized(state: SessionState): Response {
  * 9457 shape as `problem()`, so nothing changes for a client when they move there.
  */
 function localProblem(
-  code: "csrf_failed" | "ambiguous_credentials" | "session_required",
+  code: "csrf_failed" | "ambiguous_credentials" | "session_required" | "key_limit_reached",
   status: number,
   title: string,
 ) {
@@ -106,6 +106,13 @@ export const ambiguousCredentials = () =>
     "Send either a session cookie or an API key, not both",
   );
 
+export const keyLimitReached = () =>
+  localProblem(
+    "key_limit_reached",
+    409,
+    "The organization has its maximum number of live API keys",
+  );
+
 export const sessionRequired = () =>
   localProblem("session_required", 403, "This route needs a signed-in user, not an API key");
 
@@ -114,7 +121,7 @@ export const sessionRequired = () =>
  * cookie is two credentials → 400; an `Authorization` header alone is a key on a session-only
  * route → 403 `session_required`. Null: go on.
  */
-function refuseKey(c: Context): Response | null {
+export function refuseKey(c: Context): Response | null {
   if (c.req.header("Authorization") === undefined) return null;
   return namesSessionCookie(c.req.header("Cookie")) ? ambiguousCredentials() : sessionRequired();
 }
