@@ -1,0 +1,283 @@
+# LEV-013 — Adapters, the `http.request` payload and the `http_check` verifier (spec)
+
+- Ticket: LEV-013 (verifiers), with LEV-012 (adapter registry; Brief 34 A4)
+- Owner: C1 Core · Gate: C4 for the `core` slices (A4.3, A4.4), a session on another model for
+  the others
+- Source: ADR-006 (§2.2 names "the A4 spec" and §2.6 "the LEV-013 spec": both are this file),
+  ADR-007 §2.4, ADR-001c §3–§4, `docs/lev-003/spec.md` §3
+- Rule 8: this file is merged before any code below. **§4 and §5 are public contract** (C3's
+  `docs/api-spec-v1.md` §5.1 refers to them) and freeze with API v1.
+
+## 1. Slices
+
+One new package, `packages/actions-core` (no network code, no database code), then its users.
+No migration: types and checks are registries in code (ADR-006 §2.1).
+
+| Slice | Content                                                                                      | Label  |
+| ----- | -------------------------------------------------------------------------------------------- | ------ |
+| A4.1  | Canonical payload rules, the `levyrail.action.v1` snapshot, digest and propose fingerprint   | —      |
+| A4.2  | Adapter interface, registry, the `custom` adapter, the `http.request` adapter (pure parts)   | —      |
+| A4.3  | `http_check`: the bounded anonymous read, its evidence, `observe_result` of `http.request`   | `core` |
+| A4.4  | The `cms.publish_post` wrapper; the worker calls the registry (LEV-002/003 suites unchanged) | `core` |
+
+## 2. Canonical payload and snapshot (A4.1)
+
+```ts
+export type PayloadErrorCode =
+  | "not_json" // undefined, function, symbol, bigint, non-plain object, non-finite number
+  | "number_not_integer" // a number that is not an integer within ±(2^53 − 1)
+  | "string_invalid" // a string or key with a lone surrogate
+  | "duplicate_key" // two keys of one object equal after NFC
+  | "too_deep" // nesting above 16 (the payload object is depth 1)
+  | "too_large"; // canonical (JCS, UTF-8) size above 65 536 bytes
+
+export class PayloadError extends Error {
+  readonly code: PayloadErrorCode;
+  readonly path: string; // JSON path of the first violation, e.g. "$.items[3].price"
+}
+
+/** Returns the canonical payload: same structure, every string and key in NFC. Never repairs. */
+export function canonicalPayload(payload: unknown): Json;
+
+export const ACTION_SNAPSHOT_SCHEMA = "levyrail.action.v1";
+
+export type Estimate =
+  | {
+      state: "known";
+      amount_micros: string;
+      currency: string;
+      basis: "customer_estimate" | "server_cap";
+    }
+  | { state: "not_applicable"; note: string };
+
+export interface ActionSnapshotInput {
+  action_type: string;
+  execution_mode: "managed" | "delegated";
+  org_id: string;
+  agent_id: string;
+  payload_schema: string;
+  payload: Json; // already canonical (from the adapter's prepare)
+  target: { host: string; url: string } | null;
+  estimate: Estimate;
+  expires_at: string; // RFC 3339, UTC, as stored
+}
+
+/** The snapshot of ADR-006 §2.8 (`client_id` = `org_id`) and its hash, `jcsSha256`. */
+export function actionSnapshot(input: ActionSnapshotInput): {
+  snapshot: ActionSnapshot;
+  hash: string;
+};
+
+/** ADR-006 §2.8: jcsSha256 of { type, execution_mode, payload, estimate } after canonicalPayload. */
+export function proposeFingerprint(input: {
+  type: string;
+  execution_mode: "managed" | "delegated";
+  payload: unknown;
+  estimate: unknown;
+}): string;
+```
+
+- The top level of a payload is an object. An own `__proto__` key is data and is kept (C3's
+  spec §4.1); objects are built without a prototype chain lookup.
+- `amount_micros` is a decimal string `0` or `[1-9][0-9]{0,18}` within the bigint range;
+  `currency` is three upper-case letters. A `delegated` snapshot has a `known` estimate
+  (ADR-007 §2.6); the builder refuses otherwise.
+- Duplicate keys in the **raw request text** are the route's check (`JSON.parse` hides them);
+  this package sees the parsed value and catches keys that collide after NFC.
+- The API answers every `PayloadError` with `422 invalid_payload`; `code` and `path` go to the
+  problem's detail fields, the offending value never does.
+
+Tests (`packages/actions-core/test/payload.test.ts`, `snapshot.test.ts`): ADR-006 §5 item 5 in
+full — key order and NFC/NFD give one hash; a changed value, target, estimate, verification
+check or `expires_at` gives another; a float, `1e21`, `-0` (accepted as `0`), a duplicate key
+after NFC, depth 16 accepted and 17 refused, 65 536 bytes accepted and 65 537 refused, a lone
+surrogate, a `Date`, a `Map`, `undefined` in an array; `__proto__` kept and never polluting;
+a known-answer vector for one snapshot (fixed input → fixed hex) so the format cannot drift;
+`levyrail.cms_publish.v1` hashes are untouched (existing contract tests).
+
+## 3. Adapter interface and registry (A4.2)
+
+```ts
+export interface Capabilities {
+  execute: boolean;
+  observe: boolean;
+  verify: boolean;
+  report_cost: boolean;
+}
+
+export interface Prepared {
+  payload_schema: string;
+  payload: Json; // canonical
+  target: { host: string; url: string } | null;
+}
+
+export interface PlannedCheck {
+  check: string;
+  params: Json;
+} // check: ^[a-z][a-z0-9_]{0,63}$
+
+export type ExecuteResult =
+  | { kind: "succeeded"; external_action_id?: string }
+  | { kind: "failed"; code: string } // certainly not applied
+  | { kind: "unknown"; code: string }; // may have been applied
+
+export type ObserveResult =
+  | { kind: "present"; evidence: Json; external_action_id?: string }
+  | { kind: "not_seen"; evidence: Json }
+  | { kind: "inconclusive"; code: string };
+
+export type ReportedCost =
+  | { state: "not_applicable"; note: string }
+  | {
+      state: "measured";
+      provider_id: string;
+      provider_request_id: string;
+      amount_micros: string;
+      currency: string;
+    };
+
+/** What an adapter call receives: always from the stored action, never from a request. */
+export interface AdapterContext {
+  org_id: string;
+  action_id: string;
+  snapshot: ActionSnapshot | CmsPublishSnapshot;
+  credential_ref: string | null;
+  ports: AdapterPorts; // bounded reader, CMS reader/writer: supplied by the worker
+}
+
+export interface Adapter {
+  readonly types: readonly string[] | { readonly domain: string };
+  readonly modes: readonly ("managed" | "delegated")[];
+  readonly capabilities: Capabilities;
+  prepare(payload: Json): Prepared; // pure; throws AdapterPayloadError (closed codes)
+  estimate(prepared: Prepared, declared: Estimate | null): Estimate;
+  verification_plan(snapshot: ActionSnapshot | CmsPublishSnapshot): readonly PlannedCheck[]; // pure
+  execute?(ctx: AdapterContext): Promise<ExecuteResult>; // managed only; one mutating call, no retry
+  observe_result?(ctx: AdapterContext): Promise<ObserveResult>; // read-only
+  report_cost?(ctx: AdapterContext): Promise<ReportedCost>;
+}
+
+export function createRegistry(adapters: readonly Adapter[]): {
+  /** The adapter for a type in a mode, or a refusal: unknown_action_type | execution_mode_not_allowed. */
+  resolve(
+    type: string,
+    mode: "managed" | "delegated",
+  ): Adapter | { refused: "unknown_action_type" | "execution_mode_not_allowed" };
+};
+```
+
+- `createRegistry` refuses at start-up: two adapters for one type, a type outside the format
+  of ADR-006 §2.1, `managed` without `capabilities.execute` and an `execute` method, a
+  capability set to true without its method.
+- A capability is fixed per adapter. Whether **this action** can be observed or verified is the
+  capability **and** a non-empty `verification_plan` for its snapshot (ADR-006 §2.3 note 2):
+  `effectiveCapabilities(adapter, snapshot)` is what the receipt shows.
+- `custom` adapter: domain `custom`, `delegated` only, every capability false. `prepare` keeps
+  the canonical payload as it is (`payload_schema` `levyrail.custom.v1`), target null;
+  `estimate` returns the declared estimate with basis `customer_estimate`; empty plan.
+- No adapter method opens a transaction, and none is called inside one when it touches the
+  network (ADR-001c §2): the worker and the routes enforce this, the interface states it.
+- Error codes are closed lists exported by the package; provider text is never returned.
+
+Tests (`registry.test.ts`, `custom.test.ts`, `http-request.test.ts`): ADR-006 §5 item 4 at the
+package level (unknown type; `custom.anything` delegated yes, managed no); every start-up
+refusal; two tenants: the context an adapter receives for A's action never carries B's site,
+target or credential reference (item 9, with a recording adapter); `custom` never yields a plan
+(item 8, with the database rule that an empty plan stays `NOT_CHECKED`).
+
+## 4. `http.request` — payload `levyrail.http_request.v1` (public contract)
+
+The customer performs the request; Levyrail never sends it. The payload says what will be done
+so that policy can decide on the target and an approver can read it.
+
+```jsonc
+{
+  "method": "POST", // GET | HEAD | POST | PUT | PATCH | DELETE, upper case
+  "url": "https://api.example.com/v1/orders", // absolute https URL
+  "summary": "Create order 1234 for ACME", // 1–500 characters, shown to the approver
+  "body_sha256": "<64 hex>", // optional: binds the body the customer will send, without storing it
+  "verification": {
+    // optional; without it the result is self-reported
+    "check": "http_check",
+    "url": "https://shop.example.com/orders/1234", // public https URL, read anonymously
+    "expect": {
+      "status": 200, // integer 200–299
+      "body_contains": "Order 1234", // optional, 1–256 characters
+      "body_sha256": "<64 hex>", // optional
+    },
+  },
+}
+```
+
+- **Closed shape.** Any other key, at any level, is refused. There is no header, cookie, token
+  or body field: a secret has no place to go, so none is stored or hashed.
+- `url` and `verification.url`: parsed by the WHATWG URL rules; scheme `https` only; no
+  userinfo; no fragment; at most 2 048 characters. The canonical value is the parser's `href`
+  (host lower-cased, IDN as punycode, default port dropped). Nothing else is rewritten: a URL
+  that needs repair is refused.
+- `verification.url` additionally: the host is a DNS name (an IP literal and `localhost` are
+  refused at propose). The read itself applies the address rules of ADR-001 §8 on every hop.
+- The **target** is `{ host, url }` of `url`: `host` is the canonical host with a non-default
+  port (`api.example.com`, `api.example.com:8443`). Policy conditions read it (ADR-008 §2.3).
+  `url` may point anywhere the customer can reach, a private address included: Levyrail does
+  not call it.
+- `estimate`: the customer's declared figure, basis `customer_estimate`.
+- Capabilities: `execute` false, `observe` and `verify` true, `report_cost` false. The plan is
+  `[{ check: "http_check", params: verification }]` when `verification` is present, else empty.
+- Refusals are `422 invalid_payload` with a closed `code`: `unknown_field`, `missing_field`,
+  `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash`, `invalid_verification`.
+
+## 5. `http_check` — evidence and result (public contract)
+
+One anonymous `GET` of `verification.url` through the bounded fetch of ADR-001 §8 / ADR-001c §4
+(timeout, body cap, redirect limit, every hop's addresses checked, no credentials, no cookies),
+outside any transaction, only after execution is `SUCCEEDED` (0028).
+
+`verification_results.evidence` for `check = 'http_check'`:
+
+```jsonc
+{
+  "fetched_at": "2026-12-10T10:00:04Z",
+  "url": "https://shop.example.com/orders/1234",
+  "final_url": "https://shop.example.com/orders/1234",
+  "redirects": [], // [{ "status": 301, "location": "…" }]
+  "http_status": 200,
+  "address_class": "public", // "public" | "dev_allowed"; never the address
+  "body_bytes": 18234,
+  "body_sha256": "<hex of the bytes read>",
+  "expected": { "status": 200, "body_contains": true, "body_sha256": false }, // which expectations were declared
+  "checks": { "status": true, "body_contains": true, "body_sha256": null }, // null = not declared
+  "error": null, // "blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url"
+}
+```
+
+- No body and no expected text in the evidence (the expected text is in the snapshot).
+- `body_contains` matches the UTF-8 bytes of the NFC string inside the bytes read.
+- `address_class` follows the rules of `public_url` (`docs/lev-003/spec.md` §3): stored in the
+  column on every outcome once a hop passed the checks; null never means public.
+- **Result** (ADR-001c §3): `pass` when `error` is null and every declared check is true.
+  `fail` only on positive evidence: the response has the expected status, the body was read
+  completely, and a declared `body_contains` or `body_sha256` does not match. Everything else
+  is `unknown`: any `error`, another status (the effect may not be visible yet), a body cut by
+  the cap.
+- `VERIFIED` needs this row stored with `pass` (hard rule 6); with `dev_allowed` the receipt is
+  never publishable (ADR-005 §2.11).
+- `observe_result` of `http.request` (leaving `UNKNOWN`, ADR-007 §2.4) runs the same read:
+  `present` on `pass`, `not_seen` on `fail` or another status, `inconclusive` on an `error`.
+  `not_seen` proves nothing and changes nothing.
+
+Tests (A4.3; worker tests with a local HTTPS fixture, two tenants): each result of the list
+above; a redirect to a private address refused with no request sent to it; a body one byte
+above the cap → `unknown`, never `fail`; no `Authorization` or `Cookie` header ever sent; the
+evidence never contains the body or the expected text; a `custom.*` action and an
+`http.request` without `verification` never reach `VERIFIED`; tenant A's check never reads a
+URL from tenant B's snapshot.
+
+## 6. `cms.publish_post` wrapper (A4.4)
+
+As ADR-006 §2.4: `prepare` → the existing normalisation and `levyrail.cms_publish.v1`;
+`estimate` → `not_applicable` (`no_per_publish_fee`); `execute` → `CmsWriter.publishPost`;
+`observe_result` → `CmsReader.readPost`; plan → `rest_readback` + `public_url`. The worker
+resolves the adapter from the registry instead of importing the WordPress package. No test
+file of LEV-002 or LEV-003 is edited; ADR-006 §5 item 7 (the timeout case through the registry
+ends with a write counter of 1) is a new test.
