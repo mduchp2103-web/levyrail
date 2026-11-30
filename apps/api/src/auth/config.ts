@@ -52,7 +52,7 @@ function int(env: Env, name: string, fallback: number, min: number, max: number)
 
 function appOrigin(env: Env, mode: RuntimeEnv): string {
   const raw = env.LEVYRAIL_APP_ORIGIN;
-  let url: URL | null = null;
+  let url: URL | null;
   try {
     url = raw === undefined ? null : new URL(raw);
   } catch {
