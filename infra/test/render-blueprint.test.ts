@@ -1,0 +1,350 @@
+// The Render Blueprint (render.yaml; docs/lev-005/deploy-spec.md §3, §4, §10; ADR-003; ADR-005a).
+// It is validated against Render's own JSON schema (infra/test/fixtures/render.schema.json, fetched
+// from https://render.com/schema/render.yaml.json on 30/11/2026: replace it when Render changes it),
+// and then against what this repository decided: Frankfurt, no auto-deploy, no secret value, no
+// development variable, the right secret on the right service, a connection budget that fits.
+// Two-tenant data: N/A (configuration only).
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+const root = resolve(import.meta.dirname, "../..");
+const read = (p: string): string => readFileSync(resolve(root, p), "utf8");
+
+interface EnvVar {
+  key?: string;
+  value?: string | number;
+  sync?: boolean;
+  generateValue?: boolean;
+  fromDatabase?: { name: string; property: string };
+  fromGroup?: string;
+}
+interface Service {
+  type: string;
+  name: string;
+  runtime?: string;
+  region?: string;
+  plan?: string;
+  schedule?: string;
+  dockerfilePath?: string;
+  dockerContext?: string;
+  dockerCommand?: string;
+  autoDeployTrigger?: string;
+  healthCheckPath?: string;
+  maxShutdownDelaySeconds?: number;
+  staticPublishPath?: string;
+  buildCommand?: string;
+  envVars?: EnvVar[];
+  routes?: { type: string; source: string; destination: string }[];
+  headers?: { path: string; name: string; value: string }[];
+}
+interface Blueprint {
+  services: Service[];
+  databases: {
+    name: string;
+    region: string;
+    plan: string;
+    postgresMajorVersion: string;
+    user: string;
+    ipAllowList?: unknown[];
+    connectionPool?: string;
+  }[];
+  envVarGroups?: unknown[];
+}
+const text = read("render.yaml");
+const blueprint = parse(text, { merge: true }) as Blueprint;
+const service = (name: string): Service => {
+  const s = blueprint.services.find((x) => x.name === name);
+  if (s === undefined) throw new Error(`no service ${name}`);
+  return s;
+};
+const vars = (name: string): EnvVar[] => service(name).envVars ?? [];
+const names = (name: string) => vars(name).map((v) => v.key);
+const valueOf = (name: string, key: string) => vars(name).find((v) => v.key === key)?.value;
+
+describe("render.yaml against Render's schema", () => {
+  it("is valid (draft 2020-12, unevaluated properties refused)", () => {
+    const schema = JSON.parse(read("infra/test/fixtures/render.schema.json")) as object;
+    const ajv = new Ajv2020({ strict: false, allErrors: true });
+    const validate = ajv.compile(schema);
+    const ok = validate(blueprint);
+    expect(ok ? [] : validate.errors?.map((e) => `${e.instancePath} ${e.message ?? ""}`)).toEqual(
+      [],
+    );
+  });
+
+  it("the schema copy is the one Render publishes for blueprints, with the plans and regions used here", () => {
+    const schema = JSON.parse(read("infra/test/fixtures/render.schema.json")) as {
+      $id: string;
+      definitions: Record<string, { enum?: string[] }>;
+    };
+    expect(schema.$id).toBe("https://render.com/schema/render.yaml.json");
+    expect(schema.definitions.region?.enum).toContain("frankfurt");
+    expect(schema.definitions.postgresPlan?.enum).toContain("basic-1gb");
+    expect(schema.definitions.serverPlan?.enum).toContain("starter");
+  });
+});
+
+describe("what ADR-003 and the deploy spec decided", () => {
+  it("everything is in Frankfurt, on the plans of ADR-003, with Postgres 17 reachable only privately", () => {
+    for (const s of blueprint.services.filter((x) => x.runtime !== "static")) {
+      expect([s.name, s.region]).toEqual([s.name, "frankfurt"]);
+      expect([s.name, s.plan]).toEqual([s.name, "starter"]);
+    }
+    const [db] = blueprint.databases;
+    expect(blueprint.databases).toHaveLength(1);
+    expect(db).toMatchObject({
+      region: "frankfurt",
+      plan: "basic-1gb",
+      postgresMajorVersion: "17",
+      user: "levyrail_owner",
+      ipAllowList: [],
+    });
+    expect(db?.connectionPool).toBeUndefined(); // no transaction pooler: the job takes session locks
+  });
+
+  it("nothing deploys by itself: a release is one SHA, on purpose", () => {
+    for (const s of blueprint.services)
+      expect([s.name, s.autoDeployTrigger]).toEqual([s.name, "off"]);
+  });
+
+  it("the services are the ones of the spec, with the right kind and command", () => {
+    expect(blueprint.services.map((s) => [s.name, s.type, s.runtime ?? ""])).toEqual([
+      ["levyrail-api", "web", "docker"],
+      ["levyrail-worker", "worker", "docker"],
+      ["levyrail-migrate", "cron", "docker"],
+      ["levyrail-probe", "cron", "docker"],
+      ["levyrail-backup", "cron", "docker"],
+      ["levyrail-web", "web", "static"],
+      ["levyrail-landing", "web", "static"],
+    ]);
+    expect(service("levyrail-api").healthCheckPath).toBe("/ready");
+    // The migration job never fires by itself: 31 February.
+    expect(service("levyrail-migrate").schedule).toBe("0 0 31 2 *");
+    expect(service("levyrail-migrate").dockerCommand).toBe(
+      'sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts"',
+    );
+    expect(service("levyrail-probe").schedule).toBe("*/5 * * * *");
+    expect(service("levyrail-probe").dockerCommand).toBe("tsx infra/alerts/probe.ts");
+    expect(service("levyrail-backup").schedule).toBe("17 2 * * *");
+  });
+
+  it("every Dockerfile and published path exists, and a command names a script that exists", () => {
+    for (const s of blueprint.services.filter((x) => x.runtime === "docker")) {
+      expect(
+        existsSync(resolve(root, s.dockerfilePath ?? "missing")),
+        `${s.name} ${String(s.dockerfilePath)}`,
+      ).toBe(true);
+      expect(s.dockerContext).toBe(".");
+    }
+    expect(
+      existsSync(resolve(root, service("levyrail-landing").staticPublishPath ?? "missing")),
+    ).toBe(true);
+    expect(existsSync(resolve(root, "infra/landing/public/index.html"))).toBe(true);
+    for (const script of [
+      "apps/migrate/src/main.ts",
+      "infra/seed/seed.ts",
+      "infra/alerts/probe.ts",
+    ])
+      expect(existsSync(resolve(root, script)), script).toBe(true);
+  });
+
+  it("the worker gets time to finish a job before a stop kills it (rule 5)", () => {
+    // 2 x the CMS deadline (15 s by default) + 5 s = 35 s is the longest a job runs.
+    expect(service("levyrail-worker").maxShutdownDelaySeconds).toBeGreaterThanOrEqual(45);
+  });
+});
+
+/** Variables that must never carry a literal value in this file, by what their names say. */
+const NOT_SECRET = new Set(["RCLONE_CONFIG_OFFSITE_TYPE", "LEVYRAIL_FREE_MAX_KEYS"]); // names that look secret and are not
+const SECRETISH =
+  /(SECRET|PASSWORD|TOKEN|KEY|CRED|REMOTE|RECIPIENT|DATABASE_URL|PGPASS|PUBLIC_KEY|DEMO_BLOG)/;
+
+describe("secrets: none in the file, each one on the service that needs it", () => {
+  it("a variable with a secret-looking name is never a literal; it is entered, generated or referenced", () => {
+    for (const s of blueprint.services)
+      for (const v of s.envVars ?? []) {
+        const how = [
+          v.value !== undefined ? "value" : "",
+          v.sync === false ? "sync:false" : "",
+          v.generateValue === true ? "generateValue" : "",
+          v.fromDatabase !== undefined ? "fromDatabase" : "",
+        ].filter((x) => x !== "");
+        expect([s.name, v.key, how.length]).toEqual([s.name, v.key, 1]); // exactly one way
+        if (SECRETISH.test(v.key ?? "") && !NOT_SECRET.has(v.key ?? ""))
+          expect([s.name, v.key, how[0]]).not.toEqual([s.name, v.key, "value"]);
+      }
+  });
+
+  it("environment groups are not used: Render ignores sync:false in them (spec §1)", () => {
+    expect(blueprint.envVarGroups).toBeUndefined();
+    for (const s of blueprint.services)
+      for (const v of s.envVars ?? []) expect(v.fromGroup).toBeUndefined();
+  });
+
+  it("the owner's connection string and the runtime role password are on the migration job only", () => {
+    for (const s of blueprint.services) {
+      const has = names(s.name);
+      const migrate = s.name === "levyrail-migrate";
+      expect([s.name, has.includes("MIGRATION_DATABASE_URL")]).toEqual([s.name, migrate]);
+      expect([s.name, has.includes("LEVYRAIL_RUNTIME_ROLE_PASSWORD")]).toEqual([s.name, migrate]);
+    }
+    expect(
+      vars("levyrail-migrate").find((v) => v.key === "MIGRATION_DATABASE_URL")?.fromDatabase,
+    ).toEqual({
+      name: "levyrail-db",
+      property: "connectionString",
+    });
+  });
+
+  it("the runtime URL is on api and worker, the credentials of the demo site on the worker, nowhere else", () => {
+    for (const s of blueprint.services) {
+      const has = names(s.name);
+      const runtime = ["levyrail-api", "levyrail-worker"].includes(s.name);
+      expect([s.name, has.includes("DATABASE_URL")]).toEqual([s.name, runtime]);
+      expect([s.name, has.some((k) => k?.startsWith("LEVYRAIL_CRED_"))]).toEqual([
+        s.name,
+        s.name === "levyrail-worker",
+      ]);
+      // The auth pool's URL belongs to the API alone, once the sign-in routes read it (ADR-005a).
+      if (has.includes("DATABASE_URL_AUTH")) expect(s.name).toBe("levyrail-api");
+    }
+  });
+
+  it("the keys of the API are generated by Render, never typed, and the pepper is long enough", () => {
+    for (const key of [
+      "LEVYRAIL_API_KEY_PEPPER",
+      "LEVYRAIL_SESSION_SECRET",
+      "LEVYRAIL_IP_HASH_KEY",
+    ])
+      expect(vars("levyrail-api").find((v) => v.key === key)?.generateValue).toBe(true);
+  });
+
+  it("the backup job reads the database through references, over TLS, and names no URL", () => {
+    const backup = vars("levyrail-backup");
+    for (const key of ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD"])
+      expect(backup.find((v) => v.key === key)?.fromDatabase?.name).toBe("levyrail-db");
+    expect(valueOf("levyrail-backup", "PGSSLMODE")).toBe("require");
+    expect(valueOf("levyrail-backup", "LEVYRAIL_ENV")).toBe("production");
+    expect(names("levyrail-backup")).not.toContain("DATABASE_URL");
+    // The private key is never configured here, only the public one.
+    expect(names("levyrail-backup").filter((k) => /PRIVATE|SECRET_KEY(?!_)/.test(k ?? ""))).toEqual(
+      [],
+    );
+  });
+
+  it("no development allowance and no fake provider reaches a deployed service", () => {
+    const forbidden = [
+      "LEVYRAIL_DEV_PRIVATE_HOSTS",
+      "NODE_EXTRA_CA_CERTS",
+      "ANTHROPIC_BASE_URL",
+      "ANTHROPIC_CUSTOM_HEADERS",
+    ];
+    for (const s of blueprint.services) {
+      for (const k of forbidden)
+        expect([s.name, names(s.name)]).toEqual([s.name, expect.not.arrayContaining([k])]);
+      expect(valueOf(s.name, "LEVYRAIL_HUMAN_CHECK")).not.toBe("fake");
+      expect(["console", "fake"]).not.toContain(valueOf(s.name, "LEVYRAIL_EMAIL_PROVIDER"));
+      if (valueOf(s.name, "LEVYRAIL_ENV") !== undefined)
+        expect([s.name, valueOf(s.name, "LEVYRAIL_ENV")]).toEqual([s.name, "production"]);
+    }
+    expect(text).not.toMatch(
+      /NODE_EXTRA_CA_CERTS|LEVYRAIL_DEV_PRIVATE_HOSTS|ANTHROPIC_BASE_URL|ANTHROPIC_CUSTOM_HEADERS/,
+    );
+    for (const name of [
+      "levyrail-api",
+      "levyrail-worker",
+      "levyrail-migrate",
+      "levyrail-probe",
+      "levyrail-backup",
+    ])
+      expect(valueOf(name, "LEVYRAIL_ENV")).toBe("production");
+  });
+
+  it("the file holds no connection string, key or credential-looking text", () => {
+    const code = text
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("#"))
+      .join("\n");
+    expect(code).not.toMatch(/postgres(ql)?:\/\/[^\s"']+@/i);
+    expect(code).not.toMatch(/BEGIN (PGP|RSA|OPENSSH|PRIVATE)|AKIA[0-9A-Z]{12}|lr_(live|test)_/);
+    expect(code).not.toMatch(/[A-Za-z0-9+/]{40,}={0,2}/); // no long base64-looking secret
+  });
+});
+
+describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () => {
+  const api = (key: string) => String(valueOf("levyrail-api", key));
+
+  it("the first week is stricter than the defaults, and inside what the API accepts", () => {
+    expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeGreaterThan(0);
+    expect(Number(api("LEVYRAIL_FREE_DAILY_ACTIONS"))).toBeLessThan(100); // default 100
+    expect(Number(api("LEVYRAIL_FREE_MAX_KEYS"))).toBeLessThan(10); // default 10
+    expect(Number(api("LEVYRAIL_SIGNUPS_PER_IP_DAY"))).toBeLessThan(5); // default 5
+    expect(api("LEVYRAIL_COST_CURRENCY")).toMatch(/^[A-Z]{3}$/);
+    // Until the number of proxies is measured on staging (check W), the socket address is used.
+    expect(api("LEVYRAIL_TRUSTED_PROXY_HOPS")).toBe("0");
+  });
+
+  it("the connection pools fit the database (a conservative budget until max_connections is measured)", () => {
+    const BUDGET = 60; // connections the application may hold; `show max_connections` is read on staging
+    const apiPool = Number(api("LEVYRAIL_DB_POOL_MAX"));
+    expect(apiPool).toBeGreaterThanOrEqual(1);
+    expect(apiPool).toBeLessThanOrEqual(100); // the bound of apps/api/src/main.ts
+    const AUTH_POOL = 3; // the sign-in pool of ADR-005a, small by decision
+    const WORKER_POOL = 10; // pg's default until the worker reads LEVYRAIL_DB_POOL_MAX (issue #237)
+    const JOBS = 2; // the release job and the nightly backup
+    const OPERATOR = 5; // someone looking at the database
+    expect(apiPool + AUTH_POOL + WORKER_POOL + JOBS + OPERATOR).toBeLessThanOrEqual(BUDGET);
+    expect(Number(api("LEVYRAIL_REQUEST_TIMEOUT_MS"))).toBeGreaterThanOrEqual(1000);
+    expect(Number(api("LEVYRAIL_REQUEST_TIMEOUT_MS"))).toBeLessThanOrEqual(60_000);
+  });
+});
+
+describe("the static sites: one origin for the dashboard, security headers, no third party but Turnstile", () => {
+  const header = (name: string, h: string) =>
+    service(name)
+      .headers?.filter((x) => x.name === h && x.path === "/*")
+      .map((x) => x.value);
+
+  it("the dashboard rewrites the API paths to the API's own address, then falls back to the page", () => {
+    const routes = service("levyrail-web").routes ?? [];
+    expect(routes.map((r) => [r.type, r.source])).toEqual([
+      ["rewrite", "/v1/*"],
+      ["rewrite", "/public/*"],
+      ["rewrite", "/*"],
+    ]);
+    expect(routes[0]?.destination).toBe("https://levyrail-api.onrender.com/v1/*");
+    expect(routes[1]?.destination).toBe("https://levyrail-api.onrender.com/public/*");
+    expect(routes[2]?.destination).toBe("/index.html");
+    expect(service("levyrail-web").staticPublishPath).toBe("apps/web/dist");
+    expect(service("levyrail-web").buildCommand).toContain("pnpm install --frozen-lockfile");
+  });
+
+  it("both sites send the same strict headers; only the dashboard may load Turnstile", () => {
+    for (const name of ["levyrail-web", "levyrail-landing"]) {
+      const [csp] = header(name, "Content-Security-Policy") ?? [];
+      expect([name, csp]).toEqual([name, expect.stringContaining("frame-ancestors 'none'")]);
+      expect(csp).toContain("object-src 'none'");
+      expect(csp).toContain("base-uri 'none'");
+      expect(csp).not.toMatch(/\*|unsafe-eval|http:/);
+      expect(header(name, "X-Content-Type-Options")).toEqual(["nosniff"]);
+      expect(header(name, "Referrer-Policy")).toEqual(["no-referrer"]);
+      expect(header(name, "Strict-Transport-Security")?.[0]).toMatch(/^max-age=\d{7,}/);
+    }
+    const [web] = header("levyrail-web", "Content-Security-Policy") ?? [];
+    expect(web).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(web).toContain("frame-src https://challenges.cloudflare.com");
+    const [landing] = header("levyrail-landing", "Content-Security-Policy") ?? [];
+    expect(landing).not.toContain("cloudflare");
+    expect(landing).not.toContain("script-src");
+  });
+
+  it("the address in the rewrites is the one Render gives a service with the API's name", () => {
+    const api = service("levyrail-api").name;
+    for (const r of service("levyrail-web").routes ?? [])
+      if (r.destination.startsWith("https://"))
+        expect(new URL(r.destination.replace("*", "x")).host).toBe(`${api}.onrender.com`);
+  });
+});

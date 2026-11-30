@@ -1,14 +1,7 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "types": [
-      "node"
-    ]
+    "types": ["node"]
   },
-  "include": [
-    "alerts",
-    "seed",
-    "test",
-    "vitest.config.ts"
-  ]
+  "include": ["alerts", "seed", "test", "vitest.config.ts"]
 }
