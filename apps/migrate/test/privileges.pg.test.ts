@@ -77,10 +77,10 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
     await asAdmin(async (c) => {
       await c.query(
         `do $$ begin
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
-             then create role levyrail_app nologin nosuperuser nobypassrls; end if;
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_auth')
-             then create role levyrail_auth nologin nosuperuser nobypassrls; end if;
+           begin create role levyrail_app nologin nosuperuser nobypassrls;
+           exception when duplicate_object or unique_violation then null; end;
+           begin create role levyrail_auth nologin nosuperuser nobypassrls;
+           exception when duplicate_object or unique_violation then null; end;
          end $$`,
       );
       await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);
@@ -244,6 +244,36 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
     }
   });
 
+  it("an AGGREGATE granted to levyrail_auth is refused: it runs SECURITY DEFINER code (review of 3c)", async () => {
+    const sf = `public.zz_sf_${suffix}`;
+    const agg = `public.zz_agg_${suffix}`;
+    await breaks(
+      `set role ${owner};
+       create function ${sf}(int, int) returns int language sql security definer
+         set search_path = pg_catalog as 'select 1';
+       revoke all on function ${sf}(int, int) from public;
+       create aggregate ${agg}(int) (sfunc = ${sf}, stype = int);
+       revoke all on function ${agg}(int) from public;
+       grant execute on function ${agg}(int) to levyrail_auth;
+       reset role;`,
+      `drop aggregate ${agg}(int); drop function ${sf}(int, int)`,
+      new RegExp(`levyrail_auth can execute function public\\.zz_agg_${suffix}\\(integer\\)`),
+    );
+  });
+
+  it("a plain function with PUBLIC revoked and an EXPLICIT grant to levyrail_auth is refused (the grant branch alone)", async () => {
+    const f = `public.zz_plain2_${suffix}`;
+    await breaks(
+      `set role ${owner};
+       create function ${f}() returns int language sql as 'select 1';
+       revoke all on function ${f}() from public;
+       grant execute on function ${f}() to levyrail_auth;
+       reset role;`,
+      `drop function ${f}()`,
+      new RegExp(`levyrail_auth can execute function public\\.zz_plain2_${suffix}\\(\\)`),
+    );
+  });
+
   // ---- 2. tables, columns, sequences, MAINTAIN (F2) ---------------------------------------
 
   it("a table grant to levyrail_auth, its login or PUBLIC is refused", async () => {
@@ -314,6 +344,65 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
     }
   });
 
+  it("a materialized view or a partition of a partitioned table is a table here too (review of 3c)", async () => {
+    const mv = `public.zz_mv_${suffix}`;
+    const part = `public.zz_part_${suffix}`;
+    await inDb((c) =>
+      c.query(
+        `set role ${owner};
+         create materialized view ${mv} as select 1 as one;
+         create table ${part} (a int) partition by range (a);
+         create table ${part}_1 partition of ${part} for values from (0) to (10);
+         reset role;`,
+      ),
+    );
+    try {
+      await breaks(
+        `grant select on ${mv} to levyrail_auth`,
+        `revoke select on ${mv} from levyrail_auth`,
+        new RegExp(`levyrail_auth has privileges on table public\\.zz_mv_${suffix}`),
+      );
+      await breaks(
+        `grant select on ${part} to levyrail_auth`,
+        `revoke select on ${part} from levyrail_auth`,
+        new RegExp(`levyrail_auth has privileges on table public\\.zz_part_${suffix}`),
+      );
+      await breaks(
+        `grant select on ${part}_1 to public`,
+        `revoke select on ${part}_1 from public`,
+        new RegExp(`levyrail_auth has privileges on table public\\.zz_part_${suffix}_1`),
+      );
+    } finally {
+      await inDb((c) => c.query(`drop materialized view ${mv}; drop table ${part}`));
+    }
+  });
+
+  it("a large object readable by levyrail_auth or PUBLIC is refused, and so is a grant option on one (review of 3c)", async () => {
+    const oid = await inDb(async (c) => {
+      const r = await c.query<{ oid: string }>("select lo_create(0)::text as oid");
+      return r.rows[0]?.oid ?? "0";
+    });
+    try {
+      await breaks(
+        `grant select on large object ${oid} to levyrail_auth`,
+        `revoke select on large object ${oid} from levyrail_auth`,
+        new RegExp(`levyrail_auth has privileges on large object ${oid}`),
+      );
+      await breaks(
+        `grant select on large object ${oid} to public`,
+        `revoke select on large object ${oid} from public`,
+        new RegExp(`levyrail_auth has privileges on large object ${oid}`),
+      );
+      await breaks(
+        `grant select on large object ${oid} to levyrail_app with grant option`,
+        `revoke select on large object ${oid} from levyrail_app`,
+        new RegExp(`levyrail_app holds a privilege with grant option on large object ${oid}`),
+      );
+    } finally {
+      await inDb((c) => c.query(`select lo_unlink(${oid})`));
+    }
+  });
+
   it("MAINTAIN (PostgreSQL 17 and later) is refused", async (ctx) => {
     if (!(pgMajor >= 17)) return ctx.skip(); // the privilege does not exist below 17; CI runs 17
     await breaks(
@@ -353,12 +442,33 @@ describe.skipIf(admin === undefined)("migration job: privilege checks (real Post
         /levyrail_app holds a privilege with grant option on relation public\.organizations/,
       ],
       [
+        `grant connect on database ${dbName} to levyrail_app with grant option`,
+        `revoke connect on database ${dbName} from levyrail_app`,
+        new RegExp(`levyrail_app holds a privilege with grant option on database ${dbName}`),
+      ],
+      [
         `grant connect on database ${dbName} to ${runtime} with grant option`,
         `revoke connect on database ${dbName} from ${runtime}`,
         new RegExp(`runtime role ${runtime} has direct privileges`),
       ],
     ];
     for (const [apply, undo, message] of cases) await breaks(apply, undo, message);
+  });
+
+  it("a grant option on a type is refused too (review of 3c)", async () => {
+    const t = `public.zz_enum_${suffix}`;
+    await inDb((c) => c.query(`set role ${owner}; create type ${t} as enum ('a'); reset role;`));
+    try {
+      await breaks(
+        `grant usage on type ${t} to levyrail_app with grant option`,
+        `revoke usage on type ${t} from levyrail_app`,
+        new RegExp(
+          `levyrail_app holds a privilege with grant option on type public\\.zz_enum_${suffix}`,
+        ),
+      );
+    } finally {
+      await inDb((c) => c.query(`drop type ${t}`));
+    }
   });
 
   // ---- 4. CREATE (F5) ---------------------------------------------------------------------

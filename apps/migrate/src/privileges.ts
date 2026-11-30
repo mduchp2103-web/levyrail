@@ -92,15 +92,16 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
   }
 
   // 2. every other function the auth roles can run: SECURITY DEFINER ones (any way, PUBLIC
-  //    included) and any one with an explicit grant (F1, kept from the first version).
+  //    included) and any routine with an explicit grant, an aggregate too (its state function may
+  //    be SECURITY DEFINER; F1 and the review of 3c).
   const others = await c.query<{ role: string; sig: string }>(
     `select r.rolname::text as role, ${functionName} as sig
        from pg_proc p
        join pg_namespace n on n.oid = p.pronamespace
        cross join pg_roles r
       where r.rolname = any($1::text[]) and ${isUserSchema}
-        and p.prokind in ('f', 'p') and p.oid <> all($2::oid[])
-        and ((p.prosecdef and p.prorettype <> 'trigger'::regtype
+        and p.oid <> all($2::oid[])
+        and ((p.prokind in ('f', 'p') and p.prosecdef and p.prorettype <> 'trigger'::regtype
               and has_function_privilege(r.oid, p.oid, 'EXECUTE'))
           or exists (select 1 from aclexplode(p.proacl) a
                       where a.grantee = r.oid and a.privilege_type = 'EXECUTE'))
@@ -133,6 +134,21 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
       `${role} has privileges on ${kind} ${obj} (ADR-005a §2.2: none; column grants and PUBLIC count)`,
     );
 
+  // Large objects have their own ACLs (`lo_get` is executable by PUBLIC, so a SELECT grant is a
+  // read). A NULL ACL means owner only.
+  const largeObjects = await c.query<{ role: string; obj: string }>(
+    `select r.rolname::text as role, m.oid::text as obj
+       from pg_largeobject_metadata m cross join pg_roles r
+      where r.rolname = any($1::text[])
+        and exists (select 1 from aclexplode(m.lomacl) a where a.grantee in (0, r.oid))
+      order by 2, 1`,
+    [authRoles],
+  );
+  for (const { role, obj } of largeObjects.rows)
+    findings.push(
+      `${role} has privileges on large object ${obj} (ADR-005a §2.2: none; PUBLIC counts)`,
+    );
+
   // 4. no grant option anywhere for the four roles (F3). PostgreSQL refuses a grant option to
   //    PUBLIC ("grant options can only be granted to roles"), so PUBLIC cannot hold one.
   const grantable = await c.query<{ grantee: string; kind: string; obj: string }>(
@@ -154,6 +170,13 @@ export async function checkPrivileges(c: pg.ClientBase, roles: PrivilegeRoles): 
          union all
          select 'schema', n.nspname, a.grantee
            from pg_namespace n, aclexplode(n.nspacl) a where a.is_grantable
+         union all
+         select 'large object', m.oid::text, a.grantee
+           from pg_largeobject_metadata m, aclexplode(m.lomacl) a where a.is_grantable
+         union all
+         select 'type', n.nspname || '.' || t.typname, a.grantee
+           from pg_type t join pg_namespace n on n.oid = t.typnamespace,
+                aclexplode(t.typacl) a where a.is_grantable
          union all
          select 'database', d.datname, a.grantee
            from pg_database d, aclexplode(d.datacl) a
