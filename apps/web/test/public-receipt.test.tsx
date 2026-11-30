@@ -14,7 +14,7 @@ const PUBLIC = {
   verification: {
     checks: [
       { check: "public_url", result: "pass", checked_at: "2026-12-01T00:00:01Z" },
-      { check: "rest_readback", result: "fail", checked_at: "2026-12-01T00:00:02Z" },
+      { check: "rest_readback", result: "pass", checked_at: "2026-12-01T00:00:02Z" },
     ],
   },
 };
@@ -50,7 +50,7 @@ describe("public receipt (spec LEV-005 §3.1, §3.4; api-spec §6.6)", () => {
     expect(screen.queryByLabelText("E-mail")).toBeNull();
   });
 
-  it("shows only the allowlisted fields, whatever else the answer carries; only passing checks", async () => {
+  it("shows only the allowlisted fields, whatever else the answer carries", async () => {
     const leaky = {
       ...PUBLIC,
       org_id: "org-secret",
@@ -64,7 +64,6 @@ describe("public receipt (spec LEV-005 §3.1, §3.4; api-spec §6.6)", () => {
     const page = document.body.textContent;
     for (const secret of ["org-secret", "999", "Anna Private", "private draft text", "site-secret"])
       expect(page).not.toContain(secret);
-    expect(page).not.toContain("rest_readback"); // the failing check is not listed
   });
 
   it.each([
@@ -79,6 +78,80 @@ describe("public receipt (spec LEV-005 §3.1, §3.4; api-spec §6.6)", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Not found. This receipt does not exist or is not public.",
     );
+  });
+
+  it.each([
+    [
+      "a check that did not pass",
+      { verification: { checks: [{ ...PUBLIC.verification.checks[0], result: "fail" }] } },
+    ],
+    [
+      "an unknown check result",
+      { verification: { checks: [{ ...PUBLIC.verification.checks[0], result: "unknown" }] } },
+    ],
+    ["another schema", { schema: "levyrail.receipt.v1" }],
+  ])("an answer with %s is not shown as a receipt", async (_, wrong) => {
+    open("/r/pub_1", { "/public/receipts/pub_1": () => json(200, { ...PUBLIC, ...wrong }) });
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not load the receipt.");
+    expect(screen.queryByRole("heading", { name: "Levyrail receipt" })).toBeNull();
+  });
+
+  it("no target row when the receipt names no host", async () => {
+    for (const target of [undefined, {}]) {
+      open("/r/pub_1", { "/public/receipts/pub_1": () => json(200, { ...PUBLIC, target }) });
+      await screen.findByRole("heading", { name: "Levyrail receipt" });
+      expect(screen.queryByText("Target")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it.each(["/r/%E0%A4%A", "/r", "/r/", "/r/a/b", "/r/a/"])(
+    "%s is the same generic 404, with no request and no sign-in form",
+    (path) => {
+      const calls = open(path, {});
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Not found. This receipt does not exist or is not public.",
+      );
+      expect(calls).toEqual([]);
+      expect(screen.queryByLabelText("E-mail")).toBeNull();
+    },
+  );
+
+  it("a late answer for an earlier id does not replace the receipt of the current one", async () => {
+    let release: () => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => {
+      release = () => {
+        resolve(json(200, { ...PUBLIC, type: "old.type" }));
+      };
+    });
+    open("/r/old", {
+      "/public/receipts/old": () => slow as unknown as Response,
+      "/public/receipts/new": () => json(200, { ...PUBLIC, type: "new.type" }),
+    });
+    window.history.pushState(null, "", "/r/new");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await screen.findByText("new.type");
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText("new.type")).toBeTruthy();
+    expect(screen.queryByText("old.type")).toBeNull();
+  });
+
+  it("without a client of its own the public page asks without credentials", async () => {
+    window.history.replaceState(null, "", "/r/pub_1");
+    const seen: (RequestCredentials | undefined)[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (_, init) => {
+      seen.push(init?.credentials);
+      return Promise.resolve(json(200, PUBLIC));
+    };
+    try {
+      render(<Root />);
+      await screen.findByRole("heading", { name: "Levyrail receipt" });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(seen).toEqual(["omit"]);
   });
 
   it("an answer that is not a public receipt is an error, not a half-filled page", async () => {
