@@ -6,6 +6,7 @@
  * same answer, and switch changes are appended (the state is the latest row).
  */
 import { ApiProblem } from "./api.js";
+import { AGENT_NAME } from "./planned-account.js";
 import type { AccountApi, ApiKey, KillSwitchRecord, KillSwitchStatus } from "./planned-account.js";
 
 export interface FakeAccount {
@@ -38,7 +39,8 @@ export function createFakeAccountApi(
   {
     now = () => new Date("2026-12-01T10:00:00Z"),
     maxKeys = 10,
-  }: { now?: () => Date; maxKeys?: number } = {},
+    pageSize = 100,
+  }: { now?: () => Date; maxKeys?: number; pageSize?: number } = {},
 ): FakeAccountApi {
   const accounts = structuredClone(seed);
   const switches = new Map<string, KillSwitchRecord[]>(accounts.map((a) => [a.orgId, []]));
@@ -63,11 +65,20 @@ export function createFakeAccountApi(
     setGlobalSwitch(state) {
       globalState = state;
     },
-    listApiKeys: () => later(() => ({ data: [...account().keys] })),
+    listApiKeys: (cursor = "0") =>
+      later(() => {
+        if (!/^[0-9]+$/.test(cursor)) throw problem(400, "validation_failed");
+        const all = account().keys;
+        const end = Number(cursor) + pageSize;
+        return {
+          data: all.slice(Number(cursor), end),
+          next_cursor: end < all.length ? String(end) : null,
+        };
+      }),
     createApiKey: (body) =>
       later(() => {
         const a = account();
-        if (body.kind === "agent" && body.agent_name.trim() === "")
+        if (body.kind === "agent" && !AGENT_NAME.test(body.agent_name))
           throw problem(400, "validation_failed");
         if (a.keys.filter((k) => k.revoked_at === null).length >= maxKeys)
           throw problem(409, "key_limit_reached");

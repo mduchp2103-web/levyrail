@@ -8,6 +8,9 @@
 import type { ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 
+/** An agent name as the API accepts it (C3's `CreateApiKeyRequest`). */
+export const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+
 export interface ApiKey {
   readonly id: string;
   /** `lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`: enough to recognise a key, useless as a credential. */
@@ -66,8 +69,33 @@ export interface KillSwitchRecord {
   readonly occurred_at: string;
 }
 
+export interface ApiKeyPage {
+  readonly data: readonly ApiKey[];
+  readonly next_cursor: string | null;
+}
+
+/**
+ * Every key of the org: revoked keys stay in the list, so it can be longer than one page. A list
+ * that does not end within `maxPages` is an error, never a silently shortened list.
+ */
+export async function listAllApiKeys(
+  api: Pick<AccountApi, "listApiKeys">,
+  maxPages = 20,
+): Promise<readonly ApiKey[]> {
+  const keys: ApiKey[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < maxPages; page++) {
+    const answer = await api.listApiKeys(cursor);
+    keys.push(...answer.data);
+    if (answer.next_cursor === null) return keys;
+    cursor = answer.next_cursor;
+  }
+  throw new Error("the key list did not end");
+}
+
 export interface AccountApi {
-  listApiKeys(): Promise<{ readonly data: readonly ApiKey[] }>;
+  /** One page (up to 100 keys); `next_cursor` is null on the last one (api-spec §1.9). */
+  listApiKeys(cursor?: string): Promise<ApiKeyPage>;
   /** Not idempotent by design (ADR-005 §2.9): never retried automatically. */
   createApiKey(body: NewApiKey): Promise<CreatedApiKey>;
   revokeApiKey(id: string): Promise<ApiKey>;
@@ -78,7 +106,11 @@ export interface AccountApi {
 
 export function createAccountApi(client: ApiClient): AccountApi {
   return {
-    listApiKeys: () => client.request("GET", "/v1/api-keys"),
+    listApiKeys: (cursor) =>
+      client.request(
+        "GET",
+        `/v1/api-keys?${new URLSearchParams({ limit: "100", ...(cursor === undefined ? {} : { cursor }) }).toString()}`,
+      ),
     createApiKey: (body) => client.request("POST", "/v1/api-keys", body),
     revokeApiKey: (id) => client.request("POST", fillPath("/v1/api-keys/{id}/revoke", { id })),
     getUsage: () => client.request("GET", "/v1/usage"),

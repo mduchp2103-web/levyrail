@@ -1,5 +1,6 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { AGENT_NAME, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
@@ -24,10 +25,10 @@ export function ApiKeys({ api }: { api: Api }) {
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
-    return api.listApiKeys().then(
-      (page) => {
+    return listAllApiKeys(api).then(
+      (all) => {
         if (mine !== latest.current) return;
-        setKeys(page.data);
+        setKeys(all);
         setLoad("ready");
       },
       () => {
@@ -55,7 +56,7 @@ export function ApiKeys({ api }: { api: Api }) {
           : code === "key_limit_reached"
             ? "This workspace has the maximum number of live keys. Revoke one first."
             : code === "validation_failed"
-              ? "Enter a name for the agent."
+              ? "The agent name may hold letters, digits, dot, underscore and hyphen (at most 63 characters, starting with a letter or digit)."
               : `The key was not created (${code}).`,
       );
     }
@@ -120,6 +121,8 @@ export function ApiKeys({ api }: { api: Api }) {
             <input
               value={agentName}
               required
+              pattern={AGENT_NAME.source.slice(1, -1)}
+              title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
               onChange={(e) => {
                 setAgentName(e.target.value);
               }}
