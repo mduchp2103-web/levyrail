@@ -97,7 +97,9 @@ async function roleFacts(c: pg.ClientBase, role: string): Promise<RoleFacts | un
               where m.member = r.oid and m.admin_option)::text as admin_groups,
             coalesce((select array_agg(s.setdatabase::text || ':' || cfg)
                         from pg_db_role_setting s, unnest(s.setconfig) cfg
-                       where s.setrole = r.oid), '{}') as settings,
+                       where s.setrole = r.oid
+                         and s.setdatabase in (0, (select oid from pg_database
+                                                    where datname = current_database()))), '{}') as settings,
             ((select count(*) from pg_class where relowner = r.oid)
              + (select count(*) from pg_proc where proowner = r.oid)
              + (select count(*) from pg_namespace where nspowner = r.oid)

@@ -292,7 +292,7 @@ describe.skipIf(admin === undefined)(
     }, 120_000);
 
     it("the group role levyrail_auth is checked on every run, even without an auth login configured", async () => {
-      // A per-database setting is visible in role facts but changes nothing for other suites.
+      // A setting made for this database is what the job must refuse (settings of other databases are not).
       await asAdmin((c) =>
         c.query(`alter role levyrail_auth in database ${dbName} set statement_timeout = '5s'`),
       );
@@ -310,6 +310,22 @@ describe.skipIf(admin === undefined)(
         );
       }
       await runMigrations(checkOnly());
+    }, 120_000);
+
+    it("a role setting made for ANOTHER database of the cluster is not a finding of this one", async () => {
+      // Found when suites ran side by side on one cluster: the role facts counted the settings of
+      // every database, so a setting that one suite made in its own database failed another
+      // suite's job. A setting only applies in its own database (or in all of them, database 0).
+      const other = `${dbName}_other`;
+      await asAdmin((c) => c.query(`create database ${other}`));
+      try {
+        await asAdmin((c) =>
+          c.query(`alter role levyrail_auth in database ${other} set statement_timeout = '5s'`),
+        );
+        await runMigrations(checkOnly());
+      } finally {
+        await asAdmin((c) => c.query(`drop database if exists ${other} with (force)`));
+      }
     }, 120_000);
 
     it("a role that was there before is refused whole: no new password, no new membership", async () => {
