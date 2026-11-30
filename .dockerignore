@@ -1,9 +1,14 @@
-# Build context of infra/docker/Dockerfile: the repository root. Keep secrets, state and anything
-# the images do not run out of it.
+# Build context of infra/docker/*.Dockerfile: the repository root. Keep secrets, state and anything
+# the images do not run out of it. Rules apply in order, the last match wins (Docker semantics).
 .git
 .github
 **/node_modules
 **/coverage
+**/dist
+**/*.log
+**/*.pem
+**/*.key
+**/.knowledge-data
 **/.env
 **/.env.*
 !**/.env.example

@@ -1,6 +1,8 @@
 # Levyrail local integration stack
 
-From `infra/`, copy `.env.example` to `.env` and fill in the three database passwords.
+From `infra/`, copy `.env.example` to `.env` and fill in the three database passwords (letters and
+digits only: `POSTGRES_PASSWORD` also goes into a URL). The `action-control` profile below needs a
+fourth, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`.
 Set `LEVYRAIL_DEV_CA_PATH` to the absolute path of `.seed/https/ca.crt` in
 this directory. Run `pwd` from `infra/` to get the absolute directory. The setup
 uses Docker Compose and OpenSSL.
