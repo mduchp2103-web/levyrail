@@ -6,7 +6,14 @@ import {
   verifyApiKey,
 } from "@levyrail/db";
 import type { Context, MiddlewareHandler } from "hono";
-import { type Counted, createCounter, positiveInt, tooMany, refusal } from "./auth/rate-limit.js";
+import {
+  type Counted,
+  createCounter,
+  positiveInt,
+  rateLimitHeaders,
+  refusal,
+  tooMany,
+} from "./auth/rate-limit.js";
 import {
   ambiguousCredentials,
   csrfFailed,
@@ -90,8 +97,8 @@ export function requireScopeFor(
       const method = c.req.method;
       if (method !== "GET" && method !== "HEAD" && !csrfOk(sessions, c, state.sessionId))
         return csrfFailed();
-      // A person, never an agent: agent-only routes answer wrong_principal_kind as for a human
-      // key. `keyId` is empty: no API key is involved (routes read org, user and scopes only).
+      // A person, never an agent: the agent scopes are not in SESSION_SCOPES, so agent-only routes
+      // answer 403 forbidden_scope. `keyId` is empty: no API key is involved (routes read org, user and scopes only).
       principal = {
         orgId: state.session.orgId,
         keyId: "",
@@ -113,14 +120,16 @@ export function requireScopeFor(
 
     // Per-credential limit: after authentication, before the scope and the route (ADR-005 §2.5).
     const count = credentialCounter(deps);
+    const now = deps.rateLimit?.clock ?? (() => new Date());
     let hit: RateLimitHit | null = null;
     if (count !== null) {
       const counted = await count(bucket);
       if (counted === "error" || counted === "late") {
-        deps.logger?.error("rate limit: credential counter unavailable");
+        // Which of the two is in the log; the answer is the same either way (fail closed).
+        deps.logger?.error(`rate limit: credential counter ${counted}`);
         return refusal("service_unavailable", { "Retry-After": "5" });
       }
-      if (!counted.allowed) return tooMany(counted, new Date());
+      if (!counted.allowed) return tooMany(counted, now());
       hit = counted;
     }
 
@@ -133,10 +142,8 @@ export function requireScopeFor(
     await next();
     // The narrowest bucket that applied names the answer's limit: this one, over the per-IP one.
     if (hit !== null) {
-      const left = Math.ceil((hit.resetAt.getTime() - Date.now()) / 1000);
-      c.header("RateLimit-Limit", String(hit.limit));
-      c.header("RateLimit-Remaining", String(Math.max(0, hit.remaining)));
-      c.header("RateLimit-Reset", String(Math.min(60, Math.max(1, left))));
+      for (const [name, value] of Object.entries(rateLimitHeaders(hit, now())))
+        c.header(name, value);
     }
     return undefined;
   };

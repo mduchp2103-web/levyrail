@@ -161,10 +161,22 @@ describe("a session on the action routes", () => {
     expect(await t.db.select().from(approvals)).toEqual([]);
   });
 
+  it("a session cancels its own org's action (approvals:decide), CSRF needed", async () => {
+    const act = await proposed();
+    const path = `/v1/actions/${act.id}/cancel`;
+    expect((await withSession(a, "POST", path, {}, null)).status).toBe(403);
+    const ok = await withSession(a, "POST", path, {});
+    expect(ok.status).toBe(200);
+    const read = (await (await withSession(a, "GET", `/v1/actions/${act.id}`)).json()) as {
+      status: { authorization: string };
+    };
+    expect(read.status.authorization).toBe("CANCELLED");
+  });
+
   it("is a person, not an agent: agent-only routes refuse it", async () => {
     const res = await withSession(a, "POST", "/v1/workflows", { site_id: t.A.sites[0] });
     expect(res.status).toBe(403);
-    expect(["forbidden_scope", "wrong_principal_kind"]).toContain(await code(res));
+    expect(await code(res)).toBe("forbidden_scope");
   });
 
   it("a cookie that is not a live session is 401 with cleared cookies, never 'no credential'", async () => {
@@ -240,4 +252,78 @@ describe("per-credential rate limit", () => {
     );
     expect((buckets as { rows: unknown[] }).rows).toHaveLength(0);
   });
+});
+
+describe("per-credential counter that cannot answer (ADR-005 §2.5: fail closed)", () => {
+  /** A database whose `rate_limit_hit` fails or is slow for key and session buckets only. */
+  const failing = (mode: "error" | "slow") => {
+    const isCredentialBucket = (q: unknown): boolean =>
+      /"(key|session):/.test(JSON.stringify((q as { queryChunks?: unknown }).queryChunks ?? []));
+    return new Proxy(t.db, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop) as unknown;
+        if (typeof value !== "function") return value;
+        const bound = (value as (...a: unknown[]) => unknown).bind(target);
+        if (prop !== "execute") return bound;
+        return (q: unknown) =>
+          isCredentialBucket(q)
+            ? mode === "error"
+              ? Promise.reject(new Error("connect postgres://u:pw-canary@db/x"))
+              : new Promise((resolve, reject) => {
+                  setTimeout(() => {
+                    (bound(q) as Promise<unknown>).then(resolve, reject);
+                  }, 150);
+                })
+            : bound(q);
+      },
+    });
+  };
+  const withBroken = (mode: "error" | "slow", logged: string[]) =>
+    createApp({
+      db: failing(mode),
+      apiKey: { pepper: PEPPER },
+      cmsReader: t.cms,
+      now: () => T0,
+      session: { sessionSecret: SECRET },
+      logger: { error: (m) => logged.push(m) },
+      rateLimit: {
+        ipHashKey: "k".repeat(32),
+        socketAddress: () => "203.0.113.7",
+        ipPerMinute: 10_000,
+        hitTimeoutMs: 30,
+      },
+    });
+
+  it.each(["error", "slow"] as const)(
+    "a %s counter is 503 for a session and for a key; the route does not run",
+    async (mode) => {
+      const act = await proposed();
+      const human = await t.humanKey(t.A);
+      const logged: string[] = [];
+      const broken = withBroken(mode, logged);
+      const body = { decision: "approve", snapshot_hash: act.hash };
+      const path = `/v1/approvals/${act.id}/decision`;
+      const viaSession = await broken.request(path, {
+        method: "POST",
+        headers: { Cookie: a.cookie, "X-CSRF-Token": a.csrf, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const viaKey = await broken.request(path, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${human}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      for (const res of [viaSession, viaKey]) {
+        expect(res.status).toBe(503);
+        expect(await code(res)).toBe("service_unavailable");
+        expect(res.headers.get("Retry-After")).toBe("5");
+      }
+      await new Promise((r) => setTimeout(r, 300)); // a late counter must not let the route run
+      expect(await t.db.select().from(approvals)).toEqual([]);
+      expect(logged.join()).toMatch(
+        new RegExp(`credential counter ${mode === "error" ? "error" : "late"}`),
+      );
+      expect(logged.join()).not.toMatch(/canary|postgres/);
+    },
+  );
 });
