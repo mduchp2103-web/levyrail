@@ -116,7 +116,9 @@ describe("magic link", () => {
     // the empty one and one over 2048 characters included, `400 turnstile_failed` (merged test of
     // the route): the shape of the body never tells a wrong token from a malformed one.
     for (const good of ["tok", "", "x".repeat(2048), "x".repeat(5000)])
-      expect(ok(MagicLinkRequest, { ...request, turnstile_token: good }), good.length).toBe(true);
+      expect(ok(MagicLinkRequest, { ...request, turnstile_token: good }), String(good.length)).toBe(
+        true,
+      );
     eachBad(MagicLinkRequest, request, "turnstile_token", [1, null, true, {}, []]);
   });
 
