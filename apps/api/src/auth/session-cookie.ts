@@ -7,8 +7,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
  * - the id is the uuid of the server-side `sessions` row;
  * - the secret is 32 random bytes; only its SHA-256 is stored, so a database dump holds no
  *   usable cookie;
- * - the signature is HMAC-SHA256(`LEVYRAIL_SESSION_SECRET`, "session:" + id + "." + secret). It
- *   is checked before any database read, so a forged cookie costs nothing.
+ * - the signature is HMAC-SHA256(`LEVYRAIL_SESSION_SECRET`, id + "." + secret), exactly as the
+ *   ADR writes it. It is checked before any database read, so a forged cookie costs nothing. The
+ *   CSRF input starts with "csrf:", which a uuid never does, so the two can never be confused.
  *
  * CSRF, signed double submit: cookie `__Host-levyrail_csrf` (readable by the page) holds
  * HMAC(secret key, "csrf:" + session id). A write must send the same value in `X-CSRF-Token`.
@@ -55,7 +56,7 @@ export const sessionSecretHash = (secret: string): string =>
 export function sealSession(key: string, sessionId: string, secret: string): string {
   assertKey(key);
   if (!UUID.test(sessionId) || !B64URL_32.test(secret)) throw new RangeError("not a session");
-  return `${sessionId}.${secret}.${mac(key, `session:${sessionId}.${secret}`)}`;
+  return `${sessionId}.${secret}.${mac(key, `${sessionId}.${secret}`)}`;
 }
 
 export interface OpenedSession {
@@ -75,7 +76,7 @@ export function openSession(key: string, value: string | undefined): OpenedSessi
   if (parts.length !== 3) return null;
   const [sessionId, secret, signature] = parts as [string, string, string];
   if (!UUID.test(sessionId) || !B64URL_32.test(secret)) return null;
-  if (!safeEqual(signature, mac(key, `session:${sessionId}.${secret}`))) return null;
+  if (!safeEqual(signature, mac(key, `${sessionId}.${secret}`))) return null;
   return { sessionId, secretHash: sessionSecretHash(secret) };
 }
 

@@ -1,4 +1,5 @@
 // ADR-005 §2.3 and §5.3: the session cookie and the CSRF token, without a database.
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CSRF_COOKIE,
@@ -77,6 +78,24 @@ describe("CSRF token (signed double submit)", () => {
     expect(csrfMatches(KEY, ID_A, csrfToken(OTHER_KEY, ID_A))).toBe(false);
     for (const bad of [undefined, "", "x", `${token}x`, token.slice(1), "x".repeat(500)])
       expect(csrfMatches(KEY, ID_A, bad)).toBe(false);
+  });
+
+  it("a CSRF token cannot stand in for the session signature, nor the signature for the token", () => {
+    const { secret } = newSessionSecret();
+    const value = sealSession(KEY, ID_A, secret);
+    const signature = value.split(".")[2] ?? "";
+    expect(openSession(KEY, `${ID_A}.${secret}.${csrfToken(KEY, ID_A)}`)).toBeNull();
+    expect(csrfMatches(KEY, ID_A, signature)).toBe(false);
+  });
+
+  it("the signature is HMAC-SHA256 over exactly `<id>.<secret>` (ADR-005 §2.3)", () => {
+    const { secret } = newSessionSecret();
+    const expected = createHmac("sha256", KEY)
+      .update(`${ID_A}.${secret}`, "utf8")
+      .digest("base64url");
+    expect(sealSession(KEY, ID_A, secret)).toBe(`${ID_A}.${secret}.${expected}`);
+    const csrf = createHmac("sha256", KEY).update(`csrf:${ID_A}`, "utf8").digest("base64url");
+    expect(csrfToken(KEY, ID_A)).toBe(csrf);
   });
 
   it("the CSRF token is not the session signature and says nothing about the secret", () => {
