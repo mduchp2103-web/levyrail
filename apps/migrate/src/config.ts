@@ -144,10 +144,15 @@ function powers(f: RoleFacts): string[] {
 /**
  * The transaction limits the job gives every runtime login role (issue #435, review of #434 F2
  * and F6): a session that holds a transaction open holds locks the kill switch waits on. They are
- * role defaults for all databases, so every connection of the API and the worker starts with
- * them. Both are USERSET: a session can still raise its own, so this stops a forgotten
- * transaction, not code that acts on purpose (the runbook says so). 60 s is above the longest
- * transaction of the worker; 15 s idle is above the API request budget of one transaction.
+ * role defaults for all databases. Limits of this design:
+ * - both are USERSET: a session can raise its own, so this stops a forgotten transaction, not code
+ *   that acts on purpose;
+ * - a value a client sends when it connects overrides the role default: the API pools pass their
+ *   own `idle_in_transaction_session_timeout` (2 x the request budget, apps/api/src/main.ts), so
+ *   for the API the idle limit here is not the one in force; `transaction_timeout` is the ceiling
+ *   for every session of the API and the worker, and the idle limit holds for the worker (follow-up
+ *   issue for the API's owner).
+ * 60 s is above the longest transaction of the worker.
  */
 export const RUNTIME_LIMITS = {
   idle_in_transaction_session_timeout: "15s",
@@ -196,7 +201,8 @@ function groupProblems(name: string, facts: RoleFacts): string[] {
  * session runs as:
  * - the login role: can log in, NOINHERIT, no elevated attribute, member of `levyrail_app` only
  *   and without ADMIN OPTION, owns nothing, and its only setting is `role=levyrail_app` for all
- *   databases (no per-database override);
+ *   databases (no per-database override), besides the two transaction limits, which are allowed
+ *   here and checked by `limitProblems` (main.ts calls it next to this function);
  * - `levyrail_app`, the role the session really acts as: cannot log in, no elevated attribute,
  *   member of no role, owns nothing, no settings.
  * A failed check fails the job (and so the release).

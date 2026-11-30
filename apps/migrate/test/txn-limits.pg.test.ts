@@ -125,7 +125,10 @@ describe.skipIf(admin === undefined)("login roles carry a transaction time limit
   }, 60_000);
 
   it("a login role that was there before gets the limits on the next run", async () => {
-    await asAdmin((c) => c.query(`alter role ${runtime} reset all`));
+    await asAdmin(async (c) => {
+      await c.query(`alter role ${runtime} reset idle_in_transaction_session_timeout`);
+      await c.query(`alter role ${runtime} reset transaction_timeout`);
+    });
     // the check alone (passwords withheld) now refuses the release
     const checkOnly = loadMigrateConfig(
       env({
@@ -133,7 +136,9 @@ describe.skipIf(admin === undefined)("login roles carry a transaction time limit
         LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: undefined,
       }),
     );
-    await expect(runMigrations(checkOnly)).rejects.toThrow(/single setting|idle_in_transaction/);
+    await expect(runMigrations(checkOnly)).rejects.toThrow(
+      /idle_in_transaction_session_timeout=15s/,
+    );
     await runMigrations(loadMigrateConfig(env()));
     await withClient(urlFor(runtime, RUNTIME_PASSWORD), async (c) => {
       expect(await show(c, "idle_in_transaction_session_timeout")).toBe("15s");

@@ -189,7 +189,10 @@ runbook records SHA, date and result for each:
    `transaction_timeout = 60s` as role defaults for all databases (issue #435): the job sets them and
    refuses a release where either is missing or different. Both are `USERSET`: a session can raise
    its own limit, so this ends a forgotten transaction (which would hold the lock the kill switch
-   waits on), not code that acts on purpose.
+   waits on), not code that acts on purpose. A value a client sends at connect time overrides the
+   role default: the API pools set their own idle limit (2 x the request budget), so for the API
+   `transaction_timeout = 60s` is the ceiling and the 15 s idle limit holds for the worker (follow-up
+   issue for the API's owner).
 2. **RLS with two tenants** on the deployed database through the runtime role (smoke derived from
    `tests/critical`, throwaway orgs removed after).
 3. **PITR restore drill** + `verify-restore.sh`, with the measured time.
