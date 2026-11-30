@@ -87,6 +87,37 @@ describe("daily action quota on POST /v1/actions", () => {
     expect([await count(t.A.org), await used(t.A.org)]).toEqual([2, 2]);
   });
 
+  it("answers a retryable 503, not a 500, when the reset time cannot be read; nothing is written", async () => {
+    // Only the read of the reset time fails (the one top-level statement with date_trunc).
+    const errors: string[] = [];
+    const db = new Proxy(t.db, {
+      get(target, prop, receiver) {
+        if (prop !== "execute") return Reflect.get(target, prop, receiver) as unknown;
+        return (query: unknown) =>
+          JSON.stringify(query).includes("date_trunc")
+            ? Promise.reject(new Error("connection lost"))
+            : target.execute(query as Parameters<typeof target.execute>[0]);
+      },
+    });
+    const app = createApp({
+      db,
+      apiKey: { pepper: PEPPER },
+      logger: { error: (m) => errors.push(m) },
+      cmsReader: t.cms,
+      now: () => now,
+      dailyActionLimit: 1,
+    });
+    const [a, b] = [await t.agentKey(t.A), await t.agentKey(t.B)];
+    expect((await propose(app, a, t.A.sites[0], "k1")).status).toBe(201);
+    const full = await propose(app, a, t.A.sites[1], "k2");
+    expect(full.status).toBe(503);
+    expect(await json(full)).toMatchObject({ code: "service_unavailable", retryable: true });
+    expect(errors).toEqual(["quota reset time unreadable"]);
+    expect([await count(t.A.org), await used(t.A.org)]).toEqual([1, 1]);
+    // Tenant B is not at its quota and is served as usual.
+    expect((await propose(app, b, t.B.sites[0], "k3")).status).toBe(201);
+  });
+
   it("a replay is answered 200 with the same action at a full quota, and costs nothing", async () => {
     const app = appWith(1);
     const a = await t.agentKey(t.A);

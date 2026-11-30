@@ -247,7 +247,14 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
         // Nothing was written (the transaction rolled back). Retry-After is asked from the
         // database, whose clock decides the quota's day: an API clock that runs ahead across
         // midnight would otherwise tell a client to wait a whole day for a quota that resets now.
-        const seconds = await secondsToQuotaReset(deps.db);
+        // If that read fails the answer is a retryable 503, not a 500: the quota is still full.
+        let seconds: number;
+        try {
+          seconds = await secondsToQuotaReset(deps.db);
+        } catch (cause) {
+          deps.logger?.error("quota reset time unreadable", cause);
+          return problemResponse(c, "service_unavailable", { detail: "try again later" });
+        }
         return problemResponse(
           c,
           "quota_exceeded",
