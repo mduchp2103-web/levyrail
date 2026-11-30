@@ -41,10 +41,10 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 - Nhánh: `claude/c1-…` tới `claude/c7-…`; Codex: `codex/…`.
 - Tiêu đề PR có ID: `LEV-0xx: …` hoặc `ADR-00x: …`.
 - Bảy phiên và Codex dùng chung một tài khoản GitHub: **mọi** comment, review và mô tả PR mở đầu bằng `[C1]` … `[C7]` (Codex: `[Codex]`).
-- Nhãn: `core` (vùng lõi; cổng là C4 hoặc C6 theo tác giả, điều kiện §4b), `c4-review` (cũ, trước Brief 34c; PR mới không dùng), `need-migration` (issue xin C1 viết migration), `api-v1-freeze` (PR hoặc issue đụng hợp đồng API v1 đã đóng băng).
+- Nhãn: `core` (vùng lõi; cổng là C4 hoặc C6 theo tác giả, điều kiện §4b), `c4-review` (cũ, trước Brief 34c; PR mới không dùng), `need-migration` (issue xin C1 viết migration). Không có nhãn `api-v1-freeze` (founder 30/11, #278 câu 10 (b)); `api-v1-freeze` chỉ còn là tag.
 - Một mối quan tâm một PR, dưới khoảng 400 dòng viết tay (§4a, R2). Chồng PR tối đa hai tầng.
 
-**Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. PR đụng hợp đồng sau mốc này gắn nhãn `api-v1-freeze`.
+**Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. Không cần nhãn: `tests/contract/freeze.test.ts` chặn trong CI mọi thay đổi phá vỡ hợp đồng (founder 30/11, #278 câu 10 (b); spec §1.9).
 
 ## 4. Review và merge (v3)
 
