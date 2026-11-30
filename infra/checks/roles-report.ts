@@ -4,9 +4,11 @@
 //   - the admin option held by anybody but the owner (it lets its holder add members),
 //   - a configured login that is not a member of its group,
 //   - a group that is itself a member of another role.
-// Run it with the runtime URL (catalog reads only):
+// Run it as a Job on the API (the runtime URL is in its environment), or as the last step of the
+// release job, which holds the owner's URL (the owner is then the role it connects as):
 //
-//   DATABASE_URL=<runtime url> LEVYRAIL_OWNER_ROLE=<owner> tsx infra/checks/roles-report.ts
+//   LEVYRAIL_OWNER_ROLE=<owner> tsx infra/checks/roles-report.ts     (with DATABASE_URL)
+//   tsx infra/checks/roles-report.ts                                 (with MIGRATION_DATABASE_URL)
 //
 // LEVYRAIL_RUNTIME_ROLE and LEVYRAIL_AUTH_RUNTIME_ROLE default to the names of render.yaml. A
 // finding names roles, never a password or a setting.
@@ -130,17 +132,29 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
 export async function main(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<{ code: number; lines: string[] }> {
-  const url = env.DATABASE_URL;
-  const owner = env.LEVYRAIL_OWNER_ROLE;
-  if (url === undefined || url === "" || owner === undefined || owner === "")
+  // Two ways to run it, never both: as a Job on the API with the runtime URL and the owner's name
+  // given, or as the last step of the release job (MIGRATION_DATABASE_URL), where the owner is the
+  // role the connection logs in as. The catalog is all it reads.
+  const runtimeUrl = env.DATABASE_URL ?? "";
+  const jobUrl = env.MIGRATION_DATABASE_URL ?? "";
+  const ownerName = env.LEVYRAIL_OWNER_ROLE ?? "";
+  if ((runtimeUrl !== "") === (jobUrl !== ""))
     return {
       code: 2,
-      lines: ["roles-report: DATABASE_URL (runtime) and LEVYRAIL_OWNER_ROLE are required"],
+      lines: [
+        "roles-report: set DATABASE_URL (with LEVYRAIL_OWNER_ROLE) or MIGRATION_DATABASE_URL, not both",
+      ],
     };
-  const client = new pg.Client({ connectionString: url });
+  if (runtimeUrl !== "" && ownerName === "")
+    return { code: 2, lines: ["roles-report: LEVYRAIL_OWNER_ROLE is required with DATABASE_URL"] };
+  const client = new pg.Client({ connectionString: runtimeUrl !== "" ? runtimeUrl : jobUrl });
   client.on("error", () => undefined); // a dropped connection fails the pending query, which is reported
   await client.connect();
   try {
+    const owner =
+      runtimeUrl !== ""
+        ? ownerName
+        : ((await client.query<{ u: string }>("select current_user::text as u")).rows[0]?.u ?? "");
     const findings = await rolesReport(client, {
       owner,
       runtime: env.LEVYRAIL_RUNTIME_ROLE ?? "levyrail_runtime",
