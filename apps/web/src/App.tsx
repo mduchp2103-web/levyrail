@@ -3,7 +3,7 @@ import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
-import { createSessionGuard } from "./session-guard.js";
+import { createSessionGuard, type Outcome } from "./session-guard.js";
 import { ApiKeys } from "./ApiKeys.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
@@ -83,51 +83,55 @@ export function App({ client, humanCheck }: AppProps) {
     (quiet = false) => {
       if (!quiet) setState({ kind: "loading" });
       const found = guard.begin();
-      planned.getSession().then(
-        (session) => {
-          if (!isSignedIn(session)) {
-            // Not an answer about the session: nothing is known, so nothing goes through.
-            guard.distrust();
-            if (!quiet) setState({ kind: "unreachable" });
-            found("changed");
-            return;
-          }
-          if ((session as { locked?: unknown }).locked === true) {
+      // Whatever happens below, the check ends, and it ends as "changed" unless the answer
+      // names the very user and org the page is showing.
+      let outcome: Outcome = "changed";
+      planned
+        .getSession()
+        .then(
+          (session) => {
+            if (!isSignedIn(session)) {
+              // Not an answer about the session: nothing is known, so nothing goes through.
+              guard.distrust();
+              if (!quiet) setState({ kind: "unreachable" });
+              return;
+            }
+            if ((session as { locked?: unknown }).locked === true) {
+              base.resetScope();
+              setState({ kind: "locked" });
+              return;
+            }
+            const now = stateNow.current;
+            if (
+              now.kind === "signed-in" &&
+              now.session.org.id === session.org.id &&
+              now.session.user.id === session.user.id
+            ) {
+              outcome = "same";
+              return;
+            }
+            // Another user or org than the page was showing: nothing of the previous one may stay.
             base.resetScope();
-            setState({ kind: "locked" });
-            found("changed");
-            return;
-          }
-          const now = stateNow.current;
-          const same =
-            now.kind === "signed-in" &&
-            now.session.org.id === session.org.id &&
-            now.session.user.id === session.user.id;
-          if (same) {
-            found("same");
-            return;
-          }
-          // Another user or org than the page was showing: nothing of the previous one may stay.
-          base.resetScope();
-          setState({ kind: "signed-in", session });
-          found("changed");
-        },
-        (err: unknown) => {
-          // A 401 already ended the session in the guard.
-          if (!(err instanceof ApiProblem)) {
-            // No answer: the session is not confirmed, so the next request asks again first.
-            guard.distrust();
-            if (!quiet) setState((s) => (s.kind === "loading" ? { kind: "unreachable" } : s));
-          } else if (err.problem.code === "account_locked") {
-            base.resetScope();
-            setState({ kind: "locked" });
-          } else if (err.problem.status !== 401) {
-            guard.distrust();
-            if (!quiet) setState({ kind: "unreachable" });
-          }
-          found("changed");
-        },
-      );
+            setState({ kind: "signed-in", session });
+          },
+          (err: unknown) => {
+            // A 401 already ended the session in the guard.
+            if (!(err instanceof ApiProblem)) {
+              // No answer: the session is not confirmed, so the next request asks again first.
+              guard.distrust();
+              if (!quiet) setState((s) => (s.kind === "loading" ? { kind: "unreachable" } : s));
+            } else if (err.problem.code === "account_locked") {
+              base.resetScope();
+              setState({ kind: "locked" });
+            } else if (err.problem.status !== 401) {
+              guard.distrust();
+              if (!quiet) setState({ kind: "unreachable" });
+            }
+          },
+        )
+        .finally(() => {
+          found(outcome);
+        });
     },
     [base, guard, planned],
   );
@@ -147,17 +151,23 @@ export function App({ client, humanCheck }: AppProps) {
   useEffect(() => {
     const recheck = () => {
       const kind = stateNow.current.kind;
-      if (kind === "loading" || signingIn()) return;
-      if (document.visibilityState === "hidden") {
-        // Not shown now; remembered, so the next request (or the next time it is shown) asks first.
+      // Not the moment to ask (the first answer is on its way, this tab is signing in itself,
+      // or it is not shown): remembered, so the next request asks the session first.
+      if (kind === "loading" || signingIn() || document.visibilityState === "hidden") {
         guard.distrust();
         return;
       }
       load(kind === "signed-in");
     };
+    const heard = (message: MessageEvent<unknown>) => {
+      // "changing": another tab is about to sign in; the cookie may change at any moment.
+      if (message.data === "changing") guard.distrust();
+      else recheck();
+    };
     try {
       channel.current = new BroadcastChannel(CHANNEL);
-      channel.current.addEventListener("message", recheck);
+      channel.current.addEventListener("message", heard);
+      if (signingIn()) channel.current.postMessage("changing");
     } catch {
       // No BroadcastChannel: the tab still asks again when it gets the focus back.
     }
