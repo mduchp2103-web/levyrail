@@ -10,6 +10,7 @@
 // host). It refuses to run when a CA override or switched-off verification is in the environment,
 // so a pass cannot come from a weakened configuration. Output names the ORIGIN and an error CODE
 // only: never a path, a query, a header or an error message (an address may carry a secret).
+import tls from "node:tls";
 import { RuntimeEnvError, checkRuntimeEnv } from "@levyrail/contracts";
 import { isMain } from "../seed/seed.js";
 
@@ -23,16 +24,45 @@ export interface OutboundResult {
 export interface OutboundOptions {
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
+  /** What the process trusts (tests inject it; the default asks Node). */
+  readonly trust?: () => string[];
 }
 
 /** Why a pass here would prove nothing: the trust store or the verification was changed. */
-export function outboundEnvProblems(env: Env): string[] {
+export function outboundEnvProblems(
+  env: Env,
+  execArgv: readonly string[] = process.execArgv,
+): string[] {
   const problems: string[] = [];
   if (env.NODE_EXTRA_CA_CERTS !== undefined)
     problems.push("NODE_EXTRA_CA_CERTS is set: the check must use the default trust store");
   if (env.NODE_TLS_REJECT_UNAUTHORIZED === "0")
     problems.push("NODE_TLS_REJECT_UNAUTHORIZED=0 switches certificate verification off");
+  if (/--use-(openssl|system)-ca\b/.test(`${env.NODE_OPTIONS ?? ""} ${execArgv.join(" ")}`))
+    problems.push(
+      "--use-openssl-ca or --use-system-ca replaces the bundled trust store: the check must use the default trust store",
+    );
+  if (env.SSL_CERT_FILE !== undefined || env.SSL_CERT_DIR !== undefined)
+    problems.push(
+      "SSL_CERT_FILE or SSL_CERT_DIR is set: the check must use the default trust store",
+    );
   return problems;
+}
+
+/**
+ * What the process really trusts, whatever way it was changed (a flag, a variable, a build): the
+ * default authorities must be the bundled ones. An older Node without the function relies on the
+ * variable and flag checks above.
+ */
+export function trustStoreProblems(
+  t: { getCACertificates?: (type: "default" | "bundled") => string[] } = tls,
+): string[] {
+  if (typeof t.getCACertificates !== "function") return [];
+  const bundled = new Set(t.getCACertificates("bundled"));
+  const given = t.getCACertificates("default");
+  return given.length === bundled.size && given.every((c) => bundled.has(c))
+    ? []
+    : ["the process trusts a different set of certificate authorities than the bundled one"];
 }
 
 const REFUSED = "refused: not a plain https address";
@@ -111,6 +141,7 @@ export async function outboundMain(
       lines: ["usage: outbound.ts <https address> ... (or LEVYRAIL_CHECK_OUTBOUND_URLS)"],
     };
   const problems = outboundEnvProblems(env);
+  if (problems.length === 0) problems.push(...(options.trust ?? trustStoreProblems)());
   if (problems.length === 0) {
     try {
       checkRuntimeEnv(env);

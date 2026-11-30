@@ -155,6 +155,69 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
+  it("row-level security switched off on a table WITHOUT an org_id column is a finding (review: evidence, observations, agents...)", async () => {
+    for (const table of ["evidence", "observations", "agents", "party_tax_ids", "tax_id_checks"])
+      await breaks(
+        `alter table ${table} disable row level security`,
+        `alter table ${table} enable row level security`,
+        new RegExp(`${table} has no row-level security`),
+      );
+  });
+
+  it("a permissive policy on a table that holds no rows is still a finding: every policy has a reviewed shape", async () => {
+    for (const table of ["actions", "evidence", "approvals"])
+      await breaks(
+        `create policy zz_open on ${table} for select using (true)`,
+        `drop policy zz_open on ${table}`,
+        new RegExp(`policy zz_open on ${table} has a shape that was not reviewed`),
+      );
+  });
+
+  it("a table without org_id and without row-level security that the role can use is a finding unless it is a reviewed global table", async () => {
+    await breaks(
+      "create table zz_global (id int); grant select on zz_global to levyrail_app",
+      "drop table zz_global",
+      /zz_global has no row-level security and is not a reviewed global table/,
+    );
+  });
+
+  it("a view the role can read is a finding (it would run with its owner's rights), unless it is security_invoker", async () => {
+    await breaks(
+      "create view zz_view as select 1 as one; grant select on zz_view to levyrail_app",
+      "drop view zz_view",
+      /zz_view is a view the tenant role can read/,
+    );
+    await superuser((c) =>
+      c.query(
+        "create view zz_view_inv with (security_invoker = true) as select 1 as one; grant select on zz_view_inv to levyrail_app",
+      ),
+    );
+    try {
+      expect(failures(await smoke())).toEqual([]);
+    } finally {
+      await superuser((c) => c.query("drop view zz_view_inv"));
+    }
+  });
+
+  it("a probe write that fails for another reason than row-level security is inconclusive, not a pass", async () => {
+    await breaks(
+      // The policy lets row-level security pass (it is a finding of its own), so only the constraint stops the row.
+      `create policy zz_ins on users for insert with check (true);
+       alter table users add constraint zz_never check (display_name <> 'rls-smoke') not valid`,
+      "drop policy zz_ins on users; alter table users drop constraint zz_never",
+      /cross-tenant write: inconclusive \(SQLSTATE 23514\)/,
+    );
+  });
+
+  it("an append-only table outside the first seven loses its row trigger: found (action_events, rule 3)", async () => {
+    await breaks(
+      "drop trigger action_events_append_only on action_events",
+      `create trigger action_events_append_only before update or delete on action_events
+         for each row execute function reject_append_only_change()`,
+      /append-only action_events: no append-only trigger is installed/,
+    );
+  });
+
   it("a tenant table with no row-level security that the runtime role can read is a finding", async () => {
     await breaks(
       "create table zz_open (id int, org_id uuid); grant select on zz_open to levyrail_app",

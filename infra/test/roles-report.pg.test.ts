@@ -135,6 +135,53 @@ describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => 
     }
   });
 
+  it("a member of a LOGIN reaches the group through it (SET ROLE) and is a finding (review)", async () => {
+    for (const [login, group] of [
+      [runtime, "levyrail_app"],
+      [auth, "levyrail_auth"],
+    ] as const) {
+      await admin((c) => c.query(`grant ${login} to ${stranger}`));
+      try {
+        expect(mine(await failures()).join("\n")).toMatch(
+          new RegExp(`${stranger} can reach ${group} through ${login}`),
+        );
+      } finally {
+        await admin((c) => c.query(`revoke ${login} from ${stranger}`));
+      }
+    }
+    expect(mine(await failures())).toEqual([]);
+  });
+
+  it("whoever is a member of the owner reaches both groups through it and is a finding (review)", async () => {
+    await admin((c) => c.query(`grant ${owner} to ${stranger}`));
+    try {
+      expect(mine(await failures()).join("\n")).toMatch(
+        new RegExp(`${stranger} can reach levyrail_app through ${owner}`),
+      );
+    } finally {
+      await admin((c) => c.query(`revoke ${owner} from ${stranger}`));
+    }
+  });
+
+  it("a login that is a member of anything but its own group is a finding: the owner, a predefined role, the other login (review)", async () => {
+    for (const [login, other] of [
+      [runtime, owner],
+      [auth, "pg_read_all_data"],
+      [auth, runtime],
+      [runtime, auth],
+    ] as const) {
+      await admin((c) => c.query(`grant ${other} to ${login}`));
+      try {
+        expect(mine(await failures()).join("\n")).toMatch(
+          new RegExp(`${login} is a member of ${other}`),
+        );
+      } finally {
+        await admin((c) => c.query(`revoke ${other} from ${login}`));
+      }
+    }
+    expect(mine(await failures())).toEqual([]);
+  });
+
   it("a group that is itself a member of another role is a finding", async () => {
     await admin((c) => c.query(`grant ${stranger} to levyrail_auth`));
     try {

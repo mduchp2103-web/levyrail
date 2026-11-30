@@ -10,7 +10,14 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkOutbound, outboundEnvProblems, outboundMain } from "../checks/outbound.js";
+import {
+  checkOutbound,
+  outboundEnvProblems,
+  outboundMain,
+  trustStoreProblems,
+} from "../checks/outbound.js";
+
+const haveOpensslOutside = () => spawnSync("openssl", ["version"]).status === 0;
 
 const logScan = resolve(import.meta.dirname, "../checks/log-scan.sh");
 const dir = mkdtempSync(join(tmpdir(), "levyrail-checks-"));
@@ -59,9 +66,55 @@ describe("log-scan.sh (check 5: no customer content, no secret in the log)", () 
     expect(r.out).not.toMatch(/canary #1/);
   });
 
-  it("treats a canary as a fixed string, not a pattern", () => {
-    expect(scan("see abcdefgh. here\n", "abcdefgh.").code).toBe(1);
-    expect(scan("see abcdefghX here\n", "abcdefgh.").code).toBe(0); // `.` is not "any character"
+  it("takes a canary that starts with a dash as a string, not an option", () => {
+    expect(scan("see -ABCDEF12-xyz here\n", "-ABCDEF12-xyz").code).toBe(1);
+    expect(scan("see nothing here\n", "-ABCDEF12-xyz").code).toBe(0);
+  });
+
+  it("matches a canary whatever its case: a WordPress slug lowercases the title (review)", () => {
+    const r = scan("GET /2026/12/canary-7f3a91c2-draft/ 200\n", "CANARY-7F3A91C2-DRAFT");
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/canary #1/);
+  });
+
+  it("refuses a canary with a character a logger would escape or a regex would read (review)", () => {
+    for (const c of [
+      "has.dot-1234",
+      'has"quote1234',
+      "has space 1234",
+      "back\\slash1234",
+      "naïve-canary-1",
+    ])
+      expect([c, scan("x\n", c).code]).toEqual([c, 2]);
+  });
+
+  it("does not report plain prose about bearer credentials as a token (review)", () => {
+    expect(
+      scan("rejected: missing bearer credentials for the request\n", "CANARY-7f3a91c2").code,
+    ).toBe(0);
+  });
+
+  it("an unreadable or failing read is an error (exit 2), never ok (review)", () => {
+    // grep itself fails (I/O error): a stand-in `grep` that exits 2 comes first on PATH.
+    const bin = mkdtempSync(join(tmpdir(), "levyrail-fakegrep-"));
+    writeFileSync(join(bin, "grep"), "#!/bin/sh\necho 'grep: read error' >&2\nexit 2\n", {
+      mode: 0o755,
+    });
+    const file = join(dir, "readerr.txt");
+    writeFileSync(file, "x\n");
+    const r = spawnSync("bash", [logScan, file, "CANARY-7f3a91c2"], {
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` },
+    });
+    rmSync(bin, { recursive: true, force: true });
+    expect(r.status).toBe(2);
+    expect(`${r.stdout}${r.stderr}`).not.toMatch(/log-scan: ok/);
+    // and a file without the read bit (not as root, which reads everything)
+    if (process.getuid?.() !== 0) {
+      const closed = join(dir, "closed.txt");
+      writeFileSync(closed, "x\n", { mode: 0o000 });
+      expect(spawnSync("bash", [logScan, closed, "CANARY-7f3a91c2"]).status).toBe(2);
+    }
   });
 
   const secrets: [string, string][] = [
@@ -74,6 +127,12 @@ describe("log-scan.sh (check 5: no customer content, no secret in the log)", () 
     ["a bearer token", 'headers {"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.abc"}'],
     ["a SCRAM verifier", "alter role x password 'SCRAM-SHA-256$4096:abcdef$stored:server'"],
     ["a WordPress application password", "wp_app_password=abcd EFGH ijkl MNOP qrst UVWX"],
+    ["a JSON application password", '{"application_password":"abcd EFGH ijkl MNOP qrst UVWX"}'],
+    ["a bare application password", "retrying with abcd EFGH ijkl MNOP qrst UVWX now"],
+    [
+      "a Basic authorization header",
+      '{"headers":{"authorization":"Basic YWRtaW46c2VjcmV0cGFzcw=="}}',
+    ],
   ];
   it.each(secrets)("fails on %s even with no canary leaking", (_name, line) => {
     const r = scan(`fine\n${line}\nfine\n`, CANARY);
@@ -103,6 +162,89 @@ describe("outbound.ts (check 4: default certificate verification from the worker
     expect(
       outboundEnvProblems({ NODE_EXTRA_CA_CERTS: "", NODE_TLS_REJECT_UNAUTHORIZED: "0" }),
     ).toHaveLength(2);
+  });
+
+  it("refuses the other ways to swap the trust store: OpenSSL or system CAs, an SSL_CERT file (review)", () => {
+    for (const env of [
+      { NODE_OPTIONS: "--use-openssl-ca" },
+      { NODE_OPTIONS: "--max-old-space-size=100 --use-system-ca" },
+      { SSL_CERT_FILE: "/tmp/own-ca.pem" },
+      { SSL_CERT_DIR: "/tmp/own-cas" },
+    ])
+      expect([JSON.stringify(env), outboundEnvProblems(env).length]).toEqual([
+        JSON.stringify(env),
+        1,
+      ]);
+    expect(outboundEnvProblems({}, ["--use-openssl-ca"])).toHaveLength(1);
+    expect(outboundEnvProblems({ NODE_OPTIONS: "--max-old-space-size=100" }, [])).toEqual([]);
+  });
+
+  it("refuses when the process trusts other authorities than the bundled ones, whatever the way (review)", () => {
+    const tls = (def: string[], bundled: string[]) => ({
+      getCACertificates: (type: string) => (type === "default" ? def : bundled),
+    });
+    expect(trustStoreProblems(tls(["a", "b"], ["a", "b"]))).toEqual([]);
+    expect(trustStoreProblems(tls(["a", "b", "own"], ["a", "b"]))).toEqual([
+      "the process trusts a different set of certificate authorities than the bundled one",
+    ]);
+    expect(trustStoreProblems({})).toEqual([]); // an older Node: the variables above are all there is
+  });
+
+  it("a real process started with --use-openssl-ca and its own CA does not pass against that CA's server (review)", async (ctx) => {
+    if (!haveOpensslOutside()) return ctx.skip();
+    const key = join(dir, "own-key.pem");
+    const cert = join(dir, "own-cert.pem");
+    spawnSync("openssl", [
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-keyout",
+      key,
+      "-out",
+      cert,
+      "-days",
+      "1",
+      "-subj",
+      "/CN=localhost",
+      "-addext",
+      "subjectAltName=DNS:localhost,IP:127.0.0.1",
+    ]);
+    const server = createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (_q, res) => {
+      res.writeHead(401).end();
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    const url = `https://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
+    try {
+      const r = spawnSync(
+        process.execPath,
+        [
+          "--use-openssl-ca",
+          "--import",
+          "tsx",
+          resolve(import.meta.dirname, "../checks/outbound.ts"),
+          url,
+        ],
+        {
+          encoding: "utf8",
+          cwd: resolve(import.meta.dirname, ".."),
+          // A clean environment: a machine may set NODE_EXTRA_CA_CERTS itself, which would refuse for another reason.
+          env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "/", SSL_CERT_FILE: cert },
+        },
+      );
+      expect(r.status).toBe(1);
+      expect(`${r.stdout}${r.stderr}`).toMatch(
+        /REFUSED environment: .*(use-openssl-ca|SSL_CERT_FILE|different set)/,
+      );
+      expect(`${r.stdout}${r.stderr}`).not.toMatch(/verified/);
+    } finally {
+      await new Promise<void>((ok) => {
+        server.close(() => {
+          ok();
+        });
+      });
+    }
   });
 
   it("accepts any answer once the handshake worked (401, 404 and 500 are still a verified host)", async () => {
@@ -213,6 +355,8 @@ describe("outbound.ts (check 4: default certificate verification from the worker
         { encoding: "utf8" },
       );
       if (gen.status !== 0) {
+        if (process.env.CI !== undefined)
+          throw new Error("openssl is needed for the real-TLS test and may not be skipped in CI");
         haveOpenssl = false;
         return;
       }
@@ -247,10 +391,14 @@ describe("outbound.ts (check 4: default certificate verification from the worker
 
     it("the command exits 1 for it, and 1 before any request when the environment is wrong", async (ctx) => {
       if (!haveOpenssl) return ctx.skip();
-      const bad = await outboundMain([url], {});
+      const bad = await outboundMain([url], {}, { trust: () => [] });
       expect(bad.code).toBe(1);
       expect(bad.lines.join("\n")).toMatch(/FAIL .*certificate not trusted/);
-      const env = await outboundMain([url], { NODE_TLS_REJECT_UNAUTHORIZED: "0" });
+      const env = await outboundMain(
+        [url],
+        { NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+        { trust: () => [] },
+      );
       expect(env.code).toBe(1);
       expect(env.lines.join("\n")).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED=0/);
       expect(env.lines.join("\n")).not.toMatch(/FAIL/); // no request was made
@@ -264,17 +412,38 @@ describe("outbound.ts (check 4: default certificate verification from the worker
       { LEVYRAIL_CHECK_OUTBOUND_URLS: "https://a.example.test, https://b.example.test" },
       {
         fetch: () => Promise.resolve(new Response(null, { status: 200 })),
+        trust: () => [],
       },
     );
     expect(r.code).toBe(0);
     expect(r.lines.filter((l) => l.startsWith("ok "))).toHaveLength(2);
   });
 
+  it("the command refuses, before any request, when the process trusts other authorities (review)", async () => {
+    const r = await outboundMain(
+      ["https://a.example.test"],
+      {},
+      {
+        trust: () => [
+          "the process trusts a different set of certificate authorities than the bundled one",
+        ],
+        fetch: () => Promise.reject(new Error("must not be called")),
+      },
+    );
+    expect(r.code).toBe(1);
+    expect(r.lines.join("\n")).toMatch(/REFUSED environment: the process trusts a different set/);
+    expect(r.lines.join("\n")).not.toMatch(/FAIL/);
+  });
+
   it("the command also refuses an environment of development (NODE_EXTRA_CA_CERTS outside development)", async () => {
-    const r = await outboundMain(["https://a.example.test"], {
-      LEVYRAIL_ENV: "staging",
-      NODE_EXTRA_CA_CERTS: "/x.pem",
-    });
+    const r = await outboundMain(
+      ["https://a.example.test"],
+      {
+        LEVYRAIL_ENV: "staging",
+        NODE_EXTRA_CA_CERTS: "/x.pem",
+      },
+      { trust: () => [] },
+    );
     expect(r.code).toBe(1);
     expect(r.lines.join("\n")).toMatch(/NODE_EXTRA_CA_CERTS/);
   });
