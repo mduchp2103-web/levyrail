@@ -331,7 +331,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    control character, no bidirectional override, not blank). A stored value that is not such text
    is shown as `null`, never copied and never a reason to refuse the whole receipt (events are
    append-only, so the row cannot be repaired). `source` and `snapshot.schema` are names the server
-   gives (lower-case ASCII), and the ids of a CMS post are printable ASCII without a space.
+   gives (lower-case ASCII), and
+   a CMS post id is printable ASCII without a space (its `draft_version`, the site's own text, may
+   have spaces).
 10. **What authorizes, and what an authorization lets happen** (ADR-008 §2.2, migration 0028).
     `AUTHORIZED` (and `INVALIDATED`, which follows it) rests on an `approve` approval of this
     snapshot when the policy said `REQUIRE_APPROVAL`, and on **no** approval when it said `ALLOW`.
@@ -357,8 +359,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     status shows (`succeeded` is `SUCCEEDED`, `failed` is `FAILED`; an `unknown` stays `UNKNOWN`
     until a person settles it, §4.7, or Levyrail's own read-back finds the effect, ADR-007 §2.4),
     and the report redeems the token. A report is the customer's word, so the evidence level is
-    never null beside it. A report on time is the event that left `DISPATCHING` (source `report`),
-    and a late one moves nothing. **Who saw the outcome** is the source of the last execution event
+    never null beside it. A report on time is the event that left `DISPATCHING` (source `report`) and
+    says the same outcome; a late one concludes nothing: at most it is the event that left
+    `DISPATCHING` for `UNKNOWN`, when it arrived before the expiry was recorded (ADR-007 §2.5). **Who saw the outcome** is the source of the last execution event
     (`action_evidence_level` of migration 0024, first rule that applies): `verified`; `observed`
     when the outcome is `SUCCEEDED` or `FAILED` and the source is Levyrail's own (`dispatch`,
     `reconcile`); `self_reported` when it is the customer's `report` or a person's `operator`
@@ -382,9 +385,15 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
     status was the expected one), a final URL and an address class, and each body check that was
-    declared and only those, and **only on the URL the approved snapshot declared**
-    (`evidence.url` equals `snapshot.content.verification.url`, docs/lev-013/spec.md §4): a read of
-    another page is not evidence of this action. The error of an `http_check` is a closed list with
+    declared and only those. A pass or a fail is **only of the check the approved snapshot
+    declared**: `snapshot.content` is the stored `levyrail.action.v1` snapshot (ADR-006 §2.8), and
+    for a `levyrail.http_request.v1` payload `evidence.url` equals
+    `content.payload.verification.url`, `evidence.expected.status` equals its `expect.status`, and
+    `expected.body_contains` / `expected.body_sha256` are true exactly when it declares them
+    (docs/lev-013/spec.md §4); a read of another page, or with other expectations, is not evidence
+    of this action. The plan of an action with a **generic** target is exactly `["http_check"]`
+    when its snapshot declares that check and empty otherwise; a WordPress read is never part of
+    it. The error of an `http_check` is a closed list with
     `unrecognised` for a stored value this contract does not know. Two bindings are **not** in the
     schema, because the receipt does not carry what they need: the `rest_readback` content hash is
     compared with the evidence's own `expected_content_hash`, which the worker computes from the
@@ -398,16 +407,19 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     state the axes were in at that moment:
     - _authorization._ `PENDING → AUTHORIZED` by source `policy` only for an `ALLOW`, by the
       system, as the first authorization event; by any other source only for a
-      `REQUIRE_APPROVAL`, by a `user`, with the `approve` approval shown. `PENDING → DENIED` only
+      `REQUIRE_APPROVAL`, by the `user` of the `approve` approval shown. `PENDING → REJECTED` is
+      by the `user` of the `reject` approval; an action with an approval never goes
+      `PENDING → EXPIRED | CANCELLED` (an approve row is written with its `AUTHORIZED` event). `PENDING → DENIED` only
       by source `policy`, by the system, for a `DENY`. `PENDING → REJECTED | EXPIRED | CANCELLED`
       only for a `REQUIRE_APPROVAL`. `AUTHORIZED → INVALIDATED | CANCELLED | EXPIRED` only while
       execution is `NOT_STARTED` or `QUEUED`. Nothing else: no status is left twice.
-    - _execution, managed._ `NOT_STARTED → QUEUED` and `QUEUED → DISPATCHING` (source `dispatch`)
-      only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
+    - _execution, managed._ `NOT_STARTED → QUEUED` (only an action whose target is a CMS post)
+      and `QUEUED → DISPATCHING` (source `dispatch`) only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
 UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was lost).
     - _execution, delegated._ `NOT_STARTED → DISPATCHING` by source `token` only while
       `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report`, or
-      `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report). The two
+      `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report) or by a late
+      `report`. The two
       source names `token` and `token_expiry` are C3 proposals until C1's slice S4 writes them.
     - _leaving `UNKNOWN`_ (never a second attempt, a timer, a late report or a new token):
       `→ SUCCEEDED` by source `reconcile` (a read-back found the effect); `→ FAILED` by source

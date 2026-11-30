@@ -229,7 +229,8 @@ const Target = z.discriminatedUnion("kind", [
       kind: z.literal("cms_post"),
       site_id: Uuid,
       post_id: Printable,
-      draft_version: Printable,
+      // (the site's own version text, e.g. a modification time: a space is allowed)
+      draft_version: z.string().regex(/^[\x20-\x7e]{1,255}$/),
     })
     .strict(),
   z
@@ -361,16 +362,37 @@ const Event = z
     path: ["actor", "id"],
   });
 
-/** `verification.url` of an approved `levyrail.http_request.v1` payload; null when it has none. */
-function declaredCheckUrl(content: unknown): string | null {
-  if (typeof content !== "object" || content === null || Array.isArray(content)) return null;
-  const v = Object.hasOwn(content, "verification")
-    ? (content as { verification: unknown }).verification
-    : null;
-  if (typeof v !== "object" || v === null || Array.isArray(v) || !Object.hasOwn(v, "url"))
+const record = (v: unknown): Record<string, unknown> | null =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+const own = (o: Record<string, unknown> | null, key: string): unknown =>
+  o !== null && Object.hasOwn(o, key) ? o[key] : undefined;
+/**
+ * The `http_check` an approved snapshot declares: `payload.verification` of a
+ * `levyrail.action.v1` snapshot whose payload is a `levyrail.http_request.v1` (ADR-006 §2.8,
+ * docs/lev-013/spec.md §4). Null when the snapshot declares none, or not in that shape.
+ */
+function declaredHttpCheck(snapshot: {
+  schema: string;
+  content: unknown;
+}): { url: string; status: number; body_contains: boolean; body_sha256: boolean } | null {
+  const content = record(snapshot.content);
+  if (
+    snapshot.schema !== "levyrail.action.v1" ||
+    own(content, "payload_schema") !== "levyrail.http_request.v1"
+  )
     return null;
-  const { url } = v as { url: unknown };
-  return typeof url === "string" ? url : null;
+  const v = record(own(record(own(content, "payload")), "verification"));
+  const expect = record(own(v, "expect"));
+  const url = own(v, "url");
+  const status = own(expect, "status");
+  if (own(v, "check") !== "http_check" || typeof url !== "string" || typeof status !== "number")
+    return null;
+  return {
+    url,
+    status,
+    body_contains: own(expect, "body_contains") !== undefined,
+    body_sha256: own(expect, "body_sha256") !== undefined,
+  };
 }
 
 const ENDED = ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"];
@@ -396,8 +418,10 @@ interface Replayed {
 function replay(
   r: {
     execution_mode: "managed" | "delegated";
+    target: { kind: string };
     policy: { decision: string };
-    authorization: { approval: { decision: string } | null };
+    authorization: { approval: { decision: string; approver: { user_id: string } } | null };
+    execution: { report: { late: boolean } | null };
     events: z.infer<typeof Event>[];
   },
   fail: (path: (string | number)[], message: string) => void,
@@ -434,17 +458,26 @@ function replay(
               : "the policy authorizes only its own ALLOW, as the system and as the first step"
             : decision === "REQUIRE_APPROVAL" &&
                 person(e) &&
-                r.authorization.approval?.decision === "approve"
+                r.authorization.approval?.decision === "approve" &&
+                e.actor.id === r.authorization.approval.approver.user_id
               ? null
-              : "a person authorizes only what the policy left to a person, by an approve row";
+              : "the person of the approve row authorizes what the policy left to a person";
         if (to === "DENIED")
           return source === "policy" && system(e) && decision === "DENY"
             ? null
             : "only the policy denies, as the system, with its DENY";
-        if (["REJECTED", "EXPIRED", "CANCELLED"].includes(to))
-          return decision === "REQUIRE_APPROVAL"
+        if (["REJECTED", "EXPIRED", "CANCELLED"].includes(to)) {
+          if (decision !== "REQUIRE_APPROVAL")
+            return "the first step of a decided action is the policy's decision";
+          // an approve row is written with its AUTHORIZED event, a reject row by its person
+          if (to === "REJECTED")
+            return person(e) && e.actor.id === r.authorization.approval?.approver.user_id
+              ? null
+              : "the person of the reject row rejects";
+          return r.authorization.approval === null
             ? null
-            : "the first step of a decided action is the policy's decision";
+            : "an approval is followed by AUTHORIZED or REJECTED, nothing else";
+        }
         return "not a step out of PENDING";
       }
       if (s.authorization === "AUTHORIZED")
@@ -457,7 +490,8 @@ function replay(
     const authorized = s.authorization === "AUTHORIZED";
     switch (s.execution) {
       case "NOT_STARTED":
-        if (to === "QUEUED" && managed)
+        // (only a CMS post is queued for dispatch: 0028, and `check_publish_attempt` of 0024)
+        if (to === "QUEUED" && managed && r.target.kind === "cms_post")
           return authorized ? null : "an action is queued only while AUTHORIZED";
         if (to === "DISPATCHING" && !managed)
           return authorized && source === "token"
@@ -469,7 +503,7 @@ function replay(
         if (to === "DISPATCHING")
           return authorized && source === "dispatch"
             ? null
-            : "an action is dispatched only while AUTHORIZED";
+            : "an action is dispatched by the dispatch, only while AUTHORIZED";
         return "not a step out of QUEUED";
       case "DISPATCHING": {
         if (to !== "SUCCEEDED" && to !== "FAILED" && to !== "UNKNOWN")
@@ -477,11 +511,15 @@ function replay(
         // Who can say how a dispatch ended: the dispatch itself (managed) or the customer's
         // report (delegated). Without either, a lost worker (`claim_jobs`) or an expired or
         // revoked token (`token_expiry`) leaves the outcome UNKNOWN, never guessed.
-        const own = managed ? "dispatch" : "report";
+        const by = managed ? "dispatch" : "report";
         const lost = managed ? "claim_jobs" : "token_expiry";
-        return source === own || (source === lost && to === "UNKNOWN")
+        // A report that came after the token expired or was revoked concludes nothing: it can
+        // only leave the outcome UNKNOWN (ADR-007 §2.5, "goes to, or stays, UNKNOWN").
+        if (source === "report" && !managed && r.execution.report?.late === true)
+          return to === "UNKNOWN" ? null : "a late report never concludes an outcome";
+        return source === by || (source === lost && to === "UNKNOWN")
           ? null
-          : `a ${r.execution_mode} dispatch ends by ${own}, or UNKNOWN by ${lost}`;
+          : `a ${r.execution_mode} dispatch ends by ${by}, or UNKNOWN by ${lost}`;
       }
       case "UNKNOWN": {
         // ADR-001c §1, ADR-007 §2.4: never a second attempt, a timer or a late report.
@@ -819,16 +857,38 @@ export const ActionReceiptV1 = z
         ["verification", "planned_checks"],
         "a managed WordPress action plans its two checks: rest_readback and public_url",
       );
-    // An `http_check` passes only on the URL the approved snapshot declared for it
-    // (`verification.url` of `levyrail.http_request.v1`, docs/lev-013/spec.md §4): a read of any
-    // other page is not evidence of this action.
-    const declaredUrl = declaredCheckUrl(r.snapshot.content);
+    // The plan of an action with a generic target is what its approved snapshot declares
+    // (docs/lev-013/spec.md §4, §5): the one `http_check`, or nothing, and then it never reaches
+    // VERIFIED. The WordPress reads are evidence of a CMS post only.
+    const declared = declaredHttpCheck(r.snapshot);
+    if (
+      r.target.kind === "generic" &&
+      !(declared === null
+        ? planned_checks.length === 0
+        : planned_checks.length === 1 && planned_checks[0] === "http_check")
+    )
+      fail(
+        ["verification", "planned_checks"],
+        "a generic action plans the http_check its approved snapshot declares, and nothing else",
+      );
+    // An `http_check` is evidence only of the check that was approved: the URL and the
+    // expectations the snapshot declared, not those of another read.
     results.forEach((x, i) => {
-      if (x.check !== "http_check" || x.result !== "pass") return;
-      if (declaredUrl === null || x.evidence.url !== declaredUrl)
+      if (x.check !== "http_check" || x.result === "unknown") return;
+      const e = x.evidence;
+      if (declared === null || e.url !== declared.url)
         fail(
           ["verification", "results", i, "evidence", "url"],
-          "a pass read the URL the approved snapshot declared for the check",
+          "a pass or a fail read the URL the approved snapshot declared for the check",
+        );
+      else if (
+        e.expected.status !== declared.status ||
+        e.expected.body_contains !== declared.body_contains ||
+        e.expected.body_sha256 !== declared.body_sha256
+      )
+        fail(
+          ["verification", "results", i, "evidence", "expected"],
+          "a pass or a fail checked the expectations the approved snapshot declared",
         );
     });
 
@@ -889,10 +949,10 @@ export const ActionReceiptV1 = z
     }
     // A report that was on time is the event that left DISPATCHING, and says the same outcome.
     if (r.execution_mode === "delegated") {
-      const onTime = report !== null && !report.late;
-      if (onTime !== (end.reported !== null))
+      // (a late report may be the event that left DISPATCHING too, but only for UNKNOWN: replay)
+      if (report === null ? end.reported !== null : !report.late && end.reported === null)
         fail(["execution", "report"], "a report on time is the event that left DISPATCHING");
-      if (onTime && end.reported !== report.outcome)
+      if (report !== null && !report.late && end.reported !== report.outcome)
         fail(["execution", "report", "outcome"], "the event of the report says its outcome");
     }
   });

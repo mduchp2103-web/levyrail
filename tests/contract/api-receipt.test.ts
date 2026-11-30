@@ -93,6 +93,37 @@ const httpResult = (result: string, evidence: object = httpEvidence) => ({
   evidence,
 });
 
+/** The stored snapshot of a generic action, as approved (ADR-006 §2.8), around this payload. */
+const snapshotOf = (payload: object) => ({
+  schema: "levyrail.action.v1",
+  hash: H1,
+  content: {
+    schema: "levyrail.action.v1",
+    action_type: "http.request",
+    execution_mode: "delegated",
+    org_id: ID,
+    client_id: ID,
+    agent_id: ID2,
+    payload_schema: "levyrail.http_request.v1",
+    payload,
+    target: { host: "api.example.com", url: "https://api.example.com/v1/orders" },
+    estimate: { amount_micros: "250000", currency: "USD", basis: "customer_estimate" },
+    expires_at: T2,
+  },
+});
+const request = {
+  method: "POST",
+  url: "https://api.example.com/v1/orders",
+  summary: "Create order",
+};
+const declaredCheck = {
+  check: "http_check",
+  url: "https://shop.example.com/orders/1234",
+  expect: { status: 200, body_contains: "Order 1234" },
+};
+/** A request that declares no check (its plan is empty), and one that declares the http check. */
+const plainSnapshot = snapshotOf(request);
+const checkedSnapshot = snapshotOf({ ...request, verification: declaredCheck });
 /** A delegated action: the customer proposed, a person approved, the customer reported. */
 const delegated = {
   schema: "levyrail.receipt.v1",
@@ -103,20 +134,7 @@ const delegated = {
   execution_mode: "delegated",
   evidence_level: "self_reported",
   target: { kind: "generic", host: "api.example.com", url: "https://api.example.com/v1/orders" },
-  snapshot: {
-    schema: "levyrail.action.v1",
-    hash: H1,
-    content: {
-      method: "POST",
-      url: "https://api.example.com/v1/orders",
-      summary: "Create order",
-      verification: {
-        check: "http_check",
-        url: "https://shop.example.com/orders/1234",
-        expect: { status: 200, body_contains: "Order 1234" },
-      },
-    },
-  },
+  snapshot: plainSnapshot,
   policy: {
     version: 3,
     decision: "REQUIRE_APPROVAL",
@@ -136,9 +154,9 @@ const delegated = {
   verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
   cost: actionCost,
   events: [
-    event(1, "authorization", "PENDING", "AUTHORIZED", "user"),
-    event(2, "execution", "NOT_STARTED", "DISPATCHING"),
-    event(3, "execution", "DISPATCHING", "SUCCEEDED"),
+    { ...event(1, "authorization", "PENDING", "AUTHORIZED", "user"), source: "approval" },
+    { ...event(2, "execution", "NOT_STARTED", "DISPATCHING"), source: "token" },
+    { ...event(3, "execution", "DISPATCHING", "SUCCEEDED"), source: "report" },
   ],
 };
 
@@ -212,6 +230,13 @@ const managed = {
     ],
   },
   cost: publishCost,
+  events: [
+    { ...event(1, "authorization", "PENDING", "AUTHORIZED", "user"), source: "approval" },
+    { ...event(2, "execution", "NOT_STARTED", "QUEUED", "user"), source: "approval" },
+    { ...event(3, "execution", "QUEUED", "DISPATCHING"), source: "dispatch" },
+    { ...event(4, "execution", "DISPATCHING", "SUCCEEDED"), source: "dispatch" },
+    { ...event(5, "verification", "NOT_CHECKED", "VERIFIED"), source: "verifier" },
+  ],
 };
 
 /**
@@ -323,11 +348,22 @@ function chainFor(r: Shell): object[] {
   if (ver !== "NOT_CHECKED") push("verification", "NOT_CHECKED", ver, "verifier");
   return out;
 }
-/** Gives a receipt the chain of its statuses unless the test wrote its own `events`. */
+/**
+ * Gives a receipt the chain of its statuses unless the test wrote its own `events`, and a generic
+ * action the snapshot that declares the check it plans unless the test wrote its own `snapshot`
+ * (a plan is what the approved snapshot declares, so the two change together).
+ */
 function withChain(value: unknown): unknown {
-  const v = value as Partial<Shell> & { events?: unknown };
-  if (v.events !== delegated.events && v.events !== managed.events) return value;
-  if (!v.authorization || !v.execution || !v.policy || !v.verification) return value;
+  let v = value as Partial<Shell> & {
+    events?: unknown;
+    snapshot?: unknown;
+    verification?: { planned_checks?: unknown };
+  };
+  const planned = v.verification?.planned_checks;
+  if (v.snapshot === plainSnapshot && Array.isArray(planned) && planned.includes("http_check"))
+    v = { ...v, snapshot: checkedSnapshot };
+  if (v.events !== delegated.events && v.events !== managed.events) return v;
+  if (!v.authorization || !v.execution || !v.policy || !v.verification) return v;
   return { ...v, events: chainFor(v as Shell) };
 }
 
@@ -1158,21 +1194,49 @@ describe("review: an http_check pass needs the status it expected (blocking 2)",
   it("accepts the pass of the evidence of the spec", () => {
     expect(pass(httpEvidence)).toBe(true);
     // a body check that was not declared is null, and only then
+    // (the approved snapshot of this one declares the status only: the evidence says what was
+    // declared, independent review 4, finding 3)
     expect(
-      pass(
-        e({
-          expected: { status: 200, body_contains: false, body_sha256: false },
-          checks: { status: true, body_contains: null, body_sha256: null },
+      ok(ActionReceiptV1, {
+        ...delegatedVerified({
+          results: [
+            httpResult(
+              "pass",
+              e({
+                expected: { status: 200, body_contains: false, body_sha256: false },
+                checks: { status: true, body_contains: null, body_sha256: null },
+              }),
+            ),
+          ],
         }),
-      ),
+        snapshot: snapshotOf({
+          ...request,
+          verification: { ...declaredCheck, expect: { status: 200 } },
+        }),
+      }),
     ).toBe(true);
+    // (and the snapshot of this one declares both body checks)
     expect(
-      pass(
-        e({
-          expected: { status: 200, body_contains: true, body_sha256: true },
-          checks: { status: true, body_contains: true, body_sha256: true },
+      ok(ActionReceiptV1, {
+        ...delegatedVerified({
+          results: [
+            httpResult(
+              "pass",
+              e({
+                expected: { status: 200, body_contains: true, body_sha256: true },
+                checks: { status: true, body_contains: true, body_sha256: true },
+              }),
+            ),
+          ],
         }),
-      ),
+        snapshot: snapshotOf({
+          ...request,
+          verification: {
+            ...declaredCheck,
+            expect: { status: 200, body_contains: "Order 1234", body_sha256: H1 },
+          },
+        }),
+      }),
     ).toBe(true);
   });
 
@@ -1449,7 +1513,10 @@ describe("review: the rows of a verification are read as the database reads them
     expect(withStatus("FAILED", [httpFail()])).toBe(true);
     // two planned checks, one of them passed: not VERIFIED, so UNKNOWN is honest
     const both = ["http_check", "public_url"];
-    expect(unknown([httpResult("pass"), publicRow("unknown")], both)).toBe(true);
+    // Reversal of an expectation of this unmerged branch (independent review 4, finding 2): a
+    // generic action plans the one http_check its snapshot declares; a WordPress read is never
+    // in its plan, so this receipt is refused whatever its status.
+    expect(unknown([httpResult("pass"), publicRow("unknown")], both)).toBe(false);
     expect(unknown([httpResult("pass"), publicRow("pass")], both)).toBe(false);
   });
 });
@@ -2847,18 +2914,47 @@ describe("review 4: what is verified is what was planned and declared (C4 F3; ha
     // a passing read of another page
     expect(checked({ ...httpEvidence, url: "https://evil.example.net/ok" })).toBe(false);
     expect(checked({ ...httpEvidence, url: null })).toBe(false);
-    // a snapshot that declared no check, or not as the payload does
-    const content = delegated.snapshot.content;
-    const snapshot = (over: object) => ({ ...delegated.snapshot, content: over });
-    expect(checked(httpEvidence, snapshot(without(content, "verification")))).toBe(false);
+    // a snapshot that declared no check, or not where and as the stored snapshot does
+    const content = checkedSnapshot.content;
+    const payload = content.payload;
+    const stored = (over: object) => ({ ...checkedSnapshot, content: { ...content, ...over } });
+    expect(checked(httpEvidence, stored({}))).toBe(true);
+    expect(checked(httpEvidence, { ...plainSnapshot })).toBe(false);
+    expect(checked(httpEvidence, { ...checkedSnapshot, content: payload })).toBe(false); // the bare payload
+    expect(checked(httpEvidence, { ...checkedSnapshot, content: [content] })).toBe(false);
+    expect(checked(httpEvidence, { ...checkedSnapshot, schema: "levyrail.other.v1" })).toBe(false);
+    expect(checked(httpEvidence, stored({ payload_schema: "levyrail.custom.v1" }))).toBe(false);
+    for (const verification of [
+      "https://shop.example.com/orders/1234",
+      { ...declaredCheck, url: 7 },
+      { ...declaredCheck, check: "public_url" },
+      { ...declaredCheck, expect: { status: "200" } },
+      { ...declaredCheck, expect: null },
+    ])
+      expect(
+        checked(httpEvidence, stored({ payload: { ...payload, verification } })),
+        JSON.stringify(verification),
+      ).toBe(false);
+    // the expectations are the approved ones, not those of the row (independent review 4, 3)
+    const declares = (expect: object) =>
+      stored({ payload: { ...payload, verification: { ...declaredCheck, expect } } });
+    expect(checked(httpEvidence, declares({ status: 204, body_contains: "Order 1234" }))).toBe(
+      false,
+    );
+    expect(checked(httpEvidence, declares({ status: 200 }))).toBe(false);
     expect(
       checked(
         httpEvidence,
-        snapshot({ ...content, verification: "https://shop.example.com/orders/1234" }),
+        declares({ status: 200, body_contains: "Order 1234", body_sha256: H1 }),
       ),
     ).toBe(false);
-    expect(checked(httpEvidence, snapshot({ ...content, verification: { url: 7 } }))).toBe(false);
-    expect(checked(httpEvidence, snapshot([content]))).toBe(false);
+    const unchecked = {
+      ...httpEvidence,
+      expected: { status: 200, body_contains: false, body_sha256: false },
+      checks: { status: true, body_contains: null, body_sha256: null },
+    };
+    expect(checked(unchecked)).toBe(false); // the approved text was never looked for
+    expect(checked(unchecked, declares({ status: 200 }))).toBe(true);
     // a row that did not pass shows what it read, whatever that was
     expect(
       rec({
@@ -2915,10 +3011,231 @@ describe("review 4: names the server gives are names, and a name it cannot show 
       true,
     );
     const target = (over: object) => man({ target: { ...managed.target, ...over } });
-    for (const bad of ["4 2", "42\u0000", "\u202e42", "", "x".repeat(256)]) {
+    for (const bad of ["42\u0000", "\u202e42", "", "x".repeat(256)]) {
       expect(target({ post_id: bad }), JSON.stringify(bad)).toBe(false);
       expect(target({ draft_version: bad }), JSON.stringify(bad)).toBe(false);
     }
+    // the version is the site's own text (a modification time may have a space); an id has none
+    expect(target({ post_id: "4 2" })).toBe(false);
+    expect(target({ draft_version: "2026-12-10 10:00:00" })).toBe(true);
     expect(target({ post_id: "42", draft_version: "2026-12-10T10:00:00" })).toBe(true);
+  });
+});
+
+// The independent review of the fix of review 4 (opus, at 7f4fe9e): 2 blocking, 4 should-fix.
+describe("review 5: the plan of a generic action is what its snapshot declares (hard rule 6)", () => {
+  const verifiedBy = (planned_checks: string[], results: object[], snapshot: object) =>
+    rec({
+      evidence_level: "verified",
+      snapshot,
+      verification: { status: "VERIFIED", planned_checks, results },
+      events: [...reportedEvents, ev(4, "verification", "NOT_CHECKED", "VERIFIED", "verifier")],
+    });
+  const publicPass = {
+    result_id: ID2,
+    check: "public_url",
+    result: "pass",
+    checked_at: T,
+    evidence: {
+      ...publicEvidence,
+      url: "https://evil.example.net/",
+      final_url: "https://evil.example.net/",
+    },
+  };
+  it("never verifies a generic action by a WordPress read of any page", () => {
+    expect(verifiedBy(["http_check"], [httpResult("pass")], checkedSnapshot)).toBe(true);
+    expect(verifiedBy(["public_url"], [publicPass], checkedSnapshot)).toBe(false);
+    expect(verifiedBy(["public_url"], [publicPass], { ...plainSnapshot })).toBe(false);
+    expect(
+      verifiedBy(
+        ["http_check", "public_url"],
+        [httpResult("pass"), { ...publicPass, result_id: ID3 }],
+        checkedSnapshot,
+      ),
+    ).toBe(false);
+  });
+
+  it("plans the declared check even before it ran, and nothing when none is declared", () => {
+    const planned = (planned_checks: string[], snapshot: object) =>
+      rec({ snapshot, verification: { status: "NOT_CHECKED", planned_checks, results: [] } });
+    expect(planned([], plainSnapshot)).toBe(true);
+    expect(planned(["http_check"], checkedSnapshot)).toBe(true);
+    expect(planned(["http_check"], { ...plainSnapshot })).toBe(false);
+    expect(planned([], checkedSnapshot)).toBe(false);
+    expect(planned(["rest_readback"], plainSnapshot)).toBe(false);
+  });
+
+  it("holds a fail to the declared check as well", () => {
+    const failing = (evidence: object) =>
+      rec({
+        verification: {
+          status: "FAILED",
+          planned_checks: ["http_check"],
+          results: [httpResult("fail", evidence)],
+        },
+        events: [...reportedEvents, ev(4, "verification", "NOT_CHECKED", "FAILED", "verifier")],
+      });
+    const missed = {
+      ...httpEvidence,
+      checks: { status: true, body_contains: false, body_sha256: null },
+    };
+    expect(failing(missed)).toBe(true);
+    expect(failing({ ...missed, url: "https://evil.example.net/ok" })).toBe(false);
+  });
+});
+
+describe("review 5: the steps the first fix left open (independent review, findings 4 to 6, 8)", () => {
+  const approved = ev(1, "authorization", "PENDING", "AUTHORIZED", "approval", "user");
+  const queued = ev(2, "execution", "NOT_STARTED", "QUEUED", "approval", "user");
+  const dispatching = ev(3, "execution", "QUEUED", "DISPATCHING", "dispatch");
+  const attempt = (outcome: string | null) => ({ attempt_no: 1, started_at: T, outcome });
+  const unchecked = { status: "NOT_CHECKED", planned_checks: WP_PLAN, results: [] };
+  const managedIn = (
+    status: string,
+    outcome: string | null,
+    events: object[],
+    level: string | null,
+  ) =>
+    man({
+      evidence_level: level,
+      execution: {
+        ...managed.execution,
+        status,
+        closed_at: status === "SUCCEEDED" || status === "FAILED" ? T : null,
+        reconciliation_pending: status === "UNKNOWN",
+        attempts: [attempt(outcome)],
+      },
+      verification: unchecked,
+      events,
+    });
+
+  it("queues and dispatches only a CMS post (0028, check_publish_attempt of 0024)", () => {
+    const generic = {
+      ...delegated,
+      execution_mode: "managed",
+      evidence_level: "observed",
+      execution: { ...managed.execution },
+      events: [
+        approved,
+        queued,
+        dispatching,
+        ev(4, "execution", "DISPATCHING", "SUCCEEDED", "dispatch"),
+      ],
+    };
+    expect(ok(ActionReceiptV1, generic)).toBe(false);
+  });
+
+  it("dispatches by the dispatch, and by nothing else", () => {
+    const done = ev(4, "execution", "DISPATCHING", "SUCCEEDED", "dispatch");
+    expect(
+      managedIn("SUCCEEDED", "succeeded", [approved, queued, dispatching, done], "observed"),
+    ).toBe(true);
+    for (const source of ["approval", "reconcile", "claim_jobs", "token"])
+      expect(
+        managedIn(
+          "SUCCEEDED",
+          "succeeded",
+          [approved, queued, { ...dispatching, source }, done],
+          "observed",
+        ),
+        source,
+      ).toBe(false);
+  });
+
+  it("lets a read-back only find the effect: never FAILED, never a new dispatch (hard rule 5)", () => {
+    const unknown = [
+      approved,
+      queued,
+      dispatching,
+      ev(4, "execution", "DISPATCHING", "UNKNOWN", "dispatch"),
+    ];
+    const then = (status: string, level: string | null) =>
+      managedIn(
+        status,
+        "unknown",
+        [...unknown, ev(5, "execution", "UNKNOWN", status, "reconcile")],
+        level,
+      );
+    expect(then("SUCCEEDED", "observed")).toBe(true);
+    // (the level is the one the database would give that history, so only the step is wrong)
+    expect(then("FAILED", "observed")).toBe(false);
+    expect(then("DISPATCHING", null)).toBe(false);
+    expect(then("QUEUED", null)).toBe(false);
+  });
+
+  it("holds the event of a report to the outcome the report says", () => {
+    const start = [reportedEvents[0], reportedEvents[1]];
+    const reported = (outcome: string, status: string) =>
+      rec({
+        execution: {
+          ...delegated.execution,
+          status,
+          closed_at: status === "UNKNOWN" ? null : T,
+          manual_check_required: status === "UNKNOWN",
+          report: { ...delegated.execution.report, outcome },
+        },
+        events: [...start, ev(3, "execution", "DISPATCHING", status, "report")],
+      });
+    expect(reported("succeeded", "SUCCEEDED")).toBe(true);
+    expect(reported("failed", "FAILED")).toBe(true);
+    expect(reported("unknown", "UNKNOWN")).toBe(true);
+    expect(reported("unknown", "SUCCEEDED")).toBe(false);
+    expect(reported("failed", "SUCCEEDED")).toBe(false);
+  });
+
+  it("lets a late report leave the outcome UNKNOWN, and never conclude it (ADR-007 §2.5)", () => {
+    const start = [reportedEvents[0], reportedEvents[1]];
+    const late = (status: string, source: string, outcome = "succeeded") =>
+      rec({
+        evidence_level: "self_reported",
+        execution: {
+          ...delegated.execution,
+          status,
+          closed_at: status === "UNKNOWN" ? null : T,
+          manual_check_required: status === "UNKNOWN",
+          report: { ...delegated.execution.report, outcome, late: true },
+          token: { ...delegated.execution.token, state: "expired" },
+        },
+        events: [...start, ev(3, "execution", "DISPATCHING", status, source)],
+      });
+    // the report arrived before the expiry job ran: its own event leaves DISPATCHING for UNKNOWN
+    expect(late("UNKNOWN", "report")).toBe(true);
+    expect(late("UNKNOWN", "token_expiry")).toBe(true);
+    expect(late("SUCCEEDED", "report")).toBe(false);
+    expect(late("FAILED", "report", "failed")).toBe(false);
+  });
+
+  it("ties an approval to its person and to what followed it", () => {
+    const other = { ...approved, actor: { kind: "user", id: ID3 } };
+    expect(rec({ events: [other, reportedEvents[1], reportedEvents[2]] })).toBe(false);
+    // an approve row, and the action expired without ever being AUTHORIZED
+    const expired = {
+      ...waiting,
+      ...auth("EXPIRED", approval),
+      execution: closedNotStarted,
+      cost: releasedCost,
+    };
+    expect(
+      ok(ActionReceiptV1, {
+        ...expired,
+        events: [ev(1, "authorization", "PENDING", "EXPIRED", "expiry")],
+      }),
+    ).toBe(false);
+    expect(
+      ok(ActionReceiptV1, {
+        ...expired,
+        events: [approved, ev(2, "authorization", "AUTHORIZED", "EXPIRED", "expiry")],
+      }),
+    ).toBe(true);
+    // a rejection is its person's
+    const reject = (first: object) => ok(ActionReceiptV1, { ...rejected, events: [first] });
+    expect(reject(ev(1, "authorization", "PENDING", "REJECTED", "approval", "user"))).toBe(true);
+    expect(reject(ev(1, "authorization", "PENDING", "REJECTED", "approval", "agent"))).toBe(false);
+    expect(
+      reject({
+        ...ev(1, "authorization", "PENDING", "REJECTED", "approval", "user"),
+        actor: { kind: "user", id: ID3 },
+      }),
+    ).toBe(false);
   });
 });
