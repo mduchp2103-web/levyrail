@@ -14,9 +14,10 @@ import { ActionTypeName } from "./delegated.js";
 /**
  * The address as the server keeps it (ADR-005 §2.1, §7.3): NFC, trimmed, lower case and NFC again
  * (lower-casing can leave a letter and its accent uncomposed), one `@`, at most 254 bytes of
- * UTF-8 counted after that. The same steps as `normalizeEmail` of apps/api/src/auth/identity.ts.
+ * UTF-8 counted after that. The server uses this function, not a copy of it, so the document and
+ * the route cannot drift apart; `null` is an address no account can have.
  */
-const normalizeEmail = (raw: string): string | null => {
+export const normalizeEmail = (raw: string): string | null => {
   const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
   if (new TextEncoder().encode(email).length > 254) return null;
   // No whitespace, control or invisible format character anywhere.
@@ -34,7 +35,10 @@ const EmailOut = z.string().refine((s) => normalizeEmail(s) === s, {
 });
 
 export const MagicLinkRequest = z
-  .object({ email: EmailIn, turnstile_token: z.string().min(1).max(2048) })
+  // Any string: the human check decides, and answers `400 turnstile_failed` (an empty or a very
+  // long token is refused without asking the provider); only a missing or non-string one is a
+  // `400 validation_failed` (spec §6.2).
+  .object({ email: EmailIn, turnstile_token: z.string() })
   .strict();
 export type MagicLinkRequest = z.infer<typeof MagicLinkRequest>;
 /** The same body whether the address is known, unknown or throttled (nothing reveals who asked). */
@@ -175,7 +179,8 @@ const nextMidnight = (day: string): number => Date.parse(`${day}T00:00:00Z`) + 8
 /** Counts, not money (ADR-005 §2.10). `day` is a real UTC day and the count resets at its end. */
 export const UsageResponse = z
   .object({
-    plan: z.literal("free"),
+    // an open set (spec §1.9): `free` today, and a paid plan after the beta is not a new contract
+    plan: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
     day: z.iso.date(),
     actions: z
       .object({ limit: Count, used: Count, remaining: Count, resets_at: OutRfc3339 })

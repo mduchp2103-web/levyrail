@@ -16,6 +16,7 @@ import {
   UsageResponse,
   VerifyRequest,
   VerifyResponse,
+  normalizeEmail,
 } from "../../packages/contracts/src/api/index.js";
 import { describe, expect, it } from "vitest";
 
@@ -36,6 +37,34 @@ const eachBad = (schema: Parser, valid: object, field: string, bad: unknown[]) =
   for (const b of bad)
     expect(ok(schema, { ...valid, [field]: b }), `${field} = ${JSON.stringify(b)}`).toBe(false);
 };
+
+describe("normalizeEmail, the one copy of the server's steps (C2, #312)", () => {
+  const cp = String.fromCodePoint;
+  it("composes, trims, lower-cases and composes again", () => {
+    expect(normalizeEmail("Ada@Example.com")).toBe("ada@example.com");
+    expect(normalizeEmail("  a@b.c \t")).toBe("a@b.c");
+    expect(normalizeEmail(`e${cp(0x301)}@x.y`)).toBe(`${cp(0xe9)}@x.y`); // e + acute -> é
+    // lower-casing J + caron leaves j + caron, which composes only the second time
+    expect(normalizeEmail(`J${cp(0x30c)}@b.c`)).toBe(`${cp(0x1f0)}@b.c`);
+  });
+
+  it("refuses what has no single @ with text on both sides", () => {
+    for (const bad of ["", "a", "@b.c", "a@", "a@@b.c", "a@b@c", "a b@c.d", "a@b .c"])
+      expect(normalizeEmail(bad), JSON.stringify(bad)).toBeNull();
+  });
+
+  it("refuses a control or an invisible format character anywhere", () => {
+    for (const code of [0x00, 0x07, 0x7f, 0x85, 0x200b, 0x200e, 0x202e, 0x2060, 0xfeff])
+      expect(normalizeEmail(`a${cp(code)}b@c.d`), code.toString(16)).toBeNull();
+  });
+
+  it("counts 254 bytes of UTF-8 after the steps, not characters", () => {
+    expect(normalizeEmail(`${"a".repeat(249)}@b.co`)).not.toBeNull(); // 254 bytes
+    expect(normalizeEmail(`${"a".repeat(250)}@b.co`)).toBeNull(); // 255
+    expect(normalizeEmail(`${cp(0xe9).repeat(124)}@b.co`)).not.toBeNull(); // 248 + 5 = 253
+    expect(normalizeEmail(`${cp(0xe9).repeat(125)}@b.co`)).toBeNull(); // 250 + 5 = 255
+  });
+});
 
 describe("magic link", () => {
   const request = { email: "Ada@Example.com", turnstile_token: "tok" };
@@ -82,9 +111,13 @@ describe("magic link", () => {
     expect(ok(MagicLinkRequest, { ...request, email: j })).toBe(true);
   });
 
-  it("bounds the human-check token to what Turnstile issues", () => {
-    expect(ok(MagicLinkRequest, { ...request, turnstile_token: "x".repeat(2048) })).toBe(true);
-    eachBad(MagicLinkRequest, request, "turnstile_token", ["", "x".repeat(2049), 1, null]);
+  it("takes the human-check token as any string, and lets the check decide (C2, #312)", () => {
+    // The route answers a missing or non-string token `400 validation_failed`, and every string,
+    // the empty one and one over 2048 characters included, `400 turnstile_failed` (merged test of
+    // the route): the shape of the body never tells a wrong token from a malformed one.
+    for (const good of ["tok", "", "x".repeat(2048), "x".repeat(5000)])
+      expect(ok(MagicLinkRequest, { ...request, turnstile_token: good }), good.length).toBe(true);
+    eachBad(MagicLinkRequest, request, "turnstile_token", [1, null, true, {}, []]);
   });
 
   it("answers the same body for every address", () => {
@@ -482,8 +515,11 @@ describe("usage", () => {
       expect(ok(UsageResponse, withActions({ resets_at })), resets_at).toBe(false);
   });
 
-  it("is on the free plan, and strict", () => {
-    for (const bad of ["pro", "FREE", "", null])
+  it("names the plan as an open label, today `free`, and is strict", () => {
+    // a paid plan after the beta is a new value, not a new contract (spec §1.9: open sets)
+    for (const good of ["free", "pro", "team_2"])
+      expect(ok(UsageResponse, { ...usage, plan: good }), good).toBe(true);
+    for (const bad of ["FREE", "", "1pro", "a b", "x".repeat(65), null, 1])
       expect(ok(UsageResponse, { ...usage, plan: bad }), String(bad)).toBe(false);
     for (const field of ["plan", "day", "actions"])
       expect(ok(UsageResponse, without(usage, field)), field).toBe(false);
