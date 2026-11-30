@@ -3,6 +3,7 @@ import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
+import { createSessionGuard } from "./session-guard.js";
 import { ApiKeys } from "./ApiKeys.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
@@ -21,23 +22,6 @@ type State =
   | { readonly kind: "signed-out" }
   | { readonly kind: "locked" }
   | { readonly kind: "signed-in"; readonly session: SignedIn };
-
-/** Every request goes through this: a 401 means the session ended (expired, revoked, signed out). */
-function endingSessionOn401(client: ApiClient, onEnded: () => void): ApiClient {
-  return {
-    resetScope: () => {
-      client.resetScope();
-    },
-    request: async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
-      try {
-        return await client.request<T>(method, path, body);
-      } catch (err) {
-        if (err instanceof ApiProblem && err.problem.status === 401) onEnded();
-        throw err;
-      }
-    },
-  };
-}
 
 export interface AppProps {
   /** Tests pass their own; the browser uses same-origin fetch and the CSRF cookie. */
@@ -71,26 +55,46 @@ export function App({ client, humanCheck }: AppProps) {
     base.resetScope();
     setState({ kind: "signed-out" });
   }, [base]);
-  const api = useMemo(() => endingSessionOn401(base, end), [base, end]);
+  const loadLatest = useRef<(quiet?: boolean) => void>(() => undefined);
+  const guard = useMemo(
+    () =>
+      createSessionGuard(base, {
+        ended: end,
+        check: () => {
+          loadLatest.current(true);
+        },
+      }),
+    [base, end],
+  );
+  const api = guard.client;
   const planned = useMemo(() => createPlannedApi(api), [api]);
   const screens = useMemo(
     () => ({ ...createLevyrailApi(api), ...planned, ...createAccountApi(api) }),
     [api, planned],
   );
 
-  /** Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited. */
+  /**
+   * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
+   * the guard holds every other request and answer until then, so nothing of another session
+   * can appear under this one's name.
+   */
   const load = useCallback(
     (quiet = false) => {
       if (!quiet) setState({ kind: "loading" });
+      const found = guard.begin();
       planned.getSession().then(
         (session) => {
           if (!isSignedIn(session)) {
+            // Not an answer about the session: nothing is known, so nothing goes through.
+            guard.distrust();
             if (!quiet) setState({ kind: "unreachable" });
+            found("changed");
             return;
           }
           if ((session as { locked?: unknown }).locked === true) {
             base.resetScope();
             setState({ kind: "locked" });
+            found("changed");
             return;
           }
           const now = stateNow.current;
@@ -98,24 +102,35 @@ export function App({ client, humanCheck }: AppProps) {
             now.kind === "signed-in" &&
             now.session.org.id === session.org.id &&
             now.session.user.id === session.user.id;
-          if (same) return;
+          if (same) {
+            found("same");
+            return;
+          }
           // Another user or org than the page was showing: nothing of the previous one may stay.
           base.resetScope();
           setState({ kind: "signed-in", session });
+          found("changed");
         },
         (err: unknown) => {
-          // A 401 already ended the session above; an answer from a previous scope is not ours.
+          // A 401 already ended the session in the guard.
           if (!(err instanceof ApiProblem)) {
+            // No answer: the session is not confirmed, so the next request asks again first.
+            guard.distrust();
             if (!quiet) setState((s) => (s.kind === "loading" ? { kind: "unreachable" } : s));
           } else if (err.problem.code === "account_locked") {
             base.resetScope();
             setState({ kind: "locked" });
-          } else if (err.problem.status !== 401 && !quiet) setState({ kind: "unreachable" });
+          } else if (err.problem.status !== 401) {
+            guard.distrust();
+            if (!quiet) setState({ kind: "unreachable" });
+          }
+          found("changed");
         },
       );
     },
-    [base, planned],
+    [base, guard, planned],
   );
+  loadLatest.current = load;
 
   // The callback page signs in by itself; asking first would only answer 401.
   const signingIn = () =>
@@ -131,7 +146,12 @@ export function App({ client, humanCheck }: AppProps) {
   useEffect(() => {
     const recheck = () => {
       const kind = stateNow.current.kind;
-      if (document.visibilityState === "hidden" || kind === "loading" || signingIn()) return;
+      if (kind === "loading" || signingIn()) return;
+      if (document.visibilityState === "hidden") {
+        // Not shown now; remembered, so the next request (or the next time it is shown) asks first.
+        guard.distrust();
+        return;
+      }
       load(kind === "signed-in");
     };
     try {
@@ -148,7 +168,7 @@ export function App({ client, humanCheck }: AppProps) {
       window.removeEventListener("focus", recheck);
       document.removeEventListener("visibilitychange", recheck);
     };
-  }, [load]);
+  }, [guard, load]);
 
   const signedIn = useCallback(
     (session: SignedIn) => {
