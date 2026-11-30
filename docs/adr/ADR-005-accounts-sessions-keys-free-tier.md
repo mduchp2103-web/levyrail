@@ -424,7 +424,38 @@ service_unavailable` with the route not run: the client address cannot be establ
    or per-session limit → scope → route). In §2.1 steps 1 and 2 swap: the per-IP limit of the
    magic-link request (10 per hour) is counted **before** the human check, so a flood cannot make
    the API call Cloudflare once per request.
-9. **Still open, owners named:** deletion of old `rate_limit_buckets`, tokens, sessions and
-   `auth_events` rows (§2.8; C1, issue #191 point 12; needed before staging); the problem codes
-   of §2 in the shared table (C1, issue #261); the public paths and names (C3, before the
-   freeze).
+9. **Session routes (§2.3, §2.12), from the reviews of #303 and #313.**
+   - The cookie's signature is HMAC-SHA256 over exactly `<session id>.<secret>`; the CSRF token
+     is HMAC over `csrf:<session id>` with the same key. The inputs cannot collide (a uuid never
+     starts with `csrf:`).
+   - A request has one of three session states: no session cookie; a cookie that is not a live
+     session (forged, unknown, expired, revoked, sent twice, person deleted); a live session. The
+     second is always `401` with both cookies cleared, with one body for every reason, and is
+     never treated as "no cookie" (it must not fall through to another credential).
+   - `DELETE /v1/session` with a cookie that is not a live session answers `204` and clears the
+     cookies **without** the CSRF token: there is nothing to protect, and a stale cookie must not
+     lock a user in. With a live session the token is required (`403 csrf_failed`).
+   - On a session-only route, an `Authorization` header alone is `403 session_required`; together
+     with a session cookie it is `400 ambiguous_credentials`.
+   - `GET /v1/session` answers `user.email` once the database exposes it to the tenant role
+     (issue #321); until then the route is not wired in the running API.
+10. **Human check input (§2.6).** `turnstile_token` missing or not a string is `400
+validation_failed`; any string, the empty one and one over 2048 characters included, is
+    judged by the human check: `400 turnstile_failed` (empty and oversized tokens are refused
+    without a call to Cloudflare).
+11. **One limit per answer (§2.5).** When a route applies a narrower limit than the per-IP one
+    (the magic-link request's hourly limit), its answer states that bucket's `RateLimit-*` and
+    `Retry-After`; the outer limiter does not overwrite them. A client the database has refused
+    is refused from the process's memory until the window ends, without database work; a refusal
+    given only because as many hits as the limit are already waiting to be counted asks to retry
+    in one second and is not remembered.
+12. **Start-up (§2.13).** Outside development the API refuses to start when `DATABASE_URL_AUTH`
+    is missing or equals `DATABASE_URL`, when `LEVYRAIL_SESSION_SECRET` or `LEVYRAIL_IP_HASH_KEY`
+    is shorter than 32 bytes or the two are equal, when `LEVYRAIL_APP_ORIGIN` is not an `https`
+    origin, or when the e-mail sender is `console`. In production it also refuses the `fake`
+    sender and the `fake` human check; staging may use both until a provider and Turnstile keys
+    exist (B7). So production cannot start before a real e-mail provider is configured.
+13. **Still open, owners named:** deletion of old `rate_limit_buckets`, tokens, sessions and
+    `auth_events` rows (§2.8; C1, issue #191 point 12; needed before staging); the problem codes
+    of §2 in the shared table (C1, issue #261); the public paths and names (C3, before the
+    freeze).
