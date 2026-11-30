@@ -532,7 +532,8 @@ describe("the verification", () => {
         evidence_level: "self_reported",
       }),
     ).toBe(true);
-    expect(man({ ...verification("UNKNOWN", []), evidence_level: "self_reported" })).toBe(true);
+    // a verification cites at least one stored row (0015): UNKNOWN with none is no verification
+    expect(man({ ...verification("UNKNOWN", []), evidence_level: "self_reported" })).toBe(false);
     expect(man({ ...verification("UNKNOWN", failing), evidence_level: "self_reported" })).toBe(
       false,
     );
@@ -1180,6 +1181,86 @@ describe("review: VERIFIED is every planned check passing, as the database says 
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe("review: the rows of a verification are read as the database reads them (0015, 0034)", () => {
+  // docs/lev-013/spec.md §5a: VERIFIED is every planned check with a pass, no row of a planned
+  // check that is not a pass, and no `fail` anywhere; a row of a check that was not planned does
+  // not count towards VERIFIED. An action with an empty plan takes no verification event at all,
+  // and every verification event cites at least one row.
+  const ID3 = "01900000-0000-7000-8000-000000000003";
+  /** A second row of the planned `http_check`. */
+  const again = (result: string) => ({ ...httpResult(result), result_id: ID3 });
+  /** An `http_check` that failed on a body check: positive evidence of a fail. */
+  const httpFail = (id = ID2) => ({
+    ...httpResult("fail", {
+      ...httpEvidence,
+      checks: { status: true, body_contains: false, body_sha256: null },
+    }),
+    result_id: id,
+  });
+  // rows of checks that a plan of `http_check` does not name
+  const publicRow = (result: string) => ({
+    ...managed.verification.results[1],
+    result_id: ID3,
+    result,
+  });
+  const restFail = {
+    ...managed.verification.results[0],
+    result_id: ID3,
+    result: "fail",
+    evidence: { ...restEvidence, checks: { post_id: true, published: false, content: true } },
+  };
+  const withStatus = (status: string, results: object[], planned = ["http_check"]) =>
+    ok(ActionReceiptV1, delegatedVerified({ status, results, planned }));
+  const verified = (results: object[], planned = ["http_check"]) =>
+    withStatus("VERIFIED", results, planned);
+  const unknown = (results: object[], planned = ["http_check"]) =>
+    withStatus("UNKNOWN", results, planned);
+
+  it("never shows an action with nothing planned as checked, failed or undecided", () => {
+    for (const [status, row] of [
+      ["VERIFIED", httpResult("pass")],
+      ["FAILED", httpFail()],
+      ["UNKNOWN", httpResult("unknown")],
+    ] as const) {
+      expect(withStatus(status, [row]), `${status} with a plan`).toBe(true); // the row is fine
+      expect(withStatus(status, [row], []), `${status} with none`).toBe(false);
+    }
+    expect(withStatus("NOT_CHECKED", [], [])).toBe(true);
+  });
+
+  it("cites at least one row for every status but NOT_CHECKED", () => {
+    for (const status of ["VERIFIED", "FAILED", "UNKNOWN"])
+      expect(withStatus(status, []), status).toBe(false);
+    expect(withStatus("NOT_CHECKED", [])).toBe(true);
+  });
+
+  it("does not let a pass hide another row of the same planned check", () => {
+    expect(verified([httpResult("pass")])).toBe(true);
+    expect(verified([httpResult("pass"), again("unknown")])).toBe(false);
+    expect(verified([httpResult("pass"), httpFail(ID3)])).toBe(false);
+    expect(verified([httpResult("pass"), again("pass")])).toBe(true); // two passes are two passes
+  });
+
+  it("does not count a row of a check that was not planned, and still refuses its failure", () => {
+    expect(verified([httpResult("pass"), publicRow("unknown")])).toBe(true);
+    expect(verified([httpResult("pass"), publicRow("pass")])).toBe(true);
+    expect(verified([httpResult("pass"), restFail])).toBe(false);
+  });
+
+  it("has UNKNOWN only where VERIFIED is not supported, and a fail only as FAILED", () => {
+    expect(unknown([httpResult("unknown")])).toBe(true);
+    expect(unknown([httpResult("pass"), again("unknown")])).toBe(true); // a pass and an unknown
+    expect(unknown([httpResult("pass")])).toBe(false); // every planned check passed: VERIFIED
+    expect(unknown([httpResult("pass"), publicRow("unknown")])).toBe(false); // the same, a row outside the plan
+    expect(unknown([httpFail()])).toBe(false);
+    expect(withStatus("FAILED", [httpFail()])).toBe(true);
+    // two planned checks, one of them passed: not VERIFIED, so UNKNOWN is honest
+    const both = ["http_check", "public_url"];
+    expect(unknown([httpResult("pass"), publicRow("unknown")], both)).toBe(true);
+    expect(unknown([httpResult("pass"), publicRow("pass")], both)).toBe(false);
   });
 });
 

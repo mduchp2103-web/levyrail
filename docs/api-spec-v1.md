@@ -325,8 +325,11 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
 13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
     `verification.planned_checks` lists the checks planned for what was approved (the two
     WordPress checks for a managed action, those of the adapter's plan for a delegated one; empty:
-    the action cannot be verified). `VERIFIED` has a `pass` for each of them and no result that is
-    not a pass; a result is shown once. A `rest_readback` passes with no error and every check
+    the action cannot be verified and its verification stays `NOT_CHECKED`). Any status other than
+    `NOT_CHECKED` cites at least one stored result. `VERIFIED` has a `pass` for each planned check,
+    no other result of a planned check, and no `fail` anywhere; a result of a check that was not
+    planned does not count towards it. `UNKNOWN` is never shown where `VERIFIED` is supported. A
+    result is shown once. A `rest_readback` passes with no error and every check
     true; a `public_url` with no error, a 2xx page, both markers true and an address class; an
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
     status was the expected one), a final URL and an address class, and each body check that was

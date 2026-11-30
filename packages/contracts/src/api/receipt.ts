@@ -475,20 +475,32 @@ export const ActionReceiptV1 = z
     const { status, results, planned_checks } = r.verification;
     if (status === "NOT_CHECKED" && results.length > 0)
       fail(["verification", "results"], "nothing was checked, so there is nothing to show");
-    if (status === "VERIFIED" && (results.length === 0 || results.some((x) => x.result !== "pass")))
+    // A verification event cites at least one stored row (migration 0015): without one there is
+    // no verification to show.
+    if (status !== "NOT_CHECKED" && results.length === 0)
       fail(
         ["verification", "results"],
-        "VERIFIED rests on stored passing evidence, and only on that",
+        "a verification rests on the rows it cites, and there is none",
       );
-    // VERIFIED is every planned check passing (migration 0015, docs/lev-013/spec.md §5a): a pass of
-    // a check that was not planned does not count, and a plan of none cannot be verified.
+    // An action with nothing planned takes no verification event at all (migration 0034): it stays
+    // NOT_CHECKED, so a receipt never says "checked", "failed" or "undecided" for nothing.
+    if (status !== "NOT_CHECKED" && planned_checks.length === 0)
+      fail(["verification", "planned_checks"], "nothing was planned, so nothing is checked");
+    // How the database reads the rows a verification cites (migrations 0015 and 0034,
+    // docs/lev-013/spec.md §5a): a check is passed by a `pass` and by no other row of that check,
+    // and VERIFIED is every planned check passed with no `fail` anywhere. A row of a check that was
+    // not planned does not count towards VERIFIED, but its `fail` still refuses it.
+    const failing = results.some((x) => x.result === "fail");
+    const passed = new Set<string>(results.filter((x) => x.result === "pass").map((x) => x.check));
+    const held = new Set<string>(results.filter((x) => x.result !== "pass").map((x) => x.check));
+    const everyPlannedCheckPassed = planned_checks.every((c) => passed.has(c) && !held.has(c));
     if (status === "VERIFIED") {
-      const passed = new Set<string>(
-        results.filter((x) => x.result === "pass").map((x) => x.check),
-      );
-      if (planned_checks.length === 0 || planned_checks.some((c) => !passed.has(c)))
+      if (failing) fail(["verification", "results"], "a failing result stops VERIFIED");
+      if (!everyPlannedCheckPassed)
         fail(["verification", "planned_checks"], "VERIFIED is every planned check passing");
     }
+    if (status === "UNKNOWN" && everyPlannedCheckPassed)
+      fail(["verification", "status"], "every planned check passed: that is VERIFIED, not UNKNOWN");
     if (new Set(results.map((x) => x.result_id)).size !== results.length)
       fail(["verification", "results"], "a result is shown once");
     if (status === "FAILED" && !results.some((x) => x.result === "fail"))
