@@ -261,6 +261,14 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     // The receipt of the same load carries no evidence: the receipt page would say UNKNOWN.
     ["verified", "SUCCEEDED", "VERIFIED", [], claimed],
     ["verified", "SUCCEEDED", "VERIFIED", [passing, failing], claimed],
+    // A result that says "pass" but carries no evidence is not stored evidence (hard rule 6).
+    [
+      "verified",
+      "SUCCEEDED",
+      "VERIFIED",
+      [{ ...passing, evidence: null as unknown as typeof passing.evidence }],
+      claimed,
+    ],
     ["verified", "UNKNOWN", "VERIFIED", [passing], claimed],
     ["verified", "SUCCEEDED", "NOT_CHECKED", [passing], claimed],
     [null, "NOT_STARTED", "NOT_CHECKED", [], "None yet"],
@@ -305,14 +313,39 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
       content: { summary: "Create order 1234" },
       target: { host: "api.example.com" },
     });
+    // Org B has a delegated action too; nothing of it may show on org A's page.
+    const other = orgs[1]?.actions[0];
+    if (!other) throw new Error("fixture");
+    Object.assign(other.status, { workflow_id: null, site_id: null, post_id: null });
+    Object.assign(other, { content: { summary: "B only" }, target: { host: "b.example.net" } });
     const fake = createFakeApi(orgs);
     fake.signInAs(ORG_A);
     render(<ActionDetail api={fake} id={ACTION_A1} />);
     await screen.findByText("Create order 1234");
+    expect(document.body.textContent).not.toMatch(/b\.example\.net|B only/);
     expect(term("Target")).toBe("api.example.com");
     expect(screen.queryByText("Site", { selector: "dt" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Approve this version" }));
     await screen.findByText("Approved.");
     expect([term("Authorization"), term("Execution")]).toEqual(["AUTHORIZED", "NOT_STARTED"]);
+  });
+
+  it("a pending action whose target kind this page does not know offers no decision", async () => {
+    const { api, sent } = setup((real) => ({
+      getActionReceipt: async (id) => ({
+        ...(await real.getActionReceipt(id)),
+        target: { kind: "http_request", host: "api.example.com" } as unknown as Awaited<
+          ReturnType<FakeApi["getActionReceipt"]>
+        >["target"],
+      }),
+    }));
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("Winter opening hours");
+    expect(term("Target")).toBe('unknown target kind "http_request": not shown');
+    expect(screen.queryByText("Site", { selector: "dt" })).toBeNull();
+    expect(button("Approve this version")).toBeNull();
+    expect(button("Reject")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toMatch(/target .* cannot be shown/);
+    expect(sent).toEqual([]);
   });
 });

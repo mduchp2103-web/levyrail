@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { CostTable } from "./CostTable.js";
 import { NOT_REPORTED, evidenceLabel, evidenced, verifiedHolds } from "./evidence.js";
@@ -70,7 +70,7 @@ export function ReceiptPage({
   const hasEvidence = evidenced(results);
   const verificationShown =
     verification.status === "VERIFIED" && !hasEvidence
-      ? "UNKNOWN (the receipt says VERIFIED but does not carry passing evidence for every check)"
+      ? "UNKNOWN (the receipt says VERIFIED but does not carry a passing result with stored evidence for every check)"
       : verification.status;
   // `verified` is a statement about an executed effect with evidence (ADR-007 §2.8).
   const levelShown = evidenceLabel(
@@ -91,10 +91,10 @@ export function ReceiptPage({
         <dt>Workflow</dt>
         <dd>{receipt.workflow_id ?? "none"}</dd>
         {describeTarget(receipt.target).map(([label, text]) => (
-          <div key={label}>
+          <Fragment key={label}>
             <dt>{label}</dt>
             <dd>{text}</dd>
-          </div>
+          </Fragment>
         ))}
       </dl>
 

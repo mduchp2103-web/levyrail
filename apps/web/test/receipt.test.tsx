@@ -126,6 +126,19 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
       [readback("e1", "pass"), readback("e2", "fail")],
     ],
     ["only failing checks", "SUCCEEDED", [readback("e2", "fail")]],
+    [
+      "a passing result that carries no evidence",
+      "SUCCEEDED",
+      [{ ...readback("e1", "pass"), evidence: null } as unknown as Results[number]],
+    ],
+    [
+      "a passing result next to one without evidence",
+      "SUCCEEDED",
+      [
+        readback("e1", "pass"),
+        { ...readback("e2", "pass"), evidence: "none" } as unknown as Results[number],
+      ],
+    ],
   ])(
     "a claimed 'verified' with %s is not shown as verified (hard rule 6)",
     async (_, execution, results) => {
@@ -162,10 +175,16 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     Object.assign(delegated, {
       target: { host: "api.example.com", url: "https://api.example.com/v1/orders" },
     });
+    // Org B has a delegated action too; nothing of it may show on org A's receipt.
+    const other = orgs[1]?.actions[0];
+    if (!other) throw new Error("fixture");
+    Object.assign(other.status, { workflow_id: null, site_id: null, post_id: null });
+    Object.assign(other, { target: { host: "b.example.net", url: "https://b.example.net/x" } });
     const fake = createFakeApi(orgs);
     fake.signInAs(ORG_A);
     render(<ReceiptPage api={fake} id={ACTION_A1} />);
     await screen.findByRole("heading", { name: "Receipt" });
+    expect(document.body.textContent).not.toContain("b.example.net");
     expect([term("Workflow"), term("Target"), term("URL")]).toEqual([
       "none",
       "api.example.com",
@@ -182,7 +201,26 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     fake.signInAs(ORG_A);
     render(<ReceiptPage api={fake} id={ACTION_A1} />);
     await screen.findByRole("heading", { name: "Receipt" });
-    expect(term("Target")).toBe("not named by this action");
+    expect(term("Target")).toBe("not reported");
     expect(screen.queryByText("URL", { selector: "dt" })).toBeNull();
+  });
+
+  it("a target kind this page does not know is not described as a site and a post", async () => {
+    const fake = createFakeApi(twoOrgs());
+    fake.signInAs(ORG_A);
+    const api = {
+      getActionReceipt: async (id: string) => ({
+        ...(await fake.getActionReceipt(id)),
+        target: {
+          kind: "http_request",
+          host: "api.example.com",
+        } as unknown as ActionReceipt["target"],
+      }),
+    };
+    render(<ReceiptPage api={api} id={ACTION_A1} />);
+    await screen.findByRole("heading", { name: "Receipt" });
+    expect(term("Target")).toBe('unknown target kind "http_request": not shown');
+    expect(screen.queryByText("Site", { selector: "dt" })).toBeNull();
+    expect(screen.queryByText("Post", { selector: "dt" })).toBeNull();
   });
 });

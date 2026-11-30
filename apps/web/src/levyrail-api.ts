@@ -27,13 +27,16 @@ export type ActionStatus = Omit<
 export type ReceiptTarget =
   | { kind?: "cms_post"; site_id: string; post_id: string; draft_version: string }
   | { kind: "generic"; host?: string; url?: string };
-/** One check of the verification axis. `check` is an open set; the evidence is shown as it is. */
+/**
+ * One check of the verification axis. `check` is an open set. `evidence` is what the check
+ * stored; a result without it is not evidence (hard rule 6, see `evidenced`).
+ */
 export interface VerificationResult {
   result_id: string;
   check: string;
   result: string;
   checked_at: string;
-  evidence: unknown;
+  evidence: Readonly<Record<string, unknown>>;
 }
 export interface ReceiptCost {
   currency: string;
@@ -58,11 +61,22 @@ export type ActionReceipt = Omit<
   cost: ReceiptCost;
 };
 
+/**
+ * Whether this page knows how to show the target. The answer is not validated against a schema,
+ * so a kind added later must not read as a site and a post, and must not be approved unseen.
+ */
+export function targetKnown(target: ReceiptTarget): boolean {
+  const kind: string | undefined = target.kind;
+  return kind === undefined || kind === "cms_post" || kind === "generic";
+}
+
 /** What a target is, as label and text; a URL is text here, never a link. */
 export function describeTarget(target: ReceiptTarget): readonly (readonly [string, string])[] {
+  if (!targetKnown(target))
+    return [["Target", `unknown target kind ${JSON.stringify(target.kind)}: not shown`]];
   if (target.kind === "generic")
     return [
-      ["Target", target.host ?? "not named by this action"],
+      ["Target", target.host ?? "not reported"],
       ...(target.url === undefined ? [] : ([["URL", target.url]] as const)),
     ];
   return [

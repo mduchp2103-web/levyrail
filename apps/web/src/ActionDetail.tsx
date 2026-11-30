@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { NOT_REPORTED, evidenceLabel, verifiedHolds } from "./evidence.js";
-import { describeTarget } from "./levyrail-api.js";
+import { describeTarget, targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -117,6 +117,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // Two answers, one action: if they disagree it changed between the reads.
   const consistent =
     status.snapshot_hash === snapshot.hash && status.status.authorization === authorization.status;
+  // A decision is offered only on what the page can show in full: the content and the target.
+  const reviewable =
+    consistent && status.status.authorization === "PENDING" && snapshot.content !== null;
   const approval = authorization.approval;
   const more: ActionStatus & StatusAdditions = status;
   return (
@@ -125,10 +128,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       {notice !== null && <p role="status">{notice}</p>}
       <dl>
         {describeTarget(target).map(([label, text]) => (
-          <div key={label}>
+          <Fragment key={label}>
             <dt>{label}</dt>
             <dd>{text}</dd>
-          </div>
+          </Fragment>
         ))}
         <dt>Snapshot hash</dt>
         <dd data-testid="snapshot-hash">{snapshot.hash}</dd>
@@ -185,7 +188,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       {consistent && status.status.authorization === "PENDING" && snapshot.content === null && (
         <p role="alert">This action has no content to review, so no decision is offered.</p>
       )}
-      {consistent && status.status.authorization === "PENDING" && snapshot.content !== null && (
+      {reviewable && !targetKnown(target) && (
+        <p role="alert">
+          The target of this action cannot be shown by this page, so no decision is offered.
+        </p>
+      )}
+      {reviewable && targetKnown(target) && (
         <p>
           <button type="button" onClick={() => void decide("approve", snapshot.hash)}>
             Approve this version
