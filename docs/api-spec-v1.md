@@ -308,7 +308,37 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    (docs/lev-013/spec.md §5).
 8. **The mode shapes the receipt.** A delegated action has no workflow and no dispatch attempts; a
    managed one has no customer report and no token; a CMS target means managed.
-9. **Events** are in `seq` order, each by an actor of kind `user`, `agent` or `system`.
+9. **Events** are in `seq` order, each by an actor of kind `user`, `agent` or `system`; an event of
+   a `user` names the user.
+10. **What authorizes, and what an authorization lets happen** (ADR-008 §2.2, migration 0028).
+    `AUTHORIZED` (and `INVALIDATED`, which follows it) rests on an `approve` approval of this
+    snapshot when the policy said `REQUIRE_APPROVAL`, and on **no** approval when it said `ALLOW`.
+    `REJECTED` exactly when the approval is a `reject`. `PENDING` is a `REQUIRE_APPROVAL` nobody has
+    answered, so it has no approval. An `ALLOW` is neither `PENDING` nor `REJECTED`, and is decided
+    by a rule, so `matched_rules` names at least one. A stored policy version that could not be
+    read is a `DENY` with `reason: "policy_unreadable"` and no rule. An action executes
+    (`DISPATCHING`, `SUCCEEDED`, `FAILED`, `UNKNOWN`) only while it is `AUTHORIZED`.
+11. **Nothing is closed or held that is not.** `execution.closed_at` is `null` while the action is
+    `PENDING` or `AUTHORIZED` and has no outcome. An action that was denied, rejected, expired,
+    cancelled or invalidated before it ran has no cost line that holds money (`RESERVED`,
+    `PENDING`): its hold was released or never taken.
+12. **The customer's report.** A delegated action that has started has its `token`, which is issued
+    as it starts, and a `report` is made with it. A report that is not late says the outcome the
+    status shows (`succeeded` is `SUCCEEDED`, `failed` is `FAILED`; an `unknown` stays `UNKNOWN`
+    until a person settles it, §4.7), and its evidence level is never `observed`: Levyrail did not
+    see it.
+13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
+    `verification.planned_checks` lists the checks planned for what was approved (the two
+    WordPress checks for a managed action, those of the adapter's plan for a delegated one; empty:
+    the action cannot be verified). `VERIFIED` has a `pass` for each of them and no result that is
+    not a pass; a result is shown once. A `rest_readback` passes with no error and every check
+    true; a `public_url` with no error, a 2xx page, both markers true and an address class; an
+    `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
+    status was the expected one), a final URL and an address class, and each body check that was
+    declared and only those. The error of an `http_check` is a closed list with `unrecognised` for
+    a stored value this contract does not know.
+14. **Times are UTC** everywhere in an answer, the evidence's included; the kind of target says the
+    type of the action (a CMS post is `cms.publish_post`).
 
 Additions for delegated mode (`execution_mode`, `evidence_level`, `policy`, the four cost
 values, nullable site and post) are in §4.9.
@@ -666,14 +696,14 @@ pending, `k` known, `n` not applicable:
 | `RELEASED`       | `k` or `n` | `k`         | `n`        | `n`       | `n`          |
 
 - **A hold is spelled one way.** While a line is `RESERVED` or `PENDING`, its `amount` is
-  `pending` (never a known 0, hard rule 7) and `reserved` is the hold as a `known` amount. A
-  `pending` amount may name the held figure as `reserved_micros`; when the line also has
+  `pending` (never a known 0, hard rule 7) and `reserved` is always present, as the hold, a `known`
+  amount: a line that holds money says how much. A `pending` amount may name the held figure as `reserved_micros`; when the line also has
   `reserved`, the two are equal. `reserved_micros` appears on no other value. An estimate and a
   hold are labelled `server_cap` or `customer_estimate` on every line, and the hold is the
   estimate: while both are known they have the same `amount_micros` (ADR-004a §2, ADR-007 §2.6).
 - **`amount` is a value the line shows.** A `METERED` line has `metered` and a `RECONCILED` line has
   `reconciled`, and `amount` is that value: the same figure, `basis`, `level` and `exact`. The
-  other values are optional. A `RELEASED` line spent nothing, so its `amount` is `known` or
+  other values are optional (`reserved` is required on an open line, above). A `RELEASED` line spent nothing, so its `amount` is `known` or
   `not_applicable`, never `pending`; a cap or an estimate on it is `0`, so an estimate can never
   stand as money spent. A charge billed after the release is real and keeps its own label
   (`provider_billing`, or `operator_decision`; ADR-004b §3).
