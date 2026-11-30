@@ -168,8 +168,13 @@ The `retryable` flag says whether the **same** request may succeed later. A clie
 
 A client must **never** resend a request that changes state and has no idempotency key, and must
 not resend after an `UNKNOWN` outcome: an action whose execution is `UNKNOWN` is settled by
-read-only reconciliation or by a person, never by repeating the call (hard rule 5). The generated
-SDKs implement exactly this rule.
+read-only reconciliation or by a person, never by repeating the call (hard rule 5). The SDKs
+implement exactly this rule, and the rule is also published as data: `tests/contract/vectors/retry.json`
+lists, for each situation (method, key or none, retries done, the failure and any `Retry-After`),
+whether to resend and how long to wait: exactly `Retry-After` when the server gave one, never more
+than the SDK's longest wait (a longer one is left to the caller), otherwise an exponential back-off
+(250 ms doubling, jittered between half and the whole step, a half rounded upward). An SDK in any
+language passes every case.
 
 ### 1.9 Limits, pagination, and what changes after the freeze
 
