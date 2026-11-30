@@ -1,5 +1,5 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ApiProblem } from "./api.js";
+import { isDefiniteRefusal } from "./api.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
@@ -48,15 +48,15 @@ export function ApiKeys({ api }: { api: Api }) {
     try {
       setCreated(await api.createApiKey(body));
     } catch (err) {
-      const code = err instanceof ApiProblem ? err.problem.code : "";
+      const code = isDefiniteRefusal(err) ? err.problem.code : null;
       setMessage(
-        code === "key_limit_reached"
-          ? "This workspace has the maximum number of live keys. Revoke one first."
-          : code === "validation_failed"
-            ? "Enter a name for the agent."
-            : err instanceof ApiProblem
-              ? "The key was not created."
-              : "No answer arrived, so a key may have been created. Check the list below and revoke any key you do not recognise.",
+        code === null
+          ? "No clear answer arrived, so a key may have been created. Check the list below and revoke any key you do not recognise."
+          : code === "key_limit_reached"
+            ? "This workspace has the maximum number of live keys. Revoke one first."
+            : code === "validation_failed"
+              ? "Enter a name for the agent."
+              : `The key was not created (${code}).`,
       );
     }
     await reload();
@@ -69,13 +69,18 @@ export function ApiKeys({ api }: { api: Api }) {
     setConfirming(null);
     try {
       await api.revokeApiKey(id);
-    } catch {
-      setMessage("The key could not be revoked. Its state below is what the server has.");
+    } catch (err) {
+      setMessage(
+        isDefiniteRefusal(err)
+          ? `The key was not revoked (${err.problem.code}).`
+          : "No clear answer arrived, so the key may or may not be revoked. Its state below is what the server has now.",
+      );
     }
     await reload();
     setBusy(false);
   }
 
+  const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
   return (
     <section>
       <h1>API keys</h1>
@@ -121,10 +126,30 @@ export function ApiKeys({ api }: { api: Api }) {
             />
           </label>
         )}
-        <button type="submit" disabled={busy}>
+        {/* A new create would replace the secret on the screen, which cannot be shown again. */}
+        <button type="submit" disabled={busy || created !== null}>
           Create key
         </button>
       </form>
+      {toConfirm !== undefined && (
+        // Away from the Revoke button, so the second click of a double click cannot confirm.
+        <p role="alertdialog" aria-label="Confirm revoke">
+          Revoke {toConfirm.prefix}… (
+          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
+          are refused at once.{" "}
+          <button type="button" disabled={busy} onClick={() => void revoke(toConfirm.id)}>
+            Confirm: revoke {toConfirm.prefix}
+          </button>{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setConfirming(null);
+            }}
+          >
+            Keep the key
+          </button>
+        </p>
+      )}
       {message !== null && <p role="alert">{message}</p>}
       {load === "loading" && <p role="status">Loading…</p>}
       {load === "failed" && <p role="alert">Could not load the keys.</p>}
@@ -141,7 +166,7 @@ export function ApiKeys({ api }: { api: Api }) {
           </tr>
         </thead>
         <tbody>
-          {keys.map((k) => (
+          {(load === "failed" ? [] : keys).map((k) => (
             <tr key={k.id}>
               <td>{k.prefix}…</td>
               <td>{k.kind}</td>
@@ -151,14 +176,10 @@ export function ApiKeys({ api }: { api: Api }) {
               <td>
                 {k.revoked_at !== null ? (
                   `revoked ${k.revoked_at}`
-                ) : confirming === k.id ? (
-                  <button type="button" disabled={busy} onClick={() => void revoke(k.id)}>
-                    Confirm: revoke {k.prefix}
-                  </button>
                 ) : (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || confirming !== null}
                     onClick={() => {
                       setConfirming(k.id);
                     }}
