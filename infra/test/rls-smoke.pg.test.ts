@@ -173,6 +173,33 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
       );
   });
 
+  it("an insert policy is reviewed only as 'the row belongs to the current org' (migration 0031, policies_write)", async () => {
+    // accepted: the shape of policies_write, on a table with an org_id column
+    await superuser((c) =>
+      c.query(
+        "create policy zz_ok on actions for insert with check (org_id = app_current_org_id())",
+      ),
+    );
+    try {
+      expect(failures(await smoke())).toEqual([]);
+    } finally {
+      await superuser((c) => c.query("drop policy zz_ok on actions"));
+    }
+    // not accepted: anything that is not that exact check, whatever the statement
+    for (const [name, statement] of [
+      ["zz_any", "for insert with check (true)"],
+      ["zz_notnull", "for insert with check (org_id is not null)"],
+      ["zz_or", "for insert with check (org_id = app_current_org_id() or true)"],
+      ["zz_select", "for select using (org_id = app_current_org_id())"],
+      ["zz_all", "for all using (true) with check (org_id = app_current_org_id())"],
+    ] as const)
+      await breaks(
+        `create policy ${name} on actions ${statement}`,
+        `drop policy ${name} on actions`,
+        new RegExp(`policy ${name} on actions has a shape that was not reviewed`),
+      );
+  });
+
   it("a table without org_id and without row-level security that the role can use is a finding unless it is a reviewed global table", async () => {
     await breaks(
       "create table zz_global (id int); grant select on zz_global to levyrail_app",

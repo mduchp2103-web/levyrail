@@ -90,6 +90,8 @@ const GLOBAL_TABLES = new Set([
 
 /** The shapes of row-level-security policy text that were reviewed (as PostgreSQL prints them). */
 const POLICY_BY_ORG = "app_org_visible(org_id)";
+/** An INSERT policy (`WITH CHECK` only): the new row belongs to the org of the session (0031, policies). */
+const POLICY_OWN_ORG_CHECK = "(org_id = app_current_org_id())";
 const POLICY_ORGANIZATIONS_USING = "app_org_visible(id)";
 const POLICY_ORGANIZATIONS_CHECK =
   "((id = app_current_org_id()) OR (parent_org_id = app_current_org_id()))";
@@ -200,6 +202,7 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   const reviewed = (tbl: string, qual: string | null, check: string | null): boolean => {
     if (tbl === "organizations")
       return qual === POLICY_ORGANIZATIONS_USING && check === POLICY_ORGANIZATIONS_CHECK;
+    if (qual === null && check === POLICY_OWN_ORG_CHECK) return true;
     if ((qual === null || qual === POLICY_BY_ORG) && (check === null || check === POLICY_BY_ORG))
       return qual !== null || check !== null;
     const m = qual === null ? null : POLICY_VIA_PARENT.exec(qual);
@@ -214,7 +217,7 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
       add(
         false,
         `policy ${p.tbl}`,
-        `policy ${p.name} on ${p.tbl} has a shape that was not reviewed (reviewed: app_org_visible(org_id), a parent EXISTS of a table with row-level security, organizations)`,
+        `policy ${p.name} on ${p.tbl} has a shape that was not reviewed (reviewed: app_org_visible(org_id), an insert check of org_id = app_current_org_id(), a parent EXISTS of a table with row-level security, organizations)`,
       );
   }
   add(
