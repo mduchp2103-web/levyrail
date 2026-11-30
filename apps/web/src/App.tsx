@@ -4,7 +4,10 @@ import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
+import { ApiKeys } from "./ApiKeys.js";
+import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
+import { ReceiptPage } from "./Receipt.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
@@ -64,7 +67,10 @@ export function App({ client, humanCheck }: AppProps) {
   );
   const api = guard.client;
   const planned = useMemo(() => createPlannedApi(api), [api]);
-  const screens = useMemo(() => ({ ...createLevyrailApi(api), ...planned }), [api, planned]);
+  const screens = useMemo(
+    () => ({ ...createLevyrailApi(api), ...planned, ...createAccountApi(api) }),
+    [api, planned],
+  );
 
   /**
    * Ask the API who is signed in. `quiet` keeps the current screen while the answer is awaited;
@@ -238,6 +244,9 @@ export function App({ client, humanCheck }: AppProps) {
     <>
       <header>
         <Link to="/">Levyrail</Link>
+        <nav>
+          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>
+        </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
         </span>
@@ -252,13 +261,15 @@ export function App({ client, humanCheck }: AppProps) {
   );
 }
 
-/** More screens arrive in the next PRs (receipt, keys, usage). */
-function route(path: string, api: LevyrailApi & PlannedApi): ReactNode {
+/** More screens arrive in the next PRs (onboarding, keys, usage). */
+function route(path: string, api: LevyrailApi & PlannedApi & AccountApi): ReactNode {
   if (path === "/") return <ActionQueue api={api} />;
-  const id = /^\/actions\/([^/]+)$/.exec(path)?.[1];
+  if (path === "/keys") return <ApiKeys api={api} />;
+  const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
       const actionId = decodeURIComponent(id);
+      if (receipt !== undefined) return <ReceiptPage key={actionId} api={api} id={actionId} />;
       return <ActionDetail key={actionId} api={api} id={actionId} />;
     } catch {
       // A malformed escape is not an action id: fall through to "not found".

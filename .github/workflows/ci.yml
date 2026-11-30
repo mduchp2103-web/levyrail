@@ -36,12 +36,19 @@ jobs:
       #   cover the whole repository; only the tests of those folders run, without Postgres.
       # The database-free list holds only folders whose tests never need Postgres and that no
       # other test imports by path (checked when this list was written; extend it with care).
+      # - python=true: the Python SDK is checked (ruff, mypy, pytest with coverage) when the PR
+      #   touches sdks/python, the shared test data or the mock API it runs against, the OpenAPI
+      #   document its types are generated from, or this file; and on every push to main
+      #   (founder decision of 30/11, issue #278, question 10: it runs in this job, so it is part
+      #   of the required check).
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          full() { echo "heavy=true" >> "$GITHUB_OUTPUT"; echo "full=true" >> "$GITHUB_OUTPUT"; echo "Full run: $1"; exit 0; }
+          # PYTHON stays true on a push and when the file list cannot be read; a PR sets it below.
+          PYTHON=true
+          full() { echo "heavy=true" >> "$GITHUB_OUTPUT"; echo "full=true" >> "$GITHUB_OUTPUT"; echo "python=$PYTHON" >> "$GITHUB_OUTPUT"; echo "Full run: $1"; exit 0; }
           if [ "${{ github.event_name }}" = "push" ]; then full "push to main"; fi
           if ! files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename'); then
             full "the PR's file list could not be read"
@@ -52,14 +59,17 @@ jobs:
             echo "Docs-only PR: lint, typecheck and tests skipped."
             exit 0
           fi
-          safe='^(apps/web|packages/model-gateway|packages/scenarios|tests/contract)/'
+          if printf '%s\n' "$code" | grep -Eq '^(sdks/python/|tests/contract/(vectors|mock)/|apps/api/openapi\.json$|\.github/workflows/ci\.yml$)'; then PYTHON=true; else PYTHON=false; fi
+          # sdks/python is not a pnpm package: it needs no Postgres and has no pnpm test run
+          safe='^(apps/web|packages/model-gateway|packages/scenarios|tests/contract|sdks/python)/'
           other=$(printf '%s\n' "$code" | grep -Ev "$safe" || true)
           if [ -n "$other" ]; then full "a file outside the database-free folders: $(printf '%s\n' "$other" | head -n 1)"; fi
-          dirs=$(printf '%s\n' "$code" | cut -d/ -f1-2 | sort -u | tr '\n' ' ')
+          dirs=$(printf '%s\n' "$code" | grep -v '^sdks/python/' | cut -d/ -f1-2 | sort -u | tr '\n' ' ' || true)
           echo "heavy=true" >> "$GITHUB_OUTPUT"
           echo "full=false" >> "$GITHUB_OUTPUT"
           echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
-          echo "Database-free PR: tests of $dirs only, no Postgres."
+          echo "python=$PYTHON" >> "$GITHUB_OUTPUT"
+          echo "Database-free PR: tests of ${dirs:-no pnpm folder} only, no Postgres; Python SDK: $PYTHON."
       - if: steps.scope.outputs.heavy == 'true'
         uses: actions/checkout@v5
       - if: steps.scope.outputs.heavy == 'true'
@@ -113,10 +123,27 @@ jobs:
           --filter '!@levyrail/quote-service' --filter '!@levyrail/taxid'
           --filter '!@levyrail/fx' --filter '!@levyrail/x402-middleware'
           test
-      - if: steps.scope.outputs.heavy == 'true' && steps.scope.outputs.full == 'false'
+      - if: steps.scope.outputs.heavy == 'true' && steps.scope.outputs.full == 'false' && steps.scope.outputs.dirs != ''
         env:
           DIRS: ${{ steps.scope.outputs.dirs }}
         run: |
           args=()
           for d in $DIRS; do args+=(--filter "./$d"); done
           pnpm -r --if-present "${args[@]}" test
+      # The Python SDK (sdks/python, standard library only; the tools are pinned). Its end-to-end
+      # tests start the mock API with tsx, which the pnpm install above provides. Python 3.10 is the
+      # oldest it supports. Until the folder exists on main there is nothing to check.
+      - if: steps.scope.outputs.python == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - if: steps.scope.outputs.python == 'true'
+        run: |
+          if [ ! -d sdks/python ]; then echo "No Python SDK on this branch: nothing to check."; exit 0; fi
+          python -m pip install --disable-pip-version-check pytest==9.2.0 coverage==7.18.0 mypy==2.4.1 ruff==0.17.6
+          cd sdks/python
+          ruff check .
+          ruff format --check .
+          mypy
+          coverage run -m pytest -q
+          coverage report
