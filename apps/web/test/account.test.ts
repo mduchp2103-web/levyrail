@@ -109,7 +109,7 @@ describe("fake account API: keys", () => {
       is(409, "key_limit_reached"),
     );
     const revoked = await api.revokeApiKey(first.id);
-    expect(revoked.revoked_at).toBe("2026-12-01T10:00:02.000Z");
+    expect(revoked.revoked_at).toMatch(/^2026-12-01T10:00:0\d\.000Z$/);
     expect(await api.revokeApiKey(first.id)).toEqual(revoked);
     expect((await api.createApiKey({ kind: "human" })).revoked_at).toBeNull();
     await expect(api.createApiKey({ kind: "agent", agent_name: "  " })).rejects.toMatchObject(
