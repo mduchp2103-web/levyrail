@@ -310,6 +310,7 @@ describePg("reservations and the reserve step (real Postgres)", () => {
     });
     await new Promise((r) => setTimeout(r, 100));
     const attempt = reserved("A", HOLD, { expiresAt: new Date(Date.now() + 500) });
+    attempt.catch(() => undefined); // handled from the start; the assertion below still reads it
     await new Promise((r) => setTimeout(r, 900)); // the hold expires while the insert waits
     release();
     await locker;

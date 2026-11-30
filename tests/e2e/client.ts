@@ -62,17 +62,39 @@ export function stack(baseUrl: URL): Stack {
       if (options.idempotencyKey !== undefined)
         headers["Idempotency-Key"] = `"${options.idempotencyKey}"`;
       if (options.body !== undefined) headers["Content-Type"] = "application/json";
-      // One signal for the headers and the body: a body that stalls still ends at the deadline.
-      const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-      const response = await fetch(new URL(path, baseUrl), {
-        method: options.method ?? (options.body === undefined ? "GET" : "POST"),
-        headers,
-        body: options.body === undefined ? null : JSON.stringify(options.body),
-        redirect: "error",
-        signal,
+      // One deadline for the headers and the body: a body that stalls still ends at it. The
+      // deadline is our own promise, raced against both steps: undici holds its abort listener
+      // weakly, so after a garbage collection the fetch signal alone may never reach the body
+      // read (issue #354). The signal still frees the connection when it does reach it.
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const error = new DOMException("request deadline passed", "TimeoutError");
+          controller.abort(error);
+          reject(error);
+        }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
       });
-      const text = await response.text();
-      return { status: response.status, headers: response.headers, text };
+      let response: Response | undefined;
+      try {
+        response = await Promise.race([
+          fetch(new URL(path, baseUrl), {
+            method: options.method ?? (options.body === undefined ? "GET" : "POST"),
+            headers,
+            body: options.body === undefined ? null : JSON.stringify(options.body),
+            redirect: "error",
+            signal: controller.signal,
+          }),
+          deadline,
+        ]);
+        const text = await Promise.race([response.text(), deadline]);
+        return { status: response.status, headers: response.headers, text };
+      } catch (error) {
+        response?.body?.cancel().catch(() => undefined);
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }
