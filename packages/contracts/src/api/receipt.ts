@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
-import { AsciiId, Hash, OutRfc3339, Uuid } from "./common.js";
+import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
 import { CostV1 } from "./cost.js";
 import {
   ActionTypeName,
@@ -23,13 +23,19 @@ import {
  * What the schema holds the server to, beyond the shape of each part:
  * - the approver approved **this** snapshot (rule 4), and a policy `ALLOW` was decided without a
  *   person, a `DENY` is final, and a `REQUIRE_APPROVAL` is never `DENIED`;
- * - `VERIFIED` rests on stored evidence from an independent read (rule 6): at least one result,
- *   every one of them a pass; `NOT_CHECKED` has none; `FAILED` has a failing one;
- * - the evidence level follows the axes exactly as `ActionStatusV1` says;
+ * - `VERIFIED` rests on stored evidence from an independent read (rule 6): every planned check
+ *   passed, no other row of a planned check, no failing row at all (a row of a check that was not
+ *   planned does not count); `NOT_CHECKED` has none; `FAILED` has a failing one;
+ * - the evidence level follows the axes exactly as `ActionStatusV1` says, and `observed` is claimed
+ *   only when the last execution event came from Levyrail itself (`dispatch`, `reconcile`);
  * - a delegated action has no dispatch attempts, a managed one has no token and no report;
- * - events are in `seq` order.
+ * - events are numbered 1, 2, 3 with none missing, and each axis goes from event to event from its
+ *   first status to the one the receipt shows (the database accepts nothing else, migration 0028).
  *
- * `check` is an open set (spec §1.9): the evidence of the three checks known today is typed here.
+ * `check` is an open set for a client (spec §1.9, a plain string in OpenAPI). This schema is the
+ * server's check of its own answer and **fails closed**: the evidence of the three checks known
+ * today is typed here, and a check this contract does not know yet is refused rather than shown
+ * unverified, so a new check ships with its evidence type in the same release.
  */
 const Hex64 = z.string().regex(/^[0-9a-f]{64}$/);
 /** Origin and path only, as the verifier stores it: http(s), no userinfo, query or fragment. */
@@ -146,21 +152,34 @@ const httpCheckResult = resultOf("http_check", HttpCheckEvidence).superRefine((r
     });
 });
 
-/** `rest_readback` (docs/lev-003/spec.md §3): a pass has no error and every check true. */
+/**
+ * `rest_readback` (docs/lev-003/spec.md §3; the worker computes the checks from the read): a pass
+ * has no error and every check true; a fail is positive evidence, a read with no error and a check
+ * that is false. (That a pass read **this** post, published, with the approved content, is checked
+ * against the target, in the receipt.)
+ */
 const restReadbackResult = resultOf("rest_readback", RestReadback).superRefine((r, ctx) => {
   const { checks, error } = r.evidence;
-  if (
-    r.result === "pass" &&
-    (error !== null || checks === null || !(checks.post_id && checks.published && checks.content))
-  )
+  const allTrue = checks !== null && checks.post_id && checks.published && checks.content;
+  if (r.result === "pass" && (error !== null || !allTrue))
     ctx.addIssue({
       code: "custom",
       message: "a pass has no error and every check true",
       path: ["result"],
     });
+  if (r.result === "fail" && (error !== null || checks === null || allTrue))
+    ctx.addIssue({
+      code: "custom",
+      message: "a fail is positive evidence: a read with no error and a check that is false",
+      path: ["result"],
+    });
 });
 
-/** `public_url`: a pass has no error, a 2xx page, both markers true and an address class. */
+/**
+ * `public_url`: a pass has no error, a 2xx page, both markers true and an address class. A fail is
+ * positive evidence: a 2xx page with no error whose markers are those of another post
+ * (`postid_class: "other"`); anything else the verifier could not decide is unknown.
+ */
 const publicUrlResult = resultOf("public_url", PublicUrl).superRefine((r, ctx) => {
   const e = r.evidence;
   if (
@@ -177,6 +196,20 @@ const publicUrlResult = resultOf("public_url", PublicUrl).superRefine((r, ctx) =
     ctx.addIssue({
       code: "custom",
       message: "a pass has no error, a 2xx page, both markers true and an address class",
+      path: ["result"],
+    });
+  if (
+    r.result === "fail" &&
+    (e.error !== null ||
+      e.http_status === null ||
+      e.http_status < 200 ||
+      e.http_status > 299 ||
+      e.markers === null ||
+      e.markers.postid_class !== "other")
+  )
+    ctx.addIssue({
+      code: "custom",
+      message: "a fail is positive evidence: a 2xx page, no error, the markers of another post",
       path: ["result"],
     });
 });
@@ -262,20 +295,58 @@ const Approval = z
   .object({
     decision: z.enum(["approve", "reject"]),
     snapshot_hash: Hash,
-    approver: z.object({ user_id: Uuid, display_name: z.string().min(1).max(200) }).strict(),
+    approver: z.object({ user_id: Uuid, display_name: freeText(200) }).strict(),
     decided_at: OutRfc3339,
   })
   .strict();
+
+/**
+ * The snapshot content as stored: any JSON the propose route accepted (depth 16, 512 KiB: spec
+ * §1.9, §4.1), here with its own bounds, so that a stored row that bypassed them is refused and
+ * never makes `safeParse` throw (`z.json()` recurses and overflows the stack on deep nesting).
+ */
+const MAX_JSON_DEPTH = 32;
+const MAX_JSON_NODES = 100_000;
+const MAX_JSON_TEXT = 1_048_576;
+type Json = z.core.util.JSONType;
+function boundedJson(value: unknown): boolean {
+  const stack: [unknown, number][] = [[value, 1]];
+  let nodes = 0;
+  let text = 0;
+  for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
+    const [v, depth] = item;
+    if (++nodes > MAX_JSON_NODES || depth > MAX_JSON_DEPTH) return false;
+    if (v === null || typeof v === "boolean") continue;
+    if (typeof v === "number") {
+      if (!Number.isFinite(v)) return false;
+    } else if (typeof v === "string") {
+      text += v.length;
+      if (text > MAX_JSON_TEXT) return false;
+    } else if (Array.isArray(v)) {
+      for (const x of v as unknown[]) stack.push([x, depth + 1]);
+    } else if (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
+      for (const [k, x] of Object.entries(v)) {
+        text += k.length;
+        stack.push([x, depth + 1]);
+      }
+    } else return false;
+  }
+  return true;
+}
+const BoundedJson = z.custom<Json>(boundedJson, {
+  message: `JSON of at most ${String(MAX_JSON_DEPTH)} levels, ${String(MAX_JSON_NODES)} values and 1 MiB of text`,
+});
 
 const Event = z
   .object({
     seq: z.number().int().min(1),
     axis: z.enum(["authorization", "execution", "verification"]),
-    from: z.string().min(1),
-    to: z.string().min(1),
+    // a status of its axis (checked against the axis in the receipt's rules)
+    from: z.string().min(1).max(32),
+    to: z.string().min(1).max(32),
     actor: z.object({ kind: z.enum(["user", "agent", "system"]), id: Uuid.nullable() }).strict(),
     source: z.string().min(1).max(64),
-    reason: z.string().max(500).nullable(),
+    reason: freeText(500).nullable(),
     occurred_at: OutRfc3339,
   })
   .strict()
@@ -297,7 +368,7 @@ export const ActionReceiptV1 = z
     evidence_level: z.enum(EVIDENCE_LEVELS).nullable(),
     target: Target,
     snapshot: z
-      .object({ schema: z.string().min(1).max(64), hash: Hash, content: z.json() })
+      .object({ schema: z.string().min(1).max(64), hash: Hash, content: BoundedJson })
       .strict(),
     policy: Policy,
     authorization: z
@@ -382,6 +453,11 @@ export const ActionReceiptV1 = z
       if (r.execution.attempts.length > 0)
         fail(["execution", "attempts"], "a delegated action has no dispatch attempts");
     }
+    r.execution.attempts.forEach((a, i) => {
+      const prev = r.execution.attempts[i - 1];
+      if (prev !== undefined && a.attempt_no <= prev.attempt_no)
+        fail(["execution", "attempts", i, "attempt_no"], "attempts are numbered in order");
+    });
     if (r.execution_mode === "managed") {
       if (r.execution.report !== null)
         fail(["execution", "report"], "a managed action has no customer report");
@@ -422,13 +498,32 @@ export const ActionReceiptV1 = z
       fail(["authorization", "status"], "PENDING waits for a person who has not answered");
     if (exec !== "NOT_STARTED" && exec !== "QUEUED" && authz !== "AUTHORIZED")
       fail(["execution", "status"], "an action executes only while it is AUTHORIZED");
-    // Nothing is closed before an outcome, and nothing is held for an action that was refused or
-    // withdrawn before it ran (hard rule 7).
-    const running =
-      (authz === "PENDING" || authz === "AUTHORIZED") &&
-      !["SUCCEEDED", "FAILED", "UNKNOWN"].includes(exec);
-    if (running && r.execution.closed_at !== null)
-      fail(["execution", "closed_at"], "an action that is still open is not closed");
+    // Closed once: when execution concluded (SUCCEEDED, FAILED) or the action ended before it
+    // started (migration 0028, `closed_at`); never while an outcome is UNKNOWN or still open.
+    const ended = ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"].includes(authz);
+    const closed = exec === "SUCCEEDED" || exec === "FAILED" || (exec === "NOT_STARTED" && ended);
+    if ((r.execution.closed_at !== null) !== closed)
+      fail(
+        ["execution", "closed_at"],
+        "closed exactly when execution concluded or the action ended before it started",
+      );
+    // An unknown outcome is open and needs a person or a read-back: exactly one of the two flags
+    // says which (ADR-001c); no other action has either (hard rule 5).
+    const { reconciliation_pending: pending, manual_check_required: manual } = r.execution;
+    if (exec === "UNKNOWN" ? pending === manual : pending || manual)
+      fail(
+        ["execution", "manual_check_required"],
+        "an UNKNOWN outcome is either being reconciled or waits for a person; no other action is",
+      );
+    // Only an authorized action of a managed demo can be queued, and a queued action can still be
+    // withdrawn (0028).
+    if (exec === "QUEUED") {
+      if (r.execution_mode !== "managed")
+        fail(["execution", "status"], "only a managed action is queued");
+      if (!["AUTHORIZED", "INVALIDATED", "CANCELLED", "EXPIRED"].includes(authz))
+        fail(["execution", "status"], "an action is queued while authorized, or withdrawn after");
+    }
+    // Nothing is held for an action that was refused or withdrawn before it ran (hard rule 7).
     if (
       ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"].includes(authz) &&
       (exec === "NOT_STARTED" || exec === "QUEUED")
@@ -452,10 +547,13 @@ export const ActionReceiptV1 = z
         fail(["execution", "report"], "a report is made with the token");
     }
     if (report !== null) {
-      // Levyrail did not see it: the customer said so. After the report only a person's
-      // resolution of an `unknown` changes the status (§4.7), and never to `observed`.
-      if (r.evidence_level === "observed")
-        fail(["evidence_level"], "a result the customer reported was not observed by Levyrail");
+      // A report moves the token out of `live` (ADR-007 §2.5). It is the customer's word: the
+      // action has an evidence level, `self_reported` at least (which also means that it is not
+      // DISPATCHING: an action that has not concluded has none).
+      if (token?.state === "live")
+        fail(["execution", "token", "state"], "a report redeems the token");
+      if (r.evidence_level === null)
+        fail(["evidence_level"], "a report is the customer's word: at least self_reported");
       const settled = {
         succeeded: ["SUCCEEDED"],
         failed: ["FAILED"],
@@ -464,6 +562,28 @@ export const ActionReceiptV1 = z
       if (!report.late && !settled.includes(exec))
         fail(["execution", "status"], "the status is the outcome the customer reported");
     }
+    if (token !== null && Date.parse(token.issued_at) >= Date.parse(token.expires_at))
+      fail(["execution", "token", "expires_at"], "a token expires after it was issued");
+
+    // Who saw the outcome (ADR-007 §2.8, migration 0024: the source of the last execution event).
+    // `observed` is Levyrail's own sight (dispatch, reconcile); a report or an operator's decision
+    // is `self_reported`. A delegated action is never dispatched by Levyrail: it is observed only
+    // when a read-back turned an UNKNOWN into SUCCEEDED (ADR-007 §2.4).
+    const lastExecution = r.events.findLast((e) => e.axis === "execution");
+    if ((exec === "SUCCEEDED" || exec === "FAILED") && r.evidence_level !== "verified") {
+      const seen = lastExecution?.source === "dispatch" || lastExecution?.source === "reconcile";
+      if (r.evidence_level !== (seen ? "observed" : "self_reported"))
+        fail(
+          ["evidence_level"],
+          "observed when the last execution event is Levyrail's own (dispatch, reconcile), otherwise self_reported",
+        );
+    }
+    if (
+      r.evidence_level === "observed" &&
+      r.execution_mode === "delegated" &&
+      !(exec === "SUCCEEDED" && lastExecution?.source === "reconcile")
+    )
+      fail(["evidence_level"], "a delegated action is observed only by a read-back that found it");
 
     // The axes and the evidence level (rule 6, ADR-007 §2.8).
     for (const p of evidenceProblems(
@@ -508,10 +628,49 @@ export const ActionReceiptV1 = z
     if (status === "UNKNOWN" && results.some((x) => x.result === "fail"))
       fail(["verification", "results"], "a failing result makes it FAILED, not UNKNOWN");
 
-    r.events.forEach((e, i) => {
-      const prev = r.events[i - 1];
-      if (prev !== undefined && e.seq <= prev.seq)
-        fail(["events", i, "seq"], "events are in seq order");
+    // The WordPress read-back passes only for this post, published, with the approved content (the
+    // worker computes the three checks from exactly these values).
+    results.forEach((x, i) => {
+      if (x.check !== "rest_readback" || x.result !== "pass") return;
+      const e = x.evidence;
+      if (
+        r.target.kind !== "cms_post" ||
+        e.post_id !== r.target.post_id ||
+        e.status !== "publish" ||
+        e.content_hash === null ||
+        e.content_hash !== e.expected_content_hash
+      )
+        fail(
+          ["verification", "results", i, "result"],
+          "a pass read this post back, published, with the content that was approved",
+        );
     });
+
+    // The events are the chain behind the statuses (migration 0028): numbered 1, 2, 3 with none
+    // missing, and on each axis every event leaves the status the previous one reached, from the
+    // axis' first status to the one the receipt shows.
+    r.events.forEach((e, i) => {
+      if (e.seq !== i + 1)
+        fail(["events", i, "seq"], "events are numbered 1, 2, 3, with none missing");
+    });
+    const axes = {
+      authorization: { first: "PENDING", values: AUTHORIZATION_STATUS_VALUES, now: authz },
+      execution: { first: "NOT_STARTED", values: EXECUTION_STATUS_VALUES, now: exec },
+      verification: { first: "NOT_CHECKED", values: VERIFICATION_STATUS_VALUES, now: status },
+    } as const;
+    for (const [axis, { first, values, now }] of Object.entries(axes)) {
+      const known: readonly string[] = values;
+      let at: string = first;
+      r.events.forEach((e, i) => {
+        if (e.axis !== axis) return;
+        // (`from` is the status the axis was in, `at`, so only `to` can be a status it has not)
+        if (!known.includes(e.to)) fail(["events", i, "to"], `a status of the ${axis} axis`);
+        if (e.from !== at)
+          fail(["events", i, "from"], `an event leaves the status its axis was in (${at})`);
+        at = e.to;
+      });
+      if (at !== now)
+        fail(["events"], `the events of the ${axis} axis end at ${now}, not at ${at}`);
+    }
   });
 export type ActionReceiptV1 = z.infer<typeof ActionReceiptV1>;

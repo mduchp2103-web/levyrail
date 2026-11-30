@@ -300,26 +300,32 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
 3. **Money:** every amount is a tagged object — `known` (`amount_micros`, `basis`), `pending`
    (no amount; optional `reserved_micros`) or `not_applicable` (`note`). `cost.total` is `pending`
    as soon as one line is pending. Pending is never `"0"`.
-4. **Events are append-only:** `events[]` in `seq` order, each with `axis`, `from`, `to`, `actor`
-   (`kind`: `user`, `agent`, `system`), `source`, `reason`, `occurred_at`. A later receipt is the
-   earlier one plus events.
+4. **Events are append-only:** `events[]` numbered `seq` 1, 2, 3 with none missing, each with
+   `axis`, `from`, `to`, `actor` (`kind`: `user`, `agent`, `system`), `source`, `reason`,
+   `occurred_at`. On each axis the events go from its first status (`PENDING`, `NOT_STARTED`,
+   `NOT_CHECKED`) one after the other, each leaving the status the previous one reached, to the
+   status the receipt shows. A later receipt is the earlier one plus events.
 5. **Approver identity** is `{user_id, display_name}` of the person who decided.
 6. **The decision and the person.** `receipt_id` is `rcpt_` and the action id. An action is `DENIED`
    exactly when `policy.decision` is `DENY`; an `ALLOW` or a `DENY` has no approval (it was decided
    without a person); an approval is of **this** snapshot (`approval.snapshot_hash` equals
    `snapshot.hash`, hard rule 4). With no policy, `policy` is `{ "version": null, "decision":
 "REQUIRE_APPROVAL", "matched_rules": [], "document_hash": null, "reason": "no_policy" }`.
-7. **Verification rests on stored evidence.** `VERIFIED` has at least one result and every result is
-   a `pass`; `FAILED` has a `fail`; `UNKNOWN` has none; `NOT_CHECKED` has no result. The evidence
-   level follows the three axes as in §3.1 (`verified` only for a `VERIFIED` action that
-   `SUCCEEDED`). The evidence of `rest_readback`, `public_url` and `http_check` is typed; an
+7. **Verification rests on stored evidence.** `VERIFIED` is every planned check passed, with no
+   other result of a planned check and no `fail` anywhere (rule 13); `FAILED` has a `fail`;
+   `NOT_CHECKED` has no result. The evidence level follows the three axes as in §3.1 (`verified`
+   only for a `VERIFIED` action that `SUCCEEDED`), and `observed` or `self_reported` follows who
+   moved the execution to its outcome (rule 12). The evidence of `rest_readback`, `public_url` and
+   `http_check` is typed (a check this contract has no evidence type for is refused: the server
+   fails closed, and a new check ships with its type in the same release); an
    `http_check` is a `pass` only with no error and every declared expectation met, and a `fail`
    only with the expected status and a declared body check that did not match
    (docs/lev-013/spec.md §5).
 8. **The mode shapes the receipt.** A delegated action has no workflow and no dispatch attempts; a
    managed one has no customer report and no token; a CMS target means managed.
-9. **Events** are in `seq` order, each by an actor of kind `user`, `agent` or `system`; an event of
-   a `user` names the user.
+9. **Events** are each by an actor of kind `user`, `agent` or `system`; an event of a `user` names
+   the user. A `reason` and a person's `display_name` are text a reader sees as it is stored (no
+   control character, no bidirectional override).
 10. **What authorizes, and what an authorization lets happen** (ADR-008 §2.2, migration 0028).
     `AUTHORIZED` (and `INVALIDATED`, which follows it) rests on an `approve` approval of this
     snapshot when the policy said `REQUIRE_APPROVAL`, and on **no** approval when it said `ALLOW`.
@@ -328,15 +334,25 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     by a rule, so `matched_rules` names at least one. A stored policy version that could not be
     read is a `DENY` with `reason: "policy_unreadable"` and no rule. An action executes
     (`DISPATCHING`, `SUCCEEDED`, `FAILED`, `UNKNOWN`) only while it is `AUTHORIZED`.
-11. **Nothing is closed or held that is not.** `execution.closed_at` is `null` while the action is
-    `PENDING` or `AUTHORIZED` and has no outcome. An action that was denied, rejected, expired,
-    cancelled or invalidated before it ran has no cost line that holds money (`RESERVED`,
+11. **Nothing is closed or held that is not.** `execution.closed_at` is set exactly when execution
+    is `SUCCEEDED` or `FAILED`, or the action ended before it started (`NOT_STARTED` and `DENIED`,
+    `REJECTED`, `EXPIRED`, `CANCELLED` or `INVALIDATED`); it is never set while the outcome is
+    `UNKNOWN` or the action is open. While execution is `UNKNOWN` exactly one of
+    `reconciliation_pending` and `manual_check_required` is true, and neither is true otherwise.
+    Only a managed action is `QUEUED`, while `AUTHORIZED` or withdrawn after (`INVALIDATED`,
+    `CANCELLED`, `EXPIRED`). Attempts are numbered in order. An action that was denied, rejected,
+    expired, cancelled or invalidated before it ran has no cost line that holds money (`RESERVED`,
     `PENDING`): its hold was released or never taken.
 12. **The customer's report.** A delegated action that has started has its `token`, which is issued
     as it starts, and a `report` is made with it. A report that is not late says the outcome the
     status shows (`succeeded` is `SUCCEEDED`, `failed` is `FAILED`; an `unknown` stays `UNKNOWN`
-    until a person settles it, §4.7), and its evidence level is never `observed`: Levyrail did not
-    see it.
+    until a person settles it, §4.7, or Levyrail's own read-back finds the effect, ADR-007 §2.4),
+    and the report redeems the token. A report is the customer's word, so the evidence level is
+    never null beside it. **Who saw the outcome** is the source of the last execution event
+    (migration 0024): `observed` when it is Levyrail's own (`dispatch`, `reconcile`),
+    `self_reported` when it is the customer's `report` or a person's `operator` decision. A
+    delegated action is never dispatched by Levyrail, so it is `observed` only when a read-back
+    turned an `UNKNOWN` into `SUCCEEDED` (source `reconcile`), never as `FAILED`.
 13. **A check passes only on its evidence, and `VERIFIED` is every planned check passing.**
     `verification.planned_checks` lists the checks planned for what was approved (the two
     WordPress checks for a managed action, those of the adapter's plan for a delegated one; empty:
@@ -344,8 +360,12 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     `NOT_CHECKED` cites at least one stored result. `VERIFIED` has a `pass` for each planned check,
     no other result of a planned check, and no `fail` anywhere; a result of a check that was not
     planned does not count towards it. `UNKNOWN` is never shown where `VERIFIED` is supported. A
-    result is shown once. A `rest_readback` passes with no error and every check
-    true; a `public_url` with no error, a 2xx page, both markers true and an address class; an
+    result is shown once. A `rest_readback` passes with no error and every check true, and it
+    read **this** post back (`post_id` is the target's), `status` is `publish`, and the content
+    hash is the approved one (`content_hash` equals a non-null `expected_content_hash`); it fails
+    with no error and a check that is false. A `public_url` passes with no error, a 2xx page, both
+    markers true and an address class, and fails on a 2xx page whose markers are those of another
+    post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
     status was the expected one), a final URL and an address class, and each body check that was
     declared and only those. The error of an `http_check` is a closed list with `unrecognised` for
@@ -675,15 +695,15 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 
 `GET /v1/actions/{id}` and the receipt gain, as new response fields:
 
-| Field            | Where                | Values                                                                                                                                           |
-| ---------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `execution_mode` | status, receipt      | `managed`, `delegated`                                                                                                                           |
-| `evidence_level` | status, receipt      | `null`, `self_reported`, `observed`, `verified` (ADR-007 §2.8)                                                                                   |
-| `policy`         | receipt              | `{ version, decision, matched_rules, document_hash }`; `version: null`, reason `no_policy`                                                       |
-| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `external_action_id`, `reported_at`; `null` before one                                                 |
-| `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; `null` before one                                     |
-| `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                       |
-| `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object |
+| Field            | Where                | Values                                                                                                                                                                                           |
+| ---------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `execution_mode` | status, receipt      | `managed`, `delegated`                                                                                                                                                                           |
+| `evidence_level` | status, receipt      | `null`, `self_reported`, `observed`, `verified` (ADR-007 §2.8)                                                                                                                                   |
+| `policy`         | receipt              | `{ version, decision, matched_rules, document_hash, reason? }`; `version: null` and `reason: "no_policy"` with no policy, `reason: "policy_unreadable"` for a stored version that cannot be read |
+| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `external_action_id`, `reported_at`; `null` before one                                                                                                 |
+| `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; `null` before one                                                                                     |
+| `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                       |
+| `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                 |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
