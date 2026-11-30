@@ -1,0 +1,126 @@
+// The customer journey of the beta, end to end over HTTP against a running stack (LEV-018,
+// docs/BETA_SCOPE.md §1 and §3): sign-up → API key → sample workflow → propose → approve →
+// execution token → result report → verifier → receipt. Delegated mode only (customers).
+//
+// Runs only when E2E_BASE_URL names a stack (README.md); otherwise the whole journey is skipped
+// and `client.test.ts` alone runs. A step whose endpoint does not exist yet is an `it.todo`
+// naming the ADR section that defines it; it becomes a real step when that endpoint merges.
+// Steps share state and run in order (one file, `fileParallelism: false`).
+import { describe, expect, it } from "vitest";
+import { json, stackFromEnv } from "./client.js";
+
+const target = stackFromEnv();
+const describeStack = describe.skipIf(target === null);
+const stack = () => {
+  if (target === null) throw new Error("E2E_BASE_URL not set");
+  return target;
+};
+
+/** A well-formed id that no tenant owns. */
+const NO_SUCH_ACTION = "0190f5d2-0000-7000-8000-00000000e2e0";
+
+describeStack("0. the stack is up", () => {
+  it("GET /health → 200 ok", async () => {
+    const r = await stack().request("/health");
+    expect(r.status).toBe(200);
+    expect(json(r)).toEqual({ status: "ok" });
+  });
+
+  it("GET /ready → 200 ready: database migrated and a worker heartbeat (LEV-005 §1.6)", async () => {
+    const r = await stack().request("/ready");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(json(r)).toMatchObject({ status: "ready" });
+  });
+
+  it("no key, or a key that does not exist → 401 with the same body (rule 2: default deny)", async () => {
+    const none = await stack().request(`/v1/actions/${NO_SUCH_ACTION}`);
+    const bogus = await stack().request(`/v1/actions/${NO_SUCH_ACTION}`, {
+      bearer: "lr_e2e_not_a_key",
+    });
+    expect(none.status).toBe(401);
+    expect(bogus.status).toBe(401);
+    expect(bogus.text).toBe(none.text);
+  });
+});
+
+describeStack("1. sign-up and sample workspace (ADR-005 §2.1, §2.2), tenants A and B", () => {
+  it.todo(
+    "POST /v1/auth/magic-link for A and for B → 202 {status: sent}; the link is read from the " +
+      "development EmailSender (ADR-005 §2.7; how the e2e reads it outside the API process: issue #260)",
+  );
+  it.todo(
+    "POST /v1/auth/magic-link/verify → 200 with session and csrf_token; verifying the same " +
+      "token again → 400 invalid_token (ADR-005 §2.1)",
+  );
+  it.todo(
+    "GET /v1/session → the user's own Sample workspace only; A never sees B's org (ADR-005 §2.3)",
+  );
+});
+
+describeStack("2. self-service API keys (ADR-005 §2.9)", () => {
+  it.todo(
+    "POST /v1/api-keys {kind: agent, agent_name: sample-agent} with the session → 201, key " +
+      "shown once; GET /v1/api-keys never returns a secret or hash",
+  );
+  it.todo("the agent key on /v1/api-keys → 403 session_required (ADR-005 §2.12)");
+});
+
+describeStack("3. sample workflow: propose a delegated action (ADR-007 §2.2 step 1)", () => {
+  it.todo(
+    "A's agent proposes the sample http.request action (ADR-006) → 201, execution_mode " +
+      "delegated, authorization PENDING under the default REQUIRE_APPROVAL policy (ADR-008 " +
+      "§2.1), budget hold RESERVED (ADR-004a §2)",
+  );
+  it.todo("a customer key proposing execution_mode managed → refused (ADR-007 §2.1, test 13)");
+  it.todo(
+    "B's agent key on A's action (status, receipt) → the generic 404, byte for byte equal to " +
+      "an unknown id (rule 2)",
+  );
+});
+
+describeStack("4. approval bound to the snapshot (ADR-007 §2.2 step 2, rule 4)", () => {
+  it.todo("a token request before approval → refused; no token row (ADR-007 §2.3 item 2)");
+  it.todo("A's user approves with a wrong snapshot_hash → 409 snapshot_mismatch");
+  it.todo("A's user approves with the displayed snapshot_hash → AUTHORIZED");
+  it.todo("B's user deciding A's action → the generic 404 (rule 2)");
+});
+
+describeStack("5. execution token (ADR-007 §2.3)", () => {
+  it.todo(
+    "POST /v1/actions/{id}/execution-token with Idempotency-Key → token lrx1.…; execution " +
+      "DISPATCHING, cost PENDING",
+  );
+  it.todo("the same request replayed → the same token string; another key → 409");
+  it.todo("B's agent asking A's action for a token → the generic 404 (rule 2)");
+});
+
+describeStack("6. result report (ADR-007 §2.5, §2.6)", () => {
+  it.todo(
+    "POST /v1/actions/{id}/result outcome succeeded with the token and a reported cost → " +
+      "SUCCEEDED, evidence_level self_reported",
+  );
+  it.todo(
+    "the same report replayed → the stored answer; another key → 409 result_already_reported",
+  );
+  it.todo("A's token presented on B's action, or by B's key → the generic 404 (ADR-007 §2.3)");
+});
+
+describeStack("7. independent verification (LEV-013, ADR-006 §2.6, rule 6)", () => {
+  it.todo(
+    "the generic HTTP check reads the target independently → VERIFIED with stored evidence, " +
+      "evidence_level verified",
+  );
+  it.todo(
+    "a target the verifier cannot read → verification UNKNOWN, evidence_level stays " +
+      "self_reported (never shown as verified)",
+  );
+});
+
+describeStack("8. receipt (ADR-007 §2.1, §2.2 step 7, ADR-004b)", () => {
+  it.todo(
+    "GET /v1/actions/{id}/receipt → execution_mode delegated, evidence_level, policy version, " +
+      "approver, cost metered from the report in micro-unit strings; never a pending cost as 0",
+  );
+  it.todo("B's key on A's receipt → the generic 404, byte for byte (rule 2)");
+});
