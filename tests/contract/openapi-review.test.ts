@@ -649,3 +649,10 @@ describe("the patterns an id has are in the document before the freeze (second r
     expect(cms.toLowerCase()).toContain(JSON.stringify(status.pattern).slice(1, -1).toLowerCase());
   });
 });
+
+describe("the generator's guard against a schema with its own definitions (second review, finding 10)", () => {
+  it("leaves no `$defs` and no `#/$defs` reference: every schema is a component", () => {
+    const text = JSON.stringify(doc);
+    expect(text).not.toContain("$defs");
+  });
+});
