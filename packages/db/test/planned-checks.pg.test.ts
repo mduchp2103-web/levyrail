@@ -201,7 +201,7 @@ describePg("the verification plan of an action (0034, real Postgres)", () => {
     expect(await status(a.id)).toBe("VERIFIED");
   });
 
-  it("an empty plan can never be VERIFIED, whatever rows exist", async () => {
+  it("an empty plan takes no verification event: never VERIFIED, and it stays NOT_CHECKED", async () => {
     const a = await executed("A", []);
     for (const rows of [
       [["http_check", "pass"]],
@@ -216,9 +216,43 @@ describePg("the verification plan of an action (0034, real Postgres)", () => {
       ],
     ] as [string, "pass"][][])
       expect((await run("A", a.id, rows, "VERIFIED")).error).toMatch(REFUSED);
-    // It can still be recorded as not decided.
-    expect((await run("A", a.id, [["http_check", "pass"]], "UNKNOWN")).ok).toBe(true);
-    expect(await status(a.id)).toBe("UNKNOWN");
+    // ADR-006 §2.6: nothing was planned, so nothing is recorded as checked, failed or undecided.
+    expect((await run("A", a.id, [["http_check", "pass"]], "UNKNOWN")).error).toMatch(REFUSED);
+    expect((await run("A", a.id, [["http_check", "unknown"]], "UNKNOWN")).error).toMatch(REFUSED);
+    expect((await run("A", a.id, [["http_check", "fail"]], "FAILED")).error).toMatch(REFUSED);
+    expect(await status(a.id)).toBe("NOT_CHECKED");
+    // Tenant B's action with a plan is decided as usual.
+    const b = await executed("B", ["http_check"]);
+    expect((await run("B", b.id, [["http_check", "fail"]], "FAILED")).ok).toBe(true);
+    expect(await status(b.id)).toBe("FAILED");
+  });
+
+  it("two rows of one planned check, a pass and an unknown: not VERIFIED, UNKNOWN", async () => {
+    for (const k of ["A", "B"] as const) {
+      const a = await executed(k, ["http_check"]);
+      const rows: [string, "pass" | "unknown"][] = [
+        ["http_check", "pass"],
+        ["http_check", "unknown"],
+      ];
+      expect((await run(k, a.id, rows, "VERIFIED")).error).toMatch(REFUSED);
+      expect((await run(k, a.id, rows, "UNKNOWN")).ok).toBe(true);
+      expect(await status(a.id)).toBe("UNKNOWN");
+    }
+    // An unknown row of a check outside the plan does not stop VERIFIED.
+    const c = await executed("A", ["http_check"]);
+    expect(
+      (
+        await run(
+          "A",
+          c.id,
+          [
+            ["http_check", "pass"],
+            ["public_url", "unknown"],
+          ],
+          "VERIFIED",
+        )
+      ).ok,
+    ).toBe(true);
   });
 
   it("a plan of two: one pass is UNKNOWN only; a fail is FAILED only; both pass is VERIFIED", async () => {
@@ -317,6 +351,10 @@ describePg("the verification plan of an action (0034, real Postgres)", () => {
       [""],
       ["a".repeat(65)],
       ["x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9"],
+      // A comma inside one name is not a separator between two valid names.
+      ["http_check,public_url"],
+      ["a,b"],
+      ["http_check", "x,y"],
     ])
       await expectDbError(
         insertAction("A", plan),

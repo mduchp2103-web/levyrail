@@ -10,6 +10,7 @@
 ALTER TABLE "actions" ADD COLUMN "planned_checks" text[];--> statement-breakpoint
 ALTER TABLE "actions" ADD CONSTRAINT "actions_planned_checks_valid" CHECK ("actions"."planned_checks" IS NULL OR (cardinality("actions"."planned_checks") <= 8
         AND array_position("actions"."planned_checks", NULL) IS NULL
+        AND strpos(array_to_string("actions"."planned_checks", '|'), ',') = 0
         AND (cardinality("actions"."planned_checks") = 0
           OR array_to_string("actions"."planned_checks", ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$')));
 --> statement-breakpoint
@@ -32,9 +33,12 @@ CREATE TRIGGER actions_planned_checks BEFORE INSERT ON "actions"
 -- hard-coded names:
 --   * data.results is a non-empty array of verification_results ids, all of this action and org;
 --   * the cited rows all belong to one job, a 'verify' job of the same action and org;
---   * VERIFIED: the plan is not empty, every planned check has a 'pass' row among them, and none
---     of them is 'fail'. A row whose check is not in the plan counts for nothing here;
---   * FAILED: at least one 'fail' row; UNKNOWN: no 'fail', and not every planned check passed.
+--   * an empty plan takes no verification event at all: verification stays NOT_CHECKED
+--     (ADR-006 §2.6), so a receipt never says "checked" for an action with nothing to check;
+--   * VERIFIED: every planned check has a 'pass' row among them, no row of a planned check is
+--     anything but 'pass', and none of the rows is 'fail'. A row of a check outside the plan
+--     does not count towards VERIFIED; its 'fail' still refuses VERIFIED and supports FAILED;
+--   * FAILED: at least one 'fail' row; UNKNOWN: no 'fail', and VERIFIED not supported.
 -- The error texts of 0015 are kept. A NULL anywhere refuses.
 CREATE OR REPLACE FUNCTION check_verification_event() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -62,12 +66,20 @@ BEGIN
     FROM public.verification_results r
     WHERE r.id = ANY(ids) AND r.action_id = NEW.action_id AND r.org_id = NEW.org_id
       AND r.job_id IS NOT NULL;
-  all_pass := cardinality(plan) > 0 AND NOT EXISTS (
-    SELECT 1 FROM unnest(plan) p
-    WHERE NOT EXISTS (
+  IF plan IS NULL OR cardinality(plan) = 0 THEN
+    RAISE EXCEPTION 'action %: verification % is not supported by its evidence rows', NEW.action_id, NEW.to_status
+      USING ERRCODE = 'check_violation';
+  END IF;
+  all_pass := NOT EXISTS (
+      SELECT 1 FROM unnest(plan) p
+      WHERE NOT EXISTS (
+        SELECT 1 FROM public.verification_results r
+        WHERE r.id = ANY(ids) AND r.action_id = NEW.action_id AND r.org_id = NEW.org_id
+          AND r.job_id IS NOT NULL AND r.check = p AND r.result = 'pass'))
+    AND NOT EXISTS (
       SELECT 1 FROM public.verification_results r
       WHERE r.id = ANY(ids) AND r.action_id = NEW.action_id AND r.org_id = NEW.org_id
-        AND r.job_id IS NOT NULL AND r.check = p AND r.result = 'pass'));
+        AND r.job_id IS NOT NULL AND r.check = ANY(plan) AND r.result IS DISTINCT FROM 'pass');
   ok := cited > 0 AND cited = cardinality(ids) AND jobs_cited = 1
     AND EXISTS (SELECT 1 FROM public.jobs j WHERE j.id = job AND j.kind = 'verify'
                 AND j.action_id = NEW.action_id AND j.org_id = NEW.org_id)

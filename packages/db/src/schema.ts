@@ -1824,6 +1824,7 @@ export const actions = pgTable(
       "actions_planned_checks_valid",
       sql`${t.plannedChecks} IS NULL OR (cardinality(${t.plannedChecks}) <= 8
         AND array_position(${t.plannedChecks}, NULL) IS NULL
+        AND strpos(array_to_string(${t.plannedChecks}, '|'), ',') = 0
         AND (cardinality(${t.plannedChecks}) = 0
           OR array_to_string(${t.plannedChecks}, ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))`,
     ),

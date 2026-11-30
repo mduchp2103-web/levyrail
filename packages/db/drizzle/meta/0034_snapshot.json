@@ -616,7 +616,7 @@
         },
         "actions_planned_checks_valid": {
           "name": "actions_planned_checks_valid",
-          "value": "\"actions\".\"planned_checks\" IS NULL OR (cardinality(\"actions\".\"planned_checks\") <= 8\n        AND array_position(\"actions\".\"planned_checks\", NULL) IS NULL\n        AND (cardinality(\"actions\".\"planned_checks\") = 0\n          OR array_to_string(\"actions\".\"planned_checks\", ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))"
+          "value": "\"actions\".\"planned_checks\" IS NULL OR (cardinality(\"actions\".\"planned_checks\") <= 8\n        AND array_position(\"actions\".\"planned_checks\", NULL) IS NULL\n        AND strpos(array_to_string(\"actions\".\"planned_checks\", '|'), ',') = 0\n        AND (cardinality(\"actions\".\"planned_checks\") = 0\n          OR array_to_string(\"actions\".\"planned_checks\", ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))"
         },
         "actions_policy_decision_needs_version": {
           "name": "actions_policy_decision_needs_version",
