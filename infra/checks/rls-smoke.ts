@@ -23,16 +23,79 @@ export interface Finding {
   readonly detail: string;
 }
 
-/** Tables that have been append-only since migrations 0002 and 0003; more may be (and are found). */
+/**
+ * Tables that had the UPDATE/DELETE row trigger of `reject_append_only_change()` on 30/11/2026
+ * (migration 0044 and earlier). A listed table that has lost it is a finding; a table that has it
+ * and is not listed is checked as long as it keeps it (a new one is added here by review).
+ */
 const APPEND_ONLY_REVIEWED = [
-  "raw_events",
-  "observations",
+  "action_agents",
+  "action_events",
+  "action_snapshots",
+  "allocations",
+  "api_key_events",
+  "approvals",
+  "cms_sites",
+  "cost_entries",
+  "cost_events",
   "evidence",
-  "tax_determinations",
+  "facts_snapshots",
+  "inbox_events",
+  "inbox_processing",
   "ledger_entries",
-  "tax_registrations",
+  "legal_holds",
+  "model_limits",
+  "observations",
+  "outbox_deliveries",
+  "outbox_events",
   "party_tax_ids",
+  "payout_items",
+  "payouts",
+  "pii_erasure_log",
+  "pii_values",
+  "price_tiers",
+  "price_versions",
+  "publish_attempts",
+  "quote_bindings",
+  "quote_events",
+  "raw_events",
+  "settlements",
+  "supplies",
+  "supply_events",
+  "tax_determinations",
+  "tax_id_checks",
+  "tax_quote_options",
+  "tax_quotes",
+  "tax_registrations",
+  "tax_settings",
+  "usage_records",
+  "users",
+  "verification_results",
+  "webhook_endpoint_events",
+  "workflows",
 ] as const;
+
+/**
+ * Tables of schema public without row-level security by design: reference data and price lists
+ * that no tenant owns (reviewed 30/11/2026). Anything else the tenant role can use must have it.
+ */
+const GLOBAL_TABLES = new Set([
+  "fx_rates",
+  "jurisdictions",
+  "model_limits",
+  "price_tiers",
+  "price_versions",
+  "rule_packs",
+]);
+
+/** The shapes of row-level-security policy text that were reviewed (as PostgreSQL prints them). */
+const POLICY_BY_ORG = "app_org_visible(org_id)";
+const POLICY_ORGANIZATIONS_USING = "app_org_visible(id)";
+const POLICY_ORGANIZATIONS_CHECK =
+  "((id = app_current_org_id()) OR (parent_org_id = app_current_org_id()))";
+/** `EXISTS (SELECT 1 FROM <parent> p WHERE p.id = <table>.<column>)`: the row follows its parent. */
+const POLICY_VIA_PARENT =
+  /^\(EXISTS \( SELECT 1 FROM (\w+) (\w+) WHERE \(\2\.id = (\w+)\.\w+\)\)\)$/;
 
 const ident = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
@@ -76,33 +139,89 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
       : "the session is not the plain tenant role levyrail_app (DATABASE_URL must be the runtime URL)",
   );
 
-  // 2. tenant tables: every table of schema public with a tenant column that the role can read, with
-  //    or without row-level security (a table that lost it must show up as a leak).
-  const tables = await c.query<{ name: string; has_org: boolean; can_select: boolean }>(
+  // 2. tenant tables: every table of schema public the role can use. Row-level security must be on,
+  //    except for the reviewed global tables, whether or not the table has an org_id column (five
+  //    tenant tables follow their parent and have none); views run with their owner's rights.
+  const tables = await c.query<{
+    name: string;
+    has_org: boolean;
+    can_select: boolean;
+    can_use: boolean;
+    rls: boolean;
+  }>(
     `select c.relname::text as name,
             exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'org_id'
                       and not a.attisdropped) as has_org,
-            has_table_privilege(c.oid, 'SELECT') as can_select
-       from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+            has_table_privilege(c.oid, 'SELECT') as can_select,
+            has_table_privilege(c.oid, 'SELECT, INSERT, UPDATE, DELETE') as can_use,
+            c.relrowsecurity as rls
+       from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
         order by 1`,
   );
+  const rlsTables = new Set(tables.rows.filter((t) => t.rls).map((t) => t.name));
   const rls: RlsTable[] = tables.rows
     .filter((t) => t.can_select && (t.has_org || t.name === "organizations"))
     .map((t) => ({ name: t.name, column: t.name === "organizations" ? "id" : "org_id" }));
+  for (const t of tables.rows)
+    if (!t.rls && t.can_use && !GLOBAL_TABLES.has(t.name))
+      add(
+        false,
+        `table ${t.name}`,
+        `${t.name} has no row-level security and is not a reviewed global table (the tenant role can use it)`,
+      );
 
-  const unprotected = await c.query<{ name: string }>(
+  const views = await c.query<{ name: string }>(
     `select c.relname::text as name from pg_class c
-      where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not c.relrowsecurity
-        and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'org_id'
-                      and not a.attisdropped)
-        and has_table_privilege(c.oid, 'SELECT, INSERT, UPDATE, DELETE') order by 1`,
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')
+        and has_table_privilege(c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+        and not (c.relkind = 'v' and exists (select 1 from pg_options_to_table(c.reloptions) o
+                  where o.option_name = 'security_invoker' and o.option_value in ('true', 'on', '1', 'yes', 't')))
+      order by 1`,
   );
-  for (const t of unprotected.rows)
+  for (const v of views.rows)
     add(
       false,
-      `table ${t.name}`,
-      "has org_id and no row-level security, and the tenant role can use it",
+      `view ${v.name}`,
+      `${v.name} is a view the tenant role can read, and it runs with its owner's rights (use security_invoker, or no grant)`,
     );
+
+  // Every policy must have a reviewed shape: a sweep over data proves nothing for a table that holds
+  // no row of another tenant, so the policy text is checked as well.
+  const policies = await c.query<{
+    tbl: string;
+    name: string;
+    qual: string | null;
+    check: string | null;
+  }>(
+    `select tablename::text as tbl, policyname::text as name, qual, with_check as check
+       from pg_policies where schemaname = 'public' and permissive = 'PERMISSIVE' order by 1, 2`,
+  );
+  const norm = (t: string | null) => (t === null ? null : t.replaceAll(/\s+/g, " ").trim());
+  const reviewed = (tbl: string, qual: string | null, check: string | null): boolean => {
+    if (tbl === "organizations")
+      return qual === POLICY_ORGANIZATIONS_USING && check === POLICY_ORGANIZATIONS_CHECK;
+    if ((qual === null || qual === POLICY_BY_ORG) && (check === null || check === POLICY_BY_ORG))
+      return qual !== null || check !== null;
+    const m = qual === null ? null : POLICY_VIA_PARENT.exec(qual);
+    return (
+      m !== null && m[3] === tbl && rlsTables.has(m[1] ?? "") && (check === null || check === qual)
+    );
+  };
+  let policyCount = 0;
+  for (const p of policies.rows) {
+    policyCount += 1;
+    if (!reviewed(p.tbl, norm(p.qual), norm(p.check)))
+      add(
+        false,
+        `policy ${p.tbl}`,
+        `policy ${p.name} on ${p.tbl} has a shape that was not reviewed (reviewed: app_org_visible(org_id), a parent EXISTS of a table with row-level security, organizations)`,
+      );
+  }
+  add(
+    true,
+    "policies",
+    `${String(policyCount)} permissive policies, each of a reviewed shape or listed above`,
+  );
 
   // 3. visibility, tenant by tenant and with no context at all.
   const visible = async (orgId: string | null, expected: string[], label: string) => {
@@ -120,7 +239,7 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
         );
       for (const t of rls) {
         const r = await c.query<{ n: string }>(
-          `select count(*)::text as n from ${ident(t.name)} where not (${ident(t.column)} = any($1::uuid[]))`,
+          `select count(*)::text as n from ${ident(t.name)} where (${ident(t.column)} = any($1::uuid[])) is not true`,
           [expected],
         );
         if (r.rows[0]?.n !== "0") bad.push(`${t.name} shows rows of another tenant`);
@@ -163,15 +282,26 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
           `a row for tenant ${second.key} was accepted from tenant ${first.key}`,
         );
       } catch (e) {
+        // Only a refusal (42501) counts: a constraint, a NOT NULL or a type error also stops the
+        // insert and would pass silently once the table changes.
+        const code = (e as { code?: unknown }).code;
         const message = (e as { message?: unknown }).message;
-        const rlsRefusal = typeof message === "string" && /row-level security/.test(message);
-        add(
-          true,
-          "cross-tenant write",
-          rlsRefusal
-            ? "refused by row-level security"
-            : "refused (by privilege: the role has no INSERT on users, so row-level security was not exercised)",
-        );
+        if (code === "42501") {
+          const rlsRefusal = typeof message === "string" && /row-level security/.test(message);
+          add(
+            true,
+            "cross-tenant write",
+            rlsRefusal
+              ? "refused by row-level security"
+              : "refused (by privilege: the role has no INSERT on users, so row-level security was not exercised)",
+          );
+        } else {
+          add(
+            false,
+            "cross-tenant write",
+            `inconclusive (SQLSTATE ${typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "unknown"}): the probe row was refused for another reason than row-level security`,
+          );
+        }
       }
     } finally {
       await c.query("rollback");
@@ -248,6 +378,7 @@ export async function main(
     readFileSync(resolve(import.meta.dirname, "../seed/demo.json"), "utf8"),
   );
   const client = new pg.Client({ connectionString: url });
+  client.on("error", () => undefined); // a dropped connection fails the pending query, which is reported
   await client.connect();
   try {
     return format(await rlsSmoke(client, manifest));

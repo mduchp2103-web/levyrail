@@ -66,6 +66,54 @@ export async function rolesReport(c: pg.ClientBase, e: ExpectedRoles): Promise<F
       );
     }
   }
+  // Whoever is a member of a member reaches the group by SET ROLE or inheritance: follow the
+  // memberships to the end. Only the owner and the group's own login may be on the way in.
+  const reach = await c.query<{ grp: string; member: string; via: string }>(
+    `with recursive reach(grp, member, via) as (
+       select am.roleid, am.member, am.member from pg_auth_members am
+        where am.roleid in (select oid from pg_roles where rolname = any($1::text[]))
+       union
+       select r.grp, am.member, r.via from reach r join pg_auth_members am on am.roleid = r.member
+     )
+     select g.rolname::text as grp, m.rolname::text as member, min(v.rolname::text) as via
+       from reach r
+       join pg_roles g on g.oid = r.grp
+       join pg_roles m on m.oid = r.member
+       join pg_roles v on v.oid = r.via
+      where m.oid <> r.via
+      group by 1, 2 order by 1, 2`,
+    [GROUPS],
+  );
+  for (const r of reach.rows) {
+    const group = r.grp as (typeof GROUPS)[number];
+    if (r.member !== e.owner && r.member !== loginOf[group])
+      add(
+        false,
+        `${group} members`,
+        `${r.member} can reach ${group} through ${r.via} (a member of a member can SET ROLE to it)`,
+      );
+  }
+
+  // The logins are members of their own group and of nothing else (ADR-005a §2.4, §2.5): not of the
+  // owner, not of a predefined role, not of the other login.
+  const logins = await c.query<{ member: string; role: string }>(
+    `select m.rolname::text as member, g.rolname::text as role
+       from pg_auth_members am
+       join pg_roles m on m.oid = am.member
+       join pg_roles g on g.oid = am.roleid
+      where m.rolname = any($1::text[]) order by 1, 2`,
+    [[e.runtime, e.auth]],
+  );
+  for (const r of logins.rows) {
+    const own = r.member === e.runtime ? "levyrail_app" : "levyrail_auth";
+    if (r.role !== own && !(GROUPS as readonly string[]).includes(r.role))
+      add(
+        false,
+        `${r.member} membership`,
+        `${r.member} is a member of ${r.role} (a login is a member of its own group and of nothing else)`,
+      );
+  }
+
   for (const group of GROUPS) {
     const members = rows.rows.filter((r) => r.grp === group);
     if (!members.some((r) => r.member === loginOf[group]))
@@ -90,6 +138,7 @@ export async function main(
       lines: ["roles-report: DATABASE_URL (runtime) and LEVYRAIL_OWNER_ROLE are required"],
     };
   const client = new pg.Client({ connectionString: url });
+  client.on("error", () => undefined); // a dropped connection fails the pending query, which is reported
   await client.connect();
   try {
     const findings = await rolesReport(client, {
