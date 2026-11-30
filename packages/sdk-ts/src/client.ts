@@ -52,6 +52,8 @@ const IDEMPOTENCY_KEY_PATTERN = /^[\x20-\x7E]{1,255}$/;
 
 /** An answer larger than this is not read: an API answer is far smaller (spec §1.9: 512 KiB bodies). */
 const MAX_ANSWER_CHARS = 1_048_576;
+const MAX_TIMER_MS = 86_400_000;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -86,10 +88,31 @@ function checkId(value: string): string {
 const isRedirect = (res: Response): boolean =>
   res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400);
 
+/**
+ * The bearer key goes to this address with every request: https, or http to this computer (a mock
+ * or a local test). No user name, query or fragment: they would be sent or lost. The message never
+ * repeats the address, which may hold a secret.
+ */
+function checkBaseUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new TypeError("baseUrl must be an https address (or http to localhost)");
+  }
+  const safe =
+    url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname));
+  if (!safe || url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
+    throw new TypeError(
+      "baseUrl must be an https address (or http to localhost) with no user name, query or fragment",
+    );
+  return value.replace(/\/+$/, "");
+}
+
 export function createClient(options: ClientOptions) {
   if (!KEY_PATTERN.test(options.apiKey))
     throw new TypeError("apiKey must be a non-empty string of printable characters, no spaces");
-  const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
   const doFetch = options.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
   const maxRetries = options.maxRetries ?? 2;
   const maxWaitMs = options.maxWaitMs ?? 10_000;
@@ -97,10 +120,11 @@ export function createClient(options: ClientOptions) {
   // A number that is not one would make the SDK resend without end, or not wait at all.
   if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 10)
     throw new TypeError("maxRetries must be a whole number from 0 to 10");
-  if (!Number.isFinite(maxWaitMs) || maxWaitMs < 0)
-    throw new TypeError("maxWaitMs must be a finite number of milliseconds, 0 or more");
-  if (!Number.isFinite(timeoutMs) || timeoutMs < 1)
-    throw new TypeError("timeoutMs must be a finite number of milliseconds, at least 1");
+  // (a timer longer than a day is not one: setTimeout fires at once for a delay past 2^31 ms)
+  if (!Number.isFinite(maxWaitMs) || maxWaitMs < 0 || maxWaitMs > MAX_TIMER_MS)
+    throw new TypeError("maxWaitMs must be a number of milliseconds from 0 to one day");
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMER_MS)
+    throw new TypeError("timeoutMs must be a number of milliseconds from 1 to one day");
   const now = options.now ?? (() => Date.now());
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const newKey = options.newIdempotencyKey ?? (() => crypto.randomUUID());
@@ -135,10 +159,17 @@ export function createClient(options: ClientOptions) {
       ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
     });
 
+    // Once any attempt of a call that changes state got no answer (or only a gateway's 5xx), the
+    // call may have been done, whatever the later attempts were answered (spec section 1.8).
+    let unanswered = false;
     for (let attempts = 1; ; attempts++) {
       const retriesDone = attempts - 1;
       /** What an error says of the call, so a caller can settle it (spec section 1.8). */
-      const known = key === undefined ? { attempts } : { attempts, idempotencyKey: key };
+      const known = {
+        attempts,
+        outcomeUnknown: unanswered,
+        ...(key === undefined ? {} : { idempotencyKey: key }),
+      };
       const again = async (failure: Failure): Promise<boolean> => {
         const decision = decideRetry({
           method: call.method,
@@ -174,12 +205,14 @@ export function createClient(options: ClientOptions) {
         }
       } catch {
         const timedOut = controller.signal.aborted;
+        unanswered ||= call.method !== "GET";
         if (await again({ kind: "network" })) continue;
         throw new LevyrailNetworkError({
           timedOut,
           // Any request that changes state may have been done, key or not (hard rule 5).
           outcomeUnknown: call.method !== "GET",
-          ...known,
+          attempts,
+          ...(key === undefined ? {} : { idempotencyKey: key }),
         });
       } finally {
         clearTimeout(timer);
@@ -193,13 +226,16 @@ export function createClient(options: ClientOptions) {
         });
       // A gateway's answer that is not the API's: for a request that changes state, it may be done.
       const unknownIfDone = call.method !== "GET" && res.status >= 500;
+      // An answer that cannot be read (too big, or a success that is not JSON) leaves nothing to
+      // rely on for a request that changes state: replay it with its key, or read the result.
+      const unreadable = call.method !== "GET" && (res.ok || unknownIfDone);
       if (tooBig)
         throw new LevyrailError({
           status: res.status,
           code: "invalid_response",
           retryable: false,
-          outcomeUnknown: unknownIfDone,
           ...known,
+          outcomeUnknown: known.outcomeUnknown || unreadable,
         });
 
       let json: unknown;
@@ -216,6 +252,7 @@ export function createClient(options: ClientOptions) {
             code: "invalid_response",
             retryable: false,
             ...known,
+            outcomeUnknown: unreadable,
           });
         return json as T;
       }
@@ -224,11 +261,11 @@ export function createClient(options: ClientOptions) {
       const retryAfterSeconds =
         asked !== undefined && "seconds" in asked ? asked.seconds : undefined;
       const after = retryAfterSeconds === undefined ? {} : { retryAfterSeconds };
-      const unreadable =
+      const unreadableAfter =
         asked !== undefined && "unreadable" in asked ? { retryAfterUnreadable: true } : {};
       if (isRecord(json) && typeof json.code === "string") {
         const retryable = json.retryable === true;
-        if (await again({ kind: "problem", retryable, ...after, ...unreadable })) continue;
+        if (await again({ kind: "problem", retryable, ...after, ...unreadableAfter })) continue;
         const errors = fieldErrors(json.errors);
         throw new LevyrailError({
           status: res.status,
@@ -242,13 +279,14 @@ export function createClient(options: ClientOptions) {
           ...after,
         });
       }
-      if (await again({ kind: "http", status: res.status, ...after, ...unreadable })) continue;
+      unanswered ||= unknownIfDone;
+      if (await again({ kind: "http", status: res.status, ...after, ...unreadableAfter })) continue;
       throw new LevyrailError({
         status: res.status,
         code: "unknown",
         retryable: false,
-        outcomeUnknown: unknownIfDone,
         ...known,
+        outcomeUnknown: unanswered,
         ...after,
       });
     }
