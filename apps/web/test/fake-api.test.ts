@@ -191,3 +191,32 @@ describe("fake API: list (api-spec §1.9, §4.8)", () => {
     await expect(asA().listActions(query)).rejects.toMatchObject(is(400, "validation_failed"));
   });
 });
+
+describe("fake API: delegated actions (ADR-007 §2.2)", () => {
+  function withDelegated() {
+    const orgs = twoOrgs();
+    const extra = action(X, SITE_A, HASH_A);
+    Object.assign(extra.status, { execution_mode: "delegated", evidence_level: null });
+    orgs[0]?.actions.push(extra);
+    return asA(orgs);
+  }
+
+  it("an approval authorizes a delegated action without queueing anything", async () => {
+    const api = withDelegated();
+    await api.decideApproval(X, approve(HASH_A));
+    expect((await api.getAction(X)).status).toMatchObject({
+      authorization: "AUTHORIZED",
+      execution: "NOT_STARTED",
+    });
+    await api.decideApproval(ACTION_A1, approve(HASH_A));
+    expect((await api.getAction(ACTION_A1)).status.execution).toBe("QUEUED"); // managed
+  });
+
+  it("the list filters by execution mode; an action without the field is managed", async () => {
+    const api = withDelegated();
+    const ids = async (mode: string) =>
+      (await api.listActions({ execution_mode: mode })).data.map((a) => a.action_id);
+    expect(await ids("delegated")).toEqual([X]);
+    expect(await ids("managed")).toEqual([ACTION_A1, ACTION_A2]);
+  });
+});

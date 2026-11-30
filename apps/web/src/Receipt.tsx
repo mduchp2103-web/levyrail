@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { CostTable } from "./CostTable.js";
+import { NOT_REPORTED, evidenceLabel } from "./evidence.js";
 import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -11,14 +12,6 @@ type State =
   | { readonly kind: "missing" }
   | { readonly kind: "failed" }
   | { readonly kind: "ready"; readonly receipt: Receipt };
-
-const NOT_REPORTED = "not reported";
-/** Only `verified` reads as verified (hard rule 6); anything unknown is shown as it came. */
-const EVIDENCE: Readonly<Record<string, string>> = {
-  verified: "Verified: Levyrail read the result itself and stored the evidence",
-  observed: "Observed: Levyrail saw the outcome of its own call; no independent check",
-  self_reported: "Self-reported by the customer: not checked by Levyrail",
-};
 
 /**
  * Private receipt (spec LEV-005 §3.1): authorization, execution, verification and cost are four
@@ -80,14 +73,7 @@ export function ReceiptPage({
       : verification.status;
   // `verified` is a statement about an executed effect with evidence (ADR-007 §2.8).
   const verifiedHolds = verificationShown === "VERIFIED" && execution.status === "SUCCEEDED";
-  const levelShown =
-    level === undefined
-      ? NOT_REPORTED
-      : level === null
-        ? "None yet"
-        : level === "verified" && !verifiedHolds
-          ? "Claimed, but this receipt does not carry a succeeded execution with passing evidence: treat as unconfirmed"
-          : (EVIDENCE[level] ?? `${level} (not a level this page knows; treat as unconfirmed)`);
+  const levelShown = evidenceLabel(level, verifiedHolds);
   return (
     <article>
       <h1>Receipt</h1>

@@ -214,4 +214,48 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     expect(button("Approve this version")).toBeNull();
     expect(button("Reject")).toBeNull();
   });
+
+  it("execution mode and evidence level of the status are shown; absent ones read 'not reported'", async () => {
+    const { api } = setup();
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("Winter opening hours");
+    expect([term("Execution mode"), term("Evidence level")]).toEqual([
+      "not reported",
+      "not reported",
+    ]);
+  });
+
+  it.each([
+    [
+      "self_reported",
+      "SUCCEEDED",
+      "NOT_CHECKED",
+      "Self-reported by the customer: not checked by Levyrail",
+    ],
+    ["verified", "SUCCEEDED", "VERIFIED", /^Verified: /],
+    ["verified", "UNKNOWN", "VERIFIED", /^Claimed, but .* treat as unconfirmed$/],
+    ["verified", "SUCCEEDED", "NOT_CHECKED", /^Claimed, but .* treat as unconfirmed$/],
+    [null, "NOT_STARTED", "NOT_CHECKED", "None yet"],
+  ])(
+    "evidence level %j with execution %s and verification %s reads %s",
+    async (level, execution, verification, text) => {
+      const { api } = setup((real) => ({
+        getAction: async (id) => {
+          const s = await real.getAction(id);
+          return {
+            ...s,
+            execution_mode: "delegated",
+            evidence_level: level,
+            status: { ...s.status, execution, verification },
+          };
+        },
+      }));
+      render(<ActionDetail api={api} id={ACTION_A1} />);
+      await screen.findByText("Winter opening hours");
+      expect(term("Execution mode")).toBe("delegated");
+      const shown = term("Evidence level") ?? "";
+      if (typeof text === "string") expect(shown).toBe(text);
+      else expect(shown).toMatch(text);
+    },
+  );
 });

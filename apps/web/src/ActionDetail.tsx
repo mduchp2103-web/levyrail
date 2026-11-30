@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { NOT_REPORTED, evidenceLabel } from "./evidence.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
+import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval">;
@@ -115,6 +117,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const consistent =
     status.snapshot_hash === snapshot.hash && status.status.authorization === authorization.status;
   const approval = authorization.approval;
+  const more: ActionStatus & StatusAdditions = status;
   return (
     <article>
       <h1>{receipt.type}</h1>
@@ -134,6 +137,15 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <dd>{status.status.execution}</dd>
         <dt>Verification</dt>
         <dd>{status.status.verification}</dd>
+        <dt>Execution mode</dt>
+        <dd>{more.execution_mode ?? NOT_REPORTED}</dd>
+        <dt>Evidence level</dt>
+        <dd>
+          {evidenceLabel(
+            more.evidence_level,
+            status.status.execution === "SUCCEEDED" && status.status.verification === "VERIFIED",
+          )}
+        </dd>
         <dt>Offer ends</dt>
         <dd>{authorization.expires_at}</dd>
         {approval !== null && (
