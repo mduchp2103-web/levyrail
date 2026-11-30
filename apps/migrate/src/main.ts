@@ -15,6 +15,7 @@ import {
   roleProblems,
   scramVerifier,
 } from "./config.js";
+import { checkPrivileges } from "./privileges.js";
 
 /**
  * Creates a login role of a pool (the runtime role of `levyrail_app`, or the auth role of
@@ -215,6 +216,7 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
     await checkRuntimeRoles(client, config.runtimeRole);
     await checkAuthGroup(client);
     if (config.authRuntimeRole !== undefined) await checkAuthLogin(client, config.authRuntimeRole);
+    await checkPrivileges(client, config);
     await checkNoTemporary(client, [
       config.runtimeRole,
       APP_ROLE,
