@@ -724,7 +724,9 @@ account.
   → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
   for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
   read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
-  500 characters, under the rule of §4.7.
+  500 characters, under the rule of §4.7. An `api_key_id` that is unknown, or a key of another org,
+  is the generic `404 not_found` (§1.4: an id of another tenant is never told apart from none) —
+  C1 confirms on the PR that merges this route.
 - `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": { "state", "since" },
 "api_keys": [{ "api_key_id", "state", "since" }], "global": { "state": "on" | "off" } }`. A
   tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of

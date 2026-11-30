@@ -620,3 +620,11 @@ describe("the length limits a request meets are in the document, as text (second
       ).not.toHaveProperty("maxLength");
     });
 });
+
+describe("a kill switch of a key that is not the org's is a 404, as §1.4 says of every id (finding 6)", () => {
+  it("lists the 404 on setKillSwitch, and the spec says it", () => {
+    const answer = (byId("setKillSwitch").op.responses as Record<string, Obj>)["404"];
+    expect(String(answer?.description)).toContain("api_key_id");
+    expect(spec).toMatch(/`api_key_id` that is unknown[\s\S]{0,160}`404 not_found`/);
+  });
+});

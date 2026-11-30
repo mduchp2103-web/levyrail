@@ -700,6 +700,7 @@ const DEFS: readonly Def[] = [
     scope: "kill_switch:write",
     request: "SetKillSwitchRequest",
     ok: [["201", "Recorded", "KillSwitchRecord"]],
+    errors: { "404": "not_found (generic body: `api_key_id` unknown, or a key of another org)" },
   },
   {
     method: "get",
