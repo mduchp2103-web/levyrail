@@ -15,7 +15,7 @@ const app = createApp({
     emailSender: {} as never,
     ipHashKey: "k".repeat(32),
     appOrigin: "https://app.example.test",
-  } as never,
+  },
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */
