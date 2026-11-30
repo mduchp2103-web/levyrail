@@ -414,17 +414,27 @@ describe("the revocation clock", () => {
     ["Postgres, MDY", "Asia/Kolkata"],
     ["ISO, MDY", "UTC"],
   ])("reads the same instant under DateStyle %s and TimeZone %s", async (style, zone) => {
-    const { at, epochMs } = await t.db.transaction(async (tx) => {
+    const { at, epochMs, beforeUs } = await t.db.transaction(async (tx) => {
       await tx.execute(sql`select set_config('datestyle', ${style}, true)`);
       await tx.execute(sql`select set_config('timezone', ${zone}, true)`);
+      const before: unknown = await tx.execute(
+        sql`select (extract(epoch from clock_timestamp()) * 1000000)::int8::text as us`,
+      );
       const read = await databaseClock(tx);
       const now: unknown = await tx.execute(
         sql`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`,
       );
-      return { at: read, epochMs: Number((now as { rows: { ms: number }[] }).rows[0]?.ms) };
+      return {
+        at: read,
+        epochMs: Number((now as { rows: { ms: number }[] }).rows[0]?.ms),
+        beforeUs: BigInt((before as { rows: { us: string }[] }).rows[0]?.us ?? "x"),
+      };
     });
     // Rounded up to the next millisecond, read just before `epochMs`.
     expect(at.getTime() - epochMs).toBeLessThanOrEqual(1);
     expect(epochMs - at.getTime()).toBeLessThan(5_000);
+    // Rounded up, never down: later than an instant the database stamped before it, to the
+    // microsecond (a key's `created_at`), so a revocation is never dated before the creation.
+    expect(BigInt(at.getTime()) * 1000n).toBeGreaterThan(beforeUs);
   });
 });
