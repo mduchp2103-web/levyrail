@@ -3,7 +3,7 @@
 // daemon); a real image build runs only with LEVYRAIL_TEST_DOCKER_BUILD=1 (minutes, needs a daemon).
 // Two-tenant data: N/A (no tenant data; configuration files only).
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -28,35 +28,42 @@ function stagesOf(text: string): Stage[] {
   return stages;
 }
 
-const dockerfile = read("infra/docker/Dockerfile");
-const stages = stagesOf(dockerfile);
-const finals = stages.filter((s) => s.lines.some((l) => l.startsWith("CMD ")));
-
-// What each final target runs: the app directory it may carry and the package it installs.
-const TARGETS: Record<string, { app: string; pkg: string }> = {
+// One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
+// so the last stage of the file is what Render builds, and Compose builds the same file.
+const FILES: Record<string, { app: string; pkg: string }> = {
   worker: { app: "worker", pkg: "@levyrail/worker" },
   tools: { app: "migrate", pkg: "@levyrail/migrate" },
 };
 
-describe("infra/docker/Dockerfile", () => {
-  it("has exactly the final targets the compose file and the blueprint use", () => {
-    expect(finals.map((s) => s.name)).toEqual(Object.keys(TARGETS));
-  });
+describe("infra/docker/*.Dockerfile", () => {
+  for (const [name, { app, pkg }] of Object.entries(FILES))
+    describe(`${name}.Dockerfile`, () => {
+      const text = read(`infra/docker/${name}.Dockerfile`);
+      const stages = stagesOf(text);
+      const instructions = text.split("\n").filter((l) => !l.trim().startsWith("#"));
+      const final = text
+        .split("\n")
+        .filter((l) => /^FROM\s/i.test(l.trim()))
+        .at(-1);
 
-  for (const [target, { app, pkg }] of Object.entries(TARGETS))
-    describe(`target ${target}`, () => {
-      const stage = stages.find((s) => s.name === target);
-      const install = stages.find((s) => s.name === `${target}-install`);
+      it("has an install stage and a run stage that is the last one", () => {
+        expect(stages.map((s) => s.name)).toEqual(["install"]);
+        expect(final).toBe("FROM ${NODE_IMAGE}");
+      });
 
       it("runs one existing TypeScript entry point as the unprivileged user", () => {
-        expect(stage?.lines).toContain("USER node");
-        const cmds = (stage?.lines ?? []).filter((l) => l.startsWith("CMD "));
-        expect(cmds).toEqual([`CMD ["tsx", "apps/${app}/src/main.ts"]`]);
+        const runLines = instructions
+          .slice(instructions.lastIndexOf(final ?? ""))
+          .map((l) => l.trim());
+        expect(runLines).toContain("USER node");
+        expect(runLines.filter((l) => l.startsWith("CMD "))).toEqual([
+          `CMD ["tsx", "apps/${app}/src/main.ts"]`,
+        ]);
         expect(existsSync(resolve(root, `apps/${app}/src/main.ts`))).toBe(true);
       });
 
       it("installs production dependencies of its own package only, from the lockfile", () => {
-        expect(install?.lines).toContain(
+        expect(stages[0]?.lines).toContain(
           `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..."`,
         );
         const manifest = JSON.parse(read(`apps/${app}/package.json`)) as { name: string };
@@ -64,37 +71,50 @@ describe("infra/docker/Dockerfile", () => {
       });
 
       it("carries no other app's code", () => {
-        const copied = (stage?.lines ?? []).filter((l) => l.startsWith("COPY "));
+        const copied = instructions.filter((l) => l.trim().startsWith("COPY --from"));
         const apps = copied.flatMap((l) =>
           [...l.matchAll(/\/app\/apps\/([a-z]+)/g)].map((m) => m[1]),
         );
         expect(apps).toEqual([app]);
       });
+
+      it("pins the versions the repository pins", () => {
+        const node = /^ARG NODE_IMAGE=node:(\d+)-/m.exec(text)?.[1];
+        expect(node).toBe(read(".nvmrc").trim());
+        const pnpm = /^ARG PNPM_VERSION=(\S+)$/m.exec(text)?.[1];
+        const manager = (JSON.parse(read("package.json")) as { packageManager: string })
+          .packageManager;
+        expect(`pnpm@${String(pnpm)}`).toBe(manager);
+        const lock = parse(read("pnpm-lock.yaml")) as {
+          importers: Record<string, { devDependencies?: Record<string, { version: string }> }>;
+        };
+        const locked = lock.importers["."]?.devDependencies?.tsx?.version.split("(")[0];
+        // Both stages name the version, and it is the locked one.
+        expect([...text.matchAll(/^ARG TSX_VERSION=(\S+)$/gm)].map((m) => m[1])).toEqual([
+          locked,
+          locked,
+        ]);
+      });
+
+      it("holds no secret, no remote download and no .env", () => {
+        const code = instructions.join("\n");
+        expect(code).not.toMatch(/^\s*(ARG|ENV)\s+\S*(SECRET|PASSWORD|TOKEN|KEY|URL)\S*/im);
+        expect(code).not.toMatch(/^\s*ADD\s/m);
+        expect(code).not.toMatch(/\.env\b(?!\.example)/);
+        expect(code).not.toMatch(/NODE_EXTRA_CA_CERTS|LEVYRAIL_DEV_/);
+      });
     });
 
-  it("pins the versions the repository pins", () => {
-    const node = /^ARG NODE_IMAGE=node:(\d+)-/m.exec(dockerfile)?.[1];
-    expect(node).toBe(read(".nvmrc").trim());
-    const pnpm = /^ARG PNPM_VERSION=(\S+)$/m.exec(dockerfile)?.[1];
-    const manager = (JSON.parse(read("package.json")) as { packageManager: string }).packageManager;
-    expect(`pnpm@${String(pnpm)}`).toBe(manager);
-    const tsx = /^ARG TSX_VERSION=(\S+)$/m.exec(dockerfile)?.[1];
-    const lock = parse(read("pnpm-lock.yaml")) as {
-      importers: Record<string, { devDependencies?: Record<string, { version: string }> }>;
-    };
-    expect(lock.importers["."]?.devDependencies?.tsx?.version.split("(")[0]).toBe(tsx);
-  });
-
-  it("holds no secret, no remote download and no .env", () => {
-    // Instructions only: the comments may say what they keep out.
-    const code = dockerfile
-      .split("\n")
-      .filter((l) => !l.trim().startsWith("#"))
-      .join("\n");
-    expect(code).not.toMatch(/^\s*(ARG|ENV)\s+\S*(SECRET|PASSWORD|TOKEN|KEY|URL)\S*/im);
-    expect(code).not.toMatch(/^\s*ADD\s/m);
-    expect(code).not.toMatch(/\.env\b(?!\.example)/);
-    expect(code).not.toMatch(/NODE_EXTRA_CA_CERTS|LEVYRAIL_DEV_/);
+  it("has one file per service the compose file and the blueprint build", () => {
+    expect(
+      readdirSync(resolve(root, "infra/docker"))
+        .filter((f) => f.endsWith(".Dockerfile"))
+        .sort(),
+    ).toEqual(
+      Object.keys(FILES)
+        .map((n) => `${n}.Dockerfile`)
+        .sort(),
+    );
   });
 });
 
@@ -135,7 +155,7 @@ describe(".dockerignore", () => {
 });
 
 interface Service {
-  build?: { context: string; dockerfile: string; target: string };
+  build?: { context: string; dockerfile: string };
   environment?: Record<string, string>;
   ports?: string[];
   depends_on?: Record<string, { condition: string }>;
@@ -152,17 +172,13 @@ const service = (name: string): Service => {
 
 describe("infra/docker-compose.yml, profile action-control", () => {
   it("builds worker and migrate from the shared Dockerfile", () => {
-    for (const [name, target] of [
-      ["worker", "worker"],
-      ["migrate", "tools"],
+    for (const [name, file] of [
+      ["worker", "worker.Dockerfile"],
+      ["migrate", "tools.Dockerfile"],
     ] as const) {
       const s = service(name);
       expect(s.profiles).toEqual(["action-control"]);
-      expect(s.build).toEqual({
-        context: "..",
-        dockerfile: "infra/docker/Dockerfile",
-        target,
-      });
+      expect(s.build).toEqual({ context: "..", dockerfile: `infra/docker/${file}` });
       expect(
         existsSync(resolve(root, "infra", s.build?.context ?? "", s.build?.dockerfile ?? "")),
       ).toBe(true);
@@ -260,15 +276,15 @@ describe.skipIf(!hasCompose)("docker compose config (no daemon needed)", () => {
 // The image builds themselves: opt in (needs a Docker daemon and minutes). C6's end-to-end stack
 // builds the same targets; run this once when the Dockerfile changes.
 describe.skipIf(process.env.LEVYRAIL_TEST_DOCKER_BUILD !== "1")("image builds (opt-in)", () => {
-  for (const [target, expected] of [
+  for (const [name, expected] of [
     ["worker", "DATABASE_URL is required"],
     ["tools", "MIGRATION_DATABASE_URL is required"],
   ] as const)
-    it(`${target}: builds, and a production start with no database URL refuses cleanly`, () => {
-      const tag = `levyrail-${target}:test`;
+    it(`${name}: builds, and a production start with no database URL refuses cleanly`, () => {
+      const tag = `levyrail-${name}:test`;
       const build = spawnSync(
         "docker",
-        ["build", "-f", "infra/docker/Dockerfile", "--target", target, "-t", tag, "."],
+        ["build", "-f", `infra/docker/${name}.Dockerfile`, "-t", tag, "."],
         { cwd: root, encoding: "utf8" },
       );
       expect(build.status).toBe(0);

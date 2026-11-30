@@ -23,22 +23,28 @@
 
 ## 2. Images
 
-One `Dockerfile` (`infra/docker/Dockerfile`, build context = repository root) with targets `api`,
-`worker`, `tools`:
+**One Dockerfile per service** in `infra/docker/` (`worker.Dockerfile`, `tools.Dockerfile`,
+`api.Dockerfile` once `apps/api/src/main.ts` is on `main`), build context = repository root. One
+file per service because the Blueprint schema has **no build-target field** (checked 30/11):
+Render builds the last stage of the file it is given. Each file has an `install` stage and a run
+stage, and `docker compose` builds the same files.
 
-- base: `node:24-bookworm-slim` (`.nvmrc` is 24); `corepack`-pinned pnpm from `packageManager`;
-  `pnpm install --frozen-lockfile --prod` for the selected app and its workspace dependencies only
-  (checked on 30/11: with that install and `tsx`, the `api`, `worker` and `migrate` entry points
-  all load and reach their own configuration check). The directories of the other apps are deleted
-  from the final stage, so the API image carries no worker code and the worker image no API code;
-  `tools` has `apps/migrate`, the seed and the probe;
-- `tsx` is a dependency of the image (root devDependency today); `CMD` runs
-  `tsx apps/<app>/src/main.ts`. The entry points are the existing ones; `apps/api/src/main.ts` is
-  PR #238 (C2): the `api` target is merged only after it;
-- runs as an unprivileged user; no secret and no `.env` in any layer (`.dockerignore` excludes
-  `.env*`, `.seed`, `.backups`, `node_modules`, `.git`); no development CA in the image (the
-  compose file mounts it, Render never has it);
-- the same file serves `docker compose` (issue #176) and Render (`runtime: docker`).
+- base: `node:24-bookworm-slim` (`.nvmrc` is 24); `pnpm` and `tsx` at the versions the repository
+  pins (a test compares them with `package.json` and `pnpm-lock.yaml`);
+- install stage: `pnpm install --frozen-lockfile --prod --filter "@levyrail/<app>..."`, i.e. the app
+  and its workspace dependencies only (checked on 30/11: with that install and `tsx`, the `api`,
+  `worker` and `migrate` entry points all load and reach their own configuration check); the run
+  stage copies `node_modules`, `packages` and **its own** `apps/<app>` only, so the API image
+  carries no worker code and the worker image no API code; `tools` holds `apps/migrate` (the seed
+  and the probe join it later, started with a different `dockerCommand`);
+- the run stage installs `tsx` only (no `pnpm`), runs as the unprivileged `node` user and starts
+  `tsx apps/<app>/src/main.ts`;
+- no secret and no `.env` in any layer (`.dockerignore` excludes `.env*`, `.seed`, `.backups`,
+  `node_modules`, `.git`, `docs`, `tests`, `apps/web`); no development CA in the image (the compose
+  file mounts it, Render never has it);
+- the image build itself needs a Docker daemon: `infra/test/docker.test.ts` builds each image and
+  checks the refusal on a bare production start when `LEVYRAIL_TEST_DOCKER_BUILD=1`; the static
+  checks and `docker compose config` run everywhere.
 
 `infra/backup/Dockerfile` is separate: `postgres:17` client tools, `gnupg`, `rclone`, bash (§5).
 
@@ -46,11 +52,11 @@ One `Dockerfile` (`infra/docker/Dockerfile`, build context = repository root) wi
 
 | Name               | Render type / runtime                     | Plan        | Notes                                                                                                                                                          |
 | ------------------ | ----------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `levyrail-api`     | `web`, docker target `api`                | `starter`   | `healthCheckPath: /ready`; `autoDeployTrigger: off`; port 8080                                                                                                 |
-| `levyrail-worker`  | `worker`, docker target `worker`          | `starter`   | no port; `autoDeployTrigger: off`; `maxShutdownDelaySeconds` ≥ the worker's job budget so a SIGTERM does not cut a dispatch (rule 5)                           |
-| `levyrail-migrate` | `cron`, docker target `tools`             | `starter`   | schedule never fires; run by hand per release (§7); secrets: `MIGRATION_DATABASE_URL`, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` |
+| `levyrail-api`     | `web`, `api.Dockerfile`                   | `starter`   | `healthCheckPath: /ready`; `autoDeployTrigger: off`; port 8080                                                                                                 |
+| `levyrail-worker`  | `worker`, `worker.Dockerfile`             | `starter`   | no port; `autoDeployTrigger: off`; `maxShutdownDelaySeconds` ≥ the worker's job budget so a SIGTERM does not cut a dispatch (rule 5)                           |
+| `levyrail-migrate` | `cron`, `tools.Dockerfile`                | `starter`   | schedule never fires; run by hand per release (§7); secrets: `MIGRATION_DATABASE_URL`, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` |
 | `levyrail-backup`  | `cron`, `infra/backup/Dockerfile`         | `starter`   | nightly (§5)                                                                                                                                                   |
-| `levyrail-probe`   | `cron`, docker target `tools`             | `starter`   | every 5 minutes (§6)                                                                                                                                           |
+| `levyrail-probe`   | `cron`, `tools.Dockerfile`                | `starter`   | every 5 minutes (§6)                                                                                                                                           |
 | `levyrail-web`     | `web`, `runtime: static`                  | free static | rewrites `/v1/*`, `/public/*`; security headers (§4); built from `apps/web` by C5's build command                                                              |
 | `levyrail-landing` | `web`, `runtime: static`                  | free static | placeholder only (§9); content later                                                                                                                           |
 | `levyrail-db`      | `databases`, `postgresMajorVersion: "17"` | `basic-1gb` | database `levyrail`, user is the owner role; `ipAllowList` is a Scale/Enterprise feature, so network exposure is limited by credentials only (§8, check 1)     |

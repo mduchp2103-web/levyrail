@@ -120,8 +120,7 @@ services:
     profiles: [action-control]
     build:
       context: ..
-      dockerfile: infra/docker/Dockerfile
-      target: tools
+      dockerfile: infra/docker/tools.Dockerfile
     image: ${LEVYRAIL_TOOLS_IMAGE:-levyrail-tools:dev}
     restart: "no"
     environment:
@@ -155,8 +154,7 @@ services:
     profiles: [action-control]
     build:
       context: ..
-      dockerfile: infra/docker/Dockerfile
-      target: worker
+      dockerfile: infra/docker/worker.Dockerfile
     image: ${LEVYRAIL_WORKER_IMAGE:-levyrail-worker:dev}
     environment:
       <<: *action-control-env

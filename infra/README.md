@@ -58,14 +58,14 @@ request fetches the smoke-check permalink anonymously. The script uses
 
 ## API and worker
 
-The `action-control` profile builds the images from the repository with one Dockerfile
-(`infra/docker/Dockerfile`, the same file Render uses; build context is the repository root):
+The `action-control` profile builds the images from the repository, one Dockerfile per service in
+`infra/docker/` (the same files Render builds; the build context is the repository root):
 
-| Service   | Target    | What it is                                                                           |
-| --------- | --------- | ------------------------------------------------------------------------------------ |
-| `migrate` | `tools`   | one-off job: migrations as the owner, then creates and checks the runtime login role |
-| `worker`  | `worker`  | dispatch, reconcile and verify jobs; waits for `migrate` to finish                   |
-| `api`     | (next PR) | name reserved until `apps/api/src/main.ts` is on `main`                              |
+| Service   | Dockerfile          | What it is                                                                           |
+| --------- | ------------------- | ------------------------------------------------------------------------------------ |
+| `migrate` | `tools.Dockerfile`  | one-off job: migrations as the owner, then creates and checks the runtime login role |
+| `worker`  | `worker.Dockerfile` | dispatch, reconcile and verify jobs; waits for `migrate` to finish                   |
+| `api`     | (next PR)           | name reserved until `apps/api/src/main.ts` is on `main`                              |
 
 Set `LEVYRAIL_RUNTIME_ROLE_PASSWORD` in `.env` (see `.env.example`: letters and digits only, it
 goes into a URL), then, from `infra/`:
