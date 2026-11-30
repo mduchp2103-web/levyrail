@@ -1,0 +1,17 @@
+# Build context of infra/docker/Dockerfile: the repository root. Keep secrets, state and anything
+# the images do not run out of it.
+.git
+.github
+**/node_modules
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+**/.seed
+**/.backups
+docs
+archive
+knowledge
+scenarios
+tests
+apps/web

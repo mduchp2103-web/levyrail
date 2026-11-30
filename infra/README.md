@@ -58,10 +58,25 @@ request fetches the smoke-check permalink anonymously. The script uses
 
 ## API and worker
 
-The `action-control` profile reserves API and worker service names for
-LEV-002/003 images. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and
-`LEVYRAIL_DATABASE_URL` before enabling it. The PostgreSQL hostname inside
-Compose is `postgres`. Compose validates required development variables when
-reading the file, including for the default stack. Use a separate, restricted runtime role once
-the application migrations are installed. Supply CMS credentials through the
-server credential resolver using distinct references for each site.
+The `action-control` profile builds the images from the repository with one Dockerfile
+(`infra/docker/Dockerfile`, the same file Render uses; build context is the repository root):
+
+| Service   | Target    | What it is                                                                           |
+| --------- | --------- | ------------------------------------------------------------------------------------ |
+| `migrate` | `tools`   | one-off job: migrations as the owner, then creates and checks the runtime login role |
+| `worker`  | `worker`  | dispatch, reconcile and verify jobs; waits for `migrate` to finish                   |
+| `api`     | (next PR) | name reserved until `apps/api/src/main.ts` is on `main`                              |
+
+Set `LEVYRAIL_RUNTIME_ROLE_PASSWORD` in `.env` (see `.env.example`: letters and digits only, it
+goes into a URL), then, from `infra/`:
+
+```sh
+docker compose --profile action-control up -d --build worker
+```
+
+Compose starts `postgres`, runs `migrate` to completion, then starts `worker`; both connect to
+`postgres` inside the Compose network, `migrate` as the database owner and `worker` as
+`levyrail_runtime` (a member of `levyrail_app` only; spec LEV-005 §1.3). The images run TypeScript
+with `tsx` (the repository has no build step) and run as the unprivileged `node` user. Supply CMS
+credentials through the server credential resolver using distinct references for each site.
+The development CA is mounted from the host, never copied into an image.
