@@ -1,0 +1,174 @@
+import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
+import { type Db, createMagicLink } from "@levyrail/db";
+import type { Context, Hono } from "hono";
+import { readBounded } from "../routes/actions.js";
+import { type EmailSender, signInMessage } from "./email-sender.js";
+import type { HumanCheck } from "./human-check.js";
+import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
+
+/** What the sign-in routes need (ADR-005 §2.1, §2.5–§2.8; ADR-005a). */
+export interface AuthDeps {
+  /**
+   * The auth pool: connected as a member of `levyrail_auth` only (ADR-005a). Never the tenant
+   * pool, which cannot execute the sign-in functions.
+   */
+  readonly authDb: Db;
+  readonly humanCheck: HumanCheck;
+  readonly emailSender: EmailSender;
+  /** `LEVYRAIL_IP_HASH_KEY`: server secret for the keyed hashes of IPs. */
+  readonly ipHashKey: string;
+  /** `LEVYRAIL_APP_ORIGIN`, e.g. `https://app.levyrail.com` (no trailing slash). */
+  readonly appOrigin: string;
+  /** `LEVYRAIL_TRUSTED_PROXY_HOPS` (default 0: the socket address). */
+  readonly trustedProxyHops?: number;
+  /** Token lifetime, seconds (default 900). */
+  readonly magicLinkTtlSeconds?: number;
+  /** Live tokens per address (default 3). */
+  readonly magicLinkMaxLive?: number;
+  readonly logger?: { error(message: string, error?: unknown): void };
+  /** The peer address of the connection; default: the Node socket behind Hono. */
+  readonly socketAddress?: (c: Context) => string | undefined;
+}
+
+const MAX_BODY = 4 * 1024;
+const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+
+/**
+ * `turnstile_failed` is not in the shared problem table yet (C1's file; requested by issue).
+ * Same RFC 9457 shape as `problem()` so nothing changes for a client when it moves there.
+ */
+const TURNSTILE_FAILED = JSON.stringify({
+  type: `${PROBLEM_BASE}turnstile_failed`,
+  title: "The human check failed",
+  status: 400,
+  code: "turnstile_failed",
+  retryable: false,
+});
+
+const problemJson = (code: "validation_failed" | "service_unavailable", detail: string) => {
+  const p = problem(code, { detail });
+  return new Response(JSON.stringify(p), {
+    status: p.status,
+    headers: { "Content-Type": PROBLEM_CONTENT_TYPE, "Cache-Control": "no-store" },
+  });
+};
+
+const nodeSocketAddress = (c: Context): string | undefined =>
+  (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket
+    ?.remoteAddress;
+
+/**
+ * The SQLSTATE of a database error, looking through driver wrappers (a bounded number of them:
+ * a `cause` chain may be a cycle). Never its message.
+ */
+function sqlState(e: unknown): string | undefined {
+  let x: unknown = e;
+  for (let depth = 0; depth < 8 && typeof x === "object" && x !== null; depth++) {
+    const code = (x as { code?: unknown }).code;
+    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
+    x = (x as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+/**
+ * `POST /v1/auth/magic-link` (ADR-005 §2.1). Sign-up and sign-in are one request. After the
+ * human check and the shape of the address, **every outcome is the same `202`**: a new address,
+ * a known one, an address over its limit, a busy address lock, a failing e-mail provider. The
+ * e-mail is sent after the answer has been decided and is not awaited, so the answer's timing
+ * does not depend on whether one is sent.
+ */
+export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
+  // A short key makes the stored IP hashes reversible by trying every address.
+  if (Buffer.byteLength(deps.ipHashKey, "utf8") < 32)
+    throw new RangeError("LEVYRAIL_IP_HASH_KEY must be at least 32 bytes");
+  const hops = deps.trustedProxyHops ?? 0;
+  const socketAddress = deps.socketAddress ?? nodeSocketAddress;
+  const sent = () =>
+    new Response(JSON.stringify({ status: "sent" }), { status: 202, headers: JSON_HEADERS });
+
+  app.post("/v1/auth/magic-link", async (c) => {
+    // A credential makes no sense here; refusing it keeps "one credential per request" simple.
+    if (c.req.header("Authorization") !== undefined)
+      return problemJson("validation_failed", "this route takes no credential");
+    // JSON only: a cross-site form cannot send this type without a CORS preflight.
+    if (!/^application\/json\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
+      return problemJson("validation_failed", "Content-Type must be application/json");
+    if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY)
+      return problemJson("validation_failed", "body too large");
+    // Bounded read: a chunked body without Content-Length is cut off at the limit.
+    const text = await readBounded(c.req.raw, MAX_BODY);
+    if (text === null) return problemJson("validation_failed", "body too large");
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return problemJson("validation_failed", "body is not JSON");
+    }
+    if (typeof body !== "object" || body === null || Array.isArray(body))
+      return problemJson("validation_failed", "body must be an object");
+    const keys = Object.keys(body);
+    const { email: rawEmail, turnstile_token: humanToken } = body as Record<string, unknown>;
+    // Strict: a body naming a tenant, a user or anything else is refused (hard rule 2).
+    if (
+      keys.some((k) => k !== "email" && k !== "turnstile_token") ||
+      typeof humanToken !== "string"
+    )
+      return problemJson("validation_failed", "expected email and turnstile_token");
+
+    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    if (ip === null) {
+      // The proxy chain is not what was configured: refuse rather than trust a spoofable value.
+      deps.logger?.error("magic link: client address unavailable");
+      return problemJson("service_unavailable", "try again later");
+    }
+
+    // 1. The human check comes first: nothing is stored or sent for a script.
+    if (!(await deps.humanCheck.verify(humanToken, ip)))
+      return new Response(TURNSTILE_FAILED, {
+        status: 400,
+        headers: { "Content-Type": PROBLEM_CONTENT_TYPE, "Cache-Control": "no-store" },
+      });
+
+    // 2. The shape of the address. This is the last answer that depends on the input.
+    const email = normalizeEmail(rawEmail);
+    if (email === null) return problemJson("validation_failed", "email is not a valid address");
+
+    // 3. Store the token (only its hash), committed before anything is sent.
+    const token = newToken();
+    const hash = tokenHash(token);
+    if (hash === null) throw new Error("token generation failed");
+    let created = false;
+    try {
+      // create_magic_link refuses any other level; do not depend on the pool's default.
+      created = await deps.authDb.transaction(
+        (tx) =>
+          createMagicLink(tx, {
+            email,
+            tokenHash: hash,
+            ipHmac: keyedHash(deps.ipHashKey, "ip", ip),
+            ttlSeconds: deps.magicLinkTtlSeconds ?? 900,
+            maxLive: deps.magicLinkMaxLive ?? 3,
+          }),
+        { isolationLevel: "read committed" },
+      );
+    } catch (e) {
+      // 55P03: the per-address lock was busy. Like a throttled address: answer the same, send nothing.
+      if (sqlState(e) !== "55P03") {
+        // Never the error itself: its detail can hold the address and the token hash.
+        deps.logger?.error(`magic link: database error ${sqlState(e) ?? "unknown"}`);
+        return problemJson("service_unavailable", "try again later");
+      }
+    }
+
+    // 4. Send after the commit, without waiting and without retrying (hard rule 5).
+    if (created)
+      // Started in a later microtask: a sender that throws synchronously cannot change the answer.
+      void Promise.resolve()
+        .then(() => deps.emailSender.send(signInMessage(email, deps.appOrigin, token)))
+        .catch(() => {
+          deps.logger?.error("magic link: e-mail provider failed");
+        });
+    return sent();
+  });
+}
