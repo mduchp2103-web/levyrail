@@ -104,11 +104,18 @@ export async function checkOutbound(
       results.push({ origin: url.origin, ok: false, detail: REFUSED });
       continue;
     }
+    // An explicit controller and timer, not `AbortSignal.timeout`: undici holds the abort listener
+    // weakly, so a signal nobody else references can be collected and a host that never answers
+    // would stall the check for ever (C6, #360 and #410). The timer keeps the controller alive.
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
     try {
       const res = await doFetch(url, {
         method: "HEAD",
         redirect: "manual",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: controller.signal,
       });
       results.push({
         origin: url.origin,
@@ -117,6 +124,8 @@ export async function checkOutbound(
       });
     } catch (e) {
       results.push({ origin: url.origin, ok: false, detail: failure(e) });
+    } finally {
+      clearTimeout(timer);
     }
   }
   return results;

@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -92,6 +92,33 @@ describe("log-scan.sh (check 5: no customer content, no secret in the log)", () 
     expect(
       scan("rejected: missing bearer credentials for the request\n", "CANARY-7f3a91c2").code,
     ).toBe(0);
+  });
+
+  it("catches the credentials Levyrail itself issues: API key, session cookie, sign-in link, execution token (C6 on #410)", () => {
+    const b64 = (n: number, seed: string) => seed.repeat(n).slice(0, n); // base64url characters only
+    const shapes: [string, string][] = [
+      ["a Levyrail API key", `GET /v1/actions key=lr_live_ab12cd34_${b64(43, "Zq8-_")}`],
+      [
+        "a Levyrail session or CSRF cookie",
+        `cookie: __Host-levyrail_session=${"0".repeat(8)}-0000.${b64(30, "Ab9")}.${b64(20, "Cd1")}`,
+      ],
+      ["a sign-in link", `link https://app.example.com/auth/callback#token=${b64(43, "Xy7_-")}`],
+      [
+        "an execution token",
+        `Authorization: lrx1.k1.${b64(16, "Tt3")}.1796000000.${b64(20, "Mm5")}`,
+      ],
+    ];
+    for (const [what, line] of shapes) {
+      const r = scan(`ok\n${line}\nok\n`, "CANARY-7f3a91c2");
+      expect([what, r.code]).toEqual([what, 1]);
+      expect(r.out).toContain(`(${what})`);
+      expect(r.out).toMatch(/line\(s\): 2/);
+      // the output names the line number and the shape, never the secret
+      expect(r.out).not.toContain(line.slice(-30));
+    }
+    // the public part of a key (shown in the dashboard and in logs on purpose) is not a secret
+    expect(scan("key lr_live_ab12cd34 used by agent a1\n", "CANARY-7f3a91c2").code).toBe(0);
+    expect(scan("cookie name __Host-levyrail_session is set\n", "CANARY-7f3a91c2").code).toBe(0);
   });
 
   it("an unreadable or failing read is an error (exit 2), never ok (review)", () => {
@@ -273,6 +300,33 @@ describe("outbound.ts (check 4: default certificate verification from the worker
     expect(seen?.method).toBe("HEAD");
     expect(seen?.redirect).toBe("manual");
     expect(seen?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("a host that accepts the connection and never answers ends in a failure after the timeout, also after a garbage collection (C6 on #410)", async () => {
+    // a plain TCP server: it accepts the connection and never speaks, so the TLS handshake stalls
+    const sockets = new Set<import("node:net").Socket>();
+    const server = createTcpServer((socket) => {
+      sockets.add(socket);
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const started = Date.now();
+      const pending = checkOutbound([`https://127.0.0.1:${String(port)}/`], { timeoutMs: 400 });
+      // collect garbage while the request is stalled (only when node runs with --expose-gc)
+      const collector = (globalThis as { gc?: () => void }).gc;
+      for (let i = 0; i < 5; i++) {
+        collector?.();
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const [result] = await pending;
+      expect(result?.ok).toBe(false);
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(result?.detail).not.toContain("127.0.0.1"); // a code or a fixed text, no address
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((r) => server.close(r));
+    }
   });
 
   it("fails a host whose certificate is not trusted, and says the code, not the message", async () => {

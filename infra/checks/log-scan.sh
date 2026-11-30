@@ -63,6 +63,14 @@ patterns=(
   'a Basic authorization header|[Bb]asic [A-Za-z0-9+/]{12,}={0,2}'
   'a SCRAM verifier|SCRAM-SHA-256\$[0-9]+:'
   'an application password named as such|([Aa]pplication_?[Pp]assword|app_password|APP_PASSWORD)"?[[:space:]]*[=:]'
+  # The credentials Levyrail itself issues are the likeliest to leak through a request log. Formats:
+  # API key packages/db/src/api/keys.ts (8 public characters, `_`, 43 base64url characters; the
+  # public part alone is shown on purpose and is not matched); cookies ADR-005 §2.3; sign-in link
+  # ADR-005 §2.1 (`/auth/callback#token=`); execution token ADR-007 §2.3.
+  'a Levyrail API key|lr_(live|test)_[A-Za-z0-9]{8}_[A-Za-z0-9_-]{43}'
+  'a Levyrail session or CSRF cookie|__Host-levyrail_(session|csrf)=[^;[:space:]]{20,}'
+  'a sign-in link|[#?&]token=[A-Za-z0-9_-]{43}'
+  'an execution token|lrx1\.[A-Za-z0-9_-]+\.'
 )
 for p in "${patterns[@]}"; do
   desc=${p%%|*}
