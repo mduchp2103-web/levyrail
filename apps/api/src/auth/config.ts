@@ -7,25 +7,34 @@ export class AuthConfigError extends Error {
   override readonly name = "AuthConfigError";
 }
 
-/**
- * Everything the sign-in, session and rate-limit code reads from the environment (ADR-005 §2.13,
- * §7; ADR-005a). Read once at start-up; a mistake refuses the start before any port is opened.
- */
-export interface AuthConfig {
+export interface SignInConfig {
   /**
    * The auth pool's URL (a login role that is a member of `levyrail_auth` only). `null` only in
    * development: the pool then uses `DATABASE_URL` and sets the role itself.
    */
   readonly authDatabaseUrl: string | null;
-  readonly sessionSecret: string;
-  readonly ipHashKey: string;
   /** The dashboard origin, e.g. `https://app.levyrail.com`: scheme and host, no path. */
   readonly appOrigin: string;
-  readonly trustedProxyHops: number;
   readonly email: { readonly provider: "fake" | "console" };
   readonly humanCheck:
     | { readonly kind: "fake" }
     | { readonly kind: "turnstile"; readonly secret: string; readonly hostname: string };
+}
+
+/**
+ * Everything the sign-in, session and rate-limit code reads from the environment (ADR-005 §2.13,
+ * §7; ADR-005a). Read once at start-up; a mistake refuses the start before any port is opened.
+ */
+export interface AuthConfig {
+  readonly sessionSecret: string;
+  readonly ipHashKey: string;
+  readonly trustedProxyHops: number;
+  /**
+   * `null` when `LEVYRAIL_SIGNUPS_ENABLED=false` (docs/lev-005/deploy-spec.md §9): the magic-link
+   * request answers 503, no e-mail provider, human check, origin or auth pool is needed. Sessions
+   * and rate limits stay live.
+   */
+  readonly signIn: SignInConfig | null;
   readonly limits: {
     readonly ipPerMinute: number;
     readonly publicIpPerMinute: number;
@@ -69,62 +78,108 @@ function appOrigin(env: Env, mode: RuntimeEnv): string {
   return raw;
 }
 
+/** The login role a connection URL names, or null when it is not a PostgreSQL URL with one. */
+function urlUser(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;
+    const user = decodeURIComponent(url.username);
+    return user === "" ? null : user;
+  } catch {
+    return null;
+  }
+}
+
+function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): string | null {
+  const raw = env.DATABASE_URL_AUTH;
+  const unset = raw === undefined || raw === "";
+  if (mode === "development" && (unset || raw === databaseUrl)) {
+    // One URL: the pool sets the role through `options`, which an `options` in the URL would
+    // silently replace (pg merges the parsed URL over the explicit settings).
+    if (/[?&]options=/i.test(databaseUrl))
+      throw new AuthConfigError(
+        "DATABASE_URL must not carry options when DATABASE_URL_AUTH is not set",
+      );
+    return null;
+  }
+  if (unset) throw new AuthConfigError("DATABASE_URL_AUTH is required");
+  const user = urlUser(raw);
+  if (user === null)
+    throw new AuthConfigError("DATABASE_URL_AUTH must be a postgres:// URL that names a role");
+  // ADR-005a: the sign-in functions run as another login role. Compared by role, not as text:
+  // the same role spelled `postgresql://`, with a port or a parameter is still the same role.
+  if (raw === databaseUrl || user === urlUser(databaseUrl))
+    throw new AuthConfigError("DATABASE_URL_AUTH must name another role than DATABASE_URL");
+  return raw;
+}
+
+function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig | null {
+  const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
+  if (enabled !== "true" && enabled !== "false")
+    throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true or false");
+  if (enabled === "false") return null;
+
+  const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
+  if (check !== "fake" && check !== "turnstile")
+    throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK must be turnstile or fake");
+  // ADR-005 §2.6: the fake joins the development-only list.
+  if (check === "fake" && mode !== "development")
+    throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK=fake is allowed only in development");
+
+  const provider = env.LEVYRAIL_EMAIL_PROVIDER;
+  if (provider !== "fake" && provider !== "console")
+    throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER must be set to a known provider");
+  // ADR-005 §2.13 and deploy-spec §4: both are development tools (one prints sign-in links, the
+  // other sends nothing). Until a real provider exists, a deployed API sets
+  // LEVYRAIL_SIGNUPS_ENABLED=false.
+  if (mode !== "development")
+    throw new AuthConfigError(
+      `LEVYRAIL_EMAIL_PROVIDER=${provider} is allowed only in development (or set LEVYRAIL_SIGNUPS_ENABLED=false)`,
+    );
+
+  const origin = appOrigin(env, mode);
+  const humanCheck: SignInConfig["humanCheck"] =
+    check === "fake"
+      ? { kind: "fake" }
+      : {
+          kind: "turnstile",
+          secret: secret(env, "LEVYRAIL_TURNSTILE_SECRET"),
+          hostname: new URL(origin).hostname,
+        };
+
+  return {
+    authDatabaseUrl: authDatabaseUrl(env, mode, databaseUrl),
+    appOrigin: origin,
+    email: { provider },
+    humanCheck,
+  };
+}
+
 /**
  * Reads and checks the sign-in settings. `mode` is the checked `LEVYRAIL_ENV`.
  *
- * Refused, by environment:
- * - any: a missing or short `LEVYRAIL_SESSION_SECRET` / `LEVYRAIL_IP_HASH_KEY`; the two being the
- *   same value (one leak must not open both); a bad origin or limit;
- * - outside development: `DATABASE_URL_AUTH` missing or equal to `DATABASE_URL` (ADR-005a: the
- *   sign-in functions run as another database role); the `console` e-mail sender (it prints
- *   sign-in links);
- * - production: the `fake` e-mail sender and the `fake` human check (staging may use both until
- *   the founder supplies a provider and Turnstile keys, ADR-005 §2.7).
+ * Refused:
+ * - any environment: a missing or short `LEVYRAIL_SESSION_SECRET` / `LEVYRAIL_IP_HASH_KEY`; the
+ *   two being the same value (one leak must not open both); a bad limit;
+ * - outside development: `LEVYRAIL_TRUSTED_PROXY_HOPS` not set (behind a proxy the default 0
+ *   would count every client as the proxy: one shared limit; the operator states it);
+ * - with sign-in enabled (the default): a bad origin; a missing or short Turnstile secret; and
+ *   outside development the `fake` and `console` e-mail senders, the `fake` human check, and a
+ *   `DATABASE_URL_AUTH` that is missing or names the role of `DATABASE_URL` (ADR-005a).
  */
 export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string): AuthConfig {
   const sessionSecret = secret(env, "LEVYRAIL_SESSION_SECRET");
   const ipHashKey = secret(env, "LEVYRAIL_IP_HASH_KEY");
   if (sessionSecret === ipHashKey)
     throw new AuthConfigError("LEVYRAIL_IP_HASH_KEY must differ from LEVYRAIL_SESSION_SECRET");
-
-  const authUrl = env.DATABASE_URL_AUTH;
-  if (mode !== "development") {
-    if (authUrl === undefined || authUrl === "")
-      throw new AuthConfigError("DATABASE_URL_AUTH is required");
-    if (authUrl === databaseUrl)
-      throw new AuthConfigError("DATABASE_URL_AUTH must differ from DATABASE_URL");
-  }
-
-  const provider = env.LEVYRAIL_EMAIL_PROVIDER;
-  if (provider !== "fake" && provider !== "console")
-    throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER must be set to a known provider");
-  if (provider === "console" && mode !== "development")
-    throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development");
-  if (provider === "fake" && mode === "production")
-    throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER=fake is not allowed in production");
-
-  const origin = appOrigin(env, mode);
-  const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
-  let humanCheck: AuthConfig["humanCheck"];
-  if (check === "fake") {
-    if (mode === "production")
-      throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK=fake is not allowed in production");
-    humanCheck = { kind: "fake" };
-  } else if (check === "turnstile") {
-    const turnstile = env.LEVYRAIL_TURNSTILE_SECRET;
-    if (turnstile === undefined || turnstile.length < 16)
-      throw new AuthConfigError("LEVYRAIL_TURNSTILE_SECRET is required");
-    humanCheck = { kind: "turnstile", secret: turnstile, hostname: new URL(origin).hostname };
-  } else throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK must be turnstile or fake");
+  if (mode !== "development" && env.LEVYRAIL_TRUSTED_PROXY_HOPS === undefined)
+    throw new AuthConfigError("LEVYRAIL_TRUSTED_PROXY_HOPS must be set (0 when no proxy)");
 
   return {
-    authDatabaseUrl: authUrl === undefined || authUrl === "" ? null : authUrl,
     sessionSecret,
     ipHashKey,
-    appOrigin: origin,
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
-    email: { provider },
-    humanCheck,
+    signIn: signIn(env, mode, databaseUrl),
     limits: {
       ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
