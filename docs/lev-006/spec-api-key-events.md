@@ -115,3 +115,28 @@ maxLiveKeys: number }`. Both or neither (one type), so a caller cannot name a cr
    an empty string.
 2. Whether the revoke route lets an agency user revoke a client's key (the database allows it,
    as before).
+
+## 8. Notes from the independent review of the code (no behaviour change)
+
+- **Not a boundary against the app role.** The app role names the limit and may insert a key
+  without a creator, so the limit and the attribution hold for honest API code only. They are a
+  product rule (ADR-005 §2.9), not a security control; tenant isolation does not depend on them.
+- **Same-org checks are inline and stricter than `check_refs_same_org`:** creator and revoker are
+  users of the key's own org, with no exception for a parent agency. So an agency's revocation
+  of a client's key carries no revoker (open point 2 of §7 decides whether the route offers it;
+  if it does, the revoker rule is widened in a later migration).
+- **READ COMMITTED only** for a key with a creator (REPEATABLE READ and SERIALIZABLE are refused):
+  the count must see keys committed since the transaction began.
+- **Lock order:** the `organizations` row, then `api_keys` rows. A transaction that creates a key
+  with a creator and also revokes a key must create first.
+- **Event times** are `created_at` and `revoked_at` of the key, which the API supplies (as for
+  `api_key_events` since 0011). A key inserted already revoked (scripts only) gets its
+  `api_key_created` event and no `api_key_revoked` event.
+- **Follow-up from the C4 review of #344 (not done in 0033):** for an audit trail the database
+  clock is the stronger source. A later migration may write `clock_timestamp()` into
+  `auth_events.occurred_at` for key events and keep the caller's `at` for `api_keys.revoked_at`
+  only. Until then `occurred_at` equals `created_at` / `revoked_at` as described above.
+- **For the routes (C2), also from that review:** the limit and the actor are recorded only when
+  the route passes `createdBy` / `revokedByUserId`. The route tests must show that every key
+  made through `POST /v1/api-keys` carries the session's user, that the key over the limit is
+  `409 key_limit_reached`, and that a revocation through the route names the session's user.
