@@ -73,6 +73,9 @@ async function call(
   // (until issue #351 flips the document, the read of an action is held to the status of the spec)
   const component =
     schema ??
+    (method === "GET" && template === "/v1/actions/{id}/receipt" && res.ok
+      ? "ActionReceiptV1"
+      : undefined) ??
     (method === "GET" && template === "/v1/actions/{id}" && res.ok ? "ActionStatusV1" : undefined);
   const pointer =
     component === undefined
@@ -558,5 +561,255 @@ describe("the faults it can be told to make, for the retry rule of spec §1.8", 
     ).rejects.toThrow();
     // the faults were used up: the next request is answered
     await call("GET", "/v1/usage", "/v1/usage", AGENT, undefined, undefined, 200);
+  });
+});
+
+describe("the receipt at every stage of the sample workflow", () => {
+  const receipt = (id: string, key = AGENT) =>
+    call(
+      "GET",
+      "/v1/actions/{id}/receipt",
+      `/v1/actions/${id}/receipt`,
+      key,
+      undefined,
+      undefined,
+      200,
+    );
+  const line = (r: Answer) => (r.body.cost as { lines: Record<string, unknown>[] }).lines[0] ?? {};
+
+  it("holds the money while it waits and while it runs, and settles it at the report", async () => {
+    const p = await call(
+      "POST",
+      "/v1/actions",
+      "/v1/actions",
+      AGENT,
+      PROPOSAL("receipt"),
+      KEY("rc1"),
+      201,
+    );
+    const id = p.body.action_id as string;
+    const hash = p.body.snapshot_hash as string;
+
+    let r = await receipt(id);
+    expect(r.body.receipt_id).toBe(`rcpt_${id}`);
+    expect((r.body.authorization as { status: string }).status).toBe("PENDING");
+    expect(line(r).cost_status).toBe("RESERVED");
+    expect(r.body.evidence_level).toBeNull();
+    expect((r.body.cost as { total: unknown }).total).toEqual({
+      state: "pending",
+      known_micros: "0",
+    }); // never 0
+
+    await call(
+      "POST",
+      "/v1/approvals/{action_id}/decision",
+      `/v1/approvals/${id}/decision`,
+      HUMAN,
+      { decision: "approve", snapshot_hash: hash },
+      undefined,
+      201,
+    );
+    r = await receipt(id);
+    expect((r.body.authorization as { approval: { decision: string } }).approval.decision).toBe(
+      "approve",
+    );
+
+    const token = await call(
+      "POST",
+      "/v1/actions/{id}/execution-token",
+      `/v1/actions/${id}/execution-token`,
+      AGENT,
+      undefined,
+      KEY("rc2"),
+      201,
+    );
+    r = await receipt(id);
+    expect(line(r).cost_status).toBe("PENDING");
+    expect((r.body.execution as { token: { state: string } }).token.state).toBe("live");
+
+    await call(
+      "POST",
+      "/v1/actions/{id}/result",
+      `/v1/actions/${id}/result`,
+      AGENT,
+      {
+        execution_token: token.body.execution_token,
+        outcome: "succeeded",
+        cost: {
+          state: "reported",
+          items: [
+            { provider_id: "stripe", provider_request_id: "req_receipt", amount_micros: "8341" },
+          ],
+        },
+      },
+      KEY("rc3"),
+      201,
+    );
+    r = await receipt(id);
+    expect(r.body.evidence_level).toBe("self_reported"); // the customer's word, not verified
+    expect(line(r).cost_status).toBe("METERED");
+    expect((r.body.cost as { total: unknown }).total).toEqual({
+      state: "known",
+      amount_micros: "8341",
+    });
+    expect((r.body.execution as { token: { state: string } }).token.state).toBe("redeemed");
+    expect((r.body.events as { seq: number }[]).map((e) => e.seq)).toEqual([1, 2, 3]);
+  });
+
+  it("shows a cost that was not reported as pending, and a withdrawn action as released", async () => {
+    const p = await call(
+      "POST",
+      "/v1/actions",
+      "/v1/actions",
+      OTHER_AGENT,
+      PROPOSAL("unknown cost"),
+      KEY("rc4"),
+      201,
+    );
+    const id = p.body.action_id as string;
+    await call(
+      "POST",
+      "/v1/approvals/{action_id}/decision",
+      `/v1/approvals/${id}/decision`,
+      HUMAN,
+      { decision: "approve", snapshot_hash: p.body.snapshot_hash },
+      undefined,
+      201,
+    );
+    const t = await call(
+      "POST",
+      "/v1/actions/{id}/execution-token",
+      `/v1/actions/${id}/execution-token`,
+      OTHER_AGENT,
+      undefined,
+      KEY("rc5"),
+      201,
+    );
+    await call(
+      "POST",
+      "/v1/actions/{id}/result",
+      `/v1/actions/${id}/result`,
+      OTHER_AGENT,
+      { execution_token: t.body.execution_token, outcome: "unknown", cost: { state: "unknown" } },
+      KEY("rc6"),
+      201,
+    );
+    const r = await receipt(id, OTHER_AGENT);
+    expect(r.body.execution).toMatchObject({ status: "UNKNOWN", closed_at: null });
+    expect(line(r).cost_status).toBe("PENDING");
+    expect((r.body.cost as { total: unknown }).total).toEqual({
+      state: "pending",
+      known_micros: "0",
+    });
+
+    const w = await call(
+      "POST",
+      "/v1/actions",
+      "/v1/actions",
+      OTHER_AGENT,
+      PROPOSAL("withdrawn"),
+      KEY("rc7"),
+      201,
+    );
+    const wid = w.body.action_id as string;
+    await call(
+      "POST",
+      "/v1/actions/{id}/cancel",
+      `/v1/actions/${wid}/cancel`,
+      OTHER_AGENT,
+      undefined,
+      undefined,
+      200,
+    );
+    const cancelled = await receipt(wid, OTHER_AGENT);
+    expect(line(cancelled).cost_status).toBe("RELEASED");
+    expect((cancelled.body.authorization as { status: string }).status).toBe("CANCELLED");
+
+    const rej = await call(
+      "POST",
+      "/v1/actions",
+      "/v1/actions",
+      OTHER_AGENT,
+      PROPOSAL("rejected"),
+      KEY("rc8"),
+      201,
+    );
+    const rid = rej.body.action_id as string;
+    await call(
+      "POST",
+      "/v1/approvals/{action_id}/decision",
+      `/v1/approvals/${rid}/decision`,
+      HUMAN,
+      { decision: "reject", snapshot_hash: rej.body.snapshot_hash },
+      undefined,
+      201,
+    );
+    const rejected = await receipt(rid, OTHER_AGENT);
+    expect((rejected.body.authorization as { status: string }).status).toBe("REJECTED");
+    expect(line(rejected).cost_status).toBe("RELEASED");
+  });
+
+  it("is the policy's decision for an ALLOW and a DENY, with the rule that decided it", async () => {
+    for (const decision of ["ALLOW", "DENY"] as const) {
+      const m = new MockLevyrail({ decision });
+      const base = await m.start();
+      try {
+        const p = await fetch(`${base}/v1/actions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${AGENT}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": KEY("p"),
+          },
+          body: JSON.stringify(PROPOSAL(decision)),
+        });
+        const id = ((await p.json()) as { action_id: string }).action_id;
+        const res = await fetch(`${base}/v1/actions/${id}/receipt`, {
+          headers: { Authorization: `Bearer ${AGENT}` },
+        });
+        const r = (await res.json()) as {
+          policy: { decision: string; matched_rules: string[] };
+          authorization: { status: string; approval: unknown };
+          events: unknown[];
+        };
+        const validate = ajv.compile({ $ref: "openapi#/components/schemas/ActionReceiptV1" });
+        expect(validate(r), JSON.stringify(validate.errors)).toBe(true);
+        expect(r.policy.matched_rules).toHaveLength(1);
+        expect(r.authorization.approval).toBeNull(); // decided without a person
+        expect(r.authorization.status).toBe(decision === "ALLOW" ? "AUTHORIZED" : "DENIED");
+        expect(r.events).toHaveLength(1);
+      } finally {
+        await m.stop();
+      }
+    }
+  });
+});
+
+describe("the control routes, for a client in another language", () => {
+  it("spoil the next request that matches, and report what was sent without counting themselves", async () => {
+    const inject = await fetch(`${url}/__mock/inject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ match: "GET /v1/usage", fault: "503", times: 1 }),
+    });
+    expect(inject.status).toBe(204);
+    const spoiled = await fetch(`${url}/v1/usage`, {
+      headers: { Authorization: `Bearer ${AGENT}` },
+    });
+    expect(spoiled.status).toBe(503);
+    const fine = await fetch(`${url}/v1/usage`, { headers: { Authorization: `Bearer ${AGENT}` } });
+    expect(fine.status).toBe(200);
+    const seen = (await (await fetch(`${url}/__mock/requests`)).json()) as {
+      method: string;
+      path: string;
+    }[];
+    expect(seen.filter((r) => r.path === "/v1/usage").length).toBeGreaterThanOrEqual(2);
+    expect(seen.some((r) => r.path.startsWith("/__mock/"))).toBe(false);
+    const bad = await fetch(`${url}/__mock/inject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fault: "boom" }),
+    });
+    expect(bad.status).toBe(400);
   });
 });
