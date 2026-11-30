@@ -942,6 +942,8 @@ export interface components {
             decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
             matched_rules: string[];
             document_hash: string;
+            /** @constant */
+            reason?: "policy_unreadable";
           };
       authorization: {
         /** @enum {string} */
@@ -1000,6 +1002,7 @@ export interface components {
       verification: {
         /** @enum {string} */
         status: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
+        planned_checks: string[];
         results: (
           | {
               /** Format: uuid */
@@ -1108,6 +1111,7 @@ export interface components {
                       | "http_error"
                       | "transport"
                       | "invalid_url"
+                      | "unrecognised"
                     )
                   | null;
               };
