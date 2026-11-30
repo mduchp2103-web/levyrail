@@ -908,6 +908,8 @@ export interface components {
                 decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
                 matched_rules: string[];
                 document_hash: string;
+                /** @constant */
+                reason?: "policy_unreadable";
             };
             authorization: {
                 /** @enum {string} */
@@ -959,6 +961,7 @@ export interface components {
             verification: {
                 /** @enum {string} */
                 status: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
+                planned_checks: string[];
                 results: ({
                     /** Format: uuid */
                     result_id: string;
@@ -1041,7 +1044,7 @@ export interface components {
                             body_contains: boolean | null;
                             body_sha256: boolean | null;
                         };
-                        error: ("blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url") | null;
+                        error: ("blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url" | "unrecognised") | null;
                     };
                 })[];
             };
