@@ -26,6 +26,31 @@ export interface ApiKeyOptions {
   readonly agentId?: string;
   /** Make a human key (approver). */
   readonly userId?: string;
+  /**
+   * The person creating the key through the product (ADR-005 §2.9), with the limit of live keys
+   * of the org from the API's configuration. Both or neither: a key with a creator is always
+   * counted. The key is created in the org of the transaction (`withOrg(orgId)`), and a human
+   * key (`userId`) must be the creator's own.
+   */
+  readonly createdBy?: { readonly userId: string; readonly maxLiveKeys: number };
+}
+
+/** The org already has `maxLiveKeys` unrevoked keys (the route answers `409 key_limit_reached`). */
+export class ApiKeyLimitError extends Error {
+  override readonly name = "ApiKeyLimitError";
+  constructor(options?: { cause?: unknown }) {
+    super("the organization has reached its limit of live API keys", options);
+  }
+}
+
+/** SQLSTATE raised by the database when the limit of live keys is reached (migration 0033). */
+export const KEY_LIMIT_SQLSTATE = "LRK01";
+
+function hasSqlState(e: unknown, code: string): boolean {
+  for (let x: unknown = e, depth = 0; x instanceof Error && depth < 8; x = x.cause, depth++) {
+    if ((x as { code?: unknown }).code === code) return true;
+  }
+  return false;
 }
 
 function pepperOf(o: ApiKeyOptions | undefined): string {
@@ -60,17 +85,33 @@ export async function createApiKey(
   const suffix = Array.from(bytes, (b) => BASE36[b % 36]).join("");
   const prefix = `lr_${options?.mode ?? "test"}_${suffix}`;
   const secret = randomBytes(32).toString("base64url");
-  const [row] = await db
-    .insert(apiKeys)
-    .values({
-      orgId,
-      prefix,
-      secretHash: hashSecret(pepper, secret),
-      scopes: unique,
-      agentId: options?.agentId ?? null,
-      userId: options?.userId ?? null,
-    })
-    .returning({ id: apiKeys.id });
+  const createdBy = options?.createdBy;
+  if (createdBy !== undefined) {
+    const max = createdBy.maxLiveKeys;
+    if (!Number.isInteger(max) || max < 1 || max > 1000) {
+      throw new RangeError("maxLiveKeys must be an integer from 1 to 1000");
+    }
+    // Transaction-local: the insert trigger refuses a key with a creator when this is missing.
+    await db.execute(sql`select set_config('levyrail.max_live_keys', ${String(max)}, true)`);
+  }
+  let row: { id: string } | undefined;
+  try {
+    [row] = await db
+      .insert(apiKeys)
+      .values({
+        orgId,
+        prefix,
+        secretHash: hashSecret(pepper, secret),
+        scopes: unique,
+        agentId: options?.agentId ?? null,
+        userId: options?.userId ?? null,
+        createdByUserId: createdBy?.userId ?? null,
+      })
+      .returning({ id: apiKeys.id });
+  } catch (e) {
+    if (hasSqlState(e, KEY_LIMIT_SQLSTATE)) throw new ApiKeyLimitError({ cause: e });
+    throw e;
+  }
   if (row === undefined) throw new Error("api key insert returned no row");
   return { id: row.id, prefix, key: `${prefix}_${secret}` };
 }
@@ -131,14 +172,19 @@ export async function verifyApiKey(
   };
 }
 
-/** Revokes a key of an org the caller may see (logged in api_key_events). */
+/**
+ * Revokes a key of an org the caller may see. Logged in api_key_events and, with the person who
+ * revokes (`revokedByUserId`, a user of the key's org), in auth_events, in the same transaction.
+ */
 export async function revokeApiKey(
   db: Db,
   keyId: string,
   at: Date = new Date(),
+  options?: { readonly revokedByUserId?: string },
 ): Promise<"revoked" | "already_revoked"> {
+  const by = options?.revokedByUserId ?? null;
   const result: unknown = await db.execute(
-    sql`select revoke_api_key(${keyId}::uuid, ${at.toISOString()}::timestamptz) as outcome`,
+    sql`select revoke_api_key(${keyId}::uuid, ${at.toISOString()}::timestamptz, ${by}::uuid) as outcome`,
   );
   const outcome = (result as { rows: { outcome: "revoked" | "already_revoked" }[] }).rows[0]
     ?.outcome;
