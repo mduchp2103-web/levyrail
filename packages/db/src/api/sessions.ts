@@ -65,6 +65,24 @@ export async function resolveSession(
 }
 
 /**
+ * The e-mail address of the person of an active session, for `GET /v1/session` (#191). Same
+ * credential as `resolveSession` (id and hash of the secret). `null` for anything that is not an
+ * active session on the database clock: wrong hash, unknown id, expired, revoked, person deleted.
+ * Call it as its own statement on the pool (READ COMMITTED) like `resolveSession`: inside an older
+ * REPEATABLE READ snapshot it would not see a revocation committed since. A `null` after an
+ * active `resolveSession` means the session ended in between and is answered `401`. `id` must
+ * already be a uuid (the cookie's signature is checked first); a malformed id is a database
+ * error, not `null`.
+ */
+export async function sessionEmail(db: Db, id: string, secretHash: string): Promise<string | null> {
+  const [r] = await rows<{ email: string | null }>(
+    db,
+    sql`select session_email(${id}::uuid, ${secretHash}) as email`,
+  );
+  return r?.email ?? null;
+}
+
+/**
  * Ends a session of the org of this transaction and records `signed_out` with it. Run it under
  * `withOrg(orgId of the resolved session)`. False when there was nothing to end (unknown id,
  * another org's session, already revoked): the sign-out route answers `204` either way.
