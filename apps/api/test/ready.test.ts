@@ -5,7 +5,7 @@ import type { Db } from "@levyrail/db";
 import { workerHeartbeat } from "@levyrail/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/index.js";
-import { buildMigrationHash } from "../src/ready.js";
+import { buildMigration, buildMigrationHash } from "../src/ready.js";
 import { PEPPER, setupActions } from "./actions-harness.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
@@ -140,6 +140,40 @@ describe("GET /ready", () => {
     const text = await (await appWith(t.db).request("/ready")).text();
     expect(text).not.toContain("abc1234");
     expect(JSON.parse(text)).toMatchObject({ status: "ready" });
+  });
+
+  // Issue #273 (C7): a rollback to an older SHA must become ready on a database that is ahead.
+  describe("database ahead of or behind the build", () => {
+    const build = buildMigration();
+    const older = { hash: "1".repeat(64), createdAt: build.createdAt - 1000n };
+    const newer = { hash: "2".repeat(64), createdAt: build.createdAt + 1000n };
+    const withBuild = (expectedMigration: { hash: string; createdAt: bigint }) =>
+      createApp({ db: t.db, apiKey: { pepper: PEPPER }, expectedMigration });
+
+    it("equal → 200, schema current", async () => {
+      const res = await withBuild(build).request("/ready");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Levyrail-Schema")).toBe("current");
+      expect(await res.json()).toMatchObject({ status: "ready" });
+    });
+    it("the database is ahead of the build (a rolled-back release) → 200, schema ahead", async () => {
+      const res = await withBuild(older).request("/ready");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Levyrail-Schema")).toBe("ahead");
+      expect(await res.json()).toMatchObject({ status: "ready" });
+    });
+    it("the database is behind the build (migration not run yet) → 503 schema", async () => {
+      const res = await withBuild(newer).request("/ready");
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
+    });
+    it("same migration time but another hash (a different history) → 503 schema", async () => {
+      const res = await withBuild({ hash: "3".repeat(64), createdAt: build.createdAt }).request(
+        "/ready",
+      );
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
+    });
   });
 
   it("the build's migration hash is a SHA-256 of the newest migration file", () => {
