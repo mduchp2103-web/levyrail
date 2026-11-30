@@ -1797,6 +1797,12 @@ export const actions = pgTable(
      */
     policyVersion: integer("policy_version"),
     policyDecision: text("policy_decision").notNull().default("REQUIRE_APPROVAL"),
+    /**
+     * The checks of the adapter's verification plan for the approved snapshot (LEV-013 §5a), in
+     * order. Set at insert, never changed. Empty: this action cannot be verified. Null: the
+     * rule of 0015 (the two WordPress checks), which is every row from before this column.
+     */
+    plannedChecks: text("planned_checks").array(),
     // The four CMS columns are set for `cms_post` and null for `generic`.
     siteId: uuid("site_id").references(() => cmsSites.id),
     postId: text("post_id"),
@@ -1820,6 +1826,16 @@ export const actions = pgTable(
     oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
     oneOf("actions", t.evidenceLevel, "evidence_level", EVIDENCE_LEVELS),
     oneOf("actions", t.policyDecision, "policy_decision", POLICY_DECISIONS),
+    // At most 8 names, each a check name (ADR-006 §2.6), no NULL element. Duplicates are
+    // refused by the insert trigger (a CHECK cannot count distinct elements).
+    check(
+      "actions_planned_checks_valid",
+      sql`${t.plannedChecks} IS NULL OR (cardinality(${t.plannedChecks}) <= 8
+        AND array_position(${t.plannedChecks}, NULL) IS NULL
+        AND strpos(array_to_string(${t.plannedChecks}, '|'), ',') = 0
+        AND (cardinality(${t.plannedChecks}) = 0
+          OR array_to_string(${t.plannedChecks}, ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))`,
+    ),
     // An ALLOW or DENY always names the version that produced it.
     check(
       "actions_policy_decision_needs_version",
