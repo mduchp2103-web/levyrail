@@ -55,9 +55,11 @@ export function ApiKeys({ api }: { api: Api }) {
           ? "No clear answer arrived, so a key may have been created. Check the list below and revoke any key you do not recognise."
           : code === "key_limit_reached"
             ? "This workspace has the maximum number of live keys. Revoke one first."
-            : code === "validation_failed"
-              ? "The agent name may hold letters, digits, dot, underscore and hyphen (at most 63 characters, starting with a letter or digit)."
-              : `The key was not created (${code}).`,
+            : code === "validation_failed" && body.kind === "human"
+              ? "The human key was not created: the API refused the request (validation_failed). Human keys may not be available in this workspace yet."
+              : code === "validation_failed"
+                ? "The agent name may hold letters, digits, dot, underscore and hyphen (at most 63 characters, starting with a letter or digit)."
+                : `The key was not created (${code}).`,
       );
     }
     await reload();
