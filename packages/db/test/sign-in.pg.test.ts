@@ -441,10 +441,14 @@ describePg("sign-in with a magic link (0032, real Postgres)", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let firstResult: Awaited<ReturnType<typeof signIn>> = null;
+    const state: { done: boolean; result: Awaited<ReturnType<typeof signIn>> } = {
+      done: false,
+      result: null,
+    };
     const first = auth
       .transaction(async (tx) => {
-        firstResult = await signInWithMagicLink(tx, input(t1));
+        state.result = await signInWithMagicLink(tx, input(t1));
+        state.done = true;
         await held;
         if (finish === "rollback") throw new Error("rollback");
       })
@@ -452,8 +456,7 @@ describePg("sign-in with a magic link (0032, real Postgres)", () => {
         if (!(e instanceof Error) || e.message !== "rollback") throw e;
       });
     // Wait until the first transaction has done its work, then start the second.
-    for (let i = 0; i < 200 && firstResult === null; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 200 && !state.done; i++) await new Promise((r) => setTimeout(r, 10));
     const second = signIn(t2);
     // The second call must really be waiting on a lock before the first one ends.
     let waiting = false;
@@ -470,7 +473,7 @@ describePg("sign-in with a magic link (0032, real Postgres)", () => {
     expect(waiting).toBe(true);
     release?.();
     await first;
-    return { first: firstResult as Awaited<ReturnType<typeof signIn>>, second: await second };
+    return { first: state.result, second: await second };
   };
   const accountsOf = async (email: string) =>
     Number(
