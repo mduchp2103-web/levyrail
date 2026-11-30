@@ -53,9 +53,16 @@ describe("infra/docker/*.Dockerfile", () => {
       });
 
       it("installs production dependencies of its own package and tsx, from the lockfile", () => {
-        expect(install?.lines).toContain(
-          `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "@levyrail/infra"`,
-        );
+        const lines = install?.lines ?? [];
+        const at = lines.findIndex((l) => l.startsWith("RUN pnpm install"));
+        const base = `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "@levyrail/infra"`;
+        if (name === "tools") {
+          // The image carries the scripts of infra/ it runs, not its tests, images or backup scripts.
+          expect(lines[at]).toBe(`${base} \\`);
+          expect(lines[at + 1]).toBe(
+            "&& rm -rf infra/test infra/docker infra/backup infra/landing",
+          );
+        } else expect(lines[at]).toBe(base);
         expect((JSON.parse(read(`apps/${app}/package.json`)) as { name: string }).name).toBe(pkg);
         // tsx is a dependency of the infra package at the version the lockfile resolves for the root
         // devDependency (so the build runs what CI tested), and no image installs it on its own.

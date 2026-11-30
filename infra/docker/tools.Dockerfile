@@ -18,7 +18,8 @@ ENV CI=true
 RUN npm install --global --no-fund --no-audit pnpm@${PNPM_VERSION}
 WORKDIR /app
 COPY . .
-RUN pnpm install --frozen-lockfile --prod --filter "@levyrail/migrate..." --filter "@levyrail/infra"
+RUN pnpm install --frozen-lockfile --prod --filter "@levyrail/migrate..." --filter "@levyrail/infra" \
+    && rm -rf infra/test infra/docker infra/backup infra/landing
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production

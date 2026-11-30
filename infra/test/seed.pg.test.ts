@@ -3,14 +3,25 @@
 // runtime role sees one tenant at a time through row-level security. The database is migrated by the
 // real migration job first. The manifest used here is the real one plus a second site on the second
 // tenant, so two tenants and two sites are always in play (rule 16).
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMigrateConfig } from "../../apps/migrate/src/config.js";
 import { runMigrations } from "../../apps/migrate/src/main.js";
-import { SeedError, main, parseManifest, seed, seedDiagnostic, uuidV5 } from "../seed/seed.js";
+import {
+  SeedError,
+  isMain,
+  main,
+  normalizeSiteUrl,
+  parseManifest,
+  seed,
+  seedDiagnostic,
+  uuidV5,
+} from "../seed/seed.js";
 
 const adminUrl = process.env.DATABASE_URL;
 const suffix = randomBytes(5).toString("hex");
@@ -72,6 +83,13 @@ const counts = () =>
       );
     return out;
   });
+const countWhere = (where: string) =>
+  owner(async (c) =>
+    Number(
+      (await c.query<{ n: string }>(`select count(*)::text as n from organizations where ${where}`))
+        .rows[0]?.n,
+    ),
+  );
 const run = (m = manifest, e: Record<string, string | undefined> = env) =>
   owner((c) => seed(c, m, e));
 
@@ -135,6 +153,185 @@ describe("manifest and ids (no database)", () => {
       expect(() => parseManifest(JSON.stringify(m)), name).toThrow(pattern);
     }
     expect(() => parseManifest("{not json")).toThrow(SeedError);
+  });
+});
+
+describe("manifest rules that keep tenants and resources apart (no database)", () => {
+  const base = () => structuredClone(shipped) as unknown as { tenants: Record<string, unknown>[] };
+  const withSite = (m: ReturnType<typeof base>, tenant: number, site: Record<string, unknown>) => {
+    (m.tenants[tenant] as { sites: unknown[] }).sites = [site];
+    return m;
+  };
+  const blog = (over: Record<string, unknown> = {}) => ({
+    key: "blog",
+    urlEnv: "LEVYRAIL_DEMO_BLOG_URL",
+    draftsEnv: "LEVYRAIL_DEMO_BLOG_DRAFTS",
+    credentialRef: "WP_EUROVN_BLOG",
+    ...over,
+  });
+
+  it("refuses to share a credential reference or a variable between two tenants, or twice in one", () => {
+    for (const [name, mutate, pattern] of [
+      [
+        "same credentialRef in two tenants",
+        (m: ReturnType<typeof base>) =>
+          withSite(
+            m,
+            1,
+            blog({
+              key: "shop",
+              urlEnv: "LEVYRAIL_DEMO_SHOP_URL",
+              draftsEnv: "LEVYRAIL_DEMO_SHOP_DRAFTS",
+            }),
+          ),
+        /credentialRef WP_EUROVN_BLOG is already used/,
+      ],
+      [
+        "same address variable in two tenants",
+        (m: ReturnType<typeof base>) =>
+          withSite(m, 1, blog({ key: "shop", credentialRef: "WP_SAMPLE_SHOP" })),
+        /variable LEVYRAIL_DEMO_BLOG_URL is already used/,
+      ],
+      [
+        "address and drafts in one variable",
+        (m: ReturnType<typeof base>) =>
+          withSite(m, 0, blog({ draftsEnv: "LEVYRAIL_DEMO_BLOG_URL" })),
+        /two different LEVYRAIL_\* variable names/,
+      ],
+      [
+        "two sites with one key",
+        (m: ReturnType<typeof base>) => {
+          (m.tenants[0] as { sites: unknown[] }).sites = [
+            blog(),
+            blog({ urlEnv: "LEVYRAIL_A", draftsEnv: "LEVYRAIL_B", credentialRef: "OTHER" }),
+          ];
+        },
+        /unique lower-case key/,
+      ],
+    ] as const) {
+      const m = base();
+      mutate(m);
+      expect(() => parseManifest(JSON.stringify(m)), name).toThrow(pattern);
+    }
+  });
+
+  it("refuses odd names and a manifest that is not made of objects", () => {
+    for (const [name, mutate] of [
+      [
+        "agent with capitals",
+        (m: ReturnType<typeof base>) => {
+          (m.tenants[0] as { agents: string[] }).agents = ["Agent One"];
+        },
+      ],
+      [
+        "duplicate agent",
+        (m: ReturnType<typeof base>) => {
+          (m.tenants[0] as { agents: string[] }).agents = ["a-1", "a-1"];
+        },
+      ],
+      [
+        "display name with a newline",
+        (m: ReturnType<typeof base>) => {
+          (m.tenants[0] as { client: { name: string } }).client.name = "Eu\nroVN";
+        },
+      ],
+      [
+        "client name with surrounding spaces",
+        (m: ReturnType<typeof base>) => {
+          (m.tenants[0] as { client: { name: string } }).client.name = " EuroVN";
+        },
+      ],
+      [
+        "a null tenant",
+        (m: ReturnType<typeof base>) => {
+          (m.tenants as unknown[])[0] = null;
+        },
+      ],
+    ] as const) {
+      const m = base();
+      mutate(m);
+      expect(() => parseManifest(JSON.stringify(m)), name).toThrow(SeedError);
+    }
+    for (const doc of ["null", "[]", '{"version":1}', '{"version":1,"tenants":{}}'])
+      expect(() => parseManifest(doc), doc).toThrow(SeedError);
+  });
+});
+
+describe("one canonical address per site (no database)", () => {
+  it("stores one spelling for the spellings of one site", () => {
+    for (const [raw, canonical] of [
+      ["https://blog.demo.example.test", "https://blog.demo.example.test"],
+      ["https://blog.demo.example.test/", "https://blog.demo.example.test"],
+      ["https://Blog.Demo.EXAMPLE.test", "https://blog.demo.example.test"],
+      ["https://blog.demo.example.test:443", "https://blog.demo.example.test"],
+      ["https://blog.demo.example.test:443/", "https://blog.demo.example.test"],
+      ["https://blog.demo.example.test:8443/wp/", "https://blog.demo.example.test:8443/wp"],
+      ["https://shop.demo.example.test/wp//", "https://shop.demo.example.test/wp"],
+    ] as const)
+      expect(normalizeSiteUrl(raw, "LEVYRAIL_X"), raw).toBe(canonical);
+  });
+
+  it("refuses what it cannot make canonical, naming the variable and never the value", () => {
+    for (const raw of [
+      "http://blog.demo.example.test",
+      "https://u:pw-canary@blog.demo.example.test",
+      "https://blog.demo.example.test?x=1",
+      "https://blog.demo.example.test#frag",
+      "https://blog%2Edemo.example.test",
+      "https://blog.demo.example.test/a/../b",
+      "https://blog.demo.example.test/./a",
+      "https://blog.demo.example.test/%2e%2e/a",
+      "https://blog.demo.example.test\\evil",
+      "https://",
+      "",
+    ]) {
+      let message = "no error";
+      try {
+        normalizeSiteUrl(raw, "LEVYRAIL_DEMO_BLOG_URL");
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect([raw, message]).toEqual([
+        raw,
+        expect.stringContaining("LEVYRAIL_DEMO_BLOG_URL must be an https URL"),
+      ]);
+      expect(message).not.toMatch(/canary|blog\.demo/);
+    }
+  });
+
+  it("isMain sees through a symlink and a space in the path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "levyrail seed "));
+    try {
+      const real = resolve(import.meta.dirname, "../seed/seed.ts");
+      const link = join(dir, "seed link.ts");
+      symlinkSync(real, link);
+      expect(isMain(link, `file://${real}`)).toBe(true);
+      expect(isMain(real, `file://${real}`)).toBe(true);
+      expect(isMain(undefined, `file://${real}`)).toBe(false);
+      expect(isMain(join(dir, "other.ts"), `file://${real}`)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the script runs when started through a symlink in a path with a space (and prints, not nothing)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "levyrail seed "));
+    try {
+      const link = join(dir, "seed link.ts");
+      symlinkSync(resolve(import.meta.dirname, "../seed/seed.ts"), link);
+      const tsx = resolve(import.meta.dirname, "../node_modules/.bin/tsx");
+      const run = spawnSync(tsx, [link], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", HOME: dir, LEVYRAIL_ENV: "production" },
+      });
+      expect([run.status, run.stdout.trim(), run.stderr]).toEqual([
+        0,
+        "seed skipped: LEVYRAIL_SEED_DEMO is not 'true'",
+        "",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -267,17 +464,18 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
   });
 
   it("never frees a draft that a workflow already holds", async () => {
-    const held = await owner(async (c) => {
-      try {
-        await c.query(
-          "update cms_drafts set assigned_workflow_id = gen_random_uuid(), assigned_at = now() where post_id = '101'",
-        );
-        return true;
-      } catch {
-        return false; // a trigger or a foreign key refuses an assignment without a workflow
-      }
+    // The owner may assign when it says so (the guard trigger asks for this setting), as the API's
+    // own function does; the assignment must really happen, or this test checks nothing.
+    const assigned = await owner(async (c) => {
+      await c.query("begin");
+      await c.query("select set_config('levyrail.draft_assign', 'on', true)");
+      const r = await c.query(
+        "update cms_drafts set assigned_workflow_id = gen_random_uuid(), assigned_at = now() where post_id = '101'",
+      );
+      await c.query("commit");
+      return r.rowCount;
     });
-    if (!held) return;
+    expect(assigned).toBe(1);
     await run();
     const rows = await owner((c) =>
       c.query<{ held: boolean }>(
@@ -285,6 +483,72 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
       ),
     );
     expect(rows.rows[0]?.held).toBe(true);
+  });
+
+  it("never changes what exists: a renamed organisation and a raised budget stay as they are", async () => {
+    await owner(async (c) => {
+      await c.query(
+        "update organizations set name = 'EuroVN (renamed by an operator)' where name = 'EuroVN'",
+      );
+      await c.query(
+        "update budgets set limit_micros = 99000000 where org_id = (select id from organizations where name like 'EuroVN (renamed%')",
+      );
+    });
+    const changed = { ...shipped.tenants[0], client: { name: "EuroVN changed in the manifest" } };
+    const m = parseManifest(JSON.stringify({ ...shipped, tenants: [changed, shipped.tenants[1]] }));
+    await run(m);
+    const rows = await owner((c) =>
+      c.query<{ name: string; limit_micros: string }>(
+        "select o.name, b.limit_micros::text from organizations o join budgets b on b.org_id = o.id where o.name like 'EuroVN%'",
+      ),
+    );
+    expect(rows.rows).toEqual([
+      { name: "EuroVN (renamed by an operator)", limit_micros: "99000000" },
+    ]);
+    expect(await countWhere("name = 'EuroVN changed in the manifest'")).toBe(0);
+  });
+
+  it("another spelling of a site's address is the same site: nothing new is created", async () => {
+    const before = await counts();
+    for (const spelling of [
+      "https://BLOG.demo.example.test",
+      "https://blog.demo.example.test/",
+      "https://blog.demo.example.test:443",
+    ]) {
+      const again = await run(manifest, { ...env, LEVYRAIL_DEMO_BLOG_URL: spelling });
+      expect([spelling, Object.values(again.created).every((n) => n === 0)]).toEqual([
+        spelling,
+        true,
+      ]);
+    }
+    expect(await counts()).toEqual(before);
+  });
+
+  it("a changed address for a site that already exists is refused: the seed never moves a site", async () => {
+    const before = await counts();
+    await expect(
+      run(manifest, { ...env, LEVYRAIL_DEMO_BLOG_URL: "https://elsewhere.demo.example.test" }),
+    ).rejects.toThrow(
+      /differs from the address already seeded for eurovn\/blog: the seed never moves a site/,
+    );
+    expect(await counts()).toEqual(before);
+  });
+
+  it("a renamed site key with the same address is a clear manifest error, not a silent half-seed", async () => {
+    const before = await counts();
+    const renamed = structuredClone(shipped) as unknown as {
+      tenants: { sites: { key: string; draftsEnv: string }[] }[];
+    };
+    const [site] = renamed.tenants[0]?.sites ?? [];
+    if (site === undefined) throw new Error("no site");
+    site.key = "news";
+    const m = parseManifest(JSON.stringify(renamed));
+    const failure = await run(m).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(SeedError);
+    expect((failure as Error).message).toMatch(
+      /eurovn\/site\/news: another row of cms_sites already has the same natural key \(cms_sites_org_id_base_url_key\)/,
+    );
+    expect(await counts()).toEqual(before);
   });
 
   it("skips a site with no address configured, and says which", async () => {
@@ -309,9 +573,24 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
         { ...env, LEVYRAIL_DEMO_BLOG_URL: "https://u:pw@blog.demo.example.test" },
         /must be an https URL without credentials/,
       ],
-      [{ ...env, LEVYRAIL_DEMO_BLOG_DRAFTS: "101,abc" }, /must be distinct positive post ids/],
-      [{ ...env, LEVYRAIL_DEMO_BLOG_DRAFTS: "101,101" }, /must be distinct positive post ids/],
-      [{ ...env, LEVYRAIL_DEMO_BLOG_DRAFTS: "0" }, /must be distinct positive post ids/],
+      [{ ...env, LEVYRAIL_DEMO_BLOG_DRAFTS: "101,abc" }, /must be at most 1000 distinct post ids/],
+      [{ ...env, LEVYRAIL_DEMO_BLOG_DRAFTS: "101,101" }, /must be at most 1000 distinct post ids/],
+      [{ ...env, LEVYRAIL_DEMO_BLOG_DRAFTS: "0" }, /must be at most 1000 distinct post ids/],
+      [
+        { ...env, LEVYRAIL_DEMO_BLOG_DRAFTS: "9007199254740993" },
+        /must be at most 1000 distinct post ids/,
+      ],
+      [
+        {
+          ...env,
+          LEVYRAIL_DEMO_BLOG_DRAFTS: Array.from({ length: 1001 }, (_, i) => String(i + 1)).join(
+            ",",
+          ),
+        },
+        /must be at most 1000 distinct post ids/,
+      ],
+      // The draft list of a site that is skipped (no address) is still checked.
+      [{ LEVYRAIL_DEMO_BLOG_DRAFTS: "abc" }, /must be at most 1000 distinct post ids/],
     ] as const) {
       await expect(run(m, bad)).rejects.toThrow(pattern);
       expect(await counts()).toEqual(before); // "Other tenant" was created inside the same transaction
@@ -321,6 +600,10 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
   it("main(): skipped unless asked, refuses dev settings and a runtime URL, prints no address", async () => {
     const base = { LEVYRAIL_ENV: "production", MIGRATION_DATABASE_URL: urlFor(dbName), ...env };
     expect(await main({ ...base })).toMatch(/^seed skipped/);
+    // Skipped means skipped before any connection: an unreachable database changes nothing.
+    expect(
+      await main({ ...base, MIGRATION_DATABASE_URL: "postgres://u:p@127.0.0.1:1/none" }),
+    ).toMatch(/^seed skipped/);
     const ran = await main({ ...base, LEVYRAIL_SEED_DEMO: "true" });
     expect(ran).toMatch(/^seed ok: created organizations 0/);
     expect(ran).not.toContain("example.test");
@@ -332,5 +615,11 @@ describe.skipIf(adminUrl === undefined)("seed on a migrated database (real Postg
     ] as const)
       await expect(main({ ...base, LEVYRAIL_SEED_DEMO: "true", ...over })).rejects.toThrow(pattern);
     expect(seedDiagnostic(new Error("postgres://u:canary@h"))).not.toMatch(/canary/);
+    // A database error shows its code and constraint, which are not values.
+    expect(
+      seedDiagnostic(
+        Object.assign(new Error("dup key canary-value"), { code: "23505", constraint: "k_key" }),
+      ),
+    ).toBe("seed stopped: database error 23505 (constraint k_key); details withheld");
   });
 });

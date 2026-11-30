@@ -1,14 +1,26 @@
 {
   "version": 1,
-  "_comment": "Demo tenants of docs/lev-005/deploy-spec.md §5. Structure only: no credential, no URL, no post id. A site's address and draft ids come from the environment variables named here (rule 16); a site whose variable is absent is skipped. credentialRef names a server-side secret, LEVYRAIL_CRED_<REF> on the worker, never the secret itself.",
+  "_comment": "Demo tenants of docs/lev-005/deploy-spec.md \u00a75. Structure only: no credential, no URL, no post id. A site's address and draft ids come from the environment variables named here (rule 16); a site whose variable is absent is skipped. credentialRef names a server-side secret, LEVYRAIL_CRED_<REF> on the worker, never the secret itself. The seed only inserts: its keys are immutable (never rename one: it would create a second organisation), and its values (names, budget) apply on first creation only. credentialRef, urlEnv and draftsEnv are never shared between sites or tenants.",
   "tenants": [
     {
       "key": "eurovn",
-      "account": { "name": "Levyrail demo account" },
-      "client": { "name": "EuroVN" },
-      "users": [{ "key": "operator", "displayName": "EuroVN operator" }],
+      "account": {
+        "name": "Levyrail demo account"
+      },
+      "client": {
+        "name": "EuroVN"
+      },
+      "users": [
+        {
+          "key": "operator",
+          "displayName": "EuroVN operator"
+        }
+      ],
       "agents": ["eurovn-agent"],
-      "budget": { "currency": "USD", "limitMicros": "20000000" },
+      "budget": {
+        "currency": "USD",
+        "limitMicros": "20000000"
+      },
       "sites": [
         {
           "key": "blog",
@@ -20,11 +32,23 @@
     },
     {
       "key": "sample",
-      "account": { "name": "Levyrail sample account" },
-      "client": { "name": "Sample workspace (demo)" },
-      "users": [{ "key": "operator", "displayName": "Demo operator" }],
+      "account": {
+        "name": "Levyrail sample account"
+      },
+      "client": {
+        "name": "Sample workspace (demo)"
+      },
+      "users": [
+        {
+          "key": "operator",
+          "displayName": "Demo operator"
+        }
+      ],
       "agents": ["sample-agent"],
-      "budget": { "currency": "USD", "limitMicros": "5000000" },
+      "budget": {
+        "currency": "USD",
+        "limitMicros": "5000000"
+      },
       "sites": []
     }
   ]
