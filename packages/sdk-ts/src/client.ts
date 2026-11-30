@@ -1,6 +1,6 @@
 import { LevyrailError, LevyrailNetworkError, type FieldError } from "./errors.js";
 import type { components } from "./generated/openapi.js";
-import { decideRetry, type Failure } from "./retry.js";
+import { decideRetry, parseRetryAfter, type Failure } from "./retry.js";
 
 /** The schemas of the public OpenAPI document (docs/api-spec-v1.md), by name. */
 export type Schemas = components["schemas"];
@@ -11,14 +11,16 @@ export interface ClientOptions {
   readonly baseUrl?: string;
   /** Defaults to the global `fetch`. */
   readonly fetch?: typeof fetch;
-  /** Retries after the first attempt (spec §1.8 says when one is allowed). Default 2. */
+  /** Retries after the first attempt (spec §1.8 says when one is allowed); a whole number, 0 to 10. Default 2. */
   readonly maxRetries?: number;
-  /** The longest wait before one retry; a longer `Retry-After` is the caller's to handle. Default 10 s. */
+  /** The longest wait before one retry; a longer `Retry-After` is the caller's to handle. Finite, 0 or more. Default 10 s. */
   readonly maxWaitMs?: number;
-  /** Per attempt. Default 30 s. */
+  /** Per attempt; finite, at least 1. Default 30 s. */
   readonly timeoutMs?: number;
   /** For tests. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** For tests: the clock a `Retry-After` date is read against. Default `Date.now`. */
+  readonly now?: () => number;
   /** Makes the `Idempotency-Key` of a call that creates something. Default `crypto.randomUUID`. */
   readonly newIdempotencyKey?: () => string;
 }
@@ -40,16 +42,17 @@ interface Call {
   /** The route takes an `Idempotency-Key` (spec §1.6): a create route. */
   readonly creates?: boolean;
   readonly options?: CallOptions;
+  /** The id that replaces `{id}` in `path`; it is checked to be a UUID before anything is sent. */
+  readonly id?: string;
 }
 
 const DEFAULT_BASE_URL = "https://api.levyrail.com";
 const KEY_PATTERN = /^[\x21-\x7E]+$/;
 const IDEMPOTENCY_KEY_PATTERN = /^[\x20-\x7E]{1,255}$/;
 
-const seconds = (header: string | null): number | undefined => {
-  if (header === null || !/^[0-9]{1,9}$/.test(header.trim())) return undefined;
-  return Number(header.trim());
-};
+/** An answer larger than this is not read: an API answer is far smaller (spec §1.9: 512 KiB bodies). */
+const MAX_ANSWER_CHARS = 1_048_576;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -73,6 +76,16 @@ export interface ActionListQuery {
   readonly cursor?: string;
 }
 
+/** The path of a route carries an id only if it is a UUID: `..`, `a/b` and `?x=1` never leave it. */
+function checkId(value: string): string {
+  if (!UUID.test(value)) throw new TypeError("an id is a UUID");
+  return value;
+}
+
+/** The API never redirects (a browser's `manual` answer is opaque, with a status of 0). */
+const isRedirect = (res: Response): boolean =>
+  res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400);
+
 export function createClient(options: ClientOptions) {
   if (!KEY_PATTERN.test(options.apiKey))
     throw new TypeError("apiKey must be a non-empty string of printable characters, no spaces");
@@ -81,10 +94,19 @@ export function createClient(options: ClientOptions) {
   const maxRetries = options.maxRetries ?? 2;
   const maxWaitMs = options.maxWaitMs ?? 10_000;
   const timeoutMs = options.timeoutMs ?? 30_000;
+  // A number that is not one would make the SDK resend without end, or not wait at all.
+  if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 10)
+    throw new TypeError("maxRetries must be a whole number from 0 to 10");
+  if (!Number.isFinite(maxWaitMs) || maxWaitMs < 0)
+    throw new TypeError("maxWaitMs must be a finite number of milliseconds, 0 or more");
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 1)
+    throw new TypeError("timeoutMs must be a finite number of milliseconds, at least 1");
+  const now = options.now ?? (() => Date.now());
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const newKey = options.newIdempotencyKey ?? (() => crypto.randomUUID());
 
   async function send<T>(call: Call): Promise<T> {
+    const path = call.id === undefined ? call.path : call.path.replace("{id}", checkId(call.id));
     const key = call.creates === true ? (call.options?.idempotencyKey ?? newKey()) : undefined;
     if (key !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(key))
       throw new TypeError("idempotencyKey must be 1 to 255 printable ASCII characters");
@@ -94,7 +116,7 @@ export function createClient(options: ClientOptions) {
       )
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
       .join("&");
-    const url = `${baseUrl}${call.path}${query === "" ? "" : `?${query}`}`;
+    const url = `${baseUrl}${path}${query === "" ? "" : `?${query}`}`;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${options.apiKey}`,
       Accept: "application/json",
@@ -107,11 +129,16 @@ export function createClient(options: ClientOptions) {
       method: call.method,
       headers,
       signal,
+      // The API never redirects. A redirect would send the same request, and the key, where the
+      // caller did not name, so it is refused, not followed.
+      redirect: "manual",
       ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
     });
 
     for (let attempts = 1; ; attempts++) {
       const retriesDone = attempts - 1;
+      /** What an error says of the call, so a caller can settle it (spec section 1.8). */
+      const known = key === undefined ? { attempts } : { attempts, idempotencyKey: key };
       const again = async (failure: Failure): Promise<boolean> => {
         const decision = decideRetry({
           method: call.method,
@@ -131,21 +158,49 @@ export function createClient(options: ClientOptions) {
         controller.abort();
       }, timeoutMs);
       let res: Response;
-      let text: string;
+      let text = "";
+      let tooBig = false;
       try {
         res = await doFetch(url, init(controller.signal));
-        text = await res.text();
+        if (!isRedirect(res)) {
+          const declared = Number(res.headers.get("Content-Length") ?? "0");
+          if (declared > MAX_ANSWER_CHARS) {
+            void res.body?.cancel();
+            tooBig = true;
+          } else {
+            text = await res.text();
+            tooBig = text.length > MAX_ANSWER_CHARS;
+          }
+        }
       } catch {
         const timedOut = controller.signal.aborted;
         if (await again({ kind: "network" })) continue;
         throw new LevyrailNetworkError({
           timedOut,
-          outcomeUnknown: call.method !== "GET" && key === undefined,
-          attempts,
+          // Any request that changes state may have been done, key or not (hard rule 5).
+          outcomeUnknown: call.method !== "GET",
+          ...known,
         });
       } finally {
         clearTimeout(timer);
       }
+      if (isRedirect(res))
+        throw new LevyrailError({
+          status: res.status,
+          code: "unexpected_redirect",
+          retryable: false,
+          ...known,
+        });
+      // A gateway's answer that is not the API's: for a request that changes state, it may be done.
+      const unknownIfDone = call.method !== "GET" && res.status >= 500;
+      if (tooBig)
+        throw new LevyrailError({
+          status: res.status,
+          code: "invalid_response",
+          retryable: false,
+          outcomeUnknown: unknownIfDone,
+          ...known,
+        });
 
       let json: unknown;
       let parsed = true;
@@ -160,22 +215,26 @@ export function createClient(options: ClientOptions) {
             status: res.status,
             code: "invalid_response",
             retryable: false,
-            attempts,
+            ...known,
           });
         return json as T;
       }
 
-      const retryAfterSeconds = seconds(res.headers.get("Retry-After"));
+      const asked = parseRetryAfter(res.headers.get("Retry-After"), now());
+      const retryAfterSeconds =
+        asked !== undefined && "seconds" in asked ? asked.seconds : undefined;
       const after = retryAfterSeconds === undefined ? {} : { retryAfterSeconds };
+      const unreadable =
+        asked !== undefined && "unreadable" in asked ? { retryAfterUnreadable: true } : {};
       if (isRecord(json) && typeof json.code === "string") {
         const retryable = json.retryable === true;
-        if (await again({ kind: "problem", retryable, ...after })) continue;
+        if (await again({ kind: "problem", retryable, ...after, ...unreadable })) continue;
         const errors = fieldErrors(json.errors);
         throw new LevyrailError({
           status: res.status,
           code: json.code,
           retryable,
-          attempts,
+          ...known,
           ...(typeof json.title === "string" ? { title: json.title } : {}),
           ...(typeof json.detail === "string" ? { detail: json.detail } : {}),
           ...(typeof json.remediation === "string" ? { remediation: json.remediation } : {}),
@@ -183,18 +242,17 @@ export function createClient(options: ClientOptions) {
           ...after,
         });
       }
-      if (await again({ kind: "http", status: res.status, ...after })) continue;
+      if (await again({ kind: "http", status: res.status, ...after, ...unreadable })) continue;
       throw new LevyrailError({
         status: res.status,
         code: "unknown",
         retryable: false,
-        attempts,
+        outcomeUnknown: unknownIfDone,
+        ...known,
         ...after,
       });
     }
   }
-
-  const id = (value: string) => encodeURIComponent(value);
 
   return {
     actions: {
@@ -210,12 +268,14 @@ export function createClient(options: ClientOptions) {
       get: (actionId: string) =>
         send<Schemas["ActionStatusResponse"]>({
           method: "GET",
-          path: `/v1/actions/${id(actionId)}`,
+          path: "/v1/actions/{id}",
+          id: actionId,
         }),
       list: (query: ActionListQuery = {}) =>
         send<Schemas["ListActionsResponse"]>({ method: "GET", path: "/v1/actions", query }),
       /** Every page of `list`, following `next_cursor`. */
       async *listAll(query: Omit<ActionListQuery, "cursor"> = {}) {
+        const followed = new Set<string>();
         let cursor: string | undefined;
         do {
           const page: Schemas["ListActionsResponse"] = await send({
@@ -225,25 +285,39 @@ export function createClient(options: ClientOptions) {
           });
           yield* page.data;
           cursor = page.next_cursor ?? undefined;
+          // An empty cursor, or one already followed, would loop for ever: the server is wrong.
+          if (cursor !== undefined) {
+            if (cursor === "" || followed.has(cursor))
+              throw new LevyrailError({
+                status: 200,
+                code: "invalid_response",
+                retryable: false,
+                attempts: 1,
+              });
+            followed.add(cursor);
+          }
         } while (cursor !== undefined);
       },
       receipt: (actionId: string) =>
         send<Schemas["ActionReceipt"]>({
           method: "GET",
-          path: `/v1/actions/${id(actionId)}/receipt`,
+          path: "/v1/actions/{id}/receipt",
+          id: actionId,
         }),
       /** No `Idempotency-Key` (cancel is idempotent by its action): so no automatic resend. */
       cancel: (actionId: string, body?: Schemas["CancelActionRequest"]) =>
         send<Schemas["CancelActionResponse"]>({
           method: "POST",
-          path: `/v1/actions/${id(actionId)}/cancel`,
+          path: "/v1/actions/{id}/cancel",
+          id: actionId,
           ...(body === undefined ? {} : { body }),
         }),
       /** A human key. Approve or reject the snapshot hash the approver was shown. */
       decide: (actionId: string, body: Schemas["DecisionRequest"]) =>
         send<Schemas["DecisionResponse"]>({
           method: "POST",
-          path: `/v1/approvals/${id(actionId)}/decision`,
+          path: "/v1/approvals/{id}/decision",
+          id: actionId,
           body,
         }),
       /** Permission to execute: one token per action, ever (spec §4.2). */
@@ -254,7 +328,8 @@ export function createClient(options: ClientOptions) {
       ) =>
         send<Schemas["ExecutionTokenResponse"]>({
           method: "POST",
-          path: `/v1/actions/${id(actionId)}/execution-token`,
+          path: "/v1/actions/{id}/execution-token",
+          id: actionId,
           ...(body === undefined ? {} : { body }),
           creates: true,
           ...(options === undefined ? {} : { options }),
@@ -267,7 +342,8 @@ export function createClient(options: ClientOptions) {
       ) =>
         send<Schemas["ReportResultResponse"]>({
           method: "POST",
-          path: `/v1/actions/${id(actionId)}/result`,
+          path: "/v1/actions/{id}/result",
+          id: actionId,
           body,
           creates: true,
           ...(options === undefined ? {} : { options }),
@@ -276,7 +352,8 @@ export function createClient(options: ClientOptions) {
       resolveUnknown: (actionId: string, body: Schemas["ResolveUnknownRequest"]) =>
         send<Schemas["ResolveUnknownResponse"]>({
           method: "POST",
-          path: `/v1/actions/${id(actionId)}/resolution`,
+          path: "/v1/actions/{id}/resolution",
+          id: actionId,
           body,
         }),
     },
