@@ -2,8 +2,9 @@
 // checked there, and only then are old copies pruned; a failed upload or a copy that did not arrive
 // stops the run before anything is deleted. REAL gpg and, for the dump cases, REAL PostgreSQL. The
 // remote is a local directory behind a stand-in for rclone (infra/test/helpers/rclone-stub.sh): the
-// real rclone is exercised by the first staging run (runbook). Dump cases need a pg_dump of the
-// server's major version and are skipped, loudly, otherwise.
+// real rclone is exercised by the first staging run (runbook): it cannot be installed here or in CI
+// without a workflow change. Dump cases need a pg_dump of the server's major version and are
+// skipped, loudly, otherwise.
 // Two-tenant data: N/A (the backup holds whatever the database holds; here two rows of a probe table).
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -11,7 +12,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "../..");
 const daily = resolve(root, "infra/backup/daily.sh");
@@ -91,6 +92,7 @@ const other = makeKey(join(work, "gnupg-other"), "someone else");
 
 const jobEnv = (over: Record<string, string> = {}): Record<string, string> => ({
   ...libpq(dbName),
+  LEVYRAIL_ENV: "development", // the dump connection of this test database is not TLS
   PATH: `${stubBin}:${process.env.PATH ?? ""}`,
   STUB_ROOT: remoteRoot,
   BACKUP_GPG_PUBLIC_KEY: mine.publicKey,
@@ -134,47 +136,75 @@ async function withAdmin<T>(database: string, f: (c: pg.Client) => Promise<T>): 
 beforeAll(() => {
   mkdirSync(stubBin, { recursive: true });
   mkdirSync(remoteRoot, { recursive: true });
-  writeFileSync(
-    join(stubBin, "rclone"),
-    readFileSync(resolve(root, "infra/test/helpers/rclone-stub.sh")),
-    {
-      mode: 0o755,
-    },
-  );
+  for (const [name, source] of [
+    ["rclone", "rclone-stub.sh"],
+    ["date", "date-stub.sh"],
+  ] as const)
+    writeFileSync(
+      join(stubBin, name),
+      readFileSync(resolve(root, `infra/test/helpers/${source}`)),
+      {
+        mode: 0o755,
+      },
+    );
+});
+beforeEach(() => {
+  rmSync(join(remoteRoot, "bucket"), { recursive: true, force: true });
+  for (const f of readdirSync(remoteRoot)) rmSync(join(remoteRoot, f), { force: true });
 });
 afterAll(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
 describe("daily.sh refuses a bad setup before any dump (real gpg, no database)", () => {
-  it("plaintext allowed, a wrong or missing fingerprint, key or remote", () => {
+  it("plaintext allowed, a wrong or missing fingerprint, key or remote, retention below the floor", () => {
     const bad: [Record<string, string>, RegExp][] = [
       [{ BACKUP_ALLOW_PLAINTEXT: "1" }, /BACKUP_ALLOW_PLAINTEXT must not be set/],
       [{ BACKUP_GPG_RECIPIENT: "not-a-fingerprint" }, /full 40-hex fingerprint/],
       [{ BACKUP_GPG_PUBLIC_KEY: "" }, /BACKUP_GPG_PUBLIC_KEY is required/],
-      [{ BACKUP_GPG_PUBLIC_KEY: "garbage" }, /could not be imported/],
+      [{ BACKUP_GPG_PUBLIC_KEY: "garbage" }, /could not be read/],
       [{ BACKUP_GPG_PUBLIC_KEY: other.publicKey }, /does not contain the fingerprint/],
       [{ BACKUP_GPG_RECIPIENT: other.fingerprint }, /does not contain the fingerprint/],
-      [{ BACKUP_REMOTE: "" }, /BACKUP_REMOTE is required/],
       [{ BACKUP_KEEP_DAILY: "0" }, /positive integers/],
+      [{ BACKUP_KEEP_DAILY: "6" }, /at least 7/],
+      [{ BACKUP_KEEP_WEEKLY: "3" }, /at least 4/],
+      // The dump connection carries the owner's password: TLS, outside development.
+      [{ LEVYRAIL_ENV: "production", PGSSLMODE: "prefer" }, /PGSSLMODE must be require/],
+      [{ LEVYRAIL_ENV: "production" }, /PGSSLMODE must be require/],
+      // A remote that rclone would take for a local directory is not an off-site copy.
+      ...["", "/", "/tmp/x", "bucket", "stub:", "stub:/x", "stub: x", ":local:/tmp"].map(
+        (remote): [Record<string, string>, RegExp] => [
+          { BACKUP_REMOTE: remote },
+          /BACKUP_REMOTE must be a named rclone remote/,
+        ],
+      ),
     ];
     for (const [over, pattern] of bad) {
       const run = sh("bash", [daily], jobEnv({ ...over, PGPASSWORD: CANARY }));
       expect([over, run.status]).toEqual([over, 1]);
-      expect(run.stderr).toMatch(pattern);
+      expect([over, run.stderr]).toEqual([over, expect.stringMatching(pattern)]);
       expect(run.stderr + run.stdout).not.toContain(CANARY);
       expect(files("daily")).toEqual([]);
     }
   });
 
-  it("a private key pasted where the public key belongs", () => {
+  it("production with TLS required passes the start-up checks (the next refusal is the remote)", () => {
+    const run = sh(
+      "bash",
+      [daily],
+      jobEnv({ LEVYRAIL_ENV: "production", PGSSLMODE: "require", BACKUP_REMOTE: "bucket" }),
+    );
+    expect(run.stderr).toMatch(/BACKUP_REMOTE must be a named rclone remote/);
+  });
+
+  it("a private key pasted where the public key belongs, before anything is imported", () => {
     const priv = sh("gpg", ["--batch", "--armor", "--export-secret-keys", mine.fingerprint], {
       GNUPGHOME: gnupg,
     }).stdout;
     expect(priv).toContain("PRIVATE KEY");
     const run = sh("bash", [daily], jobEnv({ BACKUP_GPG_PUBLIC_KEY: priv }));
     expect(run.status).toBe(1);
-    expect(run.stderr).toMatch(/a private key is present/);
+    expect(run.stderr).toMatch(/holds a private key/);
     expect(run.stderr + run.stdout).not.toContain("PRIVATE KEY");
   });
 });
@@ -200,6 +230,7 @@ describe.skipIf(!dumpOk)("daily.sh on a real database (real PostgreSQL, real gpg
       await c.query(`drop database if exists ${restoredName} with (force)`);
     });
   });
+  const backupNames = (dir: string) => backupsIn(dir).map((f) => f.replace(".dump.gpg", ""));
 
   it("uploads an encrypted dump and its checksum; only the private key restores it", async () => {
     const run = sh("bash", [daily], jobEnv());
@@ -238,7 +269,7 @@ describe.skipIf(!dumpOk)("daily.sh on a real database (real PostgreSQL, real gpg
   it("keeps 14 daily and 8 weekly copies, both files of each, and never prunes the new one", () => {
     for (let i = 0; i < 16; i++) seed("daily", stamp(i));
     for (let i = 0; i < 9; i++) seed("weekly", stamp(i * 3));
-    const run = sh("bash", [daily], jobEnv());
+    const run = sh("bash", [daily], jobEnv({ STUB_WEEKDAY: "3" }));
     expect([run.status, run.stderr]).toEqual([0, ""]);
     const newest = /backup ok: (\S+)/.exec(run.stdout)?.[1] ?? "?";
     expect(backupsIn("daily")).toHaveLength(14);
@@ -252,31 +283,112 @@ describe.skipIf(!dumpOk)("daily.sh on a real database (real PostgreSQL, real gpg
     expect(backupsIn("weekly")).toContain(`levyrail-${stamp(24)}-00000000.dump.gpg`);
   });
 
-  it("a failed upload fails the run before anything is deleted", () => {
+  it("the weekly copy is made on a Sunday (UTC) and on no other day", () => {
+    const monday = sh("bash", [daily], jobEnv({ STUB_WEEKDAY: "1" }));
+    expect([monday.status, monday.stderr]).toEqual([0, ""]);
+    expect(files("weekly")).toEqual([]);
+    const sunday = sh("bash", [daily], jobEnv({ STUB_WEEKDAY: "7" }));
+    expect([sunday.status, sunday.stderr]).toEqual([0, ""]);
+    const name = /backup ok: (\S+)/.exec(sunday.stdout)?.[1] ?? "?";
+    expect(files("weekly")).toEqual([name, `${name}.sha256`].sort());
+  });
+
+  it("only touches names this job makes: foreign files are neither counted nor deleted", () => {
+    for (let i = 0; i < 16; i++) seed("daily", stamp(i));
+    for (const foreign of [
+      "backup-before-migration.dump.gpg",
+      "zzz.dump.gpg",
+      "levyrail-notes.txt",
+    ]) {
+      mkdirSync(join(remoteRoot, "bucket", "daily"), { recursive: true });
+      writeFileSync(join(remoteRoot, "bucket", "daily", foreign), "operator's file");
+    }
+    const run = sh("bash", [daily], jobEnv({ STUB_WEEKDAY: "3" }));
+    expect([run.status, run.stderr]).toEqual([0, ""]);
+    expect(backupsIn("daily").filter((f) => f.startsWith("levyrail-"))).toHaveLength(14);
+    for (const foreign of [
+      "backup-before-migration.dump.gpg",
+      "zzz.dump.gpg",
+      "levyrail-notes.txt",
+    ])
+      expect(files("daily")).toContain(foreign);
+  });
+
+  it("a host clock that is behind never prunes the night's backup: the run stops and deletes nothing", () => {
+    // Fourteen copies dated in the future: the new one, dated 1970, would be the 15th and be pruned.
+    for (let i = 0; i < 14; i++) seed("daily", `2099${String(10 + i).padStart(2, "0")}01T020000Z`);
+    const before = backupsIn("daily");
+    const run = sh(
+      "bash",
+      [daily],
+      jobEnv({ STUB_WEEKDAY: "3", STUB_TIMESTAMP: "19700101T000000Z" }),
+    );
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/the host clock is behind; nothing was pruned/);
+    expect(run.stdout).not.toMatch(/backup ok/);
+    // Nothing old was deleted, and the new copy is on the remote (the alert is the failed run).
+    expect(before.every((f) => backupsIn("daily").includes(f))).toBe(true);
+    expect(backupsIn("daily").some((f) => f.startsWith("levyrail-19700101"))).toBe(true);
+  });
+
+  it("a failed upload of the archive leaves nothing of the night on the remote and prunes nothing", () => {
+    for (let i = 0; i < 16; i++) seed("daily", stamp(i));
     const before = files("daily");
+    // The checksum goes first (call 1); the archive (call 2) fails.
+    const run = sh("bash", [daily], jobEnv({ STUB_FAIL: "copyto", STUB_FAIL_NTH: "2" }));
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/upload of levyrail-.*\.dump\.gpg to daily failed/);
+    expect(files("daily")).toEqual(before); // no orphaned checksum, no deletion
+  });
+
+  it("a failed upload of the checksum stops before the archive is sent", () => {
     const run = sh("bash", [daily], jobEnv({ STUB_FAIL: "copyto" }));
     expect(run.status).toBe(1);
-    expect(run.stderr).toMatch(/upload of .* failed/);
-    expect(files("daily")).toEqual(before);
-    expect(files("weekly")).toHaveLength(16);
+    expect(run.stderr).toMatch(/upload of levyrail-.*\.sha256 to daily failed/);
+    expect(files("daily")).toEqual([]);
   });
 
-  it("a copy that is not on the remote after the upload fails the run before pruning", () => {
-    seed("daily", stamp(99)); // one more than the limit: pruning would have to delete something
-    const before = backupsIn("daily").length;
+  it("a copy that is cut short on the remote fails the run, is withdrawn, and prunes nothing", () => {
+    for (let i = 0; i < 16; i++) seed("daily", stamp(i));
+    const before = files("daily");
+    const run = sh("bash", [daily], jobEnv({ STUB_TRUNCATE: "1" }));
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/after the upload, or its size differs/);
+    expect(files("daily")).toEqual(before);
+  });
+
+  it("a copy that is not listed after the upload fails the run before pruning", () => {
+    for (let i = 0; i < 16; i++) seed("daily", stamp(i));
+    const before = files("daily");
     const run = sh("bash", [daily], jobEnv({ STUB_HIDE: "1" }));
     expect(run.status).toBe(1);
-    expect(run.stderr).toMatch(/is not on the remote after the upload/);
-    // The new copy arrived (the stand-in hides only the listing) and nothing was deleted.
-    expect(backupsIn("daily").length).toBe(before + 1);
+    expect(run.stderr).toMatch(/after the upload, or its size differs/);
+    expect(files("daily")).toEqual(before);
   });
 
-  it("never prints the database password, a key or a remote setting", () => {
+  it("a Sunday copy is checked too: a cut-short weekly copy fails the run and is withdrawn", () => {
+    seed("weekly", stamp(1));
+    const before = files("weekly");
+    // The daily upload is calls 1 and 2 of copyto; the weekly one is 3 and 4. Cut the weekly short.
+    const run = sh("bash", [daily], jobEnv({ STUB_WEEKDAY: "7", STUB_TRUNCATE_FROM: "3" }));
+    // (The stand-in truncates from the n-th copyto on, see rclone-stub.sh.)
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(/in weekly after the upload, or its size differs/);
+    expect(files("weekly")).toEqual(before);
+  });
+
+  it("never prints the database password, a key or a remote setting, and succeeds", () => {
     const password = libpq(dbName).PGPASSWORD ?? "";
-    const run = sh("bash", [daily], jobEnv({ RCLONE_CONFIG_STUB_SECRET_ACCESS_KEY: CANARY }));
+    const run = sh(
+      "bash",
+      [daily],
+      jobEnv({ STUB_WEEKDAY: "3", RCLONE_CONFIG_STUB_SECRET_ACCESS_KEY: CANARY }),
+    );
+    expect([run.status, run.stderr]).toEqual([0, ""]);
     const out = run.stdout + run.stderr;
     expect(out).not.toContain(CANARY);
     if (password !== "") expect(out).not.toContain(password);
     expect(out).not.toContain("BEGIN PGP");
+    expect(backupNames("daily")).toHaveLength(1);
   });
 });
