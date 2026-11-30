@@ -75,12 +75,18 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] Do secrets and configuration come only from environment variables (`credential_ref` for
       site secrets)?
 - [ ] Is no secret ever logged or put in an error or a stored row?
+- [ ] Can a free-form field that is stored or hashed (a URL and its query, a note, a summary)
+      carry a secret? If so, is it refused, or kept out of append-only rows (escape of 30/11/2026,
+      issue #298)?
 - [ ] Are error codes fixed strings (no provider or exception text copied)?
 - [ ] Is `LEVYRAIL_ENV` matched exactly (development, staging, production)?
 
 ## 8. Schema and API
 
 - [ ] Is the migration additive and numbered after the latest one on `main`?
+- [ ] After migrating, is every migration file of the build recorded in
+      `drizzle.__drizzle_migrations`, so a diverged history fails instead of being skipped
+      silently (escape of 30/11/2026, issue #285)?
 - [ ] Does every change of API, schema or receipt meaning have an ADR first?
 - [ ] Does the OpenAPI document match the routes?
 
