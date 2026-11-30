@@ -43,10 +43,13 @@ describePg("session routes as the runtime role (real Postgres)", () => {
     await pg.admin.execute(
       sql`insert into users (id, org_id, display_name, person_id) values (${user}::uuid, ${org}::uuid, ${name}, ${person}::uuid)`,
     );
+    // One timestamp for both columns: two clock_timestamp() calls can differ by a microsecond
+    // and break the check `expires_at <= created_at + 8 hours` (C6 review of #313).
     await pg.admin.execute(sql`
       insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
-      values (${id}::uuid, ${org}::uuid, ${user}::uuid, ${person}::uuid, ${secretHash}, ${"0".repeat(64)},
-              clock_timestamp(), clock_timestamp() + interval '8 hours')`);
+      select ${id}::uuid, ${org}::uuid, ${user}::uuid, ${person}::uuid, ${secretHash}, ${"0".repeat(64)},
+             t.c, t.c + interval '8 hours'
+      from (select clock_timestamp() as c) t`);
     return {
       id,
       cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
