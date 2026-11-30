@@ -5,6 +5,7 @@ import {
   organizations,
   resolveSession,
   revokeSession,
+  sessionEmail,
   users,
   withOrg,
 } from "@levyrail/db";
@@ -36,7 +37,13 @@ export type SessionState =
    * cookies cleared. It must never be treated as "none" and fall through to another credential.
    */
   | { readonly kind: "invalid" }
-  | { readonly kind: "active"; readonly sessionId: string; readonly session: ResolvedSession };
+  | {
+      readonly kind: "active";
+      readonly sessionId: string;
+      /** Hash of the cookie's secret: the credential the session functions take, never stored here. */
+      readonly secretHash: string;
+      readonly session: ResolvedSession;
+    };
 
 /** True when the `Cookie` header names the session cookie at least once, whatever its value. */
 function namesSessionCookie(header: string | undefined): boolean {
@@ -59,7 +66,7 @@ export async function readSession(deps: SessionDeps, c: Context): Promise<Sessio
   if (opened === null) return { kind: "invalid" };
   const session = await resolveSession(deps.db, opened.sessionId, opened.secretHash);
   if (session === null || !session.active) return { kind: "invalid" };
-  return { kind: "active", sessionId: opened.sessionId, session };
+  return { kind: "active", sessionId: opened.sessionId, secretHash: opened.secretHash, session };
 }
 
 /** True when a write carries this session's CSRF token (signed double submit). */
@@ -146,9 +153,14 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
       return { user, org };
     });
     if (who.user === undefined || who.org === undefined) return unauthorized({ kind: "invalid" });
+    // The address lives in `people`, which the tenant role cannot read: the database gives it
+    // for this session's own credential only (#321). Its own statement on the pool, as the
+    // function asks. Null: the session ended since it was resolved.
+    const email = await sessionEmail(deps.db, state.sessionId, state.secretHash);
+    if (email === null) return unauthorized({ kind: "invalid" });
     return new Response(
       JSON.stringify({
-        user: { id: who.user.id, display_name: who.user.displayName },
+        user: { id: who.user.id, display_name: who.user.displayName, email },
         org: { id: who.org.id, name: who.org.name },
         expires_at: session.expiresAt.toISOString(),
         // The account lock arrives with the kill switch (LEV-012 S3); until then never locked.

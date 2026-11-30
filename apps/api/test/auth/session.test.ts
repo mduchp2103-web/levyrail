@@ -249,6 +249,30 @@ describe("review fixes", () => {
   });
 });
 
+describe("user.email (#321, ADR-005 §2.3)", () => {
+  const email = async (cookie: string) =>
+    ((await (await call("GET", { Cookie: cookie })).json()) as { user: { email?: string } }).user
+      .email;
+
+  it("each session answers the address of its own person, never another tenant's", async () => {
+    expect(await email(a.cookie)).toBe("ann@example.com");
+    expect(await email(b.cookie)).toBe("bob@example.com");
+    const text = await (await call("GET", { Cookie: a.cookie })).text();
+    expect(text).not.toContain("bob@example.com");
+  });
+
+  it("A's session id sealed with B's secret gets no address: 401", async () => {
+    // Both halves are real, but not of one session: the function takes the pair.
+    const [, value = ""] = b.cookie.split("=");
+    const secret = value.split(".")[1] ?? "";
+    const res = await call("GET", {
+      Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, a.id, secret)}`,
+    });
+    expect(res.status).toBe(401);
+    expect(await res.text()).not.toMatch(/example\.com/);
+  });
+});
+
 describe("wiring", () => {
   it("the routes do not exist without the session secret, and refuse a weak one", async () => {
     expect((await t.app.request("/v1/session")).status).toBe(404);
