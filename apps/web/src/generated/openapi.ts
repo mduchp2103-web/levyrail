@@ -385,22 +385,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        Problem: {
-            /** Format: starts_with */
-            type: string;
-            title: string;
-            status: number;
-            detail?: string;
-            instance?: string;
-            /** @enum {string} */
-            code: "validation_failed" | "idempotency_key_missing" | "idempotency_key_reused" | "idempotency_key_in_flight" | "unknown_asset" | "quote_expired" | "quote_amount_mismatch" | "quote_already_bound" | "quote_not_found" | "quote_snapshot_mismatch" | "tax_quote_unavailable" | "extension_version_unsupported" | "unauthorized" | "forbidden_scope" | "rate_limited" | "service_unavailable" | "not_found" | "wrong_principal_kind" | "idempotency_key_mismatch" | "no_draft_available" | "draft_not_editable" | "action_already_open" | "snapshot_mismatch" | "not_pending" | "action_expired" | "too_late" | "invalid_expiry" | "cms_unavailable" | "internal";
-            retryable: boolean;
-            errors?: {
-                path: string;
-                message: string;
-            }[];
-            remediation?: string;
-        };
         ActionStatusResponse: {
             /** Format: uuid */
             action_id: string;
@@ -639,6 +623,27 @@ export interface components {
             /** Format: date-time */
             decided_at: string;
         };
+        Problem: {
+            /** @description `https://levyrail.com/problems/<code>` */
+            type: string;
+            title: string;
+            status: number;
+            detail?: string;
+            instance?: string;
+            /** @description Stable and machine-readable; branch on it. An open set: the codes of spec §1.7, §4.10 and §6.7 today, and a client treats one it does not know as an unknown error. */
+            code: string;
+            /** @description Whether the same request may succeed later (spec §1.8). */
+            retryable: boolean;
+            /** @description What to do about it, in a sentence. */
+            remediation?: string;
+            /** @description Field errors of a `validation_failed`. */
+            errors?: {
+                path: string;
+                message: string;
+            }[];
+            /** @description Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key`. */
+            scope?: string;
+        };
         ProposeGenericActionRequest: {
             type: string;
             /** @enum {string} */
@@ -683,34 +688,35 @@ export interface components {
             note: string;
         };
         PublishPolicyRequest: {
-            document: {
-                /** @constant */
-                schema: "levyrail.policy.v1";
+            document: components["schemas"]["PolicyDocument"];
+        };
+        PolicyDocument: {
+            /** @constant */
+            schema: "levyrail.policy.v1";
+            /** @enum {string} */
+            default: "REQUIRE_APPROVAL" | "DENY";
+            rules: {
+                id: string;
                 /** @enum {string} */
-                default: "REQUIRE_APPROVAL" | "DENY";
-                rules: {
-                    id: string;
-                    /** @enum {string} */
-                    effect: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
-                    when?: {
-                        action_type?: string[];
-                        estimated_cost?: {
-                            currency: string;
-                            lte_micros?: string;
-                            gte_micros?: string;
-                        };
-                        target?: {
-                            hosts?: string[];
-                            url_prefixes?: string[];
-                        };
-                        time_utc?: {
-                            days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
-                            from: string;
-                            to: string;
-                        };
+                effect: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+                when?: {
+                    action_type?: string[];
+                    estimated_cost?: {
+                        currency: string;
+                        lte_micros?: string;
+                        gte_micros?: string;
                     };
-                }[];
-            };
+                    target?: {
+                        hosts?: string[];
+                        url_prefixes?: string[];
+                    };
+                    time_utc?: {
+                        days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+                        from: string;
+                        to: string;
+                    };
+                };
+            }[];
         };
         SetKillSwitchRequest: {
             /** @enum {string} */
@@ -817,34 +823,7 @@ export interface components {
             document_hash: string;
             /** Format: date-time */
             created_at: string;
-            document: {
-                /** @constant */
-                schema: "levyrail.policy.v1";
-                /** @enum {string} */
-                default: "REQUIRE_APPROVAL" | "DENY";
-                rules: {
-                    id: string;
-                    /** @enum {string} */
-                    effect: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
-                    when?: {
-                        action_type?: string[];
-                        estimated_cost?: {
-                            currency: string;
-                            lte_micros?: string;
-                            gte_micros?: string;
-                        };
-                        target?: {
-                            hosts?: string[];
-                            url_prefixes?: string[];
-                        };
-                        time_utc?: {
-                            days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
-                            from: string;
-                            to: string;
-                        };
-                    };
-                }[];
-            };
+            document: components["schemas"]["PolicyDocumentRead"];
         };
         PublishPolicyResponse: {
             version: number;
@@ -881,54 +860,208 @@ export interface components {
                 state: "on" | "off";
             };
         };
-        ActionStatusV1: {
+        ListActionsResponse: {
+            data: components["schemas"]["ActionStatusV1"][];
+            next_cursor: string | null;
+        };
+        ActionReceiptV1: {
+            /** @constant */
+            schema: "levyrail.receipt.v1";
+            receipt_id: string;
             /** Format: uuid */
             action_id: string;
+            workflow_id: string | null;
             type: string;
             /** @enum {string} */
             execution_mode: "managed" | "delegated";
-            workflow_id: string | null;
-            site_id: string | null;
-            post_id: string | null;
-            status: {
-                /** @enum {string} */
-                authorization: "PENDING" | "AUTHORIZED" | "DENIED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "INVALIDATED";
-                /** @enum {string} */
-                execution: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
-                /** @enum {string} */
-                verification: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
-            };
             evidence_level: ("self_reported" | "observed" | "verified") | null;
-            snapshot_hash: string;
-            /** Format: date-time */
-            expires_at: string;
-            closed_at: string | null;
-        };
-        ListActionsResponse: {
-            data: {
+            target: {
+                /** @constant */
+                kind: "cms_post";
                 /** Format: uuid */
-                action_id: string;
-                type: string;
+                site_id: string;
+                post_id: string;
+                draft_version: string;
+            } | {
+                /** @constant */
+                kind: "generic";
+                host?: string;
+                url?: string;
+            };
+            snapshot: {
+                schema: string;
+                hash: string;
+                content: components["schemas"]["JsonValue"];
+            };
+            policy: {
+                version: null;
+                /** @constant */
+                decision: "REQUIRE_APPROVAL";
+                matched_rules: [
+                ];
+                document_hash: null;
+                /** @constant */
+                reason: "no_policy";
+            } | {
+                version: number;
                 /** @enum {string} */
-                execution_mode: "managed" | "delegated";
-                workflow_id: string | null;
-                site_id: string | null;
-                post_id: string | null;
-                status: {
-                    /** @enum {string} */
-                    authorization: "PENDING" | "AUTHORIZED" | "DENIED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "INVALIDATED";
-                    /** @enum {string} */
-                    execution: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
-                    /** @enum {string} */
-                    verification: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
-                };
-                evidence_level: ("self_reported" | "observed" | "verified") | null;
-                snapshot_hash: string;
+                decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+                matched_rules: string[];
+                document_hash: string;
+            };
+            authorization: {
+                /** @enum {string} */
+                status: "PENDING" | "AUTHORIZED" | "DENIED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "INVALIDATED";
                 /** Format: date-time */
                 expires_at: string;
+                approval: {
+                    /** @enum {string} */
+                    decision: "approve" | "reject";
+                    snapshot_hash: string;
+                    approver: {
+                        /** Format: uuid */
+                        user_id: string;
+                        display_name: string;
+                    };
+                    /** Format: date-time */
+                    decided_at: string;
+                } | null;
+            };
+            execution: {
+                /** @enum {string} */
+                status: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
                 closed_at: string | null;
+                reconciliation_pending: boolean;
+                manual_check_required: boolean;
+                attempts: {
+                    attempt_no: number;
+                    /** Format: date-time */
+                    started_at: string;
+                    outcome: ("succeeded" | "failed" | "unknown") | null;
+                }[];
+                report: {
+                    /** @enum {string} */
+                    outcome: "succeeded" | "failed" | "unknown";
+                    late: boolean;
+                    external_action_id: string | null;
+                    /** Format: date-time */
+                    reported_at: string;
+                } | null;
+                token: {
+                    /** Format: date-time */
+                    issued_at: string;
+                    /** Format: date-time */
+                    expires_at: string;
+                    /** @enum {string} */
+                    state: "live" | "redeemed" | "expired" | "revoked";
+                } | null;
+            };
+            verification: {
+                /** @enum {string} */
+                status: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
+                results: ({
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
+                    evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
+                        post_id: string | null;
+                        status: string | null;
+                        modified_gmt: string | null;
+                        content_hash: string | null;
+                        expected_content_hash: string | null;
+                        checks: {
+                            post_id: boolean;
+                            published: boolean;
+                            content: boolean;
+                        } | null;
+                        link: string | null;
+                        error: ("read_failed" | "incomplete_readback" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
+                    evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
+                        url: string | null;
+                        final_url: string | null;
+                        redirects: {
+                            status: number;
+                            location: string | null;
+                        }[];
+                        http_status: number | null;
+                        address_class: ("public" | "dev_allowed") | null;
+                        body_bytes: number | null;
+                        body_sha256: string | null;
+                        markers: {
+                            postid_class: boolean | "other";
+                            title: boolean;
+                        } | null;
+                        error: ("blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url" | "no_link_from_readback" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
+                    evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
+                        url: string | null;
+                        final_url: string | null;
+                        redirects: {
+                            status: number;
+                            location: string | null;
+                        }[];
+                        http_status: number | null;
+                        address_class: ("public" | "dev_allowed") | null;
+                        body_bytes: number | null;
+                        body_sha256: string | null;
+                        expected: {
+                            status: number;
+                            body_contains: boolean;
+                            body_sha256: boolean;
+                        };
+                        checks: {
+                            status: boolean | null;
+                            body_contains: boolean | null;
+                            body_sha256: boolean | null;
+                        };
+                        error: ("blocked_host" | "blocked_address" | "redirect_limit" | "timeout" | "too_large" | "http_error" | "transport" | "invalid_url") | null;
+                    };
+                })[];
+            };
+            cost: components["schemas"]["CostV1"];
+            events: {
+                seq: number;
+                /** @enum {string} */
+                axis: "authorization" | "execution" | "verification";
+                from: string;
+                to: string;
+                actor: {
+                    /** @enum {string} */
+                    kind: "user" | "agent" | "system";
+                    id: string | null;
+                };
+                source: string;
+                reason: string | null;
+                /** Format: date-time */
+                occurred_at: string;
             }[];
-            next_cursor: string | null;
         };
         MagicLinkResponse: {
             /** @constant */
@@ -966,61 +1099,8 @@ export interface components {
             expires_at: string;
             locked: boolean;
         };
-        ApiKeyV1: {
-            /** Format: uuid */
-            id: string;
-            prefix: string;
-            /** Format: date-time */
-            created_at: string;
-            revoked_at: string | null;
-            /** @constant */
-            kind: "agent";
-            agent_name: string;
-            scopes: ("actions:write" | "actions:read" | "receipts:read")[];
-        } | {
-            /** Format: uuid */
-            id: string;
-            prefix: string;
-            /** Format: date-time */
-            created_at: string;
-            revoked_at: string | null;
-            /** @constant */
-            kind: "human";
-            user: {
-                /** Format: uuid */
-                id: string;
-                display_name: string;
-            };
-            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
-        };
         ListApiKeysResponse: {
-            data: ({
-                /** Format: uuid */
-                id: string;
-                prefix: string;
-                /** Format: date-time */
-                created_at: string;
-                revoked_at: string | null;
-                /** @constant */
-                kind: "agent";
-                agent_name: string;
-                scopes: ("actions:write" | "actions:read" | "receipts:read")[];
-            } | {
-                /** Format: uuid */
-                id: string;
-                prefix: string;
-                /** Format: date-time */
-                created_at: string;
-                revoked_at: string | null;
-                /** @constant */
-                kind: "human";
-                user: {
-                    /** Format: uuid */
-                    id: string;
-                    display_name: string;
-                };
-                scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
-            })[];
+            data: components["schemas"]["ApiKeyV1"][];
             next_cursor: string | null;
         };
         CreateApiKeyResponse: {
@@ -1053,8 +1133,7 @@ export interface components {
             key: string;
         };
         UsageResponse: {
-            /** @constant */
-            plan: "free";
+            plan: string;
             /** Format: date */
             day: string;
             actions: {
@@ -1095,6 +1174,143 @@ export interface components {
                 }[];
             };
         };
+        ActionStatusV1: {
+            /** Format: uuid */
+            action_id: string;
+            type: string;
+            /** @enum {string} */
+            execution_mode: "managed" | "delegated";
+            workflow_id: string | null;
+            site_id: string | null;
+            post_id: string | null;
+            status: {
+                /** @enum {string} */
+                authorization: "PENDING" | "AUTHORIZED" | "DENIED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "INVALIDATED";
+                /** @enum {string} */
+                execution: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
+                /** @enum {string} */
+                verification: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
+            };
+            evidence_level: ("self_reported" | "observed" | "verified") | null;
+            snapshot_hash: string;
+            /** Format: date-time */
+            expires_at: string;
+            closed_at: string | null;
+        };
+        ApiKeyV1: {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: string | null;
+            /** @constant */
+            kind: "agent";
+            agent_name: string;
+            scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+        } | {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: string | null;
+            /** @constant */
+            kind: "human";
+            user: {
+                /** Format: uuid */
+                id: string;
+                display_name: string;
+            };
+            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
+        };
+        MoneyAmountV1: {
+            /** @constant */
+            state: "known";
+            amount_micros: string;
+            basis: string;
+            level?: string;
+            exact?: {
+                num: string;
+                den: string;
+            };
+        } | {
+            /** @constant */
+            state: "pending";
+            reserved_micros?: string;
+        } | {
+            /** @constant */
+            state: "not_applicable";
+            note: string;
+        };
+        CostLineV1: {
+            kind: string;
+            operation_id: string | null;
+            /** @enum {string} */
+            cost_status: "NOT_APPLICABLE" | "RESERVED" | "PENDING" | "METERED" | "RECONCILED" | "RELEASED";
+            amount: components["schemas"]["MoneyAmountV1"];
+            estimated?: components["schemas"]["MoneyAmountV1"];
+            reserved?: components["schemas"]["MoneyAmountV1"];
+            metered?: components["schemas"]["MoneyAmountV1"];
+            reconciled?: components["schemas"]["MoneyAmountV1"];
+            duplicates?: {
+                provider_id: string;
+                provider_request_id: string;
+                amount_micros: string;
+            }[];
+        };
+        CostTotalV1: {
+            /** @constant */
+            state: "known";
+            amount_micros: string;
+            exact?: {
+                num: string;
+                den: string;
+            };
+        } | {
+            /** @constant */
+            state: "pending";
+            known_micros: string;
+            exact?: {
+                num: string;
+                den: string;
+            };
+        };
+        CostV1: {
+            currency: string;
+            lines: components["schemas"]["CostLineV1"][];
+            total: components["schemas"]["CostTotalV1"];
+        };
+        PolicyDocumentRead: {
+            /** @constant */
+            schema: "levyrail.policy.v1";
+            /** @enum {string} */
+            default: "REQUIRE_APPROVAL" | "DENY";
+            rules: {
+                id: string;
+                /** @enum {string} */
+                effect: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+                when?: {
+                    action_type?: string[];
+                    estimated_cost?: {
+                        currency: string;
+                        lte_micros?: string;
+                        gte_micros?: string;
+                    };
+                    target?: {
+                        hosts?: string[];
+                        url_prefixes?: string[];
+                    };
+                    time_utc?: {
+                        days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+                        from: string;
+                        to: string;
+                    };
+                };
+            }[];
+        };
+        /** @description Any JSON value. */
+        JsonValue: unknown;
     };
     responses: never;
     parameters: never;
@@ -1124,6 +1340,15 @@ export interface operations {
                     "application/json": components["schemas"]["ActionStatusResponse"];
                 };
             };
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description unauthorized */
             401: {
                 headers: {
@@ -1133,7 +1358,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope or wrong_principal_kind */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1142,8 +1367,31 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_found (generic body: other tenant, other agent, agency key or no such id) */
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1173,6 +1421,15 @@ export interface operations {
                     "application/json": components["schemas"]["ActionReceipt"];
                 };
             };
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description unauthorized */
             401: {
                 headers: {
@@ -1182,7 +1439,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope or wrong_principal_kind */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1191,8 +1448,31 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_found (generic body: other tenant, other agent, agency key or no such id) */
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1206,7 +1486,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description RFC 9651 string. Same key and same input → 200 with the original body; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1236,7 +1516,7 @@ export interface operations {
                     "application/json": components["schemas"]["OpenWorkflowResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, idempotency_key_missing */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1254,17 +1534,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope or wrong_principal_kind */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description not_found (generic body: other tenant, other agent, agency key or no such id) */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1274,6 +1545,29 @@ export interface operations {
             };
             /** @description idempotency_key_mismatch or no_draft_available */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1291,7 +1585,7 @@ export interface operations {
                 verification_status?: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
                 type?: string;
                 execution_mode?: "managed" | "delegated";
-                limit?: string;
+                limit?: number;
                 cursor?: string;
             };
             header?: never;
@@ -1309,7 +1603,7 @@ export interface operations {
                     "application/json": components["schemas"]["ListActionsResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1350,13 +1644,22 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     proposeAction: {
         parameters: {
             query?: never;
             header: {
-                /** @description RFC 9651 string. Same key and same input → 200 with the original body; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1386,7 +1689,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProposeGenericActionResponse"] | components["schemas"]["ProposeActionResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, idempotency_key_missing */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1404,17 +1707,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope or wrong_principal_kind */
+            /** @description forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description not_found (generic body: other tenant, other agent, agency key or no such id) */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1443,6 +1737,11 @@ export interface operations {
             /** @description rate_limited or quota_exceeded */
             429: {
                 headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1458,12 +1757,24 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     cancelAction: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
+                "X-CSRF-Token"?: string;
+            };
             path: {
                 id: string;
             };
@@ -1484,7 +1795,7 @@ export interface operations {
                     "application/json": components["schemas"]["CancelActionResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1502,7 +1813,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope or wrong_principal_kind */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1511,7 +1822,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_found (generic body: other tenant, other agent, agency key or no such id) */
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1529,12 +1840,38 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     decideApproval: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
+                "X-CSRF-Token"?: string;
+            };
             path: {
                 action_id: string;
             };
@@ -1564,7 +1901,7 @@ export interface operations {
                     "application/json": components["schemas"]["DecisionResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1582,7 +1919,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope or wrong_principal_kind */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1591,7 +1928,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_found (generic body: other tenant, other agent, agency key or no such id) */
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1609,13 +1946,36 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     issueExecutionToken: {
         parameters: {
             query?: never;
             header: {
-                /** @description RFC 9651 string. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -1623,7 +1983,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ExecutionTokenRequest"];
             };
@@ -1647,7 +2007,7 @@ export interface operations {
                     "application/json": components["schemas"]["ExecutionTokenResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, idempotency_key_missing */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1706,13 +2066,22 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     reportActionResult: {
         parameters: {
             query?: never;
             header: {
-                /** @description RFC 9651 string. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
                 "Idempotency-Key": string;
             };
             path: {
@@ -1744,7 +2113,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportResultResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, idempotency_key_missing */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1803,12 +2172,24 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     resolveUnknownAction: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
+                "X-CSRF-Token"?: string;
+            };
             path: {
                 id: string;
             };
@@ -1829,7 +2210,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResolveUnknownResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1847,7 +2228,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1888,6 +2269,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getBudget: {
@@ -1910,6 +2300,15 @@ export interface operations {
                     "application/json": components["schemas"]["BudgetStatus"];
                 };
             };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description unauthorized */
             401: {
                 headers: {
@@ -1928,6 +2327,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description not_found (no budget in that currency) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description rate_limited */
             429: {
                 headers: {
@@ -1936,6 +2344,15 @@ export interface operations {
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {
@@ -1962,6 +2379,15 @@ export interface operations {
                     "application/json": components["schemas"]["PolicyVersion"];
                 };
             };
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description unauthorized */
             401: {
                 headers: {
@@ -1994,12 +2420,24 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     publishPolicy: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
+                "X-CSRF-Token"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2018,7 +2456,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublishPolicyResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2036,7 +2474,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2068,6 +2506,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getKillSwitch: {
@@ -2088,63 +2535,7 @@ export interface operations {
                     "application/json": components["schemas"]["KillSwitchStatus"];
                 };
             };
-            /** @description unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description rate_limited */
-            429: {
-                headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
-                    "RateLimit-Limit"?: number;
-                    "RateLimit-Remaining"?: number;
-                    "RateLimit-Reset"?: number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    setKillSwitch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetKillSwitchRequest"];
-            };
-        };
-        responses: {
-            /** @description Recorded */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KillSwitchRecord"];
-                };
-            };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2185,6 +2576,92 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setKillSwitch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it. */
+                "X-CSRF-Token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetKillSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KillSwitchRecord"];
+                };
+            };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active (also csrf_failed, with a cookie) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getUsage: {
@@ -2203,6 +2680,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageResponse"];
+                };
+            };
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description unauthorized */
@@ -2231,6 +2717,15 @@ export interface operations {
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {
@@ -2284,6 +2779,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     verifyMagicLink: {
@@ -2302,6 +2806,8 @@ export interface operations {
             /** @description Signed in; cookies set */
             200: {
                 headers: {
+                    /** @description The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each. */
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -2340,6 +2846,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getSession: {
@@ -2360,115 +2875,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionResponse"];
                 };
             };
-            /** @description unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description csrf_failed, session_required or account_locked */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description rate_limited */
-            429: {
-                headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
-                    "RateLimit-Limit"?: number;
-                    "RateLimit-Remaining"?: number;
-                    "RateLimit-Reset"?: number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    endSession: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
-                "X-CSRF-Token": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Signed out */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description csrf_failed, session_required or account_locked */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description rate_limited */
-            429: {
-                headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
-                    "Retry-After"?: number;
-                    "RateLimit-Limit"?: number;
-                    "RateLimit-Remaining"?: number;
-                    "RateLimit-Reset"?: number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listApiKeys: {
-        parameters: {
-            query?: {
-                limit?: string;
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of keys */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ListApiKeysResponse"];
-                };
-            };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2509,6 +2916,159 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    endSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listApiKeys: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListApiKeysResponse"];
+                };
+            };
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     createApiKey: {
@@ -2536,7 +3096,7 @@ export interface operations {
                     "application/json": components["schemas"]["CreateApiKeyResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2586,6 +3146,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     revokeApiKey: {
@@ -2609,6 +3178,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiKeyV1"];
+                };
+            };
+            /** @description ambiguous_credentials (a cookie and an Authorization header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description unauthorized */
@@ -2652,6 +3230,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     setActionPublication: {
@@ -2681,7 +3268,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublicationResponse"];
                 };
             };
-            /** @description validation_failed or idempotency_key_missing */
+            /** @description validation_failed, ambiguous_credentials (a cookie and an Authorization header) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2740,6 +3327,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getPublicReceipt: {
@@ -2756,6 +3352,8 @@ export interface operations {
             /** @description The public receipt */
             200: {
                 headers: {
+                    /** @description `no-store` (spec §6.6). */
+                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
@@ -2779,6 +3377,15 @@ export interface operations {
                     "RateLimit-Limit"?: number;
                     "RateLimit-Remaining"?: number;
                     "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
+            default: {
+                headers: {
                     [name: string]: unknown;
                 };
                 content: {
