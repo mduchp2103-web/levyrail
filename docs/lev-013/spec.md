@@ -293,11 +293,17 @@ which checks were planned, and the plan has to be what was approved.
   - **Existing rows and rows that leave it null keep the rule of 0015 unchanged** (null = the
     two WordPress checks), so no existing row or test changes meaning.
 - `check_verification_event` (replaced, same error texts for the cases 0015 knew):
-  - `VERIFIED`: every planned check has a `pass` row of this verify job, no row of the job is
-    `fail`, and the plan is not empty. An action with an empty plan can never be `VERIFIED`.
+  - **An empty plan takes no verification event at all** (`VERIFIED`, `FAILED` and `UNKNOWN` are
+    all refused): verification stays `NOT_CHECKED` (ADR-006 §2.6), so a receipt never says
+    "checked" for an action with nothing to check.
+  - `VERIFIED`: every planned check has a `pass` row of this verify job, **no row of a planned
+    check is anything but `pass`** (a `pass` and an `unknown` row of one check is not verified),
+    and no row of the job is `fail`.
   - `FAILED`: at least one row of the job is `fail` (unchanged).
-  - `UNKNOWN`: no `fail`, and not every planned check passed (unchanged in meaning).
-  - A result row whose check is not in the plan does not count towards `VERIFIED`.
+  - `UNKNOWN`: no `fail`, and `VERIFIED` is not supported (unchanged in meaning).
+  - A result row whose check is not in the plan does not count towards `VERIFIED`; its `fail`
+    still refuses `VERIFIED` and supports `FAILED`.
+  - A check name cannot contain a comma (the format check joins the names).
 - The plan is derived from the snapshot by the adapter at propose and written by the propose
   code; the snapshot hash already binds the declared checks (rule 4), so a plan that names a
   check the snapshot does not declare is the propose code's bug, caught by the route's tests
