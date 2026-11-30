@@ -41,10 +41,13 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [notice, setNotice] = useState<string | null>(null);
   const latest = useRef(0);
+  // One decision per review: set before the request leaves, cleared when its reload starts.
+  const deciding = useRef(false);
 
   const load = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" }); // nothing decidable stays on the screen while loading
+    deciding.current = false;
     Promise.all([api.getAction(id), api.getActionReceipt(id)]).then(
       ([status, receipt]) => {
         if (mine === latest.current) setState({ kind: "ready", status, receipt });
@@ -56,19 +59,27 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       },
     );
   }, [api, id]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    setNotice(null); // a notice belongs to the decision just made, not to a later visit
+    load();
+  }, [load]);
 
   async function decide(decision: "approve" | "reject", shownHash: string) {
+    if (deciding.current) return;
+    deciding.current = true;
     setState({ kind: "loading" });
     try {
       await api.decideApproval(id, { decision, snapshot_hash: shownHash });
       setNotice(decision === "approve" ? "Approved." : "Rejected.");
     } catch (err) {
-      const code = err instanceof ApiProblem ? err.problem.code : "";
+      const problem = err instanceof ApiProblem ? err.problem : null;
       setNotice(
-        CHANGED.has(code)
-          ? "This action changed since you opened it, so your decision was not recorded. Its current state is shown below."
-          : "Your decision could not be confirmed. The current state of the action is shown below.",
+        problem === null || problem.status >= 500 || problem.code === "invalid_response"
+          ? // No answer, or one that says nothing about the decision: the outcome is unknown.
+            "Your decision could not be confirmed. The current state of the action is shown below."
+          : CHANGED.has(problem.code)
+            ? "This action changed since you opened it, so your decision was not recorded. Its current state is shown below."
+            : `Your decision was refused (${problem.code}) and was not recorded.`,
       );
     }
     load();
@@ -86,7 +97,13 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     return (
       <p role="alert">
         Could not load the action.{" "}
-        <button type="button" onClick={load}>
+        <button
+          type="button"
+          onClick={() => {
+            setNotice(null);
+            load();
+          }}
+        >
           Try again
         </button>
       </p>
@@ -136,12 +153,21 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       {!consistent && (
         <p role="alert">
           This action changed while it was loading.{" "}
-          <button type="button" onClick={load}>
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              load();
+            }}
+          >
             Reload
           </button>
         </p>
       )}
-      {consistent && status.status.authorization === "PENDING" && (
+      {consistent && status.status.authorization === "PENDING" && snapshot.content === null && (
+        <p role="alert">This action has no content to review, so no decision is offered.</p>
+      )}
+      {consistent && status.status.authorization === "PENDING" && snapshot.content !== null && (
         <p>
           <button type="button" onClick={() => void decide("approve", snapshot.hash)}>
             Approve this version

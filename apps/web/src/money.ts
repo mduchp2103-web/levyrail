@@ -5,7 +5,8 @@
  */
 import { rational, toDecimalString } from "@levyrail/money";
 
-const MICROS = /^-?[0-9]+$/;
+// 40 digits is far beyond any amount (the API allows 30); longer text is not an amount.
+const MICROS = /^-?[0-9]{1,40}$/;
 
 /** "1500000" → "1.50"; "1" → "0.000001". Null when the text is not an integer of micro-units. */
 export function formatMicros(micros: string): string | null {

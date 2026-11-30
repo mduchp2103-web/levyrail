@@ -89,14 +89,22 @@ export function createPlannedApi(client: ApiClient): PlannedApi {
  * the OpenAPI document yet. Every field is optional: a receipt from a server that does not send
  * one shows "not reported", never a default.
  */
+/** A fractional exact value (ADR-004b §4): reduced, both parts integer strings. */
+export interface Exact {
+  readonly num: string;
+  readonly den: string;
+}
+
 export type ReceiptAmount =
   | {
       readonly state: "known";
       readonly amount_micros: string;
       /** Open set: `provider_usage`, `provider_billing`, `server_cap`, `customer_estimate`, `customer_reported`, … */
       readonly basis?: string;
+      /** The source of a reconciled figure (`level` in the OpenAPI document). */
+      readonly level?: string;
       /** The exact value when it is fractional; `amount_micros` is then rounded up by the server. */
-      readonly exact?: { readonly num: string; readonly den: string };
+      readonly exact?: Exact;
     }
   | { readonly state: "pending"; readonly reserved_micros?: string }
   | { readonly state: "not_applicable"; readonly note: string };
