@@ -3,8 +3,6 @@ import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
-import { createPlannedApi } from "./planned.js";
-import { createSessionGuard } from "./session-guard.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";

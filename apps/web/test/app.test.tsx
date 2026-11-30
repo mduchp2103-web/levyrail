@@ -426,4 +426,90 @@ describe("tenant switch during a pending fetch (spec LEV-005 §3.4, ADR-002)", (
     expect(document.body.innerHTML).not.toMatch(/site-b|action-b/);
     expect(calls.map((c) => c.key)).not.toContain(`${LIST}&cursor=c1`);
   });
+
+  it("a change announced while the first session answer is on its way is not dropped (second review)", async () => {
+    // The tab loads with A's cookie; before the answer, another tab signs in as B and says so.
+    const first = slowSession(SESSION_A);
+    const { client, calls } = server({
+      "GET /v1/session": [first.answer, () => json(200, SESSION_B)],
+      [LIST]: [() => page("action-b1", "site-b1", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    const otherTab = new BroadcastChannel("levyrail-session");
+    otherTab.postMessage("changed");
+    await settle();
+    otherTab.close();
+    first.release();
+    await screen.findByText("site-b1", { selector: "td" });
+    expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("Client A");
+    // The session was asked again before the list was sent.
+    expect(calls.map((c) => c.key)).toEqual(["GET /v1/session", "GET /v1/session", LIST]);
+  });
+
+  it("'changing' from a tab that is about to sign in makes the next request ask the session first", async () => {
+    const { client, calls } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), () => json(200, SESSION_B)],
+      [LIST]: [() => page("action-a1", "site-a1", "c1"), () => page("action-b1", "site-b1", null)],
+      [`${LIST}&cursor=c1`]: [() => page("action-b9", "site-b9", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    const otherTab = new BroadcastChannel("levyrail-session");
+    otherTab.postMessage("changing");
+    await settle();
+    otherTab.close();
+    expect(calls.filter((c) => c.key === "GET /v1/session")).toHaveLength(1); // nothing asked yet
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("site-b1", { selector: "td" });
+    expect(document.body.innerHTML).not.toMatch(/site-a|site-b9/);
+  });
+
+  it("the same user id in another org is another session", async () => {
+    const otherOrg = { ...SESSION_A, org: { id: "org-z", name: "Client Z" } };
+    const { client } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), () => json(200, otherOrg)],
+      [LIST]: [() => page("action-a1", "site-a1", null), () => page("action-z1", "site-z1", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    window.dispatchEvent(new Event("focus"));
+    await screen.findByText("site-z1", { selector: "td" });
+    expect(screen.getByText("Signed in as anna@a.example · Client Z")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("site-a1");
+  });
+
+  it("a re-check answered by something that is not a session lets nothing through", async () => {
+    const { client, calls } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), () => json(200, { maintenance: true })],
+      [LIST]: [() => page("action-a1", "site-a1", "c1")],
+      [`${LIST}&cursor=c1`]: [() => page("action-b9", "site-b9", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    window.dispatchEvent(new Event("focus"));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText(/Could not load the actions/);
+    expect(calls.map((c) => c.key)).not.toContain(`${LIST}&cursor=c1`);
+    expect(document.body.innerHTML).not.toContain("site-b9");
+  });
+
+  it("after a re-check without an answer, the next request asks the session again before it is sent", async () => {
+    const { client, calls } = server({
+      // load: A · focus: no answer scripted yet (network failure) · asked again on "Try again": B
+      "GET /v1/session": [() => json(200, SESSION_A)],
+      [LIST]: [() => page("action-a1", "site-a1", "c1"), () => page("action-b1", "site-b1", null)],
+      [`${LIST}&cursor=c1`]: [() => page("action-b9", "site-b9", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    window.dispatchEvent(new Event("focus"));
+    await settle();
+    const asked = () => calls.filter((c) => c.key === "GET /v1/session").length;
+    expect(asked()).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText(/Could not load the actions/);
+    expect(asked()).toBe(3); // the request did not go out on trust: it asked first
+    expect(calls.map((c) => c.key)).not.toContain(`${LIST}&cursor=c1`);
+  });
 });
