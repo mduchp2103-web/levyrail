@@ -183,20 +183,28 @@ applied.
 
 ## 8. Release checks on the deployed stack (ADR-003, ADR-005a)
 
-Scripts under `infra/checks/`, each prints one result line and exits non-zero on failure; the
-runbook records SHA, date and result for each:
+Scripts under `infra/checks/` print one line per finding and exit non-zero on failure; the runbook
+records SHA, date and result for each. A finding names a check, a role or a table, never a row or a
+value.
 
-1. **Roles.** Owner/runtime split exists; `levyrail_runtime` member of `levyrail_app` only;
-   `levyrail_auth_runtime` member of `levyrail_auth` only; none owns an object, none has
-   `BYPASSRLS`, `SUPERUSER`, `CREATEROLE`; `has_function_privilege` true/false per ADR-005a §2.5;
-   no `CONNECT` granted by name; `TEMPORARY` revoked from `PUBLIC` (issue #212).
-2. **RLS with two tenants** on the deployed database through the runtime role (smoke derived from
-   `tests/critical`, throwaway orgs removed after).
+1. **Roles.** The migration job makes these checks on every release (owner/runtime split;
+   `levyrail_runtime` member of `levyrail_app` only; `levyrail_auth_runtime` member of
+   `levyrail_auth` only; none owns an object, none has `BYPASSRLS`, `SUPERUSER`, `CREATEROLE`;
+   `has_function_privilege` true/false per ADR-005a §2.5 on the reviewed sign-in list; no table,
+   column or sequence privilege for the auth roles; no grant option; no `CREATE`; `TEMPORARY`
+   revoked from `PUBLIC`, issue #212). `roles-report.ts` adds what the job cannot know: every
+   member of the two groups, and who holds the admin option.
+2. **RLS with two tenants** (`rls-smoke.ts`), as the runtime role on the seeded demo tenants, read
+   only and rolled back (no throwaway orgs): each tenant context sees its own organisations and
+   rows only, no context sees nothing, a write into the other tenant is refused, and the
+   append-only tables keep their triggers and give the role no UPDATE/DELETE/TRUNCATE. Row by row
+   behaviour of the append-only tables is `tests/critical` on the same migrations.
 3. **PITR restore drill** + `verify-restore.sh`, with the measured time.
-4. **Outbound HTTPS** from the worker to the demo WordPress sites and the model provider, default
-   certificate verification.
-5. **Logs without customer content**: the demo run is made with sentinel strings; the exported
-   logs are searched for them (`infra/checks/log-scan.sh`).
+4. **Outbound HTTPS** from the worker (`outbound.ts`) to the demo WordPress sites and the model
+   provider, default certificate verification; refuses to run with a CA override or
+   `NODE_TLS_REJECT_UNAUTHORIZED=0` (issue #307: start-up does not refuse the latter yet).
+5. **Logs without customer content** (`log-scan.sh`): the demo run is made with sentinel strings;
+   the exported logs are searched for them and for text shaped like a secret.
 
 - **W.** Web rewrite and proxy hops: a `POST` and a cookie pass `levyrail-web` → API; the number of
   `X-Forwarded-For` entries is measured and written to `LEVYRAIL_TRUSTED_PROXY_HOPS`.
