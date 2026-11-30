@@ -4,15 +4,24 @@ section 1.8. Answers are the API's JSON as dictionaries; a problem is a ``Levyra
 from __future__ import annotations
 
 import json
+import math
 import re
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from time import sleep as _sleep
+from time import time as _time
 from typing import Any
 from urllib.parse import quote
 
-from ._retry import Failure, HttpFailure, NetworkFailure, ProblemFailure, decide_retry
-from ._transport import HttpRequest, Transport, TransportError, urllib_transport
+from ._retry import (
+    Failure,
+    HttpFailure,
+    NetworkFailure,
+    ProblemFailure,
+    decide_retry,
+    parse_retry_after,
+)
+from ._transport import MAX_ANSWER_BYTES, HttpRequest, Transport, TransportError, urllib_transport
 from .errors import FieldError, LevyrailError, LevyrailNetworkError
 
 JSON = dict[str, Any]
@@ -20,14 +29,18 @@ JSON = dict[str, Any]
 DEFAULT_BASE_URL = "https://api.levyrail.com"
 _KEY_PATTERN = re.compile(r"[\x21-\x7E]+")
 _IDEMPOTENCY_KEY_PATTERN = re.compile(r"[\x20-\x7E]{1,255}")
-_SECONDS = re.compile(r"[0-9]{1,9}")
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
-def _seconds(header: str | None) -> int | None:
-    if header is None:
-        return None
-    value = header.strip()
-    return int(value) if _SECONDS.fullmatch(value) else None
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _declared_length(headers: Mapping[str, str]) -> int:
+    try:
+        return int(headers.get("content-length", "0"))
+    except ValueError:
+        return 0
 
 
 def _text(problem: Mapping[str, Any], name: str) -> str | None:
@@ -62,9 +75,21 @@ class Client:
         transport: Transport | None = None,
         sleep: Callable[[float], None] | None = None,
         new_idempotency_key: Callable[[], str] | None = None,
+        now: Callable[[], float] | None = None,
     ) -> None:
         if not _KEY_PATTERN.fullmatch(api_key):
             raise TypeError("api_key must be a non-empty string of printable characters, no spaces")
+        # A number that is not one would make the SDK resend without end, or not wait at all.
+        if (
+            isinstance(max_retries, bool)
+            or not isinstance(max_retries, int)
+            or not 0 <= max_retries <= 10
+        ):
+            raise TypeError("max_retries must be a whole number from 0 to 10")
+        if not _is_number(max_wait_ms) or max_wait_ms < 0:
+            raise TypeError("max_wait_ms must be a finite number of milliseconds, 0 or more")
+        if not _is_number(timeout_ms) or timeout_ms < 1:
+            raise TypeError("timeout_ms must be a finite number of milliseconds, at least 1")
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._max_retries = max_retries
@@ -73,6 +98,8 @@ class Client:
         self._transport: Transport = transport or urllib_transport
         self._sleep: Callable[[float], None] = sleep or _sleep
         self._new_key: Callable[[], str] = new_idempotency_key or (lambda: str(uuid.uuid4()))
+        #: The clock, in seconds since the epoch, that a ``Retry-After`` date is read against.
+        self._now: Callable[[], float] = now or _time
         self.actions = Actions(self)
         self.budget = Budget(self)
         self.policy = Policy(self)
@@ -118,6 +145,8 @@ class Client:
         while True:
             attempts += 1
             retries_done = attempts - 1
+            #: What an error says of the call, so a caller can settle it (spec section 1.8).
+            known: dict[str, Any] = {"attempts": attempts, "idempotency_key": key}
 
             def again(failure: Failure, done: int = retries_done) -> bool:
                 decision = decide_retry(
@@ -140,10 +169,35 @@ class Client:
                     continue
                 raise LevyrailNetworkError(
                     timed_out=error.timed_out,
-                    outcome_unknown=method != "GET" and key is None,
+                    # Any request that changes state may have been done, key or not (hard rule 5).
+                    outcome_unknown=method != "GET",
                     attempts=attempts,
+                    idempotency_key=key,
                 ) from None
 
+            # The API never redirects: a redirect would send this request, and the key, where the
+            # caller did not name.
+            if 300 <= response.status < 400:
+                raise LevyrailError(
+                    status=response.status,
+                    code="unexpected_redirect",
+                    retryable=False,
+                    **known,
+                )
+            # A gateway's answer that is not the API's: for a request that changes state, it may
+            # be done.
+            unknown_if_done = method != "GET" and response.status >= 500
+            if (
+                len(response.body) > MAX_ANSWER_BYTES
+                or _declared_length(response.headers) > MAX_ANSWER_BYTES
+            ):
+                raise LevyrailError(
+                    status=response.status,
+                    code="invalid_response",
+                    retryable=False,
+                    outcome_unknown=unknown_if_done,
+                    **known,
+                )
             text = response.body.decode("utf-8", errors="replace")
             parsed: object = None
             well_formed = True
@@ -158,39 +212,45 @@ class Client:
                         status=response.status,
                         code="invalid_response",
                         retryable=False,
-                        attempts=attempts,
+                        **known,
                     )
                 return parsed
 
-            retry_after = _seconds(response.headers.get("retry-after"))
+            asked = parse_retry_after(response.headers.get("retry-after"), self._now() * 1000)
+            retry_after = asked.seconds if asked is not None else None
+            unreadable = asked is not None and asked.unreadable
             if isinstance(parsed, dict) and isinstance(parsed.get("code"), str):
                 retryable = parsed.get("retryable") is True
-                if again(ProblemFailure(retryable, retry_after)):
+                if again(ProblemFailure(retryable, retry_after, unreadable)):
                     continue
                 raise LevyrailError(
                     status=response.status,
                     code=parsed["code"],
                     retryable=retryable,
-                    attempts=attempts,
+                    **known,
                     title=_text(parsed, "title"),
                     detail=_text(parsed, "detail"),
                     remediation=_text(parsed, "remediation"),
                     errors=_field_errors(parsed.get("errors")),
                     retry_after_seconds=retry_after,
                 )
-            if again(HttpFailure(response.status, retry_after)):
+            if again(HttpFailure(response.status, retry_after, unreadable)):
                 continue
             raise LevyrailError(
                 status=response.status,
                 code="unknown",
                 retryable=False,
-                attempts=attempts,
+                outcome_unknown=unknown_if_done,
+                **known,
                 retry_after_seconds=retry_after,
             )
 
 
 def _id(value: str) -> str:
-    return quote(value, safe="")
+    """An id goes into a path only if it is a UUID: ``..``, ``a/b`` and ``?x=1`` never leave it."""
+    if not _UUID.fullmatch(value):
+        raise TypeError("an id is a UUID")
+    return value
 
 
 class Actions:
@@ -245,6 +305,7 @@ class Actions:
     ) -> Iterator[JSON]:
         """Every action, page after page (``next_cursor`` is followed to the end)."""
         cursor: str | None = None
+        followed: set[str] = set()
         while True:
             page = self.list(
                 authorization_status=authorization_status,
@@ -259,6 +320,12 @@ class Actions:
             cursor = page.get("next_cursor")
             if cursor is None:
                 return
+            # An empty cursor, or one already followed, would loop for ever: the server is wrong.
+            if cursor == "" or cursor in followed:
+                raise LevyrailError(
+                    status=200, code="invalid_response", retryable=False, attempts=1
+                )
+            followed.add(cursor)
 
     def receipt(self, action_id: str) -> JSON:
         result: JSON = self._c._send("GET", f"/v1/actions/{_id(action_id)}/receipt")

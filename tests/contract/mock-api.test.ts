@@ -562,6 +562,44 @@ describe("the faults it can be told to make, for the retry rule of spec §1.8", 
     // the faults were used up: the next request is answered
     await call("GET", "/v1/usage", "/v1/usage", AGENT, undefined, undefined, 200);
   });
+
+  it("can do the work and then drop the connection, so the client cannot tell it was done", async () => {
+    const before = mock.actions.size;
+    mock.inject({ match: /POST \/v1\/actions$/, fault: "drop_after" });
+    await expect(
+      fetch(`${url}/v1/actions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${AGENT}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": '"drop-after-1"',
+        },
+        body: JSON.stringify({
+          type: "http.request",
+          payload: { method: "POST", url: "https://api.example.com/v1/orders", summary: "x" },
+          estimate: { amount_micros: "1", currency: "USD" },
+          expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+        }),
+      }),
+    ).rejects.toThrow();
+    // no answer arrived, and the action exists
+    expect(mock.actions.size).toBe(before + 1);
+  });
+
+  it("refuses a cursor it did not make, as the API does", async () => {
+    for (const cursor of ["not-a-cursor", "", "LTE", Buffer.from("1.5").toString("base64url")]) {
+      const r = await call(
+        "GET",
+        "/v1/actions",
+        `/v1/actions?cursor=${encodeURIComponent(cursor)}`,
+        AGENT,
+        undefined,
+        undefined,
+        400,
+      );
+      expect(r.body.code, cursor).toBe("validation_failed");
+    }
+  });
 });
 
 describe("the receipt at every stage of the sample workflow", () => {

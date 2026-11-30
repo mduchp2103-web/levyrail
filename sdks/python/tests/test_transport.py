@@ -18,6 +18,8 @@ import pytest
 from levyrail import Client, HttpRequest, LevyrailError, LevyrailNetworkError, TransportError
 from levyrail._transport import urllib_transport
 
+ID = "01900000-0000-7000-8000-000000000000"
+
 KEY = "lr_test_abcd1234_" + "A" * 43
 
 
@@ -110,7 +112,8 @@ def test_a_redirect_is_not_followed_and_the_key_goes_nowhere_else() -> None:
 
         with serve(redirect) as (url, _), pytest.raises(LevyrailError) as caught:
             Client(KEY, base_url=url).usage.get()
-    assert (caught.value.code, caught.value.status) == ("unknown", 302)
+    # Reversal of an expectation of this unmerged branch (code "unknown"): a redirect is named now.
+    assert (caught.value.code, caught.value.status) == ("unexpected_redirect", 302)
     assert other == []  # the second server was never asked
 
 
@@ -129,7 +132,7 @@ def test_a_slow_server_is_a_timeout() -> None:
     with serve(hold) as (url, _):
         client = Client(KEY, base_url=url, timeout_ms=100, max_retries=0)
         with pytest.raises(LevyrailNetworkError) as caught:
-            client.actions.cancel("a")
+            client.actions.cancel(ID)
         release.set()
     assert (caught.value.timed_out, caught.value.outcome_unknown) == (True, True)
 

@@ -13,7 +13,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http.client import HTTPMessage
-from typing import IO
+from typing import IO, Any
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,10 @@ class TransportError(Exception):
 
 Transport = Callable[[HttpRequest], HttpResponse]
 
+#: An answer larger than this is not read: an API answer is far smaller (spec section 1.9: 512 KiB
+#: bodies). The default transport reads one byte more, so the client can see it was too big.
+MAX_ANSWER_BYTES = 1_048_576
+
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Refuse every redirect: the answer is then the 3xx itself, which the client reports."""
@@ -62,6 +66,16 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
+def _read_bounded(response: Any) -> bytes:
+    """The body, at most one byte more than the limit; a body shorter than its Content-Length
+    (the connection dropped) is an error, as a read of the whole body would have made it."""
+    data: bytes = response.read(MAX_ANSWER_BYTES + 1)
+    declared = response.headers.get("Content-Length")
+    if declared is not None and declared.isdigit() and len(data) < int(declared):
+        raise http.client.IncompleteRead(data, int(declared) - len(data))
+    return data
+
+
 def _lower(headers: Mapping[str, str]) -> dict[str, str]:
     return {name.lower(): value for name, value in headers.items()}
 
@@ -75,10 +89,12 @@ def urllib_transport(request: HttpRequest) -> HttpResponse:
     )
     try:
         with _OPENER.open(prepared, timeout=request.timeout_s) as response:
-            return HttpResponse(response.status, _lower(dict(response.headers)), response.read())
+            return HttpResponse(
+                response.status, _lower(dict(response.headers)), _read_bounded(response)
+            )
     except urllib.error.HTTPError as error:
         with error:
-            return HttpResponse(error.code, _lower(dict(error.headers)), error.read())
+            return HttpResponse(error.code, _lower(dict(error.headers)), _read_bounded(error))
     except urllib.error.URLError as error:
         raise TransportError(timed_out=isinstance(error.reason, TimeoutError)) from None
     except TimeoutError:

@@ -3,6 +3,7 @@ all what it will and will not send twice (docs/api-spec-v1.md sections 1.6 and 1
 
 from __future__ import annotations
 
+import datetime
 import json
 from collections.abc import Callable
 from typing import Any
@@ -180,9 +181,12 @@ class TestWhatARequestLooksLike:
         assert body_of(fake.seen[1]) == {"ttl_seconds": 60}
 
     def test_an_id_cannot_climb_out_of_its_path(self) -> None:
+        # Reversal of an expectation of this unmerged branch (the id was percent-encoded and sent):
+        # an id that is not a UUID is refused before anything is sent (independent review).
         fake = Fake([reply({})])
-        fake.client().actions.get("../admin?x=1")
-        assert fake.seen[0].url == "https://api.example.test/v1/actions/..%2Fadmin%3Fx%3D1"
+        with pytest.raises(TypeError):
+            fake.client().actions.get("../admin?x=1")
+        assert fake.seen == []
 
     def test_a_key_that_is_not_a_token_is_refused_and_never_echoed(self) -> None:
         for bad in ("", " ", "lr key", "lr\nkey", "lr_é"):
@@ -278,7 +282,9 @@ class TestWhatComesBack:
         for status in (199, 300, 301, 302):
             with pytest.raises(LevyrailError) as caught:
                 Fake([reply({"a": 1}, status)]).client(max_retries=0).usage.get()
-            assert (caught.value.code, caught.value.status) == ("unknown", status)
+            # (a 3xx is a named refusal now, not an unexplained error: independent review)
+            code = "unknown" if status == 199 else "unexpected_redirect"
+            assert (caught.value.code, caught.value.status) == (code, status)
         for status in (200, 201, 204, 299):
             assert Fake([reply({"a": 1}, status)]).client().usage.get() == {"a": 1}
 
@@ -305,12 +311,15 @@ class TestWhatComesBack:
     def test_a_retry_after_is_whole_seconds_of_at_most_nine_digits_and_may_have_spaces(
         self,
     ) -> None:
+        # Reversal of an expectation of this unmerged branch ("not read as seconds: the back-off
+        # applies"): the independent review showed it retried sooner than the server asked. What
+        # cannot be read now ends the retrying (see TestRetryAfterThatIsADateOrCannotBeRead).
         huge = Fake(
             [problem(429, "rate_limited", True, retry_after="1234567890"), reply({"ok": 1})]
         )
-        assert huge.client().usage.get() == {"ok": 1}  # not read as seconds: the back-off applies
-        assert len(huge.slept) == 1
-        assert 0.1 <= huge.slept[0] <= 0.3
+        with pytest.raises(LevyrailError):
+            huge.client().usage.get()
+        assert (len(huge.seen), huge.slept) == (1, [])
         spaced = Fake([problem(429, "rate_limited", True, retry_after=" 3 "), reply({"ok": 1})])
         assert spaced.client().usage.get() == {"ok": 1}
         assert spaced.slept == [3.0]
@@ -377,14 +386,24 @@ class TestWhatItWillSendAgainAndWhatNever:
         )
         assert len(fake.seen) == 1
 
-    def test_the_outcome_is_not_unknown_when_there_was_a_key_or_it_was_a_read(self) -> None:
+    def test_a_create_with_a_key_that_ran_out_of_retries_is_an_unknown_outcome_and_gives_the_key(
+        self,
+    ) -> None:
+        # Reversal of an expectation of this unmerged branch ("the outcome is not unknown when
+        # there was a key"): the independent review showed it was wrong. Three attempts that got no
+        # answer leave the outcome unknown whatever the key; the key is what lets the caller
+        # resend safely, so it is handed back.
         fake = Fake([down(), down(), down()])
         with pytest.raises(LevyrailNetworkError) as post:
             fake.client(max_retries=2).actions.propose(PROPOSE)
-        assert (post.value.outcome_unknown, post.value.attempts) == (False, 3)
+        e = post.value
+        assert (e.outcome_unknown, e.attempts, e.idempotency_key) == (True, 3, "key-1")
+        again = Fake([reply({"action_id": ID}, 201)])
+        again.client().actions.propose(PROPOSE, idempotency_key=e.idempotency_key)
+        assert again.seen[0].headers["Idempotency-Key"] == '"key-1"'
         with pytest.raises(LevyrailNetworkError) as get:
             Fake([down()]).client(max_retries=0).usage.get()
-        assert get.value.outcome_unknown is False
+        assert (get.value.outcome_unknown, get.value.idempotency_key) == (False, None)
 
     def test_a_problem_that_is_not_retryable_is_never_retried(self) -> None:
         fake = Fake([problem(409, "idempotency_key_mismatch", False), reply({}, 201)])
@@ -406,14 +425,17 @@ class TestWhatItWillSendAgainAndWhatNever:
             1,
         )
         assert (len(long.seen), long.slept) == (1, [])
-        odd = Fake(
+        # Reversal of an expectation of this unmerged branch ("not whole seconds: the back-off
+        # applies"): an HTTP date is read now.
+        at = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+        dated = Fake(
             [
-                problem(429, "rate_limited", True, retry_after="Wed, 21 Oct 2026 07:28:00 GMT"),
+                problem(429, "rate_limited", True, retry_after="Tue, 01 Dec 2026 10:00:03 GMT"),
                 reply({}),
             ]
         )
-        odd.client().usage.get()
-        assert len(odd.slept) == 1  # not whole seconds: the back-off applies
+        dated.client(now=lambda: at).usage.get()
+        assert dated.slept == [3.0]
 
     def test_a_bare_gateway_error_is_retried_on_a_read_and_stops_after_max_retries(self) -> None:
         bad: Reply = reply(b"bad gateway", 502)
@@ -443,3 +465,289 @@ class TestWhatItWillSendAgainAndWhatNever:
         slow = Fake([down(), reply({})])
         Client(KEY, transport=slow.transport, max_wait_ms=1).usage.get()  # really sleeps <= 1 ms
         assert len(slow.seen) == 2
+
+
+def limited(retry_after: str) -> HttpResponse:
+    return problem(429, "rate_limited", True, retry_after=retry_after)
+
+
+AT = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+
+
+class TestGatewayErrorsOnChanges:
+    @pytest.mark.parametrize("status", [500, 502, 503, 504])
+    def test_a_bare_gateway_error_on_a_change_without_a_key_is_an_unknown_outcome(
+        self, status: int
+    ) -> None:
+        fake = Fake([reply(b"gateway", status), reply({})])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.cancel(ID)
+        e = caught.value
+        assert (e.code, e.status, e.outcome_unknown, e.idempotency_key, len(fake.seen)) == (
+            "unknown",
+            status,
+            True,
+            None,
+            1,
+        )
+
+    def test_with_a_key_it_is_resent_and_when_the_retries_run_out_the_key_is_handed_back(
+        self,
+    ) -> None:
+        bad: Reply = reply(b"gateway", 504)
+        fake = Fake([bad, bad, bad])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        e = caught.value
+        assert (e.outcome_unknown, e.idempotency_key, e.attempts, len(fake.seen)) == (
+            True,
+            "key-1",
+            3,
+            3,
+        )
+
+    def test_a_bare_answer_that_is_not_a_server_error_says_not_done_and_a_read_is_nothing_to_settle(
+        self,
+    ) -> None:
+        bad502: Reply = reply(b"gateway", 502)
+        fake = Fake([reply(b"gateway", 404), bad502, bad502, bad502])
+        client = fake.client()
+        with pytest.raises(LevyrailError) as not_done:
+            client.actions.cancel(ID)
+        assert not_done.value.outcome_unknown is False
+        with pytest.raises(LevyrailError) as read:
+            client.usage.get()
+        assert (read.value.code, read.value.attempts, read.value.outcome_unknown) == (
+            "unknown",
+            3,
+            False,
+        )
+
+    def test_a_problem_the_api_itself_answered_is_not_an_unknown_outcome_and_still_has_the_key(
+        self,
+    ) -> None:
+        fake = Fake([problem(503, "service_unavailable", True)] * 3)
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        e = caught.value
+        assert (e.code, e.outcome_unknown, e.idempotency_key, e.attempts) == (
+            "service_unavailable",
+            False,
+            "key-1",
+            3,
+        )
+        broken = Fake([HttpResponse(201, {}, b"<html>")])
+        with pytest.raises(LevyrailError) as bad:
+            broken.client().actions.propose(PROPOSE)
+        assert (bad.value.code, bad.value.outcome_unknown, bad.value.idempotency_key) == (
+            "invalid_response",
+            False,
+            "key-1",
+        )
+
+
+class TestRetryAfterThatIsADateOrCannotBeRead:
+    @pytest.mark.parametrize(
+        ("header", "waited"),
+        [
+            ("Tue, 01 Dec 2026 10:00:03 GMT", 3.0),
+            ("Tue, 01 Dec 2026 10:00:00 GMT", 0.0),
+            ("Tue, 01 Dec 2026 09:59:00 GMT", 0.0),
+            ("Mon, 30 Nov 2026 10:00:00 GMT", 0.0),
+            (" 4 ", 4.0),
+        ],
+    )
+    def test_a_date_is_waited_until_and_a_date_that_has_passed_is_no_wait(
+        self, header: str, waited: float
+    ) -> None:
+        fake = Fake([limited(header), reply({})])
+        fake.client(now=lambda: AT).usage.get()
+        assert fake.slept == [waited]
+
+    def test_a_date_is_rounded_up_to_a_whole_second(self) -> None:
+        fake = Fake([limited("Tue, 01 Dec 2026 10:00:02 GMT"), reply({})])
+        fake.client(now=lambda: AT + 0.5).usage.get()
+        assert fake.slept == [2.0]
+
+    def test_a_date_beyond_the_longest_wait_is_left_to_the_caller_with_its_seconds(self) -> None:
+        fake = Fake([limited("Tue, 01 Dec 2026 11:00:00 GMT"), reply({})])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client(now=lambda: AT).usage.get()
+        assert (caught.value.retry_after_seconds, len(fake.seen)) == (3600, 1)
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            "soon",
+            "",
+            "-1",
+            "1.5",
+            "1e3",
+            "1234567890",
+            "Tuesday, 01-Dec-26 10:00:03 GMT",
+            "Tue Dec  1 10:00:03 2026",
+            "Tue, 01 Dec 2026 10:00:03 PST",
+            "Tue, 31 Feb 2026 10:00:03 GMT",
+            "Tue, 01 Dec 2026 25:00:03 GMT",
+        ],
+    )
+    def test_a_retry_after_that_cannot_be_read_ends_the_retrying(self, header: str) -> None:
+        fake = Fake([limited(header), reply({})])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client(now=lambda: AT).usage.get()
+        assert (caught.value.code, caught.value.retry_after_seconds) == ("rate_limited", None)
+        assert (len(fake.seen), fake.slept) == (1, [])
+
+    def test_the_same_for_a_bare_gateway_answer(self) -> None:
+        fake = Fake([reply(b"x", 503, retry_after="soon"), reply({})])
+        with pytest.raises(LevyrailError):
+            fake.client(now=lambda: AT).usage.get()
+        assert len(fake.seen) == 1
+
+
+class TestNothingIsSentWhereTheCallerDidNotNameIt:
+    @pytest.mark.parametrize("status", [300, 301, 302, 303, 307, 308, 399])
+    def test_a_redirect_is_refused_whatever_the_method_and_the_key(self, status: int) -> None:
+        fake = Fake([reply(b"", status, location="/v1/kill-switch"), reply({})])
+        with pytest.raises(LevyrailError) as caught:
+            fake.client().actions.propose(PROPOSE)
+        e = caught.value
+        assert (e.code, e.status, e.retryable, e.outcome_unknown, e.attempts) == (
+            "unexpected_redirect",
+            status,
+            False,
+            False,
+            1,
+        )
+        assert len(fake.seen) == 1
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "..",
+            ".",
+            "",
+            "a/b",
+            "x?y=1",
+            "%2e%2e",
+            " ",
+            ID + "/..",
+            "../" + ID,
+            ID[1:],
+            ID.replace("-", ""),
+            "01900000-0000-7000-8000-00000000000g",
+        ],
+    )
+    def test_an_id_that_is_not_a_uuid_is_refused_before_anything_is_sent(self, bad: str) -> None:
+        fake = Fake([reply({})])
+        c = fake.client()
+        calls: list[Callable[[], object]] = [
+            lambda: c.actions.get(bad),
+            lambda: c.actions.receipt(bad),
+            lambda: c.actions.cancel(bad),
+            lambda: c.actions.decide(bad, {"decision": "approve", "snapshot_hash": "a" * 64}),
+            lambda: c.actions.issue_execution_token(bad),
+            lambda: c.actions.report_result(bad, {"outcome": "succeeded"}),
+            lambda: c.actions.resolve_unknown(bad, {"resolution": "confirmed_executed"}),
+        ]
+        for call in calls:
+            with pytest.raises(TypeError):
+                call()
+        assert fake.seen == []
+
+    def test_a_uuid_in_either_case_is_an_id(self) -> None:
+        hex_id = "0190000a-aaaa-7bbb-8ccc-00000000000d"
+        fake = Fake([reply({}), reply({})])
+        fake.client().actions.get(hex_id.upper())
+        fake.client().actions.get(hex_id)
+        assert [r.url.rsplit("/", 1)[1] for r in fake.seen] == [hex_id.upper(), hex_id]
+
+
+class TestAServerThatRepeatsItselfDoesNotLoopTheSdk:
+    @staticmethod
+    def page(data: list[int], cursor: str | None) -> HttpResponse:
+        return reply({"data": data, "next_cursor": cursor})
+
+    def test_it_stops_at_a_cursor_it_already_followed_after_what_the_pages_held(self) -> None:
+        fake = Fake([self.page([1], "c1"), self.page([2], "c1"), self.page([3], "c1")])
+        got: list[object] = []
+        with pytest.raises(LevyrailError) as caught:
+            for item in fake.client().actions.list_all():
+                got.append(item)
+        assert (caught.value.code, caught.value.retryable) == ("invalid_response", False)
+        assert (got, len(fake.seen)) == ([1, 2], 2)
+
+    def test_it_stops_at_an_empty_cursor(self) -> None:
+        fake = Fake([self.page([1], ""), self.page([2], None)])
+        with pytest.raises(LevyrailError) as caught:
+            list(fake.client().actions.list_all())
+        assert (caught.value.code, len(fake.seen)) == ("invalid_response", 1)
+
+
+class TestOptionsThatWouldResendWithoutEnd:
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1, 1.5, 11, "2", True, None])
+    def test_a_retry_count_that_is_not_a_small_whole_number(self, value: Any) -> None:
+        with pytest.raises(TypeError):
+            Fake([]).client(max_retries=value)
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1, "5", True, None])
+    def test_a_longest_wait_that_is_not_a_finite_number(self, value: Any) -> None:
+        with pytest.raises(TypeError):
+            Fake([]).client(max_wait_ms=value)
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1, 0, "5", True, None])
+    def test_a_timeout_that_is_not_a_finite_number_of_at_least_one(self, value: Any) -> None:
+        with pytest.raises(TypeError):
+            Fake([]).client(timeout_ms=value)
+
+    def test_the_edges_that_are_fine(self) -> None:
+        Fake([]).client(max_retries=0, max_wait_ms=0, timeout_ms=1)
+        Fake([]).client(max_retries=10)
+
+
+class TestAnAnswerThatIsTooBig:
+    def test_over_one_mebibyte_is_not_used_by_length_or_by_what_was_read(self) -> None:
+        big = b"x" * 1_048_577
+        fake = Fake(
+            [
+                HttpResponse(500, {}, big),
+                HttpResponse(200, {"content-length": "2000000"}, b"{}"),
+                HttpResponse(200, {}, json.dumps({"filler": "y" * 1_048_577}).encode()),
+            ]
+        )
+        client = fake.client()
+        for status in (500, 200, 200):
+            with pytest.raises(LevyrailError) as caught:
+                client.usage.get()
+            e = caught.value
+            assert (e.code, e.status, e.retryable) == ("invalid_response", status, False)
+
+    def test_it_says_the_same_as_any_gateway_answer_about_a_change(self) -> None:
+        big = b"x" * 1_048_577
+        fake = Fake(
+            [HttpResponse(502, {}, big), HttpResponse(200, {}, big), HttpResponse(404, {}, big)]
+        )
+        client = fake.client()
+        flags = []
+        for _ in range(3):
+            with pytest.raises(LevyrailError) as caught:
+                client.actions.cancel(ID)
+            flags.append(caught.value.outcome_unknown)
+        assert flags == [True, False, False]
+
+    def test_a_content_length_that_is_not_a_number_is_ignored(self) -> None:
+        fake = Fake([HttpResponse(200, {"content-length": "many"}, b"{}")])
+        assert fake.client().usage.get() == {}
+
+    def test_exactly_one_mebibyte_is_read(self) -> None:
+        exact = json.dumps({"filler": "y" * (1_048_576 - 13)}, separators=(",", ":")).encode()
+        assert len(exact) == 1_048_576
+        fake = Fake(
+            [
+                HttpResponse(200, {"content-length": "1048576"}, b"{}"),
+                HttpResponse(200, {}, exact),
+            ]
+        )
+        client = fake.client()
+        assert client.usage.get() == {}
+        assert client.usage.get()["filler"].startswith("y")

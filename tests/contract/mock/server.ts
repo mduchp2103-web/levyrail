@@ -26,7 +26,11 @@ import {
 } from "../../../packages/contracts/src/index.js";
 
 type Decision = "ALLOW" | "REQUIRE_APPROVAL" | "DENY";
-type Fault = "503" | "429" | "drop" | "slow";
+/**
+ * `drop` kills the connection before any work is done; `drop_after` does the work and then kills it,
+ * so the client cannot tell whether it was done (the case that makes an Idempotency-Key necessary).
+ */
+type Fault = "503" | "429" | "drop" | "drop_after" | "slow";
 
 export interface MockOptions {
   /** What the policy answers to every proposal. Default `REQUIRE_APPROVAL`. */
@@ -209,7 +213,7 @@ export class MockLevyrail {
         body,
       });
 
-    // an injected fault spoils the request before any work is done
+    // an injected fault spoils the request before any work is done (`drop_after` after it)
     const hit = control
       ? undefined
       : this.injections.find(
@@ -229,6 +233,15 @@ export class MockLevyrail {
         case "drop":
           req.socket.destroy();
           return;
+        case "drop_after": {
+          // The work below is done as usual; whatever would be answered is not.
+          res.writeHead = () => res;
+          res.end = (() => {
+            req.socket.destroy();
+            return res;
+          }) as typeof res.end;
+          break;
+        }
         case "slow":
           await new Promise((r) => setTimeout(r, 2_000));
           break;
@@ -284,8 +297,11 @@ export class MockLevyrail {
     // control routes, for a client in another language: spoil requests, read what was sent
     if (url.pathname === "/__mock/inject" && method === "POST") {
       const rule = body as { match?: string; fault: Fault; times?: number } | undefined;
-      if (rule === undefined || !["503", "429", "drop", "slow"].includes(rule.fault)) {
-        this.validation(res, [{ path: "/fault", message: "503, 429, drop or slow" }]);
+      if (
+        rule === undefined ||
+        !["503", "429", "drop", "drop_after", "slow"].includes(rule.fault)
+      ) {
+        this.validation(res, [{ path: "/fault", message: "503, 429, drop, drop_after or slow" }]);
         return;
       }
       this.inject({
@@ -672,8 +688,14 @@ export class MockLevyrail {
       )
       .filter((a) => f.execution_status === undefined || a.execution === f.execution_status)
       .filter((a) => f.type === undefined || a.type === f.type);
-    const start =
-      f.cursor === undefined ? 0 : Number(Buffer.from(f.cursor, "base64url").toString("utf8"));
+    // A cursor is what this API handed out; anything else is the caller's mistake, not an empty page.
+    const decoded =
+      f.cursor === undefined ? "0" : Buffer.from(f.cursor, "base64url").toString("utf8");
+    if (!/^[0-9]{1,9}$/.test(decoded)) {
+      this.validation(res, [{ path: "/cursor", message: "not a cursor of this API" }]);
+      return;
+    }
+    const start = Number(decoded);
     const page = all.slice(start, start + limit);
     const next =
       start + limit < all.length ? Buffer.from(String(start + limit)).toString("base64url") : null;

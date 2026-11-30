@@ -1,0 +1,53 @@
+"""`levyrail.schemas` is generated from the OpenAPI document and must match it."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import get_args, get_type_hints, is_typeddict
+
+import levyrail.schemas as schemas
+
+ROOT = Path(__file__).resolve().parents[3]
+GENERATOR = ROOT / "sdks" / "python" / "tools" / "generate_schemas.py"
+
+
+def load_generator() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("generate_schemas", GENERATOR)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["generate_schemas"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_committed_file_is_what_the_generator_writes() -> None:
+    expected = load_generator().render()
+    committed = Path(schemas.__file__).read_text(encoding="utf-8")
+    assert committed == expected, "run: python sdks/python/tools/generate_schemas.py"
+
+
+def test_a_member_that_is_not_always_there_is_optional() -> None:
+    problem = schemas.Problem
+    assert "detail" in problem.__optional_keys__
+    assert "code" in problem.__required_keys__
+
+
+def test_a_member_named_like_a_keyword_is_kept() -> None:
+    event = schemas.ActionReceiptEvents
+    assert "from" in event.__required_keys__
+    assert "to" in event.__required_keys__
+
+
+def test_the_receipt_has_its_schema_marker() -> None:
+    hints = get_type_hints(schemas.ActionReceipt)
+    assert get_args(hints["schema"]) == ("levyrail.receipt.v1",)
+
+
+def test_every_type_resolves_to_a_name_that_exists() -> None:
+    kinds = [v for v in vars(schemas).values() if is_typeddict(v)]
+    assert len(kinds) > 50
+    for kind in kinds:
+        assert get_type_hints(kind)
