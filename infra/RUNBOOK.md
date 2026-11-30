@@ -15,6 +15,14 @@ and its full fingerprint. Never store keys, passphrases, connection credentials
 or database artifacts in Git. Treat the checksum as corruption detection and
 keep it in the same trusted storage as the archive.
 
+## Restore drill
+
+The restore drill is one command: `PGDATABASE=<quiesced source> BACKUP_GPG_RECIPIENT=<fingerprint>
+infra/backup/drill.sh` (or `BACKUP_ALLOW_PLAINTEXT=1` for disposable data). It backs up, restores into a
+scratch database and compares migration history, RLS flags, append-only triggers and row counts, and
+prints the measured times for the release evidence. The first local run is recorded in
+`docs/lev-005/restore-drill-2026-11-30.md`.
+
 ## Backup
 
 Use PostgreSQL 17 client tools, Bash, `sha256sum` and GPG. Set libpq connection
