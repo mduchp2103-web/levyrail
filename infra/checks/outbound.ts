@@ -109,7 +109,8 @@ export async function checkOutbound(
     // would stall the check for ever (C6, #360 and #410). The timer keeps the controller alive.
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      controller.abort();
+      // with a reason named "TimeoutError", so `failure()` says "timed out" (C6, F1 on #410)
+      controller.abort(new DOMException("timed out", "TimeoutError"));
     }, timeoutMs);
     try {
       const res = await doFetch(url, {

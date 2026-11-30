@@ -103,6 +103,11 @@ describe("log-scan.sh (check 5: no customer content, no secret in the log)", () 
         `cookie: __Host-levyrail_session=${"0".repeat(8)}-0000.${b64(30, "Ab9")}.${b64(20, "Cd1")}`,
       ],
       ["a sign-in link", `link https://app.example.com/auth/callback#token=${b64(43, "Xy7_-")}`],
+      // the same link written as a percent-encoded query parameter (C6, N1 on #410)
+      [
+        "a sign-in link",
+        `GET /r?next=https%3A%2F%2Fapp.example.com%2Fauth%2Fcallback%23token%3D${b64(43, "Xy7_-")}`,
+      ],
       [
         "an execution token",
         `Authorization: lrx1.k1.${b64(16, "Tt3")}.1796000000.${b64(20, "Mm5")}`,
@@ -321,6 +326,8 @@ describe("outbound.ts (check 4: default certificate verification from the worker
       }
       const [result] = await pending;
       expect(result?.ok).toBe(false);
+      // the cause is named: a timeout, not "unknown" (C6, F1 on #410)
+      expect(result?.detail).toBe("timed out");
       expect(Date.now() - started).toBeLessThan(5000);
       expect(result?.detail).not.toContain("127.0.0.1"); // a code or a fixed text, no address
     } finally {

@@ -69,7 +69,7 @@ patterns=(
   # ADR-005 §2.1 (`/auth/callback#token=`); execution token ADR-007 §2.3.
   'a Levyrail API key|lr_(live|test)_[A-Za-z0-9]{8}_[A-Za-z0-9_-]{43}'
   'a Levyrail session or CSRF cookie|__Host-levyrail_(session|csrf)=[^;[:space:]]{20,}'
-  'a sign-in link|[#?&]token=[A-Za-z0-9_-]{43}'
+  'a sign-in link|([#?&]|%23|%3[Ff]|%26)token(=|%3[Dd])[A-Za-z0-9_-]{43}'
   'an execution token|lrx1\.[A-Za-z0-9_-]+\.'
 )
 for p in "${patterns[@]}"; do
