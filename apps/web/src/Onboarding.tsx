@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { ApiProblem } from "./api.js";
+import { useEffect, useRef, useState } from "react";
+import { isDefiniteRefusal } from "./api.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
@@ -7,7 +7,7 @@ import { Link } from "./router.js";
 type Api = Pick<AccountApi, "createApiKey"> & Pick<PlannedApi, "listActions">;
 const GOAL_SECONDS = 600;
 
-/** When this user first opened the page; only a time is stored, never a key or tenant data. */
+/** When this user first opened the page. Only that time is stored, under the user's id; never a key. */
 function startedAt(userId: string, now: Date): Date {
   const name = `levyrail.onboarding.started.${userId}`;
   try {
@@ -24,11 +24,51 @@ const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 /**
+ * The three calls of a delegated action (api-spec §4.1–§4.3) as the customer's own agent makes
+ * them. `custom.hello` is always accepted and names no target, so the sample cannot touch
+ * anything. The key and the token come from the environment, never from this page.
+ */
+function scripts(origin: string, expiresAt: string, run: string) {
+  const auth = `  -H "Authorization: Bearer $LEVYRAIL_API_KEY" \\\n  -H "Content-Type: application/json" \\`;
+  const propose = JSON.stringify({
+    type: "custom.hello",
+    payload: { message: "Hello from my agent" },
+    estimate: { amount_micros: "0", currency: "USD" },
+    expires_at: expiresAt,
+  });
+  return {
+    propose: [
+      `curl -sS -X POST "${origin}/v1/actions" \\`,
+      auth,
+      `  -H 'Idempotency-Key: "propose-${run}"' \\`,
+      `  -d '${propose}'`,
+    ].join("\n"),
+    execute: [
+      `ACTION_ID=<action_id from the answer above>`,
+      `curl -sS -X POST "${origin}/v1/actions/$ACTION_ID/execution-token" \\`,
+      auth,
+      `  -H 'Idempotency-Key: "token-${run}"'`,
+      `# Your agent now does its own work, then reports what happened:`,
+      `EXECUTION_TOKEN=<execution_token from the answer above>`,
+      `curl -sS -X POST "${origin}/v1/actions/$ACTION_ID/result" \\`,
+      auth,
+      `  -H 'Idempotency-Key: "result-${run}"' \\`,
+      `  -d "{\\"execution_token\\":\\"$EXECUTION_TOKEN\\",\\"outcome\\":\\"succeeded\\",\\"cost\\":{\\"state\\":\\"reported\\",\\"items\\":[]}}"`,
+    ].join("\n"),
+  };
+}
+
+type Phase =
+  | { readonly kind: "checking" | "waiting" }
+  | { readonly kind: "had-actions" }
+  | { readonly kind: "done"; readonly actionId: string; readonly seconds: number };
+
+/**
  * First run (BETA_SCOPE §1.4, ADR-005 §2.2): sample workspace → agent key → first proposed
  * action, with a clock against the ten-minute goal. The page only watches for the first action;
  * the customer's own script proposes it (delegated mode: Levyrail makes no call for a customer).
- * The key is created once, shown once and kept in memory only; the script reads it from an
- * environment variable so it is not pasted into a file.
+ * Only an action that appears after the page found none counts: a workspace that already has
+ * actions is told so and nothing is timed.
  */
 export function Onboarding({
   api,
@@ -43,128 +83,173 @@ export function Onboarding({
   now?: () => Date;
   pollMs?: number;
 }) {
+  const clockNow = useRef(now);
+  clockNow.current = now;
   const [started] = useState(() => startedAt(userId, now()));
+  // Fixed for this visit, so pasting the script twice replays the same proposal (api-spec §1.6).
+  const [script] = useState(() =>
+    scripts(
+      window.location.origin,
+      new Date(now().getTime() + 3600 * 1000).toISOString(),
+      crypto.randomUUID(),
+    ),
+  );
   const [seconds, setSeconds] = useState(0);
-  const [firstAction, setFirstAction] = useState<string | null>(null);
+  const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [key, setKey] = useState<CreatedApiKey | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [keyState, setKeyState] = useState<"none" | "creating" | "shown" | "copied">("none");
   const [message, setMessage] = useState<string | null>(null);
-  const done = firstAction !== null;
+  const watching = phase.kind === "checking" || phase.kind === "waiting";
 
-  // The clock runs until the first action is seen and then stays at that moment.
   useEffect(() => {
-    if (done) return;
-    const elapsed = () => Math.max(0, Math.floor((now().getTime() - started.getTime()) / 1000));
+    if (!watching) return;
+    const elapsed = () =>
+      Math.max(0, Math.floor((clockNow.current().getTime() - started.getTime()) / 1000));
     setSeconds(elapsed());
     const clockTimer = window.setInterval(() => {
       setSeconds(elapsed());
     }, 1000);
     let stopped = false;
+    let pollTimer = 0;
+    let first = true;
+    let wait = pollMs;
     const look = () => {
       api.listActions({ limit: 1 }).then(
         (page) => {
-          const first = page.data[0];
-          if (stopped || first === undefined) return;
-          setSeconds(elapsed());
-          setFirstAction(first.action_id);
+          if (stopped) return;
+          const action = page.data[0];
+          if (action !== undefined)
+            setPhase(
+              first
+                ? { kind: "had-actions" }
+                : { kind: "done", actionId: action.action_id, seconds: elapsed() },
+            );
+          else {
+            if (first) setPhase({ kind: "waiting" });
+            first = false;
+            wait = pollMs;
+            pollTimer = window.setTimeout(look, wait);
+          }
         },
-        () => undefined, // keep watching: the next poll asks again
+        () => {
+          // Refused or unreachable (a 429 too): ask again later, each time less often.
+          if (stopped) return;
+          wait = Math.min(wait * 2, 60_000);
+          pollTimer = window.setTimeout(look, wait);
+        },
       );
     };
     look();
-    const pollTimer = window.setInterval(look, pollMs);
     return () => {
       stopped = true;
       window.clearInterval(clockTimer);
-      window.clearInterval(pollTimer);
+      window.clearTimeout(pollTimer);
     };
-  }, [api, done, now, pollMs, started]);
+  }, [api, pollMs, started, watching]);
 
   async function createKey() {
-    setCreating(true);
+    setKeyState("creating");
     setMessage(null);
     try {
       setKey(await api.createApiKey({ kind: "agent", agent_name: "sample-agent" }));
+      setKeyState("shown");
     } catch (err) {
+      setKeyState("none");
       setMessage(
-        err instanceof ApiProblem
-          ? err.problem.code === "key_limit_reached"
+        !isDefiniteRefusal(err)
+          ? "No clear answer arrived, so a key may have been created. Check the API keys page and revoke any key you do not recognise."
+          : err.problem.code === "key_limit_reached"
             ? "This workspace has the maximum number of live keys. Revoke one on the API keys page."
-            : "The key was not created."
-          : "No answer arrived, so a key may have been created. Check the API keys page and revoke any key you do not recognise.",
+            : `The key was not created (${err.problem.code}).`,
       );
     }
-    setCreating(false);
   }
-
-  const script = useMemo(() => {
-    const expires = new Date(started.getTime() + 24 * 3600 * 1000).toISOString();
-    const body = JSON.stringify({
-      type: "custom.hello",
-      payload: { message: "Hello from my agent" },
-      estimate: { amount_micros: "0", currency: "USD" },
-      expires_at: expires,
-    });
-    return [
-      `curl -sS -X POST "${window.location.origin}/v1/actions" \\`,
-      `  -H "Authorization: Bearer $LEVYRAIL_API_KEY" \\`,
-      `  -H 'Idempotency-Key: "first-action-${userId}"' \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -d '${body}'`,
-    ].join("\n");
-  }, [started, userId]);
 
   return (
     <section>
       <h1>Get started</h1>
       <p data-testid="clock">
-        {done
-          ? `First action proposed after ${clock(seconds)}${seconds <= GOAL_SECONDS ? ", within the ten-minute goal." : "."}`
-          : `${clock(seconds)} since you started. Goal: a first proposed action within 10:00.`}
+        {phase.kind === "had-actions"
+          ? "This workspace already has actions, so there is nothing to time."
+          : phase.kind === "done"
+            ? `First action proposed ${clock(phase.seconds)} after you first opened this page${phase.seconds <= GOAL_SECONDS ? ", within the ten-minute goal." : "."}`
+            : `${clock(seconds)} since you first opened this page. Goal: a first proposed action within 10:00.`}
       </p>
       <ol>
         <li>
           <h2>Your workspace</h2>
           <p>
-            {workspace} is ready, with a monthly budget counter, an approval policy (every action
-            needs your approval) and an agent named sample-agent.
+            {workspace} starts with a monthly budget counter, an agent named sample-agent and a
+            policy that asks for your approval. You can change the policy later.
           </p>
         </li>
         <li>
           <h2>Create an agent key</h2>
-          {key === null ? (
-            <button type="button" disabled={creating} onClick={() => void createKey()}>
+          {keyState === "none" || keyState === "creating" ? (
+            <button
+              type="button"
+              disabled={keyState === "creating"}
+              onClick={() => void createKey()}
+            >
               Create the key for sample-agent
             </button>
-          ) : (
+          ) : keyState === "shown" && key !== null ? (
             <>
               <p>
-                Copy this key now: it is shown once. Put it in an environment variable, not in a
-                file.
+                In your terminal run the line below, paste the key at the empty prompt and press
+                Enter. This keeps the key out of your shell history. The key is shown once.
               </p>
-              <pre data-testid="new-key">{`export LEVYRAIL_API_KEY='${key.key}'`}</pre>
+              <pre>read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY</pre>
+              <code data-testid="new-key">{key.key}</code>
+              <button
+                type="button"
+                onClick={() => {
+                  setKey(null);
+                  setKeyState("copied");
+                }}
+              >
+                I have copied it
+              </button>
             </>
+          ) : (
+            <p>
+              The key was shown once. If you lost it, revoke it on the API keys page and create
+              another there.
+            </p>
           )}
           {message !== null && <p role="alert">{message}</p>}
         </li>
         <li>
           <h2>Propose your first action</h2>
           <p>
-            Run this in the same terminal. Your agent proposes; nothing is executed until you
-            approve it here.
+            Run this in the same terminal. Your agent proposes; Levyrail decides by your policy.
           </p>
-          <pre data-testid="script">{script}</pre>
+          <pre data-testid="script">{script.propose}</pre>
         </li>
         <li>
           <h2>Approve it</h2>
-          {done ? (
+          {phase.kind === "done" ? (
             <p>
               Your first action arrived.{" "}
-              <Link to={`/actions/${encodeURIComponent(firstAction)}`}>Review and approve it</Link>
+              <Link to={`/actions/${encodeURIComponent(phase.actionId)}`}>
+                Review and approve it
+              </Link>
+            </p>
+          ) : phase.kind === "had-actions" ? (
+            <p>
+              Your actions are on the <Link to="/">approvals page</Link>.
             </p>
           ) : (
             <p role="status">Waiting for your first action…</p>
           )}
+        </li>
+        <li>
+          <h2>Execute and report</h2>
+          <p>
+            After the approval your agent asks for an execution token, does its own work, and
+            reports the result. Levyrail records what your agent reports as self-reported.
+          </p>
+          <pre data-testid="script-execute">{script.execute}</pre>
         </li>
       </ol>
     </section>
