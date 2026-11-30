@@ -72,28 +72,37 @@ matches when the part of `input.action_type` before its first `.` equals `<domai
 ### 3.3 `target`
 
 - `input.target === null` → cannot evaluate.
+- `input.target.url` is parsed with the WHATWG URL parser. The whole target condition **cannot
+  be evaluated** when: the URL does not parse; it has a user name or password; its scheme is not
+  `http:` / `https:`; `input.target.host` (lower-cased) is not exactly the parsed URL's `host`
+  (host name plus a non-default port, as the adapters write it, docs/lev-013/spec.md §4) — a
+  target is one place, and a `host` that names another place than the `url` is not trusted; or
+  the host name ends with a dot (the same host in DNS, a different string).
 - The condition matches when the target matches **any** entry of `hosts` **or any** entry of
   `url_prefixes` (the two lists together are one list of places; see §6, interpretation 1).
-- **Host entry.** Compared with `input.target.host` lower-cased. Exact entry: equal. `*.suffix`:
-  the host ends with `.suffix` and has at least one more label (`*.example.org` matches
-  `a.example.org` and `a.b.example.org`, not `example.org`, not `badexample.org`).
-- **URL prefix entry.** `input.target.url` is parsed with the WHATWG URL parser. If it does not
-  parse, has a user name or password, or its scheme is not `http:` / `https:`, the whole target
-  condition cannot be evaluated. Otherwise the entry matches when all of:
+- **Host entry.** Compared with the parsed URL's **host name** (no port: a host entry names the
+  host on every port). Exact entry: equal. `*.suffix`: the host name ends with `.suffix` and has
+  at least one more label (`*.example.org` matches `a.example.org` and `a.b.example.org`, not
+  `example.org`, not `badexample.org`).
+- **URL prefix entry.** The entry matches when all of:
   - scheme equal;
-  - host equal (lower case, as the parser gives it);
+  - host name equal;
   - port equal, where an absent port means the scheme's default (80, 443) on both sides;
-  - path: with `P` the entry's path without a trailing `/` (the root is the empty string) and
-    `U` the URL's `pathname`, `U === P`, or `U` starts with `P + "/"`. Case-sensitive, compared
-    as the parser gives it, with no percent-decoding. So `/v1` matches `/v1` and `/v1/x`, not
+  - path: both paths get the one normalisation of docs/api-spec-v1.md §4.5 (an escape of an
+    unreserved character `A–Z a–z 0–9 - . _ ~` is decoded; the hex of every other escape is
+    upper-cased; nothing else changes). With `P` the entry's normalised path without a trailing
+    `/` (the root is the empty string) and `U` the URL's normalised `pathname`: `U === P`, or
+    `U` starts with `P + "/"`. Case-sensitive. So `/v1` matches `/v1`, `/v1/x` and `/v%31`, not
     `/v10` and not `/V1`.
-  - If `U` contains `%2e`, `%2f` or `%5c` in any letter case, or a backslash, or an empty
-    segment (`//`), the URL prefix entries cannot be evaluated for this target (the schema
-    refuses the same forms in a prefix, so no prefix could be compared with them safely). The
-    query and fragment of the URL play no part.
-- Host entries are still evaluated when the URL entries cannot be; the condition is
-  `match` if any entry matches, else `cannot evaluate` if any entry could not be evaluated,
-  else `no match`.
+  - The URL prefix entries **cannot be evaluated** for a target whose path (as given and as
+    parsed) contains `%2e`, `%2f` or `%5c` in any letter case, a backslash, a `%` that is not
+    followed by two hex digits, an encoded `%` (`%25`: a server that decodes twice serves `/%2561dmin` as `/admin`), a `;` (some servers drop `;params`, so `/admin;x` may be served
+    as `/admin`), or an empty segment (`//`). The query and fragment play no part.
+- Host entries are still evaluated when only the URL entries cannot be; the condition is
+  `match` if any entry matches, else `cannot evaluate` if the URL entries could not be
+  evaluated, else `no match`.
+- Not covered, by design: a server that treats paths case-insensitively serves `/Admin` for
+  `/admin`. A `DENY` on a path of such a server must be written as a host rule.
 
 ### 3.4 `time_utc`
 
@@ -131,6 +140,9 @@ two-tenant tests).
 6. Cost bounds: equal to `lte`, one above; equal to `gte`, one below; amounts above 2^53 (bigint).
 7. Hosts: exact, wildcard one and two labels deep, apex not matched, `badexample.org` not
    matched, upper-case host in the target.
+   7a. `DENY` rules on a host and on a prefix against: a non-default port, a trailing-dot host,
+   escapes of unreserved characters on either side, lower- and upper-case hex, `;params`, a
+   stray `%`; a `host` that is not the URL's host.
 8. URL prefixes: segment boundary (`/v1` vs `/v10`), trailing slash on either side, root prefix,
    default and explicit ports (`:443` equals none on https; `:8443` differs), scheme differs,
    case of path, query and fragment ignored, encoded dot/slash/backslash and `//` in the target
@@ -156,6 +168,9 @@ ADR's text. If one is wrong, say so on the PR of this file before the code PR.
 2. **`matched_rules` lists every matching rule,** not only those of the winning effect, so a
    receipt shows that an `ALLOW` rule matched but a `DENY` rule won.
 3. **A wrapped time window belongs to the day it starts on** (§3.4), and `to` is exclusive.
-4. **A target URL in a form the prefix schema refuses is "cannot evaluate"** for URL prefixes
-   (§3.3), rather than normalised: nothing is decoded or repaired on either side.
-5. **Port:** an absent port equals the scheme's default.
+4. **A target path in a form the prefix schema refuses, or with `;` or a stray `%`, is "cannot
+   evaluate"** for URL prefixes (§3.3). Apart from the one normalisation of api-spec §4.5,
+   nothing is decoded or repaired on either side.
+5. **Port:** an absent port equals the scheme's default. A host entry ignores the port.
+6. **`target.host` must agree with `target.url`**, and a host name with a trailing dot cannot be
+   evaluated (independent review of the code, findings 1 and 3).
