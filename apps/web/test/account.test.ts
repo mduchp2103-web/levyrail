@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { ApiProblem, isDefiniteRefusal, type ApiClient } from "../src/api.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
+import { AGENT_NAME, AGENT_NAME_PATTERN } from "../src/planned-account.js";
 import { createAccountApi, listAllApiKeys } from "../src/planned-account.js";
+import type { ApiKeyPage } from "../src/planned-account.js";
 import { KEY_B, twoAccounts } from "./fixtures-account.js";
 import { ORG_A, ORG_B, USER_A } from "./fixtures.js";
 
@@ -203,5 +205,60 @@ describe("the key list is read to its end (api-spec §1.9)", () => {
     expect((await api.createApiKey({ kind: "agent", agent_name: "sample-agent.v2_x" })).kind).toBe(
       "agent",
     );
+  });
+});
+
+describe("key list and agent name, second review", () => {
+  const key = (id: string) => ({
+    id,
+    prefix: `lr_test_${id.padStart(8, "0")}`,
+    kind: "human" as const,
+    scopes: [],
+    created_at: "2026-12-01T00:00:00Z",
+    revoked_at: null,
+  });
+
+  it("a key that appears on two pages is listed once", async () => {
+    const pages = [
+      { data: [key("1"), key("2")], next_cursor: "p2" },
+      { data: [key("2"), key("3")], next_cursor: null },
+    ];
+    const api = {
+      listApiKeys: () => Promise.resolve(pages.shift() ?? { data: [], next_cursor: null }),
+    };
+    expect((await listAllApiKeys(api)).map((k) => k.id)).toEqual(["1", "2", "3"]);
+  });
+
+  it("an answer without next_cursor ends the list after one request", async () => {
+    let asked = 0;
+    const api = {
+      listApiKeys: () => {
+        asked += 1;
+        return Promise.resolve({ data: [key("1")] } as unknown as ApiKeyPage);
+      },
+    };
+    expect(await listAllApiKeys(api)).toHaveLength(1);
+    expect(asked).toBe(1);
+  });
+
+  it("the same cursor twice is an error at once, not twenty requests", async () => {
+    let asked = 0;
+    const api = {
+      listApiKeys: () => {
+        asked += 1;
+        return Promise.resolve({ data: [], next_cursor: "same" });
+      },
+    };
+    await expect(listAllApiKeys(api)).rejects.toThrow("the key list did not end");
+    expect(asked).toBe(2);
+  });
+
+  it("the input pattern is valid where browsers compile it (v flag) and means the same as the rule", () => {
+    const asBrowser = new RegExp(`^(?:${AGENT_NAME_PATTERN})$`, "v");
+    const names = ["a", "sample-agent", "A.b_c-9", "a".repeat(63), "", "-a", "a b", "a".repeat(64)];
+    for (const name of [...names, "naïve", "a/b"])
+      expect(asBrowser.test(name)).toBe(AGENT_NAME.test(name));
+    expect(asBrowser.test("sample-agent")).toBe(true);
+    expect(asBrowser.test("-a")).toBe(false);
   });
 });

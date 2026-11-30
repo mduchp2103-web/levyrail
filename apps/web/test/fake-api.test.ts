@@ -218,5 +218,8 @@ describe("fake API: delegated actions (ADR-007 §2.2)", () => {
       (await api.listActions({ execution_mode: mode })).data.map((a) => a.action_id);
     expect(await ids("delegated")).toEqual([X]);
     expect(await ids("managed")).toEqual([ACTION_A1, ACTION_A2]);
+    await expect(api.listActions({ execution_mode: "Delegated" })).rejects.toMatchObject(
+      is(400, "validation_failed"),
+    );
   });
 });

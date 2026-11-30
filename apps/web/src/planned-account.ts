@@ -10,6 +10,11 @@ import { fillPath } from "./levyrail-api.js";
 
 /** An agent name as the API accepts it (C3's `CreateApiKeyRequest`). */
 export const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+/**
+ * The same rule for an `<input pattern>`. Browsers compile the attribute with the `v` flag, where
+ * an unescaped "-" in a class is a syntax error and the whole pattern is then silently ignored.
+ */
+export const AGENT_NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,62}";
 
 export interface ApiKey {
   readonly id: string;
@@ -82,13 +87,18 @@ export async function listAllApiKeys(
   api: Pick<AccountApi, "listApiKeys">,
   maxPages = 20,
 ): Promise<readonly ApiKey[]> {
-  const keys: ApiKey[] = [];
+  const keys = new Map<string, ApiKey>(); // a key that moved between pages is listed once
+  const asked = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < maxPages; page++) {
     const answer = await api.listApiKeys(cursor);
-    keys.push(...answer.data);
-    if (answer.next_cursor === null) return keys;
-    cursor = answer.next_cursor;
+    for (const key of answer.data) keys.set(key.id, key);
+    // null ends the list; so does a missing cursor (an API that does not page).
+    const next = (answer as { next_cursor?: string | null }).next_cursor ?? null;
+    if (next === null) return [...keys.values()];
+    if (asked.has(next)) break; // the same cursor again: the list would never end
+    asked.add(next);
+    cursor = next;
   }
   throw new Error("the key list did not end");
 }

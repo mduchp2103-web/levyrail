@@ -1,6 +1,6 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
-import { AGENT_NAME, listAllApiKeys } from "./planned-account.js";
+import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
@@ -121,7 +121,7 @@ export function ApiKeys({ api }: { api: Api }) {
             <input
               value={agentName}
               required
-              pattern={AGENT_NAME.source.slice(1, -1)}
+              pattern={AGENT_NAME_PATTERN}
               title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
               onChange={(e) => {
                 setAgentName(e.target.value);

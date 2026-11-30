@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
-import { NOT_REPORTED, evidenceLabel } from "./evidence.js";
+import { NOT_REPORTED, evidenceLabel, verifiedHolds } from "./evidence.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -143,7 +143,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <dd>
           {evidenceLabel(
             more.evidence_level,
-            status.status.execution === "SUCCEEDED" && status.status.verification === "VERIFIED",
+            // The receipt of the same load carries the evidence; without it "verified" does not hold.
+            verifiedHolds(
+              status.status.execution,
+              status.status.verification,
+              receipt.verification.results,
+            ),
           )}
         </dd>
         <dt>Offer ends</dt>

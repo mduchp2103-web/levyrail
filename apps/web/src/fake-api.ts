@@ -131,7 +131,9 @@ export function createFakeApi(
           (["authorization_status", "execution_status", "verification_status"] as const).some(
             (k) => query[k] !== undefined && !(AXES[k] as readonly string[]).includes(query[k]),
           );
-        if (bad) throw problem(400, "validation_failed");
+        const mode = query.execution_mode;
+        if (bad || (mode !== undefined && mode !== "managed" && mode !== "delegated"))
+          throw problem(400, "validation_failed");
         const matching = all.filter(
           (s) =>
             (query.authorization_status ?? s.status.authorization) === s.status.authorization &&

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { CostTable } from "./CostTable.js";
-import { NOT_REPORTED, evidenceLabel } from "./evidence.js";
+import { NOT_REPORTED, evidenceLabel, evidenced, verifiedHolds } from "./evidence.js";
 import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -66,14 +66,16 @@ export function ReceiptPage({
   // VERIFIED rests on the stored evidence behind it (hard rule 6): the receipt must carry results
   // and every one must pass; otherwise the page says UNKNOWN and why.
   const { results } = verification;
-  const evidenced = results.length > 0 && results.every((r) => r.result === "pass");
+  const hasEvidence = evidenced(results);
   const verificationShown =
-    verification.status === "VERIFIED" && !evidenced
+    verification.status === "VERIFIED" && !hasEvidence
       ? "UNKNOWN (the receipt says VERIFIED but does not carry passing evidence for every check)"
       : verification.status;
   // `verified` is a statement about an executed effect with evidence (ADR-007 §2.8).
-  const verifiedHolds = verificationShown === "VERIFIED" && execution.status === "SUCCEEDED";
-  const levelShown = evidenceLabel(level, verifiedHolds);
+  const levelShown = evidenceLabel(
+    level,
+    verifiedHolds(execution.status, verification.status, results),
+  );
   return (
     <article>
       <h1>Receipt</h1>

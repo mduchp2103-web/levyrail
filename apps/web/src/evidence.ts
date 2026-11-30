@@ -18,3 +18,21 @@ export function evidenceLabel(level: string | null | undefined, holds: boolean):
     return "Claimed, but this answer does not carry a succeeded execution with passing evidence: treat as unconfirmed";
   return EVIDENCE[level] ?? `${level} (not a level this page knows; treat as unconfirmed)`;
 }
+
+/**
+ * Whether "verified" holds for what a screen has loaded (hard rule 6): the execution succeeded,
+ * the verification says VERIFIED, and the receipt carries results that all pass. Used by every
+ * screen, so the action page and the receipt page cannot disagree about the same action.
+ */
+export function verifiedHolds(
+  execution: string,
+  verification: string,
+  results: readonly { readonly result: string }[],
+): boolean {
+  return execution === "SUCCEEDED" && verification === "VERIFIED" && evidenced(results);
+}
+
+/** The receipt carries results and every one of them passes. */
+export function evidenced(results: readonly { readonly result: string }[]): boolean {
+  return results.length > 0 && results.every((r) => r.result === "pass");
+}
