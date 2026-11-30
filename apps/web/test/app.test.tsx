@@ -30,7 +30,7 @@ function server(script: Record<string, (() => Response | Promise<Response>)[]>) 
   };
   // What the shell itself sends; the screens it shows make their own requests.
   const auth = () => calls.filter((c) => /\/v1\/(session|auth\/)/.test(c.key));
-  return { auth, client: createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a") };
+  return { auth, calls, client: createApiClient(fetchImpl, () => "__Host-levyrail_csrf=csrf-a") };
 }
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
@@ -300,5 +300,130 @@ describe("tenant switch during a pending fetch (spec LEV-005 §3.4, ADR-002)", (
     expect(outcomes[0]).toBeInstanceOf(StaleResponse);
     expect(document.body.innerHTML).not.toMatch(/site-a|action-a|Client A/);
     expect(screen.getAllByRole("row")).toHaveLength(2);
+  });
+
+  /** A session answer the test releases by hand: the check is "in flight" until then. */
+  function slowSession(session: unknown) {
+    let release: () => void = () => undefined;
+    const answer = new Promise<Response>((resolve) => {
+      release = () => {
+        resolve(json(200, session));
+      };
+    });
+    return {
+      answer: () => answer,
+      release: () => {
+        release();
+      },
+    };
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it("while the session is re-checked, rows of the cookie's new tenant never appear under the old name (C6 on #319)", async () => {
+    // The cookie became tenant B's in another tab. This tab gets the focus back and the user
+    // clicks "Load more" before the session answer arrives; the server would answer B's rows.
+    const check = slowSession(SESSION_B);
+    const { client, calls } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), check.answer],
+      [LIST]: [() => page("action-a1", "site-a1", "c1"), () => page("action-b1", "site-b1", null)],
+      [`${LIST}&cursor=c1`]: [() => page("action-b9", "site-b9", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    window.dispatchEvent(new Event("focus"));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await settle();
+    expect(screen.getByText("Signed in as anna@a.example · Client A")).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/site-b|action-b/);
+    expect(calls.map((c) => c.key)).not.toContain(`${LIST}&cursor=c1`); // held, not sent
+    check.release();
+    await screen.findByText("site-b1", { selector: "td" });
+    expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/site-a|action-a|Client A|site-b9/);
+  });
+
+  it("an answer already on its way when the re-check starts is held, then discarded if the session changed", async () => {
+    const check = slowSession(SESSION_B);
+    let arrive: () => void = () => undefined;
+    const onItsWay = new Promise<Response>((resolve) => {
+      arrive = () => {
+        resolve(page("action-b9", "site-b9", null));
+      };
+    });
+    const { client } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), check.answer],
+      [LIST]: [() => page("action-a1", "site-a1", "c1"), () => page("action-b1", "site-b1", null)],
+      [`${LIST}&cursor=c1`]: [() => onItsWay],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await settle();
+    window.dispatchEvent(new Event("focus"));
+    arrive();
+    await settle();
+    expect(document.body.innerHTML).not.toMatch(/site-b|action-b/);
+    check.release();
+    await screen.findByText("site-b1", { selector: "td" });
+    expect(document.body.innerHTML).not.toContain("site-b9");
+  });
+
+  it("the same session after the re-check: the held request is sent and nothing is lost", async () => {
+    const check = slowSession(SESSION_A);
+    const { client } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), check.answer],
+      [LIST]: [() => page("action-a1", "site-a1", "c1")],
+      [`${LIST}&cursor=c1`]: [() => page("action-a2", "site-a2", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    window.dispatchEvent(new Event("focus"));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await settle();
+    expect(screen.queryByText("site-a2", { selector: "td" })).toBeNull();
+    check.release();
+    await screen.findByText("site-a2", { selector: "td" });
+    expect(screen.getByText("site-a1", { selector: "td" })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a change announced while the tab is hidden is remembered: the next request asks the session first", async () => {
+    const { client, calls } = server({
+      "GET /v1/session": [() => json(200, SESSION_A), () => json(200, SESSION_B)],
+      [LIST]: [() => page("action-a1", "site-a1", "c1"), () => page("action-b1", "site-b1", null)],
+      [`${LIST}&cursor=c1`]: [() => page("action-b9", "site-b9", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      const otherTab = new BroadcastChannel("levyrail-session");
+      otherTab.postMessage("changed");
+      await settle();
+      otherTab.close();
+      expect(calls.filter((c) => c.key === "GET /v1/session")).toHaveLength(1); // not asked while hidden
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+      await screen.findByText("site-b1", { selector: "td" });
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    expect(screen.getByText("Signed in as ben@b.example · Client B")).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/site-a|site-b9/);
+    expect(calls.map((c) => c.key)).not.toContain(`${LIST}&cursor=c1`);
+  });
+
+  it("a re-check that gets no answer lets nothing through", async () => {
+    const { client, calls } = server({
+      "GET /v1/session": [() => json(200, SESSION_A)], // the focus check finds no answer scripted
+      [LIST]: [() => page("action-a1", "site-a1", "c1")],
+      [`${LIST}&cursor=c1`]: [() => page("action-b9", "site-b9", null)],
+    });
+    render(<App client={client} humanCheck={noHumanCheck} />);
+    await screen.findByText("site-a1", { selector: "td" });
+    window.dispatchEvent(new Event("focus"));
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText(/Could not load the actions/);
+    expect(document.body.innerHTML).not.toMatch(/site-b|action-b/);
+    expect(calls.map((c) => c.key)).not.toContain(`${LIST}&cursor=c1`);
   });
 });
