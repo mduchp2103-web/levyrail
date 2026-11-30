@@ -59,6 +59,13 @@ describePg("levyrail_schema_has (0038, real Postgres)", () => {
       expect(await raw(app, sql`${h}`)).toBe(false);
     }
     expect(await raw(app, sql`null`)).toBe(false);
+    // Only a migration hash is ever looked up: a row that is not one (written by something
+    // else than the migrator) is not found, whatever it holds.
+    await pgx.admin.execute(
+      sql`insert into drizzle.__drizzle_migrations (hash, created_at) values ('not-a-hash', 1), (${known.toUpperCase()}, 2)`,
+    );
+    expect(await schemaHas(app, "not-a-hash")).toBe(false);
+    expect(await schemaHas(app, known.toUpperCase())).toBe(false);
     // A hash that was applied, then removed from the history (another history): false.
     await pgx.admin.execute(sql`delete from drizzle.__drizzle_migrations where hash = ${known}`);
     expect(await schemaHas(app, known)).toBe(false);
