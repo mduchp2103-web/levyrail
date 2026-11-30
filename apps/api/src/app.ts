@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
+import { registerMagicLinkRequest } from "./auth/magic-link.js";
 import type { ApiDeps } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { registerReadyRoute } from "./ready.js";
@@ -36,6 +37,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   app.get("/health", (c) => c.json({ status: "ok" }));
   registerReadyRoute(app, deps);
 
+  // Sign-in routes exist only when their dependencies are wired (auth pool, ADR-005a).
+  if (deps.auth !== undefined) registerMagicLinkRequest(app as unknown as Hono, deps.auth);
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
 
