@@ -5,8 +5,8 @@ import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { createApp } from "./app.js";
-import { type AuthConfig, AuthConfigError, loadAuthConfig } from "./auth/config.js";
-import { type EmailSender, FakeEmailSender, consoleEmailSender } from "./auth/email-sender.js";
+import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
+import { type EmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
@@ -114,7 +114,7 @@ export function createPool(
  */
 export function createAuthPool(
   config: ApiConfig,
-  auth: AuthConfig,
+  auth: SignInConfig,
   log: (line: string) => void = (line) => {
     console.error(line);
   },
@@ -134,13 +134,14 @@ export function createAuthPool(
   return pool;
 }
 
-function emailSender(auth: AuthConfig): EmailSender {
-  // `console` exists only in development (loadAuthConfig refuses it elsewhere).
+function emailSender(auth: SignInConfig): EmailSender {
+  // Both exist only in development (loadAuthConfig refuses them elsewhere). A running server
+  // never keeps a message: `fake` drops it (tests that read the link build their own sender).
   return auth.email.provider === "console"
     ? consoleEmailSender((line) => {
         console.log(line);
       })
-    : new FakeEmailSender();
+    : { send: () => Promise.resolve() };
 }
 
 export interface RunningApi {
@@ -157,9 +158,9 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
   // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
   const auth = loadAuthConfig(env, checkApiStartup(env).env, config.databaseUrl);
   const pool = createPool(config);
-  const authPool = createAuthPool(config, auth);
+  const signIn = auth.signIn;
+  const authPool = signIn === null ? null : createAuthPool(config, signIn);
   const db = drizzle(pool, { schema }) as unknown as Db;
-  const authDb = drizzle(authPool, { schema }) as unknown as Db;
   const logger = {
     // Never the error itself: it may carry a connection string or a row.
     error: (message: string, e?: unknown) => {
@@ -180,30 +181,33 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
       logger,
     },
     session: { sessionSecret: auth.sessionSecret },
-    auth: {
-      authDb,
-      limitDb: db,
-      humanCheck:
-        auth.humanCheck.kind === "fake"
-          ? fakeHumanCheck()
-          : turnstileHumanCheck({
-              secret: auth.humanCheck.secret,
-              hostname: auth.humanCheck.hostname,
-            }),
-      emailSender: emailSender(auth),
-      ipHashKey: auth.ipHashKey,
-      appOrigin: auth.appOrigin,
-      trustedProxyHops: auth.trustedProxyHops,
-      magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
-      logger,
-    },
+    auth:
+      signIn === null || authPool === null
+        ? { disabled: true }
+        : {
+            authDb: drizzle(authPool, { schema }) as unknown as Db,
+            limitDb: db,
+            humanCheck:
+              signIn.humanCheck.kind === "fake"
+                ? fakeHumanCheck()
+                : turnstileHumanCheck({
+                    secret: signIn.humanCheck.secret,
+                    hostname: signIn.humanCheck.hostname,
+                  }),
+            emailSender: emailSender(signIn),
+            ipHashKey: auth.ipHashKey,
+            appOrigin: signIn.appOrigin,
+            trustedProxyHops: auth.trustedProxyHops,
+            magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
+            logger,
+          },
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);
     server.once("error", reject);
   }).catch(async (e: unknown) => {
-    await Promise.all([pool.end(), authPool.end()]);
+    await Promise.all([pool.end(), authPool?.end()]);
     throw e;
   });
   const address = server.address();
@@ -215,7 +219,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
           resolve();
         }),
       );
-      await Promise.all([pool.end(), authPool.end()]);
+      await Promise.all([pool.end(), authPool?.end()]);
     },
   };
 }

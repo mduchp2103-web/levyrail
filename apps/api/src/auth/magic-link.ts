@@ -5,7 +5,7 @@ import { readBounded } from "../routes/actions.js";
 import { type EmailSender, signInMessage } from "./email-sender.js";
 import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
-import { createCounter, ipSubject, positiveInt, tooMany } from "./rate-limit.js";
+import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "./rate-limit.js";
 
 /** What the sign-in routes need (ADR-005 §2.1, §2.5–§2.8; ADR-005a). */
 export interface AuthDeps {
@@ -200,4 +200,13 @@ export function registerMagicLinkRequest(app: Hono, deps: AuthDeps): void {
         });
     return sent();
   });
+}
+
+/**
+ * `LEVYRAIL_SIGNUPS_ENABLED=false` (docs/lev-005/deploy-spec.md §9): the request is refused with
+ * 503 before anything is read. Nothing is stored and no e-mail is sent; sessions that exist keep
+ * working.
+ */
+export function registerSignInDisabled(app: Hono): void {
+  app.post("/v1/auth/magic-link", () => refusal("service_unavailable", { "Retry-After": "3600" }));
 }
