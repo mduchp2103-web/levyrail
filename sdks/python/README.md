@@ -30,6 +30,21 @@ except LevyrailNetworkError as e:  # no answer
 
 Answers are the API's JSON as dictionaries, and money is always a string of micro-units.
 
+`levyrail.schemas` describes them as `TypedDict`s, generated from `apps/api/openapi.json`
+(`python sdks/python/tools/generate_schemas.py`; a test fails when the file is stale). A call
+returns a plain `dict`, so narrow it yourself:
+
+```python
+from typing import cast
+from levyrail.schemas import ActionReceipt
+
+receipt = cast(ActionReceipt, client.actions.receipt(action_id))
+```
+
+A member that is not always there is optional, the open sets of the contract (problem `code`,
+usage `plan`, check names) are plain `str`, and an answer may carry members a version does not
+list yet.
+
 ## What it resends, and what it never does
 
 - Any `GET` is resent after a network error, a timeout or a problem with `retryable: true`.
@@ -58,3 +73,6 @@ python -m venv .venv && . .venv/bin/activate
 pip install pytest coverage mypy ruff
 ruff check . && mypy && coverage run -m pytest -q && coverage report
 ```
+
+The contract changed? Run `python sdks/python/tools/generate_schemas.py` from the repository root and
+commit `src/levyrail/schemas.py` with it.
