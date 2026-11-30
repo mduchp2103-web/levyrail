@@ -459,3 +459,54 @@ validation_failed`; any string, the empty one and one over 2048 characters inclu
     `auth_events` rows (§2.8; C1, issue #191 point 12; needed before staging); the problem codes
     of §2 in the shared table (C1, issue #261); the public paths and names (C3, before the
     freeze).
+
+## 8. Amendments of 30/11/2026, second set (founder answers in issue #278)
+
+1. **E-mail sender `outbox` (§2.7), for the end-to-end test (issue #260; founder answer 6).**
+   - `LEVYRAIL_EMAIL_PROVIDER=outbox`: the message is **not sent anywhere**. The API keeps it in
+     the memory of the process: at most 100 messages, each for at most 15 minutes (the lifetime
+     of the token), newest first. Nothing is written to the database, so the rule of §2.1 that
+     only the token's hash is stored stays true; nothing is logged.
+   - One route reads it: `GET /internal/e2e/outbox?to=<address>` with
+     `Authorization: Bearer <LEVYRAIL_E2E_SECRET>`. It answers the newest message for that
+     address (normalised as in §2.1): `200 { to, subject, text, created_at }`, or `404`. A missing
+     or wrong secret is the same `404` as an unknown path (compared in constant time). The route
+     is not part of API v1 and is not in the OpenAPI document. Reading does not consume the
+     message or the token.
+   - **Where it may run.** Only with `LEVYRAIL_ENV=development` or `staging`. The API refuses to
+     start when: the provider is `outbox` and `LEVYRAIL_ENV=production`; the provider is `outbox`
+     and `LEVYRAIL_E2E_SECRET` is missing, shorter than 32 bytes, or equal to
+     `LEVYRAIL_SESSION_SECRET` or `LEVYRAIL_IP_HASH_KEY`; or `LEVYRAIL_E2E_SECRET` is **present at
+     all** with `LEVYRAIL_ENV=production` (also when empty). The route is registered only when the
+     provider is `outbox`.
+   - The outbox lives in one process: the environment that runs the end-to-end test has **one**
+     API instance.
+   - **Tests required before the code merges** (rule 8): each start-up refusal above; production
+     with the variable set to an empty string; the route absent (`404`) with any other provider;
+     wrong, missing and right secret; another address's message is never returned; the 100
+     message and 15 minute bounds; and, on real PostgreSQL, the whole path request → outbox →
+     the link's token consumed once.
+   - **Consequence for the deployment (C7, docs/lev-005/deploy-spec.md §4).** Today the staging
+     stack runs with `LEVYRAIL_ENV=production`. The end-to-end test on staging needs the staging
+     API to run with `LEVYRAIL_ENV=staging`; production keeps `production` and can never have an
+     outbox.
+2. **`fake` sender and `fake` human check (§2.6, §2.13, §7 item 12).** As §7 item 12 says: both
+   are refused with `LEVYRAIL_ENV=production` and allowed in development and staging. The
+   end-to-end test on staging uses the `fake` human check (a real Turnstile challenge cannot be
+   solved by a test) together with the `outbox` sender, so no e-mail leaves the system and the
+   per-IP limits of §2.5 still apply. `console` stays development only. The code of #346 is
+   stricter than this (it refuses both outside development) and is brought in line in the PR
+   that adds `outbox`.
+3. **Sign-ups switch (§2.13; docs/lev-005/deploy-spec.md §9).** `LEVYRAIL_SIGNUPS_ENABLED`
+   (`true` by default, `false`): with `false` the magic-link request answers `503
+service_unavailable` (`Retry-After: 3600`), no e-mail provider, human check, origin or auth
+   pool is needed, and sessions that exist keep working. Production runs with `false` until a
+   real e-mail provider is configured (§7 item 12). `LEVYRAIL_TRUSTED_PROXY_HOPS` must be set
+   explicitly outside development (`0` is accepted when written).
+4. **Scopes of a self-service agent key (§2.9; founder answer 8).** Unchanged: `actions:write`,
+   `actions:read`, `receipts:read`. `workflows:write` is **not** added: `POST /v1/workflows` is
+   the managed WordPress run of the internal demo, not a customer route. A customer's first
+   workflow is the delegated action of §2.2.
+5. **Human keys (§2.9; founder answer 1 to C1).** `policies:write` and `kill_switch:write` are
+   added to the database's scope list by C1; until that migration is on `main`,
+   `POST /v1/api-keys` with `kind: "human"` answers `400 validation_failed`.
