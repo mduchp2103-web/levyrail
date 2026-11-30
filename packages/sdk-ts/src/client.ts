@@ -252,7 +252,7 @@ export function createClient(options: ClientOptions) {
             code: "invalid_response",
             retryable: false,
             ...known,
-            outcomeUnknown: known.outcomeUnknown || unreadable,
+            outcomeUnknown: unreadable,
           });
         return json as T;
       }
