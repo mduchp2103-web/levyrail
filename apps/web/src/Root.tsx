@@ -10,7 +10,20 @@ import { usePath } from "./router.js";
  */
 const NOT_PUBLIC = "Not found. This receipt does not exist or is not public.";
 
-export function Root({ client, humanCheck }: AppProps) {
+/** `notice` is shown above every screen: the development fake passes "FAKE DATA…" through it. */
+export function Root({ client, humanCheck, notice }: AppProps & { readonly notice?: string }) {
+  return (
+    <>
+      {notice !== undefined && <p role="note">{notice}</p>}
+      <Screens
+        {...(client === undefined ? {} : { client })}
+        {...(humanCheck === undefined ? {} : { humanCheck })}
+      />
+    </>
+  );
+}
+
+function Screens({ client, humanCheck }: AppProps) {
   const path = usePath();
   const api = useMemo(() => client ?? createApiClient(), [client]);
   // The public page is for readers without a credential: its own requests carry no cookie.

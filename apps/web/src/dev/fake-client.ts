@@ -91,7 +91,7 @@ export function createFakeClient(): ApiClient {
       },
     ],
     ["POST", /^\/v1\/auth\/magic-link$/, () => Promise.resolve({ status: "sent" })],
-    ["GET", /^\/v1\/actions(\?.*)?$/, (query) => actions.listActions(listQuery(query))],
+    ["GET", /^\/v1\/actions$/, (query) => actions.listActions(listQuery(query))],
     ["GET", /^\/v1\/actions\/([^/]+)$/, (id) => actions.getAction(id)],
     ["GET", /^\/v1\/actions\/([^/]+)\/receipt$/, (id) => actions.getActionReceipt(id)],
     [
@@ -100,6 +100,7 @@ export function createFakeClient(): ApiClient {
       (id, body) =>
         actions.decideApproval(id, body as Parameters<typeof actions.decideApproval>[1]),
     ],
+    ["POST", /^\/v1\/actions\/([^/]+)\/cancel$/, (id) => actions.cancelAction(id)],
     ["GET", /^\/v1\/api-keys$/, () => account.listApiKeys()],
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
@@ -109,13 +110,22 @@ export function createFakeClient(): ApiClient {
   ];
 
   return {
+    // One fake session, so there is no earlier tenant whose answers would have to be discarded.
     resetScope: () => undefined,
-    request: <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    // async: a malformed path is a rejected promise, as with the real client.
+    request: async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+      const [pathname = "", query = ""] = path.split("?", 2);
       for (const [m, pattern, answer] of routes) {
-        const match = m === method ? pattern.exec(path) : null;
-        if (match !== null) return answer(decodeURIComponent(match[1] ?? ""), body) as Promise<T>;
+        const match = m === method ? pattern.exec(pathname) : null;
+        // Only a path segment is decoded here; the query is parsed once, by the route.
+        if (match !== null)
+          return (await answer(
+            match[1] === undefined ? query : decodeURIComponent(match[1]),
+            body,
+          )) as T;
       }
-      return Promise.reject(new ApiProblem({ status: 404, code: "not_found" }));
+      // Not the API's generic 404: this route is simply not in the fake.
+      throw new ApiProblem({ status: 501, code: "fake_not_implemented" });
     },
   };
 }

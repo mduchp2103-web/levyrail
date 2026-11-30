@@ -16,11 +16,16 @@ async function devFake(): Promise<{ client: ApiClient; notice: string } | undefi
 
 const root = document.getElementById("root");
 if (root !== null)
-  void devFake().then((fake) => {
-    createRoot(root).render(
-      <StrictMode>
-        {fake !== undefined && <p role="note">{fake.notice}</p>}
-        <Root {...(fake === undefined ? {} : { client: fake.client })} />
-      </StrictMode>,
-    );
-  });
+  devFake().then(
+    (fake) => {
+      createRoot(root).render(
+        <StrictMode>
+          <Root {...(fake ?? {})} />
+        </StrictMode>,
+      );
+    },
+    (err: unknown) => {
+      root.textContent = "The development fake failed to load.";
+      console.error(err);
+    },
+  );
