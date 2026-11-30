@@ -111,11 +111,14 @@ describePg("the e2e outbox route in the wired process (real Postgres)", () => {
   });
 
   it("with any other e-mail provider the route is absent, secret or not", async () => {
-    await started({ ...base, LEVYRAIL_EMAIL_PROVIDER: "fake" }, async (origin) => {
-      expect((await request(origin, "ann@example.com")).status).toBe(202);
-      const res = await read(origin, "ann@example.com");
-      expect(res.status).toBe(404);
-      expect(((await res.json()) as { code: string }).code).toBe("not_found");
-    });
+    await started(
+      { ...base, LEVYRAIL_EMAIL_PROVIDER: "fake", LEVYRAIL_E2E_SECRET: E2E },
+      async (origin) => {
+        expect((await request(origin, "ann@example.com")).status).toBe(202);
+        const res = await read(origin, "ann@example.com");
+        expect(res.status).toBe(404);
+        expect(((await res.json()) as { code: string }).code).toBe("not_found");
+      },
+    );
   });
 });

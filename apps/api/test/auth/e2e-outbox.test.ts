@@ -68,9 +68,12 @@ describe("GET /internal/e2e/outbox (ADR-005 §8 item 1)", () => {
 
   it("a wrong or missing secret is the same 404 as an unknown path, with no message in it", async () => {
     const { app } = await setup();
-    const unknown = await app.request("/internal/e2e/nothing?to=ann@example.com");
+    // The answer of an app that has no such route at all, for the very same request.
+    const bare = createApp({ db: stubDb, apiKey: { pepper: "p".repeat(40) } });
+    const unknown = await bare.request(`${PATH}?to=ann@example.com`);
     expect(unknown.status).toBe(404);
-    const unknownBody = (await unknown.json()) as { code: string; type: string };
+    const unknownText = await unknown.text();
+    const unknownHeaders = [...unknown.headers].sort();
     for (const auth of [
       undefined,
       "",
@@ -85,13 +88,10 @@ describe("GET /internal/e2e/outbox (ADR-005 §8 item 1)", () => {
     ]) {
       const res = await get(app, "?to=ann@example.com", auth);
       expect(res.status, String(auth)).toBe(404);
-      expect(res.headers.get("Content-Type")).toBe(unknown.headers.get("Content-Type"));
-      const body = (await res.json()) as { code: string; type: string };
-      expect({ code: body.code, type: body.type }).toEqual({
-        code: unknownBody.code,
-        type: unknownBody.type,
-      });
-      expect(JSON.stringify(body)).not.toMatch(/canary/);
+      expect([...res.headers].sort(), String(auth)).toEqual(unknownHeaders);
+      const text = await res.text();
+      expect(text, String(auth)).toBe(unknownText);
+      expect(text).not.toMatch(/canary/);
     }
   });
 
@@ -113,6 +113,15 @@ describe("GET /internal/e2e/outbox (ADR-005 §8 item 1)", () => {
         ).status,
         method,
       ).toBe(404);
+  });
+
+  it("registers exactly one route with an outbox and none without", async () => {
+    const { app } = await setup();
+    const bare = createApp({ db: stubDb, apiKey: { pepper: "p".repeat(40) } });
+    const internal = (a: typeof app) =>
+      a.routes.filter((r) => r.path.startsWith("/internal/")).map((r) => `${r.method} ${r.path}`);
+    expect(internal(app)).toEqual(["GET /internal/e2e/outbox"]);
+    expect(internal(bare)).toEqual([]);
   });
 
   it("is absent without an outbox: the right secret still gets the unknown-path 404", async () => {

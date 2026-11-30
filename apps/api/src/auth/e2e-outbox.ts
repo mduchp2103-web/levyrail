@@ -22,7 +22,8 @@ const BEARER = /^Bearer (.+)$/s;
  * A missing or wrong secret, an unknown address and a missing address are all the answer of an
  * unknown path (`404 not_found`): the route does not say that it exists. The secret is compared
  * in constant time and is read from `Authorization: Bearer` only, never from the address, which
- * proxies log. Reading consumes neither the message nor its token.
+ * proxies log. The address must be URL-encoded (`+` in `?to=` reads as a space; send `%2B`).
+ * Reading consumes neither the message nor its token.
  */
 export function registerE2eOutboxRoute(app: Hono<Env>, deps: E2eOutboxDeps): void {
   app.get("/internal/e2e/outbox", (c) => {
