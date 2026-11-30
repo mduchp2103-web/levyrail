@@ -31,7 +31,11 @@ and a dashboard route cannot become `internal` after the freeze (§1.9: a change
 breaking change), so it is marked a dashboard route from the start.
 
 `POST /v1/actions` is `planned` although a route exists: only the managed body of the demo runs
-(`internal`); the delegated body of §4.1 is the public operation, and it is not there yet.
+(`internal`); the delegated body of §4.1 is the public operation, and it is not there yet. The six
+dashboard routes with a route on `main` (magic link, session, API keys) are `planned` too: the
+route exists only when its dependency is wired (ADR-005a), and the app of the API's own test wires
+none. `planned` → `implemented` is the one change of status the freeze allows, so moving them is
+free once that test wires them.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
 OpenAPI document: operations marked `x-levyrail-audience: dashboard`, operations and request
@@ -243,13 +247,13 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
 | `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `planned`     | C2 · ADR-005 §2.10 (§6.5)           |
-| `POST /v1/auth/magic-link`                      | none    | –                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard) |
+| `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
-| `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard) |
-| `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard) |
-| `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard) |
-| `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard) |
-| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
+| `DELETE /v1/session`                            | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
+| `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal) |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)           |
 

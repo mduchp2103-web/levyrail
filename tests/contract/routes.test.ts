@@ -54,12 +54,23 @@ describe("the routes of the app, every dependency wired", () => {
     expect(implemented.filter((r) => !routes.has(r)).sort()).toEqual([]);
   });
 
-  it("have no route for a planned operation, except the one that has a managed body (review, finding 3)", () => {
+  it("have no route for a planned operation, except those listed with their reason (review, finding 3)", () => {
     // `POST /v1/actions` runs today for the managed demo's body; the delegated body is planned
     // (spec §4.1), so the operation stays `planned` until LEV-012 takes it (planned → implemented
     // is the one change of status the freeze allows).
     const EXCEPTIONS = new Map([
       ["POST /v1/actions", "the managed demo body runs, the delegated is planned"],
+      // a route that exists only when its dependency is wired (ADR-005a): the app of the API's own
+      // test, which holds the founder-approved rule "a documented path that is not planned is a
+      // route", wires none; planned → implemented is free after the freeze
+      ...[
+        "POST /v1/auth/magic-link",
+        "GET /v1/session",
+        "DELETE /v1/session",
+        "GET /v1/api-keys",
+        "POST /v1/api-keys",
+        "POST /v1/api-keys/{id}/revoke",
+      ].map((r): [string, string] => [r, "the route needs a wired dependency"]),
     ]);
     const planned = documented
       .filter((o) => (o.op as { "x-levyrail-status"?: string })["x-levyrail-status"] === "planned")

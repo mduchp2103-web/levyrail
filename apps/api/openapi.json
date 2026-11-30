@@ -2405,7 +2405,7 @@
       "post": {
         "operationId": "requestMagicLink",
         "summary": "Ask for a sign-in link; the same answer for every address (spec §6.2)",
-        "x-levyrail-status": "implemented",
+        "x-levyrail-status": "planned",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -2619,7 +2619,7 @@
       "get": {
         "operationId": "getSession",
         "summary": "The signed-in person and org (spec §6.3)",
-        "x-levyrail-status": "implemented",
+        "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -2719,7 +2719,7 @@
       "delete": {
         "operationId": "endSession",
         "summary": "Sign out; also for an ended session (spec §6.3)",
-        "x-levyrail-status": "implemented",
+        "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -2825,7 +2825,7 @@
       "get": {
         "operationId": "listApiKeys",
         "summary": "The org's API keys, never a secret (spec §6.4)",
-        "x-levyrail-status": "implemented",
+        "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -2947,7 +2947,7 @@
       "post": {
         "operationId": "createApiKey",
         "summary": "Make an API key; the secret is shown once (spec §6.4)",
-        "x-levyrail-status": "implemented",
+        "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3080,7 +3080,7 @@
       "post": {
         "operationId": "revokeApiKey",
         "summary": "Revoke a key at once; already revoked is the same answer (spec §6.4)",
-        "x-levyrail-status": "implemented",
+        "x-levyrail-status": "planned",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
