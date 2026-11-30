@@ -47,12 +47,10 @@ describe("http.request prepare", () => {
   });
 
   it("canonical URL: host lower-cased, default port dropped, IDN as punycode; the target keeps another port", () => {
-    expect(prepare({ ...ok, url: "https://API.Example.COM:443/v1/Orders?b=2&a=1" }).target).toEqual(
-      {
-        host: "api.example.com",
-        url: "https://api.example.com/v1/Orders?b=2&a=1",
-      },
-    );
+    expect(prepare({ ...ok, url: "https://API.Example.COM:443/v1/Orders" }).target).toEqual({
+      host: "api.example.com",
+      url: "https://api.example.com/v1/Orders",
+    });
     expect(prepare({ ...ok, url: "https://api.example.com:8443/x" }).target).toEqual({
       host: "api.example.com:8443",
       url: "https://api.example.com:8443/x",
@@ -216,6 +214,38 @@ describe("http.request prepare", () => {
       "missing_field",
       "unknown_field",
     ]);
+  });
+});
+
+describe("http.request URLs carry no query (issue #298)", () => {
+  it("a query on the request URL is refused: a key or token there would be stored for ever", () => {
+    for (const url of [
+      "https://api.example.com/v1/orders?api_key=sk_live_123",
+      "https://api.example.com/v1/search?q=shoes",
+      "https://api.example.com/?",
+      "https://api.example.com/v1/orders?",
+      "https://api.example.com?x=1",
+    ])
+      expect(refused({ ...ok, url })).toBe("invalid_url $.url");
+    try {
+      prepare({ ...ok, url: "https://api.example.com/v1/orders?api_key=sk_live_123" });
+    } catch (e) {
+      expect((e as Error).message).not.toContain("sk_live_123");
+    }
+    // An encoded question mark in the path is path, not query.
+    expect(prepare({ ...ok, url: "https://api.example.com/v1/what%3Fnow" }).target?.url).toBe(
+      "https://api.example.com/v1/what%3Fnow",
+    );
+  });
+
+  it("a query on the verification URL is refused too", () => {
+    for (const url of [
+      "https://shop.example.com/orders/1234?token=abc",
+      "https://shop.example.com/o?",
+    ])
+      expect(refused({ ...ok, verification: { ...check, url } })).toBe(
+        "invalid_verification $.verification.url",
+      );
   });
 });
 

@@ -50,7 +50,7 @@ const needsRepair = (s: string): boolean => {
   return false;
 };
 
-/** An absolute https URL, no userinfo, no fragment, at most 2 048 characters; returns the parsed URL. */
+/** An absolute https URL: no userinfo, no query, no fragment, at most 2 048 characters. */
 function httpsUrl(v: Json | undefined, path: string, code: HttpRequestErrorCode): URL {
   if (typeof v !== "string" || v.length > 2048 || needsRepair(v)) return fail(code, path);
   // The parser accepts `https:x` and `https:///x` and invents a host: the authority must be written.
@@ -64,6 +64,10 @@ function httpsUrl(v: Json | undefined, path: string, code: HttpRequestErrorCode)
   if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.hostname === "") {
     return fail(code, path);
   }
+  // No query string (spec §4, issue #298): a query is where API keys and signed tokens travel,
+  // and this URL is hashed, shown to the approver and kept in append-only rows. A bare "?" is
+  // refused too: the parser would drop it, and nothing is repaired.
+  if (v.includes("?")) return fail(code, path);
   return u;
 }
 
