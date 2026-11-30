@@ -62,9 +62,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List the actions the key may see, newest first (spec §4.8) */
+        get: operations["listActions"];
         put?: never;
-        /** Propose cms.publish_post for the workflow's draft (agent key) */
+        /** Propose an action (agent key). Delegated, generic: the public contract, planned (spec §4.1). The managed cms.publish_post body is the internal demo and runs today. */
         post: operations["proposeAction"];
         delete?: never;
         options?: never;
@@ -100,6 +101,264 @@ export interface paths {
         put?: never;
         /** Approve or reject the snapshot the approver was shown (human key) */
         post: operations["decideApproval"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/actions/{id}/execution-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Permission to execute: the one token of the action (spec §4.2) */
+        post: operations["issueExecutionToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/actions/{id}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report what happened: outcome and cost, by the execution token (spec §4.3) */
+        post: operations["reportActionResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/actions/{id}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A person settles an UNKNOWN outcome (human key; spec §4.7) */
+        post: operations["resolveUnknownAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What is left of the budget; holds nothing (spec §4.4) */
+        get: operations["getBudget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The active policy version, or none (spec §4.5) */
+        get: operations["getPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/policy/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a new policy version (human key; spec §4.5) */
+        post: operations["publishPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/kill-switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which kill switches apply to this org and its keys (spec §4.6) */
+        get: operations["getKillSwitch"];
+        put?: never;
+        /** Switch the org or one key off or on (human key; spec §4.6) */
+        post: operations["setKillSwitch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Actions counted today against the daily quota (spec §6.5) */
+        get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/magic-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for a sign-in link; the same answer for every address (spec §6.2) */
+        post: operations["requestMagicLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/magic-link/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange the token of the link for a session (spec §6.2) */
+        post: operations["verifyMagicLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in person and org (spec §6.3) */
+        get: operations["getSession"];
+        put?: never;
+        post?: never;
+        /** Sign out; also for an ended session (spec §6.3) */
+        delete: operations["endSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The org's API keys, never a secret (spec §6.4) */
+        get: operations["listApiKeys"];
+        put?: never;
+        /** Make an API key; the secret is shown once (spec §6.4) */
+        post: operations["createApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/api-keys/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a key at once; already revoked is the same answer (spec §6.4) */
+        post: operations["revokeApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/actions/{id}/publication": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish or withdraw the public receipt of a verified action (spec §6.6) */
+        post: operations["setActionPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/receipts/{public_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public receipt of a verified action; the same 404 for anything else (spec §6.6) */
+        get: operations["getPublicReceipt"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -380,6 +639,462 @@ export interface components {
             /** Format: date-time */
             decided_at: string;
         };
+        ProposeGenericActionRequest: {
+            type: string;
+            /** @enum {string} */
+            execution_mode?: "managed" | "delegated";
+            payload: {
+                [key: string]: unknown;
+            };
+            estimate: {
+                amount_micros: string;
+                currency: string;
+            };
+            /** Format: date-time */
+            expires_at: string;
+        };
+        ExecutionTokenRequest: {
+            ttl_seconds?: number;
+        };
+        ReportResultRequest: {
+            execution_token: string;
+            /** @enum {string} */
+            outcome: "succeeded" | "failed" | "unknown";
+            external_action_id?: string;
+            cost: {
+                /** @constant */
+                state: "unknown";
+            } | {
+                /** @constant */
+                state: "reported";
+                items: {
+                    provider_id: string;
+                    provider_request_id: string;
+                    amount_micros: string;
+                    usage?: {
+                        [key: string]: string | number | boolean;
+                    };
+                }[];
+            };
+        };
+        ResolveUnknownRequest: {
+            /** @enum {string} */
+            resolution: "confirmed_not_written" | "confirmed_executed";
+            note: string;
+        };
+        PublishPolicyRequest: {
+            document: {
+                /** @constant */
+                schema: "levyrail.policy.v1";
+                /** @enum {string} */
+                default: "REQUIRE_APPROVAL" | "DENY";
+                rules: {
+                    id: string;
+                    /** @enum {string} */
+                    effect: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+                    when?: {
+                        action_type?: string[];
+                        estimated_cost?: {
+                            currency: string;
+                            lte_micros?: string;
+                            gte_micros?: string;
+                        };
+                        target?: {
+                            hosts?: string[];
+                            url_prefixes?: string[];
+                        };
+                        time_utc?: {
+                            days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+                            from: string;
+                            to: string;
+                        };
+                    };
+                }[];
+            };
+        };
+        SetKillSwitchRequest: {
+            /** @enum {string} */
+            scope: "org" | "api_key";
+            api_key_id?: string | null;
+            /** @enum {string} */
+            state: "on" | "off";
+            reason: string;
+        };
+        MagicLinkRequest: {
+            email: string;
+            turnstile_token: string;
+        };
+        VerifyRequest: {
+            token: string;
+        };
+        CreateApiKeyRequest: {
+            /** @constant */
+            kind: "agent";
+            agent_name: string;
+        } | {
+            /** @constant */
+            kind: "human";
+        };
+        PublicationRequest: {
+            public: boolean;
+        };
+        ProposeGenericActionResponse: {
+            /** Format: uuid */
+            action_id: string;
+            type: string;
+            /** @enum {string} */
+            execution_mode: "managed" | "delegated";
+            /** @constant */
+            snapshot_schema: "levyrail.action.v1";
+            snapshot_hash: string;
+            /** Format: date-time */
+            expires_at: string;
+            policy: {
+                version: number | null;
+                /** @enum {string} */
+                decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+            };
+        };
+        ExecutionTokenResponse: {
+            /** Format: uuid */
+            action_id: string;
+            execution_token: string;
+            /** Format: date-time */
+            expires_at: string;
+            snapshot_hash: string;
+        };
+        ReportResultResponse: {
+            /** Format: uuid */
+            action_id: string;
+            /** @enum {string} */
+            execution_status: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
+            evidence_level: ("self_reported" | "observed" | "verified") | null;
+            late: boolean;
+            cost: {
+                /** @constant */
+                state: "unknown";
+            } | {
+                /** @constant */
+                state: "reported";
+                items: {
+                    provider_id: string;
+                    provider_request_id: string;
+                    amount_micros: string;
+                    /** @enum {string} */
+                    status: "recorded" | "duplicate";
+                }[];
+            };
+        };
+        ResolveUnknownResponse: {
+            /** Format: uuid */
+            action_id: string;
+            /** @enum {string} */
+            execution_status: "FAILED" | "SUCCEEDED";
+            /** @constant */
+            evidence_level: "self_reported";
+        };
+        BudgetStatus: {
+            /** Format: uuid */
+            budget_id: string;
+            currency: string;
+            period: {
+                /** Format: date-time */
+                start: string;
+                /** Format: date-time */
+                end: string;
+            };
+            limit_micros: string;
+            spent_micros: string;
+            held_micros: string;
+            available_micros: string;
+            blocked: boolean;
+            blocked_reason: string | null;
+        };
+        PolicyVersion: {
+            version: null;
+        } | {
+            version: number;
+            document_hash: string;
+            /** Format: date-time */
+            created_at: string;
+            document: {
+                /** @constant */
+                schema: "levyrail.policy.v1";
+                /** @enum {string} */
+                default: "REQUIRE_APPROVAL" | "DENY";
+                rules: {
+                    id: string;
+                    /** @enum {string} */
+                    effect: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+                    when?: {
+                        action_type?: string[];
+                        estimated_cost?: {
+                            currency: string;
+                            lte_micros?: string;
+                            gte_micros?: string;
+                        };
+                        target?: {
+                            hosts?: string[];
+                            url_prefixes?: string[];
+                        };
+                        time_utc?: {
+                            days: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+                            from: string;
+                            to: string;
+                        };
+                    };
+                }[];
+            };
+        };
+        PublishPolicyResponse: {
+            version: number;
+            document_hash: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        KillSwitchRecord: {
+            /** @enum {string} */
+            scope: "org" | "api_key";
+            api_key_id: string | null;
+            /** @enum {string} */
+            state: "on" | "off";
+            reason: string;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        KillSwitchStatus: {
+            org: {
+                /** @enum {string} */
+                state: "on" | "off";
+                since: string | null;
+            };
+            api_keys: {
+                /** Format: uuid */
+                api_key_id: string;
+                /** @enum {string} */
+                state: "on" | "off";
+                /** Format: date-time */
+                since: string;
+            }[];
+            global: {
+                /** @enum {string} */
+                state: "on" | "off";
+            };
+        };
+        ActionStatusV1: {
+            /** Format: uuid */
+            action_id: string;
+            type: string;
+            /** @enum {string} */
+            execution_mode: "managed" | "delegated";
+            workflow_id: string | null;
+            site_id: string | null;
+            post_id: string | null;
+            status: {
+                /** @enum {string} */
+                authorization: "PENDING" | "AUTHORIZED" | "DENIED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "INVALIDATED";
+                /** @enum {string} */
+                execution: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
+                /** @enum {string} */
+                verification: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
+            };
+            evidence_level: ("self_reported" | "observed" | "verified") | null;
+            snapshot_hash: string;
+            /** Format: date-time */
+            expires_at: string;
+            closed_at: string | null;
+        };
+        ListActionsResponse: {
+            data: {
+                /** Format: uuid */
+                action_id: string;
+                type: string;
+                /** @enum {string} */
+                execution_mode: "managed" | "delegated";
+                workflow_id: string | null;
+                site_id: string | null;
+                post_id: string | null;
+                status: {
+                    /** @enum {string} */
+                    authorization: "PENDING" | "AUTHORIZED" | "DENIED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "INVALIDATED";
+                    /** @enum {string} */
+                    execution: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
+                    /** @enum {string} */
+                    verification: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
+                };
+                evidence_level: ("self_reported" | "observed" | "verified") | null;
+                snapshot_hash: string;
+                /** Format: date-time */
+                expires_at: string;
+                closed_at: string | null;
+            }[];
+            next_cursor: string | null;
+        };
+        MagicLinkResponse: {
+            /** @constant */
+            status: "sent";
+        };
+        VerifyResponse: {
+            user: {
+                /** Format: uuid */
+                id: string;
+                display_name: string;
+                email: string;
+            };
+            org: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            csrf_token: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        SessionResponse: {
+            user: {
+                /** Format: uuid */
+                id: string;
+                display_name: string;
+                email: string;
+            };
+            org: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** Format: date-time */
+            expires_at: string;
+            locked: boolean;
+        };
+        ApiKeyV1: {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: string | null;
+            /** @constant */
+            kind: "agent";
+            agent_name: string;
+            scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+        } | {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: string | null;
+            /** @constant */
+            kind: "human";
+            user: {
+                /** Format: uuid */
+                id: string;
+                display_name: string;
+            };
+            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
+        };
+        ListApiKeysResponse: {
+            data: ({
+                /** Format: uuid */
+                id: string;
+                prefix: string;
+                /** Format: date-time */
+                created_at: string;
+                revoked_at: string | null;
+                /** @constant */
+                kind: "agent";
+                agent_name: string;
+                scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+            } | {
+                /** Format: uuid */
+                id: string;
+                prefix: string;
+                /** Format: date-time */
+                created_at: string;
+                revoked_at: string | null;
+                /** @constant */
+                kind: "human";
+                user: {
+                    /** Format: uuid */
+                    id: string;
+                    display_name: string;
+                };
+                scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
+            })[];
+            next_cursor: string | null;
+        };
+        CreateApiKeyResponse: {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: null;
+            /** @constant */
+            kind: "agent";
+            agent_name: string;
+            scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+            key: string;
+        } | {
+            /** Format: uuid */
+            id: string;
+            prefix: string;
+            /** Format: date-time */
+            created_at: string;
+            revoked_at: null;
+            /** @constant */
+            kind: "human";
+            user: {
+                /** Format: uuid */
+                id: string;
+                display_name: string;
+            };
+            scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
+            key: string;
+        };
+        UsageResponse: {
+            /** @constant */
+            plan: "free";
+            /** Format: date */
+            day: string;
+            actions: {
+                limit: number;
+                used: number;
+                remaining: number;
+                /** Format: date-time */
+                resets_at: string;
+            };
+        };
+        PublicationResponse: {
+            /** Format: uuid */
+            action_id: string;
+            public: boolean;
+            public_id: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+        };
+        PublicReceiptV1: {
+            /** @constant */
+            schema: "levyrail.public_receipt.v1";
+            /** Format: uuid */
+            action_id: string;
+            type: string;
+            snapshot: {
+                hash: string;
+            };
+            target?: {
+                host: string;
+            };
+            verification: {
+                checks: {
+                    check: string;
+                    /** @constant */
+                    result: "pass";
+                    /** Format: date-time */
+                    checked_at: string;
+                }[];
+            };
+        };
     };
     responses: never;
     parameters: never;
@@ -568,6 +1283,75 @@ export interface operations {
             };
         };
     };
+    listActions: {
+        parameters: {
+            query?: {
+                authorization_status?: "PENDING" | "AUTHORIZED" | "DENIED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "INVALIDATED";
+                execution_status?: "NOT_STARTED" | "QUEUED" | "DISPATCHING" | "SUCCEEDED" | "FAILED" | "UNKNOWN";
+                verification_status?: "NOT_CHECKED" | "VERIFIED" | "FAILED" | "UNKNOWN";
+                type?: string;
+                execution_mode?: "managed" | "delegated";
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of actions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListActionsResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     proposeAction: {
         parameters: {
             query?: never;
@@ -580,7 +1364,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProposeActionRequest"];
+                "application/json": components["schemas"]["ProposeGenericActionRequest"] | components["schemas"]["ProposeActionRequest"];
             };
         };
         responses: {
@@ -590,7 +1374,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProposeActionResponse"];
+                    "application/json": components["schemas"]["ProposeGenericActionResponse"] | components["schemas"]["ProposeActionResponse"];
                 };
             };
             /** @description Created */
@@ -599,7 +1383,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProposeActionResponse"];
+                    "application/json": components["schemas"]["ProposeGenericActionResponse"] | components["schemas"]["ProposeActionResponse"];
                 };
             };
             /** @description validation_failed or idempotency_key_missing */
@@ -638,7 +1422,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description idempotency_key_mismatch, draft_not_editable or action_already_open */
+            /** @description idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded or budget_blocked */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -647,8 +1431,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description invalid_expiry */
+            /** @description invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited or quota_exceeded */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -810,6 +1603,1182 @@ export interface operations {
             /** @description snapshot_mismatch, not_pending or action_expired */
             409: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    issueExecutionToken: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description RFC 9651 string. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecutionTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Replay: the same token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionTokenResponse"];
+                };
+            };
+            /** @description Issued */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionTokenResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description token_already_issued, idempotency_key_mismatch, action_not_executable or hold_not_startable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reportActionResult: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description RFC 9651 string. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportResultRequest"];
+            };
+        };
+        responses: {
+            /** @description Replay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResultResponse"];
+                };
+            };
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportResultResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description result_already_reported or idempotency_key_mismatch */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    resolveUnknownAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveUnknownRequest"];
+            };
+        };
+        responses: {
+            /** @description Settled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveUnknownResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_unknown */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBudget: {
+        parameters: {
+            query?: {
+                currency?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Budget */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetStatus"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The active version */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyVersion"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    publishPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description Published */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishPolicyResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description invalid_policy */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getKillSwitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KillSwitchStatus"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setKillSwitch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetKillSwitchRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KillSwitchRecord"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageResponse"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description forbidden_scope, wrong_principal_kind, account_locked or kill_switch_active */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    requestMagicLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MagicLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MagicLinkResponse"];
+                };
+            };
+            /** @description validation_failed or turnstile_failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    verifyMagicLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in; cookies set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyResponse"];
+                };
+            };
+            /** @description invalid_token or validation_failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    endSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listApiKeys: {
+        parameters: {
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListApiKeysResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createApiKey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApiKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Created, with the secret */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateApiKeyResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description key_limit_reached */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    revokeApiKey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key, revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyV1"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setActionPublication: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRequest"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationResponse"];
+                };
+            };
+            /** @description validation_failed or idempotency_key_missing */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description csrf_failed, session_required or account_locked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not_publishable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPublicReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                public_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The public receipt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReceiptV1"];
+                };
+            };
+            /** @description not_found (generic body: other tenant, other agent or no such id) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description rate_limited */
+            429: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). */
+                    "Retry-After"?: number;
+                    "RateLimit-Limit"?: number;
+                    "RateLimit-Remaining"?: number;
+                    "RateLimit-Reset"?: number;
                     [name: string]: unknown;
                 };
                 content: {

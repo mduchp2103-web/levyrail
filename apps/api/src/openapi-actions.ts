@@ -30,6 +30,7 @@ export const actionPaths = {
   "/v1/actions/{id}": {
     get: {
       operationId: "getAction",
+      "x-levyrail-status": "implemented",
       summary: "Current state of an action (agent key: own actions; human key: the org's)",
       security: [{ apiKey: ["actions:read"] }],
       parameters: [pathId("id")],
@@ -44,6 +45,7 @@ export const actionPaths = {
   "/v1/actions/{id}/receipt": {
     get: {
       operationId: "getActionReceipt",
+      "x-levyrail-status": "implemented",
       summary: "Receipt: four separate axes, events, approver; money as micro-unit strings",
       security: [{ apiKey: ["receipts:read"] }],
       parameters: [pathId("id")],
@@ -58,6 +60,7 @@ export const actionPaths = {
   "/v1/workflows": {
     post: {
       operationId: "openWorkflow",
+      "x-levyrail-status": "internal",
       summary: "Open a workflow and take one free draft of the site (agent key)",
       security: [{ apiKey: ["workflows:write"] }],
       parameters: [idempotencyKey],
@@ -73,16 +76,48 @@ export const actionPaths = {
   "/v1/actions": {
     post: {
       operationId: "proposeAction",
-      summary: "Propose cms.publish_post for the workflow's draft (agent key)",
+      "x-levyrail-status": "planned",
+      summary:
+        "Propose an action (agent key). Delegated, generic: the public contract, planned (spec §4.1). The managed cms.publish_post body is the internal demo and runs today.",
       security: [{ apiKey: ["actions:write"] }],
       parameters: [idempotencyKey],
-      requestBody: { required: true, content: json("ProposeActionRequest") },
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: { oneOf: [ref("ProposeGenericActionRequest"), ref("ProposeActionRequest")] },
+          },
+        },
+      },
       responses: {
-        "201": { description: "Created", content: json("ProposeActionResponse") },
-        "200": { description: "Replay", content: json("ProposeActionResponse") },
+        "201": {
+          description: "Created",
+          content: {
+            "application/json": {
+              schema: {
+                oneOf: [ref("ProposeGenericActionResponse"), ref("ProposeActionResponse")],
+              },
+            },
+          },
+        },
+        "200": {
+          description: "Replay",
+          content: {
+            "application/json": {
+              schema: {
+                oneOf: [ref("ProposeGenericActionResponse"), ref("ProposeActionResponse")],
+              },
+            },
+          },
+        },
         ...common,
-        "409": problems("idempotency_key_mismatch, draft_not_editable or action_already_open"),
-        "422": problems("invalid_expiry"),
+        "409": problems(
+          "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded or budget_blocked",
+        ),
+        "422": problems(
+          "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
+        ),
+        "429": problems("rate_limited or quota_exceeded"),
         "502": problems("cms_unavailable"),
       },
     },
@@ -90,6 +125,7 @@ export const actionPaths = {
   "/v1/actions/{id}/cancel": {
     post: {
       operationId: "cancelAction",
+      "x-levyrail-status": "implemented",
       summary: "Cancel before the dispatch claim (agent key: own actions; human key)",
       security: [{ apiKey: ["actions:write"] }, { apiKey: ["approvals:decide"] }],
       parameters: [pathId("id")],
@@ -107,6 +143,7 @@ export const actionPaths = {
   "/v1/approvals/{action_id}/decision": {
     post: {
       operationId: "decideApproval",
+      "x-levyrail-status": "implemented",
       summary: "Approve or reject the snapshot the approver was shown (human key)",
       security: [{ apiKey: ["approvals:decide"] }],
       parameters: [pathId("action_id")],
