@@ -56,7 +56,15 @@ the **Idempotency Key** field to something of your own to change that. A key is 
 characters); a quote or a backslash in it is escaped for you.
 
 Cancel has no key and must not be retried automatically: if a Cancel node fails without an answer,
-read the action with **Get** instead of repeating it (spec §1.8).
+read the action with **Get** instead of repeating it (spec §1.8). The same goes for a Propose that
+fails without an answer and was **not** given an Idempotency Key of your own: it may exist. Repeat
+the node with the same key (the default key is the same on n8n's own retry), never a new one.
+
+An **Action ID** is a UUID. Anything else (`..`, `a/b`, `x?y=1`) is sent as the fixed word
+`not-a-uuid`, so an id cannot make a node call another route. The API never redirects: if the base
+URL of the credential ever answers with a redirect, it is the wrong URL, and n8n's HTTP client
+(which follows redirects by default) would carry the key to wherever it points. Use the API's own
+`https://` address.
 
 ## Money
 

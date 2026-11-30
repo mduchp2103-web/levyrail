@@ -9,8 +9,13 @@ import type { NodeDescription, NodeOption, NodeProperty, Routing } from "../../n
  * action would make the control meaningless.
  */
 
-/** Inside a URL expression (`=/v1/actions/${ACTION_ID}`): the id is encoded, so it stays one segment. */
-const ACTION_ID = '{{ encodeURIComponent($parameter["actionId"]) }}';
+/**
+ * Inside a URL expression (`=/v1/actions/${ACTION_ID}`): an id is a UUID, 36 characters of hex and
+ * hyphens, or the fixed word `not-a-uuid` (the API then answers 404). Encoding is not enough: `..`
+ * survives it, and an HTTP client collapses it, so `/v1/actions/..` would reach `/v1/`.
+ */
+const ACTION_ID =
+  '{{ /^[0-9a-f-]+$/i.test($parameter["actionId"]) && $parameter["actionId"].length === 36 ? $parameter["actionId"] : "not-a-uuid" }}';
 /**
  * The same key on every attempt of one node run, so n8n's own retry of a failed node cannot create
  * a second action; a different one for each item and each node. RFC 9651 string: in quotes.

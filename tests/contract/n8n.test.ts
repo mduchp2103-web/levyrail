@@ -263,9 +263,38 @@ describe("what each operation sends", () => {
     }
   });
 
-  it("the id of the path is encoded, so it cannot climb out of its route", () => {
-    for (const op of operations.filter((o) => o.path.includes("{x}")))
-      expect(op.option.routing?.request?.url, op.value).toContain("encodeURIComponent(");
+  it("the id of the path is a UUID or a fixed word, so it cannot climb out of its route", () => {
+    // Reversal of an expectation of this unmerged branch ("the id is encoded": encodeURIComponent
+    // leaves `.` and `..` alone, and the HTTP client collapses them: `..` reached `/v1/`). The
+    // independent review of the SDKs found the same hole there.
+    const idOf = (url: string | undefined, id: string): string => {
+      const inner = /\{\{(.*?)\}\}/s.exec(url ?? "")?.[1] ?? "";
+      return new Function("$parameter", `return (${inner});`)({ actionId: id }) as string;
+    };
+    const ops = operations.filter((o) => o.path.includes("{x}"));
+    expect(ops.length).toBeGreaterThan(0);
+    const uuid = "0190000a-aaaa-7bbb-8ccc-00000000000d";
+    for (const op of ops) {
+      const url = op.option.routing?.request?.url;
+      expect(idOf(url, uuid), op.value).toBe(uuid);
+      expect(idOf(url, uuid.toUpperCase()), op.value).toBe(uuid.toUpperCase());
+      for (const bad of [
+        "..",
+        ".",
+        "",
+        "a/b",
+        "x?y=1",
+        "%2e%2e",
+        " ",
+        uuid + "/..",
+        "../" + uuid,
+        uuid.slice(1),
+        uuid + "0",
+        uuid.replace("0", "g"),
+        uuid.replace("-", "."),
+      ])
+        expect(idOf(url, bad), `${op.value} ${JSON.stringify(bad)}`).toBe("not-a-uuid");
+    }
   });
 });
 
