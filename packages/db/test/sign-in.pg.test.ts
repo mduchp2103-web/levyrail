@@ -1,4 +1,4 @@
-// REAL POSTGRES: migration 0032 (issue #191 point 4 and the session part of point 5; ADR-005
+// REAL POSTGRES: migration 0035 (issue #191 point 4 and the session part of point 5; ADR-005
 // §2.1–§2.3, ADR-005a). The one sign-in function of the auth role. Every account is its own
 // tenant (an account org and its client org), so every test here has two or more tenants.
 import { createHash, randomBytes } from "node:crypto";
@@ -29,7 +29,7 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const fresh = () => hash(randomBytes(16).toString("hex"));
 const POLICY = { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules: [] };
 
-describePg("sign-in with a magic link (0032, real Postgres)", () => {
+describePg("sign-in with a magic link (0035, real Postgres)", () => {
   let pgx: FreshPostgres;
   let app: Db;
   let auth: Db;
