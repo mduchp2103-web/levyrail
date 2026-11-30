@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import type { Db } from "@levyrail/db";
+import { type Db, pinSessionSettings } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
@@ -20,6 +20,17 @@ export function startupDiagnostic(e: unknown): string {
 }
 
 /**
+ * The worker's connection pool. Every connection pins DateStyle and TimeZone (issue #374): the
+ * worker compares lease and expiry times it reads through node-postgres, which is right only
+ * for ISO text, whatever the database or role was set to.
+ */
+export function createWorkerPool(url: string): pg.Pool {
+  const pool = new pg.Pool({ connectionString: url });
+  pinSessionSettings(pool);
+  return pool;
+}
+
+/**
  * Process entry. Refuses to start on a bad environment (ADR-001c §4) before touching the
  * database. The CMS client of a site is the WordPress adapter with the credential its
  * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
@@ -32,7 +43,7 @@ export async function main(
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
-  const pool = new pg.Pool({ connectionString: url });
+  const pool = createWorkerPool(url);
   const db = drizzle(pool, { schema }) as unknown as Db;
   const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
   const stop = new AbortController();
