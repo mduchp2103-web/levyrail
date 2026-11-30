@@ -579,14 +579,14 @@ pending, `k` known, `n` not applicable:
 | `RELEASED`       | `k` or `n` | `k`         | `n`        | `n`       | `n`          |
 
 - **A hold is spelled one way.** While a line is `RESERVED` or `PENDING`, its `amount` is
-  `pending` (never a known 0, hard rule 7) and `reserved` is the hold as a `known` amount. A
-  `pending` amount may name the held figure as `reserved_micros`; when the line also has
+  `pending` (never a known 0, hard rule 7) and `reserved` is always present, as the hold, a `known`
+  amount: a line that holds money says how much. A `pending` amount may name the held figure as `reserved_micros`; when the line also has
   `reserved`, the two are equal. `reserved_micros` appears on no other value. An estimate and a
   hold are labelled `server_cap` or `customer_estimate` on every line, and the hold is the
   estimate: while both are known they have the same `amount_micros` (ADR-004a §2, ADR-007 §2.6).
 - **`amount` is a value the line shows.** A `METERED` line has `metered` and a `RECONCILED` line has
   `reconciled`, and `amount` is that value: the same figure, `basis`, `level` and `exact`. The
-  other values are optional. A `RELEASED` line spent nothing, so its `amount` is `known` or
+  other values are optional (`reserved` is required on an open line, above). A `RELEASED` line spent nothing, so its `amount` is `known` or
   `not_applicable`, never `pending`; a cap or an estimate on it is `0`, so an estimate can never
   stand as money spent. A charge billed after the release is real and keeps its own label
   (`provider_billing`, or `operator_decision`; ADR-004b §3).
