@@ -1,8 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActionQueue } from "./ActionQueue.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
-import { createPlannedApi } from "./planned.js";
+import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
@@ -243,14 +244,14 @@ export function App({ client, humanCheck }: AppProps) {
         {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
       </header>
       {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-      <main key={`${session.org.id}:${session.user.id}`}>{route(path)}</main>
+      <main key={`${session.org.id}:${session.user.id}`}>{route(path, planned)}</main>
     </>
   );
 }
 
-/** Screens arrive in the next PRs (work queue, action detail, receipt, keys, usage). */
-function route(path: string): ReactNode {
-  if (path === "/") return <h1>Approvals</h1>;
+/** More screens arrive in the next PRs (action detail, receipt, keys, usage). */
+function route(path: string, planned: PlannedApi): ReactNode {
+  if (path === "/") return <ActionQueue api={planned} />;
   return (
     <p>
       Page not found. <Link to="/">Back to approvals</Link>
