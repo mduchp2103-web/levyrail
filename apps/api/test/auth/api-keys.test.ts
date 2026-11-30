@@ -418,10 +418,10 @@ describe("the revocation clock", () => {
       await tx.execute(sql`select set_config('datestyle', ${style}, true)`);
       await tx.execute(sql`select set_config('timezone', ${zone}, true)`);
       const read = await databaseClock(tx);
-      const now = (await tx.execute(
+      const now: unknown = await tx.execute(
         sql`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`,
-      )) as unknown as { rows: { ms: number }[] };
-      return { at: read, epochMs: Number(now.rows[0]?.ms) };
+      );
+      return { at: read, epochMs: Number((now as { rows: { ms: number }[] }).rows[0]?.ms) };
     });
     // Rounded up to the next millisecond, read just before `epochMs`.
     expect(at.getTime() - epochMs).toBeLessThanOrEqual(1);
