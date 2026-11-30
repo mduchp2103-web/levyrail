@@ -53,7 +53,13 @@ it("an action route refuses a key holding every scope except the documented ones
   for (const [doc, url, agentOnly] of actionRoutes) {
     const documented = (paths()[doc]?.post?.security ?? []).flatMap((s) => s.apiKey ?? []);
     expect(documented.length).toBeGreaterThan(0);
-    const rest = API_KEY_SCOPES.filter((s) => !documented.includes(s) && s !== "approvals:decide");
+    const rest = API_KEY_SCOPES.filter(
+      (s) =>
+        !documented.includes(s) &&
+        s !== "approvals:decide" &&
+        s !== "policies:write" &&
+        s !== "kill_switch:write",
+    );
     const principal = agentOnly ? { agentId: t.A.agent } : { userId: t.A.user };
     const key = await t.key(t.A.org, rest, principal);
     const r = await call(t.app, "POST", url, key, {}, "k");

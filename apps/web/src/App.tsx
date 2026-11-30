@@ -5,12 +5,14 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import { ApiKeys } from "./ApiKeys.js";
+import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
+import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 
 const CHANNEL = "levyrail-session";
@@ -245,7 +247,8 @@ export function App({ client, humanCheck }: AppProps) {
       <header>
         <Link to="/">Levyrail</Link>
         <nav>
-          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>
+          <Link to="/start">Get started</Link> <Link to="/">Approvals</Link>{" "}
+          <Link to="/keys">API keys</Link> <Link to="/usage">Usage and kill switch</Link>
         </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
@@ -256,15 +259,22 @@ export function App({ client, humanCheck }: AppProps) {
         {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
       </header>
       {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-      <main key={`${session.org.id}:${session.user.id}`}>{route(path, screens)}</main>
+      <main key={`${session.org.id}:${session.user.id}`}>{route(path, screens, session)}</main>
     </>
   );
 }
 
 /** More screens arrive in the next PRs (onboarding, keys, usage). */
-function route(path: string, api: LevyrailApi & PlannedApi & AccountApi): ReactNode {
+function route(
+  path: string,
+  api: LevyrailApi & PlannedApi & AccountApi,
+  session: SignedIn,
+): ReactNode {
+  if (path === "/start")
+    return <Onboarding api={api} userId={session.user.id} workspace={session.org.name} />;
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
+  if (path === "/usage") return <UsageAndSwitch api={api} />;
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
