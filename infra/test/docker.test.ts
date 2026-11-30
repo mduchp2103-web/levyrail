@@ -32,10 +32,17 @@ function stagesOf(text: string): Stage[] {
 // One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
 // so the last stage of the file is what Render builds, and Compose builds the same file.
 const FILES: Record<string, { app: string; pkg: string; infra: string[]; infraFilter?: string }> = {
+  // The API image also carries the release checks that run as one-off jobs on it with the runtime
+  // role (rls-smoke, roles-report, outbound) and the seed manifest they read (deploy spec §8).
   api: {
     app: "api",
     pkg: "@levyrail/api",
-    infra: ["/app/infra/package.json", "/app/infra/node_modules"],
+    infra: [
+      "/app/infra/package.json",
+      "/app/infra/node_modules",
+      "/app/infra/checks",
+      "/app/infra/seed",
+    ],
   },
   worker: {
     app: "worker",

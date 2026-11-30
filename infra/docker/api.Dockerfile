@@ -29,5 +29,8 @@ COPY --from=install /app/packages ./packages
 COPY --from=install /app/apps/api ./apps/api
 COPY --from=install /app/infra/package.json ./infra/package.json
 COPY --from=install /app/infra/node_modules ./infra/node_modules
+# The release checks that run as one-off jobs on this image with the runtime role (spec §8).
+COPY --from=install /app/infra/checks ./infra/checks
+COPY --from=install /app/infra/seed ./infra/seed
 USER node
 CMD ["tsx", "apps/api/src/main.ts"]

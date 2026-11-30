@@ -58,7 +58,9 @@ services:
       - key: LEVYRAIL_SIGNUPS_PER_IP_DAY
         value: "3"
       # How many proxies in front of the API add to X-Forwarded-For. 0 (use the socket address, ignore
-      # the header) until it is measured on staging (spec §8, check W).
+      # the header) until it is measured on staging (spec §8, check W). On Render the socket address is
+      # Render's proxy, so with 0 every client is ONE address for the per-IP limits (fails closed, too
+      # strict): check W must set the real number before onboarding.
       - key: LEVYRAIL_TRUSTED_PROXY_HOPS
         value: "0"
 
@@ -86,7 +88,8 @@ services:
 
   # ------------------------------------------------------------------ the release job
   # A cron service that never fires by itself (31 February): the founder triggers a run per release
-  # ("Trigger Run", spec §7). One run at a time is guaranteed by Render. It migrates as the owner,
+  # ("Trigger Run", spec §7). Never press it twice: Render CANCELS the run in progress when a new
+  # one is triggered. It migrates as the owner,
   # creates and checks the runtime role, then seeds the demo data when LEVYRAIL_SEED_DEMO is "true".
   - type: cron
     name: levyrail-migrate
