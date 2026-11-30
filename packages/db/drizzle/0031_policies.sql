@@ -11,7 +11,9 @@
 --   REQUIRE_APPROVAL (constant default, catalogue only).
 -- * ALLOW and DENY are settled in the transaction that creates the action (ADR-008 §2.2): at
 --   commit an ALLOW action is no longer PENDING and a DENY action is DENIED.
--- * Scopes policies:write and kill_switch:write belong to a person, like approvals:decide.
+-- * The scopes policies:write and kill_switch:write of ADR-008 are NOT added here: an existing
+--   test builds an agent key from every scope, so the "belongs to a person" rule needs a decision
+--   first (hard rule 9; issue "Câu hỏi founder 30/11–2/12"). They come with the routes that use them.
 CREATE TABLE "policies" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -33,8 +35,6 @@ CREATE TABLE "policy_heads" (
 	CONSTRAINT "policy_heads_version_positive" CHECK ("policy_heads"."version" >= 1)
 );
 --> statement-breakpoint
-ALTER TABLE "api_keys" DROP CONSTRAINT "api_keys_decide_needs_user";--> statement-breakpoint
-ALTER TABLE "api_keys" DROP CONSTRAINT "api_keys_scopes_known";--> statement-breakpoint
 ALTER TABLE "actions" ADD COLUMN "policy_version" integer;--> statement-breakpoint
 ALTER TABLE "actions" ADD COLUMN "policy_decision" text DEFAULT 'REQUIRE_APPROVAL' NOT NULL;--> statement-breakpoint
 ALTER TABLE "policies" ADD CONSTRAINT "policies_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -42,9 +42,7 @@ ALTER TABLE "policies" ADD CONSTRAINT "policies_created_by_user_id_users_id_fk" 
 ALTER TABLE "policy_heads" ADD CONSTRAINT "policy_heads_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "actions" ADD CONSTRAINT "actions_policy_version_fk" FOREIGN KEY ("org_id","policy_version") REFERENCES "public"."policies"("org_id","version") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "actions" ADD CONSTRAINT "actions_policy_decision_known" CHECK ("actions"."policy_decision" IN ('ALLOW', 'DENY', 'REQUIRE_APPROVAL'));--> statement-breakpoint
-ALTER TABLE "actions" ADD CONSTRAINT "actions_policy_decision_needs_version" CHECK ("actions"."policy_version" IS NOT NULL OR "actions"."policy_decision" = 'REQUIRE_APPROVAL');--> statement-breakpoint
-ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_decide_needs_user" CHECK (NOT ("api_keys"."scopes" && ARRAY['approvals:decide', 'policies:write', 'kill_switch:write']::text[]) OR "api_keys"."user_id" IS NOT NULL);--> statement-breakpoint
-ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_scopes_known" CHECK (cardinality("api_keys"."scopes") > 0 AND "api_keys"."scopes" <@ ARRAY['quotes:write', 'quotes:bind', 'events:write', 'connectors:write', 'receipts:read', 'settings:write', 'workflows:write', 'actions:write', 'actions:read', 'approvals:decide', 'policies:write', 'kill_switch:write']::text[]);
+ALTER TABLE "actions" ADD CONSTRAINT "actions_policy_decision_needs_version" CHECK ("actions"."policy_version" IS NOT NULL OR "actions"."policy_decision" = 'REQUIRE_APPROVAL');
 --> statement-breakpoint
 REVOKE ALL ON "policies", "policy_heads" FROM PUBLIC;
 --> statement-breakpoint

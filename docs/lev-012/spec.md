@@ -189,9 +189,13 @@ app_current_org_id())` — an agency session can read its clients' policies but 
   - `→ DENIED`: `source = 'policy'`, the actor is `system`, and `policy_decision = 'DENY'`.
 - `check_approval`: refuses an approval row for an action whose `policy_decision` is not
   `REQUIRE_APPROVAL`.
-- `api_keys_scopes_known` gains `policies:write` and `kill_switch:write`;
-  `api_keys_decide_needs_user` is extended so that both need `user_id`, like
-  `approvals:decide`.
+- **Scopes `policies:write` and `kill_switch:write` are not in this slice** (changed 30/11).
+  ADR-008 gives them to a person (they need `user_id`, like `approvals:decide`). An existing
+  test (`apps/api/test/openapi-routes.test.ts`) builds an agent key holding every scope of
+  `API_KEY_SCOPES` except `approvals:decide`, so adding two person-only scopes turns it red, and
+  no existing test is edited without a decision (rule 9; question in the issue "Câu hỏi founder
+  30/11–2/12"). The scopes and their constraint come in their own small migration, with the
+  routes that need them (A6).
 
 ### 4.2 Tests (new file `packages/db/test/policies.pg.test.ts`)
 
@@ -215,8 +219,8 @@ app_current_org_id())` — an agency session can read its clients' policies but 
 7. `REQUIRE_APPROVAL`: the existing approval path is unchanged (LEV-002 suite passes with no
    test file edited); `AUTHORIZED` with source `policy` fails at commit.
 8. A new policy version does not change `policy_version` of existing actions.
-9. Scopes: a key with `policies:write` or `kill_switch:write` and no user is refused; an agent
-   key cannot hold them.
+9. (Moved with the scopes to their own slice: a key with `policies:write` or
+   `kill_switch:write` and no user is refused; an agent key cannot hold them.)
 10. Current version: a stale, future or foreign version number is refused; a null version is
     refused once the org has a policy; after a publish the next action must name the new
     version and older actions keep theirs; an insert for an invisible org gets only the

@@ -1,5 +1,5 @@
 {
-  "id": "0731afff-3a21-4704-bdf5-66e3f884001b",
+  "id": "02a090b8-37e6-42fb-921f-37d133bfa0f5",
   "prevId": "c04f2bf4-9f5b-4b13-aacd-b0e909041be4",
   "version": "7",
   "dialect": "postgresql",
@@ -1163,7 +1163,7 @@
         },
         "api_keys_decide_needs_user": {
           "name": "api_keys_decide_needs_user",
-          "value": "NOT (\"api_keys\".\"scopes\" && ARRAY['approvals:decide', 'policies:write', 'kill_switch:write']::text[]) OR \"api_keys\".\"user_id\" IS NOT NULL"
+          "value": "NOT ('approvals:decide' = ANY(\"api_keys\".\"scopes\")) OR \"api_keys\".\"user_id\" IS NOT NULL"
         },
         "api_keys_prefix_format": {
           "name": "api_keys_prefix_format",
@@ -1175,7 +1175,7 @@
         },
         "api_keys_scopes_known": {
           "name": "api_keys_scopes_known",
-          "value": "cardinality(\"api_keys\".\"scopes\") > 0 AND \"api_keys\".\"scopes\" <@ ARRAY['quotes:write', 'quotes:bind', 'events:write', 'connectors:write', 'receipts:read', 'settings:write', 'workflows:write', 'actions:write', 'actions:read', 'approvals:decide', 'policies:write', 'kill_switch:write']::text[]"
+          "value": "cardinality(\"api_keys\".\"scopes\") > 0 AND \"api_keys\".\"scopes\" <@ ARRAY['quotes:write', 'quotes:bind', 'events:write', 'connectors:write', 'receipts:read', 'settings:write', 'workflows:write', 'actions:write', 'actions:read', 'approvals:decide']::text[]"
         }
       },
       "isRLSEnabled": false

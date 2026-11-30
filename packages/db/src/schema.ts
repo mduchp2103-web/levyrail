@@ -1143,9 +1143,6 @@ export const API_KEY_SCOPES = [
   "actions:write",
   "actions:read",
   "approvals:decide",
-  // ADR-008: both belong to a person, like approvals:decide.
-  "policies:write",
-  "kill_switch:write",
 ] as const;
 export const API_KEY_EVENT_KINDS = ["revoked"] as const;
 
@@ -1175,7 +1172,7 @@ export const apiKeys = pgTable(
     check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
     check(
       "api_keys_decide_needs_user",
-      sql`NOT (${t.scopes} && ARRAY['approvals:decide', 'policies:write', 'kill_switch:write']::text[]) OR ${t.userId} IS NOT NULL`,
+      sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
     ),
     check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),

@@ -8,7 +8,6 @@ import {
   actionEvents,
   actions,
   approvals,
-  createApiKey,
   insertPolicyVersion,
   latestPolicyVersion,
   policies,
@@ -29,7 +28,6 @@ import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, expectDbError, freshPostgres } from "./pg.js";
 
 const DOC = { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules: [] };
-const PEPPER = "p".repeat(32);
 
 describePg("policies and the policy decision of an action (0031, real Postgres)", () => {
   let pgx: FreshPostgres;
@@ -576,7 +574,9 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`levyrail.policy:${ten.B.org}`}, 0))`,
         );
-        await new Promise<void>((done) => resolve(done));
+        await new Promise<void>((done) => {
+          resolve(done);
+        });
       }).catch(reject);
     });
     try {
@@ -585,36 +585,5 @@ describePg("policies and the policy decision of an action (0031, real Postgres)"
     } finally {
       release();
     }
-  });
-
-  it("scopes policies:write and kill_switch:write belong to a person", async () => {
-    for (const scope of ["policies:write", "kill_switch:write"] as const) {
-      await expectDbError(
-        withOrg(app, ten.A.org, (tx) => createApiKey(tx, ten.A.org, [scope], { pepper: PEPPER })),
-        /api_keys_decide_needs_user/,
-      );
-      await expectDbError(
-        withOrg(app, ten.A.org, (tx) =>
-          createApiKey(tx, ten.A.org, ["actions:write", scope], {
-            pepper: PEPPER,
-            agentId: ten.A.agent,
-          }),
-        ),
-        /api_keys_decide_needs_user/,
-      );
-      const key = await withOrg(app, ten.A.org, (tx) =>
-        createApiKey(tx, ten.A.org, [scope, "approvals:decide"], {
-          pepper: PEPPER,
-          userId: ten.A.user,
-        }),
-      );
-      expect(key.prefix).toMatch(/^lr_test_/);
-    }
-    await expectDbError(
-      pgx.admin.execute(sql`
-        insert into api_keys (id, org_id, prefix, secret_hash, scopes)
-        values (gen_random_uuid(), ${ten.A.org}, 'lr_test_pol00031', ${hex("k")}, array['policies:admin'])`),
-      /api_keys_scopes_known/,
-    );
   });
 });
