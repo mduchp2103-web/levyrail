@@ -160,6 +160,7 @@ describe("app shell: the session can change outside this tab (ADR-002, independe
     });
     render(<App client={client} humanCheck={noHumanCheck} />);
     await screen.findByText("Signed in as anna@a.example · Client A");
+    const screens = document.querySelector("main");
     const kept = client.request("GET", "/v1/session").catch((e: unknown) => e);
     focus();
     focus(); // the third answer is a network failure
@@ -168,7 +169,7 @@ describe("app shell: the session can change outside this tab (ADR-002, independe
     });
     expect(await kept).not.toBeInstanceOf(StaleResponse);
     expect(screen.getByText("Signed in as anna@a.example · Client A")).toBeTruthy();
-    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(document.querySelector("main")).toBe(screens); // the screens were not remounted
   });
 
   it("a sign-out announced by another tab ends the session here", async () => {
