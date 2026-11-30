@@ -195,7 +195,7 @@ app_current_org_id())` — an agency session can read its clients' policies but 
   `API_KEY_SCOPES` except `approvals:decide`, so adding two person-only scopes turns it red, and
   no existing test is edited without a decision (rule 9; question in the issue "Câu hỏi founder
   30/11–2/12"). The scopes and their constraint come in their own small migration, with the
-  routes that need them (A6).
+  routes that need them (A6). **Decided 30/11 (founder, #278 point 1): see §4.3.**
 
 ### 4.2 Tests (new file `packages/db/test/policies.pg.test.ts`)
 
@@ -229,6 +229,33 @@ app_current_org_id())` — an agency session can read its clients' policies but 
     first event is `REJECTED`, `CANCELLED` or `EXPIRED`.
 12. Lock: a tenant holding every lock it can take (the guessed advisory key included) does not
     delay another org's publish; the runtime role cannot read, lock or write `policy_heads`.
+
+### 4.3 S2b — the two scopes (`0036_person_only_scopes`, added 30/11)
+
+Founder decision of 30/11 (#278 point 1, option (a)): the scopes go in, a person-only scope
+needs a user, and the one statement that builds the key in
+`apps/api/test/openapi-routes.test.ts` may leave them out (own commit, no assertion changed).
+
+- `API_KEY_SCOPES` gains `policies:write` and `kill_switch:write`; `api_keys_scopes_known` is
+  rebuilt from the list.
+- New check `api_keys_person_scopes_need_user`: a key holding either scope has `user_id`.
+  `api_keys_decide_needs_user` stays as it is. With `api_keys_one_principal` this means an agent
+  key can never hold them (ADR-008 §2.1, §2.5: an agent does not rewrite its own policy or clear
+  its own switch).
+- `PERSON_ONLY_SCOPES` (exported from `@levyrail/db`) names the three scopes of that kind, so
+  the key route of C2 and later tests do not repeat the list.
+- No route reads the scopes yet (A6). No existing key holds them, so the checks validate on any
+  database. Forward-only.
+
+Tests (new file `packages/db/test/api-key-scopes.pg.test.ts`, tenants A and B):
+
+1. The code lists both scopes; the person-only set is exactly the three.
+2. An agent key and a key with no principal are refused with either scope, alone or among
+   others, in both tenants; no row is left.
+3. The owner role is held to the same check.
+4. A person's key holds them (alone, and all three together), in each tenant.
+5. Another tenant's user cannot be the person of the key.
+6. An unknown scope is still refused; `approvals:decide` on an agent key is still refused.
 
 ## 5. S3 — kill switch (`0026_kill_switches`)
 
