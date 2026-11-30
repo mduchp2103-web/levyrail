@@ -140,6 +140,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../../packages/actions-core
       '@levyrail/cms-wordpress':
         specifier: workspace:*
         version: link:../../packages/cms-wordpress
