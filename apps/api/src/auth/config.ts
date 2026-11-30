@@ -83,7 +83,8 @@ function urlUser(raw: string): string | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;
-    const user = decodeURIComponent(url.username);
+    // libpq and pg also take the role as a `user` parameter, which then wins over the userinfo.
+    const user = url.searchParams.get("user") ?? decodeURIComponent(url.username);
     return user === "" ? null : user;
   } catch {
     return null;
@@ -117,7 +118,6 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false")
     throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true or false");
-  if (enabled === "false") return null;
 
   const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
   if (check !== "fake" && check !== "turnstile")
@@ -125,6 +125,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   // ADR-005 §2.6: the fake joins the development-only list.
   if (check === "fake" && mode !== "development")
     throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK=fake is allowed only in development");
+  if (enabled === "false") return null;
 
   const provider = env.LEVYRAIL_EMAIL_PROVIDER;
   if (provider !== "fake" && provider !== "console")

@@ -10,7 +10,8 @@ export interface SignedIn {
 const text = (o: unknown, key: string): boolean =>
   typeof o === "object" && o !== null && typeof (o as Record<string, unknown>)[key] === "string";
 
-function isSignedIn(a: unknown): a is SignedIn {
+/** The session shape of sign-in and of `GET /v1/session` (which adds `locked`). */
+export function isSignedIn(a: unknown): a is SignedIn {
   if (typeof a !== "object" || a === null) return false;
   const { user, org } = a as { user?: unknown; org?: unknown };
   return (
