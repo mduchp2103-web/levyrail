@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { CostTable } from "./CostTable.js";
 import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
-import { formatMicros } from "./money.js";
-import type { CostValues, ReceiptAdditions, ReceiptAmount } from "./planned.js";
+import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
@@ -13,55 +13,12 @@ type State =
   | { readonly kind: "ready"; readonly receipt: Receipt };
 
 const NOT_REPORTED = "not reported";
-const BASIS: Readonly<Record<string, string>> = {
-  provider_usage: "provider usage",
-  provider_billing: "provider billing",
-  server_cap: "server cap",
-  customer_estimate: "customer estimate",
-  customer_reported: "self-reported by the customer",
-};
 /** Only `verified` reads as verified (hard rule 6); anything unknown is shown as it came. */
 const EVIDENCE: Readonly<Record<string, string>> = {
   verified: "Verified: Levyrail read the result itself and stored the evidence",
   observed: "Observed: Levyrail saw the outcome of its own call; no independent check",
   self_reported: "Self-reported by the customer: not checked by Levyrail",
 };
-
-function money(micros: string, currency: string): string {
-  const text = formatMicros(micros);
-  return text === null ? "unreadable amount" : `${text} ${currency}`;
-}
-
-/** One cost value. Pending is the word "pending"; a missing value is "not reported". Never 0. */
-function Amount({ value, currency }: { value: ReceiptAmount | undefined; currency: string }) {
-  if (value === undefined) return <>{NOT_REPORTED}</>;
-  if (value.state === "not_applicable") return <>n/a ({value.note})</>;
-  if (value.state === "pending")
-    return (
-      <>
-        pending
-        {value.reserved_micros !== undefined &&
-          ` (reserved ${money(value.reserved_micros, currency)})`}
-      </>
-    );
-  const basis = value.basis === undefined ? "" : ` (${BASIS[value.basis] ?? value.basis})`;
-  if (value.exact === undefined)
-    return (
-      <>
-        {money(value.amount_micros, currency)}
-        {basis}
-      </>
-    );
-  // The server rounded the fractional value up to the micro-unit; the exact value is on hover.
-  return (
-    <>
-      <span title={`exact: ${value.exact.num}/${value.exact.den} micro-units, rounded up`}>
-        {money(value.amount_micros, currency)}
-      </span>
-      {basis}
-    </>
-  );
-}
 
 /**
  * Private receipt (spec LEV-005 §3.1): authorization, execution, verification and cost are four
@@ -113,12 +70,24 @@ export function ReceiptPage({
   const { receipt } = state;
   const { authorization, execution, verification, cost } = receipt;
   const level = receipt.evidence_level;
-  // VERIFIED needs stored evidence; a receipt that carries none is shown as UNKNOWN (rule 6).
-  const hasEvidence = verification.results.some((r) => r.result === "pass");
+  // VERIFIED rests on the stored evidence behind it (hard rule 6): the receipt must carry results
+  // and every one must pass; otherwise the page says UNKNOWN and why.
+  const { results } = verification;
+  const evidenced = results.length > 0 && results.every((r) => r.result === "pass");
   const verificationShown =
-    verification.status === "VERIFIED" && !hasEvidence
-      ? "UNKNOWN (the receipt says VERIFIED but carries no passing evidence)"
+    verification.status === "VERIFIED" && !evidenced
+      ? "UNKNOWN (the receipt says VERIFIED but does not carry passing evidence for every check)"
       : verification.status;
+  // `verified` is a statement about an executed effect with evidence (ADR-007 §2.8).
+  const verifiedHolds = verificationShown === "VERIFIED" && execution.status === "SUCCEEDED";
+  const levelShown =
+    level === undefined
+      ? NOT_REPORTED
+      : level === null
+        ? "None yet"
+        : level === "verified" && !verifiedHolds
+          ? "Claimed, but this receipt does not carry a succeeded execution with passing evidence: treat as unconfirmed"
+          : (EVIDENCE[level] ?? `${level} (not a level this page knows; treat as unconfirmed)`);
   return (
     <article>
       <h1>Receipt</h1>
@@ -129,12 +98,13 @@ export function ReceiptPage({
         <dt>Execution mode</dt>
         <dd>{receipt.execution_mode ?? NOT_REPORTED}</dd>
         <dt>Evidence level</dt>
+        <dd>{levelShown}</dd>
+        <dt>Workflow</dt>
+        <dd>{receipt.workflow_id}</dd>
+        <dt>Target</dt>
         <dd>
-          {level === undefined
-            ? NOT_REPORTED
-            : level === null
-              ? "None yet"
-              : (EVIDENCE[level] ?? `${level} (not a level this page knows; treat as unverified)`)}
+          site {receipt.target.site_id}, post {receipt.target.post_id}, draft version{" "}
+          {receipt.target.draft_version}
         </dd>
       </dl>
 
@@ -152,6 +122,7 @@ export function ReceiptPage({
       <section aria-label="Execution">
         <h2>Execution</h2>
         <p>{execution.status}</p>
+        {execution.closed_at !== null && <p>Closed at {execution.closed_at}</p>}
         {execution.manual_check_required && (
           <p>The outcome is unknown: a manual check is required.</p>
         )}
@@ -180,49 +151,7 @@ export function ReceiptPage({
         </ul>
       </section>
 
-      <section aria-label="Cost">
-        <h2>Cost</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Line</th>
-              <th>Status</th>
-              <th>Estimated</th>
-              <th>Reserved</th>
-              <th>Metered</th>
-              <th>Reconciled</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cost.lines.map((line: (typeof cost.lines)[number] & CostValues, i) => (
-              <tr key={line.operation_id ?? `${line.kind}-${i}`}>
-                <td>{line.kind}</td>
-                <td>{line.cost_status}</td>
-                <td>
-                  <Amount value={line.estimated} currency={cost.currency} />
-                </td>
-                <td>
-                  <Amount value={line.reserved} currency={cost.currency} />
-                </td>
-                <td>
-                  <Amount value={line.metered} currency={cost.currency} />
-                </td>
-                <td>
-                  <Amount value={line.reconciled} currency={cost.currency} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p data-testid="cost-total">
-          Total:{" "}
-          {cost.total.state === "known"
-            ? money(cost.total.amount_micros, cost.currency)
-            : cost.total.known_micros === "0"
-              ? "pending"
-              : `pending (known so far: ${money(cost.total.known_micros, cost.currency)})`}
-        </p>
-      </section>
+      <CostTable cost={cost} />
 
       <section aria-label="Events">
         <h2>Events</h2>

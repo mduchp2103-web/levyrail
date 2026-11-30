@@ -3,7 +3,17 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ActionDetail } from "../src/ActionDetail.js";
 import { createFakeApi, type FakeApi } from "../src/fake-api.js";
 import type { DecisionRequest } from "../src/levyrail-api.js";
-import { ACTION_A1, ACTION_A2, ACTION_B1, HASH_A, HASH_B, ORG_A, SITE_A } from "./fixtures.js";
+import { ApiProblem } from "../src/api.js";
+import {
+  ACTION_A1,
+  ACTION_A2,
+  ACTION_B1,
+  HASH_A,
+  HASH_B,
+  ORG_A,
+  ORG_B,
+  SITE_A,
+} from "./fixtures.js";
 import { SITE_B, twoOrgs } from "./fixtures.js";
 
 afterEach(cleanup);
@@ -143,5 +153,65 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("Winter opening hours");
+  });
+
+  it("two clicks, or approve then reject at once, send one decision (independent review)", async () => {
+    for (const second of ["Approve this version", "Reject"]) {
+      const { api, sent } = setup();
+      render(<ActionDetail api={api} id={ACTION_A1} />);
+      const first = await screen.findByRole("button", { name: "Approve this version" });
+      const other = screen.getByRole("button", { name: second });
+      fireEvent.click(first);
+      fireEvent.click(other);
+      await screen.findByText("Approved.");
+      expect(sent).toEqual([{ decision: "approve", snapshot_hash: HASH_A }]);
+      cleanup();
+    }
+  });
+
+  it("a refusal that is definite says refused, not 'could not be confirmed'", async () => {
+    const { api } = setup(() => ({
+      decideApproval: () =>
+        Promise.reject(new ApiProblem({ status: 403, code: "forbidden_scope" })),
+    }));
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Approve this version" }));
+    await screen.findByText("Your decision was refused (forbidden_scope) and was not recorded.");
+    expect(term("Authorization")).toBe("PENDING");
+  });
+
+  it("an answer to an earlier load that arrives late does not replace the newer one", async () => {
+    const late: (() => void)[] = [];
+    const held = <T,>(answer: Promise<T>) =>
+      new Promise<T>((resolve) =>
+        late.push(() => {
+          resolve(answer);
+        }),
+      );
+    const { api } = setup((real) => ({
+      getAction: (id) => (id === ACTION_A1 ? held(real.getAction(id)) : real.getAction(id)),
+      getActionReceipt: (id) =>
+        id === ACTION_A1 ? held(real.getActionReceipt(id)) : real.getActionReceipt(id),
+    }));
+    const view = render(<ActionDetail api={api} id={ACTION_A1} />);
+    view.rerender(<ActionDetail api={api} id={ACTION_A2} />);
+    await screen.findByText("AUTHORIZED");
+    for (const deliver of late) deliver();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(term("Authorization")).toBe("AUTHORIZED");
+    expect(screen.queryByText("Winter opening hours")).toBeNull();
+  });
+
+  it("a pending action without content offers no decision", async () => {
+    const { api } = setup();
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("Winter opening hours");
+    cleanup();
+    const fake = createFakeApi(twoOrgs());
+    fake.signInAs(ORG_B);
+    render(<ActionDetail api={fake} id={ACTION_B1} />);
+    await screen.findByText(/no content to review/);
+    expect(button("Approve this version")).toBeNull();
+    expect(button("Reject")).toBeNull();
   });
 });
