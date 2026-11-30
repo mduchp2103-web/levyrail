@@ -198,19 +198,23 @@ export class MockLevyrail {
       } catch {
         badJson = true;
       }
-    this.requests.push({
-      method,
-      path: `${url.pathname}${url.search}`,
-      headers: Object.fromEntries(
-        Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(",") : v]),
-      ),
-      body,
-    });
+    const control = url.pathname.startsWith("/__mock/");
+    if (!control)
+      this.requests.push({
+        method,
+        path: `${url.pathname}${url.search}`,
+        headers: Object.fromEntries(
+          Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v.join(",") : v]),
+        ),
+        body,
+      });
 
     // an injected fault spoils the request before any work is done
-    const hit = this.injections.find(
-      (i) => i.left > 0 && (i.rule.match?.test(`${method} ${url.pathname}`) ?? true),
-    );
+    const hit = control
+      ? undefined
+      : this.injections.find(
+          (i) => i.left > 0 && (i.rule.match?.test(`${method} ${url.pathname}`) ?? true),
+        );
     if (hit !== undefined) {
       hit.left -= 1;
       switch (hit.rule.fault) {
@@ -276,6 +280,31 @@ export class MockLevyrail {
       }
       return a;
     };
+
+    // control routes, for a client in another language: spoil requests, read what was sent
+    if (url.pathname === "/__mock/inject" && method === "POST") {
+      const rule = body as { match?: string; fault: Fault; times?: number } | undefined;
+      if (rule === undefined || !["503", "429", "drop", "slow"].includes(rule.fault)) {
+        this.validation(res, [{ path: "/fault", message: "503, 429, drop or slow" }]);
+        return;
+      }
+      this.inject({
+        ...(rule.match === undefined ? {} : { match: new RegExp(rule.match) }),
+        fault: rule.fault,
+        ...(rule.times === undefined ? {} : { times: rule.times }),
+      });
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (url.pathname === "/__mock/requests" && method === "GET") {
+      this.send(
+        res,
+        200,
+        this.requests.filter((r) => !r.path.startsWith("/__mock/")),
+      );
+      return;
+    }
 
     if (method === "GET" && url.pathname === "/health") {
       this.send(res, 200, { status: "ok" });
