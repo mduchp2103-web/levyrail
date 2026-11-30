@@ -171,7 +171,9 @@ export function createCounter(
         allowed: false,
         limit: max,
         remaining: 0,
-        resetAt: new Date(nowMs + windowSeconds * 1000),
+        // The database refused nothing yet: this is back-pressure, so ask to retry soon. It
+        // is not remembered; the next request is judged afresh.
+        resetAt: new Date(nowMs + 1000),
       };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
@@ -231,6 +233,9 @@ export function ipRateLimit(
     }
     if (!hit.allowed) return tooMany(hit, clock());
     await next();
+    // A narrower limit inside the route (the magic-link request's hourly one) has already
+    // stated its bucket: the answer names one limit, the narrowest that applied (ADR-005 §2.5).
+    if (c.res.headers.has("RateLimit-Limit")) return undefined;
     const headers = rateLimitHeaders(hit, clock());
     try {
       for (const [name, value] of Object.entries(headers)) c.res.headers.set(name, value);

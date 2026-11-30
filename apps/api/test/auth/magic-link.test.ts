@@ -323,6 +323,54 @@ describe("POST /v1/auth/magic-link", () => {
       expect(await tokens()).toHaveLength(0);
     });
 
+    // Independent review (opus) at 568caf7.
+    it("with the /v1 limiter also wired, a 429 of this route states the hourly limit, not the minute one", async () => {
+      const both = createApp({
+        db,
+        apiKey: { pepper: "p".repeat(40) },
+        auth: auth({ ...from("203.0.113.7"), magicLinkIpPerHour: 1 }),
+        rateLimit: {
+          ipHashKey: "k".repeat(32),
+          socketAddress: () => "203.0.113.7",
+          ipPerMinute: 120,
+        },
+      });
+      const first = await post(both, ok("a1@example.com"));
+      expect(first.status).toBe(202);
+      expect(first.headers.get("RateLimit-Limit")).toBe("120"); // the only bucket that applied
+      const refused = await post(both, ok("a2@example.com"));
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get("RateLimit-Limit")).toBe("1");
+      expect(refused.headers.get("RateLimit-Remaining")).toBe("0");
+      const reset = Number(refused.headers.get("RateLimit-Reset"));
+      expect(refused.headers.get("Retry-After")).toBe(String(reset));
+      expect(reset).toBeGreaterThanOrEqual(1);
+      expect(reset).toBeLessThanOrEqual(3600);
+    });
+
+    it("when hits are only queued (the database refused nothing), the refusal asks to retry soon, not in an hour", async () => {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((r) => (release = r));
+      const real = db as unknown as { execute: (q: unknown) => Promise<unknown> };
+      const slow = { execute: (q: unknown) => gate.then(() => real.execute(q)) } as unknown as Db;
+      const a = app({
+        ...from("203.0.113.7"),
+        limitDb: slow,
+        magicLinkIpPerHour: 2,
+        hitTimeoutMs: 5_000,
+      });
+      const waiting = [
+        Promise.resolve(post(a, ok("a1@example.com"))),
+        Promise.resolve(post(a, ok("a2@example.com"))),
+      ];
+      await settle();
+      const third = await post(a, ok("a3@example.com")); // two hits are waiting: refused at once
+      expect(third.status).toBe(429);
+      expect(Number(third.headers.get("Retry-After"))).toBeLessThanOrEqual(5);
+      release();
+      expect((await Promise.all(waiting)).map((r) => r.status)).toEqual([202, 202]);
+    });
+
     it("refuses a nonsense limit when the route is built", () => {
       for (const magicLinkIpPerHour of [0, -1, 1.5, Number.NaN])
         expect(() => app({ magicLinkIpPerHour })).toThrow(RangeError);
