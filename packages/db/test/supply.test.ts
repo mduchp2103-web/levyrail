@@ -210,7 +210,9 @@ describe("allocations", () => {
       ),
       { numRuns: 15 },
     );
-  });
+    // Fifteen fresh in-process databases: on a slow or busy runner this passes the package's
+    // 30 s default without anything being wrong. Same property, same number of runs.
+  }, 120_000);
 });
 
 describe("settlements and payouts", () => {
