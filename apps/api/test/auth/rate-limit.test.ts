@@ -68,7 +68,7 @@ describe("per-IP rate limit", () => {
     const body = (await refused.json()) as { code: string; retryable: boolean };
     expect([body.code, body.retryable]).toEqual(["rate_limited", true]);
     const retry = Number(refused.headers.get("Retry-After"));
-    expect(retry).toBeGreaterThanOrEqual(0);
+    expect(retry).toBeGreaterThanOrEqual(1); // never "retry now" while the window is closed
     expect(retry).toBeLessThanOrEqual(60);
     expect(refused.headers.get("RateLimit-Remaining")).toBe("0");
   });
@@ -138,13 +138,93 @@ describe("per-IP rate limit", () => {
   });
 
   it("covers /public too; /health and /ready are not counted", async () => {
-    const a = appWith(t.db);
+    const a = appWith(t.db, { publicIpPerMinute: 3 });
     for (let i = 0; i < 3; i++) await get(a, "203.0.113.7", "/public/receipts/x");
     expect((await get(a, "203.0.113.7", "/public/receipts/x")).status).toBe(429);
     for (let i = 0; i < 5; i++) {
       expect((await get(a, "203.0.113.7", "/health")).status).toBe(200);
       expect((await get(a, "203.0.113.7", "/ready")).status).toBe(200);
     }
+  });
+
+  // Independent review (opus) at 72cef01.
+  it("Retry-After is at least 1 and at most the window, whatever clock the app was given", async () => {
+    for (const clock of [
+      () => new Date("2020-01-01T00:00:00Z"),
+      () => new Date("2040-01-01T00:00:00Z"),
+    ]) {
+      const a = appWith(t.db, { clock, ipPerMinute: 1 });
+      const ip = clock().getUTCFullYear() === 2020 ? "203.0.113.20" : "203.0.113.40";
+      await get(a, ip);
+      const refused = await get(a, ip);
+      expect(refused.status).toBe(429);
+      const retry = Number(refused.headers.get("Retry-After"));
+      expect(retry).toBeGreaterThanOrEqual(1);
+      expect(retry).toBeLessThanOrEqual(60);
+      expect(Number(refused.headers.get("RateLimit-Reset"))).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it("a route answering with an immutable Response still gets its answer, not a 500", async () => {
+    const a = appWith(t.db);
+    a.get("/v1/redirect-probe", () => Response.redirect("https://example.com/", 302));
+    const res = await get(a, "203.0.113.7", "/v1/redirect-probe");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("RateLimit-Limit")).toBe("3");
+  });
+
+  it("a counter slower than its budget is 503 and the route does not run afterwards", async () => {
+    let routeRan = 0;
+    const slow = {
+      execute: (q: unknown) =>
+        new Promise((resolve, reject) => {
+          setTimeout(() => {
+            (t.db as unknown as { execute: (q: unknown) => Promise<unknown> })
+              .execute(q)
+              .then(resolve, reject);
+          }, 150);
+        }),
+    } as unknown as Db;
+    const a = appWith(slow, { hitTimeoutMs: 30 });
+    a.post("/v1/side-effect-probe", (c) => {
+      routeRan += 1;
+      return c.json({});
+    });
+    const res = await a.request("/v1/side-effect-probe", {
+      method: "POST",
+      headers: { "X-Forwarded-For": "203.0.113.7" },
+    });
+    expect(res.status).toBe(503);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(routeRan).toBe(0);
+  });
+
+  it("refuses nonsense settings when it is built, instead of answering 503 to everyone", () => {
+    for (const over of [
+      { ipPerMinute: 0 },
+      { ipPerMinute: -1 },
+      { ipPerMinute: 1.5 },
+      { ipPerMinute: Number.NaN },
+      { publicIpPerMinute: 0 },
+      { trustedProxyHops: -1 },
+      { trustedProxyHops: 1.5 },
+      { trustedProxyHops: Number.NaN },
+      { hitTimeoutMs: 0 },
+    ])
+      expect(() => appWith(t.db, over)).toThrow(RangeError);
+  });
+
+  it("/public has its own, lower limit and its own counter (ADR-005 §2.5)", async () => {
+    const a = appWith(t.db, { ipPerMinute: 3, publicIpPerMinute: 2 });
+    await get(a, "203.0.113.7", "/public/receipts/x");
+    await get(a, "203.0.113.7", "/public/receipts/x");
+    expect((await get(a, "203.0.113.7", "/public/receipts/x")).status).toBe(429);
+    // The /v1 counter of the same client is untouched.
+    expect((await get(a, "203.0.113.7")).status).toBe(404);
+    expect((await buckets()).map((b) => b.bucket.split(":")[0]).sort()).toEqual([
+      "ip",
+      "ip_public",
+    ]);
   });
 
   it("refuses to be built with a weak hash key; without the dependency nothing is counted", async () => {

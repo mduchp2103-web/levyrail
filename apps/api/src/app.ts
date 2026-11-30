@@ -29,9 +29,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
   // outside it (the platform polls them; /ready is single-flight).
   if (deps.rateLimit !== undefined) {
-    const limit = ipRateLimit(deps.db, deps.rateLimit, deps.now ?? (() => new Date()));
-    app.use("/v1/*", limit);
-    app.use("/public/*", limit);
+    app.use("/v1/*", ipRateLimit(deps.db, deps.rateLimit, "ip"));
+    app.use("/public/*", ipRateLimit(deps.db, deps.rateLimit, "ip_public"));
   }
 
   app.get("/health", (c) => c.json({ status: "ok" }));
