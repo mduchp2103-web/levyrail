@@ -178,3 +178,52 @@ def test_an_outcome_that_is_unknown_is_said_so() -> None:
     assert _failure(unknown) == {
         "error": {"code": "network_error", "outcome_unknown": True, "timed_out": True}
     }
+
+
+def test_a_proposal_that_got_no_answer_is_an_unknown_outcome_and_gives_its_key() -> (
+    None
+):
+    down = TransportError(timed_out=False)
+    fake = Fake(down, down, down, reply({"action_id": ID}, 201))
+    tools = fake.tools()
+    answer = json.loads(tools["propose_action"].invoke(PROPOSE))
+    error = answer["error"]
+    assert (error["code"], error["outcome_unknown"], error["timed_out"]) == (
+        "network_error",
+        True,
+        False,
+    )
+    key = error["idempotency_key"]
+    assert [r.headers["Idempotency-Key"] for r in fake.seen] == [f'"{key}"'] * 3
+    # the model repeats the call with the same arguments and that key: that key is what is sent
+    tools["propose_action"].invoke({**PROPOSE, "idempotency_key": key})
+    assert fake.seen[3].headers["Idempotency-Key"] == f'"{key}"'
+    assert KEY not in json.dumps(answer)
+    assert "idempotency_key" in tools["propose_action"].description
+
+
+def test_a_gateway_error_on_a_proposal_is_an_unknown_outcome_too() -> None:
+    bad = HttpResponse(504, {}, b"gateway")
+    fake = Fake(bad, bad, bad)
+    error = json.loads(fake.tools()["propose_action"].invoke(PROPOSE))["error"]
+    assert (error["code"], error["status"], error["outcome_unknown"]) == (
+        "unknown",
+        504,
+        True,
+    )
+    assert isinstance(error["idempotency_key"], str)
+    # a problem the API itself answered is a refusal: no unknown outcome, and no key to give
+    refused = Fake(
+        reply(
+            {
+                "type": "t",
+                "title": "t",
+                "status": 400,
+                "code": "validation_failed",
+                "retryable": False,
+            },
+            400,
+        )
+    )
+    refusal = json.loads(refused.tools()["propose_action"].invoke(PROPOSE))["error"]
+    assert "outcome_unknown" not in refusal and "idempotency_key" not in refusal
