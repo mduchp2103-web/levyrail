@@ -73,7 +73,7 @@ describe("magic link", () => {
   });
 
   it("composes the address first (NFC, ADR-005 §7.3), so the limit counts the composed bytes", () => {
-    const decomposed = (n: number) => `${"e" + String.fromCodePoint(0x301)}`.repeat(n);
+    const decomposed = (n: number) => ("e" + String.fromCodePoint(0x301)).repeat(n);
     // one address typed composed or decomposed is one address: 126 of them are 254 bytes composed
     expect(ok(MagicLinkRequest, { ...request, email: `${decomposed(126)}@b` })).toBe(true);
     expect(ok(MagicLinkRequest, { ...request, email: `${decomposed(127)}@b` })).toBe(false);
