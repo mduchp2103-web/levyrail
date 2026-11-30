@@ -1,0 +1,148 @@
+// REAL POSTGRES. ADR-005a §2.5 and issue #286 (the limit of the migration job): the job checks the
+// two configured login roles; this lists EVERY member of `levyrail_app` and `levyrail_auth` and
+// refuses a member that is neither the owner nor the configured login of that group, an admin
+// option held by anybody but the owner, and a group that has members of the other kind. A finding
+// names roles only. No tenant data (N/A: roles only).
+import { randomBytes } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { rolesReport } from "../checks/roles-report.js";
+
+const adminUrl = process.env.DATABASE_URL;
+if (adminUrl === undefined && process.env.CI !== undefined)
+  throw new Error("DATABASE_URL must be set in CI: the real-Postgres group may not be skipped");
+const suffix = randomBytes(5).toString("hex");
+const owner = `levyrail_ro_${suffix}`;
+const runtime = `levyrail_rr_${suffix}`;
+const auth = `levyrail_ra_${suffix}`;
+const stranger = `levyrail_rs_${suffix}`;
+const expected = { owner, runtime, auth };
+
+async function admin<T>(f: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client({ connectionString: adminUrl });
+  await c.connect();
+  try {
+    return await f(c);
+  } finally {
+    await c.end();
+  }
+}
+const failures = async (e = expected) =>
+  (await admin((c) => rolesReport(c, e)))
+    .filter((f) => !f.ok)
+    .map((f) => `${f.check}: ${f.detail}`);
+
+describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => {
+  beforeAll(async () => {
+    await admin(async (c) => {
+      await c.query(
+        `do $$ begin
+           if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
+             then create role levyrail_app nologin nosuperuser nobypassrls; end if;
+           if not exists (select 1 from pg_roles where rolname = 'levyrail_auth')
+             then create role levyrail_auth nologin nosuperuser nobypassrls; end if;
+         end $$`,
+      );
+      for (const r of [owner, runtime, auth, stranger]) await c.query(`create role ${r} login`);
+      await c.query(`grant levyrail_app to ${owner} with admin option`);
+      await c.query(`grant levyrail_auth to ${owner} with admin option`);
+      await c.query(`grant levyrail_app to ${runtime}`);
+      await c.query(`grant levyrail_auth to ${auth}`);
+    });
+  });
+  afterAll(async () => {
+    await admin(async (c) => {
+      for (const r of [owner, runtime, auth, stranger]) await c.query(`drop role if exists ${r}`);
+    });
+  });
+  /** Other suites share the two group roles, so a finding that names a role of THIS suite only counts. */
+  const mine = (lines: string[]) => lines.filter((l) => l.includes(suffix));
+
+  it("the expected members only: no finding, and every group is listed", async () => {
+    const r = await admin((c) => rolesReport(c, expected));
+    expect(mine(r.filter((f) => !f.ok).map((f) => f.detail))).toEqual([]);
+    const text = r.map((f) => `${f.check} ${f.detail}`).join("\n");
+    expect(text).toContain(`levyrail_app members`);
+    expect(text).toContain(`levyrail_auth members`);
+    expect(text).toContain(runtime);
+    expect(text).toContain(auth);
+  });
+
+  it("an extra member of levyrail_auth or levyrail_app is a finding naming the role", async () => {
+    for (const group of ["levyrail_auth", "levyrail_app"]) {
+      await admin((c) => c.query(`grant ${group} to ${stranger}`));
+      try {
+        const found = mine(await failures());
+        expect(found.join("\n")).toMatch(new RegExp(`${stranger} is a member of ${group}`));
+      } finally {
+        await admin((c) => c.query(`revoke ${group} from ${stranger}`));
+      }
+    }
+    expect(mine(await failures())).toEqual([]);
+  });
+
+  it("the runtime login in levyrail_auth, or the auth login in levyrail_app, is a finding", async () => {
+    await admin((c) => c.query(`grant levyrail_auth to ${runtime}`));
+    try {
+      expect(mine(await failures()).join("\n")).toMatch(
+        new RegExp(`${runtime} is a member of levyrail_auth`),
+      );
+    } finally {
+      await admin((c) => c.query(`revoke levyrail_auth from ${runtime}`));
+    }
+    await admin((c) => c.query(`grant levyrail_app to ${auth}`));
+    try {
+      expect(mine(await failures()).join("\n")).toMatch(
+        new RegExp(`${auth} is a member of levyrail_app`),
+      );
+    } finally {
+      await admin((c) => c.query(`revoke levyrail_app from ${auth}`));
+    }
+  });
+
+  it("an admin option held by anybody but the owner is a finding", async () => {
+    await admin((c) => c.query(`grant levyrail_auth to ${auth} with admin option`));
+    try {
+      expect(mine(await failures()).join("\n")).toMatch(
+        new RegExp(`${auth} holds the admin option on levyrail_auth`),
+      );
+    } finally {
+      await admin(async (c) => {
+        await c.query(`revoke levyrail_auth from ${auth}`);
+        await c.query(`grant levyrail_auth to ${auth}`);
+      });
+    }
+    expect(mine(await failures())).toEqual([]);
+  });
+
+  it("a configured login that is not a member of its group is a finding", async () => {
+    await admin((c) => c.query(`revoke levyrail_auth from ${auth}`));
+    try {
+      expect(mine(await failures()).join("\n")).toMatch(
+        new RegExp(`${auth} is not a member of levyrail_auth`),
+      );
+    } finally {
+      await admin((c) => c.query(`grant levyrail_auth to ${auth}`));
+    }
+  });
+
+  it("a group role as a member of the other group is a finding", async () => {
+    await admin((c) => c.query("grant levyrail_app to levyrail_auth"));
+    try {
+      expect((await failures()).join("\n")).toMatch(/levyrail_auth is a member of levyrail_app/);
+    } finally {
+      await admin((c) => c.query("revoke levyrail_app from levyrail_auth"));
+    }
+  });
+
+  it("a group that is itself a member of another role is a finding", async () => {
+    await admin((c) => c.query(`grant ${stranger} to levyrail_auth`));
+    try {
+      expect(mine(await failures()).join("\n")).toMatch(
+        new RegExp(`levyrail_auth is a member of ${stranger}`),
+      );
+    } finally {
+      await admin((c) => c.query(`revoke ${stranger} from levyrail_auth`));
+    }
+  });
+});
