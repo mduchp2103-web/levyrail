@@ -117,15 +117,27 @@ describePg("session_email (0032)", () => {
     expect(await sessionEmail(app, b.id, b.secretHash)).toBe(B.email);
   });
 
+  it("expiry is decided by the clock at the call, not at the start of the caller's transaction", async () => {
+    const a = await session(A, { ttl: "1 second" });
+    const got = await app.transaction(async (tx) => {
+      const before = await sessionEmail(tx, a.id, a.secretHash);
+      await tx.execute(sql`select pg_sleep(1.3)`);
+      return [before, await sessionEmail(tx, a.id, a.secretHash)];
+    });
+    expect(got).toEqual([A.email, null]);
+  });
+
   it("only levyrail_app may call it; people stays unreadable; the function is pinned", async () => {
     const a = await session(A);
     await expectDbError(sessionEmail(auth, a.id, a.secretHash), /permission denied for function/);
     await expectDbError(app.execute(sql`select email from people`), /permission denied/);
+    // Every grantee except the owner, PUBLIC included (grantee 0), whatever roles exist later.
     const grants = await queryRows<{ grantee: string }>(
       pgx.admin,
-      sql`select grantee from information_schema.routine_privileges
-          where routine_schema = 'public' and routine_name = 'session_email'
-            and grantee in ('PUBLIC', 'levyrail_app', 'levyrail_auth', 'levyrail_worker') order by 1`,
+      sql`select case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as grantee
+          from pg_proc p, aclexplode(p.proacl) a
+          where p.oid = 'public.session_email(uuid, text)'::regprocedure
+            and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner order by 1`,
     );
     expect(grants).toEqual([{ grantee: "levyrail_app" }]);
     const def = await queryRows<{ secdef: boolean; config: string[] | null }>(
