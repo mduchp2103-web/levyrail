@@ -157,9 +157,17 @@ An open beta needs two more things:
   dispatch of actions proposed with it (`actions.api_key_id`, set from the credential at
   propose; null on rows from before 0024, which only the `org` and `global` scopes cover).
 - **Enforced in the database, not only in routes.** The insert of a token row and the insert of
-  an attempt row check the switches themselves. Switching on takes an exclusive advisory lock
-  per scope; token and attempt inserts take it shared. So when "switch on" has committed:
-  every token issued before it is revoked, and no token or attempt can be created after it.
+  an attempt row check the switches themselves. Switching on takes an exclusive **row lock**
+  per scope, on a row of a lock table that no runtime role has any privilege on; token and
+  attempt inserts take the same rows shared (through `SECURITY DEFINER` functions only). So
+  when "switch on" has committed: every token issued before it is revoked, and no token or
+  attempt can be created after it.
+  _(Amended 30/11, founder decision on issue #278 point 2. The first text said "advisory
+  lock". An advisory lock can be taken by any database role with any key, so a tenant session
+  could have held the "exclusive" key and stalled every dispatch and token insert, or held
+  the "shared" key and kept a switch from ever turning on — the lesson of migration 0027 and
+  of `policy_heads` in 0031. A row in a table nobody but the owner's functions can reach
+  cannot be locked from outside.)_
 - **Revocation does not claim that nothing ran.** A revoked token's action goes to `UNKNOWN`,
   not to `FAILED`: the customer may have executed already (rule 5).
 - **Switching off** restores nothing by itself: revoked tokens stay revoked (one token per
