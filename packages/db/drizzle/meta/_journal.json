@@ -211,6 +211,20 @@
       "when": 1795991872098,
       "tag": "0029_rate_limit_quota",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795992945165,
+      "tag": "0030_sessions_auth_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795997753263,
+      "tag": "0031_policies",
+      "breakpoints": true
     }
   ]
 }
