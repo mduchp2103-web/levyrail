@@ -5359,7 +5359,8 @@
             "const": "levyrail.receipt.v1"
           },
           "receipt_id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^rcpt_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           },
           "action_id": {
             "type": "string",
@@ -6831,8 +6832,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 255
+                "pattern": "^[\\x21-\\x7E]{1,255}$"
               },
               {
                 "type": "null"

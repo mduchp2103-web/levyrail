@@ -628,3 +628,24 @@ describe("a kill switch of a key that is not the org's is a 404, as §1.4 says o
     expect(spec).toMatch(/`api_key_id` that is unknown[\s\S]{0,160}`404 not_found`/);
   });
 });
+
+describe("the patterns an id has are in the document before the freeze (second review, note 12)", () => {
+  it("gives receipt_id the form rcpt_<uuid>", () => {
+    const prop = props("ActionReceiptV1").receipt_id as Obj;
+    const re = new RegExp(String(prop.pattern), "i");
+    expect(re.test("rcpt_8e03978e-40d5-43e8-bc93-6894a57f9324")).toBe(true);
+    expect(re.test("rcpt_x")).toBe(false);
+    expect(re.test("8e03978e-40d5-43e8-bc93-6894a57f9324")).toBe(false);
+  });
+
+  it("gives the post_id of a status the pattern the receipt gives its own", () => {
+    const status = (props("ActionStatusV1").post_id as { anyOf: Obj[] }).anyOf.find(
+      (v) => v.type === "string",
+    ) as Obj;
+    const receipt = ((schemas.ActionReceiptV1 as Obj).properties as Record<string, Obj>)
+      .target as Obj;
+    const cms = JSON.stringify(receipt);
+    expect(status.pattern).toBeDefined();
+    expect(cms.toLowerCase()).toContain(JSON.stringify(status.pattern).slice(1, -1).toLowerCase());
+  });
+});
