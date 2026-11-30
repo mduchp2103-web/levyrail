@@ -51,10 +51,39 @@ export interface Seen {
   readonly body: unknown;
 }
 
+interface EventRec {
+  readonly axis: "authorization" | "execution";
+  readonly from: string;
+  readonly to: string;
+  readonly actor: { readonly kind: "user" | "agent" | "system"; readonly id: string | null };
+  readonly source: string;
+  readonly at: string;
+}
+
 interface ActionRecord {
   readonly id: string;
+  readonly operationId: string;
   readonly owner: string;
   readonly type: string;
+  readonly payload: Record<string, unknown>;
+  readonly createdAt: string;
+  readonly events: EventRec[];
+  approval:
+    | {
+        readonly decision: "approve" | "reject";
+        readonly decidedAt: string;
+      }
+    | undefined;
+  tokenIssuedAt: string | undefined;
+  tokenExpiresAt: string | undefined;
+  report:
+    | {
+        readonly outcome: "succeeded" | "failed" | "unknown";
+        readonly externalId: string | null;
+        readonly at: string;
+        readonly counted: bigint | undefined;
+      }
+    | undefined;
   readonly estimate: { readonly amount_micros: string; readonly currency: string };
   readonly expiresAt: string;
   readonly hash: string;
@@ -269,6 +298,11 @@ export class MockLevyrail {
       if (a !== undefined) this.send(res, 200, this.status(a));
       return;
     }
+    if (method === "GET" && seg[3] === "receipt" && seg.length === 4) {
+      const a = mine();
+      if (a !== undefined) this.send(res, 200, this.receipt(a));
+      return;
+    }
     if (method === "POST" && seg[3] === "cancel" && seg.length === 4) {
       const a = mine();
       if (a !== undefined) this.cancel(res, a, body);
@@ -336,6 +370,151 @@ export class MockLevyrail {
     });
   }
 
+  private event(
+    a: ActionRecord,
+    axis: EventRec["axis"],
+    from: string,
+    to: string,
+    actor: EventRec["actor"],
+    source: string,
+  ): void {
+    a.events.push({ axis, from, to, actor, source, at: this.now().toISOString() });
+  }
+
+  /** The receipt of §3.2, built from what the mock knows and checked with the schema. */
+  private receipt(a: ActionRecord): api.ActionReceiptV1 {
+    const money = (micros: string, basis: string) => ({
+      state: "known",
+      amount_micros: micros,
+      basis,
+    });
+    const na = (note: string) => ({ state: "not_applicable", note });
+    const estimated = money(a.estimate.amount_micros, "customer_estimate");
+    const refused = ["DENIED", "REJECTED", "CANCELLED"].includes(a.authorization);
+    let line: Record<string, unknown>;
+    let total: Record<string, unknown>;
+    if (refused && a.execution === "NOT_STARTED") {
+      line = {
+        kind: "action",
+        operation_id: a.operationId,
+        cost_status: "RELEASED",
+        amount: money("0", "customer_estimate"),
+        estimated,
+        reserved: na("released"),
+        metered: na("released"),
+        reconciled: na("released"),
+      };
+      total = { state: "known", amount_micros: "0" };
+    } else if (a.report?.counted !== undefined) {
+      const sum = String(a.report.counted);
+      line = {
+        kind: "action",
+        operation_id: a.operationId,
+        cost_status: "METERED",
+        amount: money(sum, "customer_reported"),
+        estimated,
+        reserved: na("settled"),
+        metered: money(sum, "customer_reported"),
+        reconciled: na("no_billing_source"),
+      };
+      total = { state: "known", amount_micros: sum };
+    } else {
+      // the hold, and nothing known to have been spent: pending, never 0
+      line = {
+        kind: "action",
+        operation_id: a.operationId,
+        cost_status: a.token === undefined ? "RESERVED" : "PENDING",
+        amount: { state: "pending", reserved_micros: a.estimate.amount_micros },
+        estimated,
+        reserved: money(a.estimate.amount_micros, "customer_estimate"),
+        metered: { state: "pending" },
+        reconciled: na("no_billing_source"),
+      };
+      total = { state: "pending", known_micros: "0" };
+    }
+    const url = typeof a.payload.url === "string" ? new URL(a.payload.url) : undefined;
+    const target =
+      url === undefined || url.protocol !== "https:" || url.search !== "" || url.hash !== ""
+        ? { kind: "generic" }
+        : { kind: "generic", host: url.host, url: `${url.origin}${url.pathname}` };
+    const decided = this.decision !== "REQUIRE_APPROVAL";
+    const policy = decided
+      ? {
+          version: 1,
+          decision: this.decision,
+          matched_rules: [this.decision === "ALLOW" ? "mock-allow" : "mock-deny"],
+          document_hash: "a".repeat(64),
+        }
+      : {
+          version: null,
+          decision: this.decision,
+          matched_rules: [],
+          document_hash: null,
+          reason: "no_policy",
+        };
+    return api.ActionReceiptV1.parse({
+      schema: "levyrail.receipt.v1",
+      receipt_id: `rcpt_${a.id}`,
+      action_id: a.id,
+      workflow_id: null,
+      type: a.type,
+      execution_mode: "delegated",
+      evidence_level: a.report === undefined ? null : "self_reported",
+      target,
+      snapshot: { schema: "levyrail.action.v1", hash: a.hash, content: a.payload },
+      policy,
+      authorization: {
+        status: a.authorization,
+        expires_at: a.expiresAt,
+        approval:
+          a.approval === undefined
+            ? null
+            : {
+                decision: a.approval.decision,
+                snapshot_hash: a.hash,
+                approver: { user_id: HUMAN_USER, display_name: "Ada" },
+                decided_at: a.approval.decidedAt,
+              },
+      },
+      execution: {
+        status: a.execution,
+        closed_at: a.closedAt,
+        reconciliation_pending: false,
+        manual_check_required: false,
+        attempts: [],
+        report:
+          a.report === undefined
+            ? null
+            : {
+                outcome: a.report.outcome,
+                late: false,
+                external_action_id: a.report.externalId,
+                reported_at: a.report.at,
+              },
+        token:
+          a.tokenIssuedAt === undefined || a.tokenExpiresAt === undefined
+            ? null
+            : {
+                issued_at: a.tokenIssuedAt,
+                expires_at: a.tokenExpiresAt,
+                state: a.report === undefined ? "live" : "redeemed",
+              },
+      },
+      verification: { status: "NOT_CHECKED", planned_checks: [], results: [] },
+      cost: { currency: a.estimate.currency, lines: [line], total },
+      events: a.events.map((e, i) => ({
+        seq: i + 1,
+        axis: e.axis,
+        from: e.from,
+        to: e.to,
+        actor: e.actor,
+        source: e.source,
+        reason: null,
+        occurred_at: e.at,
+      })),
+    });
+  }
+
   private propose(
     res: ServerResponse,
     owner: string,
@@ -381,10 +560,19 @@ export class MockLevyrail {
       this.problem(res, "budget_exceeded", 409, false);
       return;
     }
+    const createdAt = new Date(now).toISOString();
     const action: ActionRecord = {
       id: randomUUID(),
+      operationId: randomUUID(),
       owner,
       type: req.type,
+      payload: req.payload,
+      createdAt,
+      events: [],
+      approval: undefined,
+      tokenIssuedAt: undefined,
+      tokenExpiresAt: undefined,
+      report: undefined,
       estimate: req.estimate,
       expiresAt: new Date(expires).toISOString(),
       hash: createHash("sha256")
@@ -408,6 +596,16 @@ export class MockLevyrail {
       closedAt: this.decision === "DENY" ? new Date(now).toISOString() : null,
     };
     this.actions.set(action.id, action);
+    // a policy decides at propose, in the same transaction: ALLOW authorizes, DENY ends it
+    if (this.decision !== "REQUIRE_APPROVAL")
+      this.event(
+        action,
+        "authorization",
+        "PENDING",
+        action.authorization,
+        { kind: "system", id: null },
+        "policy",
+      );
     const answer = api.ProposeGenericActionResponse.parse({
       action_id: action.id,
       type: action.type,
@@ -473,6 +671,15 @@ export class MockLevyrail {
     }
     a.authorization = parsed.data.decision === "approve" ? "AUTHORIZED" : "REJECTED";
     if (a.authorization === "REJECTED") a.closedAt = this.now().toISOString();
+    a.approval = { decision: parsed.data.decision, decidedAt: this.now().toISOString() };
+    this.event(
+      a,
+      "authorization",
+      "PENDING",
+      a.authorization,
+      { kind: "user", id: HUMAN_USER },
+      "approval",
+    );
     this.send(
       res,
       201,
@@ -500,6 +707,14 @@ export class MockLevyrail {
         this.problem(res, "too_late", 409, false);
         return;
       }
+      this.event(
+        a,
+        "authorization",
+        a.authorization,
+        "CANCELLED",
+        { kind: "agent", id: null },
+        "cancel",
+      );
       a.authorization = "CANCELLED";
       a.closedAt = this.now().toISOString();
     }
@@ -543,6 +758,16 @@ export class MockLevyrail {
     a.token = randomBytes(32).toString("base64url");
     a.tokenKey = idempotencyKey;
     a.execution = "DISPATCHING";
+    a.tokenIssuedAt = this.now().toISOString();
+    a.tokenExpiresAt = new Date(this.now().getTime() + ttl * 1000).toISOString();
+    this.event(
+      a,
+      "execution",
+      "NOT_STARTED",
+      "DISPATCHING",
+      { kind: "agent", id: null },
+      "execution_token",
+    );
     this.send(res, 201, this.tokenAnswer(a, ttl));
   }
 
@@ -603,6 +828,26 @@ export class MockLevyrail {
           })
         : undefined;
     a.reportKey = idempotencyKey;
+    a.report = {
+      outcome,
+      externalId: parsed.data.external_action_id ?? null,
+      at: this.now().toISOString(),
+      counted:
+        items === undefined
+          ? undefined
+          : items
+              .filter((i) => i.status === "recorded")
+              .reduce((s, i) => s + BigInt(i.amount_micros), 0n),
+    };
+    this.event(
+      a,
+      "execution",
+      "DISPATCHING",
+      a.execution,
+      { kind: "agent", id: null },
+      "result_report",
+    );
+    if (a.execution !== "UNKNOWN") a.closedAt = a.report.at;
     a.reported = api.ReportResultResponse.parse({
       action_id: a.id,
       execution_status: a.execution,
