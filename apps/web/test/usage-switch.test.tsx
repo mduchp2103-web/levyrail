@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { ApiProblem } from "../src/api.js";
 import { createFakeAccountApi, type FakeAccountApi } from "../src/fake-account.js";
 import type { KillSwitchRequest } from "../src/planned-account.js";
 import { UsageAndSwitch } from "../src/UsageAndSwitch.js";
-import { twoAccounts } from "./fixtures-account.js";
+import { KEY_B, twoAccounts } from "./fixtures-account.js";
 import { ORG_A, ORG_B } from "./fixtures.js";
 
 afterEach(cleanup);
@@ -28,7 +29,8 @@ const orgSwitch = async () => (await screen.findByTestId("org-switch")).textCont
 const giveReason = (text: string) => {
   fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: text } });
 };
-const STOP = "Stop all execution for this workspace";
+const STOP = "Switch on: refuse new proposals and tokens";
+const OFF = "Workspace switch OFF: proposals and execution tokens are accepted.";
 
 describe("usage (ADR-005 §2.10)", () => {
   it("shows the signed-in org's count for the day", async () => {
@@ -59,14 +61,14 @@ describe("org kill switch (ADR-008 §2.5)", () => {
   it("needs a reason; switching on sends scope org with that reason, once, and shows the stored state", async () => {
     const { api, sent, fake } = setup();
     render(<UsageAndSwitch api={api} />);
-    expect(await orgSwitch()).toBe("OFF: this workspace runs normally.");
+    expect(await orgSwitch()).toBe(OFF);
     const stop = screen.getByRole<HTMLButtonElement>("button", { name: STOP });
     expect(stop.disabled).toBe(true);
     giveReason("   ");
     expect(stop.disabled).toBe(true);
     giveReason(" key leaked ");
     fireEvent.click(stop);
-    await screen.findByText(/^ON since 2026-12-01T10:00:00/);
+    await screen.findByText(/^Workspace switch ON since 2026-12-01T10:00:00/);
     expect(sent).toEqual([{ scope: "org", state: "on", reason: "key leaked" }]);
     expect((await fake.getKillSwitch()).org.state).toBe("on");
     expect(screen.getByRole("button", { name: "Switch off" })).toBeTruthy();
@@ -79,21 +81,21 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     await orgSwitch();
     giveReason("stop");
     fireEvent.click(screen.getByRole("button", { name: STOP }));
-    await screen.findByText(/^ON since/);
+    await screen.findByText(/^Workspace switch ON since/);
     cleanup();
     fake.signInAs(ORG_B);
     render(<UsageAndSwitch api={fake} />);
-    expect(await orgSwitch()).toBe("OFF: this workspace runs normally.");
+    expect(await orgSwitch()).toBe(OFF);
   });
 
   it("switching off also needs a reason and shows OFF afterwards", async () => {
     const { api, sent, fake } = setup();
     await fake.setKillSwitch({ scope: "org", state: "on", reason: "earlier" });
     render(<UsageAndSwitch api={api} />);
-    await screen.findByText(/^ON since/);
+    await screen.findByText(/^Workspace switch ON since/);
     giveReason("rotated the key");
     fireEvent.click(screen.getByRole("button", { name: "Switch off" }));
-    await screen.findByText("OFF: this workspace runs normally.");
+    await screen.findByText(OFF);
     expect(sent).toEqual([{ scope: "org", state: "off", reason: "rotated the key" }]);
   });
 
@@ -108,9 +110,9 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     await orgSwitch();
     giveReason("stop now");
     fireEvent.click(screen.getByRole("button", { name: STOP }));
-    await screen.findByText(/^No answer arrived/);
+    await screen.findByText(/^No clear answer arrived/);
     expect(sent).toHaveLength(1);
-    expect(await orgSwitch()).toMatch(/^ON since/);
+    expect(await orgSwitch()).toMatch(/^Workspace switch ON since/);
   });
 
   it("a refused change says so and shows the switch unchanged", async () => {
@@ -122,7 +124,7 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     giveReason("x");
     fireEvent.click(screen.getByRole("button", { name: STOP }));
     await screen.findByText(/^Give a reason a person can read/);
-    expect(await orgSwitch()).toBe("OFF: this workspace runs normally.");
+    expect(await orgSwitch()).toBe(OFF);
   });
 
   it("a switch that cannot be read is 'unknown', never shown as off", async () => {
@@ -135,11 +137,74 @@ describe("org kill switch (ADR-008 §2.5)", () => {
     expect(screen.queryByRole("button", { name: STOP })).toBeNull();
   });
 
-  it("the global switch is shown as on, with no reason", async () => {
+  it("the global switch is shown as on, with no reason, and the workspace is not said to run normally", async () => {
     const { api, fake } = setup();
     fake.setGlobalSwitch("on");
     render(<UsageAndSwitch api={api} />);
-    await screen.findByText("Levyrail has stopped all execution for every workspace.");
-    expect(await orgSwitch()).toBe("OFF: this workspace runs normally.");
+    await screen.findByText(/^Levyrail's system-wide switch is ON/);
+    expect(await orgSwitch()).toBe(
+      "Workspace switch OFF, but another switch above or below still applies.",
+    );
+  });
+
+  it("a key switch that is on is listed, and the workspace is not said to accept everything", async () => {
+    const { api, fake } = setup(ORG_B);
+    await fake.setKillSwitch({ scope: "api_key", api_key_id: KEY_B, state: "on", reason: "leak" });
+    render(<UsageAndSwitch api={api} />);
+    expect(await orgSwitch()).toMatch(/^Workspace switch OFF, but another switch/);
+    expect(screen.getByText(new RegExp(`^Key ${KEY_B}: switch on since`))).toBeTruthy();
+  });
+
+  it.each([
+    ["a 503", () => new ApiProblem({ status: 503, code: "service_unavailable" })],
+    ["a proxy's page", () => new ApiProblem({ status: 502, code: "unknown" })],
+    ["a 2xx that is not JSON", () => new ApiProblem({ status: 201, code: "invalid_response" })],
+  ])("after %s the page does not claim the switch was not changed", async (_, failure) => {
+    const { api, sent } = setup(ORG_A, (real) => ({
+      setKillSwitch: async (body) => {
+        await real.setKillSwitch(body);
+        throw failure();
+      },
+    }));
+    render(<UsageAndSwitch api={api} />);
+    await orgSwitch();
+    giveReason("stop");
+    fireEvent.click(screen.getByRole("button", { name: STOP }));
+    await screen.findByText(/may or may not have changed/);
+    expect(document.body.textContent).not.toMatch(/was not changed/);
+    expect(await orgSwitch()).toMatch(/^Workspace switch ON since/);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a definite refusal says the switch was not changed, with the server's code", async () => {
+    const { api } = setup(ORG_A, () => ({
+      setKillSwitch: () => Promise.reject(new ApiProblem({ status: 403, code: "forbidden_scope" })),
+    }));
+    render(<UsageAndSwitch api={api} />);
+    await orgSwitch();
+    giveReason("stop");
+    fireEvent.click(screen.getByRole("button", { name: STOP }));
+    await screen.findByText("The switch was not changed (forbidden_scope).");
+    expect(await orgSwitch()).toBe(OFF);
+  });
+
+  it("while a change is in flight neither the old state nor a second button is on the screen", async () => {
+    let finish: () => void = () => undefined;
+    const { api, sent } = setup(ORG_A, (real) => ({
+      setKillSwitch: async (body) => {
+        await new Promise<void>((resolve) => (finish = resolve));
+        return real.setKillSwitch(body);
+      },
+    }));
+    render(<UsageAndSwitch api={api} />);
+    await orgSwitch();
+    giveReason("stop");
+    fireEvent.click(screen.getByRole("button", { name: STOP }));
+    await screen.findByText("Reading the switch…");
+    expect(screen.queryByTestId("org-switch")).toBeNull();
+    expect(screen.queryByRole("button", { name: STOP })).toBeNull();
+    finish();
+    await screen.findByText(/^Workspace switch ON since/);
+    expect(sent).toHaveLength(1);
   });
 });
