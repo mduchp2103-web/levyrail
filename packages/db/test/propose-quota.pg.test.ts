@@ -115,6 +115,8 @@ describePg("daily action quota in proposeAction (real Postgres)", () => {
     expect([await used("C"), await rows("C")]).toEqual(before);
   });
 
+  // Guards against a take outside the request's transaction (a middleware). The placement
+  // inside the insert's savepoint is what the concurrent cases below pin.
   it("a refused proposal returns its unit: unknown workflow, published draft, post already open", async () => {
     const before = [await used("A"), await rows("A")];
     const limit = (before[0] ?? 0) + 5;
@@ -162,6 +164,34 @@ describePg("daily action quota in proposeAction (real Postgres)", () => {
     );
     expect(results.filter((r) => r === "created")).toHaveLength(1);
     expect(results.filter((r) => r === "replay")).toHaveLength(5);
+    expect([await used("D"), await rows("D")]).toEqual([start + 1, startRows + 1]);
+  });
+
+  it("six identical concurrent requests with units to spare: still one unit (the unit lives in the insert's savepoint)", async () => {
+    // With the unit taken outside that savepoint, every raced replay would keep the unit it
+    // took before losing the insert (independent review of this change: usage +6, not +1).
+    const start = await used("D");
+    const startRows = await rows("D");
+    const w = await newWorkflow("D");
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => outcome(propose("D", w.id, "raced-spare", start + 10))),
+    );
+    expect(results.filter((r) => r === "created")).toHaveLength(1);
+    expect(results.filter((r) => r === "replay")).toHaveLength(5);
+    expect([await used("D"), await rows("D")]).toEqual([start + 1, startRows + 1]);
+  });
+
+  it("six concurrent proposals for one post, different keys: one action, one unit", async () => {
+    const start = await used("D");
+    const startRows = await rows("D");
+    const w = await newWorkflow("D");
+    const results = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        outcome(propose("D", w.id, `post-${String(i)}`, start + 10)),
+      ),
+    );
+    expect(results.filter((r) => r === "created")).toHaveLength(1);
+    expect(results.filter((r) => /actions_one_open_per_post/.test(r))).toHaveLength(5);
     expect([await used("D"), await rows("D")]).toEqual([start + 1, startRows + 1]);
   });
 

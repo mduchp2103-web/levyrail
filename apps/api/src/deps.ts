@@ -31,7 +31,9 @@ export interface ApiDeps {
   readonly costCurrency?: string;
   /**
    * Actions an org may create per UTC day (ADR-005 §2.10; `LEVYRAIL_FREE_DAILY_ACTIONS` at
-   * wiring). Default 100, the ADR's default: an unset value never means "no quota".
+   * wiring). Default 100, the ADR's default: an unset value never means "no quota". 0 is
+   * allowed and refuses every proposal (a deliberate "closed" setting, not a kill switch: no
+   * audit row, no reason). The limit applies to every org until plans exist (hard rule 16).
    */
   readonly dailyActionLimit?: number;
   /** Clock of the action routes; default: the system clock. */

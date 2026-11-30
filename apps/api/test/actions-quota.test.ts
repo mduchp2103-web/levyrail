@@ -9,6 +9,7 @@ import { DEFAULT_DAILY_ACTIONS } from "../src/routes/actions.js";
 import { HOUR, PEPPER, T0, call, setupActions } from "./actions-harness.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
+const DAY = 24 * HOUR;
 let now = T0;
 const appWith = (dailyActionLimit?: number) =>
   createApp({
@@ -61,24 +62,29 @@ const used = async (org: string) =>
   );
 
 describe("daily action quota on POST /v1/actions", () => {
-  it("answers 429 quota_exceeded with Retry-After to the next UTC midnight, and writes nothing", async () => {
+  it("answers 429 quota_exceeded with Retry-After from the database clock, and writes nothing", async () => {
     const app = appWith(2);
     const a = await t.agentKey(t.A);
     expect((await propose(app, a, t.A.sites[0], "k1")).status).toBe(201);
     expect((await propose(app, a, t.A.sites[1], "k2")).status).toBe(201);
-    now = new Date("2027-03-04T23:59:30.500Z");
+    const before = Date.now();
     const full = await propose(app, a, t.A.sites[0], "k3");
+    const after = Date.now();
     expect(full.status).toBe(429);
     expect(full.headers.get("content-type")).toBe(PROBLEM_CONTENT_TYPE);
-    expect(full.headers.get("retry-after")).toBe("30");
+    // Seconds to the next UTC midnight of the real (database) clock, not of the route's fake
+    // clock (2027): between what the clock said just before and just after the request.
+    const toMidnight = (ms: number) => Math.ceil((Math.ceil((ms + 1) / DAY) * DAY - ms) / 1000);
+    const retry = Number(full.headers.get("retry-after"));
+    expect(Number.isInteger(retry)).toBe(true);
+    expect(retry).toBeGreaterThanOrEqual(Math.min(toMidnight(after), toMidnight(before)) - 1);
+    expect(retry).toBeLessThanOrEqual(Math.max(toMidnight(after), toMidnight(before)) + 1);
+    expect(retry).toBeGreaterThanOrEqual(1);
+    expect(retry).toBeLessThanOrEqual(86_400);
     const body = await json(full);
     expect(body).toMatchObject({ code: "quota_exceeded", status: 429, retryable: true });
     expect(JSON.stringify(body)).not.toContain(t.A.org);
     expect([await count(t.A.org), await used(t.A.org)]).toEqual([2, 2]);
-    now = T0;
-    expect((await propose(app, a, t.A.sites[0], "k4")).headers.get("retry-after")).toBe(
-      String(14 * 3600),
-    );
   });
 
   it("a replay is answered 200 with the same action at a full quota, and costs nothing", async () => {

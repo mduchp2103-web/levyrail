@@ -27,6 +27,7 @@ import {
   decideApprovalOutcome,
   openWorkflow,
   proposeAction,
+  secondsToQuotaReset,
   withOrg,
 } from "@levyrail/db";
 import { and, eq } from "drizzle-orm";
@@ -38,7 +39,6 @@ import { problemResponse } from "../problems.js";
 
 const MAX_BODY = 512 * 1024;
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
-const DAY_MS = 24 * 3_600_000;
 /** ADR-005 §2.10: the default of `LEVYRAIL_FREE_DAILY_ACTIONS`. */
 export const DEFAULT_DAILY_ACTIONS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -244,13 +244,10 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code === "expired") return fail(c, "invalid_expiry");
       if (e.code === "draft_not_editable") return fail(c, "draft_not_editable");
       if (e.code === "quota_exceeded") {
-        // Nothing was written (the transaction rolled back). The day is the UTC day of the
-        // database; the header is the API clock's distance to the next UTC midnight, at least 1.
-        const at = now().getTime();
-        const seconds = Math.max(
-          1,
-          Math.ceil((Math.floor(at / DAY_MS) * DAY_MS + DAY_MS - at) / 1000),
-        );
+        // Nothing was written (the transaction rolled back). Retry-After is asked from the
+        // database, whose clock decides the quota's day: an API clock that runs ahead across
+        // midnight would otherwise tell a client to wait a whole day for a quota that resets now.
+        const seconds = await secondsToQuotaReset(deps.db);
         return problemResponse(
           c,
           "quota_exceeded",

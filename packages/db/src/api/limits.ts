@@ -64,3 +64,22 @@ export async function takeActionQuota(tx: Db, max: number): Promise<boolean> {
   const [r] = await rows<{ taken: boolean }>(tx, sql`select take_action_quota(${max}) as taken`);
   return r?.taken === true;
 }
+
+/**
+ * Seconds until the daily action quota resets: the distance to the next UTC midnight on the
+ * DATABASE clock, the clock that decides the quota's day (`Retry-After` of `429 quota_exceeded`).
+ * At least 1. Call it on the pool, outside the transaction that was refused.
+ */
+export async function secondsToQuotaReset(db: Db): Promise<number> {
+  const [r] = await rows<{ s: number | string }>(
+    db,
+    sql`select greatest(1, ceil(extract(epoch from
+          (date_trunc('day', clock_timestamp() at time zone 'UTC') + interval '1 day')
+          - (clock_timestamp() at time zone 'UTC'))))::int as s`,
+  );
+  const s = Number(r?.s);
+  if (!Number.isInteger(s) || s < 1 || s > 86_400) {
+    throw new Error("secondsToQuotaReset returned an unreadable value");
+  }
+  return s;
+}
