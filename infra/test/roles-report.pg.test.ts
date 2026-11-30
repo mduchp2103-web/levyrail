@@ -190,6 +190,43 @@ describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => 
     expect(mine(await failures())).toEqual([]);
   });
 
+  it("with no auth login configured (before the sign-in pool exists) its absence is no finding, but any member of levyrail_auth but the owner is", async () => {
+    const none = { owner, runtime };
+    // This suite's auth login is a member of levyrail_auth: with none configured, it is a stranger.
+    const withLogin = await admin((c) => rolesReport(c, none));
+    expect(mine(withLogin.filter((f) => !f.ok).map((f) => f.detail)).join("\n")).toMatch(
+      new RegExp(`${auth} is a member of levyrail_auth`),
+    );
+    await admin((c) => c.query(`revoke levyrail_auth from ${auth}`));
+    try {
+      const r = await admin((c) => rolesReport(c, none));
+      expect(mine(r.filter((f) => !f.ok).map((f) => f.detail))).toEqual([]);
+      expect(r.map((f) => `${f.check} ${f.detail}`).join("\n")).toMatch(
+        /auth login not configured/,
+      );
+      await admin((c) => c.query(`grant levyrail_auth to ${stranger}`));
+      try {
+        const bad = await admin((c) => rolesReport(c, none));
+        expect(mine(bad.filter((f) => !f.ok).map((f) => f.detail)).join("\n")).toMatch(
+          new RegExp(`${stranger} is a member of levyrail_auth`),
+        );
+      } finally {
+        await admin((c) => c.query(`revoke levyrail_auth from ${stranger}`));
+      }
+    } finally {
+      await admin((c) => c.query(`grant levyrail_auth to ${auth}`));
+    }
+  });
+
+  it("the command leaves the auth login out when LEVYRAIL_AUTH_RUNTIME_ROLE is not set", async () => {
+    const out = await main({
+      MIGRATION_DATABASE_URL: asUrl(owner, OWNER_PASSWORD),
+      LEVYRAIL_RUNTIME_ROLE: runtime,
+    });
+    expect(out.lines.join("\n")).toMatch(/auth login not configured/);
+    expect(out.lines.join("\n")).not.toContain("levyrail_auth_runtime is not a member");
+  });
+
   it("the command takes the owner from the connection when it runs inside the release job (MIGRATION_DATABASE_URL)", async () => {
     const out = await main({
       MIGRATION_DATABASE_URL: asUrl(owner, OWNER_PASSWORD),
