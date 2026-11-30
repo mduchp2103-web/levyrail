@@ -50,6 +50,12 @@ describePg("rate limits and the daily action quota (0029, real Postgres)", () =>
   it("counts hits in a window: allowed up to the limit, then refused, with remaining and reset", async () => {
     const b = bucket();
     const hits = [];
+    // The window is the minute of the database clock. Five hits that straddle its end are counted
+    // in two windows, so do not start in the last ten seconds of a minute: wait for the next one.
+    await pgx.admin.execute(
+      sql`select pg_sleep(case when extract(second from clock_timestamp()) >= 50
+                               then 61 - extract(second from clock_timestamp()) else 0 end)`,
+    );
     for (let i = 0; i < 5; i++) hits.push(await rateLimitHit(app, b, 60, 3));
     expect(hits.map((h) => [h.allowed, h.remaining])).toEqual([
       [true, 2],
