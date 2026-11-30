@@ -29,7 +29,7 @@ const open = (node: unknown): unknown => {
     if (k === "additionalProperties" && v === false) continue;
     if (k === "properties" && typeof v === "object" && v !== null) {
       out[k] = Object.fromEntries(
-        Object.entries(v).map(([name, prop]) => [
+        Object.entries(v as Json).map(([name, prop]) => [
           name,
           OPEN_SET_PROPERTIES.has(name) && typeof prop === "object" && prop !== null
             ? open(withoutPattern(prop))
@@ -41,7 +41,9 @@ const open = (node: unknown): unknown => {
   return out;
 };
 const withoutPattern = (prop: object): object => {
-  const { pattern: _pattern, enum: _enum, ...rest } = prop as Json;
+  const rest: Json = { ...(prop as Json) };
+  delete rest.pattern;
+  delete rest.enum;
   return { ...rest, "x-levyrail-open-set": true };
 };
 
