@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { type Db, pinSessionSettings } from "@levyrail/db";
+import { type Db, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
@@ -25,9 +25,7 @@ export function startupDiagnostic(e: unknown): string {
  * for ISO text, whatever the database or role was set to.
  */
 export function createWorkerPool(url: string): pg.Pool {
-  const pool = new pg.Pool({ connectionString: url });
-  pinSessionSettings(pool);
-  return pool;
+  return createPinnedPool({ connectionString: url });
 }
 
 /**

@@ -2,7 +2,7 @@
 // from ISO text. A database whose connections start with another DateStyle or TimeZone must not
 // change what the worker reads: its pool pins both. worker_heartbeats holds no tenant data, so
 // the two-tenant rule does not apply to this file.
-import { type Db, latestWorkerHeartbeat, workerHeartbeat } from "@levyrail/db";
+import { type Db, createPinnedPool, latestWorkerHeartbeat, workerHeartbeat } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -32,8 +32,8 @@ describePg("the worker pool pins DateStyle and TimeZone (real Postgres, #374)", 
 
   const show = async (pool: pg.Pool) =>
     (
-      await pool.query<{ d: string; t: string; now: string }>(
-        "select current_setting('datestyle') as d, current_setting('timezone') as t, now()::text as now",
+      await pool.query<{ d: string; t: string; now: string; pid: number }>(
+        "select current_setting('datestyle') as d, current_setting('timezone') as t, now()::text as now, pg_backend_pid() as pid, pg_sleep(0.2)",
       )
     ).rows[0];
   const asDb = (pool: pg.Pool) => drizzle(pool, { schema }) as unknown as Db;
@@ -57,9 +57,21 @@ describePg("the worker pool pins DateStyle and TimeZone (real Postgres, #374)", 
         expect(s).toMatchObject({ d: "ISO, MDY", t: "UTC" });
         expect(s?.now).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?\+00$/);
       }
+      expect(new Set(all.map((s) => s?.pid)).size).toBe(5);
       const hb = await latestWorkerHeartbeat(asDb(pool));
       expect(hb?.workerId).toBe("worker-1");
       expect(Math.abs(Date.now() - (hb?.seenAt.getTime() ?? 0))).toBeLessThan(60_000);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("a connection whose pin fails is never used: the caller's query is rejected", async () => {
+    const pool = createPinnedPool({ connectionString: url }, "set TimeZone = 'No/Such_Zone'");
+    try {
+      await expect(pool.query("select now()")).rejects.toThrow(/No\/Such_Zone/);
+      await expect(latestWorkerHeartbeat(asDb(pool))).rejects.toThrow();
+      expect(pool.totalCount).toBe(0);
     } finally {
       await pool.end();
     }

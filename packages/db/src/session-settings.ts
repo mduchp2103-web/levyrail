@@ -1,4 +1,4 @@
-import type pg from "pg";
+import pg from "pg";
 
 /**
  * The session settings every Levyrail connection pins (issue #374). node-postgres reads a
@@ -9,14 +9,17 @@ import type pg from "pg";
 export const SESSION_SETTINGS_SQL = "set DateStyle = 'ISO, MDY'; set TimeZone = 'UTC'";
 
 /**
- * Makes every new connection of `pool` set `SESSION_SETTINGS_SQL` before it is handed out (the
- * query is queued on the client first, so it runs before the caller's). Not a start-up
- * `options` parameter: a connection pooler may refuse it, and a URL's own `options` would win.
- * A failure surfaces at the first real query of that connection, never as an unhandled
- * rejection.
+ * A pool whose every new connection runs `SESSION_SETTINGS_SQL` before it is handed out. The
+ * pool waits for it (`onConnect`): when the statement fails, that connection is closed and the
+ * caller's query is rejected — a connection that is not pinned is never used (independent
+ * review: a swallowed failure would hand out a connection that reads times wrongly, silently).
+ * Not a start-up `options` parameter: a connection pooler may refuse it, and a URL's own
+ * `options` would win. `pin` is replaced only in tests.
  */
-export function pinSessionSettings(pool: pg.Pool): void {
-  pool.on("connect", (client) => {
-    client.query(SESSION_SETTINGS_SQL).catch(() => undefined);
-  });
+export function createPinnedPool(config: pg.PoolConfig, pin = SESSION_SETTINGS_SQL): pg.Pool {
+  // pg-pool awaits the promise `onConnect` returns and discards the client when it rejects;
+  // the published type still says `void`.
+  const onConnect = (client: pg.ClientBase): Promise<void> =>
+    client.query(pin).then(() => undefined);
+  return new pg.Pool({ ...config, onConnect: onConnect as (client: pg.ClientBase) => void });
 }
