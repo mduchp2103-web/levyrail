@@ -261,4 +261,12 @@ describe("key list and agent name, second review", () => {
     expect(asBrowser.test("sample-agent")).toBe(true);
     expect(asBrowser.test("-a")).toBe(false);
   });
+
+  it("the fake's secret has the shape of a real one (C3's KeySecret)", async () => {
+    const api = createFakeAccountApi(twoAccounts());
+    api.signInAs(ORG_A);
+    const created = await api.createApiKey({ kind: "human" });
+    expect(created.key).toMatch(/^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
+    expect(created.key.startsWith(created.prefix)).toBe(true);
+  });
 });

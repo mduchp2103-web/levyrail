@@ -95,7 +95,7 @@ export function createFakeAccountApi(
         };
         a.keys.push(created);
         // The secret exists in this answer only; the fake keeps the public part, like the server.
-        return { ...created, key: `${created.prefix}_${"fake-secret-".repeat(4).slice(0, 43)}` };
+        return { ...created, key: `${created.prefix}_${"fake-secret-".repeat(4).slice(0, 42)}A` };
       }),
     revokeApiKey: (id) =>
       later(() => {
