@@ -148,7 +148,7 @@ const Target = z.discriminatedUnion("kind", [
       url: z
         .string()
         .max(2048)
-        .regex(/^https:\/\/[^/?#@\s]+(\/[^#\s]*)?$/)
+        .regex(/^https:\/\/[^/?#@\s]+(\/[^?#\s]*)?$/)
         .optional(),
     })
     .strict()

@@ -265,7 +265,7 @@ describe("the action and its target", () => {
         target: {
           kind: "generic",
           host: "api.example.com:8443",
-          url: "https://api.example.com:8443/x?y=1",
+          url: "https://api.example.com:8443/x/y",
         },
       }),
     ).toBe(true);
@@ -276,6 +276,8 @@ describe("the action and its target", () => {
       { host: "api.example.com", url: "http://api.example.com/x" },
       { host: "api.example.com", url: "https://user@api.example.com/x" },
       { host: "api.example.com", url: "https://api.example.com/x#frag" },
+      // docs/lev-013/spec.md §4 (issue #298): a query is where keys and tokens travel
+      { host: "api.example.com", url: "https://api.example.com/x?key=1" },
       { host: "api.example.com", url: "https://api.example.com/x y" },
       { host: "api.example.com", url: `https://api.example.com/${"x".repeat(2048)}` },
       { host: "api.example.com", url: "https://api.example.com/x", org_id: ID },
