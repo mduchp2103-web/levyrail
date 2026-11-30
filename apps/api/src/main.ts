@@ -81,6 +81,14 @@ export function startupDiagnostic(e: unknown): string {
 }
 
 /**
+ * Session settings every pool pins (issue #374). node-postgres reads a `timestamptz` correctly
+ * only from ISO text, and `TimeZone` changes the text of every `::text` of a time. A database or
+ * role that sets something else (`ALTER DATABASE … SET`, another provider's default) must not
+ * make the API answer 500, so the connection asks for these itself.
+ */
+const SESSION_SETTINGS = "-c DateStyle=ISO,MDY -c TimeZone=UTC";
+
+/**
  * The bounded pool. An idle connection that fails (database restart, failover) emits `error` on
  * the pool; without a listener Node treats that as an uncaught exception, prints the client
  * object and exits. Here it is one fixed line and the pool replaces the connection.
@@ -93,6 +101,7 @@ export function createPool(
 ): pg.Pool {
   const pool = new pg.Pool({
     connectionString: config.databaseUrl,
+    options: SESSION_SETTINGS,
     max: config.poolMax,
     // The request budget only answers the client. These end the work in the database too, so a
     // request that ran out of time (a lock, a slow plan) gives its connection back.
@@ -128,7 +137,10 @@ export function createAuthPool(
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
     // Development only: one URL, the role is taken per connection before any query runs.
-    ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
+    options:
+      auth.authDatabaseUrl === null
+        ? `${SESSION_SETTINGS} -c role=levyrail_auth`
+        : SESSION_SETTINGS,
   });
   pool.on("error", (e: unknown) => {
     log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
