@@ -11,6 +11,8 @@ export interface ApiDeps {
    */
   readonly quote?: unknown;
   readonly webhookSecrets?: unknown;
+  /** Dashboard sessions (ADR-005 §2.3). Absent → the session routes are not registered. */
+  readonly session?: { readonly sessionSecret: string };
   /** Pepper for API keys; default: LEVYRAIL_API_KEY_PEPPER. */
   readonly apiKey?: ApiKeyOptions;
   /** `/ready`: the migration hash this build expects (default: its newest migration). */
