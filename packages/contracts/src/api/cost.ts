@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AsciiId, Currency, OutMicros, ProviderId, Uuid } from "./common.js";
+import { AsciiId, Currency, ProviderId, Uuid } from "./common.js";
 
 /**
  * The cost of an action as a receipt shows it (docs/api-spec-v1.md §3.2 rule 3, §4.9; ADR-004 §1,
@@ -9,16 +9,42 @@ import { AsciiId, Currency, OutMicros, ProviderId, Uuid } from "./common.js";
  *
  * What a line may say follows from its `cost_status`, and the total from its lines: the schema
  * checks both, so a server cannot show a hold as a known zero or a total that its lines do not add
- * up to. `kind`, `basis`, `level` and `note` are open sets (spec §1.9): a client treats a value it
- * does not know as unknown.
+ * up to. `kind`, `basis` and `note` are open sets (spec §1.9): a client treats a value it does not
+ * know as unknown.
+ *
+ * A malformed answer is a failed parse, never an exception: every pattern that guards a number
+ * aborts the parse of what follows it, because Zod would otherwise run the refinements below on a
+ * string that is not a number, and `BigInt` throws on it.
  */
 const Label = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 /**
  * The billing level of a reconciled amount. The database keeps it as free text
- * (`cost_entries.level`), so a hyphen, a dot or a capital are legal there; the first character is
- * not a separator.
+ * (`cost_entries.level`); the spec asks C1 for the same shape as a CHECK (`need-migration`).
  */
 const Level = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
+
+/** Money in an answer: canonical, non-negative, no digit bound. */
+const Micros = z.string().regex(/^(0|[1-9][0-9]*)$/, { abort: true });
+
+/**
+ * An exact fractional amount (ADR-004b §4): `den` positive, `amount_micros` rounds it up. On a line
+ * both numbers have at most 19 digits, because the database keeps them as `bigint`; that also
+ * bounds the work of reducing them.
+ */
+const Exact = z
+  .object({
+    num: z.string().regex(/^(0|[1-9][0-9]{0,18})$/, { abort: true }),
+    den: z.string().regex(/^[1-9][0-9]{0,18}$/, { abort: true }),
+  })
+  .strict();
+/** The exact sum of up to 200 lines: its denominator has at most 200 × 19 digits. */
+const TotalExact = z
+  .object({ num: Micros, den: z.string().regex(/^[1-9][0-9]{0,3799}$/, { abort: true }) })
+  .strict();
+interface Fraction {
+  readonly num: string;
+  readonly den: string;
+}
 
 const gcd = (a: bigint, b: bigint): bigint => {
   let [x, y] = [a, b];
@@ -26,33 +52,34 @@ const gcd = (a: bigint, b: bigint): bigint => {
   return x;
 };
 
-/** An exact fractional amount (ADR-004b §4): `den` positive. `amount_micros` rounds it up. */
-const Exact = z.object({ num: OutMicros, den: z.string().regex(/^[1-9][0-9]*$/) }).strict();
-type Exact = z.infer<typeof Exact>;
-
 /**
  * An `exact` value goes with the whole amount it explains: a fraction in lowest terms (so one
  * value has one spelling), never an integer written as a fraction, and the amount is its ceiling
  * (display rounding is upward, so a receipt never understates a cost).
  */
-const exactAgrees = (micros: string, exact: Exact | undefined): boolean => {
+const exactAgrees = (micros: string, exact: Fraction | undefined): boolean => {
   if (exact === undefined) return true;
   const num = BigInt(exact.num);
   const den = BigInt(exact.den);
   return den > 1n && gcd(num, den) === 1n && (num + den - 1n) / den === BigInt(micros);
 };
 
-const BASE = { state: z.literal("known"), amount_micros: OutMicros, basis: Label } as const;
-
 export const MoneyAmountV1 = z.discriminatedUnion("state", [
   z
-    .object({ ...BASE, level: Level.optional(), exact: Exact.optional() })
+    .object({
+      state: z.literal("known"),
+      amount_micros: Micros,
+      basis: Label,
+      /** The billing level of a reconciled amount, e.g. `project_period`. */
+      level: Level.optional(),
+      exact: Exact.optional(),
+    })
     .strict()
     .refine((a) => exactAgrees(a.amount_micros, a.exact), {
       message: "exact is a reduced fraction whose ceiling is amount_micros",
       path: ["exact"],
     }),
-  z.object({ state: z.literal("pending"), reserved_micros: OutMicros.optional() }).strict(),
+  z.object({ state: z.literal("pending"), reserved_micros: Micros.optional() }).strict(),
   z.object({ state: z.literal("not_applicable"), note: Label }).strict(),
 ]);
 export type MoneyAmountV1 = z.infer<typeof MoneyAmountV1>;
@@ -69,20 +96,21 @@ type CostStatus = (typeof COST_STATUS_VALUES)[number];
 
 type State = MoneyAmountV1["state"];
 type Slot = "amount" | "estimated" | "reserved" | "metered" | "reconciled";
-const SLOTS = ["estimated", "reserved", "metered", "reconciled"] as const;
+const SLOTS = ["amount", "estimated", "reserved", "metered", "reconciled"] as const;
 
 const NA: readonly State[] = ["not_applicable"];
 /**
- * What each cost status allows each value to be (ADR-004a §2 state machine, ADR-004b §4):
- * the hold is pending or known while the operation is open, and not applicable once it is settled;
- * metered is pending until METERED; reconciled is pending until RECONCILED; `amount` is the best
- * known value, so it is pending until there is one. A released hold spent nothing, so its amount
- * is known or not applicable, never pending.
+ * What each cost status allows each value to be (ADR-004a §2 state machine, ADR-004b §4; the same
+ * table is in spec §4.9, and a test reads it from there): the hold is a known amount while the
+ * operation is open, and not applicable once it is settled; metered is pending until METERED;
+ * reconciled is pending until RECONCILED; `amount` is the best known value, so it is pending until
+ * there is one. A released hold spent nothing, so its amount is known or not applicable, never
+ * pending.
  */
 const OPEN: Record<Slot, readonly State[]> = {
   amount: ["pending"],
   estimated: ["known"],
-  reserved: ["pending", "known"],
+  reserved: ["known"],
   metered: ["pending"],
   reconciled: ["pending", "not_applicable"],
 };
@@ -113,12 +141,14 @@ const SHAPE: Record<CostStatus, Record<Slot, readonly State[]>> = {
   },
 };
 
-/** `basis` values a customer's action line may carry: Levyrail's cap and the customer's word. */
-const ACTION_BASES: ReadonlySet<string> = new Set([
-  "server_cap",
-  "customer_estimate",
-  "customer_reported",
-]);
+/** The value that `amount` is, once a line is metered or reconciled. */
+const BEST: Partial<Record<CostStatus, "metered" | "reconciled">> = {
+  METERED: "metered",
+  RECONCILED: "reconciled",
+};
+
+/** `basis` of an estimate or a hold on an action line: the customer's figure or Levyrail's cap. */
+const ESTIMATE_BASES: ReadonlySet<string> = new Set(["server_cap", "customer_estimate"]);
 
 /** The same figure, from the same source, at the same level, with the same exact value. */
 const same = (a: MoneyAmountV1, b: MoneyAmountV1): boolean =>
@@ -132,7 +162,7 @@ const same = (a: MoneyAmountV1, b: MoneyAmountV1): boolean =>
 
 /** A duplicate item of a result report: counted once, shown, not counted again (spec §4.3). */
 const DuplicateItem = z
-  .object({ provider_id: ProviderId, provider_request_id: AsciiId, amount_micros: OutMicros })
+  .object({ provider_id: ProviderId, provider_request_id: AsciiId, amount_micros: Micros })
   .strict();
 
 export const CostLineV1 = z
@@ -154,56 +184,82 @@ export const CostLineV1 = z
     const fail = (path: string, message: string) => {
       ctx.addIssue({ code: "custom", message, path: [path] });
     };
+    // Each value is in a state its status allows.
     const shape = SHAPE[line.cost_status];
-    for (const slot of ["amount", ...SLOTS] as const) {
+    for (const slot of SLOTS) {
       const value = line[slot];
       if (value !== undefined && !shape[slot].includes(value.state))
         fail(slot, `a ${line.cost_status} line has a ${shape[slot].join(" or ")} ${slot}`);
     }
-    // `amount` is the best known value: the reconciled one, else the metered one.
-    const best =
-      line.cost_status === "RECONCILED"
-        ? line.reconciled
-        : line.cost_status === "METERED"
-          ? line.metered
-          : undefined;
-    if (best?.state === "known" && !same(line.amount, best))
+    // `amount` is the metered value of a METERED line and the reconciled one of a RECONCILED line,
+    // so the line shows that value: an amount nothing backs would pass for a measurement.
+    const slot = BEST[line.cost_status];
+    const best = slot === undefined ? undefined : line[slot];
+    if (slot !== undefined && best === undefined)
+      fail(slot, `a ${line.cost_status} line shows its ${slot} value`);
+    if (best?.state === "known" && line.amount.state === "known" && !same(line.amount, best))
       fail("amount", "amount is the reconciled value, else the metered value");
+    // A hold has one spelling: the known `reserved`. A pending amount may name the held figure,
+    // and then it is that one; no other value holds money.
+    if (
+      line.amount.state === "pending" &&
+      line.amount.reserved_micros !== undefined &&
+      line.reserved?.state === "known" &&
+      line.amount.reserved_micros !== line.reserved.amount_micros
+    )
+      fail("amount", "the held figure of a pending amount is the amount of reserved");
+    for (const name of ["metered", "reconciled"] as const) {
+      const value = line[name];
+      if (value?.state === "pending" && value.reserved_micros !== undefined)
+        fail(name, "only amount names a held figure");
+    }
+    // A billing level belongs to a reconciled amount, and so to the amount of a reconciled line.
+    for (const name of ["estimated", "reserved", "metered"] as const) {
+      const value = line[name];
+      if (value?.state === "known" && value.level !== undefined)
+        fail(name, "level belongs to a reconciled amount");
+    }
+    if (
+      line.amount.state === "known" &&
+      line.amount.level !== undefined &&
+      line.cost_status !== "RECONCILED"
+    )
+      fail("amount", "level belongs to a reconciled amount");
+    if (line.duplicates !== undefined && line.kind !== "action")
+      fail("duplicates", "only a line of an action lists the duplicates of a report");
     // An action is the customer's word and Levyrail's own cap: never a provider's figure, and
-    // never reconciled, because there is no billing source for it.
+    // never reconciled, because there is no billing source for it (so no RECONCILED status either:
+    // that status needs a known `reconciled`).
     if (line.kind === "action") {
-      if (line.cost_status === "RECONCILED")
-        fail("cost_status", "an action line is never reconciled");
       if (line.reconciled !== undefined && line.reconciled.state !== "not_applicable")
         fail("reconciled", "an action line has no billing source");
-      // (estimated, metered and reconciled have rules of their own just below)
-      for (const slot of ["amount", "reserved"] as const) {
-        const v = line[slot];
-        if (v?.state === "known" && !ACTION_BASES.has(v.basis))
-          fail(slot, "an action line is never labelled provider_usage or provider_billing");
+      if (
+        line.amount.state === "known" &&
+        !ESTIMATE_BASES.has(line.amount.basis) &&
+        line.amount.basis !== "customer_reported"
+      )
+        fail("amount", "an action line is never labelled provider_usage or provider_billing");
+      for (const name of ["estimated", "reserved"] as const) {
+        const value = line[name];
+        if (value?.state === "known" && !ESTIMATE_BASES.has(value.basis))
+          fail(name, "an action line is estimated by the customer or by the cap");
       }
       if (line.metered?.state === "known" && line.metered.basis !== "customer_reported")
         fail("metered", "an action line is metered by the customer's report");
-      if (
-        line.estimated?.state === "known" &&
-        line.estimated.basis !== "customer_estimate" &&
-        line.estimated.basis !== "server_cap"
-      )
-        fail("estimated", "an action line is estimated by the customer or by the cap");
     }
   });
 export type CostLineV1 = z.infer<typeof CostLineV1>;
 
 export const CostTotalV1 = z.discriminatedUnion("state", [
   z
-    .object({ state: z.literal("known"), amount_micros: OutMicros, exact: Exact.optional() })
+    .object({ state: z.literal("known"), amount_micros: Micros, exact: TotalExact.optional() })
     .strict()
     .refine((t) => exactAgrees(t.amount_micros, t.exact), {
       message: "exact is a reduced fraction whose ceiling is amount_micros",
       path: ["exact"],
     }),
   z
-    .object({ state: z.literal("pending"), known_micros: OutMicros, exact: Exact.optional() })
+    .object({ state: z.literal("pending"), known_micros: Micros, exact: TotalExact.optional() })
     .strict()
     .refine((t) => exactAgrees(t.known_micros, t.exact), {
       message: "exact is a reduced fraction whose ceiling is known_micros",
