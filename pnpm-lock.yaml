@@ -140,6 +140,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../../packages/actions-core
       '@levyrail/cms-wordpress':
         specifier: workspace:*
         version: link:../../packages/cms-wordpress
@@ -171,14 +174,17 @@ importers:
 
   infra:
     dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
       tsx:
         specifier: 4.23.15
         version: 4.23.15
     devDependencies:
       '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
-      pg:
         specifier: ^8.23.1
         version: 8.23.1
       yaml:

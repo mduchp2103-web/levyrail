@@ -10,10 +10,11 @@
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
-    "pg": "^8.23.1",
     "yaml": "^2.9.1"
   },
   "dependencies": {
+    "@levyrail/contracts": "workspace:*",
+    "pg": "^8.23.1",
     "tsx": "4.23.15"
   }
 }
