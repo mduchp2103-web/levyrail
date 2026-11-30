@@ -249,6 +249,60 @@ describe("review fixes", () => {
   });
 });
 
+describe("user.email (#321, ADR-005 §2.3)", () => {
+  const email = async (cookie: string) =>
+    ((await (await call("GET", { Cookie: cookie })).json()) as { user: { email?: string } }).user
+      .email;
+
+  it("each session answers the address of its own person, never another tenant's", async () => {
+    expect(await email(a.cookie)).toBe("ann@example.com");
+    expect(await email(b.cookie)).toBe("bob@example.com");
+    const text = await (await call("GET", { Cookie: a.cookie })).text();
+    expect(text).not.toContain("bob@example.com");
+  });
+
+  // The session can end between `resolve_session` and `session_email` (a sign-out in another
+  // tab, the person deleted): the address is then null and the answer is the 401 of a dead
+  // session, never a 200 without or with a stale address (independent review).
+  for (const [what, end] of [
+    [
+      "revoked",
+      () => sql`update sessions set revoked_at = clock_timestamp() where id = ${a.id}::uuid`,
+    ],
+    [
+      "person deleted",
+      () =>
+        sql`update people set deleted_at = clock_timestamp() where id = (select person_id from users where id = ${a.user}::uuid)`,
+    ],
+  ] as const)
+    it(`a session that ends before its address is read (${what}) → 401, cookies cleared, no address`, async () => {
+      let ended = 0;
+      const racing = new Proxy(t.db, {
+        get(target, prop, receiver) {
+          if (prop !== "execute") return Reflect.get(target, prop, receiver) as unknown;
+          return async (query: unknown) => {
+            if (JSON.stringify(query).includes("session_email(") && ended++ === 0)
+              await t.db.execute(end());
+            return (target.execute as (q: unknown) => Promise<unknown>)(query);
+          };
+        },
+      });
+      app = createApp({
+        db: racing,
+        apiKey: { pepper: PEPPER },
+        session: { sessionSecret: SECRET },
+      });
+      const res = await call("GET", { Cookie: a.cookie });
+      expect(ended).toBe(1);
+      expect(res.status).toBe(401);
+      expect(cleared(res)).toEqual([CSRF_COOKIE, SESSION_COOKIE]);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(await res.text()).not.toMatch(/example\.com/);
+      // Tenant B is not affected.
+      expect(await email(b.cookie)).toBe("bob@example.com");
+    });
+});
+
 describe("wiring", () => {
   it("the routes do not exist without the session secret, and refuse a weak one", async () => {
     expect((await t.app.request("/v1/session")).status).toBe(404);

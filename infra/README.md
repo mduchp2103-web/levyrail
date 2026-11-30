@@ -1,6 +1,8 @@
 # Levyrail local integration stack
 
-From `infra/`, copy `.env.example` to `.env` and fill in the three database passwords.
+From `infra/`, copy `.env.example` to `.env` and fill in the three database passwords (letters and
+digits only: `POSTGRES_PASSWORD` also goes into a URL). The `action-control` profile below needs a
+fourth, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`.
 Set `LEVYRAIL_DEV_CA_PATH` to the absolute path of `.seed/https/ca.crt` in
 this directory. Run `pwd` from `infra/` to get the absolute directory. The setup
 uses Docker Compose and OpenSSL.
@@ -58,10 +60,39 @@ request fetches the smoke-check permalink anonymously. The script uses
 
 ## API and worker
 
-The `action-control` profile reserves API and worker service names for
-LEV-002/003 images. Set `LEVYRAIL_API_IMAGE`, `LEVYRAIL_WORKER_IMAGE` and
-`LEVYRAIL_DATABASE_URL` before enabling it. The PostgreSQL hostname inside
-Compose is `postgres`. Compose validates required development variables when
-reading the file, including for the default stack. Use a separate, restricted runtime role once
-the application migrations are installed. Supply CMS credentials through the
-server credential resolver using distinct references for each site.
+The `action-control` profile builds the images from the repository, one Dockerfile per service in
+`infra/docker/` (the same files Render builds; the build context is the repository root):
+
+| Service   | Dockerfile          | What it is                                                                           |
+| --------- | ------------------- | ------------------------------------------------------------------------------------ |
+| `migrate` | `tools.Dockerfile`  | one-off job: migrations as the owner, then creates and checks the runtime login role |
+| `worker`  | `worker.Dockerfile` | dispatch, reconcile and verify jobs; waits for `migrate` to finish                   |
+| `api`     | (next PR)           | name reserved until `apps/api/src/main.ts` is on `main`                              |
+
+Set `LEVYRAIL_RUNTIME_ROLE_PASSWORD` in `.env` (see `.env.example`: letters and digits only, it
+goes into a URL), then, from `infra/`:
+
+```sh
+docker compose --profile action-control up -d --build worker
+```
+
+Compose starts `postgres`, runs `migrate` to completion, then starts `worker`; both connect to
+`postgres` inside the Compose network, `migrate` as the database owner and `worker` as
+`levyrail_runtime` (a member of `levyrail_app` only; spec LEV-005 §1.3). The images run TypeScript
+with `tsx` (the repository has no build step) and run as the unprivileged `node` user. Supply CMS
+credentials through the server credential resolver using distinct references for each site.
+The development CA is mounted from the host, never copied into an image.
+
+## Demo seed
+
+`infra/seed/seed.ts` creates the internal demo client **EuroVN** and a sample workspace from
+`infra/seed/demo.json`, idempotently and in one transaction, as the owner role (it is the second
+command of the release job, `levyrail-migrate`). It only inserts: a name, a budget or a site address
+already in the database is never changed, a draft that a workflow holds is never freed, and the
+manifest's keys are immutable. A site's address and draft post ids come from the variables the
+manifest names (`LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS`); a site without them is skipped,
+and an address that differs from the one already seeded is refused. It runs only with
+`LEVYRAIL_SEED_DEMO=true`. The seeded users have no `person_id`, so nobody can sign in as them by
+magic link; a demo sign-in uses an address of its own, which creates a provisioned workspace.
+Locally, after `docker compose --profile action-control up -d migrate`:
+`docker compose --profile action-control run --rm -e LEVYRAIL_SEED_DEMO=true migrate tsx infra/seed/seed.ts`.

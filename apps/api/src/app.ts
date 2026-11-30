@@ -8,6 +8,7 @@ import { problemResponse } from "./problems.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
 /** The Levyrail HTTP API v1. Every error is `application/problem+json` (RFC 9457). */
 export function createApp(deps: ApiDeps): Hono<Env> {
@@ -51,6 +52,14 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   }
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
+  // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
+  if (deps.session !== undefined)
+    registerApiKeyRoutes(app as unknown as Hono, {
+      db: deps.db,
+      sessionSecret: deps.session.sessionSecret,
+      ...(deps.apiKey === undefined ? {} : { apiKey: deps.apiKey }),
+      ...(deps.maxLiveKeys === undefined ? {} : { maxLiveKeys: deps.maxLiveKeys }),
+    });
 
   app.notFound((c) => problemResponse(c, "not_found"));
   app.onError((e, c) => {
