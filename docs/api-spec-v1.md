@@ -239,17 +239,27 @@ Detail of the design is in docs/lev-002/api-spec.md; the field lists below are t
 
 Scope `actions:read`. Agent key: own actions; human key: every action of the key's org.
 
-| Field           | Type            | Notes                                                              |
-| --------------- | --------------- | ------------------------------------------------------------------ |
-| `action_id`     | uuid            |                                                                    |
-| `workflow_id`   | uuid            | Managed-shape field today; see §4.1.                               |
-| `type`          | string          | e.g. `cms.publish_post`                                            |
-| `site_id`       | uuid            | Managed-shape field today; see §4.1.                               |
-| `post_id`       | string          | Managed-shape field today; see §4.1.                               |
-| `status`        | object          | `authorization`, `execution`, `verification` — three separate axes |
-| `snapshot_hash` | string          | 64 hex: what an approver must send back                            |
-| `expires_at`    | RFC 3339        | End of the approval offer                                          |
-| `closed_at`     | RFC 3339 / null | Set only when the action has a final outcome                       |
+| Field            | Type            | Notes                                                                                                                       |
+| ---------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `action_id`      | uuid            |                                                                                                                             |
+| `type`           | string          | `<domain>.<verb>`, e.g. `http.request`, `cms.publish_post` (an open set)                                                    |
+| `execution_mode` | enum            | `delegated` or `managed` (§4.1)                                                                                             |
+| `workflow_id`    | uuid / null     | Null for a delegated action                                                                                                 |
+| `site_id`        | uuid / null     | Null for a delegated action; with `post_id`, both set or both null                                                          |
+| `post_id`        | string / null   | Null for a delegated action                                                                                                 |
+| `status`         | object          | `authorization`, `execution`, `verification` — three separate axes                                                          |
+| `evidence_level` | enum / null     | `self_reported`, `observed`, `verified` (§4.9); `verified` exactly when `verification` is `VERIFIED`; null until an outcome |
+| `snapshot_hash`  | string          | 64 hex: what an approver must send back                                                                                     |
+| `expires_at`     | RFC 3339 (UTC)  | End of the approval offer                                                                                                   |
+| `closed_at`      | RFC 3339 / null | Set only when the action has a final outcome                                                                                |
+
+`verification` is `NOT_CHECKED` until `execution` is `SUCCEEDED` (a verification is about an executed
+effect), so `verified` is never shown on an action that did not succeed. `evidence_level` is null
+while `execution` is `NOT_STARTED`, `QUEUED` or `DISPATCHING`; `observed` needs `SUCCEEDED` or
+`FAILED`; on `UNKNOWN` only `self_reported` is possible (ADR-007 §2.8).
+
+An action with a site and a post (the managed WordPress demo) is always `managed`. A
+self-reported result never reads as `verified` (hard rule 6).
 
 Status values (each axis stands alone; none is derived from another):
 
@@ -532,9 +542,13 @@ is `400`. The same rule gives the kill switch's
 
 ### 4.8 `GET /v1/actions` — list (proposal)
 
-Scope `actions:read`; agent key sees its own, human key the org's. Query: `authorization_status`,
-`execution_status`, `verification_status`, `type`, `execution_mode`, `limit`, `cursor` (§1.9).
-Items are the body of §3.1.
+Scope `actions:read`; agent key sees its own, human key the org's. Query, all optional:
+`authorization_status`, `execution_status`, `verification_status` (the closed lists of §3.1),
+`type`, `execution_mode`, `limit` (plain digits, 1 to 100, default 25) and `cursor` (the opaque
+`next_cursor` of the previous page). There is no tenant, agent or site filter: the scope comes
+from the key. Answer `200`: `{ "data": [<body of §3.1>], "next_cursor": string | null }`, newest
+first, ties by id; `next_cursor` is `null` on the last page. A filter value outside its list, a
+`limit` outside 1 to 100 and a query parameter this section does not name are `400 validation_failed`.
 
 ### 4.9 Additions to the status and the receipt
 
