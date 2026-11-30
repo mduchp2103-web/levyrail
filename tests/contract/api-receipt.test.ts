@@ -344,13 +344,14 @@ const ev = (
   source,
 });
 /** The customer reported the outcome: the last execution event is the report's. */
-const reportedEvents = [
+type Ev = ReturnType<typeof ev>;
+const reportedEvents: [Ev, Ev, Ev] = [
   ev(1, "authorization", "PENDING", "AUTHORIZED", "approval", "user"),
   ev(2, "execution", "NOT_STARTED", "DISPATCHING", "token"),
   ev(3, "execution", "DISPATCHING", "SUCCEEDED", "report"),
 ];
 /** The customer reported `unknown`, and Levyrail's read-back then found the effect (ADR-007 §2.4). */
-const reconciledEvents = [
+const reconciledEvents: [Ev, Ev, Ev, Ev] = [
   ev(1, "authorization", "PENDING", "AUTHORIZED", "approval", "user"),
   ev(2, "execution", "NOT_STARTED", "DISPATCHING", "token"),
   ev(3, "execution", "DISPATCHING", "UNKNOWN", "report"),
@@ -2810,7 +2811,7 @@ describe("review 4: the evidence level is the database's (C4 F4; migration 0024,
 });
 
 describe("review 4: what is verified is what was planned and declared (C4 F3; hard rule 6)", () => {
-  const results = managed.verification.results;
+  const results = managed.verification.results as [object, object];
   it("plans the two WordPress reads for a managed WordPress action, and nothing else", () => {
     const planned = (planned_checks: string[], shown: object[] = results) =>
       man({ verification: { status: "VERIFIED", planned_checks, results: shown } });
