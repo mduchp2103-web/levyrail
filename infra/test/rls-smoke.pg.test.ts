@@ -241,6 +241,38 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
+  it("kill_switches is in the visibility sweep: a policy that shows the operator's global row is a leak", async () => {
+    // insert-only table: the row stays until the test database is dropped; a tenant must never see it
+    await superuser((c) =>
+      c.query(
+        `insert into kill_switches (id, scope, state, actor_kind, actor_label, reason)
+         values (gen_random_uuid(), 'global', 'on', 'operator', 'rls-smoke test', 'test row')`,
+      ),
+    );
+    expect(failures(await smoke())).toEqual([]);
+    await breaks(
+      "create policy zz_open on kill_switches for select to levyrail_app using (true)",
+      "drop policy zz_open on kill_switches",
+      /kill_switches shows rows of another tenant/,
+    );
+  });
+
+  it("a table with an org_id the role cannot read (column grants without it) is a finding, not a crash", async () => {
+    await breaks(
+      "create table zz_nocol (id int, org_id uuid, secret text); alter table zz_nocol enable row level security; grant select (secret) on zz_nocol to levyrail_app",
+      "drop table zz_nocol",
+      /zz_nocol: .*cannot read its org_id/,
+    );
+  });
+
+  it("a login that is a member of the table owner can RESET ROLE into it: a finding", async () => {
+    await breaks(
+      `grant postgres to ${runtimeRole}`,
+      `revoke postgres from ${runtimeRole}`,
+      /session role: .*owner/,
+    );
+  });
+
   it("the kill-switch read policy (migration 0037) is reviewed as exactly 'not global, and of a visible org'", async () => {
     const original =
       "create policy kill_switches_read on kill_switches for select to levyrail_app using (scope <> 'global' and app_org_visible(org_id))";

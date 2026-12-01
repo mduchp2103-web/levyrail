@@ -145,24 +145,27 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
     ls: boolean;
     lb: boolean;
     login: string;
+    in_owner: boolean;
   }>(
     `select current_user::text as u, r.rolsuper as s, r.rolbypassrls as b,
             (select count(*) from pg_class where relowner = r.oid and relnamespace = 'public'::regnamespace)::text as owns,
-            l.rolsuper as ls, l.rolbypassrls as lb, session_user::text as login
+            l.rolsuper as ls, l.rolbypassrls as lb, session_user::text as login,
+            exists (select 1 from pg_class t where t.relnamespace = 'public'::regnamespace
+                      and pg_has_role(session_user, t.relowner, 'MEMBER')) as in_owner
        from pg_roles r, pg_roles l where r.rolname = current_user and l.rolname = session_user`,
   );
   const w = who.rows[0];
   const sessionOk = w?.u === "levyrail_app" && !w.s && !w.b && w.owns === "0";
   // The login role is what really connected: a superuser or BYPASSRLS login that only switched to
   // levyrail_app (SET ROLE) is not the runtime URL, and could switch back.
-  const loginOk = w !== undefined && !w.ls && !w.lb;
+  const loginOk = w !== undefined && !w.ls && !w.lb && !w.in_owner;
   add(
     sessionOk && loginOk,
     "session role",
     sessionOk && loginOk
       ? "levyrail_app, no SUPERUSER or BYPASSRLS (also of the login), owns no table"
       : !loginOk
-        ? "the login of the session is a SUPERUSER or has BYPASSRLS (DATABASE_URL must be the runtime login, not a privileged one that switched role)"
+        ? "the login of the session is a SUPERUSER, has BYPASSRLS, or is a member of the role that owns the tables, so it could RESET ROLE into the owner (DATABASE_URL must be the runtime login, not a privileged one that switched role)"
         : "the session is not the plain tenant role levyrail_app (DATABASE_URL must be the runtime URL)",
   );
 
@@ -174,6 +177,7 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
     name: string;
     has_org: boolean;
     can_select: boolean;
+    can_org: boolean;
     can_use: boolean;
     rls: boolean;
   }>(
@@ -181,6 +185,8 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
             exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'org_id'
                       and not a.attisdropped) as has_org,
             has_any_column_privilege(c.oid, 'SELECT') as can_select,
+            coalesce((select has_column_privilege(c.oid, a.attnum, 'SELECT') from pg_attribute a
+                       where a.attrelid = c.oid and a.attname = 'org_id' and not a.attisdropped), true) as can_org,
             (has_any_column_privilege(c.oid, 'SELECT') or has_any_column_privilege(c.oid, 'INSERT')
                or has_any_column_privilege(c.oid, 'UPDATE') or has_table_privilege(c.oid, 'DELETE')) as can_use,
             c.relrowsecurity as rls
@@ -189,8 +195,15 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   );
   const rlsTables = new Set(tables.rows.filter((t) => t.rls).map((t) => t.name));
   const rls: RlsTable[] = tables.rows
-    .filter((t) => t.can_select && (t.has_org || t.name === "organizations"))
+    .filter((t) => t.can_select && t.can_org && (t.has_org || t.name === "organizations"))
     .map((t) => ({ name: t.name, column: t.name === "organizations" ? "id" : "org_id" }));
+  for (const t of tables.rows)
+    if (t.can_select && !t.can_org)
+      add(
+        false,
+        `table ${t.name}`,
+        `${t.name}: the tenant role can read some columns but cannot read its org_id, so isolation cannot be checked`,
+      );
   for (const t of tables.rows)
     if (!t.rls && t.can_use && !GLOBAL_TABLES.has(t.name))
       add(
