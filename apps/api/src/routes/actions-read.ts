@@ -1,5 +1,5 @@
-// Action control routes, read side (docs/lev-002/api-spec.md §2.3, §2.4, §4).
-import type { ActionStatusResponse } from "@levyrail/contracts";
+// Action control routes, read side (docs/api-spec-v1.md §3.1, §3.2, §4.9): `ActionStatusV1` and
+// `ActionReceiptV1`, each checked against its contract schema before it is sent.
 import {
   type VerifiedApiKey,
   cmsPostTarget,
@@ -10,7 +10,7 @@ import {
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
-import { buildReceipt } from "../receipt-json.js";
+import { buildReceipt, statusOf } from "../receipt-json.js";
 import { notFound } from "./actions.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -34,24 +34,8 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const a = await withOrg(deps.db, key.orgId, (tx) => findOwnedAction(tx, principal, id));
     // The status of a generic action comes with the delegated routes (ADR-007 §2.2); until
     // then it gets the same generic 404.
-    const target = a === undefined ? null : cmsPostTarget(a);
-    if (a === undefined || target === null) return notFound();
-    const out: ActionStatusResponse = {
-      action_id: a.id,
-      workflow_id: target.workflowId,
-      type: a.type,
-      site_id: target.siteId,
-      post_id: target.postId,
-      status: {
-        authorization: a.authorizationStatus,
-        execution: a.executionStatus,
-        verification: a.verificationStatus,
-      },
-      snapshot_hash: a.snapshotHash,
-      expires_at: a.expiresAt.toISOString(),
-      closed_at: a.closedAt === null ? null : a.closedAt.toISOString(),
-    };
-    return c.json(out, 200);
+    if (a === undefined || cmsPostTarget(a) === null) return notFound();
+    return c.json(statusOf(a), 200);
   });
 
   app.get("/v1/actions/:id/receipt", requireScope(deps, "receipts:read"), async (c) => {

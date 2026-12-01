@@ -75,10 +75,8 @@ describe("the Problem component (blocking 1)", () => {
       ops.map((o) => o.op.responses),
     );
     const strict: string[] = [];
-    // the managed demo's components are strict on purpose; they are internal or the implemented
-    // routes of C1 (see the deferred flip to V1)
-    const demo =
-      /^(OpenWorkflowRequest|ProposeActionRequest|CancelActionRequest|DecisionRequest|ActionStatusResponse|ActionReceipt$)/;
+    // the managed demo's request components are strict on purpose; they are internal
+    const demo = /^(OpenWorkflowRequest|ProposeActionRequest|CancelActionRequest|DecisionRequest)/;
     const walk = (node: unknown, where: string): void => {
       if (Array.isArray(node)) {
         node.forEach((n) => {
