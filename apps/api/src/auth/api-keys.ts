@@ -24,6 +24,7 @@ import {
   refuseKey,
   unauthorized,
 } from "./session.js";
+import { nameOrNull } from "./identity.js";
 
 /** What the self-service key routes need (ADR-005 §2.9). */
 export interface ApiKeyRouteDeps extends SessionDeps {
@@ -87,7 +88,7 @@ function view(r: KeyRow) {
     revoked_at: r.revokedAt === null ? null : r.revokedAt.toISOString(),
   };
   return r.userId !== null
-    ? { ...common, kind: "human", user: { id: r.userId, display_name: r.userName ?? "" } }
+    ? { ...common, kind: "human", user: { id: r.userId, display_name: nameOrNull(r.userName) } }
     : { ...common, kind: "agent", agent_name: r.agentName ?? "" };
 }
 

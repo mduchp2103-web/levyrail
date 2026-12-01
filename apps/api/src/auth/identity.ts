@@ -21,6 +21,13 @@ export function normalizeEmail(raw: unknown): string | null {
 }
 
 /** A sign-in token: 32 random bytes, base64url (43 characters). Shown once, in the e-mail. */
+/**
+ * A user's name as the public contract has it (#441): `null` when there is none. `users.display_name`
+ * is NOT NULL, so "none" is the empty or blank string; a real name is returned as it is.
+ */
+export const nameOrNull = (name: string | null | undefined): string | null =>
+  name === null || name === undefined || name.trim() === "" ? null : name;
+
 export const newToken = (): string => randomBytes(32).toString("base64url");
 
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
