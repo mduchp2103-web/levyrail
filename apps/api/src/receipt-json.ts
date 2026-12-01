@@ -564,6 +564,19 @@ export async function buildReceipt(
       : notApplicable("publish", "no_per_publish_fee"),
     ...(a.workflowId === null ? [] : await generationLines(tx, a.orgId, a.workflowId, currency)),
   ];
+  const decidedBy = events.find((e) => e.axis === "authorization" && e.source === "policy");
+  const stored = obj(decidedBy?.data);
+  const storedRules = {
+    // The contract's rule id shape; a rule is named once.
+    rules: [
+      ...new Set(
+        (Array.isArray(stored.matched_rules) ? stored.matched_rules : []).filter(
+          (r): r is string => typeof r === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(r),
+        ),
+      ),
+    ],
+    unreadable: stored.reason === "policy_unreadable",
+  };
   const unknown = a.executionStatus === "UNKNOWN";
   const receipt = {
     schema: "levyrail.receipt.v1",
@@ -583,8 +596,9 @@ export async function buildReceipt(
             draft_version: cms.draftVersion,
           },
     snapshot: { schema: a.snapshotSchema, hash: a.snapshotHash, content: snap?.content ?? null },
-    // The rules a policy matched are not stored with the action yet (ADR-008 §2.2), so none is
-    // named: the contract then refuses an ALLOW, which no action on this path has.
+    // What the propose transaction stored in the data of its `policy` event (ADR-008 §2.2): the
+    // rules that matched and, for a DENY of an unreadable document, its reason. A decision that
+    // needs a person (REQUIRE_APPROVAL) writes no such event, so no rule is named for it.
     policy:
       a.policyVersion === null || policy === undefined
         ? {
@@ -597,8 +611,9 @@ export async function buildReceipt(
         : {
             version: a.policyVersion,
             decision: a.policyDecision,
-            matched_rules: [],
+            matched_rules: storedRules.rules,
             document_hash: policy.hash,
+            ...(storedRules.unreadable ? { reason: "policy_unreadable" as const } : {}),
           },
     authorization: {
       status: a.authorizationStatus,
