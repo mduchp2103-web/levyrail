@@ -205,6 +205,9 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
             content: body.content,
             expiresAt: new Date(body.expires_at),
             maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+            // The key of the credential, never the body. Defensive: an empty id (a session, which
+            // cannot reach this route as it has no agent) is null (issue #453).
+            apiKeyId: key.keyId === "" ? null : key.keyId,
           },
           t,
         );

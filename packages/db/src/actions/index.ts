@@ -9,3 +9,4 @@ export * from "./receipt.js";
 export * from "./api.js";
 export * from "./target.js";
 export * from "./policies.js";
+export * from "./kill-switch.js";
