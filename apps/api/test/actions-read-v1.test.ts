@@ -2,6 +2,7 @@
 // `ActionReceiptV1` (docs/api-spec-v1.md §3.1, §3.2, §4.9). Every answer of this file is parsed
 // with the contract schema. Two tenants (A, B), two sites each, an agency org P above A; the
 // states are reached the way the worker reaches them (claim, attempt, outcome, verify job).
+import { randomUUID } from "node:crypto";
 import { ActionReceiptV1, ActionStatusV1, HttpCheckEvidence } from "@levyrail/contracts/api";
 import {
   actionEvents,
@@ -15,6 +16,7 @@ import {
   modelOperations,
   recordDispatchOutcome,
   insertPolicyVersion,
+  recordReconcile,
   recordVerification,
   usageRecords,
   verificationResults,
@@ -308,6 +310,42 @@ describe("a managed WordPress action, state by state", () => {
     expect(receipt.verification).toMatchObject({ status: "NOT_CHECKED", results: [] });
   });
 
+  it("an UNKNOWN outcome that six reads could not settle asks for a person: no open read, manual check (review of #460, S2)", async () => {
+    const a = await propose(t.A, 1);
+    await decide(t.A, a);
+    await dispatch(t.A, a, "unknown");
+    const human = await t.humanKey(t.A);
+    const flags = async () => {
+      const { receipt } = await read(human, a.id);
+      return [receipt.execution.reconciliation_pending, receipt.execution.manual_check_required];
+    };
+    expect(await flags()).toEqual([true, false]);
+    // The first read runs at once, then five more after 1, 5, 15, 60 and 240 minutes: each finds
+    // the draft untouched (a timed-out write may still land), so nothing concludes.
+    const results: string[] = [];
+    for (let i = 1; i <= 6; i++) {
+      const when = 10 * 3600 + i * 5 * 3600;
+      const job = (await claimJobs(t.db, at(when), 600, 50, ["reconcile"])).find(
+        (j) => j.actionId === a.id,
+      );
+      if (job === undefined) throw new Error(`no reconcile job at read ${String(i)}`);
+      results.push(
+        await withOrg(t.db, t.A.org, (tx) => recordReconcile(tx, job, null, at(when + 1))),
+      );
+      if (i === 1) expect(await flags()).toEqual([true, false]); // the next read is scheduled
+    }
+    expect(results).toEqual([
+      "retry_scheduled",
+      "retry_scheduled",
+      "retry_scheduled",
+      "retry_scheduled",
+      "retry_scheduled",
+      "manual_check",
+    ]);
+    expect(await flags()).toEqual([false, true]);
+    expect((await read(human, a.id)).status.status.execution).toBe("UNKNOWN");
+  });
+
   it("FAILED rests on a failing row: a read with no error and a false check, another post's page", async () => {
     const a = await propose(t.A);
     await decide(t.A, a);
@@ -393,6 +431,7 @@ describe("cost: four values, never a pending 0 (hard rule 7, spec §4.9)", () =>
     workflowId: string,
     status: "PENDING" | "METERED" | "RECONCILED" | "RELEASED",
     cap = 510_000n,
+    metering: "usage" | "operator" = "usage",
   ) {
     const [budget] = await t.db
       .insert(budgets)
@@ -439,6 +478,30 @@ describe("cost: four values, never a pending 0 (hard rule 7, spec §4.9)", () =>
     }
     await event(t.db, "RESERVED", "PENDING");
     if (status === "PENDING") return op.id;
+    if (metering === "operator") {
+      // ADR-004b §3: a person charges the unknown call at its cap; the entry is sourced to the decision.
+      await t.db.transaction(async (tx) => {
+        const id = randomUUID();
+        const charged = {
+          kind: "metered",
+          amountNum: cap,
+          amountDen: 1n,
+          sourceRef: `operator:${id}`,
+        };
+        await tx.insert(costEntries).values({ ...entry, ...charged });
+        await tx.insert(costEvents).values({
+          ...row,
+          id,
+          fromStatus: "PENDING",
+          toStatus: "METERED",
+          actorKind: "user",
+          actorUserId: o.user,
+          reason: "operator_charged_at_cap",
+          data: { note: "the provider console shows the charge" },
+        });
+      });
+      return op.id;
+    }
     await t.db.transaction(async (tx) => {
       const request = { provider: "anthropic", providerRequestId: `req_${op.id}` };
       const [usage] = await tx
@@ -493,6 +556,21 @@ describe("cost: four values, never a pending 0 (hard rule 7, spec §4.9)", () =>
     expect(cost.total).toEqual({ state: "pending", known_micros: "0" });
     // Tenant B's operation is B's: its own receipt shows it, A's does not.
     expect((await read(await t.humanKey(t.B), b.id)).receipt.cost.lines).toHaveLength(2);
+  });
+
+  it("a charge a person decided is labelled operator_decision, never provider usage (review of #460, S3)", async () => {
+    const a = await propose(t.A);
+    await operation(t.A, a.workflow, "METERED", 510_000n, "operator");
+    await decide(t.A, a);
+    const { cost } = (await read(await t.humanKey(t.A), a.id)).receipt;
+    const charged = { state: "known", amount_micros: "510000", basis: "operator_decision" };
+    expect(cost.lines[1]).toMatchObject({
+      cost_status: "METERED",
+      amount: charged,
+      metered: charged,
+      reconciled: { state: "pending" },
+    });
+    expect(cost.total).toEqual({ state: "known", amount_micros: "510000" });
   });
 
   it("metered, reconciled and released are three different lines; amounts are exact, rounded up", async () => {
