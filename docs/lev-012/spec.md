@@ -295,11 +295,15 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
   refuses an org the session cannot see — no reason, label or actor ever leaves it.
 - **Locks** (ADR-008 §2.5 as amended 30/11 and 1/12: row locks, never advisory locks; a gate
   row and a hold row per scope — founder decision on issue #278, 30/11 23:40, option b).
-  `kill_switch_locks (scope_key text PRIMARY KEY)`. Each scope has two rows: the **hold** row
-  (`global`, `org:<uuid>`) and the **gate** row (`global:gate`, `org:<uuid>:gate`). The two
-  `global` rows are seeded by a migration; an org's two rows are created on first use
-  (`INSERT … ON CONFLICT DO NOTHING`). **No grant to any runtime role**, RLS on with no policy,
-  no update or delete ever (append-only guard); only the functions below touch it.
+  Each scope (`global`, `org:<uuid>`) has two rows with the same key: the **hold** row in
+  `kill_switch_locks (scope_key text PRIMARY KEY)` (S3a) and the **gate** row in
+  `kill_switch_gates (scope_key text PRIMARY KEY)` (S3b; its own table, so the hold table and
+  what S3a asserts about it stay as they are). The two `global` rows are seeded by the
+  migrations, and S3b gives a gate to every hold row that exists; an org's two rows are
+  created on first use (`INSERT … ON CONFLICT DO NOTHING`). For both tables: **no grant to any
+  runtime role**, RLS on with no policy, no update or delete ever (append-only guard); only
+  the functions below touch them. A scope whose gate or hold row is missing is an error,
+  never passed silently.
   - Why two rows: PostgreSQL does not queue row locks fairly. While a setter waits for
     `FOR UPDATE` on a row that is held `FOR SHARE`, a later `FOR SHARE` is still granted at
     once, so under overlapping dispatches "switch on" could wait for ever (measured on
@@ -345,12 +349,17 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     that row and waiting at the gate, and a setter waiting for the first would form a cycle.
     PostgreSQL would detect it and abort one of them — safe, because an aborted insert wrote
     no attempt and so no CMS call follows (hard rule 5) — but it would surface as a sporadic
-    failure. The pass is taken in one place only (the attempt insert's check), never twice in
-    one transaction.
+    failure. The pass is taken in one place only (the attempt insert's check), and **once per
+    transaction: a second guarded insert in the same transaction is refused** (SQLSTATE
+    `55000`). A transaction that holds a hold row and came to a gate again could wait there
+    for a setter that waits for it, and PostgreSQL might abort the setter (`40P01`) to break
+    the cycle. The mark is a transaction-local setting, undone when a savepoint is rolled
+    back (an insert refused with `LRW01` inside a savepoint leaves none); a session that sets
+    it itself only has its own inserts refused.
   - No session outside these functions can take, hold or see these locks.
   - Slices: S3a (0037) has the hold rows and the setters' exclusive lock on them; S3b adds
-    the gate rows (the key format check widens), the gate step in the setters and the guarded
-    insert, in its own migration.
+    the gate table, the gate step in the setters and the guarded insert, in its own
+    migration.
 - `actions.api_key_id` (nullable, → `api_keys`, same org, immutable): the key that proposed
   the action, set from the credential by the propose code (A5/A6). Null on older rows, which
   only the `org` and `global` scopes cover.
@@ -360,7 +369,15 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     system is covered: **no attempt row, so no write** (the attempt is always committed before
     the CMS call, ADR-001 §6);
   - `claim_jobs` does not claim a `dispatch` job of a covered action. Its handling of expired
-    leases is unchanged (an attempt that was already made still goes to reconciliation);
+    leases is unchanged where an attempt was already made (it still goes to reconciliation).
+    A claimed `dispatch` job of a covered action whose lease expired and that has **no**
+    attempt (a paused one) is put back to `queued`, not handed out: a claimed job can be
+    cancelled only with its claim token, and nobody holds the token of a lapsed claim, so
+    otherwise the action could be neither cancelled nor expired while the switch is on
+    (ADR-008 §2.5: cancel is still accepted). `verify` and `reconcile` jobs are unaffected;
+  - an attempt insert that is invalid anyway (action not `DISPATCHING`, wrong target) is
+    refused with its own error as before; `LRW01` is said only of an attempt that would
+    otherwise be made;
   - the worker treats `LRW01` as "paused": it writes nothing and lets the claim lapse. With no
     attempt row the job is claimed again later (ADR-001a §3), which `claim_jobs` allows only
     when the switch is off. The action stays `QUEUED`; its expiry still applies.
@@ -398,6 +415,10 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    switch is still off, and a new attempt insert of that org gets through at once (the gate
    was released). Never: an answer that says "on" while the switch is off. After the open
    transaction has ended, the same setter call succeeds.
+   6e. One pass per transaction: a second guarded insert in one transaction is refused and
+   the first is rolled back with it; an insert refused with `LRW01` inside a savepoint does
+   not stop the next one in the same transaction. A gate for every hold row; a scope whose
+   gate row is missing is not passed.
    6a. Locks cannot be taken from outside: `levyrail_app` and `levyrail_auth` cannot read, lock,
    insert, update or delete `kill_switch_locks`; a session that holds **any** advisory lock
    (every key, shared or exclusive, for the whole test) delays neither "switch on" nor a
@@ -406,7 +427,10 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    inserts both succeed; a guarded insert leaves no lock on a gate row (a second session locks
    the gate at once while the first is still open).
 7. Lease expiry under a switch: a dispatch job whose attempt exists and whose lease expires
-   still becomes `UNKNOWN` with a `reconcile` job (rule 5 is not suspended by the switch).
+   still becomes `UNKNOWN` with a `reconcile` job (rule 5 is not suspended by the switch),
+   and that job is handed out to a worker that runs reconciles. A paused job (claimed, lease
+   expired, no attempt) of a covered action is not handed out and is `queued` again: the
+   action can be cancelled while the switch is on; after "off" the job is claimed.
 8. Worker, real loop and fake CMS, two tenants: switch on for A → within one poll interval A's
    queued action is not published (write counter 0) while B's is; switch off → A's action is
    published once.
