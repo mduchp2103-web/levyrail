@@ -1,0 +1,161 @@
+/**
+ * In-memory stand-in for the account-side API (`AccountApi`), for tests and local development
+ * only; like fake-api.ts it is never imported by the production entry point. It follows
+ * api-spec §4.6, §6.4, §6.5: everything is scoped to the signed-in org, another org's key id is
+ * the generic 404, a key's secret is returned once and never stored, revocation repeats with the
+ * same answer, and switch changes are appended (the state is the latest row).
+ */
+import { ApiProblem } from "./api.js";
+import { AGENT_NAME } from "./planned-account.js";
+import type { AccountApi, ApiKey, KillSwitchRecord, KillSwitchStatus } from "./planned-account.js";
+
+export interface FakeAccount {
+  readonly orgId: string;
+  readonly user: { readonly id: string; readonly display_name: string };
+  readonly keys: ApiKey[];
+  readonly dailyLimit: number;
+  readonly usedToday: number;
+}
+export interface FakeAccountApi extends AccountApi {
+  signInAs(orgId: string | null): void;
+  /** The operator's switch; tenants only ever see its state. */
+  setGlobalSwitch(state: "on" | "off"): void;
+}
+
+const AGENT_SCOPES = ["actions:write", "actions:read", "receipts:read"];
+const HUMAN_SCOPES = [
+  "actions:read",
+  "receipts:read",
+  "approvals:decide",
+  "policies:write",
+  "kill_switch:write",
+];
+const problem = (status: number, code: string) => new ApiProblem({ status, code });
+/** A reason a person can read: 1–500 characters with something visible (api-spec §4.7). */
+const readable = (text: string) => text.trim() !== "" && text.length <= 500;
+
+export function createFakeAccountApi(
+  seed: readonly FakeAccount[],
+  {
+    now = () => new Date("2026-12-01T10:00:00Z"),
+    maxKeys = 10,
+    pageSize = 100,
+  }: { now?: () => Date; maxKeys?: number; pageSize?: number } = {},
+): FakeAccountApi {
+  const accounts = structuredClone(seed);
+  const switches = new Map<string, KillSwitchRecord[]>(accounts.map((a) => [a.orgId, []]));
+  let globalState: "on" | "off" = "off";
+  let current: FakeAccount | null = null;
+  let serial = 0;
+  const account = (): FakeAccount => {
+    if (current === null) throw problem(401, "unauthorized");
+    return current;
+  };
+  const key = (id: string): ApiKey => {
+    const found = account().keys.find((k) => k.id === id);
+    if (found === undefined) throw problem(404, "not_found");
+    return found;
+  };
+  const later = <T>(answer: () => T): Promise<T> => Promise.resolve().then(answer);
+
+  return {
+    signInAs(orgId) {
+      current = orgId === null ? null : (accounts.find((a) => a.orgId === orgId) ?? null);
+    },
+    setGlobalSwitch(state) {
+      globalState = state;
+    },
+    listApiKeys: (cursor = "0") =>
+      later(() => {
+        if (!/^[0-9]+$/.test(cursor)) throw problem(400, "validation_failed");
+        const all = account().keys;
+        const end = Number(cursor) + pageSize;
+        return {
+          data: all.slice(Number(cursor), end),
+          next_cursor: end < all.length ? String(end) : null,
+        };
+      }),
+    createApiKey: (body) =>
+      later(() => {
+        const a = account();
+        if (body.kind === "agent" && !AGENT_NAME.test(body.agent_name))
+          throw problem(400, "validation_failed");
+        if (a.keys.filter((k) => k.revoked_at === null).length >= maxKeys)
+          throw problem(409, "key_limit_reached");
+        serial += 1;
+        const tag = serial.toString(36).padStart(8, "0");
+        const created: ApiKey = {
+          id: `00000000-0000-4000-8000-${serial.toString(16).padStart(12, "0")}`,
+          prefix: `lr_test_${tag}`,
+          kind: body.kind,
+          ...(body.kind === "agent" ? { agent_name: body.agent_name } : { user: a.user }),
+          scopes: body.kind === "agent" ? AGENT_SCOPES : HUMAN_SCOPES,
+          created_at: now().toISOString(),
+          revoked_at: null,
+        };
+        a.keys.push(created);
+        // The secret exists in this answer only; the fake keeps the public part, like the server.
+        return { ...created, key: `${created.prefix}_${"fake-secret-".repeat(4).slice(0, 42)}A` };
+      }),
+    revokeApiKey: (id) =>
+      later(() => {
+        const found = key(id);
+        if (found.revoked_at !== null) return found;
+        const revoked = { ...found, revoked_at: now().toISOString() };
+        const a = account();
+        a.keys[a.keys.indexOf(found)] = revoked;
+        return revoked;
+      }),
+    getUsage: () =>
+      later(() => {
+        const { dailyLimit, usedToday } = account();
+        const day = now().toISOString().slice(0, 10);
+        const midnight = new Date(`${day}T00:00:00Z`);
+        midnight.setUTCDate(midnight.getUTCDate() + 1);
+        return {
+          plan: "free",
+          day,
+          actions: {
+            limit: dailyLimit,
+            used: usedToday,
+            remaining: Math.max(0, dailyLimit - usedToday),
+            resets_at: midnight.toISOString(),
+          },
+        };
+      }),
+    getKillSwitch: () =>
+      later((): KillSwitchStatus => {
+        const rows = switches.get(account().orgId) ?? [];
+        const latest = (of: (r: KillSwitchRecord) => boolean) => rows.filter(of).at(-1);
+        const org = latest((r) => r.scope === "org");
+        const keyIds = [
+          ...new Set(rows.flatMap((r) => (r.api_key_id === null ? [] : [r.api_key_id]))),
+        ];
+        return {
+          org: { state: org?.state ?? "off", since: org?.occurred_at ?? null },
+          api_keys: keyIds.flatMap((id) => {
+            const row = latest((r) => r.api_key_id === id);
+            return row === undefined
+              ? []
+              : [{ api_key_id: id, state: row.state, since: row.occurred_at }];
+          }),
+          global: { state: globalState },
+        };
+      }),
+    setKillSwitch: (body) =>
+      later(() => {
+        const a = account();
+        if (!readable(body.reason)) throw problem(400, "validation_failed");
+        if (body.scope === "api_key") key(body.api_key_id); // another org's key: the generic 404
+        const row: KillSwitchRecord = {
+          scope: body.scope,
+          api_key_id: body.scope === "api_key" ? body.api_key_id : null,
+          state: body.state,
+          reason: body.reason,
+          occurred_at: now().toISOString(),
+        };
+        switches.get(a.orgId)?.push(row);
+        return row;
+      }),
+  };
+}

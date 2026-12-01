@@ -5,6 +5,7 @@ import {
   organizations,
   resolveSession,
   revokeSession,
+  sessionEmail,
   users,
   withOrg,
 } from "@levyrail/db";
@@ -36,7 +37,16 @@ export type SessionState =
    * cookies cleared. It must never be treated as "none" and fall through to another credential.
    */
   | { readonly kind: "invalid" }
-  | { readonly kind: "active"; readonly sessionId: string; readonly session: ResolvedSession };
+  | {
+      readonly kind: "active";
+      readonly sessionId: string;
+      /**
+       * Hash of the cookie's secret: with the id, the credential the session functions take.
+       * It lives for the request only: never log, serialise or `c.set` this state.
+       */
+      readonly secretHash: string;
+      readonly session: ResolvedSession;
+    };
 
 /** True when the `Cookie` header names the session cookie at least once, whatever its value. */
 function namesSessionCookie(header: string | undefined): boolean {
@@ -46,6 +56,10 @@ function namesSessionCookie(header: string | undefined): boolean {
     return (eq < 0 ? part : part.slice(0, eq)).trim() === SESSION_COOKIE;
   });
 }
+
+/** True when the request names the session cookie at all (whatever its value). */
+export const sessionCookiePresent = (c: Context): boolean =>
+  namesSessionCookie(c.req.header("Cookie"));
 
 /**
  * Reads the session of a request. The signature is checked first, so a forged cookie costs no
@@ -59,7 +73,7 @@ export async function readSession(deps: SessionDeps, c: Context): Promise<Sessio
   if (opened === null) return { kind: "invalid" };
   const session = await resolveSession(deps.db, opened.sessionId, opened.secretHash);
   if (session === null || !session.active) return { kind: "invalid" };
-  return { kind: "active", sessionId: opened.sessionId, session };
+  return { kind: "active", sessionId: opened.sessionId, secretHash: opened.secretHash, session };
 }
 
 /** True when a write carries this session's CSRF token (signed double submit). */
@@ -89,7 +103,7 @@ export function unauthorized(state: SessionState): Response {
  * 9457 shape as `problem()`, so nothing changes for a client when they move there.
  */
 function localProblem(
-  code: "csrf_failed" | "ambiguous_credentials" | "session_required",
+  code: "csrf_failed" | "ambiguous_credentials" | "session_required" | "key_limit_reached",
   status: number,
   title: string,
 ) {
@@ -106,6 +120,13 @@ export const ambiguousCredentials = () =>
     "Send either a session cookie or an API key, not both",
   );
 
+export const keyLimitReached = () =>
+  localProblem(
+    "key_limit_reached",
+    409,
+    "The organization has its maximum number of live API keys",
+  );
+
 export const sessionRequired = () =>
   localProblem("session_required", 403, "This route needs a signed-in user, not an API key");
 
@@ -114,7 +135,7 @@ export const sessionRequired = () =>
  * cookie is two credentials → 400; an `Authorization` header alone is a key on a session-only
  * route → 403 `session_required`. Null: go on.
  */
-function refuseKey(c: Context): Response | null {
+export function refuseKey(c: Context): Response | null {
   if (c.req.header("Authorization") === undefined) return null;
   return namesSessionCookie(c.req.header("Cookie")) ? ambiguousCredentials() : sessionRequired();
 }
@@ -146,9 +167,14 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
       return { user, org };
     });
     if (who.user === undefined || who.org === undefined) return unauthorized({ kind: "invalid" });
+    // The address lives in `people`, which the tenant role cannot read: the database gives it
+    // for this session's own credential only (#321). Its own statement on the pool, as the
+    // function asks. Null: the session ended since it was resolved.
+    const email = await sessionEmail(deps.db, state.sessionId, state.secretHash);
+    if (email === null) return unauthorized({ kind: "invalid" });
     return new Response(
       JSON.stringify({
-        user: { id: who.user.id, display_name: who.user.displayName },
+        user: { id: who.user.id, display_name: who.user.displayName, email },
         org: { id: who.org.id, name: who.org.name },
         expires_at: session.expiresAt.toISOString(),
         // The account lock arrives with the kill switch (LEV-012 S3); until then never locked.
