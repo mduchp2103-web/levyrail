@@ -12,21 +12,34 @@ afterEach(async () => {
   await t.client.close();
 });
 
-type Paths = Record<string, Record<string, { security?: Record<string, string[]>[] }>>;
+type Paths = Record<
+  string,
+  Record<string, { security?: Record<string, string[]>[]; "x-levyrail-status"?: string }>
+>;
 const paths = () => (buildOpenApi() as { paths: Paths }).paths;
 
-it("every /v1 route is documented and every documented /v1 path is a route", () => {
+it("every /v1 route is documented and every documented /v1 path that is not planned is a route", () => {
   const routes = new Set(
     t.app.routes
       .filter((r) => r.method !== "ALL" && r.path.startsWith("/v1/"))
       .map((r) => `${r.method} ${r.path.replace(/:([a-z_]+)/g, "{$1}")}`),
   );
-  const documented = new Set(
-    Object.entries(paths())
-      .filter(([p]) => p.startsWith("/v1/"))
-      .flatMap(([p, ops]) => Object.keys(ops).map((m) => `${m.toUpperCase()} ${p}`)),
-  );
-  expect([...routes].sort()).toEqual([...documented].sort());
+  const operations = Object.entries(paths())
+    .filter(([p]) => p.startsWith("/v1/"))
+    .flatMap(([p, ops]) =>
+      Object.entries(ops).map(([m, op]) => ({
+        key: `${m.toUpperCase()} ${p}`,
+        planned: op["x-levyrail-status"] === "planned",
+      })),
+    );
+  // A `planned` operation (docs/api-spec-v1.md §0) is promised, not running: it may have no route.
+  expect([...routes].filter((r) => !operations.some((o) => o.key === r)).sort()).toEqual([]);
+  expect(
+    operations
+      .filter((o) => !o.planned && !routes.has(o.key))
+      .map((o) => o.key)
+      .sort(),
+  ).toEqual([]);
 });
 
 it("an action route refuses a key holding every scope except the documented ones", async () => {
@@ -40,7 +53,13 @@ it("an action route refuses a key holding every scope except the documented ones
   for (const [doc, url, agentOnly] of actionRoutes) {
     const documented = (paths()[doc]?.post?.security ?? []).flatMap((s) => s.apiKey ?? []);
     expect(documented.length).toBeGreaterThan(0);
-    const rest = API_KEY_SCOPES.filter((s) => !documented.includes(s) && s !== "approvals:decide");
+    const rest = API_KEY_SCOPES.filter(
+      (s) =>
+        !documented.includes(s) &&
+        s !== "approvals:decide" &&
+        s !== "policies:write" &&
+        s !== "kill_switch:write",
+    );
     const principal = agentOnly ? { agentId: t.A.agent } : { userId: t.A.user };
     const key = await t.key(t.A.org, rest, principal);
     const r = await call(t.app, "POST", url, key, {}, "k");

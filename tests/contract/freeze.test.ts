@@ -397,6 +397,121 @@ describe("a response", () => {
   });
 });
 
+describe("who may call: the ways to authenticate and the kind (review of the OpenAPI document, finding 9)", () => {
+  const secured = (...alternatives: S[]) => one(op({ security: alternatives }));
+
+  it("refuses dropping a way to authenticate, and allows adding one", () => {
+    const key = { apiKey: ["actions:read"] };
+    const cookie = { sessionCookie: [] };
+    expect(broken(secured(key, cookie), secured(key))).toHaveLength(1);
+    expect(broken(secured(key), secured(key, cookie))).toEqual([]);
+    expect(broken(secured(key, cookie), secured(cookie, key))).toEqual([]);
+  });
+
+  it("does not count a narrower scope as a dropped way (the scope rule says it)", () => {
+    expect(
+      broken(secured({ apiKey: ["a:read", "b:read"] }), secured({ apiKey: ["a:read"] })),
+    ).toEqual([]);
+  });
+
+  it("refuses a change of the kind of caller", () => {
+    const kinded = (kind: string) => one(op({ "x-levyrail-kind": kind }));
+    expect(broken(kinded("agent"), kinded("human"))).toHaveLength(1);
+    expect(broken(kinded("any"), kinded("any"))).toEqual([]);
+  });
+});
+
+describe("scope alternatives and the audience (second review of the document, round 2)", () => {
+  const secured = (...alternatives: S[]) => one(op({ security: alternatives }));
+  const a = { apiKey: ["actions:write"] };
+  const b = { apiKey: ["approvals:decide"] };
+
+  it("refuses dropping one alternative of the same scheme: a key that used it can no longer call", () => {
+    expect(broken(secured(a, b), secured(a))).toHaveLength(1);
+    expect(broken(secured(a, b), secured(a, b))).toEqual([]);
+    expect(broken(secured(a), secured(a, { sessionCookie: [] }))).toEqual([]);
+  });
+
+  it("refuses two alternatives (OR) folded into one that asks for both (AND)", () => {
+    expect(
+      broken(secured(a, b), secured({ apiKey: ["actions:write", "approvals:decide"] })),
+    ).not.toEqual([]);
+  });
+
+  it("refuses a change of the audience, either way", () => {
+    const aud = (v?: string) => one(op(v === undefined ? {} : { "x-levyrail-audience": v }));
+    expect(broken(aud(), aud("dashboard"))).toHaveLength(1);
+    expect(broken(aud("dashboard"), aud())).toHaveLength(1);
+    expect(broken(aud("dashboard"), aud("dashboard"))).toEqual([]);
+  });
+
+  it("lets the checks a fallback excludes grow (a new check gets its own variant)", () => {
+    const fb = (known: string[]) =>
+      obj({ check: { type: "string", not: { enum: known } } }, [], { "x-levyrail-fallback": true });
+    const known = obj({ check: str, a: str });
+    expect(
+      broken(response({ anyOf: [known, fb(["x"])] }), response({ anyOf: [known, fb(["x", "y"])] })),
+    ).toEqual([]);
+  });
+});
+
+describe("what a schema excludes and defaults to (review of C1 on #448, S4)", () => {
+  it("refuses a request field that gains `not`, and one whose default or propertyNames change", () => {
+    expect(
+      broken(request(obj({ a: str })), request(obj({ a: { ...str, not: { enum: ["x"] } } }))),
+    ).toHaveLength(1);
+    const lim = (d: number): S => obj({ limit: { type: "integer", default: d } });
+    expect(broken(request(lim(25)), request(lim(10)))).toHaveLength(1);
+    expect(broken(request(lim(25)), request(lim(25)))).toEqual([]);
+    const names = (p: string): S => ({ type: "object", propertyNames: { pattern: p } });
+    expect(broken(response(names("^a")), response(names("^b")))).toHaveLength(1);
+  });
+
+  it("allows an answer to exclude more values (a variant took them over), and no fewer", () => {
+    const ex = (...v: string[]): S => obj({ a: { ...str, not: { enum: v } } });
+    expect(broken(response(ex("x")), response(ex("x", "y")))).toEqual([]);
+    expect(broken(response(ex("x", "y")), response(ex("x")))).toHaveLength(1);
+  });
+});
+
+describe("a response union with a fallback (review of the OpenAPI document, finding 1)", () => {
+  const fallback = obj({ check: str }, [], { "x-levyrail-fallback": true });
+  const a = obj({ check: str, a: str });
+  const b = obj({ check: str, b: str });
+
+  it("allows a new variant: a client that reads the fallback already copes with one it does not know", () => {
+    expect(
+      broken(response({ anyOf: [a, fallback] }), response({ anyOf: [a, b, fallback] })),
+    ).toEqual([]);
+  });
+
+  it("refuses a variant that disappears or changes, and a fallback that disappears", () => {
+    expect(
+      broken(response({ anyOf: [a, b, fallback] }), response({ anyOf: [a, fallback] })),
+    ).toHaveLength(1);
+    expect(
+      broken(
+        response({ anyOf: [a, fallback] }),
+        response({ anyOf: [obj({ check: str, a: num }), fallback] }),
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(broken(response({ anyOf: [a, fallback] }), response({ anyOf: [a] }))).toHaveLength(1);
+  });
+
+  it("still refuses a new variant without a fallback, and a new variant of a oneOf", () => {
+    expect(broken(response({ anyOf: [a] }), response({ anyOf: [a, b] }))).toHaveLength(1);
+    expect(
+      broken(response({ oneOf: [a, fallback] }), response({ oneOf: [a, b, fallback] })),
+    ).toHaveLength(1);
+  });
+
+  it("does not let a request grow a variant under that rule", () => {
+    expect(
+      broken(request({ anyOf: [a, fallback] }), request({ anyOf: [a, b, fallback] })),
+    ).toHaveLength(1);
+  });
+});
+
 describe("what a generated client reads besides the body (C4 review of #317)", () => {
   const withSchemes = (securitySchemes: Record<string, S> | undefined) =>
     doc({ "/v1/things": { post: op() } }, {}, securitySchemes);

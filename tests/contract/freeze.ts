@@ -89,6 +89,25 @@ function compareSchema(w: Walk, f: unknown, c: unknown, mode: Mode, at: string):
     say(`format changed from ${String(fs.format)} to ${String(cs.format)}`);
   if (fs.pattern !== cs.pattern) say("pattern changed");
   if (JSON.stringify(fs.const) !== JSON.stringify(cs.const)) say("const changed");
+  // what a schema defaults to, and which names an object may have, are part of what a client reads
+  if (JSON.stringify(fs.default) !== JSON.stringify(cs.default)) say("default changed");
+  if (JSON.stringify(fs.propertyNames) !== JSON.stringify(cs.propertyNames))
+    say("propertyNames changed");
+  // `not` narrows what is accepted. An answer may exclude more values (a variant took them over:
+  // the fallback of a union, `x-levyrail-fallback`); nothing else about `not` may change.
+  if (JSON.stringify(fs.not) !== JSON.stringify(cs.not)) {
+    const fnot = asObj(fs.not);
+    const cnot = asObj(cs.not);
+    const grows =
+      mode === "response" &&
+      fs.not !== undefined &&
+      Object.keys(fnot).length === 1 &&
+      Object.keys(cnot).length === 1 &&
+      asList(fnot.enum).every((v) =>
+        asList(cnot.enum).some((x) => JSON.stringify(x) === JSON.stringify(v)),
+      );
+    if (!grows) say("not changed");
+  }
 
   const fe = asList(fs.enum);
   const ce = asList(cs.enum);
@@ -148,6 +167,28 @@ function compareSchema(w: Walk, f: unknown, c: unknown, mode: Mode, at: string):
   for (const kw of ["oneOf", "anyOf", "allOf"] as const) {
     const fv = asList(fs[kw]);
     const cv = asList(cs[kw]);
+    // A response union that has a fallback (`x-levyrail-fallback`: a variant that accepts a member
+    // the others do not know) may grow variants: a client that reads the fallback already copes
+    // with one it does not know. Every frozen variant must still be there, unchanged.
+    if (
+      kw === "anyOf" &&
+      mode === "response" &&
+      fv.some((v) => asObj(v)["x-levyrail-fallback"] === true)
+    ) {
+      if (!cv.some((v) => asObj(v)["x-levyrail-fallback"] === true))
+        say(`${kw} lost its fallback variant`);
+      fv.forEach((v, i) => {
+        const clean = cv.some((x) => {
+          const trial: Walk = { ...w, out: [], seen: new Set(w.seen) };
+          compareSchema(trial, v, x, mode, at);
+          return trial.out.length === 0;
+        });
+        if (!clean) {
+          say(`${kw} variant ${String(i)} was removed or changed`);
+        }
+      });
+      continue;
+    }
     if (fv.length !== cv.length)
       say(`${kw} has ${String(cv.length)} variants instead of ${String(fv.length)}`);
     else
@@ -179,6 +220,41 @@ function compareOperation(w: Walk, label: string, f: Obj, c: Obj): void {
   const fOpen = asList(f.security).length === 0;
   const cOpen = asList(c.security).length === 0;
   if (fOpen && !cOpen) say("a credential is now required");
+  // An alternative of `security` is a way to call (alternatives are OR; the schemes inside one are
+  // AND). A client that could call with one frozen alternative must still be able to: some current
+  // alternative names the same schemes and asks, of each, for no scope the frozen one did not. A
+  // scope that is new is said by the rule below, once.
+  const newScope = scopes(c).some((s) => !fOpen && !scopes(f).includes(s));
+  if (!fOpen && !cOpen) {
+    const parts = (r: unknown): [string, string[]][] =>
+      Object.entries(asObj(r))
+        .map(([k, v]): [string, string[]] => [k, strings(v)])
+        .sort((x, y) => x[0].localeCompare(y[0]));
+    const names = (r: unknown) => JSON.stringify(parts(r).map(([k]) => k));
+    const cAlts = asList(c.security);
+    for (const alt of asList(f.security)) {
+      const same = cAlts.filter((x) => names(x) === names(alt));
+      if (same.length === 0) say(`the way to authenticate ${names(alt)} was removed`);
+      else if (
+        !newScope &&
+        !same.some((x) => {
+          const have = new Map(parts(alt));
+          return parts(x).every(([k, ss]) => ss.every((s) => have.get(k)?.includes(s) === true));
+        })
+      )
+        say(
+          `the way to authenticate ${JSON.stringify(asObj(alt))} was removed or now asks for more`,
+        );
+    }
+  }
+  if (f["x-levyrail-audience"] !== c["x-levyrail-audience"])
+    say(
+      `x-levyrail-audience changed from ${String(f["x-levyrail-audience"])} to ${String(c["x-levyrail-audience"])}`,
+    );
+  if (f["x-levyrail-kind"] !== c["x-levyrail-kind"])
+    say(
+      `x-levyrail-kind changed from ${String(f["x-levyrail-kind"])} to ${String(c["x-levyrail-kind"])}`,
+    );
   const fScopes = scopes(f);
   for (const s of scopes(c)) if (!fOpen && !fScopes.includes(s)) say(`scope ${s} is now required`);
 

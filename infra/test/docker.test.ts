@@ -31,18 +31,39 @@ function stagesOf(text: string): Stage[] {
 
 // One Dockerfile per service: a Render Blueprint has no build-target field (schema of 30/11/2026),
 // so the last stage of the file is what Render builds, and Compose builds the same file.
-const FILES: Record<string, { app: string; pkg: string; infra: string[] }> = {
+const FILES: Record<
+  string,
+  { app: string; pkg: string; infra: string[]; infraFilter?: string; trimmed?: boolean }
+> = {
+  // The API image also carries the release checks that run as one-off jobs on it with the runtime
+  // role (rls-smoke, roles-report, outbound) and the seed manifest they read (deploy spec §8). It
+  // takes the whole of infra/, trimmed of what it does not run, so that it builds whichever of
+  // those scripts have been merged.
+  api: {
+    app: "api",
+    pkg: "@levyrail/api",
+    infra: ["/app/infra"],
+    infraFilter: "@levyrail/infra...",
+    trimmed: true,
+  },
   worker: {
     app: "worker",
     pkg: "@levyrail/worker",
     infra: ["/app/infra/package.json", "/app/infra/node_modules"],
   },
   // The migration job (its CMD) and the scripts of infra/ that run in the same image.
-  tools: { app: "migrate", pkg: "@levyrail/migrate", infra: ["/app/infra"] },
+  tools: {
+    app: "migrate",
+    pkg: "@levyrail/migrate",
+    infra: ["/app/infra"],
+    trimmed: true,
+  },
 };
 
 describe("infra/docker/*.Dockerfile", () => {
-  for (const [name, { app, pkg, infra: infraSources }] of Object.entries(FILES))
+  for (const [name, { app, pkg, infra: infraSources, infraFilter, trimmed }] of Object.entries(
+    FILES,
+  ))
     describe(`${name}.Dockerfile`, () => {
       const text = read(`infra/docker/${name}.Dockerfile`);
       const stages = stagesOf(text);
@@ -55,8 +76,8 @@ describe("infra/docker/*.Dockerfile", () => {
       it("installs production dependencies of its own package and tsx, from the lockfile", () => {
         const lines = install?.lines ?? [];
         const at = lines.findIndex((l) => l.startsWith("RUN pnpm install"));
-        const base = `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "@levyrail/infra"`;
-        if (name === "tools") {
+        const base = `RUN pnpm install --frozen-lockfile --prod --filter "${pkg}..." --filter "${infraFilter ?? "@levyrail/infra"}"`;
+        if (trimmed === true) {
           // The image carries the scripts of infra/ it runs, not its tests, images or backup scripts.
           expect(lines[at]).toBe(`${base} \\`);
           expect(lines[at + 1]).toBe(
@@ -250,6 +271,7 @@ const service = (name: string): Service => {
 describe("infra/docker-compose.yml, profile action-control", () => {
   it("builds worker and migrate from the shared Dockerfiles", () => {
     for (const [name, file] of [
+      ["api", "api.Dockerfile"],
       ["worker", "worker.Dockerfile"],
       ["migrate", "tools.Dockerfile"],
     ] as const) {
@@ -275,6 +297,14 @@ describe("infra/docker-compose.yml, profile action-control", () => {
     );
     expect(service("worker").restart).toMatch(/^on-failure/);
     expect(service("migrate").restart).toBe("no");
+  });
+
+  it("the API answers on loopback only and is healthy when /ready is", () => {
+    const api = service("api") as Service & { healthcheck?: { test: string[] } };
+    expect(api.ports).toEqual(["127.0.0.1:${LEVYRAIL_API_PORT:-8080}:8080"]);
+    expect(api.healthcheck?.test.join(" ")).toContain("http://127.0.0.1:8080/ready");
+    expect(String(api.environment?.PORT)).toBe("8080");
+    expect(String(api.environment?.LEVYRAIL_API_KEY_PEPPER)).toBe("${LEVYRAIL_API_KEY_PEPPER:-}");
   });
 
   it("keeps the two database URLs apart: owner on migrate only, runtime role elsewhere", () => {
@@ -396,6 +426,7 @@ describe.skipIf(!hasCompose)("docker compose config (no daemon needed)", () => {
 // builds the same files; run this once when a Dockerfile changes.
 describe.skipIf(process.env.LEVYRAIL_TEST_DOCKER_BUILD !== "1")("image builds (opt-in)", () => {
   for (const [name, expected] of [
+    ["api", "DATABASE_URL is required"],
     ["worker", "DATABASE_URL is required"],
     ["tools", "MIGRATION_DATABASE_URL is required"],
   ] as const)

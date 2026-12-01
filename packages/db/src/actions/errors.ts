@@ -8,7 +8,9 @@ export type ActionErrorCode =
   | "snapshot_mismatch"
   | "not_pending"
   | "expired"
-  | "too_late";
+  | "too_late"
+  /** A policy version was published during the proposal, twice in a row (retryable). */
+  | "policy_changed";
 
 export class ActionError extends Error {
   override readonly name = "ActionError";

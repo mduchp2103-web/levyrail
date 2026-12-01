@@ -1,5 +1,6 @@
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   date,
   index,
@@ -1143,7 +1144,20 @@ export const API_KEY_SCOPES = [
   "actions:write",
   "actions:read",
   "approvals:decide",
+  // Policy and kill switch (ADR-008 §2.1, §2.5).
+  "policies:write",
+  "kill_switch:write",
 ] as const;
+/**
+ * Scopes only a person's key may hold (`user_id` set): deciding an approval (ADR-001 §10),
+ * writing a policy and setting a kill switch (ADR-008). An agent must not approve its own
+ * action, rewrite its own policy or clear its own switch.
+ */
+export const PERSON_ONLY_SCOPES = [
+  "approvals:decide",
+  "policies:write",
+  "kill_switch:write",
+] as const satisfies readonly (typeof API_KEY_SCOPES)[number][];
 export const API_KEY_EVENT_KINDS = ["revoked"] as const;
 
 /**
@@ -1181,6 +1195,15 @@ export const apiKeys = pgTable(
     check(
       "api_keys_decide_needs_user",
       sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
+    ),
+    check(
+      "api_keys_person_scopes_need_user",
+      // approvals:decide has its own, older check (api_keys_decide_needs_user).
+      sql`NOT (${t.scopes} && ARRAY[${sql.raw(
+        PERSON_ONLY_SCOPES.filter((s) => s !== "approvals:decide")
+          .map((s) => `'${s}'`)
+          .join(", "),
+      )}]::text[]) OR ${t.userId} IS NOT NULL`,
     ),
     check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),
@@ -1416,6 +1439,9 @@ export const EXECUTION_STATUSES = [
 ] as const;
 export const VERIFICATION_STATUSES = ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"] as const;
 export const POLICY_DECISIONS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;
+export const KILL_SWITCH_SCOPES = ["global", "org", "api_key"] as const;
+export const KILL_SWITCH_STATES = ["on", "off"] as const;
+export const KILL_SWITCH_ACTOR_KINDS = ["user", "operator"] as const;
 export const ACTION_EVENT_AXES = ["authorization", "execution", "verification"] as const;
 export const ACTOR_KINDS = ["agent", "user", "system"] as const;
 export const JOB_KINDS = ["dispatch", "reconcile", "verify"] as const;
@@ -1683,6 +1709,87 @@ export const policies = pgTable(
   ],
 );
 
+/**
+ * A short note kept for ever in an append-only row: `kill_switch_note_ok()` of migration 0037
+ * (not blank once whitespace, control and invisible characters are removed; bounded; no API key
+ * and no long token, issue #298). One rule for both columns and for the setters.
+ */
+const killSwitchNote = (col: AnyPgColumn, name: string, max: number) =>
+  check(
+    `kill_switches_${name}_note`,
+    sql`${col} IS NULL OR kill_switch_note_ok(${col}, ${sql.raw(String(max))})`,
+  );
+
+/**
+ * Every change of a kill switch (ADR-008 §2.5), append-only: the state of a switch is its latest
+ * row by `seq`. No runtime role inserts: rows are written by `set_kill_switch()` (a user of the
+ * session's org) and `set_global_kill_switch()` (the operator) only. A tenant reads the `org`
+ * and `api_key` rows of the orgs it can see, never a `global` row, and never the column `seq`:
+ * it is one counter for the whole table, so its gaps would count other orgs' and the operator's
+ * changes. A tenant session selects the other columns by name and orders by `occurred_at`.
+ */
+export const killSwitches = pgTable(
+  "kill_switches",
+  {
+    id: pk(),
+    seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().unique(),
+    scope: text("scope").notNull(),
+    /** Null only for `global`. */
+    orgId: uuid("org_id").references(() => organizations.id),
+    /** Set only for `api_key`: a key of exactly `org_id`. */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    state: text("state").notNull(),
+    actorKind: text("actor_kind").notNull(),
+    /** A user of exactly `org_id` (not of its agency). */
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    /** Who the operator was; never shown to a tenant. */
+    actorLabel: text("actor_label"),
+    reason: text("reason").notNull(),
+    /** The database clock at the insert, whatever the caller supplied. */
+    occurredAt: tstz("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf("kill_switches", t.scope, "scope", KILL_SWITCH_SCOPES),
+    oneOf("kill_switches", t.state, "state", KILL_SWITCH_STATES),
+    oneOf("kill_switches", t.actorKind, "actor_kind", KILL_SWITCH_ACTOR_KINDS),
+    check(
+      "kill_switches_scope_shape",
+      sql`CASE ${t.scope}
+        WHEN 'global' THEN num_nonnulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'operator'
+        WHEN 'org' THEN ${t.orgId} IS NOT NULL AND ${t.apiKeyId} IS NULL AND ${t.actorKind} = 'user'
+        WHEN 'api_key' THEN num_nulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'user'
+        ELSE false END`,
+    ),
+    check(
+      "kill_switches_actor_shape",
+      sql`CASE ${t.actorKind}
+        WHEN 'user' THEN ${t.actorUserId} IS NOT NULL AND ${t.actorLabel} IS NULL
+        WHEN 'operator' THEN ${t.actorUserId} IS NULL AND ${t.actorLabel} IS NOT NULL
+        ELSE false END`,
+    ),
+    killSwitchNote(t.reason, "reason", 500),
+    killSwitchNote(t.actorLabel, "actor_label", 200),
+    index("kill_switches_switch_seq_idx").on(t.scope, t.orgId, t.apiKeyId, t.seq),
+  ],
+);
+
+/**
+ * The rows the kill switch locks (ADR-008 §2.5 as amended 30/11): `global`, and `org:<uuid>` per
+ * org, created on first use. A setter locks its row FOR UPDATE; a guarded insert locks `global`
+ * then its org's row FOR SHARE. No runtime role has any privilege here, so no session outside
+ * the owner's functions can take, hold or see these locks. Rows are never changed or removed.
+ */
+export const killSwitchLocks = pgTable(
+  "kill_switch_locks",
+  { scopeKey: text("scope_key").primaryKey() },
+  (t) => [
+    check(
+      "kill_switch_locks_scope_key_format",
+      sql`${t.scopeKey} = 'global' OR ${t.scopeKey} ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'`,
+    ),
+  ],
+);
+
 export const cmsSites = pgTable(
   "cms_sites",
   {
@@ -1783,6 +1890,12 @@ export const actions = pgTable(
     agentId: uuid("agent_id")
       .notNull()
       .references(() => actionAgents.id),
+    /**
+     * The API key that proposed the action, set from the credential (ADR-008 §2.5): what the
+     * `api_key` kill switch covers. A key of this org; immutable. Null on older rows, which
+     * only the `org` and `global` switches cover.
+     */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
     idempotencyKey: text("idempotency_key").notNull(),
     fingerprint: text("fingerprint").notNull(),
     /** Shape of the target binding, not an adapter name (ADR-006 §2.7). */

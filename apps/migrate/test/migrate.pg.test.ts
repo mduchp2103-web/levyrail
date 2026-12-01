@@ -47,8 +47,7 @@ describe.skipIf(admin === undefined)("migration job on real PostgreSQL", () => {
       // The group role is cluster-wide and may exist already (other suites); the owner needs
       // ADMIN on it to grant it, which it has by itself when its own migration creates it.
       await c.query(
-        `do $$ begin if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
-           then create role levyrail_app nologin nosuperuser nobypassrls; end if; end $$`,
+        `do $$ begin begin create role levyrail_app nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end; end $$`,
       );
       await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);
       await c.query(`grant levyrail_app to ${owner} with admin option`);

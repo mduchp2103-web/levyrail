@@ -73,21 +73,23 @@ Names only in `render.yaml`. A secret is `sync: false` (Render asks for it **onc
 Blueprint is first created; a secret added later is entered by hand in the dashboard: the runbook
 lists each one). Non-secret values are plain `value:` entries.
 
-| Variable                                                                               | Service(s)                  | Secret | Value in the repository                                                                   |
-| -------------------------------------------------------------------------------------- | --------------------------- | ------ | ----------------------------------------------------------------------------------------- |
-| `LEVYRAIL_ENV`                                                                         | api, worker, migrate, probe | no     | `production` (staging too: the stack is the production configuration)                     |
-| `DATABASE_URL`                                                                         | api, worker                 | yes    | runtime role `levyrail_runtime` (LEV-005 §1.3)                                            |
-| `DATABASE_URL_AUTH`                                                                    | api                         | yes    | role `levyrail_auth_runtime` (ADR-005a §2.4); never equal to `DATABASE_URL`               |
-| `MIGRATION_DATABASE_URL`                                                               | migrate                     | yes    | owner role                                                                                |
-| `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD`                | migrate                     | yes    | chosen by the founder; the job stores only a SCRAM verifier                               |
-| `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`           | api                         | yes    | `sync: false` (32 random bytes, base64 each)                                              |
-| `LEVYRAIL_TURNSTILE_SECRET`, email provider key                                        | api                         | yes    | `sync: false`; **needs the founder's accounts** (§11)                                     |
-| `LEVYRAIL_CRED_<REF>`, `ANTHROPIC_API_KEY`                                             | worker                      | yes    | `sync: false`; internal demo only                                                         |
-| `LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_TURNSTILE_SITE_KEY`, `LEVYRAIL_EMAIL_PROVIDER`        | api, web build              | no     | placeholder markers `REPLACE_ME` that the test refuses outside a comment-marked list (§9) |
-| `LEVYRAIL_TRUSTED_PROXY_HOPS`                                                          | api                         | no     | measured on staging (§8 check W); `0` until measured (fail safe: socket address)          |
-| `LEVYRAIL_DB_POOL_MAX`                                                                 | api, worker                 | no     | see §10                                                                                   |
-| `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY` | api                         | no     | first-week values `20`, `3`, `3` (ADR-005 defaults 100, 10, 5); one-line edit             |
-| `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings        | as LEV-005 §1.4             | no     | as in LEV-005 §1.4                                                                        |
+| Variable                                                                                    | Service(s)                  | Secret                                   | Value in the repository                                                                   |
+| ------------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `LEVYRAIL_ENV`                                                                              | api, worker, migrate, probe | no                                       | `production` (staging too: the stack is the production configuration)                     |
+| `DATABASE_URL`                                                                              | api, worker                 | yes                                      | runtime role `levyrail_runtime` (LEV-005 §1.3)                                            |
+| `DATABASE_URL_AUTH`                                                                         | api                         | yes                                      | role `levyrail_auth_runtime` (ADR-005a §2.4); never equal to `DATABASE_URL`               |
+| `MIGRATION_DATABASE_URL`                                                                    | migrate                     | yes                                      | owner role                                                                                |
+| `LEVYRAIL_RUNTIME_ROLE_PASSWORD`, `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD`                     | migrate                     | yes                                      | chosen by the founder; the job stores only a SCRAM verifier                               |
+| `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY`                | api                         | yes                                      | `sync: false` (32 random bytes, base64 each)                                              |
+| `LEVYRAIL_TURNSTILE_SECRET`, email provider key                                             | api                         | yes                                      | `sync: false`; **needs the founder's accounts** (§11)                                     |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`                                    | backup                      | by reference                             | `fromDatabase` of the database (the owner's); `PGSSLMODE=require` (value)                 |
+| `BACKUP_GPG_PUBLIC_KEY`, `BACKUP_GPG_RECIPIENT`, `BACKUP_REMOTE`, `RCLONE_CONFIG_OFFSITE_*` | backup                      | the key and fingerprint no, the rest yes | `sync: false`; **FOUNDER** (§11); `RCLONE_CONFIG_OFFSITE_TYPE=s3` is a plain value        |
+| `LEVYRAIL_CRED_<REF>`, `ANTHROPIC_API_KEY`                                                  | worker                      | yes                                      | `sync: false`; internal demo only                                                         |
+| `LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_TURNSTILE_SITE_KEY`, `LEVYRAIL_EMAIL_PROVIDER`             | api, web build              | no                                       | placeholder markers `REPLACE_ME` that the test refuses outside a comment-marked list (§9) |
+| `LEVYRAIL_TRUSTED_PROXY_HOPS`                                                               | api                         | no                                       | measured on staging (§8 check W); `0` until measured (fail safe: socket address)          |
+| `LEVYRAIL_DB_POOL_MAX`                                                                      | api, worker                 | no                                       | see §10                                                                                   |
+| `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                         | no                                       | first-week values `20`, `3`, `3` (ADR-005 defaults 100, 10, 5); one-line edit             |
+| `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings             | as LEV-005 §1.4             | no                                       | as in LEV-005 §1.4                                                                        |
 
 **Never in `render.yaml`:** `LEVYRAIL_DEV_PRIVATE_HOSTS`, `NODE_EXTRA_CA_CERTS`,
 `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `LEVYRAIL_HUMAN_CHECK=fake`,
@@ -106,14 +108,25 @@ names only, never a credential. Runs as the owner role; every row is written wit
 the API's own functions apply (parent in the same org). "EuroVN" is the name `BETA_SCOPE.md` §2 gives
 the internal workflow; the manifest is the one place that names it (rule 16: no code assumes one org).
 
-**Backup** (`levyrail-backup`, 02:17 UTC): `infra/backup/backup.sh` (encrypted with the public GPG key
-`BACKUP_GPG_RECIPIENT`), then upload to an S3-compatible bucket through `rclone` configured only by
-environment variables (`RCLONE_CONFIG_OFFSITE_*`, secrets, `sync: false`), then prune: 14 daily and
-8 weekly copies (ADR-003 runbook, `infra/RUNBOOK.md`). A backup that cannot be uploaded **fails the
-run** (so Render notifies). Render's own daily backups and 3-day point-in-time recovery remain the
-first layer; this is the second, portable one. **Restore:** `infra/backup/restore.sh` and
-`verify-restore.sh` exist; this ticket adds `infra/backup/drill.sh` (backup → restore into a new
-database → verify, one command) and records one drill run in `docs/lev-005/restore-drill-<date>.md`.
+**Backup** (`levyrail-backup`, 02:17 UTC): `infra/backup/daily.sh`. It dumps the database with the
+owner login (the `PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD` of the database itself, given to the job
+as `fromDatabase` references, never typed; `PGSSLMODE=require` because the owner's password crosses
+the connection), encrypts to the **public** key in `BACKUP_GPG_PUBLIC_KEY` (armored text; the
+fingerprint in `BACKUP_GPG_RECIPIENT` must be its primary key's; a private key pasted by mistake is
+refused before anything is imported), then copies the checksum and the archive to `BACKUP_REMOTE`
+(a **named** rclone remote and path, such as `offsite:levyrail-backups/staging`; a bare path or a
+typo is refused, because rclone would take it for a local directory) through rclone configured only
+by environment variables (`RCLONE_CONFIG_OFFSITE_*`, secrets). Both files are looked for on the
+remote **by name and by size** before anything else is touched; a failed or cut-short upload is
+withdrawn. Sundays (UTC) also leave a weekly copy, checked the same way. Only then does it prune to
+14 daily and 8 weekly copies (never below 7 and 4), newest first by the timestamp in the name, **only
+names of this job's own shape**, and never when the night's copy would itself be pruned (a clock
+that is behind): the run fails instead. One remote path per environment: staging and production
+must not share one. A backup that cannot be uploaded **fails the run** (so Render notifies).
+Render's own daily backups and 3-day point-in-time recovery remain the first layer; this is the
+second, portable one. **Restore:** `infra/backup/restore.sh`; `drill.sh` is the one-command drill
+(backup → restore into a new database → `verify-restore.sh`, which needs Node and the migration
+journal and so runs from a checkout), recorded in `docs/lev-005/restore-drill-<date>.md`.
 
 ## 6. Alerts
 
@@ -123,10 +136,23 @@ signal into a failed cron run:
 
 - `infra/alerts/rules.json` lists each rule: source, threshold, severity, `enabled`.
 - `infra/alerts/probe.ts` fetches `GET /ready` and `GET /health` of `LEVYRAIL_PROBE_API_URL` and
-  evaluates the rules; exit code 1 and a one-line reason (no tenant data, no URL with secrets) when
-  a rule is breached.
-- **Now:** API answers `200` within 2 s; `/ready` not older than 3 polls on worker heartbeat
-  (`worker.heartbeat_age_ms`, LEV-005 §1.6).
+  evaluates the rules; exit code 1 when a rule is breached, printing only rule ids and fixed
+  messages (no tenant data, no URL with secrets). `LEVYRAIL_PROBE_API_URL` is an origin only.
+- **Now:** API answers `200` within 2 s; the worker heartbeat in `/ready`
+  (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
+  claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
+  would alert on a healthy, busy worker. A healthy run prints which rules are **not watched**
+  (`probe ok (4 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
+  `rules.json` is validated at every run (known operator, boolean `enabled`, an enabled rule only on
+  what the probe can observe) and a bad file fails the run.
+  `/health` counts only with the API's own body `{"status":"ok"}` (a 200 page of a proxy or of a
+  suspended service is a breach). A breach is looked at once more 10 s later (both requests are
+  read-only) and only a breach seen twice fails the run, so a restart during a deploy does not page.
+  Every breached enabled rule fails the run whatever its `severity`: Render notifies on a failed
+  run, never on a printed line, so `severity` only tells the reader how urgent the line is. Limit:
+  a worker down for less than 2 minutes is not caught by this probe (the threshold is above the
+  60 s lease on purpose). The retry also means a service that fails about every other look can
+  pass a run; the cron's 5-minute rhythm is what catches a persistent fault.
 - **Not yet possible without code in another area** (rules exist with `enabled: false` and a
   `needs:` field; each has an issue):
   - 5xx rate of real traffic → C2 (a counter on `/ready`, or Render log streams, which need the
@@ -172,6 +198,14 @@ runbook records SHA, date and result for each:
    `levyrail_auth_runtime` member of `levyrail_auth` only; none owns an object, none has
    `BYPASSRLS`, `SUPERUSER`, `CREATEROLE`; `has_function_privilege` true/false per ADR-005a §2.5;
    no `CONNECT` granted by name; `TEMPORARY` revoked from `PUBLIC` (issue #212).
+   Both login roles carry `idle_in_transaction_session_timeout = 15s` and
+   `transaction_timeout = 60s` as role defaults for all databases (issue #435): the job sets them and
+   refuses a release where either is missing or different. Both are `USERSET`: a session can raise
+   its own limit, so this ends a forgotten transaction (which would hold the lock the kill switch
+   waits on), not code that acts on purpose. A value a client sends at connect time overrides the
+   role default: the API pools set their own idle limit (2 x the request budget), so for the API
+   `transaction_timeout = 60s` is the ceiling and the 15 s idle limit holds for the worker (follow-up
+   issue for the API's owner).
 2. **RLS with two tenants** on the deployed database through the runtime role (smoke derived from
    `tests/critical`, throwaway orgs removed after).
 3. **PITR restore drill** + `verify-restore.sh`, with the measured time.
@@ -196,14 +230,14 @@ one is an edit in the dashboard and a service restart, not a deploy. Those that 
 
 **Tests required** (rule 8; each PR names its own):
 
-| PR  | Test                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1  | Images: a script builds each target when a Docker daemon exists (CI has none for this folder; the author's result is recorded) and, always, a static check: no `.env`/secret path in the context, non-root `USER`, `CMD` names an existing entry file                                                                                                                                                                                                             |
-| P2  | `render.yaml` validates against Render's JSON schema (vendored copy, dated); every `type: web/worker/cron` has `autoDeployTrigger: off`; every variable of §4's secret column is `sync: false` and no value; no forbidden variable; region `frankfurt`, `postgresMajorVersion: "17"`; the sum of declared pool maxima fits the connection budget (§10); migration URL appears on `levyrail-migrate` and `levyrail-backup` only; `DATABASE_URL_AUTH` on `api` only |
-| P3  | Seed: run twice on a real database → identical row counts; two orgs and two sites in the manifest; a row of org A never references org B; no credential value in the manifest or the database                                                                                                                                                                                                                                                                     |
-| P4  | Backup: backup → upload (local rclone remote) → prune keeps 14 + 8 → restore → verify on a local PostgreSQL; upload failure fails the run; drill record committed                                                                                                                                                                                                                                                                                                 |
-| P5  | Probe: against a stub API, each state (ready, 503 schema, 503 database, slow, stale heartbeat) gives the exit code and message of `rules.json`; disabled rules never fail                                                                                                                                                                                                                                                                                         |
-| P6  | Check scripts: role check passes on the migration job's roles and fails on each of: extra membership, `BYPASSRLS`, owned object, `levyrail_app` able to run a sign-in function (real PostgreSQL)                                                                                                                                                                                                                                                                  |
+| PR  | Test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1  | Images: a script builds each target when a Docker daemon exists (CI has none for this folder; the author's result is recorded) and, always, a static check: no `.env`/secret path in the context, non-root `USER`, `CMD` names an existing entry file                                                                                                                                                                                                                                                                                                                                 |
+| P2  | `render.yaml` validates against Render's JSON schema (vendored copy, dated); every `type: web/worker/cron` has `autoDeployTrigger: off`; every variable of §4's secret column is `sync: false` and no value; no forbidden variable; region `frankfurt`, `postgresMajorVersion: "17"`; the sum of declared pool maxima fits the connection budget (§10); the migration URL (`MIGRATION_DATABASE_URL`) and the runtime password appear on `levyrail-migrate` only, and the owner's `PG*` references on `levyrail-migrate`-and-`levyrail-backup` only; `DATABASE_URL_AUTH` on `api` only |
+| P3  | Seed: run twice on a real database → identical row counts; two orgs and two sites in the manifest; a row of org A never references org B; no credential value in the manifest or the database                                                                                                                                                                                                                                                                                                                                                                                         |
+| P4  | Backup: backup → upload (local rclone remote) → prune keeps 14 + 8 → restore → verify on a local PostgreSQL; upload failure fails the run; drill record committed                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| P5  | Probe: against a stub API, each state (ready, 503 schema, 503 database, slow, stale heartbeat) gives the exit code and message of `rules.json`; disabled rules never fail                                                                                                                                                                                                                                                                                                                                                                                                             |
+| P6  | Check scripts: role check passes on the migration job's roles and fails on each of: extra membership, `BYPASSRLS`, owned object, `levyrail_app` able to run a sign-in function (real PostgreSQL)                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## 10. Connection budget
 

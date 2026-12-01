@@ -140,6 +140,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../../packages/actions-core
       '@levyrail/cms-wordpress':
         specifier: workspace:*
         version: link:../../packages/cms-wordpress
@@ -287,6 +290,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../actions-core
       '@levyrail/assets':
         specifier: workspace:*
         version: link:../assets

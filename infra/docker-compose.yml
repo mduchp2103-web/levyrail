@@ -131,14 +131,31 @@ services:
       postgres:
         condition: service_healthy
 
-  # The API image is built in the next PR (needs apps/api/src/main.ts, #238); until then this
-  # service only reserves the name.
   api:
     profiles: [action-control]
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
     image: ${LEVYRAIL_API_IMAGE:-levyrail-api:dev}
     environment:
       <<: *action-control-env
       DATABASE_URL: postgres://levyrail_runtime:${LEVYRAIL_RUNTIME_ROLE_PASSWORD:-}@postgres:5432/levyrail
+      LEVYRAIL_API_KEY_PEPPER: ${LEVYRAIL_API_KEY_PEPPER:-}
+      PORT: "8080"
+    ports:
+      - "127.0.0.1:${LEVYRAIL_API_PORT:-8080}:8080"
+    healthcheck:
+      # The image has Node and no curl: /ready answers 200 only with the database and the schema.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8080/ready').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: on-failure:5
     volumes:
       - type: bind
         source: ${LEVYRAIL_DEV_CA_PATH:?set absolute host CA path in .env}

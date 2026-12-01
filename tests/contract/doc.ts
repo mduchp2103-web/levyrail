@@ -9,7 +9,8 @@ export type Schema = Record<string, unknown>;
 export interface Operation {
   operationId?: string;
   security?: Record<string, string[]>[];
-  requestBody?: { content?: Record<string, { schema?: Schema }> };
+  parameters?: Record<string, unknown>[];
+  requestBody?: { required?: boolean; content?: Record<string, { schema?: Schema }> };
   responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>;
 }
 export interface OpenApiDoc {
