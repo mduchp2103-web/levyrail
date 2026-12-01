@@ -20,6 +20,8 @@ export interface FakeAction {
   /** Parts of the receipt the status does not carry; defaults are what a new action has. */
   readonly content?: unknown;
   readonly draftVersion?: string;
+  /** For an action without site and post: what its adapter names as the target, if anything. */
+  readonly target?: { readonly host?: string; readonly url?: string };
   readonly cost?: ActionReceipt["cost"];
   readonly results?: ActionReceipt["verification"]["results"];
   readonly events?: ActionReceipt["events"];
@@ -160,7 +162,10 @@ export function createFakeApi(
           action_id: s.action_id,
           workflow_id: s.workflow_id,
           type: s.type,
-          target: { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" },
+          target:
+            s.site_id !== null && s.post_id !== null
+              ? { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" }
+              : { kind: "generic", ...a.target },
           snapshot: {
             schema: "levyrail.cms_post.v1",
             hash: s.snapshot_hash,
