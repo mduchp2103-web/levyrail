@@ -211,6 +211,55 @@
       "when": 1795991872098,
       "tag": "0029_rate_limit_quota",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795992945165,
+      "tag": "0030_sessions_auth_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795997753263,
+      "tag": "0031_policies",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796005415995,
+      "tag": "0032_session_email",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796010684508,
+      "tag": "0033_api_key_actors",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796013024077,
+      "tag": "0034_planned_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796022984594,
+      "tag": "0035_sign_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796024247904,
+      "tag": "0036_person_only_scopes",
+      "breakpoints": true
     }
   ]
 }

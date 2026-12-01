@@ -1,0 +1,198 @@
+import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { isDefiniteRefusal } from "./api.js";
+import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
+import { listAllApiKeys } from "./planned-account.js";
+
+type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
+type Load = "loading" | "ready" | "failed";
+
+/**
+ * API keys of the signed-in org (ADR-005 §2.9). A new key's secret is in the create answer only:
+ * it is kept in this component's memory until the user dismisses it, never in browser storage,
+ * and it cannot be shown again. Creating is not idempotent, so a create whose answer was lost is
+ * not sent again: the list is reloaded and the user decides.
+ */
+export function ApiKeys({ api }: { api: Api }) {
+  const [keys, setKeys] = useState<readonly ApiKey[]>([]);
+  const [load, setLoad] = useState<Load>("loading");
+  const [kind, setKind] = useState<"agent" | "human">("agent");
+  const [agentName, setAgentName] = useState("sample-agent");
+  const [created, setCreated] = useState<CreatedApiKey | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const latest = useRef(0);
+
+  const reload = useCallback(() => {
+    const mine = ++latest.current;
+    return listAllApiKeys(api).then(
+      (all) => {
+        if (mine !== latest.current) return;
+        setKeys(all);
+        setLoad("ready");
+      },
+      () => {
+        if (mine === latest.current) setLoad("failed");
+      },
+    );
+  }, [api]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  async function create(e: SyntheticEvent) {
+    e.preventDefault();
+    const body: NewApiKey = kind === "agent" ? { kind, agent_name: agentName.trim() } : { kind };
+    setBusy(true);
+    setMessage(null);
+    setCreated(null);
+    try {
+      setCreated(await api.createApiKey(body));
+    } catch (err) {
+      const code = isDefiniteRefusal(err) ? err.problem.code : null;
+      setMessage(
+        code === null
+          ? "No clear answer arrived, so a key may have been created. Check the list below and revoke any key you do not recognise."
+          : code === "key_limit_reached"
+            ? "This workspace has the maximum number of live keys. Revoke one first."
+            : code === "validation_failed"
+              ? "Enter a name for the agent."
+              : `The key was not created (${code}).`,
+      );
+    }
+    await reload();
+    setBusy(false);
+  }
+
+  async function revoke(id: string) {
+    setBusy(true);
+    setMessage(null);
+    setConfirming(null);
+    try {
+      await api.revokeApiKey(id);
+    } catch (err) {
+      setMessage(
+        isDefiniteRefusal(err)
+          ? `The key was not revoked (${err.problem.code}).`
+          : "No clear answer arrived, so the key may or may not be revoked. Its state below is what the server has now.",
+      );
+    }
+    await reload();
+    setBusy(false);
+  }
+
+  const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
+  return (
+    <section>
+      <h1>API keys</h1>
+      {created !== null && (
+        <div role="status">
+          <p>
+            Copy this key now. It is shown once and cannot be shown again; if you lose it, revoke it
+            and create another.
+          </p>
+          <code data-testid="new-key">{created.key}</code>
+          <button
+            type="button"
+            onClick={() => {
+              setCreated(null);
+            }}
+          >
+            I have copied it
+          </button>
+        </div>
+      )}
+      <form onSubmit={(e) => void create(e)}>
+        <label>
+          Kind
+          <select
+            value={kind}
+            onChange={(e) => {
+              setKind(e.target.value === "human" ? "human" : "agent");
+            }}
+          >
+            <option value="agent">Agent key (propose and execute)</option>
+            <option value="human">Human key (approve, policy, kill switch)</option>
+          </select>
+        </label>
+        {kind === "agent" && (
+          <label>
+            Agent name
+            <input
+              value={agentName}
+              required
+              onChange={(e) => {
+                setAgentName(e.target.value);
+              }}
+            />
+          </label>
+        )}
+        {/* A new create would replace the secret on the screen, which cannot be shown again. */}
+        <button type="submit" disabled={busy || created !== null}>
+          Create key
+        </button>
+      </form>
+      {toConfirm !== undefined && (
+        // Away from the Revoke button, so the second click of a double click cannot confirm.
+        <p role="alertdialog" aria-label="Confirm revoke">
+          Revoke {toConfirm.prefix}… (
+          {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
+          are refused at once.{" "}
+          <button type="button" disabled={busy} onClick={() => void revoke(toConfirm.id)}>
+            Confirm: revoke {toConfirm.prefix}
+          </button>{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setConfirming(null);
+            }}
+          >
+            Keep the key
+          </button>
+        </p>
+      )}
+      {message !== null && <p role="alert">{message}</p>}
+      {load === "loading" && <p role="status">Loading…</p>}
+      {load === "failed" && <p role="alert">Could not load the keys.</p>}
+      {load === "ready" && keys.length === 0 && <p>No keys yet.</p>}
+      <table>
+        <thead>
+          <tr>
+            <th>Key</th>
+            <th>Kind</th>
+            <th>Agent or user</th>
+            <th>Scopes</th>
+            <th>Created</th>
+            <th>State</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(load === "failed" ? [] : keys).map((k) => (
+            <tr key={k.id}>
+              <td>{k.prefix}…</td>
+              <td>{k.kind}</td>
+              <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
+              <td>{k.scopes.join(", ")}</td>
+              <td>{k.created_at}</td>
+              <td>
+                {k.revoked_at !== null ? (
+                  `revoked ${k.revoked_at}`
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy || confirming !== null}
+                    onClick={() => {
+                      setConfirming(k.id);
+                    }}
+                  >
+                    Revoke
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
