@@ -15,14 +15,38 @@ and its full fingerprint. Never store keys, passphrases, connection credentials
 or database artifacts in Git. Treat the checksum as corruption detection and
 keep it in the same trusted storage as the archive.
 
+## Nightly job on Render and the drill
+
+On Render the nightly backup is the cron job `levyrail-backup` (image `infra/backup/Dockerfile`,
+command `infra/backup/daily.sh`, 02:17 UTC). It dumps the database with the owner login, encrypts to
+the **public** key in `BACKUP_GPG_PUBLIC_KEY` (the fingerprint must equal `BACKUP_GPG_RECIPIENT`; a
+private key pasted by mistake is refused), copies the checksum and the archive to `BACKUP_REMOTE`
+with rclone, checks that both are there by name and size, and only then prunes: 14 daily and 8 weekly
+(Sundays, UTC) copies, only of its own name shape, and never when the night's copy would be pruned (a
+clock that is behind). One remote path per environment (`offsite:levyrail-backups/staging`,
+`…/production`): two jobs sharing a path would prune each other's copies. The remote must be a named
+rclone remote; a bare path is refused. Any failure exits non-zero and Render notifies a failed cron run. Render's own daily backups
+and three-day point-in-time recovery stay the first layer; this one is portable. The private key is
+held in the recovery environment only.
+
+The restore drill is one command: `PGDATABASE=<quiesced source> BACKUP_GPG_RECIPIENT=<fingerprint>
+infra/backup/drill.sh` (or `BACKUP_ALLOW_PLAINTEXT=1` for disposable data). It backs up, restores into a
+scratch database and compares migration history, RLS flags, append-only triggers and row counts, and
+prints the measured times for the release evidence. The first local run is recorded in
+`docs/lev-005/restore-drill-2026-11-30.md`.
+
 ## Backup
 
 Use PostgreSQL 17 client tools, Bash, `sha256sum` and GPG. Set libpq connection
 variables in the execution environment (`PGHOST`, `PGPORT`, `PGUSER`,
 `PGDATABASE`, and `PGPASSFILE` when needed). Use an approved maintenance role
 that can read every table, including rows protected by RLS. Set
-`BACKUP_GPG_RECIPIENT` to the full fingerprint of the trusted public key and
-run from the repository root.
+`BACKUP_GPG_RECIPIENT` to the full 40-hex fingerprint of the trusted public key
+(`gpg --fingerprint`; spaces and case do not matter) and run from the
+repository root. The script refuses a name, an e-mail address or a short key id,
+because gpg would encrypt to any key of the keyring that carries that user id,
+one that somebody imported or that it fetched over the network; it also looks
+in the local keyring only.
 
 ```sh
 ./infra/backup/backup.sh
