@@ -32,6 +32,23 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       c.res = problemResponse(c, "service_unavailable", { detail: "request timed out" });
   });
 
+  // Nothing is served on a database login that nobody has checked (spec LEV-005 §1.3); /health,
+  // /ready and the like stay outside. Before the limiter, so a closed gate does no database work.
+  const roleGate = deps.roleGate;
+  if (roleGate !== undefined) {
+    const closed = async (c: Context<Env>, next: () => Promise<void>) => {
+      if (roleGate()) return next();
+      return problemResponse(
+        c,
+        "service_unavailable",
+        { detail: "the database login has not been checked yet" },
+        { "Retry-After": "5" },
+      );
+    };
+    app.use("/v1/*", closed);
+    app.use("/public/*", closed);
+  }
+
   // Per-IP limit first: before any credential lookup (ADR-005 §2.5). /health and /ready are
   // outside it (the platform polls them; /ready is single-flight).
   if (deps.rateLimit !== undefined) {

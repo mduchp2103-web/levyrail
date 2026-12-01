@@ -47,23 +47,33 @@ first-party and no CORS is needed.
   app pool's first connection **before** the port and before any route, and reads, for both
   `session_user` and `current_user`, from `pg_roles` and `pg_class` (readable by any role):
   `rolsuper`, `rolbypassrls`, and whether the role is a member (`pg_has_role(..., 'MEMBER')`, which
-  includes owning) of the owner of any table of schema `public`. Any `true` stops the process with
+  includes owning, with or without INHERIT) of the owner of any table of schema `public`, and
+  whether it is a member of any role that is a superuser or has BYPASSRLS (it could `SET ROLE`
+  into it). Any `true` stops the process with
   a fixed message: `database role check failed: DATABASE_URL must be the runtime login (not a
-superuser, not BYPASSRLS, not the table owner or a member of it)`; a catalog query that fails
-  or times out stops it too, with `database role check could not run` (fail closed). No message
-  holds a host, a user name, a password or the URL. The pools are closed and no port is opened.
-  When `LEVYRAIL_AUTH_DATABASE_URL` is set the auth pool's login gets the same four tests; when it
+superuser, not BYPASSRLS, not the table owner or a member of it or of a privileged role)`;
+  no message holds a host, a
+  user name, a password or the URL, the pools are closed and no port is opened. If the check
+  **cannot run** (the database is away or does not answer within 3 s), the process still starts,
+  so `/health` answers (liveness, §1.6; the behaviour of `main.test.ts` "the database being
+  away"), but `/v1/*` and `/public/*` answer `503 service_unavailable` with `Retry-After: 5` and
+  touch no database until a retry (every 5 s) completes the check; a retry that finds a
+  privileged login logs the fixed refusal line, closes the server and the pools, and exits with
+  code 1. Nothing is ever served on a login that was not checked.
+  When `DATABASE_URL_AUTH` is set the auth pool's login gets the same tests; when it
   is not, the auth pool shares the login already checked. In `development` the check does not run
   (the tests and the local database use a superuser). It does not replace `rls-smoke` (release
   check 2), which also checks grants and policies. The worker half (`apps/worker`, C1) is the
-  same four tests on its pool; the function may move to `packages/db` when C1 takes it.
+  same tests on its pool; the function may move to `packages/db` when C1 takes it.
   Tests (`apps/api/test/role-guard.pg.test.ts`, real PostgreSQL, roles created with `CREATE ROLE`
   in the test database): in `production` a superuser login, a BYPASSRLS login, the owner login and
-  a login that is a member of the owner each refuse with the fixed message (no URL, host or
+  a login that is a member of the owner (also without INHERIT), a login that is a member of a
+  BYPASSRLS or superuser role, and a plain login whose URL sets such a role (`options=-c role=`)
+  each refuse with the fixed message (no URL, host or
   password in it, port never opened, pools closed); `levyrail_runtime` (member of `levyrail_app`
-  only) starts; the same superuser login starts in `development`; a failing catalog query refuses
-  with the second message; a privileged `LEVYRAIL_AUTH_DATABASE_URL` refuses while the app URL is
-  fine; two tenants, one runtime login: it still sees only its own rows after start-up.
+  only) starts; the same superuser login starts in `development`; a catalog query that fails or hangs leaves `/v1/*` and `/public/*` at 503 while
+  `/health` answers, the gate opens when a retry succeeds, and a late refusal calls the exit
+  callback once; a privileged `DATABASE_URL_AUTH` refuses while the app URL is fine; two tenants, one runtime login: it still sees only its own rows after start-up.
 
 ### 1.4 Environment variables
 

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { VerifyResponse } from "@levyrail/contracts/api";
 import { createMagicLink } from "@levyrail/db";
 import { sql } from "drizzle-orm";
+import pg_ from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
@@ -28,15 +29,29 @@ const base = {
 describePg("the wired API process (real Postgres)", () => {
   let pg: FreshPostgres;
   let url: string;
+  // Outside development `main()` refuses a superuser login (issue #514): the cases that run as
+  // production use this runtime login (member of levyrail_app only). Their assertions are unchanged.
+  let runtimeUrl: string;
+  const runtimeRole = `lg_mainpg_${randomUUID().slice(0, 8).replaceAll("-", "")}`;
   beforeAll(async () => {
     pg = await freshPostgres();
     const r: unknown = await pg.admin.execute(sql`select current_database() as name`);
     const u = new URL(process.env.DATABASE_URL ?? "");
     u.pathname = `/${(r as { rows: { name: string }[] }).rows[0]?.name ?? ""}`;
     url = u.toString();
+    await pg.admin.execute(
+      sql.raw(`create role ${runtimeRole} login password 'runtime-pw' in role levyrail_app`),
+    );
+    u.username = runtimeRole;
+    u.password = "runtime-pw";
+    runtimeUrl = u.toString();
   });
   afterAll(async () => {
     await pg.close();
+    const c = new pg_.Client({ connectionString: process.env.DATABASE_URL });
+    await c.connect();
+    await c.query(`drop role if exists ${runtimeRole}`);
+    await c.end();
   });
 
   const started = async (
@@ -59,7 +74,7 @@ describePg("the wired API process (real Postgres)", () => {
 
   it("production with sign-ups off: session route live and counted, magic link 503, unknown path 404", async () => {
     await started(
-      { LEVYRAIL_ENV: "production", LEVYRAIL_SIGNUPS_ENABLED: "false" },
+      { LEVYRAIL_ENV: "production", LEVYRAIL_SIGNUPS_ENABLED: "false", DATABASE_URL: runtimeUrl },
       async (origin) => {
         const session = await fetch(`${origin}/v1/session`);
         expect(session.status).toBe(401);
@@ -215,7 +230,7 @@ describePg("the wired API process (real Postgres)", () => {
 
   it("production with sign-ups off: the verify route does not exist (404)", async () => {
     await started(
-      { LEVYRAIL_ENV: "production", LEVYRAIL_SIGNUPS_ENABLED: "false" },
+      { LEVYRAIL_ENV: "production", LEVYRAIL_SIGNUPS_ENABLED: "false", DATABASE_URL: runtimeUrl },
       async (origin) => {
         const res = await fetch(`${origin}/v1/auth/magic-link/verify`, {
           method: "POST",
