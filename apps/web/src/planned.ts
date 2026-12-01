@@ -117,6 +117,9 @@ export interface CostValues {
   readonly reconciled?: ReceiptAmount;
 }
 
+/** The same two fields on the status answer of `GET /v1/actions/{id}` and of the list (§4.9). */
+export type StatusAdditions = ReceiptAdditions;
+
 export interface ReceiptAdditions {
   readonly execution_mode?: string;
   /** `null`, `self_reported`, `observed` or `verified`; only `verified` may be shown as verified. */

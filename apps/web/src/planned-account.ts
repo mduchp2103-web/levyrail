@@ -8,6 +8,14 @@
 import type { ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 
+/** An agent name as the API accepts it (C3's `CreateApiKeyRequest`). */
+export const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+/**
+ * The same rule for an `<input pattern>`. Browsers compile the attribute with the `v` flag, where
+ * an unescaped "-" in a class is a syntax error and the whole pattern is then silently ignored.
+ */
+export const AGENT_NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,62}";
+
 export interface ApiKey {
   readonly id: string;
   /** `lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`: enough to recognise a key, useless as a credential. */

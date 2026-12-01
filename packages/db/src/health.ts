@@ -16,6 +16,17 @@ export async function schemaVersion(db: Db): Promise<{ hash: string; createdAt: 
 }
 
 /**
+ * Whether the migration with this hash was applied to this database (issue #292). `/ready` uses
+ * it to tell a database that is ahead of the build (a rollback by SHA: still healthy) from one
+ * with another history. False for anything that is not an applied hash; never throws for a
+ * malformed one.
+ */
+export async function schemaHas(db: Db, hash: string): Promise<boolean> {
+  const [r] = await rows<{ has: boolean }>(db, sql`select levyrail_schema_has(${hash}) as has`);
+  return r?.has === true;
+}
+
+/**
  * Records that this worker process is alive, stamped by the database clock.
  *
  * With `timeoutMs`, the write runs in its own transaction with `statement_timeout` and
