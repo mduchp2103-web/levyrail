@@ -30,7 +30,7 @@ describePg("POST /v1/auth/magic-link/verify on real Postgres", () => {
     authPool.on("connect", (client) => {
       void client.query("set role levyrail_auth");
     });
-    auth = drizzle(authPool, { schema }) as unknown as Db;
+    auth = drizzle(authPool, { schema });
   });
   afterAll(async () => {
     await authPool.end();
@@ -68,8 +68,8 @@ describePg("POST /v1/auth/magic-link/verify on real Postgres", () => {
     expect(ok).toBe(true);
     return { token, email };
   };
-  const verify = (a: Hono, token: string) =>
-    a.request("/v1/auth/magic-link/verify", {
+  const verify = async (a: Hono, token: string): Promise<Response> =>
+    await a.request("/v1/auth/magic-link/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token }),
