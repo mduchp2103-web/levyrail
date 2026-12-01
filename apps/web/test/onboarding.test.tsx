@@ -255,4 +255,22 @@ describe("onboarding: the clock and the first action (BETA_SCOPE §1.4)", () => 
     s.state.fail = null;
     await waitingShown();
   });
+
+  it("a tab that is not shown asks nothing, and looks again when it is shown", async () => {
+    const s = setup();
+    render(page(s));
+    await waitingShown();
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    try {
+      await new Promise((r) => setTimeout(r, 30)); // a request already sent may still land
+      const asked = s.polls.length;
+      s.state.actions = [OWN];
+      await new Promise((r) => setTimeout(r, 60));
+      expect(s.polls).toHaveLength(asked);
+      expect(screen.queryByRole("link", { name: "Review and approve it" })).toBeNull();
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    await screen.findByRole("link", { name: "Review and approve it" });
+  });
 });

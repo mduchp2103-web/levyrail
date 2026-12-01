@@ -6,10 +6,113 @@
  */
 import type { ApiClient } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
+import type { CostValues, Exact, ReceiptAmount } from "./planned.js";
 
 type Schemas = components["schemas"];
-export type ActionStatus = Schemas["ActionStatusResponse"];
-export type ActionReceipt = Schemas["ActionReceipt"];
+/**
+ * The status and the receipt as the screens read them. The API is moving from the managed
+ * demo's shapes to `ActionStatusV1` / `ActionReceiptV1` (issue #351, api-spec §4.9): a delegated
+ * action has no workflow, site or post, and its target is `generic`. These types accept both, so
+ * the screens are ready before the OpenAPI document flips; on the flip the aliases become the
+ * generated V1 schemas.
+ */
+export type ActionStatus = Omit<
+  Schemas["ActionStatusResponse"],
+  "workflow_id" | "site_id" | "post_id"
+> & {
+  workflow_id: string | null;
+  site_id: string | null;
+  post_id: string | null;
+};
+export type ReceiptTarget =
+  | { kind?: "cms_post"; site_id: string; post_id: string; draft_version: string }
+  | { kind: "generic"; host?: string; url?: string };
+/**
+ * One check of the verification axis. `check` is an open set. `evidence` is what the check
+ * stored; a result without it is not evidence (hard rule 6, see `evidenced`).
+ */
+export interface VerificationResult {
+  result_id: string;
+  check: string;
+  result: string;
+  checked_at: string;
+  evidence: Readonly<Record<string, unknown>>;
+}
+export interface ReceiptCost {
+  currency: string;
+  /** `kind` and each amount's `basis` are open sets (api-spec §1.9). */
+  lines: (CostValues & {
+    kind: string;
+    operation_id: string | null;
+    cost_status: string;
+    amount: ReceiptAmount;
+  })[];
+  total:
+    | { state: "known"; amount_micros: string; exact?: Exact }
+    | { state: "pending"; known_micros: string };
+}
+/** The decision on a receipt; V1 may have no display name for the approver (api-spec §4.9). */
+export interface ReceiptApproval {
+  decision: "approve" | "reject";
+  snapshot_hash: string;
+  approver: { user_id: string; display_name: string | null };
+  decided_at: string;
+}
+export type ActionReceipt = Omit<
+  Schemas["ActionReceipt"],
+  "workflow_id" | "target" | "verification" | "cost" | "authorization"
+> & {
+  workflow_id: string | null;
+  authorization: Omit<Schemas["ActionReceipt"]["authorization"], "approval"> & {
+    approval: ReceiptApproval | null;
+  };
+  target: ReceiptTarget;
+  verification: { status: string; results: VerificationResult[] };
+  cost: ReceiptCost;
+};
+
+/**
+ * Whether this page knows how to show the target. The answer is not validated against a schema,
+ * so a kind added later must not read as a site and a post, and must not be approved unseen.
+ */
+export function targetKnown(target: ReceiptTarget): boolean {
+  // The answer is not validated against a schema, so a null or a scalar can arrive.
+  const raw: unknown = target;
+  if (typeof raw !== "object" || raw === null) return false;
+  const t: Record<string, unknown> = { ...raw };
+  const text = (v: unknown) => typeof v === "string";
+  const optional = (v: unknown) => v === undefined || v === null || text(v);
+  if (t["kind"] === "generic") return optional(t["host"]) && optional(t["url"]);
+  // A site and a post, as the page prints them: with a field missing it is not a site and a post.
+  return (
+    (t["kind"] === undefined || t["kind"] === "cms_post") &&
+    text(t["site_id"]) &&
+    text(t["post_id"]) &&
+    text(t["draft_version"])
+  );
+}
+
+function kindOf(target: unknown): unknown {
+  return typeof target === "object" && target !== null && "kind" in target
+    ? target.kind
+    : undefined;
+}
+
+/** What a target is, as label and text; a URL is text here, never a link. */
+export function describeTarget(target: ReceiptTarget): readonly (readonly [string, string])[] {
+  if (!targetKnown(target))
+    return [["Target", `unknown target kind ${JSON.stringify(kindOf(target))}: not shown`]];
+  if (target.kind === "generic")
+    return [
+      ["Target", target.host ?? "not reported"],
+      ...(target.url === undefined ? [] : ([["URL", target.url]] as const)),
+    ];
+  return [
+    ["Site", target.site_id],
+    ["Post", target.post_id],
+    ["Draft version", target.draft_version],
+  ];
+}
 export type DecisionRequest = Schemas["DecisionRequest"];
 export type DecisionResponse = Schemas["DecisionResponse"];
 export type CancelActionResponse = Schemas["CancelActionResponse"];
@@ -84,3 +187,13 @@ export function createLevyrailApi(client: ApiClient): LevyrailApi {
       ),
   };
 }
+
+type MustHold<T extends true> = T;
+/**
+ * Compile-time only (no runtime): the V1 shapes of the OpenAPI document (api-spec §4.9) are what
+ * the screens accept, so the flip of `getAction` / `getActionReceipt` to V1 needs no screen change.
+ */
+export type GeneratedV1Fits = [
+  MustHold<[Schemas["ActionStatusV1"]] extends [ActionStatus] ? true : false>,
+  MustHold<[Schemas["ActionReceiptV1"]] extends [ActionReceipt] ? true : false>,
+];

@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { CostTable } from "./CostTable.js";
+import {
+  approverLabel,
+  evidenceLabel,
+  modeLabel,
+  verificationLabel,
+  verifiedHolds,
+} from "./evidence.js";
+import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -12,13 +20,16 @@ type State =
   | { readonly kind: "failed" }
   | { readonly kind: "ready"; readonly receipt: Receipt };
 
-const NOT_REPORTED = "not reported";
-/** Only `verified` reads as verified (hard rule 6); anything unknown is shown as it came. */
-const EVIDENCE: Readonly<Record<string, string>> = {
-  verified: "Verified: Levyrail read the result itself and stored the evidence",
-  observed: "Observed: Levyrail saw the outcome of its own call; no independent check",
-  self_reported: "Self-reported by the customer: not checked by Levyrail",
-};
+/** The receipt keeps its one "Target" row for a site and post (as merged); other targets as described. */
+function receiptTargetRows(
+  target: ActionReceipt["target"],
+): readonly (readonly [string, string])[] {
+  const rows = describeTarget(target);
+  const [site, post, draft] = rows;
+  return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
+    ? [["Target", `site ${site[1]}, post ${post[1]}, draft version ${draft[1]}`]]
+    : rows;
+}
 
 /**
  * Private receipt (spec LEV-005 §3.1): authorization, execution, verification and cost are four
@@ -73,21 +84,12 @@ export function ReceiptPage({
   // VERIFIED rests on the stored evidence behind it (hard rule 6): the receipt must carry results
   // and every one must pass; otherwise the page says UNKNOWN and why.
   const { results } = verification;
-  const evidenced = results.length > 0 && results.every((r) => r.result === "pass");
-  const verificationShown =
-    verification.status === "VERIFIED" && !evidenced
-      ? "UNKNOWN (the receipt says VERIFIED but does not carry passing evidence for every check)"
-      : verification.status;
+  const verificationShown = verificationLabel(verification.status, results);
   // `verified` is a statement about an executed effect with evidence (ADR-007 §2.8).
-  const verifiedHolds = verificationShown === "VERIFIED" && execution.status === "SUCCEEDED";
-  const levelShown =
-    level === undefined
-      ? NOT_REPORTED
-      : level === null
-        ? "None yet"
-        : level === "verified" && !verifiedHolds
-          ? "Claimed, but this receipt does not carry a succeeded execution with passing evidence: treat as unconfirmed"
-          : (EVIDENCE[level] ?? `${level} (not a level this page knows; treat as unconfirmed)`);
+  const levelShown = evidenceLabel(
+    level,
+    verifiedHolds(execution.status, verification.status, results),
+  );
   return (
     <article>
       <h1>Receipt</h1>
@@ -96,16 +98,17 @@ export function ReceiptPage({
       </p>
       <dl>
         <dt>Execution mode</dt>
-        <dd>{receipt.execution_mode ?? NOT_REPORTED}</dd>
+        <dd>{modeLabel(receipt.execution_mode)}</dd>
         <dt>Evidence level</dt>
         <dd>{levelShown}</dd>
         <dt>Workflow</dt>
-        <dd>{receipt.workflow_id}</dd>
-        <dt>Target</dt>
-        <dd>
-          site {receipt.target.site_id}, post {receipt.target.post_id}, draft version{" "}
-          {receipt.target.draft_version}
-        </dd>
+        <dd>{receipt.workflow_id ?? "none"}</dd>
+        {receiptTargetRows(receipt.target).map(([label, text]) => (
+          <Fragment key={label}>
+            <dt>{label}</dt>
+            <dd>{text}</dd>
+          </Fragment>
+        ))}
       </dl>
 
       <section aria-label="Authorization">
@@ -113,7 +116,8 @@ export function ReceiptPage({
         <p>{authorization.status}</p>
         {authorization.approval !== null && (
           <p>
-            {authorization.approval.decision} by {authorization.approval.approver.display_name} at{" "}
+            {authorization.approval.decision} by{" "}
+            {approverLabel(authorization.approval.approver.display_name)} at{" "}
             {authorization.approval.decided_at}, on snapshot {authorization.approval.snapshot_hash}
           </p>
         )}
