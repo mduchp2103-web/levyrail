@@ -36,3 +36,22 @@ export function verifiedHolds(
 export function evidenced(results: readonly { readonly result: string }[]): boolean {
   return results.length > 0 && results.every((r) => r.result === "pass");
 }
+
+/**
+ * How the verification axis reads (hard rule 6): VERIFIED needs passing stored evidence behind it;
+ * a VERIFIED without it is UNKNOWN. Both the action page and the receipt page use this one rule.
+ */
+export function verificationLabel(
+  status: string,
+  results: readonly { readonly result: string }[],
+): string {
+  return status === "VERIFIED" && !evidenced(results)
+    ? "UNKNOWN (the receipt says VERIFIED but does not carry passing evidence for every check)"
+    : status;
+}
+
+/** An execution mode as it reads on a screen: only the two modes of api-spec §4.9 are known. */
+export function modeLabel(mode: string | undefined): string {
+  if (mode === undefined) return NOT_REPORTED;
+  return mode === "managed" || mode === "delegated" ? mode : `${mode} (not a mode this page knows)`;
+}

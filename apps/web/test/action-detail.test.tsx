@@ -290,4 +290,29 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
       else expect(shown).toMatch(text);
     },
   );
+
+  // Hard rule 6: the Verification row says VERIFIED only when the receipt of the same load carries
+  // passing evidence; otherwise it reads as the receipt page reads it (independent review).
+  it.each([
+    ["VERIFIED", [passing], "VERIFIED"],
+    ["VERIFIED", [], /^UNKNOWN \(.*does not carry passing evidence/],
+    ["VERIFIED", [passing, failing], /^UNKNOWN \(.*does not carry passing evidence/],
+    ["NOT_CHECKED", [], "NOT_CHECKED"],
+  ])("the Verification row with %s and %j as evidence", async (verification, results, text) => {
+    const { api } = setup((real) => ({
+      getAction: async (id) => {
+        const s = await real.getAction(id);
+        return { ...s, status: { ...s.status, execution: "SUCCEEDED", verification } };
+      },
+      getActionReceipt: async (id) => {
+        const r = await real.getActionReceipt(id);
+        return { ...r, verification: { ...r.verification, results } };
+      },
+    }));
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("Winter opening hours");
+    const shown = term("Verification") ?? "";
+    if (typeof text === "string") expect(shown).toBe(text);
+    else expect(shown).toMatch(text);
+  });
 });
