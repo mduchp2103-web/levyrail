@@ -290,6 +290,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../actions-core
       '@levyrail/assets':
         specifier: workspace:*
         version: link:../assets

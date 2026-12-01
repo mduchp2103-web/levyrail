@@ -45,11 +45,18 @@ action that is not `REQUIRE_APPROVAL`, a version that is not the org's current o
 - `estimate`: `{ state: "not_applicable", note: "no_per_publish_fee" }` (the adapter's answer,
   §6.1 of the LEV-013 spec). An `estimated_cost` condition therefore cannot be evaluated for
   this type and is read against the caller.
-- `now`: **the database clock** of the propose transaction (`select now()`), not the API
-  server's clock and not a request field.
+- `now`: **the database clock at the decision** (`clock_timestamp()`, read as a number so the
+  session's DateStyle and TimeZone cannot change it), not the API server's clock and not a
+  request field. Not `now()`: that is the start of the request's transaction, which begins
+  before the CMS read and can lag by its latency.
 - `target`: `{ host, url }` of the **stored site's base URL** (`cms_sites.base_url` of the
   workflow's site, which the snapshot names by `site_id`). See §6, interpretation 1. A base URL
   the evaluator cannot use is "cannot evaluate" there (against the caller), never an error here.
+  This is safe because a site row cannot change after a proposal: `cms_sites` is append-only
+  (0013) and the runtime role has no UPDATE on it, so a host-based `ALLOW` cannot be laundered
+  by editing the site. **If sites ever become editable, an edit of the base URL must
+  invalidate that site's actions that are not yet dispatched**, as hard rule 4 does for a
+  changed target (C4, review of #456).
 
 ## 3. The answer to the agent
 
@@ -70,6 +77,10 @@ the org's newest at that moment (SQLSTATE `23514`). The propose code then **re-r
 and decides again, once**, in a fresh savepoint; a second refusal is answered
 `409 policy_changed` (retryable). Never a silent fallback to the older version, and never an
 insert without a version.
+
+"Current" is measured at the insert: a publish that has not committed when the insert's check
+reads the head does not count, so an action may commit with version N a moment after N+1 has
+committed. The action names the version that decided it either way (ADR-008 §2.4).
 
 ## 5. Tests
 

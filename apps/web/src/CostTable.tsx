@@ -1,8 +1,6 @@
-import type { ActionReceipt } from "./levyrail-api.js";
+import type { ReceiptCost } from "./levyrail-api.js";
 import { formatMicros } from "./money.js";
-import type { CostValues, Exact, ReceiptAmount } from "./planned.js";
-
-type Cost = ActionReceipt["cost"];
+import type { Exact, ReceiptAmount } from "./planned.js";
 
 const NOT_REPORTED = "not reported";
 const BASIS: Readonly<Record<string, string>> = {
@@ -57,8 +55,8 @@ function Amount({ value, currency }: { value: ReceiptAmount | undefined; currenc
  * are never merged (hard rule 7); "best known" is the server's own `amount` (reconciled, else
  * metered, else pending). Nothing is added up here: the total is the server's.
  */
-export function CostTable({ cost }: { cost: Cost }) {
-  const total: Cost["total"] & { readonly exact?: Exact } = cost.total;
+export function CostTable({ cost }: { cost: ReceiptCost }) {
+  const { total } = cost;
   return (
     <section aria-label="Cost">
       <h2>Cost</h2>
@@ -75,7 +73,7 @@ export function CostTable({ cost }: { cost: Cost }) {
           </tr>
         </thead>
         <tbody>
-          {cost.lines.map((line: Cost["lines"][number] & CostValues, i) => (
+          {cost.lines.map((line, i) => (
             <tr key={i}>
               <td>{line.kind}</td>
               <td>{line.cost_status}</td>
