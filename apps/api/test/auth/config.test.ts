@@ -236,7 +236,14 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
         URL_,
       ).signIn?.freeBudgetMicros,
     ).toBe(900_719_925_474_099n);
+    // The verify route's own per-IP hourly limit (ADR-005 §2.5): 30 unless set.
+    expect(loadAuthConfig(DEV, "development", URL_).limits.verifyIpPerHour).toBe(30);
+    expect(
+      loadAuthConfig({ ...DEV, LEVYRAIL_RL_VERIFY_IP_PER_HOUR: "7" }, "development", URL_).limits
+        .verifyIpPerHour,
+    ).toBe(7);
     refusedAll([
+      [{ ...DEV, LEVYRAIL_RL_VERIFY_IP_PER_HOUR: "0" }, /LEVYRAIL_RL_VERIFY_IP_PER_HOUR/],
       [{ ...DEV, LEVYRAIL_SIGNUPS_PER_IP_DAY: "0" }, /LEVYRAIL_SIGNUPS_PER_IP_DAY/],
       [{ ...DEV, LEVYRAIL_SIGNUPS_PER_IP_DAY: "-1" }, /LEVYRAIL_SIGNUPS_PER_IP_DAY/],
       [{ ...DEV, LEVYRAIL_SIGNUPS_PER_IP_DAY: "2.5" }, /LEVYRAIL_SIGNUPS_PER_IP_DAY/],

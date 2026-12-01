@@ -54,6 +54,8 @@ export interface AuthConfig {
     /** `LEVYRAIL_RL_KEY_PER_MIN` (ADR-005 §2.5): requests per API key or per session. */
     readonly keyPerMinute: number;
     readonly magicLinkIpPerHour: number;
+    /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (ADR-005 §2.5, default 30): sign-in verifications per client per hour. */
+    readonly verifyIpPerHour: number;
     /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org. */
     readonly maxLiveKeys: number;
   };
@@ -280,6 +282,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
       keyPerMinute: int(env, "LEVYRAIL_RL_KEY_PER_MIN", 60, 1, 100_000),
       magicLinkIpPerHour: int(env, "LEVYRAIL_RL_MAGIC_IP_PER_HOUR", 10, 1, 100_000),
+      verifyIpPerHour: int(env, "LEVYRAIL_RL_VERIFY_IP_PER_HOUR", 30, 1, 100_000),
       maxLiveKeys: int(env, "LEVYRAIL_FREE_MAX_KEYS", 10, 1, 1000),
     },
   };
