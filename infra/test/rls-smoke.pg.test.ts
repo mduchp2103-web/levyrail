@@ -4,6 +4,7 @@
 // Each case breaks one thing as a superuser, expects the script to say which check failed (a
 // finding names a table or a check, never a row), undoes it, and expects green again. Two tenants
 // and two sites are seeded (rule 16).
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -11,7 +12,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMigrateConfig } from "../../apps/migrate/src/config.js";
 import { runMigrations } from "../../apps/migrate/src/main.js";
-import { rlsSmoke } from "../checks/rls-smoke.js";
+import { APPEND_ONLY_REVIEWED, main as rlsMain, rlsSmoke } from "../checks/rls-smoke.js";
 import { parseManifest, seed } from "../seed/seed.js";
 
 const adminUrl = process.env.DATABASE_URL;
@@ -20,6 +21,7 @@ if (adminUrl === undefined && process.env.CI !== undefined)
 const suffix = randomBytes(5).toString("hex");
 const dbName = `levyrail_rls_${suffix}`;
 const runtimeRole = `levyrail_rl_${suffix}`;
+const runtimePassword = `rt-${randomBytes(12).toString("hex")}`;
 const urlFor = (database: string) => {
   const u = new URL(adminUrl ?? "postgres://x@localhost/x");
   u.pathname = `/${database}`;
@@ -35,19 +37,36 @@ async function on<T>(url: string, f: (c: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 const superuser = <T>(f: (c: pg.Client) => Promise<T>) => on(urlFor(dbName), f);
-/** The script's session: a pooled runtime session runs as `levyrail_app`. */
-const asRuntime = <T>(f: (c: pg.Client) => Promise<T>) =>
-  on(urlFor(dbName), async (c) => {
-    await c.query("set role levyrail_app");
-    return f(c);
-  });
+/** The script's session: the runtime login role itself, which switches to `levyrail_app` at login. */
+const runtimeUrl = () => {
+  const u = new URL(urlFor(dbName));
+  u.username = runtimeRole;
+  u.password = runtimePassword;
+  return u.toString();
+};
+const asRuntime = <T>(f: (c: pg.Client) => Promise<T>) => on(runtimeUrl(), f);
 
-const manifest = parseManifest(
+// demo.json has one site (the second tenant has none); rule 16 needs two sites in two tenants, so
+// the test gives the second tenant a site of its own.
+const demo = JSON.parse(
   readFileSync(resolve(import.meta.dirname, "../seed/demo.json"), "utf8"),
-);
+) as { tenants: { key: string; sites: unknown[] }[] };
+const sampleTenant = demo.tenants.find((t) => t.key === "sample");
+if (sampleTenant === undefined) throw new Error("demo.json has no sample tenant");
+sampleTenant.sites = [
+  {
+    key: "blog",
+    urlEnv: "LEVYRAIL_DEMO_SAMPLE_URL",
+    draftsEnv: "LEVYRAIL_DEMO_SAMPLE_DRAFTS",
+    credentialRef: "WP_SAMPLE_BLOG",
+  },
+];
+const manifest = parseManifest(JSON.stringify(demo));
 const env = {
   LEVYRAIL_DEMO_BLOG_URL: "https://blog.demo.example.test",
   LEVYRAIL_DEMO_BLOG_DRAFTS: "101,102",
+  LEVYRAIL_DEMO_SAMPLE_URL: "https://sample.demo.example.test",
+  LEVYRAIL_DEMO_SAMPLE_DRAFTS: "201",
 };
 const smoke = (m = manifest) => asRuntime((c) => rlsSmoke(c, m));
 const failures = (r: { ok: boolean; check: string; detail: string }[]) =>
@@ -66,7 +85,7 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         LEVYRAIL_ENV: "production",
         MIGRATION_DATABASE_URL: urlFor(dbName),
         LEVYRAIL_RUNTIME_ROLE: runtimeRole,
-        LEVYRAIL_RUNTIME_ROLE_PASSWORD: `rt-${randomBytes(12).toString("hex")}`,
+        LEVYRAIL_RUNTIME_ROLE_PASSWORD: runtimePassword,
       }),
     );
     await superuser((c) => seed(c, manifest, env));
@@ -170,6 +189,56 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         `drop policy zz_open on ${table}`,
         new RegExp(`policy zz_open on ${table} has a shape that was not reviewed`),
       );
+  });
+
+  it("both tenants own a site, so a leak of cms_sites is seen from either side", async () => {
+    const n = await superuser(
+      async (c) =>
+        (await c.query<{ n: string }>("select count(distinct org_id)::text as n from cms_sites"))
+          .rows[0]?.n,
+    );
+    expect(n).toBe("2");
+  });
+
+  it("a session whose login is a superuser that only switched role is a finding (session_user, not only current_user)", async () => {
+    const r = await on(urlFor(dbName), async (c) => {
+      await c.query("set role levyrail_app");
+      return rlsSmoke(c, manifest);
+    });
+    expect(failures(r).join("\n")).toMatch(/session role: .*login/);
+  });
+
+  it("a COLUMN-level grant on a table without row-level security is a finding (has_table_privilege would not see it)", async () => {
+    await breaks(
+      "create table zz_col (id int, org_id uuid); grant select (org_id) on zz_col to levyrail_app",
+      "drop table zz_col",
+      /zz_col has no row-level security/,
+    );
+  });
+
+  it("a column-level UPDATE grant on an append-only table is a finding", async () => {
+    await breaks(
+      "grant update (reason) on kill_switches to levyrail_app",
+      "revoke update (reason) on kill_switches from levyrail_app",
+      /append-only kill_switches: .*UPDATE, DELETE or TRUNCATE/,
+    );
+  });
+
+  it("every append-only table the catalog finds is on the reviewed list, and the other way round", async () => {
+    const r = await smoke();
+    const seen = r
+      .map((f) => /^append-only (\w+)$/.exec(f.check)?.[1])
+      .filter((x): x is string => x !== undefined)
+      .sort();
+    expect(seen).toEqual([...APPEND_ONLY_REVIEWED].sort());
+  });
+
+  it("a parent-following policy whose parent has no row-level security is not reviewed", async () => {
+    await breaks(
+      "alter table parties disable row level security",
+      "alter table parties enable row level security",
+      /has a shape that was not reviewed/,
+    );
   });
 
   it("the kill-switch read policy (migration 0037) is reviewed as exactly 'not global, and of a visible org'", async () => {
@@ -327,5 +396,37 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
       "revoke update on observations from levyrail_app",
       /append-only.*observations/,
     );
+  });
+});
+
+describe("rls-smoke entry point (no PostgreSQL needed)", () => {
+  it("needs the runtime URL, refuses the migration URL", async () => {
+    expect((await rlsMain({})).code).toBe(2);
+    expect((await rlsMain({ DATABASE_URL: "" })).code).toBe(2);
+    const both = await rlsMain({
+      DATABASE_URL: "postgres://u:p@127.0.0.1:1/d",
+      MIGRATION_DATABASE_URL: "postgres://o:p@127.0.0.1:1/d",
+    });
+    expect(both.code).toBe(2);
+    expect(both.lines.join("\n")).toMatch(/MIGRATION_DATABASE_URL is set/);
+  });
+
+  it("a connection that cannot be made prints a fixed line and no host, user or password, exit 1", () => {
+    const r = spawnSync(
+      process.execPath,
+      ["--import", "tsx", resolve(import.meta.dirname, "../checks/rls-smoke.ts")],
+      {
+        encoding: "utf8",
+        cwd: resolve(import.meta.dirname, ".."),
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: process.env.HOME ?? "/",
+          DATABASE_URL: "postgres://canary-user:canary-password@127.0.0.1:1/canary-db",
+        },
+      },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr.trim()).toBe("rls-smoke: stopped (details withheld)");
+    expect(r.stdout + r.stderr).not.toMatch(/canary|127\.0\.0\.1/);
   });
 });

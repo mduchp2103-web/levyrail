@@ -24,17 +24,19 @@ export interface Finding {
 }
 
 /**
- * Tables that had the UPDATE/DELETE row trigger of `reject_append_only_change()` on 30/11/2026
- * (migration 0044 and earlier). A listed table that has lost it is a finding; a table that has it
- * and is not listed is checked as long as it keeps it (a new one is added here by review).
+ * Tables that had the UPDATE/DELETE row trigger of `reject_append_only_change()` on 1/12/2026
+ * (migration 0038 and earlier). A listed table that has lost it is a finding; a table that has it
+ * and is not listed is checked as long as it keeps it, and the test fails until a new one is added
+ * here by review (it compares this list with what the catalog holds).
  */
-const APPEND_ONLY_REVIEWED = [
+export const APPEND_ONLY_REVIEWED = [
   "action_agents",
   "action_events",
   "action_snapshots",
   "allocations",
   "api_key_events",
   "approvals",
+  "auth_events",
   "cms_sites",
   "cost_entries",
   "cost_events",
@@ -42,6 +44,8 @@ const APPEND_ONLY_REVIEWED = [
   "facts_snapshots",
   "inbox_events",
   "inbox_processing",
+  "kill_switch_locks",
+  "kill_switches",
   "ledger_entries",
   "legal_holds",
   "model_limits",
@@ -53,6 +57,7 @@ const APPEND_ONLY_REVIEWED = [
   "payouts",
   "pii_erasure_log",
   "pii_values",
+  "policies",
   "price_tiers",
   "price_versions",
   "publish_attempts",
@@ -132,22 +137,37 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   const add = (ok: boolean, check: string, detail: string) => out.push({ ok, check, detail });
 
   // 1. the session is the tenant role: not a superuser, no BYPASSRLS, not the table owner.
-  const who = await c.query<{ u: string; s: boolean; b: boolean; owns: string }>(
+  const who = await c.query<{
+    u: string;
+    s: boolean;
+    b: boolean;
+    owns: string;
+    ls: boolean;
+    lb: boolean;
+    login: string;
+  }>(
     `select current_user::text as u, r.rolsuper as s, r.rolbypassrls as b,
-            (select count(*) from pg_class where relowner = r.oid and relnamespace = 'public'::regnamespace)::text as owns
-       from pg_roles r where r.rolname = current_user`,
+            (select count(*) from pg_class where relowner = r.oid and relnamespace = 'public'::regnamespace)::text as owns,
+            l.rolsuper as ls, l.rolbypassrls as lb, session_user::text as login
+       from pg_roles r, pg_roles l where r.rolname = current_user and l.rolname = session_user`,
   );
   const w = who.rows[0];
   const sessionOk = w?.u === "levyrail_app" && !w.s && !w.b && w.owns === "0";
+  // The login role is what really connected: a superuser or BYPASSRLS login that only switched to
+  // levyrail_app (SET ROLE) is not the runtime URL, and could switch back.
+  const loginOk = w !== undefined && !w.ls && !w.lb;
   add(
-    sessionOk,
+    sessionOk && loginOk,
     "session role",
-    sessionOk
-      ? "levyrail_app, no SUPERUSER or BYPASSRLS, owns no table"
-      : "the session is not the plain tenant role levyrail_app (DATABASE_URL must be the runtime URL)",
+    sessionOk && loginOk
+      ? "levyrail_app, no SUPERUSER or BYPASSRLS (also of the login), owns no table"
+      : !loginOk
+        ? "the login of the session is a SUPERUSER or has BYPASSRLS (DATABASE_URL must be the runtime login, not a privileged one that switched role)"
+        : "the session is not the plain tenant role levyrail_app (DATABASE_URL must be the runtime URL)",
   );
 
-  // 2. tenant tables: every table of schema public the role can use. Row-level security must be on,
+  // 2. tenant tables: every table of schema public the role can use (a column-level grant counts; schemas
+  //    other than public are not scanned). Row-level security must be on,
   //    except for the reviewed global tables, whether or not the table has an org_id column (five
   //    tenant tables follow their parent and have none); views run with their owner's rights.
   const tables = await c.query<{
@@ -160,8 +180,9 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
     `select c.relname::text as name,
             exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'org_id'
                       and not a.attisdropped) as has_org,
-            has_table_privilege(c.oid, 'SELECT') as can_select,
-            has_table_privilege(c.oid, 'SELECT, INSERT, UPDATE, DELETE') as can_use,
+            has_any_column_privilege(c.oid, 'SELECT') as can_select,
+            (has_any_column_privilege(c.oid, 'SELECT') or has_any_column_privilege(c.oid, 'INSERT')
+               or has_any_column_privilege(c.oid, 'UPDATE') or has_table_privilege(c.oid, 'DELETE')) as can_use,
             c.relrowsecurity as rls
        from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
         order by 1`,
@@ -181,7 +202,8 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   const views = await c.query<{ name: string }>(
     `select c.relname::text as name from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')
-        and has_table_privilege(c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+        and (has_any_column_privilege(c.oid, 'SELECT') or has_any_column_privilege(c.oid, 'INSERT')
+             or has_any_column_privilege(c.oid, 'UPDATE') or has_table_privilege(c.oid, 'DELETE'))
         and not (c.relkind = 'v' and exists (select 1 from pg_options_to_table(c.reloptions) o
                   where o.option_name = 'security_invoker' and o.option_value in ('true', 'on', '1', 'yes', 't')))
       order by 1`,
@@ -331,7 +353,7 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
     `select c.relname::text as tbl,
             coalesce(bool_or(full_row and t.tgenabled in ('O', 'A')), false) as rows_ok,
             coalesce(bool_or(is_truncate and t.tgenabled in ('O', 'A')), false) as truncate_ok,
-            has_table_privilege(c.oid, 'UPDATE, DELETE, TRUNCATE') as can_change
+            (has_any_column_privilege(c.oid, 'UPDATE') or has_table_privilege(c.oid, 'DELETE, TRUNCATE')) as can_change
        from pg_trigger t
        join pg_class c on c.oid = t.tgrelid
        join pg_proc p on p.oid = t.tgfoid
