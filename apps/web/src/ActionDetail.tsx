@@ -1,6 +1,12 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
-import { evidenceLabel, modeLabel, verificationLabel, verifiedHolds } from "./evidence.js";
+import {
+  approverLabel,
+  evidenceLabel,
+  modeLabel,
+  verificationLabel,
+  verifiedHolds,
+} from "./evidence.js";
 import { describeTarget, targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
@@ -164,7 +170,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           <>
             <dt>Decision</dt>
             <dd>
-              {approval.decision} by {approval.approver.display_name} at {approval.decided_at}
+              {approval.decision} by {approverLabel(approval.approver.display_name)} at{" "}
+              {approval.decided_at}
             </dd>
           </>
         )}
