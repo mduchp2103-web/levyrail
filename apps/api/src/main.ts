@@ -133,7 +133,8 @@ export function createPool(
  */
 export function createAuthPool(
   config: ApiConfig,
-  auth: SignInConfig,
+  // Only the pool settings: the pool needs none of the sign-up limits (ADR-005a).
+  auth: Omit<SignInConfig, "signupsPerIpDay" | "freeBudgetMicros">,
   log: (line: string) => void = (line) => {
     console.error(line);
   },
