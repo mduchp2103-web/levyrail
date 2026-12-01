@@ -290,14 +290,23 @@ which checks were planned, and the plan has to be what was approved.
   order, without duplicates, each matching `^[a-z][a-z0-9_]{0,63}$`, at most 8. An empty array
   means "this action cannot be verified".
   - `cms_post` rows written by the WordPress path: `{rest_readback, public_url}` from A4.4 on.
-  - **Existing rows and rows that leave it null keep the rule of 0015 unchanged** (null = the
-    two WordPress checks), so no existing row or test changes meaning.
+  - **Existing rows and `cms_post` rows that leave it null keep the rule of 0015 unchanged**
+    (null = the two WordPress checks), so no existing row or test changes meaning.
+  - **For any other target kind a null plan is an empty plan** (C4 review of #347): a generic
+    action is verified by its own plan only, never by rows that carry the WordPress check
+    names.
 - `check_verification_event` (replaced, same error texts for the cases 0015 knew):
-  - `VERIFIED`: every planned check has a `pass` row of this verify job, no row of the job is
-    `fail`, and the plan is not empty. An action with an empty plan can never be `VERIFIED`.
+  - **An empty plan takes no verification event at all** (`VERIFIED`, `FAILED` and `UNKNOWN` are
+    all refused): verification stays `NOT_CHECKED` (ADR-006 §2.6), so a receipt never says
+    "checked" for an action with nothing to check.
+  - `VERIFIED`: every planned check has a `pass` row of this verify job, **no row of a planned
+    check is anything but `pass`** (a `pass` and an `unknown` row of one check is not verified),
+    and no row of the job is `fail`.
   - `FAILED`: at least one row of the job is `fail` (unchanged).
-  - `UNKNOWN`: no `fail`, and not every planned check passed (unchanged in meaning).
-  - A result row whose check is not in the plan does not count towards `VERIFIED`.
+  - `UNKNOWN`: no `fail`, and `VERIFIED` is not supported (unchanged in meaning).
+  - A result row whose check is not in the plan does not count towards `VERIFIED`; its `fail`
+    still refuses `VERIFIED` and supports `FAILED`.
+  - A check name cannot contain a comma (the format check joins the names).
 - The plan is derived from the snapshot by the adapter at propose and written by the propose
   code; the snapshot hash already binds the declared checks (rule 4), so a plan that names a
   check the snapshot does not declare is the propose code's bug, caught by the route's tests
@@ -351,10 +360,14 @@ cms_reader: CmsReader }`. The site (base URL and `credentialRef`) is read by the
   - `unknown` → `{ kind: "unknown", code: <reason> }`;
   - the writer throws → `{ kind: "unknown", code: "adapter_error" }` (only the writer can prove
     nothing was written; as the worker does today);
-  - a snapshot of another schema or a missing port → `{ kind: "failed", code:
-"adapter_misconfigured" }` **before** any call (nothing was sent, so `failed` is true).
-- **`observe_result(ctx)`** — one `cms_reader.readPost`; it throws → `{ kind: "inconclusive",
-code: "read_failed" }`. Otherwise `present` when the post's status is `publish` and
+  - a snapshot of another schema, a context whose `org_id` is not the snapshot's, a `cms_site`
+    whose id is not the snapshot's `site_id` (or without a base URL or a `credentialRef`), or a
+    missing port → `failed` with code `adapter_misconfigured` **before** any call (nothing was
+    sent, so `failed` is true). One tenant's snapshot is never written to another site,
+    whatever the caller wired (rules 2, 16).
+- **`observe_result(ctx)`** — one `cms_reader.readPost`; it throws → `inconclusive` with code
+  `read_failed`; the misconfigurations listed for `execute` → `inconclusive` with code
+  `adapter_misconfigured` and no read. Otherwise `present` when the post's status is `publish` and
   `cmsContentHash(title, content)` equals the snapshot's, else `not_seen`. Evidence holds
   `post_id`, `status`, `version`, `content_hash` only: no URL, no text, no header.
 - **`detail` (interface change, additive).** `ExecuteResult` and `ObserveResult` gain an
@@ -378,7 +391,7 @@ Tests (`packages/actions-core/test/cms-publish.test.ts`, fake ports that count c
 4. `execute`: each writer result maps as above with `detail` the writer's own object; the
    writer is called exactly once in every case, with the snapshot's post id, title and content
    and the port's site; a throwing writer → `unknown` / `adapter_error`, one call.
-5. Misconfiguration (other snapshot schema, each port missing) → `failed` /
+5. Misconfiguration (other snapshot schema, another org, another site, each port missing) → `failed` /
    `adapter_misconfigured`, **zero** writer calls.
 6. `observe_result`: present, not seen (other content; status not `publish`), inconclusive
    (reader throws); evidence has exactly the four keys; the reader is called once and the

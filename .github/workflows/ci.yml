@@ -10,10 +10,14 @@ permissions:
   contents: read
   pull-requests: read # the scope step lists the PR's files
 
-# A new push to the same branch (or PR) cancels the run still going for the previous one.
+# A new push to the same PR cancels the run still going for the previous one. A push to main gets
+# a group of its own per commit (founder, issue #278 of 30/11 10:00; review of #463 F1): GitHub
+# keeps only ONE pending run per group and cancels the older pending one, so a shared "main" group
+# would lose the run of a middle commit when merges come close together, and a later docs-only
+# commit would then skip it. Per commit, every merge to main is checked and none is cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # One job, named "check" (the required status check), so a run never bills extra jobs.
@@ -25,62 +29,80 @@ jobs:
       # Type-aware ESLint over the whole monorepo needs more than Node's default ~2 GB heap.
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      # What this run must do (founder decision of 29/11, issue #218):
-      # - heavy=false: every file is docs (docs/**, briefs/**, any *.md); lint, typecheck and
-      #   tests are skipped.
-      # - full=true: a push to main, a file outside the known package folders (root config,
-      #   lockfile, workflows), or any package that is not on the database-free list below.
-      #   Then Postgres starts and every test suite runs, tests/adversarial and tests/critical
-      #   included. This is the default whenever the file list cannot be read.
-      # - full=false: every code file is under a database-free folder. Lint and typecheck still
-      #   cover the whole repository; only the tests of those folders run, without Postgres.
-      # The database-free list holds only folders whose tests never need Postgres and that no
-      # other test imports by path (checked when this list was written; extend it with care).
-      - id: scope
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          full() { echo "heavy=true" >> "$GITHUB_OUTPUT"; echo "full=true" >> "$GITHUB_OUTPUT"; echo "Full run: $1"; exit 0; }
-          if [ "${{ github.event_name }}" = "push" ]; then full "push to main"; fi
-          if ! files=$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename'); then
-            full "the PR's file list could not be read"
-          fi
-          code=$(printf '%s\n' "$files" | grep -Ev '^(docs/|briefs/)|\.md$' | grep -v '^$' || true)
-          if [ -z "$code" ]; then
-            echo "heavy=false" >> "$GITHUB_OUTPUT"
-            echo "Docs-only PR: lint, typecheck and tests skipped."
-            exit 0
-          fi
-          safe='^(apps/web|packages/model-gateway|packages/scenarios|tests/contract)/'
-          other=$(printf '%s\n' "$code" | grep -Ev "$safe" || true)
-          if [ -n "$other" ]; then full "a file outside the database-free folders: $(printf '%s\n' "$other" | head -n 1)"; fi
-          dirs=$(printf '%s\n' "$code" | cut -d/ -f1-2 | sort -u | tr '\n' ' ')
-          echo "heavy=true" >> "$GITHUB_OUTPUT"
-          echo "full=false" >> "$GITHUB_OUTPUT"
-          echo "dirs=$dirs" >> "$GITHUB_OUTPUT"
-          echo "Database-free PR: tests of $dirs only, no Postgres."
-      - if: steps.scope.outputs.heavy == 'true'
-        uses: actions/checkout@v5
-      - if: steps.scope.outputs.heavy == 'true'
-        uses: pnpm/action-setup@v4
-      - if: steps.scope.outputs.heavy == 'true'
-        uses: actions/setup-node@v5
+      # What this run must do (founder, issue #278: 29/11 #218, 30/11 10:00 and 10:10). The file
+      # list is the PR's, or for a push the commits since the previous head of main; the work is
+      # decided by infra/ci/scope.ts (tested in infra/test/ci-scope.test.ts):
+      # - mode=skip: docs only (docs/**, briefs/**, *.md) and no package reads a changed file; lint,
+      #   typecheck and tests are skipped, on a PR and on a push to main alike.
+      # - mode=filtered (PR only): the packages the PR changes and every package that depends on
+      #   them, by package.json and by import path; a change in packages/db, migrations,
+      #   apps/api, apps/worker, apps/migrate or packages/actions-core adds tests/critical and
+      #   tests/adversarial. Lint, typecheck and tests cover those folders only; PostgreSQL starts
+      #   only when one of them needs it.
+      # - mode=full: every non-docs push to main (the safety net of the filter, so a push is never
+      #   cheaper than before), a file outside the package folders (root config, lockfile,
+      #   workflows, this scope), or any failure to read the file list or compute the scope.
+      # - python=true: the Python SDK is checked (ruff, mypy, pytest with coverage) when the PR
+      #   touches sdks/python, the shared test data or the mock API it runs against, the OpenAPI
+      #   document its types are generated from, or this file; and on every non-docs push to main.
+      # No `secrets.*` and no `pull_request_target`: this job runs for PRs (founder, 30/11 10:25).
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm # pnpm store cached between runs
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          list="$RUNNER_TEMP/changed.txt"
+          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+          full() {
+            out mode full; out python true; echo "Full run: $1"; exit 0
+          }
+          if [ "$EVENT" = "push" ]; then
+            case "$BEFORE" in 0000000000000000000000000000000000000000|"") full "no previous head to compare with" ;; esac
+            if ! gh api --paginate "repos/${{ github.repository }}/compare/$BEFORE...$AFTER" --jq '.files[].filename' > "$list"; then
+              full "the push's file list could not be read"
+            fi
+            # compare lists at most 300 files: a longer list may be cut, so it is not trusted
+            if [ "$(wc -l < "$list")" -ge 300 ]; then full "300 files or more in one push"; fi
+          else
+            if ! gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename' > "$list"; then
+              full "the PR's file list could not be read"
+            fi
+          fi
+          if ! node infra/ci/scope.ts "$list" > "$RUNNER_TEMP/scope.txt"; then full "the scope could not be computed"; fi
+          mode=$(sed -n 's/^mode=//p' "$RUNNER_TEMP/scope.txt")
+          reason=$(sed -n 's/^reason=//p' "$RUNNER_TEMP/scope.txt")
+          case "$mode" in skip|full|filtered) ;; *) full "the scope gave no usable answer" ;; esac
+          if [ "$mode" = skip ]; then out mode skip; out python false; echo "Skipped: $reason."; exit 0; fi
+          if [ "$EVENT" = "push" ]; then mode=full; reason="push to main"; fi
+          code=$(grep -Ev '^(docs/|briefs/)|\.md$' "$list" | grep -v '^$' || true)
+          if [ "$EVENT" = "push" ] || printf '%s\n' "$code" | grep -Eq '^(sdks/python/|tests/contract/(vectors|mock)/|apps/api/openapi\.json$|\.github/workflows/ci\.yml$)'; then python=true; else python=false; fi
+          out mode "$mode"
+          out python "$python"
+          out check_dirs "$(sed -n 's/^check_dirs=//p' "$RUNNER_TEMP/scope.txt")"
+          out test_dirs "$(sed -n 's/^test_dirs=//p' "$RUNNER_TEMP/scope.txt")"
+          out pg "$([ "$mode" = full ] && echo true || sed -n 's/^needs_pg=//p' "$RUNNER_TEMP/scope.txt")"
+          echo "$mode run ($reason); Python SDK: $python."
       # Postgres 17 for the *.pg.test.ts group, tests/adversarial and tests/critical: started only
-      # on a full run, from an image cached between runs (refreshed every month).
+      # when a package that runs needs it, from an image cached between runs (refreshed every month).
       - id: pgkey
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.pg == 'true'
         run: echo "key=postgres-17-${{ runner.os }}-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
       - id: pgcache
-        if: steps.scope.outputs.full == 'true'
+        if: steps.scope.outputs.pg == 'true'
         uses: actions/cache@v4
         with:
           path: ~/pg-image/postgres-17.tar
           key: ${{ steps.pgkey.outputs.key }}
-      - if: steps.scope.outputs.full == 'true'
+      - if: steps.scope.outputs.pg == 'true'
         run: |
           mkdir -p ~/pg-image
           if [ -f ~/pg-image/postgres-17.tar ]; then
@@ -90,13 +112,30 @@ jobs:
             docker save postgres:17 -o ~/pg-image/postgres-17.tar
           fi
           docker run -d --name postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17 -c max_connections=500
-      - if: steps.scope.outputs.heavy == 'true'
+      - if: steps.scope.outputs.mode != 'skip'
         run: pnpm install --frozen-lockfile
-      - if: steps.scope.outputs.heavy == 'true'
+      - if: steps.scope.outputs.mode == 'full'
         run: pnpm lint
-      - if: steps.scope.outputs.heavy == 'true'
+      - if: steps.scope.outputs.mode == 'filtered' && steps.scope.outputs.check_dirs != ''
+        env:
+          DIRS: ${{ steps.scope.outputs.check_dirs }}
+        # The root `pnpm lint` script sets 8192 itself; the job's 4096 is not enough when a PR
+        # reaches most of the repository (a change in packages/db): ESLint ran out of memory (C1,
+        # #278 of 1/12). `pnpm exec` would put `node-options` of .npmrc (4096) over any env of this
+        # step, so the heap size is written here and the binary is called directly. 16 GB runner.
+        run: |
+          NODE_OPTIONS=--max-old-space-size=8192 ./node_modules/.bin/eslint $DIRS
+          pnpm exec prettier --check .
+      - if: steps.scope.outputs.mode == 'full'
         run: pnpm typecheck
-      - if: steps.scope.outputs.full == 'true'
+      - if: steps.scope.outputs.mode == 'filtered' && steps.scope.outputs.check_dirs != ''
+        env:
+          DIRS: ${{ steps.scope.outputs.check_dirs }}
+        run: |
+          args=()
+          for d in $DIRS; do args+=(--filter "./$d"); done
+          pnpm -r --if-present "${args[@]}" typecheck
+      - if: steps.scope.outputs.pg == 'true'
         run: |
           for i in $(seq 1 60); do docker exec postgres pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
           docker exec postgres pg_isready -U postgres
@@ -104,7 +143,7 @@ jobs:
       # because live code imports them, but their own test suites no longer run in CI.
       # Kept in dependency order on purpose: --no-sort saved ~10% locally but ran the CPU-heavy
       # property tests of packages/db next to other suites and made them time out.
-      - if: steps.scope.outputs.full == 'true'
+      - if: steps.scope.outputs.mode == 'full'
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: >-
@@ -113,10 +152,29 @@ jobs:
           --filter '!@levyrail/quote-service' --filter '!@levyrail/taxid'
           --filter '!@levyrail/fx' --filter '!@levyrail/x402-middleware'
           test
-      - if: steps.scope.outputs.heavy == 'true' && steps.scope.outputs.full == 'false'
+      - if: steps.scope.outputs.mode == 'filtered' && steps.scope.outputs.test_dirs != ''
         env:
-          DIRS: ${{ steps.scope.outputs.dirs }}
+          DIRS: ${{ steps.scope.outputs.test_dirs }}
+          # as in the full step: the real-PostgreSQL test files throw when CI is set and this is not
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: |
           args=()
           for d in $DIRS; do args+=(--filter "./$d"); done
           pnpm -r --if-present "${args[@]}" test
+      # The Python SDK (sdks/python, standard library only; the tools are pinned). Its end-to-end
+      # tests start the mock API with tsx, which the pnpm install above provides. Python 3.10 is the
+      # oldest it supports. Until the folder exists on main there is nothing to check.
+      - if: steps.scope.outputs.python == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - if: steps.scope.outputs.python == 'true'
+        run: |
+          if [ ! -d sdks/python ]; then echo "No Python SDK on this branch: nothing to check."; exit 0; fi
+          python -m pip install --disable-pip-version-check pytest==9.2.0 coverage==7.18.0 mypy==2.4.1 ruff==0.17.6
+          cd sdks/python
+          ruff check .
+          ruff format --check .
+          mypy
+          coverage run -m pytest -q
+          coverage report

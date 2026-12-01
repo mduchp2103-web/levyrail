@@ -1143,7 +1143,20 @@ export const API_KEY_SCOPES = [
   "actions:write",
   "actions:read",
   "approvals:decide",
+  // Policy and kill switch (ADR-008 §2.1, §2.5).
+  "policies:write",
+  "kill_switch:write",
 ] as const;
+/**
+ * Scopes only a person's key may hold (`user_id` set): deciding an approval (ADR-001 §10),
+ * writing a policy and setting a kill switch (ADR-008). An agent must not approve its own
+ * action, rewrite its own policy or clear its own switch.
+ */
+export const PERSON_ONLY_SCOPES = [
+  "approvals:decide",
+  "policies:write",
+  "kill_switch:write",
+] as const satisfies readonly (typeof API_KEY_SCOPES)[number][];
 export const API_KEY_EVENT_KINDS = ["revoked"] as const;
 
 /**
@@ -1181,6 +1194,15 @@ export const apiKeys = pgTable(
     check(
       "api_keys_decide_needs_user",
       sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
+    ),
+    check(
+      "api_keys_person_scopes_need_user",
+      // approvals:decide has its own, older check (api_keys_decide_needs_user).
+      sql`NOT (${t.scopes} && ARRAY[${sql.raw(
+        PERSON_ONLY_SCOPES.filter((s) => s !== "approvals:decide")
+          .map((s) => `'${s}'`)
+          .join(", "),
+      )}]::text[]) OR ${t.userId} IS NOT NULL`,
     ),
     check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),
@@ -1797,6 +1819,12 @@ export const actions = pgTable(
      */
     policyVersion: integer("policy_version"),
     policyDecision: text("policy_decision").notNull().default("REQUIRE_APPROVAL"),
+    /**
+     * The checks of the adapter's verification plan for the approved snapshot (LEV-013 §5a), in
+     * order. Set at insert, never changed. Empty: this action cannot be verified. Null: the
+     * rule of 0015 (the two WordPress checks), which is every row from before this column.
+     */
+    plannedChecks: text("planned_checks").array(),
     // The four CMS columns are set for `cms_post` and null for `generic`.
     siteId: uuid("site_id").references(() => cmsSites.id),
     postId: text("post_id"),
@@ -1820,6 +1848,16 @@ export const actions = pgTable(
     oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
     oneOf("actions", t.evidenceLevel, "evidence_level", EVIDENCE_LEVELS),
     oneOf("actions", t.policyDecision, "policy_decision", POLICY_DECISIONS),
+    // At most 8 names, each a check name (ADR-006 §2.6), no NULL element. Duplicates are
+    // refused by the insert trigger (a CHECK cannot count distinct elements).
+    check(
+      "actions_planned_checks_valid",
+      sql`${t.plannedChecks} IS NULL OR (cardinality(${t.plannedChecks}) <= 8
+        AND array_position(${t.plannedChecks}, NULL) IS NULL
+        AND strpos(array_to_string(${t.plannedChecks}, '|'), ',') = 0
+        AND (cardinality(${t.plannedChecks}) = 0
+          OR array_to_string(${t.plannedChecks}, ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))`,
+    ),
     // An ALLOW or DENY always names the version that produced it.
     check(
       "actions_policy_decision_needs_version",

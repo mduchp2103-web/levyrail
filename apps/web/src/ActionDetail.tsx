@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { evidenceLabel, modeLabel, verificationLabel, verifiedHolds } from "./evidence.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
+import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval">;
@@ -113,8 +115,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const { snapshot, target, authorization } = receipt;
   // Two answers, one action: if they disagree it changed between the reads.
   const consistent =
-    status.snapshot_hash === snapshot.hash && status.status.authorization === authorization.status;
+    status.snapshot_hash === snapshot.hash &&
+    status.status.authorization === authorization.status &&
+    status.status.execution === receipt.execution.status &&
+    status.status.verification === receipt.verification.status;
   const approval = authorization.approval;
+  const more: ActionStatus & StatusAdditions = status;
   return (
     <article>
       <h1>{receipt.type}</h1>
@@ -133,7 +139,21 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <dt>Execution</dt>
         <dd>{status.status.execution}</dd>
         <dt>Verification</dt>
-        <dd>{status.status.verification}</dd>
+        <dd>{verificationLabel(status.status.verification, receipt.verification.results)}</dd>
+        <dt>Execution mode</dt>
+        <dd>{modeLabel(more.execution_mode)}</dd>
+        <dt>Evidence level</dt>
+        <dd>
+          {evidenceLabel(
+            more.evidence_level,
+            // The receipt of the same load carries the evidence; without it "verified" does not hold.
+            verifiedHolds(
+              status.status.execution,
+              status.status.verification,
+              receipt.verification.results,
+            ),
+          )}
+        </dd>
         <dt>Offer ends</dt>
         <dd>{authorization.expires_at}</dd>
         {approval !== null && (
@@ -147,6 +167,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       </dl>
       <h2>Proposed content</h2>
       <Content value={snapshot.content} />
+      <p>
+        <Link to={`/actions/${encodeURIComponent(id)}/receipt`}>Receipt</Link>
+      </p>
       {!consistent && (
         <p role="alert">
           This action changed while it was loading.{" "}
