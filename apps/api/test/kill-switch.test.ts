@@ -51,7 +51,7 @@ const status = async (key: string) => {
 /** An API key row of the org (an agent key), as a target of a key switch. */
 async function agentKeyId(o: Org): Promise<string> {
   const key = await t.agentKey(o);
-  const prefix = key.slice(0, key.lastIndexOf("_"));
+  const prefix = /^(lr_(?:test|live)_[0-9a-z]{8})_/.exec(key)?.[1] ?? "";
   const [row] = await t.db
     .select({ id: apiKeys.id })
     .from(apiKeys)

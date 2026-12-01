@@ -1,0 +1,99 @@
+// The kill switch of an org and of its keys (docs/api-spec-v1.md §4.6; ADR-008 §2.5; docs/lev-012/
+// spec.md §5.1). A person sets it; any credential of the org reads it. The org and the user come
+// from the credential, never from the body (hard rule 2).
+import {
+  KillSwitchStatus,
+  SetKillSwitchRequest,
+  type KillSwitchRecord,
+} from "@levyrail/contracts/api";
+import {
+  ActionError,
+  KILL_SWITCH_WAIT_MS,
+  KillSwitchBusy,
+  KillSwitchInvalid,
+  readKillSwitchStatus,
+  setKillSwitch,
+  withOrgSnapshot,
+} from "@levyrail/db";
+import type { Hono } from "hono";
+import { type Env, requireScope } from "../auth.js";
+import type { ApiDeps } from "../deps.js";
+import { problemResponse } from "../problems.js";
+import { notFound, parseBody } from "./actions.js";
+
+/** The setter must answer `kill_switch_busy` before the request's own budget ends (503 either way, but this one says nothing was switched). */
+const MARGIN_MS = 2_000;
+const MIN_WAIT_MS = 500;
+
+export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
+  const now = () => (deps.now ?? (() => new Date()))();
+  const budget = deps.timeoutMs ?? 10_000;
+  const waitMs = Math.min(
+    deps.killSwitchWaitMs ?? KILL_SWITCH_WAIT_MS,
+    Math.max(MIN_WAIT_MS, budget - MARGIN_MS),
+  );
+
+  app.get("/v1/kill-switch", requireScope(deps, "actions:read"), async (c) => {
+    const key = c.get("auth");
+    const read = await withOrgSnapshot(deps.db, key.orgId, (tx) =>
+      readKillSwitchStatus(tx, key.orgId),
+    );
+    const out = KillSwitchStatus.safeParse({
+      org: { state: read.org.state, since: read.org.since?.toISOString() ?? null },
+      api_keys: read.apiKeys.map((k) => ({
+        api_key_id: k.apiKeyId,
+        state: k.state,
+        since: k.since.toISOString(),
+      })),
+      global: read.global,
+    });
+    // The answer must match its contract: a mismatch is an error, never a wrong body.
+    if (!out.success) throw new Error("kill switch status does not match its contract");
+    return c.json(out.data, 200);
+  });
+
+  app.post("/v1/kill-switch", requireScope(deps, "kill_switch:write"), async (c) => {
+    const key = c.get("auth");
+    // A person sets it (ADR-008 §2.5): a credential with no user is refused, whatever its scopes.
+    if (key.userId === undefined)
+      return problemResponse(c, "wrong_principal_kind", { detail: "needs a person's credential" });
+    const body = await parseBody(c, SetKillSwitchRequest);
+    if (body instanceof Response) return body;
+    try {
+      const row = await setKillSwitch(deps.db, key.orgId, {
+        userId: key.userId,
+        scope: body.scope,
+        apiKeyId: body.scope === "api_key" ? (body.api_key_id ?? null) : null,
+        state: body.state,
+        reason: body.reason,
+        waitMs,
+      });
+      // A switch that was never set and stays off has no row: nothing was stored, and the answer
+      // says what was asked (docs/api-spec-v1.md §4.6, to be confirmed by C3 on this PR).
+      const record: KillSwitchRecord =
+        row === null
+          ? {
+              scope: body.scope,
+              api_key_id: body.scope === "api_key" ? (body.api_key_id ?? null) : null,
+              state: body.state,
+              reason: body.reason,
+              occurred_at: now().toISOString(),
+            }
+          : {
+              scope: row.scope,
+              api_key_id: row.apiKeyId,
+              state: row.state,
+              reason: row.reason,
+              occurred_at: row.occurredAt.toISOString(),
+            };
+      return c.json(record, row === null ? 200 : 201);
+    } catch (e) {
+      if (e instanceof KillSwitchBusy) return problemResponse(c, "kill_switch_busy");
+      if (e instanceof KillSwitchInvalid)
+        return problemResponse(c, "validation_failed", { detail: "the reason is refused" });
+      // An unknown key and another org's key are the same generic 404 (§1.4).
+      if (e instanceof ActionError && e.code === "not_found") return notFound();
+      throw e;
+    }
+  });
+}

@@ -40,6 +40,8 @@ export interface ApiDeps {
   readonly readyCacheMs?: number;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
+  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS; default 20 000, held below the request budget). */
+  readonly killSwitchWaitMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
   /**
    * Reads CMS posts for the action routes (draft check at proposal). Resolves each site's
