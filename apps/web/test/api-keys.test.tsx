@@ -46,7 +46,7 @@ describe("API keys (ADR-005 §2.9)", () => {
     const { api, creates } = setup();
     render(<ApiKeys api={api} />);
     await screen.findByText("No keys yet.");
-    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "my-agent" } });
+    fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: " my-agent " } });
     create();
     const secret = (await screen.findByTestId("new-key")).textContent;
     expect(secret).toMatch(/^lr_test_[0-9a-z]{8}_.{43}$/);
