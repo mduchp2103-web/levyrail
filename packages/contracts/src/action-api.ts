@@ -79,7 +79,7 @@ export const DecisionResponse = z
     action_id: Uuid,
     decision: z.enum(["approve", "reject"]),
     snapshot_hash: Hash,
-    approver: z.object({ user_id: Uuid, display_name: z.string() }).strict(),
+    approver: z.object({ user_id: Uuid, display_name: z.string().nullable() }).strict(),
     decided_at: Rfc3339,
   })
   .strict();
@@ -237,7 +237,7 @@ export const ActionReceipt = z
           .object({
             decision: z.enum(["approve", "reject"]),
             snapshot_hash: Hash,
-            approver: z.object({ user_id: Uuid, display_name: z.string() }).strict(),
+            approver: z.object({ user_id: Uuid, display_name: z.string().nullable() }).strict(),
             decided_at: Rfc3339,
           })
           .strict()
