@@ -7,8 +7,10 @@ import {
   AUTH_ROLE,
   type MigrateConfig,
   MigrateError,
+  RUNTIME_LIMITS,
   type RoleFacts,
   authGroupProblems,
+  limitProblems,
   loadMigrateConfig,
   loginProblems,
   migrateDiagnostic,
@@ -74,11 +76,17 @@ async function ensureLoginRole(
     }
     // NOINHERIT + SET ROLE at login: the role has no right of its own, like the test connections.
     await c.query(`ALTER ROLE ${role} SET role = '${group}'`);
+    // #435: the transaction limits, as role defaults (the names and values are constants).
+    for (const [name, value] of Object.entries(RUNTIME_LIMITS))
+      await c.query(`ALTER ROLE ${role} SET ${name} = '${value}'`);
     // A role that was there before keeps whatever else it had (other memberships, settings, powers
     // the owner may not remove). The post-conditions run before COMMIT, so a refused role is
     // rolled back whole instead of being left with a new password and a new membership.
     const after = await roleFacts(c, role);
-    const problems = after === undefined ? ["vanished"] : loginProblems(label, after, group);
+    const problems =
+      after === undefined
+        ? ["vanished"]
+        : [...loginProblems(label, after, group), ...limitProblems(label, after)];
     if (problems.length > 0) throw new MigrateError(problems.join("; "));
     await c.query("commit");
   } catch (e) {
@@ -146,7 +154,7 @@ export async function checkRuntimeRoles(c: pg.ClientBase, role: string): Promise
   if (login === undefined) throw new MigrateError(`runtime role ${role} does not exist`);
   const app = await roleFacts(c, APP_ROLE);
   if (app === undefined) throw new MigrateError(`role ${APP_ROLE} does not exist`);
-  const bad = roleProblems(role, login, app);
+  const bad = [...roleProblems(role, login, app), ...limitProblems(`runtime role ${role}`, login)];
   if (bad.length > 0) throw new MigrateError(bad.join("; "));
 }
 
@@ -170,7 +178,8 @@ export async function checkAuthGroup(c: pg.ClientBase): Promise<void> {
 export async function checkAuthLogin(c: pg.ClientBase, role: string): Promise<void> {
   const login = await roleFacts(c, role);
   if (login === undefined) throw new MigrateError(`auth runtime role ${role} does not exist`);
-  const bad = loginProblems(`auth runtime role ${role}`, login, AUTH_ROLE);
+  const label = `auth runtime role ${role}`;
+  const bad = [...loginProblems(label, login, AUTH_ROLE), ...limitProblems(label, login)];
   if (bad.length > 0) throw new MigrateError(bad.join("; "));
 }
 
