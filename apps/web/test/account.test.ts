@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiProblem, isDefiniteRefusal, type ApiClient } from "../src/api.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
+import { AGENT_NAME, AGENT_NAME_PATTERN } from "../src/planned-account.js";
 import { createAccountApi, listAllApiKeys } from "../src/planned-account.js";
 import type { ApiKeyPage } from "../src/planned-account.js";
 import { KEY_B, twoAccounts } from "./fixtures-account.js";
@@ -249,5 +250,27 @@ describe("the key list is paged and read to its end (api-spec §1.9; C7 review o
     const created = await api.createApiKey({ kind: "human" });
     expect(created.key).toMatch(/^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
     expect(created.key.startsWith(created.prefix)).toBe(true);
+  });
+});
+
+describe("agent name rule (C3 schemas, #312)", () => {
+  it("an agent name the API would refuse is refused by the fake too", async () => {
+    const api = asA();
+    for (const agent_name of ["", " x", "a b", "-a", "a".repeat(64), "naïve"])
+      await expect(api.createApiKey({ kind: "agent", agent_name })).rejects.toMatchObject(
+        is(400, "validation_failed"),
+      );
+    expect((await api.createApiKey({ kind: "agent", agent_name: "sample-agent.v2_x" })).kind).toBe(
+      "agent",
+    );
+  });
+
+  it("the input pattern is valid where browsers compile it (v flag) and means the same as the rule", () => {
+    const asBrowser = new RegExp(`^(?:${AGENT_NAME_PATTERN})$`, "v");
+    const names = ["a", "sample-agent", "A.b_c-9", "a".repeat(63), "", "-a", "a b", "a".repeat(64)];
+    for (const name of [...names, "naïve", "a/b"])
+      expect(asBrowser.test(name)).toBe(AGENT_NAME.test(name));
+    expect(asBrowser.test("sample-agent")).toBe(true);
+    expect(asBrowser.test("-a")).toBe(false);
   });
 });
