@@ -25,6 +25,13 @@ export interface SignInConfig {
   readonly humanCheck:
     | { readonly kind: "fake" }
     | { readonly kind: "turnstile"; readonly secret: string; readonly hostname: string };
+  /** `LEVYRAIL_SIGNUPS_PER_IP_DAY` (ADR-005 §2.2, default 5): new accounts one IP may create per UTC day. */
+  readonly signupsPerIpDay: number;
+  /**
+   * `LEVYRAIL_FREE_BUDGET_MICROS` (ADR-005 §2.2, default 5 000 000 = 5 USD): the limit of the sample
+   * budget, in micro-units. A bigint: money is never a JS number (hard rule 1).
+   */
+  readonly freeBudgetMicros: bigint;
 }
 
 /**
@@ -66,6 +73,18 @@ function int(env: Env, name: string, fallback: number, min: number, max: number)
   const n = Number(raw);
   if (n < min || n > max)
     throw new AuthConfigError(`${name} must be between ${String(min)} and ${String(max)}`);
+  return n;
+}
+
+/** A positive whole amount of micro-units, as a bigint (hard rule 1: money is never a `number`). */
+function micros(env: Env, name: string, fallback: bigint, max: bigint): bigint {
+  const raw = env[name];
+  if (raw === undefined) return fallback;
+  if (!/^[0-9]{1,18}$/.test(raw))
+    throw new AuthConfigError(`${name} must be a whole number of micro-units`);
+  const n = BigInt(raw);
+  if (n < 1n || n > max)
+    throw new AuthConfigError(`${name} must be between 1 and ${max.toString()}`);
   return n;
 }
 
@@ -208,6 +227,13 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     appOrigin: origin,
     email: provider === "outbox" ? { provider, e2eSecret: e2eSecret(env) } : { provider },
     humanCheck,
+    signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
+    freeBudgetMicros: micros(
+      env,
+      "LEVYRAIL_FREE_BUDGET_MICROS",
+      5_000_000n,
+      1_000_000_000_000_000n,
+    ),
   };
 }
 
