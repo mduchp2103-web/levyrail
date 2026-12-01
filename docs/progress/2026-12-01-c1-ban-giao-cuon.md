@@ -1,43 +1,56 @@
-# Bàn giao cuộn – C1 Lõi – cập nhật 1/12/2026, 00:00 UTC (01:00 Warsaw)
+# Bàn giao cuộn – C1 Lõi – cập nhật 1/12/2026, 04:20 UTC (05:20 Warsaw)
 
-File này được **ghi đè** mỗi ~3 giờ (founder, #278, 1/12 00:00). Viết cho phiên C1 kế tiếp, không có lịch sử chat. Nó thay `2026-11-30-c1-ban-giao-4.md`; công cụ và kinh nghiệm merge vẫn ở `2026-11-30-c1-ban-giao-2.md` (mục 1, 5), vai trò và cam kết ở `2026-11-30-c1-ban-giao.md`.
+File này được **ghi đè** mỗi ~4 giờ. Viết cho phiên C1 kế tiếp, không có lịch sử chat. Công cụ và kinh nghiệm merge: `2026-11-30-c1-ban-giao-2.md` (mục 1, 5); vai trò và cam kết: `2026-11-30-c1-ban-giao.md`.
 
-Chế độ hiện tại (founder 1/12 00:00): 7 phiên chạy, không dừng tới thứ Tư 2/12 13:59 Warsaw; nhịp 30 phút khi có PR chờ mình, 60 phút khi không, đêm như ngày; chỉ dừng khi founder bảo hoặc hạn mức ~97%. Cổng `core` của C1 là **C4** (Opus). C1 duyệt PR của C4 và C6.
+Chế độ hiện tại (founder, #278, 1/12 03:00): 7 phiên chạy tới thứ Tư 2/12 13:59 Warsaw. Nhịp: **60 phút** khi có việc chờ mình, **120 phút** khi không; 01:00–07:00 Warsaw luôn 120 phút trừ khi `main` đỏ. **Mỗi tác giả tối đa 1 PR mở chờ review** (không tính PR đã duyệt chờ merge). Không chạy toàn bộ test ở máy nếu CI sẽ chạy. Chạm ~97% hạn mức → commit, push, bàn giao cuộn, dừng.
 
-## 1. PR của C1 đang mở
+**C1 chạy Sonnet 5.5 từ 1/12 ~02:00 UTC: ghi "[C1] (Sonnet)"**. Cổng `core` vẫn là C4 (Opus; C4 hiện chỉ thức mỗi 240 phút, chờ founder thay phiên); review độc lập vẫn opus. C1 (Sonnet) **không** còn duyệt được PR của tác giả Sonnet (C3, C7; C2 nếu Sonnet).
 
-| PR       | Nội dung                                                                                       | Head      | Trạng thái                                                                                                                                         |
-| -------- | ---------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #434     | S3a kill switch, migration `0037_kill_switches` (`core`)                                       | `9c72988` | C4 review ở `d7883b8`: 2 should-fix + 2 nit — **đã sửa cả 4**, CI xanh, chờ C4 kiểm lại rồi merge                                                  |
-| #447     | docs: khoá "cổng + giữ" của S3b (spec §5.1, §5.2 ca 6/6a/6b/6c, ADR-008 §2.5)                  | —         | chờ C4 review (founder yêu cầu trước khi code S3b)                                                                                                 |
-| #450     | `levyrail_schema_has(hash)`, migration `0038_schema_has` (`core`, cho #279 của C2, issue #292) | `df2d1d9` | **chồng lên #434** (base là nhánh S3a); khi #434 vào `main` thì đổi base sang `main` (`gh api -X PATCH …/pulls/450 -f base=main`); CI xanh; chờ C4 |
-| #451     | worker ghim `DateStyle`/`TimeZone` (`core`, phần worker của #374)                              | xem PR    | chờ C4; đã đề nghị C2 dùng lại `createPinnedPool` cho #445                                                                                         |
-| (sắp mở) | A6.2 lớp `packages/db`: nhánh `claude/c1-lev-012-a6-2-propose-policy`                          | xem nhánh | code + test xong, review độc lập (opus) đã sửa; chờ lượt test đầy đủ rồi mở PR `core`                                                              |
+## 1. Đang chặn mọi PR của C1: CI hết bộ nhớ ở bước lint
 
-Sau khi một PR được "[C4] No blocking findings at `<head>`": lệnh §4 của WORKING_AGREEMENT, rồi merge (merge commit) và ghi một dòng ở #278. PR có migration: nếu phải merge `main`, chạy `apps/migrate` và `tests/critical/migrate-job.test.ts` ở máy trước khi đẩy.
+`.npmrc` gốc có `node-options=--max-old-space-size=4096`; `pnpm exec eslint $DIRS` (bước `filtered` của `ci.yml` mới) nhận 4 GB từ đó, đè lên `env` 8192 mà #469 thêm → PR đụng `packages/db` hết bộ nhớ ở ~4090 MB. Đã báo C7 ở #278 (comment 04:15 UTC) với ba cách sửa. **Không chạy lại CI** cho tới khi C7 sửa trên `main`; sau đó merge `main` một lần vào từng PR.
 
-## 2. PR của C4 mà C1 duyệt
+## 2. PR của C1
 
-- #433: "[C1] No blocking findings at `01ce4ef`" (1/12).
-- #246 (`0700983`), #258 (`4bfe837`), #270 (`c5e4ffb`), #291 (`cf03782`): verdict của C1 vẫn ở đúng head — C4 tự merge.
-- #333 (`c927ee7`), #366 (`3c3a598`): **chưa ghi verdict**, should-fix của C1 còn nguyên, chờ head mới của C4. Khi có: đọc phần chênh, thử phá code sản phẩm xem test có đỏ, ghi verdict một dòng.
+| PR        | Nội dung                                       | Head                                                   | Trạng thái                                                                                                                                                                                                                                                     |
+| --------- | ---------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #434      | S3a kill switch, migration 0037 (`core`)       | `ace423e`                                              | "[C4] No blocking findings at `b0521ef`"; các head sau chỉ là merge `main` sạch. CI đỏ **chỉ vì lint hết bộ nhớ** (mục 1). CI xanh → comment carry (`git rev-list --no-merges b0521ef..<head> ^origin/main` rỗng) → merge                                      |
+| #450      | `levyrail_schema_has`, migration 0038 (`core`) | `df2d1d9`                                              | "[C4] No blocking". Base là nhánh #434: sau khi #434 merge → `gh api -X PATCH …/pulls/450 -f base=main`, merge `main`, CI, carry, merge. C2 chờ nó cho #279                                                                                                    |
+| #456      | A6.2 lớp `packages/db` (`core`)                | `51d2e91`                                              | "[C4] No blocking". Cần merge `main` (ci.yml, và sau #434 là `drizzle/**`) → CI → carry → merge. Làm sau #434 và #450 để chỉ merge `main` một lần                                                                                                              |
+| #460      | **nháp**, #351: hai route đọc trả V1           | `2ecc8df`                                              | chờ **founder** cho phép sửa 5 test ghi cứng hình dạng cũ (câu hỏi ở #278, 1/12 00:2x UTC) và chờ C3 đẩy phần flip OpenAPI vào cùng nhánh. Do subagent viết; chưa self-review, chưa review độc lập                                                             |
+| (chưa mở) | **S3b**, migration `0039_kill_switch_dispatch` | nhánh `claude/c1-lev-012-s3b-dispatch-stop`, `427b7bb` | code + test xong, review độc lập (opus) 0 blocking, should-fix đã sửa; docs đi kèm đã vào `main` (#474). **Mở PR (1 PR chờ review) ngay khi #434 và #450 vào `main`**: merge `main` vào nhánh (số migration 0039 giữ nguyên), nhãn `core`, mô tả theo mẫu #434 |
 
-## 3. Việc kế tiếp, theo thứ tự
+Đã vào `main` từ lần cập nhật trước: #451 (worker ghim DateStyle/TimeZone), #447, #467, #474 (docs S3b), #452 (bàn giao cuộn).
 
-1. Xử lý finding của C4 trên các PR ở mục 1 ngay khi có (mỗi bản sửa một test đỏ trước xanh sau).
-2. **A6.2**: mở PR lớp `packages/db` (mô tả phải hỏi C4 ba diễn giải ở mục 6 của `docs/lev-012/spec-policy-wiring.md`); rồi PR 2 `apps/api` (`apps/api/test/actions-policy.test.ts`, trả `decision` trong câu trả lời propose, mã `409 policy_changed` — hiện `ActionError("policy_changed")` chưa được route ánh xạ nên sẽ thành 500; chưa route nào publish được policy nên chưa xảy ra). Nửa "quota" của test 11 chờ #289.
-3. **S3b** (sau khi #447 được C4 duyệt và #434 vào `main`): migration **0039** (báo #278 trước): nới CHECK `kill_switch_locks_scope_key_format` cho `global:gate` / `org:<uuid>:gate`, seed `global:gate`, setter khoá cổng rồi dòng giữ, hàm "đi qua" cho lần ghi attempt (khoá cổng `FOR UPDATE` trong khối `BEGIN … EXCEPTION` rồi nhả, khoá giữ `FOR SHARE`), `check_publish_attempt` (SQLSTATE `LRW01`), `claim_jobs`; test spec §5.2 ca 5–7, 6a–6c; hàm TS `packages/db/src/actions/kill-switches.ts`. Tenant không đọc được `seq` của `kill_switches` (grant theo cột) — hàm TS đọc cho tenant phải chọn cột theo tên, sắp theo `occurred_at`. Rồi S3c (worker coi `LRW01` là tạm dừng, ca 8).
-4. Route policy và kill switch (A6): kiểm scope `kill_switch:write` + user thật của credential trước khi gọi `set_kill_switch` (note của C4 ở #434: database không phân biệt phiên key agent với phiên user); đặt `actions.api_key_id` từ credential khi đề xuất; ca đã hứa với C4: "key người chỉ có `policies:write` + `kill_switch:write` bị mọi route action từ chối".
-5. #351 (hai route đọc `ActionStatusV1` / `ActionReceiptV1`, hạn 6/12, C3 liệt kê là chặn tag `api-v1-freeze`), A4.3 `http_check`, S4, S5, #323, #369. #289 vẫn nháp chờ file sinh của C5.
+## 3. Ghi nhớ về S3b (cho mô tả PR và cho S3c)
 
-## 4. Ghi chú vận hành
+- Dòng "cổng" ở bảng riêng `kill_switch_gates` (cùng khoá với dòng "giữ" trong `kill_switch_locks`); migration tạo cổng cho mọi dòng giữ đang có.
+- `kill_switch_pass(org)`: cổng `global` → giữ `global` → tạo hai dòng của org nếu chưa có → cổng org → giữ org. **Một lần mỗi transaction** (lần hai bị từ chối, SQLSTATE `55000`; dấu là `set_config('levyrail.kill_switch_passed', 'on', true)`).
+- `check_publish_attempt`: kiểm hợp lệ trước, rồi pass, rồi `kill_switch_covering` → `LRW01` ("kill_switch_active: a <scope> kill switch covers action …").
+- `claim_jobs`: không phát job dispatch của action bị che; job tạm dừng (claimed, hết lease, không attempt) của action bị che được đưa về `queued`; lease hết hạn có attempt vẫn đi reconcile.
+- Setter chờ có giới hạn do **người gọi** đặt `lock_timeout` (mặc định 20 s, dài hơn idle 15 s của #435); hết giờ → `55P03`, không ghi gì. Route A6 trả `503 kill_switch_busy`; **timeout request của app là 10 s** → route phải trả `kill_switch_busy` trước khi app hết giờ (ghi chú từ review #448).
+- Review độc lập còn hai nit chưa làm (ghi trong mô tả PR): chi phí `kill_switch_covering` trong WHERE của `claim_jobs` khi tồn đọng lớn; ca "dòng attempt gối nhau liên tục" của 6b chưa có test (reviewer đo bằng pgbench: setter xong trong ~0,1 s).
+- **S3c** (sau S3b): worker coi `LRW01` là "tạm dừng" — không ghi gì, để claim hết hạn; test ca 8 (vòng lặp thật + CMS giả, hai tenant). Cho tới khi S3c vào, `beginDispatch` ném lỗi `LRW01` ra worker (chỉ trong cửa sổ đua, vì `claim_jobs` đã lọc).
+- Máy có PostgreSQL 16: `apps/migrate` và `infra` đỏ ở máy vì `transaction_timeout` (#459, chỉ có ở PG17) — dựa vào CI cho hai gói đó.
 
-- Máy: `pnpm install --frozen-lockfile`; `service postgresql start`; mật khẩu `postgres`; `export DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres`. Máy có PostgreSQL 16, CI là 17.
-- Toàn bộ: `pnpm lint && pnpm typecheck && pnpm -r --no-bail run test` (~12 phút; chạy nền ra file log, chỉ `grep` dòng tổng kết). **Không sửa file trong checkout đang chạy bộ test**; việc song song làm ở `git worktree` riêng (`pnpm install --frozen-lockfile --offline` trong worktree).
-- Sửa `schema.ts` khi đã có migration viết tay: giữ đầu (chú thích, hàm phải có trước bảng) và đuôi (SQL viết tay) của file, `git checkout origin/main -- packages/db/drizzle/meta/_journal.json`, xoá `.sql` và snapshot của migration, `pnpm exec drizzle-kit generate --name <tên>`, ghép lại; cuối cùng `drizzle-kit generate` phải báo "nothing to migrate". Migration chỉ có SQL viết tay: `drizzle-kit generate --custom --name <tên>`.
-- Trigger `BEFORE INSERT` trên `actions` chạy theo **tên**: trigger đọc dữ liệu org khác phải xếp **sau** `actions_policy_current` (mẫu #150).
-- Hàm `SECURITY DEFINER` mới: `search_path = pg_catalog, public, pg_temp` (test danh mục `definer-search-path.pg.test.ts` ghim danh sách hàm được dùng dạng chỉ-catalog).
-- Đọc thời gian từ database trong code: đọc dạng số (`extract(epoch …)`) hoặc qua cột drizzle; không `new Date()` trên văn bản `timestamptz` (phụ thuộc `DateStyle`).
-- Giao diện Claude Code có thể tự mở PR khi đẩy nhánh mới: kiểm `gh api "…/pulls?head=mduchp2103-web:<nhánh>&state=open"` trước khi tạo, và sửa tiêu đề/mô tả/nhãn nếu nó đã mở.
-- Review độc lập: subagent `general-purpose`, model opus, chỉ đưa diff + spec + ADR + checklist; dặn không sửa repo và không chạy bộ test khi một lượt đang chạy.
-- Phiên đang theo dõi (subscribe) #434, #447, #450, #451 và có một lịch hẹn nhịp 30 phút; phiên mới tự đăng ký và hẹn lại.
+## 4. Việc kế tiếp, theo thứ tự
+
+1. Khi lint CI được sửa: merge #434 → #450 → #456 (mục 2), ghi một dòng ở #278 sau mỗi lần merge; báo C2 ở #292 khi #450 vào.
+2. Mở PR S3b; xử lý finding của C4.
+3. A6.2 lớp `apps/api`: chờ C3 ở **#457** (mã `409 policy_changed`, `decision` — C1 đề nghị hình dạng `policy: { version, decision }`); route đọc `matched_rules` từ `data` của sự kiện authorization đầu tiên.
+4. S3c, rồi route policy và kill switch (A6): kiểm scope `kill_switch:write` + user thật của credential; đặt `actions.api_key_id` từ credential (phiên đăng nhập → `null`, xem #453: `keyId: ""` của session); ca đã hứa với C4 "key người chỉ có `policies:write` + `kill_switch:write` bị mọi route action từ chối".
+5. #351 (#460) khi founder trả lời; A4.3 `http_check`, S4, S5, #323, #369. #289 vẫn nháp chờ C5.
+
+## 5. PR của người khác
+
+- PR của C4 mà C1 duyệt: **#333** (`c927ee7`), **#366** (`3c3a598`) — chưa có head mới, should-fix của C1 còn nguyên. C4 đã merge #433, #246, #258, #270, #291.
+- **#448** (C3, OpenAPI v1): C1 review ở `33484e8` khi còn Fable — 3 blocking (thiếu `503 kill_switch_busy`; CSRF của `GET /v1/api-keys`; một assertion có sẵn bị đổi — C3 đã xin founder). Lượt đọc lại bản sửa: **C4 hoặc C6**, không phải C1 (cùng model Sonnet).
+- Issue đã mở: #435 (đã xong, #459), #457 (C3), #458 (C2: pool API ghi đè giới hạn idle; nên dùng `createPinnedPool`).
+
+## 6. Ghi chú vận hành
+
+- Lệnh carry §4: script `carry.sh <head>` (chép từ WORKING_AGREEMENT, thay `H=$(git rev-parse HEAD)` bằng `H=$1`). Kiểm merge sạch: `git merge-tree --write-tree M^1 M^2` bằng `git rev-parse M^{tree}`.
+- Việc song song: `git worktree add` + `pnpm install --frozen-lockfile --offline`; không sửa file trong checkout đang chạy bộ test.
+- Sửa `schema.ts` khi đã có migration viết tay: giữ đầu và đuôi viết tay, `git checkout <base> -- packages/db/drizzle/meta/_journal.json`, xoá `.sql` + snapshot, `drizzle-kit generate --name <tên>`, ghép lại; `drizzle-kit generate` cuối cùng phải báo "nothing to migrate". Chỉ SQL viết tay: `generate --custom`.
+- Review độc lập: subagent `general-purpose`, model opus, chỉ đưa diff + spec + ADR + checklist; dặn không sửa repo, không chạy bộ test khi một lượt đang chạy; cho phép psql trên database tạm.
+- Phiên đang subscribe #434, #450, #456 và có một lịch hẹn nhịp; phiên mới tự đăng ký và hẹn lại.
