@@ -983,7 +983,8 @@ Errors: `400 invalid_token` (unknown, expired, used or malformed: one answer), `
 `429 rate_limited` (sign-up throttle; the token is then **not** consumed). `token` is any string, so
 a malformed one is `invalid_token` and never a different answer. `email` in an answer is in its
 normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters of `A-Z a-z 0-9 _ -`;
-`display_name` and the org `name` are text.
+The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
+answer that names a user (session, API keys, the receipt's approver).
 
 ### 6.3 Session
 
