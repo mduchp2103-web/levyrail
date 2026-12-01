@@ -1,5 +1,5 @@
 {
-  "id": "bc7f7715-2c56-4f41-b091-586534248764",
+  "id": "50a76cdd-d845-4dfe-b2c5-825c87a4f05e",
   "prevId": "6337cc3d-36f2-4431-97d3-3d913e1430de",
   "version": "7",
   "dialect": "postgresql",
@@ -647,6 +647,10 @@
         "actions_policy_matched_rules_valid": {
           "name": "actions_policy_matched_rules_valid",
           "value": "cardinality(\"actions\".\"policy_matched_rules\") <= 100\n        AND array_position(\"actions\".\"policy_matched_rules\", NULL) IS NULL\n        AND strpos(array_to_string(\"actions\".\"policy_matched_rules\", '|'), ',') = 0\n        AND (cardinality(\"actions\".\"policy_matched_rules\") = 0\n          OR array_to_string(\"actions\".\"policy_matched_rules\", ',') ~ '^[a-z0-9][a-z0-9_-]{0,63}(,[a-z0-9][a-z0-9_-]{0,63})*$')"
+        },
+        "actions_policy_matched_rules_needs_version": {
+          "name": "actions_policy_matched_rules_needs_version",
+          "value": "\"actions\".\"policy_version\" IS NOT NULL OR cardinality(\"actions\".\"policy_matched_rules\") = 0"
         },
         "actions_policy_decision_needs_version": {
           "name": "actions_policy_decision_needs_version",

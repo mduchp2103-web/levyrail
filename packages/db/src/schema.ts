@@ -1988,6 +1988,11 @@ export const actions = pgTable(
         AND (cardinality(${t.policyMatchedRules}) = 0
           OR array_to_string(${t.policyMatchedRules}, ',') ~ '^[a-z0-9][a-z0-9_-]{0,63}(,[a-z0-9][a-z0-9_-]{0,63})*$')`,
     ),
+    // No policy decided (null version): no rule matched (receipt contract: version null, no rules).
+    check(
+      "actions_policy_matched_rules_needs_version",
+      sql`${t.policyVersion} IS NOT NULL OR cardinality(${t.policyMatchedRules}) = 0`,
+    ),
     // An ALLOW or DENY always names the version that produced it.
     check(
       "actions_policy_decision_needs_version",
