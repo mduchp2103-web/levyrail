@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "_comment": "Alert rules of levyrail-probe (docs/lev-005/deploy-spec.md §6). A breached enabled rule, seen again on one retry 10 s later, makes the cron run exit 1 whatever its severity (severity only tells the reader how urgent it is: Render notifies on a failed run, never on a printed line), and Render e-mails or Slacks a failed cron run. A rule with enabled=false and a `needs` field cannot be evaluated yet: it names what must exist first. Thresholds are plain numbers here; the code only compares.",
+  "rules": [
+    {
+      "id": "api_ready",
+      "severity": "critical",
+      "enabled": true,
+      "source": "api.ready.status",
+      "op": "equals",
+      "threshold": 200,
+      "message": "GET /ready of the API is not 200 (database, schema or process)"
+    },
+    {
+      "id": "api_ready_slow",
+      "severity": "warning",
+      "enabled": true,
+      "source": "api.ready.latency_ms",
+      "op": "at_most",
+      "threshold": 2000,
+      "message": "GET /ready was slower than 2 s or did not answer"
+    },
+    {
+      "id": "api_health",
+      "severity": "critical",
+      "enabled": true,
+      "source": "api.health.status",
+      "op": "equals",
+      "threshold": 200,
+      "message": "GET /health of the API is not 200 with its own {\"status\":\"ok\"}"
+    },
+    {
+      "id": "worker_heartbeat_stale",
+      "severity": "critical",
+      "enabled": true,
+      "source": "api.ready.worker_heartbeat_age_ms",
+      "op": "at_most",
+      "threshold": 120000,
+      "message": "no fresh worker heartbeat in /ready: older than 2 minutes, or /ready unusable (see api_ready). The worker beats before each claim and a claimed batch may run for a whole 60 s lease"
+    },
+    {
+      "id": "api_5xx_rate",
+      "severity": "critical",
+      "enabled": false,
+      "source": "api.counters.http_5xx_5m",
+      "op": "at_most",
+      "threshold": 5,
+      "needs": "C2: a 5xx counter on /ready, or Render log streams to a provider the founder owns",
+      "message": "more than 5 server errors in 5 minutes"
+    },
+    {
+      "id": "verifier_queue_age",
+      "severity": "critical",
+      "enabled": false,
+      "source": "db.ops.jobs_oldest_overdue_s",
+      "op": "at_most",
+      "threshold": 300,
+      "needs": "C1: ops_snapshot() and role levyrail_ops (issue #274)",
+      "message": "a dispatch, reconcile or verify job is overdue by more than 5 minutes"
+    },
+    {
+      "id": "jobs_lease_expired",
+      "severity": "warning",
+      "enabled": false,
+      "source": "db.ops.jobs_lease_expired",
+      "op": "at_most",
+      "threshold": 0,
+      "needs": "C1: ops_snapshot() and role levyrail_ops (issue #274)",
+      "message": "a claimed job lost its lease and nobody recovered it"
+    },
+    {
+      "id": "executions_unknown",
+      "severity": "critical",
+      "enabled": false,
+      "source": "db.ops.executions_unknown_1h",
+      "op": "at_most",
+      "threshold": 0,
+      "needs": "C1: ops_snapshot() and role levyrail_ops (issue #274)",
+      "message": "an execution has been UNKNOWN for more than an hour: it needs a person (rule 5)"
+    },
+    {
+      "id": "budget_pressure",
+      "severity": "warning",
+      "enabled": false,
+      "source": "db.ops.budgets_over_80pct",
+      "op": "at_most",
+      "threshold": 0,
+      "needs": "C1: ops_snapshot() and role levyrail_ops (issue #274)",
+      "message": "a budget is above 80% of its limit (reserved + metered)"
+    }
+  ]
+}
