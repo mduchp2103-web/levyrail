@@ -8,7 +8,7 @@ import {
   verifiedHolds,
 } from "./evidence.js";
 import { describeTarget, targetKnown } from "./levyrail-api.js";
-import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
+import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 
@@ -38,6 +38,16 @@ function Content({ value }: { value: unknown }) {
       ))}
     </dl>
   );
+}
+
+/**
+ * The site and post of the status are the target of the receipt. A target kind this page does not
+ * know is not compared: it is never offered for a decision (`targetKnown`).
+ */
+function sameTarget(status: ActionStatus, target: ReceiptTarget): boolean {
+  if (!targetKnown(target)) return true;
+  if (target.kind === "generic") return status.site_id === null && status.post_id === null;
+  return status.site_id === target.site_id && status.post_id === target.post_id;
 }
 
 /**
@@ -122,6 +132,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const { snapshot, target, authorization } = receipt;
   // Two answers, one action: if they disagree it changed between the reads.
   const consistent =
+    sameTarget(status, target) &&
     status.snapshot_hash === snapshot.hash &&
     status.status.authorization === authorization.status &&
     status.status.execution === receipt.execution.status &&
