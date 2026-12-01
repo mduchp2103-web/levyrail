@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
+import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
 import { registerSessionRoutes } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import type { ApiDeps } from "./deps.js";
@@ -50,6 +51,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     if ("disabled" in deps.auth) registerSignInDisabled(app as unknown as Hono);
     else registerMagicLinkRequest(app as unknown as Hono, deps.auth);
   }
+  if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
