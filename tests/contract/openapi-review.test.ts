@@ -778,7 +778,7 @@ describe("round 3: the review of C1 on #448", () => {
   it("S2: the gate names the two operations and the schema they must answer", () => {
     // red until C1 and C5 flip them (#351); skipped until the freeze file exists
     const target = (opId: string): unknown =>
-      ((byId(opId).op.responses as Record<string, Obj>)["200"]?.content as Record<string, Obj>)?.[
+      ((byId(opId).op.responses as Record<string, Obj>)["200"]?.content as Record<string, Obj>)[
         "application/json"
       ]?.schema;
     if (!existsSync(frozenPath)) return;
