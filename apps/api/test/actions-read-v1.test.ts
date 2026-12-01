@@ -70,7 +70,13 @@ async function dispatch(o: Org, a: Proposed, outcome: "succeeded" | "unknown") {
   const job = await claim(a.id, "dispatch", 1);
   const d = await withOrg(t.db, o.org, (tx) => beginDispatch(tx, t.cms, job, at(2)));
   if (d.outcome !== "dispatch") throw new Error(`dispatch was ${d.outcome}`);
-  const post = { postId: a.post, status: "publish", version: "v2", title: "Title", content: "Body" };
+  const post = {
+    postId: a.post,
+    status: "publish",
+    version: "v2",
+    title: "Title",
+    content: "Body",
+  };
   const result =
     outcome === "succeeded"
       ? ({ kind: "succeeded", post: { ...post, link: "https://a1.example/p/" } } as const)
@@ -129,7 +135,7 @@ async function storedVerification(
   o: Org,
   a: Proposed,
   to: string,
-  rows: { check: string; result: string; evidence: unknown }[],
+  rows: { check: string; result: string; evidence: unknown; addressClass?: string }[],
 ) {
   const job = await claim(a.id, "verify", 4);
   await t.db.transaction(async (tx) => {
@@ -301,6 +307,23 @@ describe("a managed WordPress action, state by state", () => {
     expect(receipt.verification).toMatchObject({ status: "NOT_CHECKED", results: [] });
   });
 
+  it("FAILED rests on a failing row: a read with no error and a false check, another post's page", async () => {
+    const a = await propose(t.A);
+    await decide(t.A, a);
+    await dispatch(t.A, a, "succeeded");
+    const checks = { post_id: true, published: true, content: false };
+    const other = { postid_class: "other", title: false };
+    await storedVerification(t.A, a, "FAILED", [
+      { check: "rest_readback", result: "fail", evidence: { ...restPass(a.post), checks } },
+      { check: "public_url", result: "fail", evidence: { ...publicPass, markers: other } },
+    ]);
+    const { status, receipt } = await read(await t.humanKey(t.A), a.id);
+    expect(status.status.verification).toBe("FAILED");
+    // Levyrail saw the outcome itself, and the failed verification does not raise the level.
+    expect(status.evidence_level).toBe("observed");
+    expect(receipt.verification.results.map((x) => x.result)).toEqual(["fail", "fail"]);
+  });
+
   it("a rejected and a cancelled action are closed, with their decision and nothing held", async () => {
     const rejected = await propose(t.A, 0, "r");
     await decide(t.A, rejected, "reject");
@@ -375,43 +398,55 @@ describe("cost: four values, never a pending 0 (hard rule 7, spec §4.9)", () =>
       .values({ orgId: o.org, currency: "USD", limitMicros: 100_000_000n })
       .onConflictDoNothing()
       .returning();
-    const budgetId = budget?.id ?? (await t.db.select().from(budgets)).find((b) => b.orgId === o.org)?.id;
-    const [op] = await t.db
-      .insert(modelOperations)
-      .values({
+    const budgetId =
+      budget?.id ?? (await t.db.select().from(budgets)).find((b) => b.orgId === o.org)?.id;
+    if (budgetId === undefined) throw new Error("no budget");
+    // The operation and its hold are one transaction (the database refuses one without the other).
+    const op = await t.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(modelOperations)
+        .values({
+          orgId: o.org,
+          workflowId,
+          provider: "anthropic",
+          model: "claude-haiku-5-5",
+          priceVersionId: PRICE,
+          maxInputTokens: 1_000_000,
+          maxOutputTokens: 4_000,
+          costCapMicros: cap,
+        })
+        .returning();
+      if (row === undefined) throw new Error("no operation");
+      await tx.insert(costReservations).values({
         orgId: o.org,
-        workflowId,
-        provider: "anthropic",
-        model: "claude-haiku-5-5",
-        priceVersionId: PRICE,
-        maxInputTokens: 1_000_000,
-        maxOutputTokens: 4_000,
-        costCapMicros: cap,
-      })
-      .returning();
-    if (op === undefined || budgetId === undefined) throw new Error("no operation");
-    await t.db.insert(costReservations).values({
-      orgId: o.org,
-      budgetId,
-      operationId: op.id,
-      amountMicros: cap,
-      expiresAt: new Date(Date.now() + HOUR),
+        budgetId,
+        operationId: row.id,
+        amountMicros: cap,
+        expiresAt: new Date(Date.now() + HOUR),
+      });
+      return row;
     });
     const row = { orgId: o.org, operationId: op.id, occurredAt: new Date() };
     const entry = { ...row, currency: "USD" };
     const event = (tx: typeof t.db, fromStatus: string, toStatus: string) =>
       tx.insert(costEvents).values({ ...row, fromStatus, toStatus });
     if (status === "RELEASED") {
-      await event(t.db, "RESERVED", "RELEASED");
+      await t.db
+        .insert(costEvents)
+        .values({ ...row, fromStatus: "RESERVED", toStatus: "RELEASED", reason: "not_called" });
       return op.id;
     }
     await event(t.db, "RESERVED", "PENDING");
     if (status === "PENDING") return op.id;
     await t.db.transaction(async (tx) => {
-      const usage = { provider: "anthropic", providerRequestId: `req_${op.id}` };
-      await tx.insert(usageRecords).values({ ...row, ...usage, inputTokens: 1, outputTokens: 1 });
+      const request = { provider: "anthropic", providerRequestId: `req_${op.id}` };
+      const [usage] = await tx
+        .insert(usageRecords)
+        .values({ ...row, ...request, inputTokens: 1, outputTokens: 1 })
+        .returning();
+      const sourceRef = `usage:${usage?.id ?? ""}`;
       // 25001/3 micro-units: an exact fractional amount (ADR-004b §4).
-      const metered = { kind: "metered", amountNum: 25_001n, amountDen: 3n, sourceRef: "usage" };
+      const metered = { kind: "metered", amountNum: 25_001n, amountDen: 3n, sourceRef };
       await tx.insert(costEntries).values({ ...entry, ...metered });
       await event(tx, "PENDING", "METERED");
     });
@@ -539,7 +574,12 @@ describe("an answer the contract refuses is never sent", () => {
     await dispatch(t.A, a, "succeeded");
     await storedVerification(t.A, a, "VERIFIED", [
       { check: "rest_readback", result: "pass", evidence: { note: "no readback" } },
-      { check: "public_url", result: "pass", evidence: { url: "https://a1.example/p/" } },
+      {
+        check: "public_url",
+        result: "pass",
+        addressClass: "public",
+        evidence: { url: "https://a1.example/p/" },
+      },
     ]);
     await refused(a.id);
   });

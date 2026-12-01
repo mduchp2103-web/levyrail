@@ -8,18 +8,32 @@ import {
   REST_READBACK_ERRORS,
 } from "@levyrail/contracts";
 import {
+  ActionReceiptV1,
+  ActionStatusV1,
+  type CostLineV1,
+  type CostV1,
+  type MoneyAmountV1,
+} from "@levyrail/contracts/api";
+import {
   actionEvents,
   actions,
   actionSnapshots,
   approvals,
   cmsPostTarget,
+  costEntries,
+  costReservations,
   type Db,
   jobs,
+  modelOperations,
+  policies,
+  priceVersions,
   publishAttempts,
   users,
   verificationResults,
 } from "@levyrail/db";
+import { type Rational, ZERO, add, rational, roundToScale } from "@levyrail/money";
 import { and, asc, eq, inArray } from "drizzle-orm";
+import type { z } from "zod";
 
 /** A cost line before serialisation: amounts are bigint micro-units, never `number`. */
 export type CostLineInput = {
@@ -76,7 +90,7 @@ const iso = (d: Date) => d.toISOString();
 const outcomes = new Set(["succeeded", "failed", "unknown"]);
 
 // --- Verification evidence (Codex review of #128): an allowlist, never the stored JSON. ---------
-type Item = ActionReceipt["verification"]["results"][number];
+type Item = ActionReceiptV1["verification"]["results"][number];
 /** Own enumerable properties only, on a null-prototype copy (nothing inherited is ever read). */
 const obj = (v: unknown): Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v)
@@ -113,6 +127,12 @@ const known = <C extends string>(codes: readonly C[], v: unknown): C | "unrecogn
       : "unrecognised";
 const restCode = (v: unknown) => known<RestError>(REST_READBACK_ERRORS, v);
 const publicCode = (v: unknown) => known<PublicError>(PUBLIC_URL_ERRORS, v);
+/** `http_check` reads one URL like `public_url`, without a read-back before it (LEV-013 §5). */
+type HttpError = Exclude<PublicError, "no_link_from_readback">;
+const HTTP_CHECK_ERRORS = PUBLIC_URL_ERRORS.filter(
+  (c): c is HttpError => c !== "no_link_from_readback",
+);
+const httpCode = (v: unknown) => known<HttpError>(HTTP_CHECK_ERRORS, v);
 /** Origin and path only, http(s) only, bounded; anything else → null. */
 const url = (v: unknown) => {
   if (typeof v !== "string" || !URL.canParse(v)) return null;
@@ -164,6 +184,33 @@ const wpTime = (v: unknown) => {
 const pattern = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : null);
 const resultValue = (v: string) => (v === "pass" || v === "fail" ? v : "unknown");
 
+/** The fields every read of one public URL stores (`public_url`, `http_check`). */
+function page(e: Record<string, unknown>, r: { addressClass: string | null }, at: string) {
+  // Filter first, then keep at most 5 hops in their order. A hop whose location is not a
+  // http(s) URL stays, with location null: it is the hop that explains a blocked redirect.
+  const redirects = (Array.isArray(e.redirects) ? e.redirects : [])
+    .flatMap((x) => {
+      const rr = obj(x);
+      const st = status(rr.status);
+      return st === null ? [] : [{ status: st, location: url(rr.location) }];
+    })
+    .slice(0, 5);
+  const ac = r.addressClass;
+  const addressClass: "public" | "dev_allowed" | null =
+    ac === "public" || ac === "dev_allowed" ? ac : null;
+  const bytes = int(e.body_bytes);
+  return {
+    fetched_at: time(e.fetched_at, at),
+    url: url(e.url),
+    final_url: url(e.final_url),
+    redirects,
+    http_status: status(e.http_status),
+    address_class: addressClass,
+    body_bytes: bytes !== null && bytes >= 0 ? bytes : null,
+    body_sha256: hex64(e.body_sha256),
+  };
+}
+
 /** One receipt item from a stored row: documented fields only, typed, bounded, sanitised. */
 export function verificationItem(
   r: {
@@ -213,64 +260,240 @@ export function verificationItem(
       postidClass !== null && typeof m.title === "boolean"
         ? { postid_class: postidClass, title: m.title }
         : null;
-    // Filter first, then keep at most 5 hops in their order. A hop whose location is not a
-    // http(s) URL stays, with location null: it is the hop that explains a blocked redirect.
-    const redirects = (Array.isArray(e.redirects) ? e.redirects : [])
-      .flatMap((x) => {
-        const rr = obj(x);
-        const st = status(rr.status);
-        return st === null ? [] : [{ status: st, location: url(rr.location) }];
-      })
-      .slice(0, 5);
-    const ac = r.addressClass;
-    const bytes = int(e.body_bytes);
     return [
       {
         ...base,
         check: "public_url",
+        evidence: { ...page(e, r, checkedAt), markers, error: publicCode(e.error) },
+      },
+    ];
+  }
+  if (r.check === "http_check") {
+    const x = obj(e.expected);
+    const c = obj(e.checks);
+    const expected = status(x.status);
+    // The status check is always declared; a row that does not say it has no typed evidence.
+    if (expected === null) return [];
+    const flag = (v: unknown) => (typeof v === "boolean" ? v : null);
+    return [
+      {
+        ...base,
+        check: "http_check",
         evidence: {
-          fetched_at: time(e.fetched_at, checkedAt),
-          url: url(e.url),
-          final_url: url(e.final_url),
-          redirects,
-          http_status: status(e.http_status),
-          address_class: ac === "public" || ac === "dev_allowed" ? ac : null,
-          body_bytes: bytes !== null && bytes >= 0 ? bytes : null,
-          body_sha256: hex64(e.body_sha256),
-          markers,
-          error: publicCode(e.error),
+          ...page(e, r, checkedAt),
+          expected: {
+            status: expected,
+            body_contains: x.body_contains === true,
+            body_sha256: x.body_sha256 === true,
+          },
+          checks: {
+            status: flag(c.status),
+            body_contains: flag(c.body_contains),
+            body_sha256: flag(c.body_sha256),
+          },
+          error: httpCode(e.error),
         },
       },
     ];
   }
-  return []; // an unknown check is never disclosed
+  return []; // a check with no evidence type is never disclosed (buildReceipt refuses the receipt)
 }
 
+/** The server's own answer does not match its contract: a 500, never a wrong receipt. */
+function checked<S extends z.ZodType>(schema: S, value: unknown, what: string): z.output<S> {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  // Paths and rule texts only: no stored value reaches the log.
+  const why = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+  throw new Error(`${what} does not match its contract: ${why}`);
+}
+
+/** `ActionStatusV1` of an action row (spec §3.1): one shape for a CMS and a generic target. */
+export function statusOf(a: typeof actions.$inferSelect): ActionStatusV1 {
+  return checked(
+    ActionStatusV1,
+    {
+      action_id: a.id,
+      type: a.type,
+      execution_mode: a.executionMode,
+      workflow_id: a.workflowId,
+      site_id: a.siteId,
+      post_id: a.postId,
+      status: {
+        authorization: a.authorizationStatus,
+        execution: a.executionStatus,
+        verification: a.verificationStatus,
+      },
+      evidence_level: a.evidenceLevel,
+      snapshot_hash: a.snapshotHash,
+      expires_at: iso(a.expiresAt),
+      closed_at: a.closedAt === null ? null : iso(a.closedAt),
+    },
+    "action status",
+  );
+}
+
+// --- Cost (spec §4.9, ADR-004b §4): four values per line, exact amounts, rounded up for display.
+type Costed = { readonly line: CostLineV1; readonly exact: Rational | null };
+const na = (note: string): MoneyAmountV1 => ({ state: "not_applicable", note });
+const PENDING: MoneyAmountV1 = { state: "pending" };
+/** A known amount: the exact value rounded up to the micro-unit, with `exact` when fractional. */
+function knownAmount(r: Rational, basis: string, level?: string): MoneyAmountV1 {
+  if (r.num < 0n) throw new Error("a negative cost amount cannot be shown on a receipt");
+  return {
+    state: "known",
+    amount_micros: roundToScale(r, 0, "up").num.toString(),
+    basis,
+    ...(level !== undefined ? { level } : {}),
+    ...(r.den > 1n ? { exact: { num: r.num.toString(), den: r.den.toString() } } : {}),
+  };
+}
+const notApplicable = (kind: string, note: string): Costed => ({
+  line: { kind, operation_id: null, cost_status: "NOT_APPLICABLE", amount: na(note) },
+  exact: null,
+});
+
 /**
- * The receipt of an action the caller may see; the caller has checked ownership (§1.4) in the
- * same transaction. Cost lines: the publish line (no per-post fee) until LEV-004 adds model
- * operations.
+ * The generation lines of a workflow: one per model operation, from the cost tables as they are
+ * (ADR-004b §4). Anything the contract cannot say truthfully (another currency, an adjustment on
+ * an operation that was not released, a missing entry or hold) throws: no line is made up.
+ */
+async function generationLines(
+  tx: Db,
+  orgId: string,
+  workflowId: string,
+  currency: string,
+): Promise<Costed[]> {
+  const ops = await tx
+    .select({ op: modelOperations, currency: priceVersions.currency })
+    .from(modelOperations)
+    .innerJoin(priceVersions, eq(priceVersions.id, modelOperations.priceVersionId))
+    .where(and(eq(modelOperations.orgId, orgId), eq(modelOperations.workflowId, workflowId)))
+    .orderBy(asc(modelOperations.createdAt), asc(modelOperations.id));
+  const out: Costed[] = [];
+  for (const { op, currency: priced } of ops) {
+    if (priced !== currency) throw new Error("an operation is priced in another currency");
+    const entries = await tx
+      .select()
+      .from(costEntries)
+      .where(and(eq(costEntries.orgId, orgId), eq(costEntries.operationId, op.id)));
+    const [hold] = await tx
+      .select()
+      .from(costReservations)
+      .where(and(eq(costReservations.orgId, orgId), eq(costReservations.operationId, op.id)));
+    const one = (kind: string) => {
+      const [e, more] = entries.filter((x) => x.kind === kind);
+      if (e === undefined || more !== undefined)
+        throw new Error(`a ${op.costStatus} operation has exactly one ${kind} entry`);
+      return { ...e, exact: rational(e.amountNum, e.amountDen) };
+    };
+    const adjustments = entries.filter((e) => e.kind === "adjustment");
+    const status = op.costStatus as CostLineV1["cost_status"];
+    const line = { kind: "generation", operation_id: op.id, cost_status: status };
+    const estimated = knownAmount(rational(op.costCapMicros), "server_cap");
+    if (status === "RELEASED") {
+      // Nothing was spent; a charge billed after the release keeps its own label (ADR-004b §3).
+      const billed = adjustments.reduce((s, e) => add(s, rational(e.amountNum, e.amountDen)), ZERO);
+      const none = na("hold_released");
+      const amount = adjustments.length > 0 ? knownAmount(billed, "provider_billing") : none;
+      out.push({
+        line: { ...line, amount, estimated, reserved: none, metered: none, reconciled: none },
+        exact: adjustments.length > 0 ? billed : null,
+      });
+      continue;
+    }
+    if (adjustments.length > 0)
+      throw new Error("an adjustment on an operation that was not released cannot be shown");
+    if (status === "RESERVED" || status === "PENDING") {
+      if (hold === undefined) throw new Error("an open operation has no hold");
+      const reserved = knownAmount(rational(hold.amountMicros), "server_cap");
+      // Pending is never an amount (hard rule 7): the line says what is held instead.
+      const amount: MoneyAmountV1 = {
+        state: "pending",
+        reserved_micros: hold.amountMicros.toString(),
+      };
+      out.push({
+        line: { ...line, amount, estimated, reserved, metered: PENDING, reconciled: PENDING },
+        exact: null,
+      });
+      continue;
+    }
+    // METERED or RECONCILED: the hold is settled. A metered entry whose source is an operator's
+    // decision was charged at the cap by a person, not measured by the provider (ADR-004b §3).
+    const reserved = na("hold_settled");
+    const usage = one("metered");
+    const metered = knownAmount(
+      usage.exact,
+      usage.sourceRef.startsWith("operator:") ? "operator_decision" : "provider_usage",
+    );
+    if (status === "METERED") {
+      out.push({
+        line: { ...line, amount: metered, estimated, reserved, metered, reconciled: PENDING },
+        exact: usage.exact,
+      });
+      continue;
+    }
+    const billed = one("reconciled");
+    const reconciled = knownAmount(billed.exact, "provider_billing", billed.level ?? undefined);
+    out.push({
+      line: { ...line, amount: reconciled, estimated, reserved, metered, reconciled },
+      exact: billed.exact,
+    });
+  }
+  return out;
+}
+
+/** `cost` of a receipt: the total is the rounded-up sum of the exact known amounts. */
+function costOf(currency: string, costed: readonly Costed[]): CostV1 {
+  const sum = costed.reduce((s, c) => (c.exact === null ? s : add(s, c.exact)), ZERO);
+  const micros = roundToScale(sum, 0, "up").num.toString();
+  const exact = sum.den > 1n ? { exact: { num: `${sum.num}`, den: `${sum.den}` } } : {};
+  const pending = costed.some((c) => c.line.amount.state === "pending");
+  return {
+    currency,
+    lines: costed.map((c) => c.line),
+    total: pending
+      ? { state: "pending", known_micros: micros, ...exact }
+      : { state: "known", amount_micros: micros, ...exact },
+  };
+}
+
+/** Text a reader can be shown as it is stored, else null (spec §3.2 rule 9): the contract's own rule. */
+const READABLE = ActionReceiptV1.shape.events.element.shape.reason;
+const readable = (v: string | null) => (READABLE.safeParse(v).success ? v : null);
+const WORDPRESS_CHECKS = ["rest_readback", "public_url"];
+
+/**
+ * The receipt of an action the caller may see (`levyrail.receipt.v1`, spec §3.2, §4.9); the
+ * caller has checked ownership (§1.4) in the same transaction. One shape for a CMS and a generic
+ * target. The answer is checked against `ActionReceiptV1` before it is returned: a receipt the
+ * contract refuses is an error, never an answer.
  */
 export async function buildReceipt(
   tx: Db,
   orgId: string,
   actionId: string,
   currency: string,
-): Promise<ActionReceipt> {
+): Promise<ActionReceiptV1> {
   const [a] = await tx
     .select()
     .from(actions)
     .where(and(eq(actions.orgId, orgId), eq(actions.id, actionId)));
   if (a === undefined) throw new Error("action not found");
-  // This is the CMS receipt; the route answers 404 for a generic action before calling it.
-  const target = cmsPostTarget(a);
-  if (target === null) throw new Error("action has no CMS target");
+  const cms = cmsPostTarget(a);
   const [snap] = await tx.select().from(actionSnapshots).where(eq(actionSnapshots.actionId, a.id));
   const [ap] = await tx
     .select({ p: approvals, name: users.displayName })
     .from(approvals)
     .innerJoin(users, eq(users.id, approvals.approverUserId))
     .where(eq(approvals.actionId, a.id));
+  const [policy] =
+    a.policyVersion === null
+      ? []
+      : await tx
+          .select({ hash: policies.documentHash })
+          .from(policies)
+          .where(and(eq(policies.orgId, a.orgId), eq(policies.version, a.policyVersion)));
   const attempts = await tx
     .select()
     .from(publishAttempts)
@@ -314,7 +537,7 @@ export async function buildReceipt(
   const citedIds = Array.isArray(cited)
     ? cited.filter((x): x is string => typeof x === "string" && UUID.test(x))
     : [];
-  const results =
+  const rows =
     citedIds.length === 0
       ? []
       : await tx
@@ -328,18 +551,55 @@ export async function buildReceipt(
             ),
           )
           .orderBy(asc(verificationResults.check), asc(verificationResults.id));
+  const results = rows.flatMap((r) => verificationItem(r, iso(r.checkedAt)));
+  // A cited row with no evidence type is refused, not dropped (spec §3.2 rule 7): a receipt
+  // that left it out would show a status on less evidence than the database holds.
+  if (results.length !== rows.length)
+    throw new Error("a cited verification row has no evidence type in the contract");
+  const cost: Costed[] = [
+    // The action itself: no per-post fee for the managed publish; the hold of a delegated action
+    // (ADR-007 §2.6, slice S4) is not recorded yet, so nothing is claimed about it.
+    cms === null
+      ? notApplicable("action", "action_hold_not_recorded")
+      : notApplicable("publish", "no_per_publish_fee"),
+    ...(a.workflowId === null ? [] : await generationLines(tx, a.orgId, a.workflowId, currency)),
+  ];
   const unknown = a.executionStatus === "UNKNOWN";
-  return {
+  const receipt = {
     schema: "levyrail.receipt.v1",
+    receipt_id: `rcpt_${a.id}`,
     action_id: a.id,
-    workflow_id: target.workflowId,
+    workflow_id: a.workflowId,
     type: a.type,
-    target: {
-      site_id: target.siteId,
-      post_id: target.postId,
-      draft_version: target.draftVersion,
-    },
+    execution_mode: a.executionMode,
+    evidence_level: a.evidenceLevel,
+    target:
+      cms === null
+        ? { kind: "generic" }
+        : {
+            kind: "cms_post",
+            site_id: cms.siteId,
+            post_id: cms.postId,
+            draft_version: cms.draftVersion,
+          },
     snapshot: { schema: a.snapshotSchema, hash: a.snapshotHash, content: snap?.content ?? null },
+    // The rules a policy matched are not stored with the action yet (ADR-008 §2.2), so none is
+    // named: the contract then refuses an ALLOW, which no action on this path has.
+    policy:
+      a.policyVersion === null || policy === undefined
+        ? {
+            version: null,
+            decision: a.policyDecision,
+            matched_rules: [],
+            document_hash: null,
+            reason: "no_policy",
+          }
+        : {
+            version: a.policyVersion,
+            decision: a.policyDecision,
+            matched_rules: [],
+            document_hash: policy.hash,
+          },
     authorization: {
       status: a.authorizationStatus,
       expires_at: iso(a.expiresAt),
@@ -349,7 +609,7 @@ export async function buildReceipt(
           : {
               decision: ap.p.decision === "reject" ? "reject" : "approve",
               snapshot_hash: ap.p.snapshotHash,
-              approver: { user_id: ap.p.approverUserId, display_name: ap.name },
+              approver: { user_id: ap.p.approverUserId, display_name: readable(ap.name) },
               decided_at: iso(ap.p.decidedAt),
             },
     },
@@ -363,19 +623,19 @@ export async function buildReceipt(
         started_at: iso(x.startedAt),
         outcome: outcomeOf.get(x.attemptNo) ?? null,
       })),
+      // The customer's report and the execution token come with slice S4 (ADR-007 §2.3, §2.5):
+      // there is none to show, and the contract refuses a delegated action that started without.
+      report: null,
+      token: null,
     },
     verification: {
       status: a.verificationStatus,
-      results: results.flatMap((r) => verificationItem(r, iso(r.checkedAt))),
+      // A null plan is the rule of 0015 for a CMS post and an empty plan otherwise (0034).
+      planned_checks: a.plannedChecks ?? (cms === null ? [] : WORDPRESS_CHECKS),
+      results,
     },
-    cost: costSection(currency, [
-      {
-        kind: "publish",
-        operationId: null,
-        costStatus: "NOT_APPLICABLE",
-        amount: { state: "not_applicable", note: "no_per_publish_fee" },
-      },
-    ]),
+    cost: costOf(currency, cost),
+    // The whole chain, never filtered: the contract replays it (spec §3.2 rule 15).
     events: events.map((e) => ({
       seq: e.seq,
       axis: e.axis,
@@ -383,8 +643,9 @@ export async function buildReceipt(
       to: e.toStatus,
       actor: { kind: e.actorKind, id: e.actorId },
       source: e.source,
-      reason: e.reason,
+      reason: readable(e.reason),
       occurred_at: iso(e.occurredAt),
     })),
   };
+  return checked(ActionReceiptV1, receipt, "receipt");
 }

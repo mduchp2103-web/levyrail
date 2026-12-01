@@ -15,6 +15,7 @@
     "@hono/node-server": "^1.19.0",
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
+    "@levyrail/money": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "4.13.19",
     "pg": "^8.23.1",
