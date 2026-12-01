@@ -221,7 +221,7 @@ export function createFakeApi(
           action_id: actionId,
           decision: body.decision,
           snapshot_hash: body.snapshot_hash,
-          approver: { user_id: user.id, display_name: user.display_name },
+          approver: { user_id: user.id, display_name: user.display_name ?? "" },
           decided_at: now().toISOString(),
         };
         return action.approval;
