@@ -1,5 +1,5 @@
 {
-  "id": "6826a61b-05c6-4dea-9103-37e2aeaa8941",
+  "id": "6337cc3d-36f2-4431-97d3-3d913e1430de",
   "prevId": "4bcc59b0-d8fc-445f-b0ab-819c45a4d4f2",
   "version": "7",
   "dialect": "postgresql",
@@ -3223,6 +3223,30 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.kill_switch_gates": {
+      "name": "kill_switch_gates",
+      "schema": "",
+      "columns": {
+        "scope_key": {
+          "name": "scope_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "kill_switch_gates_scope_key_format": {
+          "name": "kill_switch_gates_scope_key_format",
+          "value": "\"kill_switch_gates\".\"scope_key\" = 'global' OR \"kill_switch_gates\".\"scope_key\" ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.kill_switch_locks": {
       "name": "kill_switch_locks",
       "schema": "",
@@ -3242,7 +3266,7 @@
       "checkConstraints": {
         "kill_switch_locks_scope_key_format": {
           "name": "kill_switch_locks_scope_key_format",
-          "value": "\"kill_switch_locks\".\"scope_key\" IN ('global', 'global:gate') OR \"kill_switch_locks\".\"scope_key\" ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(:gate)?$'"
+          "value": "\"kill_switch_locks\".\"scope_key\" = 'global' OR \"kill_switch_locks\".\"scope_key\" ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'"
         }
       },
       "isRLSEnabled": false

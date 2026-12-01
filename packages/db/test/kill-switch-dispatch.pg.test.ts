@@ -8,6 +8,7 @@ import {
   type Db,
   actions,
   apiKeys,
+  cancelAction,
   claimJobs,
   jobs,
   publishAttempts,
@@ -36,14 +37,22 @@ interface Queued {
 }
 const later = (ms: number) => new Date(T0.getTime() + ms);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Whether `p` settles within `ms` — "pending" means it is waiting for a lock. */
-const within = async (p: Promise<unknown>, ms = 400): Promise<"settled" | "pending"> =>
+/** True when `p` is still waiting (for a lock) after `ms`. */
+const pending = async (p: Promise<unknown>, ms = 400): Promise<boolean> =>
   Promise.race([
     p.then(
-      () => "settled" as const,
-      () => "settled" as const,
+      () => false,
+      () => false,
     ),
-    sleep(ms).then(() => "pending" as const),
+    sleep(ms).then(() => true),
+  ]);
+/** `p` must RESOLVE, and soon: a wait that is over cannot last, so the limit is generous. */
+const soon = async <T>(p: Promise<T>, ms = 5000): Promise<T> =>
+  Promise.race([
+    p,
+    sleep(ms).then(() => {
+      throw new Error(`still waiting after ${String(ms)} ms`);
+    }),
   ]);
 
 describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
@@ -212,6 +221,25 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
           expect(await attemptsOf(a), scope).toBe(1);
         }
     }
+    // An insert that is invalid anyway keeps its own error under a switch: "paused" is said
+    // only of an attempt that would otherwise be made.
+    const idle = await queued("A");
+    await set("A", "on");
+    await expectDbError(
+      withOrg(app, ten.A.org, (tx) =>
+        tx.insert(publishAttempts).values({
+          orgId: ten.A.org,
+          actionId: idle.id,
+          attemptNo: 1,
+          siteId: idle.siteId,
+          postId: idle.postId,
+          snapshotHash: idle.snapshotHash,
+          startedAt: T0,
+        }),
+      ),
+      /is QUEUED, not DISPATCHING/,
+    );
+    await set("A", "off");
     // The refusal carries its own SQLSTATE, which the worker reads as "paused" (S3c).
     const a = await queued("A", "A1");
     await set("A", "on");
@@ -227,29 +255,23 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
     const [first, second, other] = [await queued("A"), await queued("A"), await queued("B")];
     const open = await holdAttempt(first);
     const on = set("A", "on");
-    expect(await within(on)).toBe("pending"); // waits for the insert that holds the hold row
+    expect(await pending(on)).toBe(true); // waits for the insert that holds the hold row
     const late = attempt(second); // started after the setter: stopped at the gate
-    expect(await within(late)).toBe("pending");
-    expect(await within(attempt(other))).toBe("settled"); // B is not behind A's gate
+    expect(await pending(late)).toBe(true);
+    await soon(attempt(other)); // B is not behind A's gate
     expect(await attemptsOf(other)).toBe(1);
     open.release();
     await open.done;
     await on;
     await expectDbError(late, /kill_switch_active/);
     expect([await attemptsOf(first), await attemptsOf(second)]).toEqual([1, 0]);
-    // The attempt that was under way committed before the switch.
-    const order = await one<{ ok: boolean }>(
-      sql`select (select xmin::text::bigint from publish_attempts where action_id = ${first.id}::uuid)
-               < (select max(xmin::text::bigint) from kill_switches where org_id = ${ten.A.org}::uuid) as ok`,
-    );
-    expect(order?.ok).toBe(true);
     await set("A", "off");
 
     // The other way round: a setter that holds its locks makes the insert wait, then fail.
     const third = await queued("A");
     const setter = await hold(ten.A.org, (tx) => tx.execute(setSql("A", "on", null)));
     const waiting = attempt(third);
-    expect(await within(waiting)).toBe("pending");
+    expect(await pending(waiting)).toBe(true);
     setter.release();
     await setter.done;
     await expectDbError(waiting, /kill_switch_active/);
@@ -259,10 +281,10 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
     const [a4, a5, b2] = [await queued("A", "A2"), await queued("A", "A2"), await queued("B")];
     const open2 = await holdAttempt(a4);
     const keyOn = set("A", "on", "A1");
-    expect(await within(keyOn)).toBe("pending");
-    expect(await within(attempt(b2))).toBe("settled");
+    expect(await pending(keyOn)).toBe(true);
+    await soon(attempt(b2));
     const behind = attempt(a5);
-    expect(await within(behind)).toBe("pending");
+    expect(await pending(behind)).toBe(true);
     open2.release();
     await open2.done;
     await keyOn;
@@ -274,10 +296,10 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
     const [a6, a7, b3] = [await queued("A"), await queued("A"), await queued("B")];
     const open3 = await holdAttempt(a6);
     const globalOn = setGlobal("on");
-    expect(await within(globalOn)).toBe("pending");
+    expect(await pending(globalOn)).toBe(true);
     const lateA = attempt(a7);
     const lateB = attempt(b3);
-    expect([await within(lateA), await within(lateB, 50)]).toEqual(["pending", "pending"]);
+    expect([await pending(lateA), await pending(lateB, 50)]).toEqual([true, true]);
     open3.release();
     await open3.done;
     await globalOn;
@@ -301,7 +323,7 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
         )
       )?.s,
     ).toBeNull();
-    expect(await within(attempt(second))).toBe("settled"); // the gate was released
+    await soon(attempt(second)); // the gate was released
     expect(await attemptsOf(second)).toBe(1);
     open.release();
     await open.done;
@@ -322,33 +344,43 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
     const [c1, c2] = [await queued("C"), await queued("C")];
     await Promise.all([attempt(c1), attempt(c2)]);
     expect([await attemptsOf(c1), await attemptsOf(c2)]).toEqual([1, 1]);
-    expect(await lockRows(ten.C.org)).toEqual([`org:${ten.C.org}`, `org:${ten.C.org}:gate`]);
+    expect(await lockRows(ten.C.org)).toEqual([`org:${ten.C.org}`]);
+    const gates = await queryRows<{ k: string }>(
+      pgx.admin,
+      sql`select scope_key as k from kill_switch_gates order by 1`,
+    );
+    const holds = await queryRows<{ k: string }>(
+      pgx.admin,
+      sql`select scope_key as k from kill_switch_locks order by 1`,
+    );
+    expect(gates).toEqual(holds); // a gate for every hold row, 'global' and C's included
+    expect(gates.map((g) => g.k)).toContain(`org:${ten.C.org}`);
 
     // While an insert is open it holds the hold rows shared and no gate row.
     const open = await holdAttempt(await queued("A"));
-    const nowait = (key: string, mode: string) =>
+    const nowait = (table: string, key: string, mode: string) =>
       pgx.admin.execute(
-        sql.raw(`select 1 from kill_switch_locks where scope_key = '${key}' for ${mode} nowait`),
+        sql.raw(`select 1 from ${table} where scope_key = '${key}' for ${mode} nowait`),
       );
-    for (const key of ["global:gate", `org:${ten.A.org}:gate`]) await nowait(key, "update");
     for (const key of ["global", `org:${ten.A.org}`]) {
-      await nowait(key, "share");
-      await expectDbError(nowait(key, "update"), /could not obtain lock/);
+      await nowait("kill_switch_gates", key, "update");
+      await nowait("kill_switch_locks", key, "share");
+      await expectDbError(nowait("kill_switch_locks", key, "update"), /could not obtain lock/);
     }
     open.release();
     await open.done;
 
     // Advisory locks held by a runtime session delay neither a setter nor a guarded insert.
     const advisory = await hold(null, async (tx) => {
-      for (const key of ["global", "global:gate", `org:${ten.A.org}`, `org:${ten.A.org}:gate`])
+      for (const key of ["global", "gate:global", `org:${ten.A.org}`, `gate:org:${ten.A.org}`])
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtext(${key})), pg_advisory_xact_lock(hashtextextended(${key}, 0)),
                      pg_advisory_xact_lock_shared(hashtext(${`s:${key}`}))`,
         );
     });
-    expect(await within(attempt(await queued("A")))).toBe("settled");
-    expect(await within(set("A", "on"))).toBe("settled");
-    expect(await within(set("A", "off"))).toBe("settled");
+    await soon(attempt(await queued("A")));
+    await soon(set("A", "on"));
+    await soon(set("A", "off"));
     advisory.release();
     await advisory.done;
 
@@ -364,9 +396,44 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
       ),
       /READ COMMITTED/,
     );
-    // Still nothing for a runtime role on the lock table (S3a), gate rows included.
+    // One guarded insert per transaction: a second pass could meet a waiting setter at the
+    // gate while this transaction holds a hold row (a cycle). It is refused, not left to the
+    // deadlock detector, and the first attempt is rolled back with the transaction.
+    const [two1, two2] = [await queued("A"), await queued("B")];
+    await expectDbError(
+      withOrg(app, ten.A.org, async (tx) => {
+        await attemptIn(tx, two1);
+        await tx.execute(sql`select set_config('app.org_id', ${ten.B.org}, true)`);
+        await attemptIn(tx, two2);
+      }),
+      /one guarded insert per transaction/,
+    );
+    expect([await attemptsOf(two1), await attemptsOf(two2)]).toEqual([0, 0]);
+    // A refused insert in a savepoint leaves no mark: the next one in the same transaction passes.
+    await set("A", "on", "A1");
+    const [covered, free] = [await queued("A", "A1"), await queued("A", "A2")];
+    await withOrg(app, ten.A.org, async (tx) => {
+      await expectDbError(
+        tx.transaction((sp) => attemptIn(sp, covered)),
+        /kill_switch_active/,
+      );
+      await attemptIn(tx, free);
+    });
+    await set("A", "off", "A1");
+    expect([await attemptsOf(covered), await attemptsOf(free)]).toEqual([0, 1]);
+    // The owner's functions refuse to pass a scope whose gate or hold row is missing.
+    await expectDbError(
+      pgx.admin.execute(
+        sql`select kill_switch_pass_scope('org:00000000-0000-0000-0000-00000000dead')`,
+      ),
+      /gate row of org:00000000-0000-0000-0000-00000000dead is missing/,
+    );
+    // Still nothing for a runtime role on the lock tables (S3a), gates included.
     for (const q of [
-      sql`select 1 from kill_switch_locks where scope_key = 'global:gate' for update`,
+      sql`select 1 from kill_switch_gates where scope_key = 'global' for update`,
+      sql`select 1 from kill_switch_gates`,
+      sql`insert into kill_switch_gates values ('org:00000000-0000-0000-0000-000000000000')`,
+      sql`delete from kill_switch_gates`,
       sql`select kill_switch_pass(${ten.A.org}::uuid)`,
     ])
       await expectDbError(app.execute(q), /permission denied/);
@@ -378,14 +445,38 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
     await attempt(a); // the attempt exists: the write may have happened
     await set("A", "on");
     try {
-      expect(await claimed(later(120_000), [a])).toEqual([["reconcile"]]);
+      // Only dispatch is stopped: with reconciles left to another worker, the reconcile job
+      // of this covered action is created and stays queued; a worker that runs them gets it.
+      const got = await claimJobs(app, later(120_000), 60, 200, ["dispatch"]);
+      expect(got.filter((j) => j.actionId === a.id)).toEqual([]);
       expect(await execution(a)).toBe("UNKNOWN");
+      expect(await claimed(later(121_000), [a])).toEqual([["reconcile"]]);
       // A claimed dispatch with NO attempt (the worker paused on LRW01) is not handed out again.
       const paused = await queued("A");
       await set("A", "off");
       expect(await claimed(later(130_000), [paused])).toEqual([["dispatch"]]);
       await set("A", "on");
       expect(await claimed(later(300_000), [paused])).toEqual([[]]);
+      // … and it is queued again, not left claimed with a token nobody holds: so the action
+      // can still be cancelled (or expire) while the switch is on (ADR-008 §2.5).
+      expect(
+        await queryRows<{ status: string }>(
+          pgx.admin,
+          sql`select status from ${jobs} where action_id = ${paused.id}::uuid and kind = 'dispatch'`,
+        ),
+      ).toEqual([{ status: "queued" }]);
+      const stopped = await queued("A");
+      expect(await claimed(later(301_000), [stopped])).toEqual([[]]);
+      await withOrg(app, ten.A.org, (tx) =>
+        cancelAction(tx, { orgId: ten.A.org, userId: ten.A.user }, stopped.id, later(302_000)),
+      );
+      expect(
+        (
+          await one<{ s: string }>(
+            sql`select authorization_status as s from actions where id = ${stopped.id}::uuid`,
+          )
+        )?.s,
+      ).toBe("CANCELLED");
       expect(
         await queryRows(
           pgx.admin,

@@ -1,7 +1,7 @@
 -- LEV-012 slice S3b (ADR-008 §2.5 as amended 30/11 and 1/12; docs/lev-012/spec.md §5.1 "Locks"
 -- and "Managed dispatch"): a kill switch that is on stops managed dispatch.
--- * Two lock rows per scope, a gate and a hold row (founder decision on issue #278, 30/11
---   23:40, option b). PostgreSQL grants a new FOR SHARE on a row while a FOR UPDATE is waiting,
+-- * Two lock rows per scope: the hold row of 0037 (kill_switch_locks) and a gate row in the new
+--   table kill_switch_gates (founder decision on issue #278, 30/11 23:40, option b). PostgreSQL grants a new FOR SHARE on a row while a FOR UPDATE is waiting,
 --   so with one row "switch on" could be starved by overlapping inserts. Exclusive requests on
 --   one row do queue: a guarded insert takes the gate FOR UPDATE inside a subtransaction that is
 --   rolled back at once (the lock is released; it only queued behind a setter that holds or
@@ -14,10 +14,23 @@
 --   whose attempt exists still goes to reconciliation (hard rule 5 is not suspended).
 -- * A setter's wait is bounded by its caller's lock_timeout; when it gives up nothing was
 --   written and the gate is released (the switch is still off).
-ALTER TABLE "kill_switch_locks" DROP CONSTRAINT "kill_switch_locks_scope_key_format";--> statement-breakpoint
-ALTER TABLE "kill_switch_locks" ADD CONSTRAINT "kill_switch_locks_scope_key_format" CHECK ("kill_switch_locks"."scope_key" IN ('global', 'global:gate') OR "kill_switch_locks"."scope_key" ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(:gate)?$');
+CREATE TABLE "kill_switch_gates" (
+	"scope_key" text PRIMARY KEY NOT NULL,
+	CONSTRAINT "kill_switch_gates_scope_key_format" CHECK ("kill_switch_gates"."scope_key" = 'global' OR "kill_switch_gates"."scope_key" ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+);
 --> statement-breakpoint
-INSERT INTO "kill_switch_locks" ("scope_key") VALUES ('global:gate');
+-- A gate for every hold row there is: 'global', and the orgs that set a switch under 0037.
+INSERT INTO "kill_switch_gates" ("scope_key") SELECT l.scope_key FROM "kill_switch_locks" l;
+--> statement-breakpoint
+REVOKE ALL ON "kill_switch_gates" FROM PUBLIC;
+--> statement-breakpoint
+ALTER TABLE "kill_switch_gates" ENABLE ROW LEVEL SECURITY;
+--> statement-breakpoint
+CREATE TRIGGER kill_switch_gates_append_only BEFORE UPDATE OR DELETE ON "kill_switch_gates"
+  FOR EACH ROW EXECUTE FUNCTION reject_append_only_change();
+--> statement-breakpoint
+CREATE TRIGGER kill_switch_gates_no_truncate BEFORE TRUNCATE ON "kill_switch_gates"
+  FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change();
 --> statement-breakpoint
 -- The setters: as in 0037, with the gate taken before the hold row.
 CREATE OR REPLACE FUNCTION apply_kill_switch(p_scope text, p_org uuid, p_api_key uuid, p_state text,
@@ -43,11 +56,11 @@ BEGIN
     RAISE EXCEPTION 'kill switch: a switch is set under READ COMMITTED only'
       USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  INSERT INTO public.kill_switch_locks (scope_key) VALUES (lock_key), (lock_key || ':gate')
-    ON CONFLICT DO NOTHING;
+  INSERT INTO public.kill_switch_locks (scope_key) VALUES (lock_key) ON CONFLICT DO NOTHING;
+  INSERT INTO public.kill_switch_gates (scope_key) VALUES (lock_key) ON CONFLICT DO NOTHING;
   -- The gate first, kept to commit: from here on no new guarded insert of this scope gets
   -- through. Then the hold row: waits only for the inserts that already hold it shared.
-  PERFORM 1 FROM public.kill_switch_locks l WHERE l.scope_key = lock_key || ':gate' FOR UPDATE;
+  PERFORM 1 FROM public.kill_switch_gates g WHERE g.scope_key = lock_key FOR UPDATE;
   PERFORM 1 FROM public.kill_switch_locks l WHERE l.scope_key = lock_key FOR UPDATE;
   -- One branch per scope, with plain equalities: each reads the end of one index range
   -- (IS NOT DISTINCT FROM would scan every org's history while the lock is held).
@@ -82,18 +95,31 @@ CREATE FUNCTION kill_switch_pass_scope(p_key text) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   BEGIN
-    PERFORM 1 FROM public.kill_switch_locks l WHERE l.scope_key = p_key || ':gate' FOR UPDATE;
+    PERFORM 1 FROM public.kill_switch_gates g WHERE g.scope_key = p_key FOR UPDATE;
+    IF NOT FOUND THEN
+      -- Without its gate an insert would not queue behind a waiting setter: never pass silently.
+      RAISE EXCEPTION 'kill switch: the gate row of % is missing', p_key
+        USING ERRCODE = 'internal_error';
+    END IF;
     RAISE EXCEPTION 'release the gate' USING ERRCODE = 'LRW00';
   EXCEPTION WHEN SQLSTATE 'LRW00' THEN
     NULL;
   END;
   PERFORM 1 FROM public.kill_switch_locks l WHERE l.scope_key = p_key FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'kill switch: the hold row of % is missing', p_key USING ERRCODE = 'internal_error';
+  END IF;
 END
 $$;
 --> statement-breakpoint
 -- Internal: the pass of a guarded insert for one org: 'global', then the org (its two rows are
 -- created on first use), always in this order. READ COMMITTED only: the switches are read
 -- after the pass, and an older snapshot would not show a switch committed meanwhile.
+-- One pass per transaction (spec §5.1): a transaction that holds a hold row and came to a gate
+-- again could wait there for a setter that waits for it — PostgreSQL would break the cycle by
+-- aborting one of the two, possibly the setter. A second pass is refused instead. The mark is a
+-- transaction-local setting (undone with a rolled-back savepoint); a session that sets it
+-- itself only has its own guarded inserts refused.
 CREATE FUNCTION kill_switch_pass(p_org uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -106,10 +132,15 @@ BEGIN
     RAISE EXCEPTION 'kill switch: a guarded insert runs under READ COMMITTED only'
       USING ERRCODE = 'invalid_parameter_value';
   END IF;
+  IF current_setting('levyrail.kill_switch_passed', true) = 'on' THEN
+    RAISE EXCEPTION 'kill switch: one guarded insert per transaction'
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
   PERFORM public.kill_switch_pass_scope('global');
-  INSERT INTO public.kill_switch_locks (scope_key) VALUES (org_key), (org_key || ':gate')
-    ON CONFLICT DO NOTHING;
+  INSERT INTO public.kill_switch_locks (scope_key) VALUES (org_key) ON CONFLICT DO NOTHING;
+  INSERT INTO public.kill_switch_gates (scope_key) VALUES (org_key) ON CONFLICT DO NOTHING;
   PERFORM public.kill_switch_pass_scope(org_key);
+  PERFORM set_config('levyrail.kill_switch_passed', 'on', true);
 END
 $$;
 --> statement-breakpoint
@@ -117,7 +148,8 @@ REVOKE ALL ON FUNCTION kill_switch_pass_scope(text), kill_switch_pass(uuid) FROM
 --> statement-breakpoint
 -- The insert of an attempt row (0013, 0024), now a guarded insert. Lock order (spec §5.1): the
 -- action's own row first — the dispatch code already holds the action's lock and has just
--- updated this row — then the kill switch pass; no other row lock before it. Table names
+-- updated this row — then the kill switch pass; no other row lock before it, and one pass
+-- per transaction. Table names
 -- carry their schema and pg_temp is last (0026).
 CREATE OR REPLACE FUNCTION check_publish_attempt() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -133,12 +165,6 @@ BEGIN
     RAISE EXCEPTION 'publish attempt: only a managed cms_post action has attempts (action %)', a.id
       USING ERRCODE = 'check_violation';
   END IF;
-  PERFORM public.kill_switch_pass(a.org_id);
-  covering := public.kill_switch_covering(a.org_id, a.api_key_id);
-  IF covering IS NOT NULL THEN
-    RAISE EXCEPTION 'kill_switch_active: a % kill switch covers action %', covering, a.id
-      USING ERRCODE = 'LRW01';
-  END IF;
   IF (a.execution_status = 'DISPATCHING') IS NOT TRUE THEN
     RAISE EXCEPTION 'publish attempt: action % is %, not DISPATCHING', a.id, a.execution_status
       USING ERRCODE = 'check_violation';
@@ -146,6 +172,14 @@ BEGIN
   IF (NEW.site_id = a.site_id AND NEW.post_id = a.post_id AND NEW.snapshot_hash = a.snapshot_hash) IS NOT TRUE THEN
     RAISE EXCEPTION 'publish attempt: target or snapshot differs from action %', a.id
       USING ERRCODE = 'check_violation';
+  END IF;
+  -- An insert that is invalid anyway was refused above with its own error; "paused" is said
+  -- only of an attempt that would otherwise be made.
+  PERFORM public.kill_switch_pass(a.org_id);
+  covering := public.kill_switch_covering(a.org_id, a.api_key_id);
+  IF covering IS NOT NULL THEN
+    RAISE EXCEPTION 'kill_switch_active: a % kill switch covers action %', covering, a.id
+      USING ERRCODE = 'LRW01';
   END IF;
   SELECT count(*) INTO dispatches FROM public.action_events
     WHERE action_id = a.id AND axis = 'execution' AND to_status = 'DISPATCHING';
@@ -167,6 +201,10 @@ $$;
 -- under the locks; this only keeps a worker from picking up work it would have to drop, and a
 -- paused job (claimed, no attempt, lease expired) from being handed out again while covered.
 -- The condition is part of the selection, so covered jobs do not use up the batch limit.
+-- A paused job of a covered action is put back to 'queued' first (not handed out): a claimed
+-- job can be cancelled only with its token, and nobody holds the token of a lapsed claim, so
+-- without this a paused action could be neither cancelled nor expired while the switch is on
+-- (ADR-008 §2.5: cancel is still accepted under a switch).
 CREATE OR REPLACE FUNCTION claim_jobs(p_limit integer, p_now timestamptz, p_lease_seconds integer, p_kinds text[])
 RETURNS TABLE (job_id uuid, org_id uuid, kind text, action_id uuid, claims integer, claim_token uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -178,6 +216,13 @@ DECLARE
   exec text;
 BEGIN
   PERFORM set_config('levyrail.job_change', 'on', true);
+  IF 'dispatch' = ANY(p_kinds) THEN
+    UPDATE public.jobs x SET status = 'queued', lease_until = NULL, claim_token = NULL
+      WHERE x.kind = 'dispatch' AND x.status = 'claimed' AND x.lease_until <= p_now
+        AND NOT EXISTS (SELECT 1 FROM public.publish_attempts pa WHERE pa.action_id = x.action_id)
+        AND public.kill_switch_covering(x.org_id,
+              (SELECT act.api_key_id FROM public.actions act WHERE act.id = x.action_id)) IS NOT NULL;
+  END IF;
   FOR j IN
     SELECT * FROM public.jobs x
     WHERE x.kind = ANY(p_kinds)
