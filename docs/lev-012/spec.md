@@ -153,9 +153,12 @@ its own table-driven tests.
   `created_at`. Unique `(org_id, version)`; `version >= 1`; `jsonb_typeof(document) = 'object'`;
   `pg_column_size(document) <= 131072` as a backstop (the 64 KiB canonical limit is checked in
   code).
-- **Version assigned by the database.** A `BEFORE INSERT` trigger takes
-  `pg_advisory_xact_lock` on the org, sets `version = coalesce(max(version), 0) + 1` for that
-  org and `created_at = now()`; a version supplied by the caller is ignored.
+- **Version assigned by the database.** A `BEFORE INSERT` trigger increments the org's row in
+  `policy_heads` (`org_id` primary key, `version`; no grant to any runtime role) under its row
+  lock, sets `version` from it and `created_at = now()`; a version supplied by the caller is
+  ignored. No advisory lock: anyone can take one, so a tenant could stall another org's publish
+  (independent review of S2; the lesson of 0027). Under REPEATABLE READ or SERIALIZABLE a
+  concurrent publish fails with a serialization error; publishing runs in READ COMMITTED.
 - **Tenant.** RLS: `USING (app_org_visible(org_id))`, `WITH CHECK (org_id =
 app_current_org_id())` — an agency session can read its clients' policies but **cannot write
   one**. The author must be a user of exactly that org (strict check, NULL-safe, as
@@ -169,18 +172,30 @@ app_current_org_id())` — an agency session can read its clients' policies but 
   `policy_version` set ⇒ `(org_id, policy_version)` exists in `policies`; `policy_version`
   null ⇒ `policy_decision = 'REQUIRE_APPROVAL'` (no policy means approval, ADR-008 §2.1), so
   an `ALLOW` or `DENY` always names the version that produced it.
+- **Current version** (ADR-008 §2.2 "the active version at that moment"): on insert,
+  `policy_version` equals the org's `policy_heads.version`, and is null exactly when the org has
+  no policy. A stale version cannot decide, and "no policy" cannot be claimed once one exists.
+  An app session is refused first for an org it cannot see, with the row-level-security error.
+- **Settled where it is created** (ADR-008 §2.2, §4 rule 3): at commit of the transaction that
+  inserts it, an `ALLOW` action is no longer `PENDING` and a `DENY` action is `DENIED` (deferred
+  constraint). For both, the only event accepted from `PENDING` is the decision itself: they
+  never end `REJECTED`, `CANCELLED` or `EXPIRED` in its place.
 - `check_action_event_evidence` (deferred, at commit), replacing the `AUTHORIZED` rule of
   ADR-001a §1:
   - `→ AUTHORIZED` with `source = 'policy'`: the action's `policy_decision` is `ALLOW`, the
     actor is `system`, and it is the action's first authorization event;
   - `→ AUTHORIZED` with any other source: an `approve` row on the action's snapshot hash
     (as today) **and** `policy_decision = 'REQUIRE_APPROVAL'`;
-  - `→ DENIED`: `source = 'policy'` and `policy_decision = 'DENY'`.
+  - `→ DENIED`: `source = 'policy'`, the actor is `system`, and `policy_decision = 'DENY'`.
 - `check_approval`: refuses an approval row for an action whose `policy_decision` is not
   `REQUIRE_APPROVAL`.
-- `api_keys_scopes_known` gains `policies:write` and `kill_switch:write`;
-  `api_keys_decide_needs_user` is extended so that both need `user_id`, like
-  `approvals:decide`.
+- **Scopes `policies:write` and `kill_switch:write` are not in this slice** (changed 30/11).
+  ADR-008 gives them to a person (they need `user_id`, like `approvals:decide`). An existing
+  test (`apps/api/test/openapi-routes.test.ts`) builds an agent key holding every scope of
+  `API_KEY_SCOPES` except `approvals:decide`, so adding two person-only scopes turns it red, and
+  no existing test is edited without a decision (rule 9; question in the issue "Câu hỏi founder
+  30/11–2/12"). The scopes and their constraint come in their own small migration, with the
+  routes that need them (A6). **Decided 30/11 (founder, #278 point 1): see §4.3.**
 
 ### 4.2 Tests (new file `packages/db/test/policies.pg.test.ts`)
 
@@ -204,8 +219,50 @@ app_current_org_id())` — an agency session can read its clients' policies but 
 7. `REQUIRE_APPROVAL`: the existing approval path is unchanged (LEV-002 suite passes with no
    test file edited); `AUTHORIZED` with source `policy` fails at commit.
 8. A new policy version does not change `policy_version` of existing actions.
-9. Scopes: a key with `policies:write` or `kill_switch:write` and no user is refused; an agent
-   key cannot hold them.
+9. (Moved with the scopes to their own slice: a key with `policies:write` or
+   `kill_switch:write` and no user is refused; an agent key cannot hold them.)
+10. Current version: a stale, future or foreign version number is refused; a null version is
+    refused once the org has a policy; after a publish the next action must name the new
+    version and older actions keep theirs; an insert for an invisible org gets only the
+    row-level-security error.
+11. Settled: an `ALLOW` or `DENY` action left `PENDING` at commit is refused; so is one whose
+    first event is `REJECTED`, `CANCELLED` or `EXPIRED`.
+12. Lock: a tenant holding every lock it can take (the guessed advisory key included) does not
+    delay another org's publish; the runtime role cannot read, lock or write `policy_heads`.
+
+### 4.3 S2b — the two scopes (`0036_person_only_scopes`, added 30/11)
+
+Founder decision of 30/11 (#278 point 1, option (a)): the scopes go in, a person-only scope
+needs a user, and the one statement that builds the key in
+`apps/api/test/openapi-routes.test.ts` may leave them out (own commit, no assertion changed).
+
+- `API_KEY_SCOPES` gains `policies:write` and `kill_switch:write`; `api_keys_scopes_known` is
+  rebuilt from the list.
+- New check `api_keys_person_scopes_need_user`: a key holding either scope has `user_id`.
+  `api_keys_decide_needs_user` stays as it is. With `api_keys_one_principal` this means an agent
+  key can never hold them (ADR-008 §2.1, §2.5: an agent does not rewrite its own policy or clear
+  its own switch).
+- Trigger `api_keys_person_scopes_own_org` (insert): the user of such a key belongs to
+  **exactly** the key's org. The principal check of 0013 lets a parent agency's user be the
+  person of a client's key (ADR-001 §2, approvals); ADR-008 §2.1 and §2.5 say "a user of that
+  org" for policies and switches, so that allowance stays for `approvals:decide` alone.
+- `PERSON_ONLY_SCOPES` (exported from `@levyrail/db`) names the three scopes of that kind, so
+  the key route of C2 and later tests do not repeat the list.
+- No route reads the scopes yet (A6). No existing key holds them, so the checks validate on any
+  database. Forward-only.
+
+Tests (new file `packages/db/test/api-key-scopes.pg.test.ts`, tenants A and B):
+
+1. The code lists both scopes; the person-only set is exactly the three.
+2. An agent key and a key with no principal are refused with either scope, alone or among
+   others, in both tenants; no row is left.
+3. The owner role is held to the same check.
+4. A person's key holds them (alone, and all three together), in each tenant.
+5. Another tenant's user cannot be the person of the key.
+   5a. Agency and client: the agency's user is refused as the person of a client's key holding
+   either scope (also for the owner role), and is still accepted with `approvals:decide` alone;
+   the client's own user is accepted; a client's user is refused on an agency key.
+6. An unknown scope is still refused; `approvals:decide` on an agent key is still refused.
 
 ## 5. S3 — kill switch (`0026_kill_switches`)
 
@@ -236,21 +293,31 @@ DEFINER`, granted to `levyrail_app`; the org is `app_current_org_id()` (never an
   are invisible to the runtime role. `kill_switch_covers(p_org, p_api_key)` (`SECURITY
 DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or null, and
   refuses an org the session cannot see — no reason, label or actor ever leaves it.
-- **Locks.** `set_*` takes `pg_advisory_xact_lock` exclusively (global key for `global`; the
-  org key for `org` and `api_key`). A guarded insert takes the global key, then the org key,
-  both **shared**, before it reads the switches. So once "on" has committed, no guarded insert
-  that read "off" is still uncommitted.
+- **Locks** (ADR-008 §2.5 as amended 30/11: row locks, never advisory locks).
+  `kill_switch_locks (scope_key text PRIMARY KEY)`: one row `global`, seeded by the migration,
+  and one row `org:<uuid>` per org, created on first use. **No grant to any runtime role**,
+  RLS on with no policy, no update or delete ever (append-only guard); only the functions below
+  touch it.
+  - `set_global_kill_switch` locks the `global` row `FOR UPDATE`; `set_kill_switch` (scopes
+    `org` and `api_key`) locks the org's row `FOR UPDATE`, creating it first with
+    `INSERT … ON CONFLICT DO NOTHING`.
+  - A guarded insert locks the `global` row, then the org's row (created the same way), both
+    `FOR SHARE`, **before** it reads the switches, and reads them with a fresh snapshot
+    (READ COMMITTED only; a guarded insert under REPEATABLE READ or SERIALIZABLE is refused).
+  - Order is always `global` then org, and a setter holds one row only, so there is no cycle.
+  - So once "on" has committed, no guarded insert that read "off" is still uncommitted; and no
+    session outside these functions can take, hold or see these locks.
 - `actions.api_key_id` (nullable, → `api_keys`, same org, immutable): the key that proposed
   the action, set from the credential by the propose code (A5/A6). Null on older rows, which
   only the `org` and `global` scopes cover.
 - Managed dispatch:
   - `check_publish_attempt` (insert of an attempt row) takes the shared locks and raises
-    `kill_switch_active` (SQLSTATE `LRK01`) when the action's org, its `api_key_id` or the
+    `kill_switch_active` (SQLSTATE `LRW01`; `LRK01` is the key limit of 0033) when the action's org, its `api_key_id` or the
     system is covered: **no attempt row, so no write** (the attempt is always committed before
     the CMS call, ADR-001 §6);
   - `claim_jobs` does not claim a `dispatch` job of a covered action. Its handling of expired
     leases is unchanged (an attempt that was already made still goes to reconciliation);
-  - the worker treats `LRK01` as "paused": it writes nothing and lets the claim lapse. With no
+  - the worker treats `LRW01` as "paused": it writes nothing and lets the claim lapse. With no
     attempt row the job is claimed again later (ADR-001a §3), which `claim_jobs` allows only
     when the switch is off. The action stays `QUEUED`; its expiry still applies.
 
@@ -267,12 +334,18 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    directly; with the global switch on, every org is covered and a tenant sees only the scope.
 5. Dispatch: with a switch on (each scope), `claim_jobs` returns no `dispatch` job of a covered
    action and still returns `verify` and `reconcile` jobs and other orgs' dispatch jobs; an
-   attempt insert for a covered action fails with `LRK01` and leaves no row; after "off" the
+   attempt insert for a covered action fails with `LRW01` and leaves no row; after "off" the
    job is claimed and the attempt is accepted.
-6. Race (real PostgreSQL, two connections): an attempt insert holding the shared lock makes
+6. Race (real PostgreSQL, two connections): an attempt insert holding the shared row lock makes
    "switch on" wait; after both commit, the attempt exists and was committed first. "Switch on"
-   holding the exclusive lock makes the attempt insert wait and then fail. Never: "on" committed
-   before an attempt that read "off".
+   holding the exclusive row lock makes the attempt insert wait and then fail. Never: "on"
+   committed before an attempt that read "off".
+   6a. Locks cannot be taken from outside: `levyrail_app` and `levyrail_auth` cannot read, lock,
+   insert, update or delete `kill_switch_locks`; a session that holds **any** advisory lock
+   (every key, shared or exclusive, for the whole test) delays neither "switch on" nor a
+   guarded insert; a guarded insert under REPEATABLE READ is refused; the lock row of an org
+   that never had a switch is created by the first guarded insert, and two concurrent first
+   inserts both succeed.
 7. Lease expiry under a switch: a dispatch job whose attempt exists and whose lease expires
    still becomes `UNKNOWN` with a `reconcile` job (rule 5 is not suspended by the switch).
 8. Worker, real loop and fake CMS, two tenants: switch on for A → within one poll interval A's
@@ -369,7 +442,7 @@ Source: ADR-007 §2.3, §2.4, §5 items 1–6, 14–16. The HMAC and the token s
 p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.org_id`. Under
   the action lock it requires all of ADR-007 §2.3 items 2–5 (delegated, `AUTHORIZED`, not
   expired, execution `NOT_STARTED`, no token row, the key is an agent key of the action's own
-  agent) and, once kill switches exist, item 1 with the shared locks of §5.1 (`LRK01`). It
+  agent) and, once kill switches exist, item 1 with the shared locks of §5.1 (`LRW01`). It
   checks `p_expires_at` against the **database** clock after the locks, then writes together:
   the token row, the execution event `NOT_STARTED → DISPATCHING` (source `token`), `start_call`
   on the action's hold, and a `token_expiry` job with `run_after = expires_at`.

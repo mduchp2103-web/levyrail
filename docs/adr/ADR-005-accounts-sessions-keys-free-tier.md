@@ -10,6 +10,9 @@
   principal), ADR-002 (session and CSRF details), `docs/lev-005/spec.md` §1.4 (new variables),
   §3.2 (public receipt gates for generic actions)
 - Uses: ADR-008 §2.5 (the org kill switch is the account lock), ADR-007 §2.8 (`evidence_level`)
+- Amended by: **ADR-005a** (the sign-in functions run as the database role `levyrail_auth`, on
+  their own pool) and by **§7** below (30/11/2026: what the first implementation slices fixed).
+  Where §2 and §7 differ, §7 is right.
 - Public shapes (paths, fields, problem codes) are proposals for C3 (LEV-014,
   `docs/api-spec-v1.md`); C3 may rename before the 7–8 Dec freeze, the rules below may not
   change without amending this ADR.
@@ -376,3 +379,134 @@ turnstile_failed` and no token row.
 `receipt_publications` and the public lookup function; `provision_account`; `lock_account` /
 `unlock_account` (operator role only) and the `set_kill_switch` refusal of §2.4; the housekeeping
 delete function of §2.8. Forward-only. The exact columns, RLS and tests are written in the issue.
+
+## 7. Amendments of 30/11/2026
+
+Recorded after the first slices of LEV-006/LEV-008 were written and reviewed (migrations 0027,
+0029; PRs #266, #267, #275). Each item changes or sharpens a sentence of §2; none widens what a
+caller may do.
+
+1. **Sign-in database role (ADR-005a).** `create_magic_link`, `consume_magic_link` and the later
+   single sign-in function (consume the token → provision when new → create the session, one
+   transaction) are executable only by `levyrail_auth`. The API holds a second pool for the auth
+   routes (`DATABASE_URL_AUTH`); outside development it refuses to start when that variable is
+   missing or equal to `DATABASE_URL`. So §2.2's `provision_account(email)` and a separate
+   "create session" call do not exist: no function takes a bare e-mail address from a runtime
+   role. `resolve_session` and `revoke_session` stay with the tenant role.
+2. **Per-address limit (§2.1 step 4, §2.5 table).** It is enforced **inside
+   `create_magic_link`**, under a per-address lock (at most 3 live tokens, 3 per hour, 10 per
+   24 hours), not as a `rate_limit_buckets` bucket. A busy address lock (SQLSTATE `55P03`)
+   answers like a throttled address: the same `202`, nothing sent.
+3. **Address normalisation (§2.1 step 3).** Unicode **NFC** is applied before trimming and
+   lower-casing, so one address typed in composed and decomposed form is one person and one
+   limit (review of #266). The length limit is **254 bytes of UTF-8**, as the database counts.
+   Whitespace, control and invisible format characters anywhere refuse the address.
+4. **Request shape (§2.1).** `POST /v1/auth/magic-link` accepts only `Content-Type:
+application/json`, at most 4 KiB read with a bound (also for a chunked body), with exactly
+   `email` and `turnstile_token`, and no `Authorization` header. A cross-site form cannot send
+   it. The e-mail is sent after the answer is decided and is not awaited, so the answer's timing
+   does not depend on a send.
+5. **Rate-limit buckets (§2.5).** Names are `<class>:<64-hex HMAC or uuid>`: `ip:` for `/v1`,
+   `ip_public:` for `/public` (its own counter, `LEVYRAIL_RL_PUBLIC_IP_PER_MIN`, default 60),
+   `key:<api key id>`, `session:<session id>`. The HMAC key is `LEVYRAIL_IP_HASH_KEY`, at least
+   32 bytes, with the purpose in the input. One client is one IPv4 address or one **IPv6 /64**;
+   an IPv4-mapped IPv6 address is its IPv4 address. Counting happens on the tenant pool, outside
+   any transaction. `/health` and `/ready` are not counted.
+6. **Rate-limit answers (§2.5).** `Retry-After` and `RateLimit-Reset` are whole seconds between
+   **1 and the window length**, never 0. Fail closed has three cases, all `503
+service_unavailable` with the route not run: the client address cannot be established (the
+   `X-Forwarded-For` chain is shorter than `LEVYRAIL_TRUSTED_PROXY_HOPS`), the counter cannot be
+   written, or it takes longer than its budget (2 s).
+7. **Request budget (§2.13).** `LEVYRAIL_REQUEST_TIMEOUT_MS` (default 10 000) is both the time
+   budget of a request and the `statement_timeout` / `lock_timeout` of the pool, so a request
+   that ran out of time gives its connection back. `LEVYRAIL_DB_POOL_MAX` bounds the pool.
+8. **Order.** §2.5's order is unchanged (per-IP limit → authentication → account lock → per-key
+   or per-session limit → scope → route). In §2.1 steps 1 and 2 swap: the per-IP limit of the
+   magic-link request (10 per hour) is counted **before** the human check, so a flood cannot make
+   the API call Cloudflare once per request.
+9. **Session routes (§2.3, §2.12), from the reviews of #303 and #313.**
+   - The cookie's signature is HMAC-SHA256 over exactly `<session id>.<secret>`; the CSRF token
+     is HMAC over `csrf:<session id>` with the same key. The inputs cannot collide (a uuid never
+     starts with `csrf:`).
+   - A request has one of three session states: no session cookie; a cookie that is not a live
+     session (forged, unknown, expired, revoked, sent twice, person deleted); a live session. The
+     second is always `401` with both cookies cleared, with one body for every reason, and is
+     never treated as "no cookie" (it must not fall through to another credential).
+   - `DELETE /v1/session` with a cookie that is not a live session answers `204` and clears the
+     cookies **without** the CSRF token: there is nothing to protect, and a stale cookie must not
+     lock a user in. With a live session the token is required (`403 csrf_failed`).
+   - On a session-only route, an `Authorization` header alone is `403 session_required`; together
+     with a session cookie it is `400 ambiguous_credentials`.
+   - `GET /v1/session` answers `user.email` once the database exposes it to the tenant role
+     (issue #321); until then the route is not wired in the running API.
+10. **Human check input (§2.6).** `turnstile_token` missing or not a string is `400
+validation_failed`; any string, the empty one and one over 2048 characters included, is
+    judged by the human check: `400 turnstile_failed` (empty and oversized tokens are refused
+    without a call to Cloudflare).
+11. **One limit per answer (§2.5).** When a route applies a narrower limit than the per-IP one
+    (the magic-link request's hourly limit), its answer states that bucket's `RateLimit-*` and
+    `Retry-After`; the outer limiter does not overwrite them. A client the database has refused
+    is refused from the process's memory until the window ends, without database work; a refusal
+    given only because as many hits as the limit are already waiting to be counted asks to retry
+    in one second and is not remembered.
+12. **Start-up (§2.13).** Outside development the API refuses to start when `DATABASE_URL_AUTH`
+    is missing or equals `DATABASE_URL`, when `LEVYRAIL_SESSION_SECRET` or `LEVYRAIL_IP_HASH_KEY`
+    is shorter than 32 bytes or the two are equal, when `LEVYRAIL_APP_ORIGIN` is not an `https`
+    origin, or when the e-mail sender is `console`. In production it also refuses the `fake`
+    sender and the `fake` human check; staging may use both until a provider and Turnstile keys
+    exist (B7). So production cannot start before a real e-mail provider is configured.
+13. **Still open, owners named:** deletion of old `rate_limit_buckets`, tokens, sessions and
+    `auth_events` rows (§2.8; C1, issue #191 point 12; needed before staging); the problem codes
+    of §2 in the shared table (C1, issue #261); the public paths and names (C3, before the
+    freeze).
+
+## 8. Amendments of 30/11/2026, second set (founder answers in issue #278)
+
+1. **E-mail sender `outbox` (§2.7), for the end-to-end test (issue #260; founder answer 6).**
+   - `LEVYRAIL_EMAIL_PROVIDER=outbox`: the message is **not sent anywhere**. The API keeps it in
+     the memory of the process: at most 100 messages, each for at most 15 minutes (the lifetime
+     of the token), newest first. Nothing is written to the database, so the rule of §2.1 that
+     only the token's hash is stored stays true; nothing is logged.
+   - One route reads it: `GET /internal/e2e/outbox?to=<address>` with
+     `Authorization: Bearer <LEVYRAIL_E2E_SECRET>`. It answers the newest message for that
+     address (normalised as in §2.1): `200 { to, subject, text, created_at }`, or `404`. A missing
+     or wrong secret is the same `404` as an unknown path (compared in constant time). The route
+     is not part of API v1 and is not in the OpenAPI document. Reading does not consume the
+     message or the token.
+   - **Where it may run.** Only with `LEVYRAIL_ENV=development` or `staging`. The API refuses to
+     start when: the provider is `outbox` and `LEVYRAIL_ENV=production`; the provider is `outbox`
+     and `LEVYRAIL_E2E_SECRET` is missing, shorter than 32 bytes, or equal to
+     `LEVYRAIL_SESSION_SECRET` or `LEVYRAIL_IP_HASH_KEY`; or `LEVYRAIL_E2E_SECRET` is **present at
+     all** with `LEVYRAIL_ENV=production` (also when empty). The route is registered only when the
+     provider is `outbox`.
+   - The outbox lives in one process: the environment that runs the end-to-end test has **one**
+     API instance.
+   - **Tests required before the code merges** (rule 8): each start-up refusal above; production
+     with the variable set to an empty string; the route absent (`404`) with any other provider;
+     wrong, missing and right secret; another address's message is never returned; the 100
+     message and 15 minute bounds; and, on real PostgreSQL, the whole path request → outbox →
+     the link's token consumed once.
+   - **Consequence for the deployment (C7, docs/lev-005/deploy-spec.md §4).** Today the staging
+     stack runs with `LEVYRAIL_ENV=production`. The end-to-end test on staging needs the staging
+     API to run with `LEVYRAIL_ENV=staging`; production keeps `production` and can never have an
+     outbox.
+2. **`fake` sender and `fake` human check (§2.6, §2.13, §7 item 12).** As §7 item 12 says: both
+   are refused with `LEVYRAIL_ENV=production` and allowed in development and staging. The
+   end-to-end test on staging uses the `fake` human check (a real Turnstile challenge cannot be
+   solved by a test) together with the `outbox` sender, so no e-mail leaves the system and the
+   per-IP limits of §2.5 still apply. `console` stays development only. The code of #346 is
+   stricter than this (it refuses both outside development) and is brought in line in the PR
+   that adds `outbox`.
+3. **Sign-ups switch (§2.13; docs/lev-005/deploy-spec.md §9).** `LEVYRAIL_SIGNUPS_ENABLED`
+   (`true` by default, `false`): with `false` the magic-link request answers `503
+service_unavailable` (`Retry-After: 3600`), no e-mail provider, human check, origin or auth
+   pool is needed, and sessions that exist keep working. Production runs with `false` until a
+   real e-mail provider is configured (§7 item 12). `LEVYRAIL_TRUSTED_PROXY_HOPS` must be set
+   explicitly outside development (`0` is accepted when written).
+4. **Scopes of a self-service agent key (§2.9; founder answer 8).** Unchanged: `actions:write`,
+   `actions:read`, `receipts:read`. `workflows:write` is **not** added: `POST /v1/workflows` is
+   the managed WordPress run of the internal demo, not a customer route. A customer's first
+   workflow is the delegated action of §2.2.
+5. **Human keys (§2.9; founder answer 1 to C1).** `policies:write` and `kill_switch:write` are
+   added to the database's scope list by C1; until that migration is on `main`,
+   `POST /v1/api-keys` with `kind: "human"` answers `400 validation_failed`.
