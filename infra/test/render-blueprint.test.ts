@@ -357,9 +357,11 @@ describe("secrets: none in the file, each one on the service that needs it", () 
 describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () => {
   const api = (key: string) => String(valueOf("levyrail-api", key));
 
-  it("which first-week variables the code reads: only LEVYRAIL_FREE_MAX_KEYS; the others are declared, not enforced", () => {
-    // Red the day the code starts reading one of these: move it out of NOT_READ, check the value.
-    const NOT_READ = ["LEVYRAIL_FREE_DAILY_ACTIONS", "LEVYRAIL_SIGNUPS_PER_IP_DAY"];
+  it("LEVYRAIL_FREE_DAILY_ACTIONS is declared but not enforced yet (no code reads it); LEVYRAIL_FREE_MAX_KEYS is read", () => {
+    // Red the day the code starts reading it: move it out of NOT_READ and check the value.
+    // LEVYRAIL_SIGNUPS_PER_IP_DAY is not listed on purpose: the sign-in configuration (#512) reads it,
+    // and this test must be green before and after that PR (it only has effect with sign-ups enabled).
+    const NOT_READ = ["LEVYRAIL_FREE_DAILY_ACTIONS"];
     const sources = ["apps", "packages"]
       .flatMap((d) => walk(resolve(root, d)))
       .filter((f) => /\.ts$/.test(f) && !/[\\/](test|node_modules|dist)[\\/]/.test(f))

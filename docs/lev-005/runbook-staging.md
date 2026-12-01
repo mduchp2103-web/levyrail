@@ -108,7 +108,7 @@ Mọi cờ là biến môi trường đọc lúc khởi động: **sửa trong D
 | `LEVYRAIL_SEED_DEMO` (migrate)                              | true             | —                | có seed EuroVN + workspace demo hay không      |
 | `LEVYRAIL_SIGNUPS_ENABLED` (api)                            | false            | true             | đăng ký mới (xem §9: cần nhà cung cấp email)   |
 
-Tăng hạn mức sau tuần đầu là sửa một dòng ở đây và ở `render.yaml` cho khớp. **Các giá trị `LEVYRAIL_FREE_*`, `LEVYRAIL_SIGNUPS_PER_IP_DAY` và giới hạn theo IP chỉ có tác dụng khi mã của C2 đọc chúng được phát hành** (tới lúc đó chúng nằm sẵn trong cấu hình nhưng chưa ai đọc).
+Tăng hạn mức sau tuần đầu là sửa một dòng ở đây và ở `render.yaml` cho khớp. **`LEVYRAIL_FREE_DAILY_ACTIONS` chưa được mã nào đọc (issue #515), nên chưa có tác dụng.** `LEVYRAIL_SIGNUPS_PER_IP_DAY` và các giới hạn theo IP do cấu hình đăng nhập của C2 đọc, **chỉ khi `LEVYRAIL_SIGNUPS_ENABLED=true`**; trong lúc đăng ký còn tắt (`false`) chúng chưa có tác dụng. `LEVYRAIL_FREE_MAX_KEYS` được API đọc ngay.
 
 ### Chạy load test trên staging (C4, `tests/load`, 18–21/12)
 
