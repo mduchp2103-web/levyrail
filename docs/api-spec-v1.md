@@ -137,7 +137,7 @@ ASCII characters, e.g. `Idempotency-Key: "8e03978e-40d5-43e8-bc93-6894a57f9324"`
 
 A key is scoped to (org, agent, route). A replay is answered from the stored resource before any
 business check, so it still returns the original body after the offer has expired. Decision and
-cancel are idempotent by their natural key (the action): they take no `Idempotency-Key`.
+cancel are idempotent by their natural key (the action): they take no `Idempotency-Key`. A kill switch (§4.6) is idempotent by its **state**: the same request again shows the current row and writes nothing, so it takes no key. Publishing a policy version (§4.5) is **not** idempotent and takes no key: a resend publishes another version with the same `document_hash`, which is safe for decisions (a version only changes what is decided later) but is a new number.
 
 ### 1.7 Errors
 
@@ -177,9 +177,11 @@ The `retryable` flag says whether the **same** request may succeed later. A clie
 
 - any `GET`;
 - a `POST` that carries an `Idempotency-Key`, after a network error, a timeout or a problem with
-  `retryable: true`.
+  `retryable: true`;
+- `POST /v1/kill-switch`, which is idempotent by state (§1.6): after a network error, a timeout or
+  `503 kill_switch_busy` (nothing was changed).
 
-A client must **never** resend a request that changes state and has no idempotency key, and must
+A client must **never** resend any other request that changes state and has no idempotency key (a policy publish among them: it would create another version), and must
 not resend after an `UNKNOWN` outcome: an action whose execution is `UNKNOWN` is settled by
 read-only reconciliation or by a person, never by repeating the call (hard rule 5). The generated
 SDKs implement exactly this rule.
@@ -665,7 +667,7 @@ once at propose and shown on the receipt (§4.9); a new version never re-decides
   `{ "document": { "schema": "levyrail.policy.v1", "default", "rules": [...] } }`. `201`
   `{ "version", "document_hash", "created_at" }`. A document that breaks ADR-008 §2.3 (more than
   100 rules, over 64 KiB, an `ALLOW` rule without `action_type`, `default: "ALLOW"`, an unknown
-  key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`.
+  key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`. There is no `Idempotency-Key` (§1.6): a resend publishes another version with the same `document_hash`. If the stored active document can no longer be read by this contract, `GET /v1/policy` answers the generic `500 internal` and never a partial document (a proposal then is decided `DENY`, ADR-008 §2.3).
 
 The policy document is public contract and is part of the OpenAPI schemas (`PolicyDocument`).
 Cost thresholds in it are canonical integer micro-unit strings with a currency; a cost condition
@@ -733,12 +735,12 @@ account.
 
 - `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
   `{ "scope": "org" | "api_key", "api_key_id"?: uuid | null, "state": "on" | "off", "reason": string }`
-  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }` (the row that was written). Switching `off` a switch that was never set stores nothing: the answer is `200` with the same body (what was asked, `occurred_at` the server's time), so a client reads the state it sent and never mistakes it for a stored row. `api_key_id` is required
+  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }` (the **current row** of the switch: written now, or already in the state asked, in which case nothing is written and the row shown is the older one). Only a switch that was never set and is switched `off` has no row: the answer is `200` with the same body (what was asked, `occurred_at` the server's time). A client reads the state back from the body and never relies on `201` versus `200` to know whether something was written. `api_key_id` is required
   for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
   read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
   500 characters, under the rule of §4.7. While the switch's lock is busy the setter waits for a bounded time; if it cannot take the lock the answer is `503 kill_switch_busy` and **nothing was changed** (docs/lev-012/spec.md §5.1). An `api_key_id` that is unknown, or a key of another org,
   is the generic `404 not_found` (§1.4: an id of another tenant is never told apart from none) —
-  C1 confirms on the PR that merges this route.
+  C1 confirmed this on the PR that merged the route (#527).
 - `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": { "state", "since" },
 "api_keys": [{ "api_key_id", "state", "since" }], "global": { "state": "on" | "off" } }`. A
   tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of

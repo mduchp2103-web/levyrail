@@ -21,7 +21,10 @@ Deploy của C7 (C7 đã dừng hẳn, bàn giao cuối ở `2026-12-01-c7-ban-g
 - **#545** (`fb153e5`, docs): spec ở `docs/lev-005/spec.md` §1.3 cho #514 (mục 3.2).
 - Trước đó trong ngày: #494, #279, #510, #519, #524 (xem file bàn giao cuộn lần 1).
 
-**Không còn PR mở của C2** (lúc viết file này; PR bàn giao này tự merge khi CI xanh).
+**Cập nhật 1/12 ≈ 22:45 UTC: #551 ĐÃ MERGE (`7a9dd45`, #514 phía API xong; nửa worker chờ C1; #548 của C7 đã lấp phép kiểm membership ở `rls-smoke`, bỏ việc (b) bên dưới).
+PR mở của C2 bây giờ: **#556** (`claude/c2-lev-006-human-keys`, `core`, head `e929643`, CI xanh; `POST /v1/api-keys` tạo key human + `SESSION_SCOPES` có `policies:write`, #465; subagent Opus 0 blocking, 4 nit đã sửa; thay ca tạm "human → 400" và `it.todo` trong `api-keys.test.ts`, luật 9, nêu ở mô tả) — chờ C6 "No blocking", rồi kiểm carry và merge.** (Dòng cũ về #551:) **#551** (`claude/c2-lev-005-role-guard`, `core`, head `dc421e1`, CI xanh; LEV-005 #514 phần mã: API từ chối khởi động khi
+login đặc quyền + cổng 503 khi chưa kiểm được; subagent Opus 0 blocking, mọi finding đã sửa) — **chờ C6 "No blocking findings at dc421e1"**, rồi kiểm carry §4, merge `main` vào nhánh nếu có
+dòng `MERGE`, chờ CI, comment carry, merge. Nhớ: PR này **sửa spec #545** ("không kiểm được → cổng đóng", không phải "dừng") và đổi _dữ liệu dựng_ của hai ca `production` trong `main.pg.test.ts` (nêu ở mô tả).
 
 ## 2. Quy trình hiện hành (nhắc nhanh; chi tiết ở #278 comment 7311050130)
 
@@ -34,13 +37,15 @@ Deploy của C7 (C7 đã dừng hẳn, bàn giao cuối ở `2026-12-01-c7-ban-g
   chờ CI (5–13 phút), rồi comment "Review at X carries to Y" kèm output `git rev-list --no-merges X..Y ^origin/main` (phải rỗng) và merge với `sha=` của head.
   Hãy chạy lại lệnh kiểm **ngay trước khi merge** vì `main` có thể đi tiếp.
 - Chép nguyên văn lời duyệt của founder vào PR khi đổi `.github/workflows` (C6 yêu cầu ở #537, luật 15).
+- **Đêm 1→2/12 C2 THỨC cả đêm (founder, #278 comment 7323868593):** nhịp 60 phút khi có việc, 120 khi không, phanh ở 95% hạn mức tuần (khi đó commit, push, cập nhật bàn giao, nhịp 240 chỉ canh `main`).
+  Từ 2/12 14:00 Warsaw luật đêm của Brief 34f áp dụng lại (00:00–08:00 Warsaw chỉ C1 + C4).
 - **Lịch hẹn là luật cứng (founder 1/12):** trước khi kết thúc mọi lượt phải đặt lịch hẹn. Lịch của phiên cũ là "session-only" và **mất khi phiên
   hết**: phiên mới chạy `CronList`, nếu rỗng thì `CronCreate` nhịp 60 phút `11 7-22 * * *` (múi giờ của scheduler = UTC; 00:00–08:00 Warsaw = 23:00–07:00 UTC không thức)
   và một lần thức 08:00 Warsaw (07:03 UTC) ngày 2/12.
 
 ## 3. Việc tiếp theo (theo thứ tự)
 
-1. **#514 — code (PR `core`, C6 duyệt):** `apps/api/src/role-guard.ts` + `test/role-guard.pg.test.ts` theo spec ở `docs/lev-005/spec.md` §1.3
+1. **#514 — XONG ở #551 (chờ C6).** Việc còn lại sau khi #551 vào `main`: (a) đóng #514 phía API và báo C1 nửa worker (hàm có thể chuyển sang `packages/db`); (b) PR riêng thêm cùng phép kiểm "thành viên của role siêu quyền/BYPASSRLS" vào `infra/checks/rls-smoke.ts` (vùng Deploy, của C2 từ 2/12 14:00; #548 của C7 đang sửa file này, chờ nó merge trước). Mô tả cũ của việc này (tham khảo, đã làm): `apps/api/src/role-guard.ts` + `test/role-guard.pg.test.ts` theo spec ở `docs/lev-005/spec.md` §1.3
    (đã trên `main`): ở `staging`/`production`, `main()` mở kết nối đầu của pool app **trước** cổng, đọc từ `pg_roles`/`pg_class` cho cả
    `session_user` và `current_user`: `rolsuper`, `rolbypassrls`, `pg_has_role(r, owner, 'MEMBER')` của chủ bất kỳ bảng `public`; có `true` →
    dừng với đúng câu cố định `database role check failed: DATABASE_URL must be the runtime login (not a superuser, not BYPASSRLS, not the table owner or a member of it)`;
@@ -54,9 +59,8 @@ Deploy của C7 (C7 đã dừng hẳn, bàn giao cuối ở `2026-12-01-c7-ban-g
    `403 account_locked` không cookie + test (ADR-005 §5.9); #516 gắn LEV-006 và đóng trước khi ticket xong.
 3. **#515** (`LEVYRAIL_FREE_DAILY_ACTIONS`, hạn mức hành động/ngày/org): phần C2 (`SIGNUPS_PER_IP_DAY`) đã đọc ở #512 và nay có hiệu lực qua verify (#528); phần còn
    lại là của C1. Test `infra/test/render-blueprint.test.ts` đỏ khi code đọc `FREE_DAILY_ACTIONS` (cố ý; báo C1/C7 nới).
-4. Key **human** (scope `policies:write`/`kill_switch:write` đã có từ migration 0036; bỏ nhánh `400` và `it.todo` trong `api-keys`; thêm hai scope vào
-   `SESSION_SCOPES` khi route cần — #465). Cần spec thống nhất trước (luật 8): viết vào ADR-005 §2.9 trước.
-5. `GET /v1/usage`, khoá tài khoản (kill switch S3a–S3c đã vào `main`; migration kế tiếp là 0041 — 0040 đã có `policy_matched_rules`). Cần spec trước.
+4. Key **human** — ĐÃ LÀM ở #556 (chờ C6). Khi #556 vào `main`: đóng #465; báo C3 `POST /v1/api-keys` có thể chuyển `planned` → `implemented` trong OpenAPI (vùng C3).
+5. (Việc kế tiếp, cần spec trước) `GET /v1/usage`, khoá tài khoản (kill switch S3a–S3c đã vào `main`; migration kế tiếp là 0041 — 0040 đã có `policy_matched_rules`). Cần spec trước.
 6. Khi `@levyrail/contracts/api` có export dùng được trong `auth/identity.ts` (C3): bỏ bản `normalizeEmail` cục bộ.
 7. Gỡ `expectedMigrationHash` khỏi `ReadyDeps` khi test đã merge không còn dùng (đụng test đã merge → cần review trước, PR riêng).
 8. **Từ 2/12 14:00 Warsaw: vùng Deploy** (`render.yaml`, deploy scripts, `infra/**`): đọc `2026-12-01-c7-ban-giao-cuon.md`. Việc C7 để lại: #511 đã merge; issue #514, #515;

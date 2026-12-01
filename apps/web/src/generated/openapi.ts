@@ -434,7 +434,7 @@ export interface components {
                     approver: {
                         /** Format: uuid */
                         user_id: string;
-                        display_name: string;
+                        display_name: string | null;
                     };
                     /** Format: date-time */
                     decided_at: string;
@@ -625,7 +625,7 @@ export interface components {
             approver: {
                 /** Format: uuid */
                 user_id: string;
-                display_name: string;
+                display_name: string | null;
             };
             /** Format: date-time */
             decided_at: string;
