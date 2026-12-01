@@ -566,11 +566,19 @@ export async function buildReceipt(
   ];
   const decidedBy = events.find((e) => e.axis === "authorization" && e.source === "policy");
   const stored = obj(decidedBy?.data);
+  // The ids the propose transaction stored on the action row (ADR-008 §2.2, amended for #526);
+  // a row from before that column has none, and for an ALLOW or DENY its `policy` event does.
+  const ruleIds: unknown[] =
+    a.policyMatchedRules.length > 0
+      ? a.policyMatchedRules
+      : Array.isArray(stored.matched_rules)
+        ? stored.matched_rules
+        : [];
   const storedRules = {
     // The contract's rule id shape; a rule is named once.
     rules: [
       ...new Set(
-        (Array.isArray(stored.matched_rules) ? stored.matched_rules : []).filter(
+        ruleIds.filter(
           (r): r is string => typeof r === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(r),
         ),
       ),
@@ -596,9 +604,8 @@ export async function buildReceipt(
             draft_version: cms.draftVersion,
           },
     snapshot: { schema: a.snapshotSchema, hash: a.snapshotHash, content: snap?.content ?? null },
-    // What the propose transaction stored in the data of its `policy` event (ADR-008 §2.2): the
-    // rules that matched and, for a DENY of an unreadable document, its reason. A decision that
-    // needs a person (REQUIRE_APPROVAL) writes no such event, so no rule is named for it.
+    // What the propose transaction stored (ADR-008 §2.2): the rules that matched, on the action
+    // row, and for a DENY of an unreadable document its reason, in the `policy` event.
     policy:
       a.policyVersion === null || policy === undefined
         ? {

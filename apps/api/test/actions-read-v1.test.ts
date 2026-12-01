@@ -841,4 +841,69 @@ describe("the policy of a receipt is what the propose transaction stored (review
       reason: "policy_unreadable",
     });
   });
+
+  it("a REQUIRE_APPROVAL decided by rules names them, before and after the person decides (#526)", async () => {
+    const document = {
+      schema: "levyrail.policy.v1",
+      default: "DENY",
+      rules: [
+        { id: "needs-human", effect: "REQUIRE_APPROVAL", when: { action_type: ["cms.*"] } },
+        { id: "also-cms", effect: "ALLOW", when: { action_type: ["cms.publish_post"] } },
+        { id: "never-matches", effect: "DENY", when: { action_type: ["http.request"] } },
+      ],
+    };
+    await publish(t.A, document, HASH_A);
+    // Tenant B, same ids in its own document, does not name them on A's receipt and vice versa.
+    await publish(
+      t.B,
+      { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules: [] },
+      HASH_B,
+    );
+    const a = await propose(t.A, 0, "pr");
+    const b = await propose(t.B, 0, "pr-b");
+    const keyA = await t.humanKey(t.A);
+    const before = await read(keyA, a.id);
+    expect(before.receipt.policy).toEqual({
+      version: 1,
+      decision: "REQUIRE_APPROVAL",
+      matched_rules: ["needs-human", "also-cms"],
+      document_hash: HASH_A,
+    });
+    expect(before.receipt.authorization.status).toBe("PENDING");
+    expect((await decide(t.A, a)).ok).toBe(true);
+    const after = await read(keyA, a.id);
+    expect(after.receipt.policy).toEqual(before.receipt.policy);
+    expect(after.receipt.authorization.status).toBe("AUTHORIZED");
+    expect((await read(await t.humanKey(t.B), b.id)).receipt.policy).toEqual({
+      version: 1,
+      decision: "REQUIRE_APPROVAL",
+      matched_rules: [],
+      document_hash: HASH_B,
+    });
+  });
+
+  it("a row from before the column names its rules from its policy event; an old REQUIRE_APPROVAL names none (#526)", async () => {
+    const document = (id: string, effect: string) => ({
+      schema: "levyrail.policy.v1",
+      default: "REQUIRE_APPROVAL",
+      rules: [{ id, effect, when: { action_type: ["cms.publish_post"] } }],
+    });
+    await publish(t.A, document("allow-cms", "ALLOW"), HASH_A);
+    await publish(t.B, document("allow-b", "ALLOW"), HASH_B);
+    const allowed = await propose(t.A, 0, "old-a");
+    const allowedB = await propose(t.B, 0, "old-ab");
+    await publish(t.A, document("needs-human", "REQUIRE_APPROVAL"), HASH_B);
+    const pending = await propose(t.A, 0, "old-b");
+    // What 0040 did to every earlier row: the column is empty. Only the owner can, with the
+    // table's triggers off for the statement (guard_actions lets no direct update through).
+    await t.client.exec(`alter table actions disable trigger user;
+      update actions set policy_matched_rules = '{}';
+      alter table actions enable trigger user;`);
+    const key = await t.humanKey(t.A);
+    expect((await read(key, allowed.id)).receipt.policy.matched_rules).toEqual(["allow-cms"]);
+    expect((await read(await t.humanKey(t.B), allowedB.id)).receipt.policy.matched_rules).toEqual([
+      "allow-b",
+    ]);
+    expect((await read(key, pending.id)).receipt.policy.matched_rules).toEqual([]);
+  });
 });
