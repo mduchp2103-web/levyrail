@@ -21,7 +21,8 @@ Deploy của C7 (C7 đã dừng hẳn, bàn giao cuối ở `2026-12-01-c7-ban-g
 - **#545** (`fb153e5`, docs): spec ở `docs/lev-005/spec.md` §1.3 cho #514 (mục 3.2).
 - Trước đó trong ngày: #494, #279, #510, #519, #524 (xem file bàn giao cuộn lần 1).
 
-**PR mở của C2 (cập nhật 1/12 ≈ 21:00 UTC):** **#551** (`claude/c2-lev-005-role-guard`, `core`, head `dc421e1`, CI xanh; LEV-005 #514 phần mã: API từ chối khởi động khi
+**Cập nhật 1/12 ≈ 22:45 UTC: #551 ĐÃ MERGE (`7a9dd45`, #514 phía API xong; nửa worker chờ C1; #548 của C7 đã lấp phép kiểm membership ở `rls-smoke`, bỏ việc (b) bên dưới).
+PR mở của C2 bây giờ: **#556** (`claude/c2-lev-006-human-keys`, `core`, head `e929643`, CI xanh; `POST /v1/api-keys` tạo key human + `SESSION_SCOPES` có `policies:write`, #465; subagent Opus 0 blocking, 4 nit đã sửa; thay ca tạm "human → 400" và `it.todo` trong `api-keys.test.ts`, luật 9, nêu ở mô tả) — chờ C6 "No blocking", rồi kiểm carry và merge.** (Dòng cũ về #551:) **#551** (`claude/c2-lev-005-role-guard`, `core`, head `dc421e1`, CI xanh; LEV-005 #514 phần mã: API từ chối khởi động khi
 login đặc quyền + cổng 503 khi chưa kiểm được; subagent Opus 0 blocking, mọi finding đã sửa) — **chờ C6 "No blocking findings at dc421e1"**, rồi kiểm carry §4, merge `main` vào nhánh nếu có
 dòng `MERGE`, chờ CI, comment carry, merge. Nhớ: PR này **sửa spec #545** ("không kiểm được → cổng đóng", không phải "dừng") và đổi _dữ liệu dựng_ của hai ca `production` trong `main.pg.test.ts` (nêu ở mô tả).
 
@@ -58,9 +59,8 @@ dòng `MERGE`, chờ CI, comment carry, merge. Nhớ: PR này **sửa spec #545*
    `403 account_locked` không cookie + test (ADR-005 §5.9); #516 gắn LEV-006 và đóng trước khi ticket xong.
 3. **#515** (`LEVYRAIL_FREE_DAILY_ACTIONS`, hạn mức hành động/ngày/org): phần C2 (`SIGNUPS_PER_IP_DAY`) đã đọc ở #512 và nay có hiệu lực qua verify (#528); phần còn
    lại là của C1. Test `infra/test/render-blueprint.test.ts` đỏ khi code đọc `FREE_DAILY_ACTIONS` (cố ý; báo C1/C7 nới).
-4. Key **human** (scope `policies:write`/`kill_switch:write` đã có từ migration 0036; bỏ nhánh `400` và `it.todo` trong `api-keys`; thêm hai scope vào
-   `SESSION_SCOPES` khi route cần — #465). Cần spec thống nhất trước (luật 8): viết vào ADR-005 §2.9 trước.
-5. `GET /v1/usage`, khoá tài khoản (kill switch S3a–S3c đã vào `main`; migration kế tiếp là 0041 — 0040 đã có `policy_matched_rules`). Cần spec trước.
+4. Key **human** — ĐÃ LÀM ở #556 (chờ C6). Khi #556 vào `main`: đóng #465; báo C3 `POST /v1/api-keys` có thể chuyển `planned` → `implemented` trong OpenAPI (vùng C3).
+5. (Việc kế tiếp, cần spec trước) `GET /v1/usage`, khoá tài khoản (kill switch S3a–S3c đã vào `main`; migration kế tiếp là 0041 — 0040 đã có `policy_matched_rules`). Cần spec trước.
 6. Khi `@levyrail/contracts/api` có export dùng được trong `auth/identity.ts` (C3): bỏ bản `normalizeEmail` cục bộ.
 7. Gỡ `expectedMigrationHash` khỏi `ReadyDeps` khi test đã merge không còn dùng (đụng test đã merge → cần review trước, PR riêng).
 8. **Từ 2/12 14:00 Warsaw: vùng Deploy** (`render.yaml`, deploy scripts, `infra/**`): đọc `2026-12-01-c7-ban-giao-cuon.md`. Việc C7 để lại: #511 đã merge; issue #514, #515;
