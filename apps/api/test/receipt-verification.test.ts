@@ -2,8 +2,17 @@
 // by the latest verification event, with their stored evidence; [] before any verification.
 // Two tenants (A, B) from the action harness; rows written as the verifier would (job, rows,
 // event in one transaction).
-import { ActionReceipt } from "@levyrail/contracts";
-import { actionEvents, jobs, verificationResults } from "@levyrail/db";
+import { ActionReceiptV1 } from "@levyrail/contracts/api";
+import {
+  actionEvents,
+  beginDispatch,
+  claimJobs,
+  jobs,
+  recordDispatchOutcome,
+  verificationResults,
+  withOrg,
+} from "@levyrail/db";
+import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { GENERIC_NOT_FOUND } from "../src/routes/actions.js";
 import { HOUR, T0, call, setupActions } from "./actions-harness.js";
@@ -17,6 +26,10 @@ afterEach(async () => {
 });
 
 const json = async (r: Response) => (await r.json()) as Record<string, unknown>;
+const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
+/** The post of each action proposed by `approved`, for the dispatch and for valid evidence. */
+const postOf = new Map<string, string>();
+const HASH = "c".repeat(64);
 
 async function approved(site = 0, key = "k") {
   const agent = await t.agentKey(t.A);
@@ -48,38 +61,74 @@ async function approved(site = 0, key = "k") {
       snapshot_hash: a.snapshot_hash,
     },
   );
+  postOf.set(a.action_id as string, w.post_id as string);
   return a.action_id as string;
 }
 
 /**
- * Brings an approved action to execution SUCCEEDED, as the worker's dispatch does (issue #193:
- * a verification event is accepted only for an executed action).
+ * Brings an approved action to execution SUCCEEDED as the worker's dispatch does: the job is
+ * claimed, the attempt is recorded before the call, then the outcome (issue #193: a verification
+ * event is accepted only for an executed action; the contract wants the attempt of the receipt).
  */
 async function succeeded(actionId: string) {
-  for (const [from, to] of [
-    ["QUEUED", "DISPATCHING"],
-    ["DISPATCHING", "SUCCEEDED"],
-  ] as const)
-    await t.db.insert(actionEvents).values({
-      orgId: t.A.org,
-      actionId,
-      axis: "execution",
-      fromStatus: from,
-      toStatus: to,
-      actorKind: "system",
-      source: "dispatch",
-      occurredAt: T0,
-    });
+  const post = postOf.get(actionId);
+  if (post === undefined) throw new Error("not an action of this test");
+  const job = (await claimJobs(t.db, at(1), 600, 50, ["dispatch"])).find(
+    (j) => j.actionId === actionId,
+  );
+  if (job === undefined) throw new Error("no dispatch job for the action");
+  const d = await withOrg(t.db, t.A.org, (tx) => beginDispatch(tx, t.cms, job, at(2)));
+  if (d.outcome !== "dispatch") throw new Error(`dispatch was ${d.outcome}`);
+  const published = {
+    postId: post,
+    status: "publish",
+    version: "v2",
+    title: "Title",
+    content: "Body",
+    link: "https://a1.example/p/",
+  };
+  await withOrg(t.db, t.A.org, (tx) =>
+    recordDispatchOutcome(tx, job, d.attemptNo, { kind: "succeeded", post: published }, at(3)),
+  );
   return actionId;
 }
 
-/** A verify job (jobs start queued; the runs below cite rows of this one job). */
+/** Evidence as the verifier stores it: a pass carries what a pass read; the rest is a stub. */
+function evidenceOf(check: string, result: string, post: string) {
+  if (result === "pass" && check === "rest_readback")
+    return {
+      fetched_at: "2027-03-04T17:00:04+07:00",
+      post_id: post,
+      status: "publish",
+      modified_gmt: "2027-03-04T10:00:03",
+      content_hash: HASH,
+      expected_content_hash: HASH,
+      checks: { post_id: true, published: true, content: true },
+      link: "https://a1.example/p/",
+      error: null,
+    };
+  if (result === "pass" && check === "public_url")
+    return {
+      fetched_at: "2027-03-04T17:00:05+07:00",
+      url: "https://a1.example/p/",
+      final_url: "https://a1.example/p/",
+      redirects: [],
+      http_status: 200,
+      body_bytes: 1200,
+      body_sha256: HASH,
+      markers: { postid_class: true, title: true },
+      error: null,
+    };
+  return { check, result, url: "https://a1.example/p/" };
+}
+
+/** The verify job the dispatch's outcome enqueued (the runs below cite rows of this one job). */
 async function verifyJob(actionId: string) {
   const [job] = await t.db
-    .insert(jobs)
-    .values({ orgId: t.A.org, kind: "verify", actionId, runAfter: T0 })
-    .returning();
-  if (job === undefined) throw new Error("no job");
+    .select()
+    .from(jobs)
+    .where(and(eq(jobs.actionId, actionId), eq(jobs.kind, "verify")));
+  if (job === undefined) throw new Error("no verify job");
   return job.id;
 }
 
@@ -103,7 +152,7 @@ async function run(
           check,
           result,
           addressClass: check === "public_url" && result === "pass" ? "public" : null,
-          evidence: evidence ?? { check, result, url: "https://a1.example/p/" },
+          evidence: evidence ?? evidenceOf(check, result, postOf.get(actionId) ?? ""),
           checkedAt: T0,
         })),
       )
@@ -131,7 +180,11 @@ it("before any verification: results is []", async () => {
   const r = (await json(await receipt(await t.humanKey(t.A), id))) as {
     verification: unknown;
   };
-  expect(r.verification).toEqual({ status: "NOT_CHECKED", results: [] });
+  expect(r.verification).toEqual({
+    status: "NOT_CHECKED",
+    planned_checks: ["rest_readback", "public_url"],
+    results: [],
+  });
 });
 
 it("lists only the rows of the latest verification event, with their evidence; other tenants get the generic 404", async () => {
@@ -161,15 +214,15 @@ it("lists only the rows of the latest verification event, with their evidence; o
     result: "pass",
     checked_at: T0.toISOString(),
     evidence: {
-      fetched_at: T0.toISOString(),
+      fetched_at: "2027-03-04T10:00:05.000Z",
       url: "https://a1.example/p/",
-      final_url: null,
+      final_url: "https://a1.example/p/",
       redirects: [],
-      http_status: null,
+      http_status: 200,
       address_class: "public", // the persisted column (Codex review at ad0ede8), not the JSON
-      body_bytes: null,
-      body_sha256: null,
-      markers: null,
+      body_bytes: 1200,
+      body_sha256: HASH,
+      markers: { postid_class: true, title: true },
       error: null,
     },
   });
@@ -201,7 +254,7 @@ it("two sites: each action lists only its own rows; ties on check are ordered by
   };
   expect(a.verification.results.map((x) => x.result_id)).toEqual([...r1].sort());
   expect(b.verification.results.map((x) => x.result_id)).toEqual(r2);
-  expect(ActionReceipt.safeParse(a).success).toBe(true);
+  expect(ActionReceiptV1.safeParse(a).success).toBe(true);
   // Another agent of the same org gets the generic 404.
   const other = await receipt(await t.agentKey(t.A, t.A.agent2), one);
   expect([other.status, await json(other)]).toEqual([404, GENERIC_NOT_FOUND]);
@@ -246,7 +299,7 @@ it("route level: malformed or unexpected stored evidence is never disclosed; the
     const res = await receipt(human, id);
     expect(res.status).toBe(200);
     const body = await json(res);
-    expect(ActionReceipt.safeParse(body).success).toBe(true);
+    expect(ActionReceiptV1.safeParse(body).success).toBe(true);
     const text = JSON.stringify(body);
     for (const leak of [
       "user:pw",

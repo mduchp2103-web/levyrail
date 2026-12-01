@@ -42,7 +42,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionStatusResponse"
+                  "$ref": "#/components/schemas/ActionStatusV1"
                 }
               }
             }
@@ -175,7 +175,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ActionReceipt"
+                  "$ref": "#/components/schemas/ActionReceiptV1"
                 }
               }
             }
