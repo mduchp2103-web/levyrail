@@ -341,7 +341,13 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     on runtime transactions (issue #435) is what ends such a session, and is **a condition of
     S3b reaching production** (the limit on an idle transaction — 15 s for the runtime roles
     in #435 — must be shorter than the wait, 20 s by default, so that the setter outlasts an
-    idle holder and at worst one retry succeeds).
+    idle holder and at worst one retry succeeds). _(Amended 1/12, review of #527.)_ The route
+    never waits past its own request budget: the wait is
+    `min(LEVYRAIL_KILL_SWITCH_WAIT_MS, budget − 2 s)`, **8 s at the default 10 s budget**, so the
+    condition holds only where the idle limit of the runtime roles is below that effective
+    wait (or the route has a longer budget). Until it does, a person may have to send the
+    request again a few times while a holder sits idle; each answer is `kill_switch_busy` and
+    switched nothing. Which of the two to change is C2's (pool and start-up), issue to follow.
   - **Lock order of a guarded insert.** In its transaction: first the action's own lock
     (`lockAction`, which already serialises everything that moves one action), then the kill
     switch pass, and before the pass no row lock that another guarded insert could need.

@@ -29,12 +29,14 @@ export type Env = { Variables: { auth: VerifiedApiKey } };
 
 /**
  * What a dashboard session may do (ADR-005 §2.3): the same as a human key of its user.
- * `policies:write` and `kill_switch:write` join when those scopes exist (LEV-012 S2, S3).
+ * `kill_switch:write` is a person's scope (0036): a session has it as a human key of its user
+ * does. `policies:write` joins with its route (LEV-012 A6).
  */
 export const SESSION_SCOPES: readonly ApiKeyScope[] = [
   "actions:read",
   "receipts:read",
   "approvals:decide",
+  "kill_switch:write",
 ];
 
 /** `Authorization: Bearer <key>` or a session, with the given scope; no credential is 401. */
