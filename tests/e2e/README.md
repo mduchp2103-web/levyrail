@@ -25,8 +25,21 @@ E2E_BASE_URL=http://127.0.0.1:<api port> pnpm --filter @levyrail/e2e test
 `E2E_BASE_URL` must be `https`, or `http` on a loopback host, with no userinfo, query or
 fragment.
 
+The sign-in steps read the magic link through `GET /internal/e2e/outbox` (ADR-005 §8 item 1).
+The stack runs with `LEVYRAIL_EMAIL_PROVIDER=outbox` and `LEVYRAIL_HUMAN_CHECK=fake`
+(development or staging only); the journey gets the route's secret:
+
+```
+E2E_BASE_URL=… E2E_OUTBOX_SECRET=<LEVYRAIL_E2E_SECRET of the stack> pnpm --filter @levyrail/e2e test
+```
+
+Without `E2E_OUTBOX_SECRET` those steps are skipped with a warning. `E2E_HUMAN_TOKEN` overrides
+the fake human-check token (default `fake-human-token`). The secret is never written in this
+directory.
+
 - **Local stack:** `infra/docker-compose.yml`, profile `action-control`, once the API and worker
-  images build from the repository (issue #176, C7/C2). Until then only `client.test.ts` runs. Reading the magic link outside the API process: issue #260.
+  images build from the repository (issue #176, C7/C2), or the API started with `tsx` against a
+  migrated PostgreSQL 17 (`LEVYRAIL_ENV=staging`, the variables above).
 - **Staging:** from 18 Dec (BETA_SCOPE §2); e2e must pass there by 21 Dec.
 
 C6 runs the journey once per session and writes the result in its `docs/progress/` file.
