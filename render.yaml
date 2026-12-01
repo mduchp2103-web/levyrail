@@ -1,0 +1,259 @@
+# Levyrail Render Blueprint (docs/lev-005/deploy-spec.md §3 and §4, ADR-003, ADR-005a).
+# Frankfurt, workspace Hobby. Nothing secret is in this file: a secret is `sync: false` (Render asks
+# for it once, when the Blueprint is created, or you add it by hand in the dashboard later; the
+# runbook lists each one), `generateValue` (Render makes it) or a reference to the database.
+# Auto-deploy is off everywhere: a release is one commit SHA of `main` with CI green, deployed on
+# purpose (spec §7). Names and values here are checked by infra/test/render-blueprint.test.ts against
+# Render's own JSON schema (a dated copy in infra/test/fixtures).
+#
+# FILL IN (marked FOUNDER in the runbook): domains (`domains:` lines are left out until they exist),
+# the runtime role password and the database URLs, the WordPress Application Password, the backup
+# key and bucket, the Turnstile and e-mail keys when the sign-in code that reads them is released.
+
+databases:
+  - name: levyrail-db
+    databaseName: levyrail
+    user: levyrail_owner # the owner / migration role of LEV-005 §1.3 (ADR-003 check 1)
+    region: frankfurt
+    plan: basic-1gb
+    postgresMajorVersion: "17"
+    ipAllowList: [] # private network only: no connection from the public internet
+
+services:
+  # ------------------------------------------------------------------ the API
+  - type: web
+    name: levyrail-api
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    dockerfilePath: ./infra/docker/api.Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /ready
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: LEVYRAIL_ENV
+        value: production
+      # The runtime login role (member of levyrail_app only), created by levyrail-migrate:
+      # postgres://levyrail_runtime:<LEVYRAIL_RUNTIME_ROLE_PASSWORD>@<internal host>:5432/levyrail
+      - key: DATABASE_URL
+        sync: false
+      - key: LEVYRAIL_API_KEY_PEPPER # 32 bytes, base64; rotating it invalidates every API key
+        generateValue: true
+      - key: LEVYRAIL_SESSION_SECRET # read by the sign-in routes (ADR-005 §2.4)
+        generateValue: true
+      - key: LEVYRAIL_IP_HASH_KEY # read by the rate limit and the sign-up throttle (ADR-005 §2.5)
+        generateValue: true
+      - key: LEVYRAIL_COST_CURRENCY
+        value: USD
+      - key: LEVYRAIL_DB_POOL_MAX
+        value: "10"
+      - key: LEVYRAIL_REQUEST_TIMEOUT_MS
+        value: "10000"
+      # Free tier, first week (ADR-005 §2.10, B6): lower than the defaults of 100, 10 and 5.
+      - key: LEVYRAIL_FREE_DAILY_ACTIONS
+        value: "20"
+      - key: LEVYRAIL_FREE_MAX_KEYS
+        value: "3"
+      - key: LEVYRAIL_SIGNUPS_PER_IP_DAY
+        value: "3"
+      # Sign-up needs a real e-mail provider and a human check (ADR-005 §2.13). None exists yet, and
+      # outside development the sign-in configuration (loadAuthConfig, apps/api/src/auth/config.ts)
+      # refuses sign-up on with only the "fake" or "console" sender. Off: the magic-link request
+      # answers 503; sessions and rate limits stay live. To turn it on, FOUNDER: a provider, LEVYRAIL_APP_ORIGIN, the Turnstile
+      # secret and DATABASE_URL_AUTH, then "true" here (runbook §9).
+      - key: LEVYRAIL_SIGNUPS_ENABLED
+        value: "false"
+      # How many proxies in front of the API add to X-Forwarded-For. 0 (use the socket address, ignore
+      # the header) until it is measured on staging (spec §8, check W). On Render the socket address is
+      # Render's proxy, so with 0 every client is ONE address for the per-IP limits (fails closed, too
+      # strict): check W must set the real number before onboarding.
+      - key: LEVYRAIL_TRUSTED_PROXY_HOPS
+        value: "0"
+
+  # ------------------------------------------------------------------ the worker
+  - type: worker
+    name: levyrail-worker
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    dockerfilePath: ./infra/docker/worker.Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    # SIGTERM first; a job runs for at most 2 x the CMS deadline + 5 s (35 s by default): never cut a
+    # dispatch in the middle (rule 5).
+    maxShutdownDelaySeconds: 60
+    envVars:
+      - key: LEVYRAIL_ENV
+        value: production
+      - key: DATABASE_URL # the same runtime login role as the API
+        sync: false
+      # The WordPress credential of the EuroVN demo site, "username:application password" (the
+      # credential_ref WP_EUROVN_BLOG of infra/seed/demo.json). Internal demo only.
+      - key: LEVYRAIL_CRED_WP_EUROVN_BLOG
+        sync: false
+
+  # ------------------------------------------------------------------ the release job
+  # A cron service that never fires by itself (31 February): the founder triggers a run per release
+  # ("Trigger Run", spec §7). Never press it twice: Render CANCELS the run in progress when a new
+  # one is triggered. It migrates as the owner,
+  # creates and checks the runtime role, then seeds the demo data when LEVYRAIL_SEED_DEMO is "true", then
+  # lists every member of the two group roles and fails the run on a stranger (roles-report, #286).
+  - type: cron
+    name: levyrail-migrate
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    schedule: "0 0 31 2 *"
+    dockerfilePath: ./infra/docker/tools.Dockerfile
+    dockerContext: .
+    dockerCommand: sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts && tsx infra/checks/roles-report.ts"
+    autoDeployTrigger: "off"
+    envVars:
+      - key: LEVYRAIL_ENV
+        value: production
+      - key: MIGRATION_DATABASE_URL # the owner's connection string, from the database itself
+        fromDatabase:
+          name: levyrail-db
+          property: connectionString
+      - key: LEVYRAIL_RUNTIME_ROLE_PASSWORD # 24 to 256 printable characters; letters and digits only
+        sync: false
+      - key: LEVYRAIL_SEED_DEMO
+        value: "true"
+      - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)
+        sync: false
+      - key: LEVYRAIL_DEMO_BLOG_DRAFTS # post ids of its drafts, comma separated
+        sync: false
+
+  # ------------------------------------------------------------------ the alert probe
+  - type: cron
+    name: levyrail-probe
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    schedule: "*/5 * * * *"
+    dockerfilePath: ./infra/docker/tools.Dockerfile
+    dockerContext: .
+    dockerCommand: tsx infra/alerts/probe.ts
+    autoDeployTrigger: "off"
+    envVars:
+      - key: LEVYRAIL_ENV
+        value: production
+      - key: LEVYRAIL_PROBE_API_URL # the API's public https address
+        sync: false
+
+  # ------------------------------------------------------------------ the nightly backup
+  - type: cron
+    name: levyrail-backup
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    schedule: "17 2 * * *"
+    dockerfilePath: ./infra/backup/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    envVars:
+      - key: LEVYRAIL_ENV
+        value: production
+      # The dump connection carries the owner's password: encrypted (daily.sh refuses otherwise).
+      - key: PGSSLMODE
+        value: require
+      - key: PGHOST
+        fromDatabase:
+          name: levyrail-db
+          property: host
+      - key: PGPORT
+        fromDatabase:
+          name: levyrail-db
+          property: port
+      - key: PGDATABASE
+        fromDatabase:
+          name: levyrail-db
+          property: database
+      - key: PGUSER
+        fromDatabase:
+          name: levyrail-db
+          property: user
+      - key: PGPASSWORD
+        fromDatabase:
+          name: levyrail-db
+          property: password
+      # FOUNDER: the public key (armored text) and its 40-hex fingerprint; the private key is never here.
+      - key: BACKUP_GPG_PUBLIC_KEY
+        sync: false
+      - key: BACKUP_GPG_RECIPIENT
+        sync: false
+      # FOUNDER: an S3-compatible bucket, e.g. offsite:levyrail-backups, and rclone's settings for the
+      # remote named OFFSITE (RCLONE_CONFIG_OFFSITE_*).
+      - key: BACKUP_REMOTE
+        sync: false
+      - key: RCLONE_CONFIG_OFFSITE_TYPE
+        value: s3
+      - key: RCLONE_CONFIG_OFFSITE_PROVIDER
+        sync: false
+      - key: RCLONE_CONFIG_OFFSITE_ENDPOINT
+        sync: false
+      - key: RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID
+        sync: false
+      - key: RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY
+        sync: false
+
+  # ------------------------------------------------------------------ the dashboard (static)
+  # One origin for the dashboard and the API (ADR-002): the site rewrites /v1/* and /public/* to the
+  # API, so cookies are first-party and no CORS is needed. The API address below is the one Render
+  # gives a service named levyrail-api; with a custom domain, change it (runbook).
+  - type: web
+    name: levyrail-web
+    runtime: static
+    buildCommand: corepack enable && pnpm install --frozen-lockfile --filter @levyrail/web... && pnpm --filter @levyrail/web build
+    staticPublishPath: apps/web/dist
+    autoDeployTrigger: "off"
+    routes:
+      - type: rewrite
+        source: /v1/*
+        destination: https://levyrail-api.onrender.com/v1/*
+      - type: rewrite
+        source: /public/*
+        destination: https://levyrail-api.onrender.com/public/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # Turnstile (ADR-005 §2.6) is the only third party: scripts and its frame only from Cloudflare.
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=()
+
+  # ------------------------------------------------------------------ the landing page (static)
+  # Configuration only: a placeholder page and the same security headers. Content and the domain come
+  # later (founder).
+  - type: web
+    name: levyrail-landing
+    runtime: static
+    staticPublishPath: infra/landing/public
+    autoDeployTrigger: "off"
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000
