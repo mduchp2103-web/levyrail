@@ -1,0 +1,83 @@
+// The policy of an org (docs/api-spec-v1.md §4.5; ADR-008 §2.1–§2.3): one document per org in
+// immutable versions. A person publishes a new version; any credential of the org reads the
+// active one. The org and the author come from the credential (hard rule 2).
+import { jcs, jcsSha256 } from "@levyrail/contracts";
+import { PolicyDocument, PolicyVersion, PublishPolicyResponse } from "@levyrail/contracts/api";
+import { insertPolicyVersion, latestPolicyVersion, withOrg, withOrgSnapshot } from "@levyrail/db";
+import type { Hono } from "hono";
+import { z } from "zod";
+import { type Env, requireScope, requireScopeFor } from "../auth.js";
+import type { ApiDeps } from "../deps.js";
+import { problemResponse } from "../problems.js";
+import { parseBody } from "./actions.js";
+
+/** The canonical document is at most 64 KiB (docs/api-spec-v1.md §4.5). */
+const MAX_CANONICAL_BYTES = 64 * 1024;
+const Body = z.object({ document: z.record(z.string(), z.unknown()) }).strict();
+
+export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
+  app.get("/v1/policy", requireScope(deps, "actions:read"), async (c) => {
+    const key = c.get("auth");
+    const row = await withOrgSnapshot(deps.db, key.orgId, (tx) =>
+      latestPolicyVersion(tx, key.orgId),
+    );
+    const out = PolicyVersion.safeParse(
+      row === null
+        ? { version: null }
+        : {
+            version: row.version,
+            document_hash: row.documentHash,
+            created_at: row.createdAt.toISOString(),
+            document: row.document,
+          },
+    );
+    // The answer must match its contract: a mismatch is an error, never a wrong body.
+    if (!out.success) throw new Error("policy version does not match its contract");
+    return c.json(out.data, 200);
+  });
+
+  // A person publishes; an agent key is `wrong_principal_kind` whatever its scopes (§4.5): the
+  // scope asked of an agent key is one every key has, so the refusal below is the answer.
+  app.post(
+    "/v1/policy/versions",
+    requireScopeFor(deps, (k) => (k.userId === undefined ? "actions:read" : "policies:write")),
+    async (c) => {
+      const key = c.get("auth");
+      if (key.userId === undefined)
+        return problemResponse(c, "wrong_principal_kind", {
+          detail: "needs a person's credential",
+        });
+      const body = await parseBody(c, Body);
+      if (body instanceof Response) return body;
+      const parsed = PolicyDocument.safeParse(body.document);
+      if (!parsed.success) {
+        // Paths and rule texts only: no value of the document is echoed.
+        const why = parsed.error.issues
+          .slice(0, 10)
+          .map((i) => `${i.path.join(".") || "document"}: ${i.message}`)
+          .join("; ");
+        return problemResponse(c, "invalid_policy", { detail: why });
+      }
+      if (new TextEncoder().encode(jcs(parsed.data)).length > MAX_CANONICAL_BYTES)
+        return problemResponse(c, "invalid_policy", {
+          detail: "the canonical document is over 64 KiB",
+        });
+      const orgId = key.orgId;
+      const userId = key.userId;
+      const row = await withOrg(deps.db, orgId, (tx) =>
+        insertPolicyVersion(tx, {
+          orgId,
+          document: parsed.data,
+          documentHash: jcsSha256(parsed.data),
+          createdByUserId: userId,
+        }),
+      );
+      const out = PublishPolicyResponse.parse({
+        version: row.version,
+        document_hash: row.documentHash,
+        created_at: row.createdAt.toISOString(),
+      });
+      return c.json(out, 201);
+    },
+  );
+}

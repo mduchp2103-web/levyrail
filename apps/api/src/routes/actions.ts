@@ -114,7 +114,7 @@ export async function readBounded(req: Request, limit: number): Promise<string |
 }
 
 /** JSON body under the size limit, parsed with a strict schema; a Response on failure. */
-async function parseBody<T>(
+export async function parseBody<T>(
   c: Context<Env>,
   schema: z.ZodType<T>,
   emptyAs?: unknown,

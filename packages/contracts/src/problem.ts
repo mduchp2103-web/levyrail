@@ -87,6 +87,11 @@ export const PROBLEMS = {
     title: "expires_at must be in the future and at most 7 days ahead",
     retryable: false,
   },
+  invalid_policy: {
+    status: 422,
+    title: "The policy document breaks the rules of a policy (ADR-008 §2.3)",
+    retryable: false,
+  },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;

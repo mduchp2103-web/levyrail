@@ -2,7 +2,7 @@
 // §2.1–§2.3). PGlite, all migrations. Two tenants (A, B): the org and the author come from the
 // credential, a version number belongs to its org, a document that breaks §2.3 is 422
 // invalid_policy and stores nothing, and the next proposal is decided by the version published.
-import { jcsSha256 } from "@levyrail/contracts";
+import { jcs, jcsSha256 } from "@levyrail/contracts";
 import { PolicyVersion, PublishPolicyResponse } from "@levyrail/contracts/api";
 import { policies } from "@levyrail/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -150,10 +150,11 @@ describe("a document that breaks the rules is 422 invalid_policy and stores noth
     });
 
   it("a canonical document over 64 KiB is refused; the same shape just under it is published", async () => {
-    // 40 hosts of 252 characters per rule: about 10 KB a rule, each one valid on its own.
+    // 40 hosts of 196 characters per rule, each one valid on its own: the count of rules decides.
     const hosts = Array.from(
       { length: 40 },
-      (_, i) => `${String(i).padStart(2, "0")}${"a".repeat(238)}.example.com`,
+      (_, i) =>
+        `${String(i).padStart(2, "0")}${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.example.com`,
     );
     const rules = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
@@ -161,12 +162,15 @@ describe("a document that breaks the rules is 422 invalid_policy and stores noth
         effect: "DENY",
         when: { target: { hosts } },
       }));
+    const bytes = (n: number) => new TextEncoder().encode(jcs(doc(rules(n)))).length;
+    let fits = 1;
+    while (bytes(fits + 1) <= 65_536) fits++;
     const key = await person(t.A);
-    const over = await publish(key, doc(rules(7)));
+    const over = await publish(key, doc(rules(fits + 1)));
     expect(over.status).toBe(422);
-    expect((await json(over)).code).toBe("invalid_policy");
+    expect(await json(over)).toMatchObject({ code: "invalid_policy" });
     expect(await t.db.select().from(policies)).toEqual([]);
-    expect((await publish(key, doc(rules(6)))).status).toBe(201);
+    expect((await publish(key, doc(rules(fits)))).status).toBe(201);
   });
 
   it("a body that is not { document } is 400, and the org cannot be named", async () => {

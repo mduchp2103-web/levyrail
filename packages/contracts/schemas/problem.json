@@ -53,6 +53,7 @@
         "action_expired",
         "too_late",
         "invalid_expiry",
+        "invalid_policy",
         "cms_unavailable",
         "internal"
       ]
