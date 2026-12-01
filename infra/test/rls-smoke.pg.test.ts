@@ -433,6 +433,22 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
+  it("a COLUMN the tenant role may not read, granted to the login, is a finding although the tenant role reads other columns (kill_switches.seq, #434)", async () => {
+    await breaks(
+      `grant select (seq) on kill_switches to ${runtimeRole}`,
+      `revoke select (seq) on kill_switches from ${runtimeRole}`,
+      /login role privileges: .*kill_switches \(SELECT\)/,
+    );
+  });
+
+  it("an ordinary row-level-security tenant table is compared too (DELETE and REFERENCES on users)", async () => {
+    await breaks(
+      `grant delete, references on users to ${runtimeRole}`,
+      `revoke delete, references on users from ${runtimeRole}`,
+      /login role privileges: .*users \(DELETE, REFERENCES\)/,
+    );
+  });
+
   it("a login that holds a built-in data role (pg_write_all_data) can SET ROLE into it: a finding", async () => {
     await breaks(
       `grant pg_write_all_data to ${runtimeRole}`,

@@ -290,10 +290,13 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
                                   union all select p, true from unnest($2::text[]) p)
      select c.relname::text as name,
             array(select pr.p from priv pr
-                   where case when pr.by_column then has_any_column_privilege(session_user, c.oid, pr.p)
-                              else has_table_privilege(session_user, c.oid, pr.p) end
-                     and not case when pr.by_column then has_any_column_privilege(current_user, c.oid, pr.p)
-                                  else has_table_privilege(current_user, c.oid, pr.p) end
+                   where case when pr.by_column
+                              then exists (select 1 from pg_attribute a
+                                            where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+                                              and has_column_privilege(session_user, c.oid, a.attnum, pr.p)
+                                              and not has_column_privilege(current_user, c.oid, a.attnum, pr.p))
+                              else has_table_privilege(session_user, c.oid, pr.p)
+                                   and not has_table_privilege(current_user, c.oid, pr.p) end
                    order by pr.p) as privs
        from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
@@ -305,7 +308,10 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   );
   const extraTables = extra.rows.filter((r) => r.privs.length > 0);
   // The login is NOINHERIT (the release job checks it), so a role it is a member of shows up in no
-  // has_*_privilege() above, yet SET ROLE <that role> is allowed: the memberships are listed too.
+  // has_*_privilege() above, yet SET ROLE <that role> is usually allowed: the memberships are listed
+  // too, by name, whatever their inherit/set options (conservative). Memberships of levyrail_app
+  // itself are the business of infra/checks/roles-report.ts. Grant options are not compared on
+  // purpose: the login can pass on only what levyrail_app has, and row-level security still applies.
   const memberships = await c.query<{ name: string }>(
     `select r.rolname::text as name from pg_auth_members am
        join pg_roles r on r.oid = am.roleid
@@ -324,7 +330,7 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
     ...(memberships.rows.length === 0
       ? []
       : [
-          `membership of ${memberships.rows.map((r) => r.name).join(", ")} besides levyrail_app (SET ROLE into it is allowed)`,
+          `membership of ${memberships.rows.map((r) => r.name).join(", ")} besides levyrail_app (the runtime login may be a member of levyrail_app only)`,
         ]),
   ];
   add(
