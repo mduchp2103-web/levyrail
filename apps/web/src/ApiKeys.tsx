@@ -1,7 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
-import { listAllApiKeys } from "./planned-account.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -55,9 +55,11 @@ export function ApiKeys({ api }: { api: Api }) {
           ? "No clear answer arrived, so a key may have been created. Check the list below and revoke any key you do not recognise."
           : code === "key_limit_reached"
             ? "This workspace has the maximum number of live keys. Revoke one first."
-            : code === "validation_failed"
-              ? "Enter a name for the agent."
-              : `The key was not created (${code}).`,
+            : code === "validation_failed" && body.kind === "human"
+              ? "The human key was not created: the API refused the request (validation_failed). Human keys may not be available in this workspace yet."
+              : code === "validation_failed"
+                ? "The agent name may hold letters, digits, dot, underscore and hyphen (at most 63 characters, starting with a letter or digit)."
+                : `The key was not created (${code}).`,
       );
     }
     await reload();
@@ -121,6 +123,9 @@ export function ApiKeys({ api }: { api: Api }) {
             <input
               value={agentName}
               required
+              // The name is trimmed before it is sent, so the browser may accept spaces around it.
+              pattern={`\\s*(?:${AGENT_NAME_PATTERN})\\s*`}
+              title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
               onChange={(e) => {
                 setAgentName(e.target.value);
               }}
