@@ -89,6 +89,7 @@ lists each one). Non-secret values are plain `value:` entries.
 | `LEVYRAIL_TRUSTED_PROXY_HOPS`                                                               | api                         | no                                       | measured on staging (§8 check W); `0` until measured (fail safe: socket address)          |
 | `LEVYRAIL_DB_POOL_MAX`                                                                      | api, worker                 | no                                       | see §10                                                                                   |
 | `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                         | no                                       | first-week values `20`, `3`, `3` (ADR-005 defaults 100, 10, 5); one-line edit             |
+| `LEVYRAIL_FREE_BUDGET_MICROS`, `LEVYRAIL_RL_VERIFY_IP_PER_HOUR`                             | api                         | no                                       | not set: ADR-005 defaults `5000000` (bigint, micro-units) and `30` (#512)                 |
 | `LEVYRAIL_MODEL_ID`, `LEVYRAIL_GEN_*`, `LEVYRAIL_COST_CURRENCY`, worker timings             | as LEV-005 §1.4             | no                                       | as in LEV-005 §1.4                                                                        |
 
 **Never in `render.yaml`:** `LEVYRAIL_DEV_PRIVATE_HOSTS`, `NODE_EXTRA_CA_CERTS`,

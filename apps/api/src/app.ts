@@ -4,6 +4,7 @@ import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
 import { registerSessionRoutes } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
+import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
 import type { ApiDeps } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { registerReadyRoute } from "./ready.js";
@@ -49,7 +50,36 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   // Sign-in routes exist only when their dependencies are wired (auth pool, ADR-005a).
   if (deps.auth !== undefined) {
     if ("disabled" in deps.auth) registerSignInDisabled(app as unknown as Hono);
-    else registerMagicLinkRequest(app as unknown as Hono, deps.auth);
+    else {
+      registerMagicLinkRequest(app as unknown as Hono, deps.auth);
+      const verify = deps.auth.verify;
+      if (verify !== undefined) {
+        // The session secret signs the cookie the route sets: no secret, no route (ADR-005 §2.3).
+        if (deps.session === undefined)
+          throw new RangeError(
+            "the verify route needs the session secret (LEVYRAIL_SESSION_SECRET)",
+          );
+        registerMagicLinkVerify(app as unknown as Hono, {
+          authDb: deps.auth.authDb,
+          db: deps.auth.limitDb,
+          sessionSecret: deps.session.sessionSecret,
+          ipHashKey: deps.auth.ipHashKey,
+          ...(deps.auth.trustedProxyHops === undefined
+            ? {}
+            : { trustedProxyHops: deps.auth.trustedProxyHops }),
+          ...(verify.verifyIpPerHour === undefined
+            ? {}
+            : { verifyIpPerHour: verify.verifyIpPerHour }),
+          signupsPerIpDay: verify.signupsPerIpDay,
+          freeBudgetMicros: verify.freeBudgetMicros,
+          ...(deps.auth.hitTimeoutMs === undefined ? {} : { hitTimeoutMs: deps.auth.hitTimeoutMs }),
+          ...(deps.auth.logger === undefined ? {} : { logger: deps.auth.logger }),
+          ...(deps.auth.socketAddress === undefined
+            ? {}
+            : { socketAddress: deps.auth.socketAddress }),
+        });
+      }
+    }
   }
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   registerActionWriteRoutes(app, deps);

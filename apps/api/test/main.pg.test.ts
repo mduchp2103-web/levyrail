@@ -100,6 +100,46 @@ describePg("the wired API process (real Postgres)", () => {
     );
   });
 
+  it("development with sign-in on: the verify route is registered too and answers through the auth pool", async () => {
+    await started(
+      {
+        LEVYRAIL_ENV: "development",
+        LEVYRAIL_APP_ORIGIN: "http://localhost:5173",
+        LEVYRAIL_EMAIL_PROVIDER: "fake",
+        LEVYRAIL_HUMAN_CHECK: "fake",
+      },
+      async (origin) => {
+        const post = (body: string) =>
+          fetch(`${origin}/v1/auth/magic-link/verify`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body,
+          });
+        // A body that names a tenant is refused by the route (not a 404: the route exists).
+        expect((await post('{"token":"x","org_id":"o"}')).status).toBe(400);
+        // A well-formed but unknown token: the sign-in function ran and found nothing.
+        const unknown = await post(`{"token":"${"A".repeat(43)}"}`);
+        expect(unknown.status).toBe(400);
+        expect(((await unknown.json()) as { code: string }).code).toBe("invalid_token");
+        expect(unknown.headers.getSetCookie()).toEqual([]);
+      },
+    );
+  });
+
+  it("production with sign-ups off: the verify route does not exist (404)", async () => {
+    await started(
+      { LEVYRAIL_ENV: "production", LEVYRAIL_SIGNUPS_ENABLED: "false" },
+      async (origin) => {
+        const res = await fetch(`${origin}/v1/auth/magic-link/verify`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        expect(res.status).toBe(404);
+      },
+    );
+  });
+
   /** Connections of the auth pool that the server still holds on this database. */
   const authConnections = async (): Promise<number> => {
     const r: unknown = await pg.admin.execute(sql`
