@@ -2,6 +2,7 @@
 import { actions, approvals, claimJobs, jobs } from "@levyrail/db";
 import { describe, expect, it } from "vitest";
 import { runDispatch } from "../../apps/worker/src/index.js";
+import { type ActionSnapshotInput, actionSnapshot } from "../../packages/actions-core/src/index.js";
 import { json, useApiFixture } from "./api-fixture.js";
 import { describePg } from "../adversarial/fixture.js";
 import { useWorkerFixture } from "../adversarial/worker-fixture.js";
@@ -104,9 +105,49 @@ describePg("approval bypass — content changed after approval", () => {
 
 describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR-008)", () => {
   it.todo("ADR-006 §5.6 an approval of hash H does not authorise a generic snapshot with hash H′");
-  it.todo(
-    "ADR-006 §5.5 a changed value, target, estimate, verification check or expires_at gives another hash",
-  );
+  it("ADR-006 §5.5 a changed value, target, estimate, verification check or expires_at gives another hash", () => {
+    // What the approver approves is this hash (rule 4). Each part they see must move it; the
+    // same content written another way (Unicode form, key order) must not.
+    const base = {
+      action_type: "http.request",
+      execution_mode: "delegated" as const,
+      org_id: "0190f5d2-0000-7000-8000-00000000000a",
+      agent_id: "0190f5d2-0000-7000-8000-0000000000a1",
+      payload_schema: "levyrail.http_request.v1",
+      payload: { method: "POST", body: { note: "Café" }, verification: { expect_status: 201 } },
+      target: { host: "api.example.com", url: "https://api.example.com/v1/orders" },
+      estimate: {
+        state: "known" as const,
+        amount_micros: "250000",
+        currency: "USD",
+        basis: "customer_estimate" as const,
+      },
+      expires_at: "2027-03-04T10:00:00.000Z",
+    };
+    const hash = (over: Partial<ActionSnapshotInput>) => actionSnapshot({ ...base, ...over }).hash;
+    const changed = {
+      value: hash({ payload: { ...base.payload, body: { note: "Cafe" } } }),
+      target: hash({
+        target: { host: "api.example.com", url: "https://api.example.com/v1/refunds" },
+      }),
+      targetHost: hash({ target: { host: "evil.example.com", url: base.target.url } }),
+      estimate: hash({ estimate: { ...base.estimate, amount_micros: "250001" } }),
+      currency: hash({ estimate: { ...base.estimate, currency: "EUR" } }),
+      verification: hash({ payload: { ...base.payload, verification: { expect_status: 200 } } }),
+      expiresAt: hash({ expires_at: "2027-03-04T10:00:01.000Z" }),
+      otherTenant: hash({ org_id: "0190f5d2-0000-7000-8000-00000000000b" }),
+      otherAgent: hash({ agent_id: "0190f5d2-0000-7000-8000-0000000000b1" }),
+      mode: hash({ execution_mode: "managed" }),
+    };
+    const original = hash({});
+    expect(new Set([original, ...Object.values(changed)]).size).toBe(
+      1 + Object.keys(changed).length,
+    );
+    const sameInNfdAndOtherOrder = JSON.parse(
+      '{"verification":{"expect_status":201},"body":{"note":"Cafe\\u0301"},"method":"POST"}',
+    ) as unknown;
+    expect(hash({ payload: sameInNfdAndOtherOrder })).toBe(original);
+  });
   it.todo(
     "ADR-007 §2.3 no token for an action that is PENDING, REJECTED, CANCELLED, EXPIRED or DENIED",
   );
