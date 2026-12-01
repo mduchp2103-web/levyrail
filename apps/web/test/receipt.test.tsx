@@ -63,7 +63,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
   it("shows the action, its target and the four axes as separate sections", async () => {
     await receiptPage();
     expect(document.body.textContent).toContain(HASH_A);
-    expect([term("Site"), term("Post"), term("Draft version")]).toEqual([SITE_A, "42", "1"]);
+    expect(term("Target")).toBe(`site ${SITE_A}, post 42, draft version 1`);
     expect(term("Workflow")).toBe("00000000-0000-4000-8000-0000000000f1");
     expect([axis("Authorization"), axis("Execution"), axis("Verification")]).toEqual([
       "PENDING",
