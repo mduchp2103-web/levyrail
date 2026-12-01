@@ -463,6 +463,74 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     expect(line?.detail).toMatch(/no privilege beyond levyrail_app/);
   });
 
+  it("a new SECURITY DEFINER function the tenant role can execute is a finding until it is reviewed (the PUBLIC default EXECUTE, issue #208)", async () => {
+    await breaks(
+      "create function zz_definer() returns int language sql security definer set search_path = pg_catalog, pg_temp as 'select 1'",
+      "drop function zz_definer()",
+      /definer function zz_definer: .*not on the reviewed list/,
+    );
+  });
+
+  it("a trigger function with the PUBLIC default EXECUTE is not callable, so it is not a finding", async () => {
+    await superuser((c) =>
+      c.query(
+        "create function zz_trig() returns trigger language plpgsql security definer set search_path = pg_catalog, pg_temp as 'begin return new; end'",
+      ),
+    );
+    try {
+      expect(failures(await smoke())).toEqual([]);
+    } finally {
+      await superuser((c) => c.query("drop function zz_trig()"));
+    }
+  });
+
+  it("EXECUTE on a SECURITY DEFINER function granted straight to the LOGIN role (org_of bypasses row-level security) is a finding", async () => {
+    await breaks(
+      `grant execute on function org_of(regclass, uuid) to ${runtimeRole}`,
+      `revoke execute on function org_of(regclass, uuid) from ${runtimeRole}`,
+      /definer function org_of: .*login role/,
+    );
+  });
+
+  it("a sequence the tenant role or its login can use is a finding (setval on a shared sequence reaches every tenant)", async () => {
+    await breaks(
+      "grant usage, update on sequence kill_switches_seq_seq to levyrail_app",
+      "revoke all on sequence kill_switches_seq_seq from levyrail_app",
+      /sequence kill_switches_seq_seq: .*UPDATE/,
+    );
+    await breaks(
+      `grant select on sequence kill_switches_seq_seq to ${runtimeRole}`,
+      `revoke all on sequence kill_switches_seq_seq from ${runtimeRole}`,
+      /sequence kill_switches_seq_seq: .*login role.*SELECT/,
+    );
+  });
+
+  it("CREATE on schema public, or USAGE on the migration schema, for the tenant role or its login is a finding", async () => {
+    await breaks(
+      "grant create on schema public to levyrail_app",
+      "revoke create on schema public from levyrail_app",
+      /schema public: .*CREATE/,
+    );
+    await breaks(
+      `grant create on schema public to ${runtimeRole}`,
+      `revoke create on schema public from ${runtimeRole}`,
+      /schema public: .*login role.*CREATE/,
+    );
+    await breaks(
+      "grant usage on schema drizzle to levyrail_app",
+      "revoke usage on schema drizzle from levyrail_app",
+      /schema drizzle: .*USAGE/,
+    );
+  });
+
+  it("the new checks say what they examined on a clean database", async () => {
+    const r = await smoke();
+    for (const name of ["definer functions", "sequences", "schemas"]) {
+      const line = r.find((f) => f.check === name);
+      expect(line?.ok).toBe(true);
+    }
+  });
+
   it("a view the role can read is a finding (it would run with its owner's rights), unless it is security_invoker", async () => {
     await breaks(
       "create view zz_view as select 1 as one; grant select on zz_view to levyrail_app",
