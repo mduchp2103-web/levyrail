@@ -51,14 +51,15 @@ const HIDING = /[\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/u;
  * or hashes the text (spec §4.6, §4.7).
  */
 export const freeText = (max: number) =>
-  // A raw bound first, and it stops the checks (`abort`): NFC of a 10 MB string takes ~150 ms. NFC
-  // never makes a string more than three times shorter (a Hangul syllable is three jamo) and a
-  // code point is at most two UTF-16 units, so nothing that fits `max` after NFC is cut here.
   z
     .string()
-    .max(max * 8, { abort: true })
     .refine(
       (s) => {
+        // A raw bound first, before anything normalises: NFC of a 10 MB string takes ~150 ms. NFC never
+        // makes a string more than three times shorter (a Hangul syllable is three jamo) and a code
+        // point is at most two UTF-16 units, so nothing that fits `max` after NFC is cut here. It is
+        // not a `maxLength` of the document (a limit cannot be added after the freeze).
+        if (s.length > max * 8) return false;
         if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
         const text = normalizeText(s);
         return (
@@ -68,4 +69,9 @@ export const freeText = (max: number) =>
         );
       },
       { message: `at most ${String(max)} readable characters after NFC, no control character` },
-    );
+    )
+    // In the OpenAPI document as a sentence, not as `maxLength`: the count is made after NFC and LF
+    // normalisation, which a JSON Schema cannot say, and a limit cannot be added after the freeze.
+    .meta({
+      description: `At most ${String(max)} characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab.`,
+    });
