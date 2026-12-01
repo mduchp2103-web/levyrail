@@ -53,7 +53,14 @@ describe(".github/workflows/ci.yml", () => {
     for (const { s, i } of caches) {
       expect(i).toBeGreaterThan(scope);
       expect(i).toBeLessThan(install);
-      expect(s.if).toMatch(/steps\.scope\.outputs\.mode != 'skip'/);
+      // exactly this condition: `|| always()` would run the cache (and its post step) in skip mode
+      expect(s.if?.trim()).toBe("steps.scope.outputs.mode != 'skip'");
+      // the path is the one pnpm reports, read by a step of its own that is skipped the same way
+      expect(String(s.with?.path)).toBe("${{ steps.pnpmstore.outputs.path }}");
+      const store = steps.findIndex((x) => x.id === "pnpmstore");
+      expect(store).toBeGreaterThan(scope);
+      expect(store).toBeLessThan(i);
+      expect(steps[store]?.if?.trim()).toBe("steps.scope.outputs.mode != 'skip'");
     }
     // nothing before the scope step caches anything
     for (const s of steps.slice(0, scope + 1)) {

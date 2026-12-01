@@ -118,14 +118,14 @@ jobs:
       # pnpm store cached between runs; a skipped step has no post step, so mode=skip never saves.
       - id: pnpmstore
         if: steps.scope.outputs.mode != 'skip'
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+        run: p=$(pnpm store path --silent) && echo "path=$p" >> "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.mode != 'skip'
         uses: actions/cache@v4
         with:
           path: ${{ steps.pnpmstore.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-store-${{ runner.os }}-
+          # No restore-keys: a store restored from an older lockfile is never pruned and would
+          # only grow (the old setup-node cache had none either).
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - if: steps.scope.outputs.mode != 'skip'
         run: pnpm install --frozen-lockfile
       - if: steps.scope.outputs.mode == 'full'
