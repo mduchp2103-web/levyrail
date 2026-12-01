@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { killSwitches } from "../schema.js";
 import { withOrg } from "../tenancy.js";
@@ -51,8 +51,8 @@ const codeOf = (e: unknown): string | undefined => {
  * Sets the kill switch of an org or of one of its keys (ADR-008 §2.5) as `userId`, a user of
  * `orgId` taken from the credential. Own transaction, READ COMMITTED, with a `lock_timeout`
  * (`waitMs`): when the locks do not come in time the setter wrote nothing and releases its gate
- * (`KillSwitchBusy`). A call that changes nothing returns `changed: false` and the stored row
- * (`null` for a switch that was never set and stays off). A key that is not of the org is
+ * (`KillSwitchBusy`). The answer is the switch's current row: a call that changes nothing shows the
+ * stored one, not the new reason (`null` for a switch that was never set and stays off). A key that is not of the org is
  * `not_found`; a user of another org is `forbidden`. Never call it inside a transaction that made
  * a guarded insert (the database refuses).
  */
@@ -67,49 +67,27 @@ export async function setKillSwitch(
     readonly reason: string;
     readonly waitMs?: number;
   },
-): Promise<{ readonly changed: boolean; readonly row: KillSwitchRow | null }> {
-  const wait = Math.max(1, Math.floor(input.waitMs ?? KILL_SWITCH_WAIT_MS));
+): Promise<KillSwitchRow | null> {
+  const asked = input.waitMs ?? KILL_SWITCH_WAIT_MS;
+  // A configuration value, not a reason: refused here, never reported as a bad reason.
+  if (!Number.isFinite(asked)) throw new RangeError("kill switch: the wait is not a number");
+  const wait = Math.min(2_147_483_647, Math.max(1, Math.floor(asked)));
   try {
     return await withOrg(db, orgId, async (tx) => {
       await tx.execute(sql`select set_config('lock_timeout', ${String(wait)}, true)`);
-      // Whether this call writes a row: the setter's rows are append-only, so the latest row of
-      // its scope (by occurred_at, which the database sets under the scope's lock) tells.
-      const latest = async () => {
-        const rows = await tx
-          .select({ id: killSwitches.id })
-          .from(killSwitches)
-          .where(
-            and(
-              eq(killSwitches.scope, input.scope),
-              eq(killSwitches.orgId, orgId),
-              input.apiKeyId === null
-                ? sql`${killSwitches.apiKeyId} is null`
-                : eq(killSwitches.apiKeyId, input.apiKeyId),
-            ),
-          )
-          .orderBy(desc(killSwitches.occurredAt))
-          .limit(1);
-        return rows[0]?.id ?? null;
-      };
-      const before = await latest();
       const res = await rowsOf<SetterRow>(
         tx,
         sql`select id, scope, api_key_id, state, reason, occurred_at from set_kill_switch(${input.scope}, ${input.apiKeyId}::uuid, ${input.state}, ${input.userId}::uuid, ${input.reason})`,
       );
       const r = res[0];
-      if (r === undefined || r.id === null || r.scope === null || r.state === null) {
-        return { changed: false, row: null };
-      }
-      const after = await latest();
+      // A switch that was never set and stays off has no row to show.
+      if (r === undefined || r.id === null || r.scope === null || r.state === null) return null;
       return {
-        changed: after !== before,
-        row: {
-          scope: r.scope as "org" | "api_key",
-          apiKeyId: r.api_key_id,
-          state: r.state as "on" | "off",
-          reason: r.reason ?? "",
-          occurredAt: new Date(r.occurred_at ?? 0),
-        },
+        scope: r.scope as "org" | "api_key",
+        apiKeyId: r.api_key_id,
+        state: r.state as "on" | "off",
+        reason: r.reason ?? "",
+        occurredAt: new Date(r.occurred_at ?? 0),
       };
     });
   } catch (e) {
@@ -123,7 +101,6 @@ export async function setKillSwitch(
       case "42501":
         throw new ActionError("forbidden", "kill switch: not a user of this organization");
       case "23514":
-      case "22023":
         throw new KillSwitchInvalid("kill switch: the reason or the scope is refused");
       default:
         throw e;

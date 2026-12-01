@@ -13,6 +13,7 @@ import {
   apiKeys,
   readKillSwitchStatus,
   setKillSwitch,
+  users,
   withOrg,
 } from "../src/index.js";
 import { type Tenant, hex, tenant } from "./action-fixtures.js";
@@ -76,23 +77,21 @@ describePg("kill switch TypeScript layer (real Postgres)", () => {
       apiKeys: [],
       global: { state: "off" },
     });
-    expect(await set("A", "off")).toEqual({ changed: false, row: null });
+    expect(await set("A", "off")).toBeNull();
   });
 
   it("org on, then the same again: one row, the second call changes nothing and shows the stored one", async () => {
     const first = await set("A", "on", null, "incident 1");
-    expect(first.changed).toBe(true);
-    expect(first.row).toMatchObject({
+    expect(first).toMatchObject({
       scope: "org",
       apiKeyId: null,
       state: "on",
       reason: "incident 1",
     });
     const again = await set("A", "on", null, "a different reason");
-    expect(again.changed).toBe(false);
-    expect(again.row).toEqual(first.row);
+    expect(again).toEqual(first); // the stored row, not the new reason
     const s = await status("A");
-    expect(s.org).toEqual({ state: "on", since: first.row?.occurredAt });
+    expect(s.org).toEqual({ state: "on", since: first?.occurredAt });
     expect(await status("B")).toMatchObject({ org: { state: "off", since: null }, apiKeys: [] });
     await set("A", "off");
     expect((await status("A")).org.state).toBe("off");
@@ -177,7 +176,36 @@ describePg("kill switch TypeScript layer (real Postgres)", () => {
       await holder;
     }
     expect((await status("A")).org.state).toBe("off"); // nothing was written
-    expect((await set("A", "on", null, "now it works")).changed).toBe(true);
+    expect((await set("A", "on", null, "now it works"))?.reason).toBe("now it works");
     await set("A", "off");
+  });
+
+  it("an agency sees its own switch, never its client's: the status of an org is that org's rows only", async () => {
+    // RLS lets a platform see its sellers' rows, so the org filter of the query is what counts.
+    const agency = await createOrg(pgx.admin, "Agency", "platform");
+    const client = await createOrg(pgx.admin, "Client", "seller", agency);
+    const [clientUser] = await pgx.admin
+      .insert(users)
+      .values({ orgId: client, displayName: "client user" })
+      .returning({ id: users.id });
+    await setKillSwitch(app, client, {
+      userId: clientUser?.id ?? "",
+      scope: "org",
+      apiKeyId: null,
+      state: "on",
+      reason: "the client's own",
+    });
+    const own = await withOrg(app, agency, (tx) => readKillSwitchStatus(tx, agency));
+    expect(own.org).toEqual({ state: "off", since: null });
+    const clients = await withOrg(app, client, (tx) => readKillSwitchStatus(tx, client));
+    expect(clients.org.state).toBe("on");
+  });
+
+  it("a wait that is not a number is a RangeError, not a refused reason; a huge one is clamped", async () => {
+    await expect(set("A", "off", null, "x", Number.NaN)).rejects.toBeInstanceOf(RangeError);
+    await expect(set("A", "off", null, "x", Number.POSITIVE_INFINITY)).rejects.toBeInstanceOf(
+      RangeError,
+    );
+    await expect(set("A", "off", null, "x", 1e12)).resolves.not.toThrow();
   });
 });
