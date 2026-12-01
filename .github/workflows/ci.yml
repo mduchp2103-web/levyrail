@@ -48,10 +48,13 @@ jobs:
       # No `secrets.*` and no `pull_request_target`: this job runs for PRs (founder, 30/11 10:25).
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
+      # No `cache:` here: it saves the pnpm store in this action's post step, and a docs-only run
+      # (mode=skip) installs nothing, so a cache miss ended in "Path Validation Error" and a red
+      # job (#278 of 1/12). The store is cached below, after the scope decision, only when
+      # packages run.
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
-          cache: pnpm # pnpm store cached between runs
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,6 +115,17 @@ jobs:
             docker save postgres:17 -o ~/pg-image/postgres-17.tar
           fi
           docker run -d --name postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17 -c max_connections=500
+      # pnpm store cached between runs; a skipped step has no post step, so mode=skip never saves.
+      - id: pnpmstore
+        if: steps.scope.outputs.mode != 'skip'
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.mode != 'skip'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpmstore.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
       - if: steps.scope.outputs.mode != 'skip'
         run: pnpm install --frozen-lockfile
       - if: steps.scope.outputs.mode == 'full'
