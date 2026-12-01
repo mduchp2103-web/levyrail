@@ -1785,7 +1785,7 @@
       "get": {
         "operationId": "getPolicy",
         "summary": "The active policy version, or none (spec §4.5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {
@@ -1897,7 +1897,7 @@
       "post": {
         "operationId": "publishPolicy",
         "summary": "Publish a new policy version (human key; spec §4.5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "human",
         "security": [
           {
