@@ -81,6 +81,10 @@ describe("the decision in the answer to a proposal", () => {
     const denied = await json(r);
     expect(denied.policy).toEqual({ version: 1, decision: "DENY" });
     expect((await statusOf(t.B, String(denied.action_id))).authorization).toBe("DENIED");
+    // A replay of the DENY is the same created action: 200 and the same answer.
+    const again = await propose(t.B, "k3");
+    expect(again.status).toBe(200);
+    expect(await json(again)).toEqual(denied);
   });
 
   it("a replay returns the stored decision, never a new one, even under a newer policy", async () => {
@@ -119,5 +123,10 @@ describe("a policy that moves under the proposal (spec §4)", () => {
     const body = await json(r);
     expect(body).toMatchObject({ code: "policy_changed", status: 409, retryable: true });
     expect(await t.db.select().from(actions)).toEqual([]);
+    // The publisher stops: the same request, sent again, creates exactly one action.
+    await t.db.execute(sql`drop trigger aaa_publish_during_propose on actions`);
+    const retry = await propose(t.A, "k5");
+    expect(retry.status).toBe(201);
+    expect(await t.db.select().from(actions)).toHaveLength(1);
   });
 });
