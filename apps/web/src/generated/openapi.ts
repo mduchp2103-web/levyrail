@@ -1352,7 +1352,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActionStatusResponse"];
+                    "application/json": components["schemas"]["ActionStatusV1"];
                 };
             };
             /** @description ambiguous_credentials (a cookie and an Authorization header) */
@@ -1435,7 +1435,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActionReceipt"];
+                    "application/json": components["schemas"]["ActionReceiptV1"];
                 };
             };
             /** @description ambiguous_credentials (a cookie and an Authorization header) */
