@@ -2,7 +2,7 @@
 // to a proposal carries what the org's policy decided, `DENY` is a created action (201), a replay
 // returns the stored decision, and a policy that moves under the proposal ends as
 // `409 policy_changed` (retryable). Two tenants (A, B), each with its own version 1.
-import { insertPolicyVersion, withOrg } from "@levyrail/db";
+import { actions, insertPolicyVersion, withOrg } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HOUR, T0, call, setupActions } from "./actions-harness.js";
@@ -118,9 +118,6 @@ describe("a policy that moves under the proposal (spec §4)", () => {
     expect(r.headers.get("content-type")).toContain("application/problem+json");
     const body = await json(r);
     expect(body).toMatchObject({ code: "policy_changed", status: 409, retryable: true });
-    const rows = (await t.db.execute(sql`select count(*)::int as n from actions`)) as unknown as {
-      rows: { n: number }[];
-    };
-    expect(rows.rows[0]?.n).toBe(0);
+    expect(await t.db.select().from(actions)).toEqual([]);
   });
 });
