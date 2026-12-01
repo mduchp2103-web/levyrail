@@ -2,6 +2,7 @@
 // Tenants: agency P, its client A, and an unrelated B (two sites each). Everything a session of
 // one org does is tried against the others.
 import { randomUUID } from "node:crypto";
+import { CreateApiKeyResponse } from "@levyrail/contracts/api";
 import { apiKeys, authEvents, verifyApiKey } from "@levyrail/db";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -227,13 +228,19 @@ describe("POST /v1/api-keys", () => {
   };
 
   it("a human key belongs to the session's user and has the five human scopes; the secret is shown once", async () => {
+    // A second user in the same org: the key is the session's user's, not "a user of the org".
+    const colleague = await signIn(a.org, "colin");
     const key = await createHuman(a);
     expect(key.kind).toBe("human");
     expect(key.user.id).toBe(a.user);
     expect([...key.scopes].sort()).toEqual(HUMAN_SCOPES);
+    // The public contract (its own list of human scopes) accepts the answer as published.
+    expect(CreateApiKeyResponse.safeParse(key).success).toBe(true);
     expect(key.key).toMatch(/^lr_test_/);
     const row = (await t.db.select().from(apiKeys).where(eq(apiKeys.id, key.id)))[0];
     expect(row).toMatchObject({ orgId: a.org, userId: a.user, agentId: null });
+    expect((await createHuman(colleague)).user.id).toBe(colleague.user);
+    expect(key.user.id).not.toBe(colleague.user);
     // Never again: not in the list, not as a hash.
     const listed = JSON.stringify(await list(a));
     expect(listed).not.toContain((key.key ?? "x").slice(17));
@@ -427,6 +434,7 @@ describe("session only, CSRF on all three", () => {
   const routes: [string, string, unknown][] = [
     ["GET", "/v1/api-keys", undefined],
     ["POST", "/v1/api-keys", { kind: "agent", agent_name: "w" }],
+    ["POST", "/v1/api-keys", { kind: "human" }],
     ["POST", `/v1/api-keys/${randomUUID()}/revoke`, undefined],
   ];
 

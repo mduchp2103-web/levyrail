@@ -30,7 +30,7 @@ export type Env = { Variables: { auth: VerifiedApiKey } };
 /**
  * What a dashboard session may do (ADR-005 §2.3): the same as a human key of its user.
  * `policies:write` and `kill_switch:write` are a person's scopes (0036): a session has them as a
- * human key of its user does (`HUMAN_KEY_SCOPES`, same set; a test keeps them equal, #465).
+ * human key of its user does (`HUMAN_KEY_SCOPES`, same set; `test/auth/api-keys.test.ts` keeps them equal, #465).
  */
 export const SESSION_SCOPES: readonly ApiKeyScope[] = [
   "actions:read",
