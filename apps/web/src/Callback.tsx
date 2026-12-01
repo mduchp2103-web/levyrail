@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ApiProblem, type ApiClient } from "./api.js";
 
 export interface SignedIn {
-  readonly user: { readonly id: string; readonly display_name: string; readonly email: string };
+  readonly user: {
+    readonly id: string;
+    readonly display_name: string | null;
+    readonly email: string;
+  };
   readonly org: { readonly id: string; readonly name: string };
   readonly expires_at: string;
 }
@@ -10,13 +14,21 @@ export interface SignedIn {
 const text = (o: unknown, key: string): boolean =>
   typeof o === "object" && o !== null && typeof (o as Record<string, unknown>)[key] === "string";
 
+/** A text, or null: the display name of a user who has none (spec §6.2, #441). */
+const textOrNull = (o: unknown, key: string): boolean =>
+  typeof o === "object" &&
+  o !== null &&
+  ["string", "object"].includes(typeof (o as Record<string, unknown>)[key]) &&
+  ((o as Record<string, unknown>)[key] === null ||
+    typeof (o as Record<string, unknown>)[key] === "string");
+
 /** The session shape of sign-in and of `GET /v1/session` (which adds `locked`). */
 export function isSignedIn(a: unknown): a is SignedIn {
   if (typeof a !== "object" || a === null) return false;
   const { user, org } = a as { user?: unknown; org?: unknown };
   return (
     text(user, "id") &&
-    text(user, "display_name") &&
+    textOrNull(user, "display_name") &&
     text(user, "email") &&
     text(org, "id") &&
     text(org, "name") &&

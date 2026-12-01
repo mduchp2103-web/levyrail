@@ -11,7 +11,7 @@ import type { AccountApi, ApiKey, KillSwitchRecord, KillSwitchStatus } from "./p
 
 export interface FakeAccount {
   readonly orgId: string;
-  readonly user: { readonly id: string; readonly display_name: string };
+  readonly user: { readonly id: string; readonly display_name: string | null };
   readonly keys: ApiKey[];
   readonly dailyLimit: number;
   readonly usedToday: number;
