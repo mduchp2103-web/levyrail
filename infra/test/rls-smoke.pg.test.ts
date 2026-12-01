@@ -12,7 +12,12 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMigrateConfig } from "../../apps/migrate/src/config.js";
 import { runMigrations } from "../../apps/migrate/src/main.js";
-import { APPEND_ONLY_REVIEWED, main as rlsMain, rlsSmoke } from "../checks/rls-smoke.js";
+import {
+  APPEND_ONLY_REVIEWED,
+  DEFINER_CALLABLE_REVIEWED,
+  main as rlsMain,
+  rlsSmoke,
+} from "../checks/rls-smoke.js";
 import { parseManifest, seed } from "../seed/seed.js";
 
 const adminUrl = process.env.DATABASE_URL;
@@ -467,7 +472,92 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     await breaks(
       "create function zz_definer() returns int language sql security definer set search_path = pg_catalog, pg_temp as 'select 1'",
       "drop function zz_definer()",
-      /definer function zz_definer: .*not on the reviewed list/,
+      /definer function zz_definer\(\): .*not on the reviewed list/,
+    );
+  });
+
+  it("a SECURITY DEFINER PROCEDURE with the PUBLIC default EXECUTE is a finding (CALL runs it with the owner's rights)", async () => {
+    await breaks(
+      "create procedure zz_proc() language sql security definer set search_path = pg_catalog, pg_temp as 'select 1'",
+      "drop procedure zz_proc()",
+      /definer function zz_proc\(\): .*not on the reviewed list/,
+    );
+  });
+
+  it("a new OVERLOAD of a reviewed name is not reviewed: the list is keyed by signature", async () => {
+    await breaks(
+      "create function find_api_key(int) returns int language sql security definer set search_path = pg_catalog, pg_temp as 'select 1'",
+      "drop function find_api_key(int)",
+      /definer function find_api_key\(integer\): .*not on the reviewed list/,
+    );
+  });
+
+  it("a callable SECURITY DEFINER function without a pinned search_path (pg_temp last) is a finding (checklist, escape #208)", async () => {
+    await breaks(
+      "create function zz_path() returns int language sql security definer as 'select 1'",
+      "drop function zz_path()",
+      /definer function zz_path\(\): zz_path\(\): no search_path with pg_temp last/,
+    );
+    await breaks(
+      "create function zz_path2() returns int language sql security definer set search_path = pg_temp, pg_catalog as 'select 1'",
+      "drop function zz_path2()",
+      /definer function zz_path2\(\): zz_path2\(\): no search_path with pg_temp last/,
+    );
+  });
+
+  it("a REVIEWED SECURITY DEFINER function that loses its search_path pin is a finding", async () => {
+    const was = await superuser((c) =>
+      c.query<{ cfg: string }>(
+        "select proconfig[1] as cfg from pg_proc where proname = 'take_action_quota'",
+      ),
+    );
+    const cfg = was.rows[0]?.cfg ?? "";
+    expect(cfg).toMatch(/^search_path=/);
+    const value = cfg.slice("search_path=".length);
+    await breaks(
+      "alter function take_action_quota(integer) reset search_path",
+      `alter function take_action_quota(integer) set search_path = ${value}`,
+      /definer function take_action_quota\(integer\): take_action_quota\(integer\): no search_path/,
+    );
+  });
+
+  it("every tenant-callable SECURITY DEFINER function the catalog finds is on the reviewed list, and the other way round", async () => {
+    const r = await asRuntime(async (c) => {
+      const q = await c.query<{ sig: string }>(
+        `select p.proname || '(' || oidvectortypes(p.proargtypes) || ')' as sig
+           from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
+            and p.prokind in ('f', 'p') and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
+            and has_function_privilege(current_user, p.oid, 'EXECUTE') order by 1`,
+      );
+      return q.rows.map((x) => x.sig);
+    });
+    expect(r).toEqual([...DEFINER_CALLABLE_REVIEWED].sort());
+  });
+
+  it("an event_trigger function cannot be called, so it is not a finding", async () => {
+    await superuser((c) =>
+      c.query(
+        "create function zz_evt() returns event_trigger language plpgsql security definer set search_path = pg_catalog, pg_temp as 'begin null; end'",
+      ),
+    );
+    try {
+      expect(failures(await smoke())).toEqual([]);
+    } finally {
+      await superuser((c) => c.query("drop function zz_evt()"));
+    }
+  });
+
+  it("CREATE or TEMP on the database for the tenant role or its login is a finding (a schema named after the role would shadow public)", async () => {
+    const db = dbName;
+    await breaks(
+      `grant create on database ${db} to levyrail_app`,
+      `revoke create on database ${db} from levyrail_app`,
+      /database: .*tenant role has CREATE/,
+    );
+    await breaks(
+      `grant temporary on database ${db} to ${runtimeRole}`,
+      `revoke temporary on database ${db} from ${runtimeRole}`,
+      /database: .*login role has TEMPORARY/,
     );
   });
 
@@ -488,7 +578,7 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     await breaks(
       `grant execute on function org_of(regclass, uuid) to ${runtimeRole}`,
       `revoke execute on function org_of(regclass, uuid) from ${runtimeRole}`,
-      /definer function org_of: .*login role/,
+      /definer function org_of\(regclass, uuid\): .*login role/,
     );
   });
 

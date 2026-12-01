@@ -106,35 +106,38 @@ const GLOBAL_WRITE_KNOWN: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 /**
- * SECURITY DEFINER functions of schema public (not trigger functions, which cannot be called from
- * SQL) that the tenant role may execute: the ones migration 0040 and earlier grant to
- * `levyrail_app` with an explicit `GRANT EXECUTE` (1/12/2026). A function runs with its owner's
- * rights and ignores row-level security, so a new one the role can call (a migration that forgot
- * `REVOKE ... FROM PUBLIC`, issue #208) is a finding until review adds it here.
+ * SECURITY DEFINER functions and procedures of schema public (not trigger functions, which cannot
+ * be called from SQL), by name and argument types, that the tenant role may execute: the ones
+ * migration 0040 and earlier grant to `levyrail_app` with an explicit `GRANT EXECUTE` (1/12/2026).
+ * A function runs with its owner's rights and ignores row-level security, so a new one the role
+ * can call (a migration that forgot `REVOKE ... FROM PUBLIC`, issue #208; a new overload counts)
+ * is a finding until review adds it here. The test compares this list with the catalog both ways.
  */
 export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
-  "app_org_visible",
-  "assert_job_claim",
-  "assign_cms_draft",
-  "claim_due_deliveries",
-  "claim_jobs",
-  "find_api_key",
-  "finish_job",
-  "kill_switch_covers",
-  "latest_worker_heartbeat",
-  "levyrail_schema_has",
-  "levyrail_schema_version",
-  "purge_expired_idempotency",
-  "rate_limit_hit",
-  "resolve_session",
-  "revoke_api_key",
-  "revoke_session",
-  "session_email",
-  "set_kill_switch",
-  "set_webhook_endpoint_active",
-  "shred_pii_subject",
-  "take_action_quota",
-  "worker_heartbeat",
+  "app_org_visible(uuid)",
+  "assert_job_claim(uuid, uuid, text, uuid, uuid, timestamp with time zone)",
+  "assign_cms_draft(uuid, uuid, timestamp with time zone)",
+  "claim_due_deliveries(integer, timestamp with time zone, integer)",
+  "claim_jobs(integer, timestamp with time zone, integer)",
+  "claim_jobs(integer, timestamp with time zone, integer, text[])",
+  "find_api_key(text)",
+  "finish_job(uuid, text, uuid)",
+  "kill_switch_covers(uuid, uuid)",
+  "latest_worker_heartbeat()",
+  "levyrail_schema_has(text)",
+  "levyrail_schema_version()",
+  "purge_expired_idempotency(timestamp with time zone)",
+  "rate_limit_hit(text, integer, integer)",
+  "resolve_session(uuid, text)",
+  "revoke_api_key(uuid, timestamp with time zone)",
+  "revoke_api_key(uuid, timestamp with time zone, uuid)",
+  "revoke_session(uuid)",
+  "session_email(uuid, text)",
+  "set_kill_switch(text, uuid, text, uuid, text)",
+  "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
+  "shred_pii_subject(uuid, text, text, timestamp with time zone)",
+  "take_action_quota(integer)",
+  "worker_heartbeat(text, text)",
 ];
 
 /** The shapes of row-level-security policy text that were reviewed (as PostgreSQL prints them). */
@@ -373,43 +376,79 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
       : `the login role has ${problems.join(" and ")}`,
   );
 
-  // SECURITY DEFINER functions that are not trigger functions: callable from SQL, run with their
-  // owner's rights. The tenant role may call only the reviewed ones; the login role (reachable
-  // with SET ROLE NONE) nothing the tenant role cannot.
-  const definers = await c.query<{ name: string; app: boolean; login: boolean }>(
-    `select p.proname::text as name,
+  // SECURITY DEFINER functions and procedures that are not trigger functions: callable from SQL
+  // (SELECT or CALL), run with their owner's rights. The tenant role may call only the reviewed
+  // ones, keyed by signature (a new overload of a reviewed name is another function); each must
+  // pin its search_path with pg_temp last; the login role (reachable with SET ROLE NONE) may call
+  // nothing the tenant role cannot.
+  const definers = await c.query<{ sig: string; app: boolean; login: boolean; pinned: boolean }>(
+    `select p.proname::text || '(' || oidvectortypes(p.proargtypes) || ')' as sig,
             has_function_privilege(current_user, p.oid, 'EXECUTE') as app,
-            has_function_privilege(session_user, p.oid, 'EXECUTE') as login
+            has_function_privilege(session_user, p.oid, 'EXECUTE') as login,
+            exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) cfg
+                     where cfg ~ '^search_path=.*pg_temp\\s*$') as pinned
        from pg_proc p
-      where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prokind = 'f'
-        and p.prorettype <> 'trigger'::regtype order by 1`,
+      where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prokind in ('f', 'p')
+        and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype) order by 1`,
   );
   let definerCallable = 0;
-  const reportedDefiner = new Set<string>();
+  let definerBad = 0;
   for (const f of definers.rows) {
-    if (f.app) definerCallable += 1;
-    if (f.app && !DEFINER_CALLABLE_REVIEWED.includes(f.name) && !reportedDefiner.has(f.name)) {
-      reportedDefiner.add(f.name);
+    if (f.app) {
+      definerCallable += 1;
+      if (!DEFINER_CALLABLE_REVIEWED.includes(f.sig)) {
+        definerBad += 1;
+        add(
+          false,
+          `definer function ${f.sig}`,
+          `${f.sig}: the tenant role can execute a SECURITY DEFINER function that is not on the reviewed list (it ignores row-level security; REVOKE ... FROM PUBLIC and grant it deliberately)`,
+        );
+      }
+      if (!f.pinned) {
+        definerBad += 1;
+        add(
+          false,
+          `definer function ${f.sig}`,
+          `${f.sig}: no search_path with pg_temp last is pinned on a SECURITY DEFINER function the tenant role can execute`,
+        );
+      }
+    } else if (f.login) {
+      definerBad += 1;
       add(
         false,
-        `definer function ${f.name}`,
-        `${f.name}: the tenant role can execute a SECURITY DEFINER function that is not on the reviewed list (it ignores row-level security; REVOKE ... FROM PUBLIC and grant it deliberately)`,
-      );
-    } else if (f.login && !f.app && !reportedDefiner.has(`${f.name}/login`)) {
-      reportedDefiner.add(`${f.name}/login`);
-      add(
-        false,
-        `definer function ${f.name}`,
-        `${f.name}: the login role (not levyrail_app) can execute a SECURITY DEFINER function (reachable with SET ROLE NONE)`,
+        `definer function ${f.sig}`,
+        `${f.sig}: the login role (not levyrail_app) can execute a SECURITY DEFINER function (reachable with SET ROLE NONE)`,
       );
     }
   }
-  if (reportedDefiner.size === 0)
+  if (definerBad === 0)
     add(
       true,
       "definer functions",
-      `${String(definerCallable)} SECURITY DEFINER functions are callable by the tenant role, all reviewed; none more for the login role`,
+      `${String(definerCallable)} SECURITY DEFINER functions are callable by the tenant role, all reviewed with a pinned search_path; none more for the login role`,
     );
+
+  // The database itself: CREATE would let the role make a schema (one named after it shadows
+  // public through "$user" in the search_path); TEMPORARY a pg_temp table (issue #212, revoked from
+  // PUBLIC by the release job and looked up again here, on the deployed database).
+  const database = await c.query<{ app: string[]; login: string[] }>(
+    `select array(select p from unnest(array['CREATE','TEMPORARY']) p
+                   where has_database_privilege(current_user, current_database(), p)) as app,
+            array(select p from unnest(array['CREATE','TEMPORARY']) p
+                   where has_database_privilege(session_user, current_database(), p)) as login`,
+  );
+  const dbRow = database.rows[0];
+  const dbProblems = [
+    ...((dbRow?.app.length ?? 0) > 0 ? [`the tenant role has ${dbRow?.app.join(", ")}`] : []),
+    ...((dbRow?.login.length ?? 0) > 0 ? [`the login role has ${dbRow?.login.join(", ")}`] : []),
+  ];
+  add(
+    dbProblems.length === 0 && dbRow !== undefined,
+    "database",
+    dbProblems.length === 0 && dbRow !== undefined
+      ? "no CREATE or TEMPORARY on the database for the tenant role or its login"
+      : dbProblems.join("; ") || "the database privileges could not be read",
+  );
 
   // Sequences of schema public: the tenant role needs none (identity values are drawn by the
   // owner's functions); USAGE or UPDATE would let it call nextval or setval on a shared counter.
