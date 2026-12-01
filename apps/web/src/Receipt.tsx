@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { CostTable } from "./CostTable.js";
 import { evidenceLabel, modeLabel, verificationLabel, verifiedHolds } from "./evidence.js";
+import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
@@ -12,6 +13,17 @@ type State =
   | { readonly kind: "missing" }
   | { readonly kind: "failed" }
   | { readonly kind: "ready"; readonly receipt: Receipt };
+
+/** The receipt keeps its one "Target" row for a site and post (as merged); other targets as described. */
+function receiptTargetRows(
+  target: ActionReceipt["target"],
+): readonly (readonly [string, string])[] {
+  const rows = describeTarget(target);
+  const [site, post, draft] = rows;
+  return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
+    ? [["Target", `site ${site[1]}, post ${post[1]}, draft version ${draft[1]}`]]
+    : rows;
+}
 
 /**
  * Private receipt (spec LEV-005 §3.1): authorization, execution, verification and cost are four
@@ -84,12 +96,13 @@ export function ReceiptPage({
         <dt>Evidence level</dt>
         <dd>{levelShown}</dd>
         <dt>Workflow</dt>
-        <dd>{receipt.workflow_id}</dd>
-        <dt>Target</dt>
-        <dd>
-          site {receipt.target.site_id}, post {receipt.target.post_id}, draft version{" "}
-          {receipt.target.draft_version}
-        </dd>
+        <dd>{receipt.workflow_id ?? "none"}</dd>
+        {receiptTargetRows(receipt.target).map(([label, text]) => (
+          <Fragment key={label}>
+            <dt>{label}</dt>
+            <dd>{text}</dd>
+          </Fragment>
+        ))}
       </dl>
 
       <section aria-label="Authorization">
