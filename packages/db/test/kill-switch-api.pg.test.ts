@@ -223,7 +223,7 @@ describePg("kill switch TypeScript layer (real Postgres)", () => {
       });
       done.catch(() => undefined);
       await ready;
-      return done;
+      return { done };
     };
     // The gate is held 400 ms, the hold row shared 850 ms: the setter gets the gate at 400 ms
     // and then waits for the hold row until 850 ms. Each wait is under 500 ms, the sum is not.
@@ -238,7 +238,7 @@ describePg("kill switch TypeScript layer (real Postgres)", () => {
     const began = Date.now();
     await expect(set("A", "on", null, "slow", 500)).rejects.toBeInstanceOf(KillSwitchBusy);
     expect(Date.now() - began).toBeLessThan(800);
-    await Promise.all([holdShared, holdGate]);
+    await Promise.all([holdShared.done, holdGate.done]);
     expect((await status("A")).org.state).toBe("off"); // nothing was written
   });
 });

@@ -39,6 +39,12 @@ const rowsOf = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> =>
   return Array.isArray(result) ? (result as T[]) : (result as { rows: T[] }).rows;
 };
 
+/** A stored row always has its time; a missing one is a fault, never 1970. */
+const occurredAt = (v: string | Date | null): Date => {
+  if (v === null) throw new Error("kill switch: a stored row without a time");
+  return new Date(v);
+};
+
 const codeOf = (e: unknown): string | undefined => {
   for (let x: unknown = e; x instanceof Error; x = x.cause) {
     const code = (x as { code?: unknown }).code;
@@ -74,7 +80,10 @@ export async function setKillSwitch(
   const wait = Math.min(2_147_483_647, Math.max(1, Math.floor(asked)));
   try {
     return await withOrg(db, orgId, async (tx) => {
+      // lock_timeout limits each wait for a lock; the setter waits for two or three in a row
+      // (gate, hold row, first-use rows), so the whole call is limited by statement_timeout too.
       await tx.execute(sql`select set_config('lock_timeout', ${String(wait)}, true)`);
+      await tx.execute(sql`select set_config('statement_timeout', ${String(wait)}, true)`);
       const res = await rowsOf<SetterRow>(
         tx,
         sql`select id, scope, api_key_id, state, reason, occurred_at from set_kill_switch(${input.scope}, ${input.apiKeyId}::uuid, ${input.state}, ${input.userId}::uuid, ${input.reason})`,
@@ -87,7 +96,7 @@ export async function setKillSwitch(
         apiKeyId: r.api_key_id,
         state: r.state as "on" | "off",
         reason: r.reason ?? "",
-        occurredAt: new Date(r.occurred_at ?? 0),
+        occurredAt: occurredAt(r.occurred_at),
       };
     });
   } catch (e) {
