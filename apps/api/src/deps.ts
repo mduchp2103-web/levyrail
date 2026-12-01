@@ -1,6 +1,9 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
 import type { CmsReader } from "@levyrail/contracts";
+import type { RateLimitDeps } from "./auth/rate-limit.js";
+import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
+import type { AuthDeps } from "./auth/magic-link.js";
 
 export interface ApiDeps {
   readonly db: Db;
@@ -11,6 +14,20 @@ export interface ApiDeps {
    */
   readonly quote?: unknown;
   readonly webhookSecrets?: unknown;
+  /** Per-IP rate limit (ADR-005 §2.5). Absent → requests are not counted. */
+  readonly rateLimit?: RateLimitDeps;
+  /** Dashboard sessions (ADR-005 §2.3). Absent → the session routes are not registered. */
+  readonly session?: { readonly sessionSecret: string };
+  /**
+   * Sign-in routes (ADR-005). Absent → they are not registered. `disabled` → the magic-link
+   * request answers 503 (`LEVYRAIL_SIGNUPS_ENABLED=false`).
+   */
+  readonly auth?: AuthDeps | { readonly disabled: true };
+  /**
+   * `GET /internal/e2e/outbox` (ADR-005 §8 item 1). Present only with the `outbox` e-mail
+   * provider; absent → the route is not registered.
+   */
+  readonly e2eOutbox?: E2eOutboxDeps;
   /** Pepper for API keys; default: LEVYRAIL_API_KEY_PEPPER. */
   readonly apiKey?: ApiKeyOptions;
   /** `/ready`: the migration hash this build expects (default: its newest migration). */
@@ -33,4 +50,6 @@ export interface ApiDeps {
   readonly costCurrency?: string;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
+  /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
+  readonly maxLiveKeys?: number;
 }

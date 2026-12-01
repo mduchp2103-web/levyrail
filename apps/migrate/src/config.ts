@@ -13,29 +13,38 @@ export interface MigrateConfig {
   readonly runtimeRole: string;
   /** Absent → the runtime role is not created or changed, only checked. */
   readonly runtimePassword: string | undefined;
+  /**
+   * The login role of the API's auth pool (ADR-005a §2.4, `DATABASE_URL_AUTH`). Opt-in: absent
+   * unless `LEVYRAIL_AUTH_RUNTIME_ROLE` or its password is set, then the job neither creates nor
+   * checks it (a deployment without sign-in).
+   */
+  readonly authRuntimeRole?: string | undefined;
+  /** Absent → the auth login role is not created or changed, only checked. */
+  readonly authRuntimePassword?: string | undefined;
 }
 
 /** The group role every table grant goes to (migration 0002). */
 export const APP_ROLE = "levyrail_app";
 
-/**
- * Development allowances (spec LEV-005 §1.4): outside development the job refuses to start when
- * one is present, even empty. The same list is in the API's start-up check; issue #192 asks C1
- * to move it into `checkRuntimeEnv`, after which this copy goes.
- */
-const DEV_ONLY_VARIABLES = [
-  "LEVYRAIL_DEV_PRIVATE_HOSTS",
-  "NODE_EXTRA_CA_CERTS",
-  "ANTHROPIC_BASE_URL",
-  "ANTHROPIC_CUSTOM_HEADERS",
-] as const;
+/** The second group role (ADR-005a): the only one that may run the sign-in functions. */
+export const AUTH_ROLE = "levyrail_auth";
+
+const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+// Printable ASCII only: the SCRAM verifier is computed here without SASLprep.
+const PASSWORD_RULE = /^[\x21-\x7e]{24,256}$/;
+
+function urlPassword(url: string): string | undefined {
+  try {
+    const password = decodeURIComponent(new URL(url).password);
+    return password === "" ? undefined : password;
+  } catch {
+    return undefined; // not a URL the job can read a password from; the connection will say so
+  }
+}
 
 export function loadMigrateConfig(env: Env): MigrateConfig {
-  const runtime = checkRuntimeEnv(env);
-  if (runtime.env !== "development")
-    for (const name of DEV_ONLY_VARIABLES)
-      if (env[name] !== undefined)
-        throw new MigrateError(`${name} must not be set unless LEVYRAIL_ENV=development`);
+  // Also refuses every development variable (the one shared list) outside development.
+  checkRuntimeEnv(env);
   const migrationUrl = env.MIGRATION_DATABASE_URL;
   if (migrationUrl === undefined || migrationUrl === "")
     throw new MigrateError("MIGRATION_DATABASE_URL is required");
@@ -43,16 +52,51 @@ export function loadMigrateConfig(env: Env): MigrateConfig {
   // secret groups of spec LEV-005 §1.5 were attached to one service.
   if (env.DATABASE_URL !== undefined)
     throw new MigrateError("DATABASE_URL must not be set on the migration job");
+  if (env.DATABASE_URL_AUTH !== undefined)
+    throw new MigrateError("DATABASE_URL_AUTH must not be set on the migration job");
   const runtimeRole = env.LEVYRAIL_RUNTIME_ROLE ?? "levyrail_runtime";
-  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(runtimeRole) || runtimeRole === APP_ROLE)
+  if (!ROLE_NAME.test(runtimeRole) || runtimeRole === APP_ROLE || runtimeRole === AUTH_ROLE)
     throw new MigrateError("LEVYRAIL_RUNTIME_ROLE is not a valid role name");
   const runtimePassword = env.LEVYRAIL_RUNTIME_ROLE_PASSWORD;
-  // Printable ASCII only: the SCRAM verifier is computed here without SASLprep.
-  if (runtimePassword !== undefined && !/^[\x21-\x7e]{24,256}$/.test(runtimePassword))
+  if (runtimePassword !== undefined && !PASSWORD_RULE.test(runtimePassword))
     throw new MigrateError(
       "LEVYRAIL_RUNTIME_ROLE_PASSWORD must be 24 to 256 printable ASCII characters without spaces",
     );
-  return { migrationUrl, runtimeRole, runtimePassword };
+  const authPassword = env.LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD;
+  if (authPassword !== undefined && !PASSWORD_RULE.test(authPassword))
+    throw new MigrateError(
+      "LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD must be 24 to 256 printable ASCII characters without spaces",
+    );
+  if (authPassword !== undefined && authPassword === runtimePassword)
+    throw new MigrateError(
+      "LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD must differ from LEVYRAIL_RUNTIME_ROLE_PASSWORD",
+    );
+  // Nor may either login share the owner's password (the URL is only read here, never printed).
+  const ownerPassword = urlPassword(migrationUrl);
+  for (const [name, value] of [
+    ["LEVYRAIL_RUNTIME_ROLE_PASSWORD", runtimePassword],
+    ["LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD", authPassword],
+  ] as const)
+    if (value !== undefined && ownerPassword !== undefined && value === ownerPassword)
+      throw new MigrateError(`${name} must differ from the password of MIGRATION_DATABASE_URL`);
+  const authRuntimeRole =
+    env.LEVYRAIL_AUTH_RUNTIME_ROLE ??
+    (authPassword === undefined ? undefined : "levyrail_auth_runtime");
+  if (
+    authRuntimeRole !== undefined &&
+    (!ROLE_NAME.test(authRuntimeRole) ||
+      authRuntimeRole === APP_ROLE ||
+      authRuntimeRole === AUTH_ROLE ||
+      authRuntimeRole === runtimeRole)
+  )
+    throw new MigrateError("LEVYRAIL_AUTH_RUNTIME_ROLE is not a valid role name");
+  return {
+    migrationUrl,
+    runtimeRole,
+    runtimePassword,
+    authRuntimeRole,
+    authRuntimePassword: authPassword,
+  };
 }
 
 /**
@@ -98,34 +142,89 @@ function powers(f: RoleFacts): string[] {
 }
 
 /**
- * The post-conditions of spec LEV-005 §1.3, checked on every run, for **both** roles a runtime
- * session runs as:
- * - the login role: can log in, NOINHERIT, no elevated attribute, member of `levyrail_app` only
- *   and without ADMIN OPTION, owns nothing, and its only setting is `role=levyrail_app` for all
- *   databases (no per-database override);
- * - `levyrail_app`, the role the session really acts as: cannot log in, no elevated attribute,
- *   member of no role, owns nothing, no settings.
- * A failed check fails the job (and so the release).
+ * The transaction limits the job gives every runtime login role (issue #435, review of #434 F2
+ * and F6): a session that holds a transaction open holds locks the kill switch waits on. They are
+ * role defaults for all databases. Limits of this design:
+ * - both are USERSET: a session can raise its own, so this stops a forgotten transaction, not code
+ *   that acts on purpose;
+ * - a value a client sends when it connects overrides the role default: the API pools pass their
+ *   own `idle_in_transaction_session_timeout` (2 x the request budget, apps/api/src/main.ts), so
+ *   for the API the idle limit here is not the one in force; `transaction_timeout` is the ceiling
+ *   for every session of the API and the worker, and the idle limit holds for the worker (follow-up
+ *   issue for the API's owner).
+ * 60 s is above the longest transaction of the worker.
  */
-export function roleProblems(role: string, login: RoleFacts, app: RoleFacts): string[] {
+export const RUNTIME_LIMITS = {
+  idle_in_transaction_session_timeout: "15s",
+  transaction_timeout: "60s",
+} as const;
+
+const LIMIT_SETTING = new RegExp(`^0:(${Object.keys(RUNTIME_LIMITS).join("|")})=`);
+
+/** The login role must have each limit, for all databases, with exactly the value above. */
+export function limitProblems(label: string, login: RoleFacts): string[] {
   const bad: string[] = [];
-  const say = (who: string, what: string[]) => bad.push(...what.map((w) => `${who} ${w}`));
+  for (const [name, value] of Object.entries(RUNTIME_LIMITS)) {
+    if (!login.settings.includes(`0:${name}=${value}`))
+      bad.push(`${label} must have ${name}=${value} for all databases`);
+  }
+  return bad;
+}
+
+/** The login role of one pool: the rules of spec LEV-005 §1.3 and ADR-005a §2.4. */
+export function loginProblems(label: string, login: RoleFacts, group: string): string[] {
   const own = powers(login);
   if (!login.rolcanlogin) own.push("cannot log in");
   if (login.rolinherit) own.push("must be NOINHERIT");
   // A session can SET ROLE NONE and act as the login role itself, so it must hold no grant.
   if (login.direct_privileges !== "0") own.push("has direct privileges");
-  if (login.groups.length !== 1 || login.groups[0] !== APP_ROLE)
-    own.push(`must be a member of ${APP_ROLE} only`);
-  if (login.settings.length !== 1 || login.settings[0] !== `0:role=${APP_ROLE}`)
-    own.push(`must have the single setting role=${APP_ROLE} for all databases`);
-  say(`runtime role ${role}`, own);
-  const group = powers(app);
-  if (app.rolcanlogin) group.push("can log in");
-  if (app.groups.length !== 0) group.push("is a member of another role");
-  if (app.settings.length !== 0) group.push("has role settings");
-  say(`role ${APP_ROLE}`, group);
-  return bad;
+  if (login.groups.length !== 1 || login.groups[0] !== group)
+    own.push(`must be a member of ${group} only`);
+  // The limits are checked by `limitProblems`; here they are not "another setting".
+  const others = login.settings.filter((x) => !LIMIT_SETTING.test(x));
+  if (others.length !== 1 || others[0] !== `0:role=${group}`)
+    own.push(`must have the single setting role=${group} for all databases`);
+  return own.map((w) => `${label} ${w}`);
+}
+
+/** The group role the session really acts as. */
+function groupProblems(name: string, facts: RoleFacts): string[] {
+  const group = powers(facts);
+  if (facts.rolcanlogin) group.push("can log in");
+  if (facts.groups.length !== 0) group.push("is a member of another role");
+  if (facts.settings.length !== 0) group.push("has role settings");
+  return group.map((w) => `role ${name} ${w}`);
+}
+
+/**
+ * The post-conditions of spec LEV-005 §1.3, checked on every run, for **both** roles a runtime
+ * session runs as:
+ * - the login role: can log in, NOINHERIT, no elevated attribute, member of `levyrail_app` only
+ *   and without ADMIN OPTION, owns nothing, and its only setting is `role=levyrail_app` for all
+ *   databases (no per-database override), besides the two transaction limits, which are allowed
+ *   here and checked by `limitProblems` (main.ts calls it next to this function);
+ * - `levyrail_app`, the role the session really acts as: cannot log in, no elevated attribute,
+ *   member of no role, owns nothing, no settings.
+ * A failed check fails the job (and so the release).
+ */
+export function roleProblems(role: string, login: RoleFacts, app: RoleFacts): string[] {
+  return [
+    ...loginProblems(`runtime role ${role}`, login, APP_ROLE),
+    ...groupProblems(APP_ROLE, app),
+  ];
+}
+
+/** The group role `levyrail_auth` alone: checked on every run, whatever the job was given. */
+export function authGroupProblems(group: RoleFacts): string[] {
+  return groupProblems(AUTH_ROLE, group);
+}
+
+/** The same rules for the auth pool's login role and `levyrail_auth` (ADR-005a §2.4, §2.5). */
+export function authRoleProblems(role: string, login: RoleFacts, group: RoleFacts): string[] {
+  return [
+    ...loginProblems(`auth runtime role ${role}`, login, AUTH_ROLE),
+    ...groupProblems(AUTH_ROLE, group),
+  ];
 }
 
 /** What the job prints when it stops: only messages that are fixed and secret-free. */

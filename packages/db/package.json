@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.16",
+    "@levyrail/actions-core": "workspace:*",
     "@levyrail/assets": "workspace:*",
     "@levyrail/contracts": "workspace:*",
     "@levyrail/money": "workspace:*",
