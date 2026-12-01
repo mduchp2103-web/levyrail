@@ -87,6 +87,11 @@ export const PROBLEMS = {
     title: "expires_at must be in the future and at most 7 days ahead",
     retryable: false,
   },
+  invalid_policy: {
+    status: 422,
+    title: "The policy document breaks the rules of a policy (ADR-008 §2.3)",
+    retryable: false,
+  },
   kill_switch_busy: {
     status: 503,
     title: "The kill switch was not changed: its lock did not come in time; send the request again",
