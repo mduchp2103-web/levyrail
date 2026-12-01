@@ -167,7 +167,11 @@ export function createFakeApi(
               ? { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" }
               : { kind: "generic", ...a.target },
           snapshot: {
-            schema: "levyrail.cms_post.v1",
+            // A generic action's snapshot is `levyrail.action.v1` (ADR-006 §2.8, api-spec §4.1).
+            schema:
+              s.site_id !== null && s.post_id !== null
+                ? "levyrail.cms_post.v1"
+                : "levyrail.action.v1",
             hash: s.snapshot_hash,
             content: a.content ?? null,
           },
