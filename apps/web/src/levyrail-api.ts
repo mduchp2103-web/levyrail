@@ -51,11 +51,21 @@ export interface ReceiptCost {
     | { state: "known"; amount_micros: string; exact?: Exact }
     | { state: "pending"; known_micros: string };
 }
+/** The decision on a receipt; V1 may have no display name for the approver (api-spec §4.9). */
+export interface ReceiptApproval {
+  decision: "approve" | "reject";
+  snapshot_hash: string;
+  approver: { user_id: string; display_name: string | null };
+  decided_at: string;
+}
 export type ActionReceipt = Omit<
   Schemas["ActionReceipt"],
-  "workflow_id" | "target" | "verification" | "cost"
+  "workflow_id" | "target" | "verification" | "cost" | "authorization"
 > & {
   workflow_id: string | null;
+  authorization: Omit<Schemas["ActionReceipt"]["authorization"], "approval"> & {
+    approval: ReceiptApproval | null;
+  };
   target: ReceiptTarget;
   verification: { status: string; results: VerificationResult[] };
   cost: ReceiptCost;
@@ -177,3 +187,13 @@ export function createLevyrailApi(client: ApiClient): LevyrailApi {
       ),
   };
 }
+
+type MustHold<T extends true> = T;
+/**
+ * Compile-time only (no runtime): the V1 shapes of the OpenAPI document (api-spec §4.9) are what
+ * the screens accept, so the flip of `getAction` / `getActionReceipt` to V1 needs no screen change.
+ */
+export type GeneratedV1Fits = [
+  MustHold<[Schemas["ActionStatusV1"]] extends [ActionStatus] ? true : false>,
+  MustHold<[Schemas["ActionReceiptV1"]] extends [ActionReceipt] ? true : false>,
+];
