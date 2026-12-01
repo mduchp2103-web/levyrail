@@ -242,6 +242,11 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
             appOrigin: signIn.appOrigin,
             trustedProxyHops: auth.trustedProxyHops,
             magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
+            verify: {
+              signupsPerIpDay: signIn.signupsPerIpDay,
+              freeBudgetMicros: signIn.freeBudgetMicros,
+              verifyIpPerHour: auth.limits.verifyIpPerHour,
+            },
             logger,
           },
   });
