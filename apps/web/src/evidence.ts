@@ -60,7 +60,7 @@ export function evidenced(results: readonly Result[]): boolean {
  */
 export function verificationLabel(status: string, results: readonly Result[]): string {
   return status === "VERIFIED" && !evidenced(results)
-    ? "UNKNOWN (the receipt says VERIFIED but does not carry a passing result with stored evidence for every check)"
+    ? "UNKNOWN (the receipt says VERIFIED but does not carry passing evidence for every check)"
     : status;
 }
 

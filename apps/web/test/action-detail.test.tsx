@@ -353,12 +353,8 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
   // passing evidence; otherwise it reads as the receipt page reads it (independent review).
   it.each([
     ["VERIFIED", [passing], "VERIFIED"],
-    ["VERIFIED", [], /^UNKNOWN \(.*does not carry a passing result with stored evidence/],
-    [
-      "VERIFIED",
-      [passing, failing],
-      /^UNKNOWN \(.*does not carry a passing result with stored evidence/,
-    ],
+    ["VERIFIED", [], /^UNKNOWN \(.*does not carry passing evidence/],
+    ["VERIFIED", [passing, failing], /^UNKNOWN \(.*does not carry passing evidence/],
     ["NOT_CHECKED", [], "NOT_CHECKED"],
   ])("the Verification row with %s and %j as evidence", async (verification, results, text) => {
     const { api } = setup((real) => ({
