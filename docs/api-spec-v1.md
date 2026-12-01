@@ -224,9 +224,9 @@ reference (a shared response, parameter, header or request body), or a reference
 not in the document, makes it stop with an error instead of reading the target as empty; the
 document is written out in full until the checker is extended.
 
-**Open sets.** An enum cannot grow after the freeze, so six sets are open from the start: the
-problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`
-and the action `type`. Their documented values are listed, a new value is **not** a breaking change, and a client
+**Open sets.** An enum cannot grow after the freeze, so seven sets are open from the start: the
+problem `code`, the usage `plan`, the cost-line `kind`, the cost `basis`, the verification `check`,
+the action `type` and the `actor.kind` of a receipt event (`user`, `agent`, `system` today). Their documented values are listed, a new value is **not** a breaking change, and a client
 treats a value it does not know as "unknown" and never fails on it. In OpenAPI they are plain
 strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
 `execution_mode`, scopes) is closed.

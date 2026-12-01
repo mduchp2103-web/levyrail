@@ -1071,8 +1071,7 @@ export interface components {
                 from: string;
                 to: string;
                 actor: {
-                    /** @enum {string} */
-                    kind: "user" | "agent" | "system";
+                    kind: string;
                     id: string | null;
                 };
                 source: string;
