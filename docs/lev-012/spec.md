@@ -353,9 +353,13 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     transaction: a second guarded insert in the same transaction is refused** (SQLSTATE
     `55000`). A transaction that holds a hold row and came to a gate again could wait there
     for a setter that waits for it, and PostgreSQL might abort the setter (`40P01`) to break
-    the cycle. The mark is a transaction-local setting, undone when a savepoint is rolled
-    back (an insert refused with `LRW01` inside a savepoint leaves none); a session that sets
-    it itself only has its own inserts refused.
+    the cycle. The mark is a shared advisory lock of the transaction keyed by the transaction's
+    own id (checked in `pg_locks`): the session cannot release or reset it, it is undone when
+    a savepoint is rolled back (an insert refused with `LRW01` inside a savepoint leaves none),
+    and a session that takes it itself only has its own inserts refused (review of #496, F2).
+    A setter refuses a transaction that already made a guarded insert (same cycle, same
+    SQLSTATE). `claim_jobs` never waits for a row lock: the lapsed-claim reset uses
+    `FOR UPDATE SKIP LOCKED` (review of #496, F1).
   - No session outside these functions can take, hold or see these locks.
   - Slices: S3a (0037) has the hold rows and the setters' exclusive lock on them; S3b adds
     the gate table, the gate step in the setters and the guarded insert, in its own
