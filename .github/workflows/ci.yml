@@ -10,11 +10,13 @@ permissions:
   contents: read
   pull-requests: read # the scope step lists the PR's files
 
-# A new push to the same PR cancels the run still going for the previous one. Pushes to main are
-# queued instead (founder, issue #278 of 30/11 10:00): a run of main is never cancelled by the next
-# merge, so "main is green" is always a statement about a commit that really ran.
+# A new push to the same PR cancels the run still going for the previous one. A push to main gets
+# a group of its own per commit (founder, issue #278 of 30/11 10:00; review of #463 F1): GitHub
+# keeps only ONE pending run per group and cancels the older pending one, so a shared "main" group
+# would lose the run of a middle commit when merges come close together, and a later docs-only
+# commit would then skip it. Per commit, every merge to main is checked and none is cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
