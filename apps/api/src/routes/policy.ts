@@ -37,7 +37,9 @@ export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
   });
 
   // A person publishes; an agent key is `wrong_principal_kind` whatever its scopes (§4.5): the
-  // scope asked of an agent key is one every key has, so the refusal below is the answer.
+  // scope asked of an agent key is `actions:read`, which every self-service agent key holds, so
+  // the refusal below is its answer. A key that holds even less is `forbidden_scope`: still
+  // refused, only the code differs (review of #531, 3).
   app.post(
     "/v1/policy/versions",
     requireScopeFor(deps, (k) => (k.userId === undefined ? "actions:read" : "policies:write")),
@@ -51,11 +53,18 @@ export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (body instanceof Response) return body;
       const parsed = PolicyDocument.safeParse(body.document);
       if (!parsed.success) {
-        // Paths and rule texts only: no value of the document is echoed.
+        // Where and what kind, never a value or a key of the document: a zod message for an
+        // unknown key quotes the key, which may be anything a client sent (review of #531, 1).
+        // Every part is cut short and the whole detail has a ceiling.
+        const part = (v: PropertyKey) =>
+          String(v)
+            .replace(/[^a-z0-9_.-]/gi, "?")
+            .slice(0, 40);
         const why = parsed.error.issues
           .slice(0, 10)
-          .map((i) => `${i.path.join(".") || "document"}: ${i.message}`)
-          .join("; ");
+          .map((i) => `${i.path.map(part).join(".") || "document"}: ${i.code}`)
+          .join("; ")
+          .slice(0, 1_000);
         return problemResponse(c, "invalid_policy", { detail: why });
       }
       if (new TextEncoder().encode(jcs(parsed.data)).length > MAX_CANONICAL_BYTES)

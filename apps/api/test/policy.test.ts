@@ -134,6 +134,7 @@ describe("a document that breaks the rules is 422 invalid_policy and stores noth
       "more than 100 rules",
       doc(Array.from({ length: 101 }, (_, i) => ({ id: `r${String(i)}`, effect: "DENY" }))),
     ],
+    ["an unknown effect", doc([{ id: "r", effect: "ALLOW_ALL" }])],
     ["a rule id with capitals", doc([{ id: "Rule", effect: "DENY" }])],
     ["another schema name", { ...doc([]), schema: "levyrail.policy.v2" }],
   ];
@@ -148,6 +149,20 @@ describe("a document that breaks the rules is 422 invalid_policy and stores noth
       });
       expect(await t.db.select().from(policies)).toEqual([]);
     });
+
+  it("never echoes what the document holds: a secret-looking key and a huge one stay out of the answer (review of #531, 1)", async () => {
+    const secretKey = `sk_live_${"x".repeat(10_000)}`;
+    const res = await publish(await person(t.A), {
+      ...doc([{ id: "r", effect: "DENY", [secretKey]: true }]),
+      [`sk_live_top_${"y".repeat(10_000)}`]: 1,
+    });
+    expect(res.status).toBe(422);
+    const text = await res.text();
+    expect(text).not.toContain("sk_live_");
+    expect(text.length).toBeLessThan(2_000);
+    expect(JSON.parse(text)).toMatchObject({ code: "invalid_policy" });
+    expect(await t.db.select().from(policies)).toEqual([]);
+  });
 
   it("a canonical document over 64 KiB is refused; the same shape just under it is published", async () => {
     // 40 hosts of 196 characters per rule, each one valid on its own: the count of rules decides.
@@ -177,7 +192,8 @@ describe("a document that breaks the rules is 422 invalid_policy and stores noth
     const key = await person(t.A);
     for (const body of [{}, { document: doc([]), org_id: t.B.org }, { document: "x" }, []]) {
       const res = await call(t.app, "POST", "/v1/policy/versions", key, body);
-      expect([400, 422]).toContain(res.status);
+      expect(res.status).toBe(400);
+      expect(await json(res)).toMatchObject({ code: "validation_failed" });
     }
     expect(await t.db.select().from(policies)).toEqual([]);
   });
