@@ -1,6 +1,6 @@
 // LEV-002b-2: read routes and receipt JSON (docs/lev-002/api-spec.md §2.3, §2.4, §4, §5).
 // Two tenants, two sites each, two agents in one org, an agency (parent) org.
-import { ActionReceipt } from "@levyrail/contracts";
+import { ActionReceiptV1 } from "@levyrail/contracts/api";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildOpenApi } from "../src/index.js";
 import { costSection } from "../src/receipt-json.js";
@@ -87,8 +87,8 @@ describe("status and receipt routes", () => {
     const r = await json(
       await call(t.app, "GET", `/v1/actions/${id}/receipt`, await t.humanKey(t.A)),
     );
-    expect(ActionReceipt.safeParse(r).success).toBe(true);
-    const receipt = ActionReceipt.parse(r);
+    expect(ActionReceiptV1.safeParse(r).success).toBe(true);
+    const receipt = ActionReceiptV1.parse(r);
     expect(receipt.authorization.status).toBe("AUTHORIZED");
     expect(receipt.authorization.approval?.approver).toEqual({
       user_id: t.A.user,
@@ -100,7 +100,11 @@ describe("status and receipt routes", () => {
       manual_check_required: false,
       attempts: [],
     });
-    expect(receipt.verification).toEqual({ status: "NOT_CHECKED", results: [] });
+    expect(receipt.verification).toEqual({
+      status: "NOT_CHECKED",
+      planned_checks: ["rest_readback", "public_url"],
+      results: [],
+    });
     expect(receipt.cost.lines).toEqual([
       {
         kind: "publish",

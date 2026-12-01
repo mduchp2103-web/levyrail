@@ -113,7 +113,7 @@ describe("the OpenAPI document", () => {
     for (const name of responses)
       if (
         V1.test(name) &&
-        !/^(OpenWorkflowRequest|ProposeActionRequest|CancelActionRequest|DecisionRequest|ActionStatusResponse)/.test(
+        !/^(OpenWorkflowRequest|ProposeActionRequest|CancelActionRequest|DecisionRequest)/.test(
           name,
         )
       )

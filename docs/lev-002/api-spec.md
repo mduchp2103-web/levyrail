@@ -119,27 +119,28 @@ draft), records `draft_version` and `source_draft_digest`, and freezes the snaps
 
 Response `201` / `200` (replay) — fields fixed at creation only:
 
-| Field             | Type     | Notes                                    |
-| ----------------- | -------- | ---------------------------------------- |
-| `action_id`       | uuid     |                                          |
-| `workflow_id`     | uuid     |                                          |
-| `type`            | string   | `cms.publish_post`                       |
-| `site_id`         | uuid     |                                          |
-| `post_id`         | string   |                                          |
-| `snapshot_schema` | string   | `levyrail.cms_publish.v1`                |
-| `snapshot_hash`   | string   | 64 hex; what the approver must send back |
-| `expires_at`      | RFC 3339 | as stored                                |
+| Field             | Type     | Notes                                                                                                                                                     |
+| ----------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action_id`       | uuid     |                                                                                                                                                           |
+| `workflow_id`     | uuid     |                                                                                                                                                           |
+| `type`            | string   | `cms.publish_post`                                                                                                                                        |
+| `site_id`         | uuid     |                                                                                                                                                           |
+| `post_id`         | string   |                                                                                                                                                           |
+| `snapshot_schema` | string   | `levyrail.cms_publish.v1`                                                                                                                                 |
+| `snapshot_hash`   | string   | 64 hex; what the approver must send back                                                                                                                  |
+| `expires_at`      | RFC 3339 | as stored                                                                                                                                                 |
+| `policy`          | object   | `{ version, decision }`: what the org's policy decided at creation (ADR-008 §2.2); `version` is `null` with no policy; a replay returns the stored values |
 
-| Status | Problem / case                                                                                                                                                               |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 201    | created, authorization `PENDING`                                                                                                                                             |
-| 200    | replay (same key, same `workflow_id`/`title`/`content`; `expires_at` is not compared)                                                                                        |
-| 400    | `validation_failed`, `idempotency_key_missing`                                                                                                                               |
-| 403    | `forbidden_scope`, `wrong_principal_kind`                                                                                                                                    |
-| 404    | `not_found` (workflow of another org or another agent)                                                                                                                       |
-| 409    | `idempotency_key_mismatch`; `draft_not_editable` (post is no longer a draft); `action_already_open` (another open publish action on this post, partial unique of ADR-001 §4) |
-| 422    | `invalid_expiry` (`expires_at` not in the future or beyond 7 days)                                                                                                           |
-| 502    | `cms_unavailable` (draft read failed; nothing written, retry is safe)                                                                                                        |
+| Status | Problem / case                                                                                                                                                                                                                                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 201    | created: authorization `PENDING` (`REQUIRE_APPROVAL`), `AUTHORIZED` and queued (`ALLOW`) or `DENIED` and closed (`DENY`, not an error; it still counts for the daily quota)                                                                                                                                                          |
+| 200    | replay (same key, same `workflow_id`/`title`/`content`; `expires_at` is not compared)                                                                                                                                                                                                                                                |
+| 400    | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                                                                                                                                       |
+| 403    | `forbidden_scope`, `wrong_principal_kind`                                                                                                                                                                                                                                                                                            |
+| 404    | `not_found` (workflow of another org or another agent)                                                                                                                                                                                                                                                                               |
+| 409    | `idempotency_key_mismatch`; `draft_not_editable` (post is no longer a draft); `action_already_open` (another open publish action on this post, partial unique of ADR-001 §4); `policy_changed` (the org's policy changed while proposing; decided again once, then refused; nothing written; retryable: send the same request again) |
+| 422    | `invalid_expiry` (`expires_at` not in the future or beyond 7 days)                                                                                                                                                                                                                                                                   |
+| 502    | `cms_unavailable` (draft read failed; nothing written, retry is safe)                                                                                                                                                                                                                                                                |
 
 ### 2.3 `GET /v1/actions/{id}` — current state
 

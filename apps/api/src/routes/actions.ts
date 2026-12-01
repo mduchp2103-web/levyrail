@@ -205,6 +205,9 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
             content: body.content,
             expiresAt: new Date(body.expires_at),
             maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+            // The key of the credential, never the body. Defensive: an empty id (a session, which
+            // cannot reach this route as it has no agent) is null (issue #453).
+            apiKeyId: key.keyId === "" ? null : key.keyId,
           },
           t,
         );
@@ -223,6 +226,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           snapshot_schema: a.snapshotSchema,
           snapshot_hash: a.snapshotHash,
           expires_at: iso(a.expiresAt),
+          policy: { version: a.policyVersion, decision: p.decision },
         };
         return { res, created: p.created };
       });
@@ -235,6 +239,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
       if (e.code === "expired") return fail(c, "invalid_expiry");
       if (e.code === "draft_not_editable") return fail(c, "draft_not_editable");
+      if (e.code === "policy_changed") return fail(c, "policy_changed");
       throw e;
     }
   });

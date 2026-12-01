@@ -25,6 +25,13 @@ export interface SignInConfig {
   readonly humanCheck:
     | { readonly kind: "fake" }
     | { readonly kind: "turnstile"; readonly secret: string; readonly hostname: string };
+  /** `LEVYRAIL_SIGNUPS_PER_IP_DAY` (ADR-005 §2.2, default 5): new accounts one IP may create per UTC day. */
+  readonly signupsPerIpDay: number;
+  /**
+   * `LEVYRAIL_FREE_BUDGET_MICROS` (ADR-005 §2.2, default 5 000 000 = 5 USD): the limit of the sample
+   * budget, in micro-units. A bigint: money is never a JS number (hard rule 1).
+   */
+  readonly freeBudgetMicros: bigint;
 }
 
 /**
@@ -47,6 +54,8 @@ export interface AuthConfig {
     /** `LEVYRAIL_RL_KEY_PER_MIN` (ADR-005 §2.5): requests per API key or per session. */
     readonly keyPerMinute: number;
     readonly magicLinkIpPerHour: number;
+    /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (ADR-005 §2.5, default 30): sign-in verifications per client per hour. */
+    readonly verifyIpPerHour: number;
     /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org. */
     readonly maxLiveKeys: number;
   };
@@ -66,6 +75,18 @@ function int(env: Env, name: string, fallback: number, min: number, max: number)
   const n = Number(raw);
   if (n < min || n > max)
     throw new AuthConfigError(`${name} must be between ${String(min)} and ${String(max)}`);
+  return n;
+}
+
+/** A positive whole amount of micro-units, as a bigint (hard rule 1: money is never a `number`). */
+function micros(env: Env, name: string, fallback: bigint, max: bigint): bigint {
+  const raw = env[name];
+  if (raw === undefined) return fallback;
+  if (!/^[0-9]{1,18}$/.test(raw))
+    throw new AuthConfigError(`${name} must be a whole number of micro-units`);
+  const n = BigInt(raw);
+  if (n < 1n || n > max)
+    throw new AuthConfigError(`${name} must be between 1 and ${max.toString()}`);
   return n;
 }
 
@@ -208,6 +229,13 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     appOrigin: origin,
     email: provider === "outbox" ? { provider, e2eSecret: e2eSecret(env) } : { provider },
     humanCheck,
+    signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
+    freeBudgetMicros: micros(
+      env,
+      "LEVYRAIL_FREE_BUDGET_MICROS",
+      5_000_000n,
+      1_000_000_000_000_000n,
+    ),
   };
 }
 
@@ -254,6 +282,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
       keyPerMinute: int(env, "LEVYRAIL_RL_KEY_PER_MIN", 60, 1, 100_000),
       magicLinkIpPerHour: int(env, "LEVYRAIL_RL_MAGIC_IP_PER_HOUR", 10, 1, 100_000),
+      verifyIpPerHour: int(env, "LEVYRAIL_RL_VERIFY_IP_PER_HOUR", 30, 1, 100_000),
       maxLiveKeys: int(env, "LEVYRAIL_FREE_MAX_KEYS", 10, 1, 1000),
     },
   };

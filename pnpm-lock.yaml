@@ -53,6 +53,9 @@ importers:
       '@levyrail/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -187,6 +190,9 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
