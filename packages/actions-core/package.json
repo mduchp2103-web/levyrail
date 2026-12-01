@@ -1,0 +1,15 @@
+{
+  "name": "@levyrail/actions-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Levyrail action core: canonical payloads, the generic action snapshot, adapters and their registry. No network and no database code.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/contracts": "workspace:*"
+  }
+}

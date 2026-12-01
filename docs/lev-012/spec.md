@@ -9,17 +9,28 @@
 
 Brief 34 names "migration 0024" (schema for ADR-006/007/008) and "0025" (cost write paths). One
 migration for three ADRs is far above the limit of rule 11 (~400 hand-written lines per PR), and
-it would put four concerns under one review. The work is therefore cut into **five migrations,
+it would put four concerns under one review. The work is therefore cut into **seven migrations,
 one PR each**, in dependency order. The numbers shift by the split; a `need-migration` issue
 from C2 takes the next free number when it arrives and goes first (Brief 34 A3).
 
-| Slice | Migration (expected)    | Content                                                                                                                                                                                                       | ADR                            |
-| ----- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| S1    | `0024_generic_actions`  | `actions.type` by format; `target_kind`; nullable CMS columns with the shape check; `execution_mode`; `evidence_level` with its trigger and the fill of existing rows; `verification_results.check` by format | ADR-006 §6, ADR-007 §2.1, §2.8 |
-| S2    | `0025_policies`         | `policies`; `actions.policy_version`, `policy_decision`; evidence rules for `AUTHORIZED` / `DENIED`; scopes `policies:write`, `kill_switch:write`                                                             | ADR-008 §2.1–§2.4              |
-| S3    | `0026_kill_switches`    | `kill_switches`, its functions and locks; `actions.api_key_id`; the checks in `claim_jobs` and on attempt insert                                                                                              | ADR-008 §2.5                   |
-| S4    | `0027_execution_tokens` | `execution_tokens`, `execution_reports`; job kinds `token_expiry`, `expire`; the delegated transitions and the deferred constraint; the switch check on token insert                                          | ADR-007 §2.3–§2.5              |
-| S5    | `0028_cost_write_paths` | the six `SECURITY DEFINER` write paths of ADR-004b §2; `kind = 'action'` operations; self-reported usage; exact spent in the reserve step                                                                     | ADR-004b §2, ADR-007 §2.6      |
+| Slice | Migration (expected)     | Content                                                                                                                                                                                                       | ADR                            |
+| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| S1    | `0024_generic_actions`   | `actions.type` by format; `target_kind`; nullable CMS columns with the shape check; `execution_mode`; `evidence_level` with its trigger and the fill of existing rows; `verification_results.check` by format | ADR-006 §6, ADR-007 §2.1, §2.8 |
+| S2    | `0025_policies`          | `policies`; `actions.policy_version`, `policy_decision`; evidence rules for `AUTHORIZED` / `DENIED`; scopes `policies:write`, `kill_switch:write`                                                             | ADR-008 §2.1–§2.4              |
+| S3    | `0026_kill_switches`     | `kill_switches`, its functions and locks; `actions.api_key_id`; the checks in `claim_jobs` and on attempt insert                                                                                              | ADR-008 §2.5                   |
+| S4    | `cost_action_operations` | `model_operations.kind = 'action'` with `action_id` and its own currency; `start_call`, `release_hold`; exact spent in the reserve step; the hold of a delegated action checked at commit                     | ADR-004b §1–§2, ADR-007 §2.6   |
+| S5    | `execution_tokens`       | `execution_tokens` and `issue_execution_token`; job kinds `token_expiry`, `expire`; the delegated transitions and the deferred constraint; the switch check on token issue                                    | ADR-007 §2.3–§2.4              |
+| S6    | `cost_usage_paths`       | self-reported usage (unique per org); `record_usage`, `record_provider_rejection`, `record_reconciliation`, `operator_settle_unknown`; overage and the budget block                                           | ADR-004b §1–§3, ADR-007 §2.6   |
+| S7    | `execution_reports`      | `execution_reports` and `report_execution_result`; late reports; `evidence_level` from a report                                                                                                               | ADR-007 §2.5, §2.8             |
+
+**Order and numbers (changed 29/11).** The table first had two slices here, tokens then cost.
+That order cannot work: a token is issued only when the hold goes `RESERVED → PENDING`
+(`start_call`), and a report settles through `record_usage`. So the cost paths are cut in two
+and each goes before the slice that calls it: S4 → S5 → S6 → S7. S2 and S3 do not depend on
+them and may land before, between or after; the later of S3 and S5 adds the switch check to
+token issue. Migration numbers are no longer fixed here (`0025`–`0030` went to
+`need-migration` issues and fixes): **each slice takes the next free number when its PR opens**,
+and at most two migrations are open at a time (rule 11).
 
 Code follows the schema, each PR under rule 11: adapter registry and the WordPress wrapper
 (A4), delegated routes (A5, after C3's frozen contract), policy engine and kill switch (A6),
@@ -67,7 +78,7 @@ receipt fields.
   `verified` if verification is `VERIFIED` and execution is `SUCCEEDED`; else `observed` if execution is `SUCCEEDED` or
   `FAILED` and the event that set it has source `dispatch` or `reconcile`; else `self_reported`
   if that event has source `report` or `operator`; else `NULL`. (Reports that do not move the
-  axis arrive with S4, which extends the rule to "a report row exists".)
+  axis arrive with S7, which extends the rule to "a report row exists".)
 - Fill of existing rows: one `UPDATE` in the migration, by the same rule from `action_events`.
 - `verification_results_check_known` → `verification_results_check_format`:
   `"check" ~ '^[a-z][a-z0-9_]{0,63}$'`.
@@ -84,10 +95,10 @@ narrowing in `packages/db/src/actions`, `apps/api/src/receipt-json.ts`, the acti
 the worker's two target reads; for a `cms_post` action every answer is the same as before, and
 a `generic` action gets the existing generic 404 until the delegated routes exist.
 
-Fail closed until S4 (independent review of S1):
+Fail closed until S5 (independent review of S1):
 
 - `apply_action_event` lets execution leave `NOT_STARTED` only for a `cms_post` action. A
-  `generic` action therefore cannot be queued or dispatched by any path; S4 adds the delegated
+  `generic` action therefore cannot be queued or dispatched by any path; S5 adds the delegated
   transitions (ADR-007 §2.3).
 - `check_publish_attempt` accepts an attempt only for a `cms_post`, `managed` action whose site,
   post and snapshot hash equal the attempt's, written NULL-safe (`IS NOT TRUE`). With nullable
@@ -142,9 +153,12 @@ its own table-driven tests.
   `created_at`. Unique `(org_id, version)`; `version >= 1`; `jsonb_typeof(document) = 'object'`;
   `pg_column_size(document) <= 131072` as a backstop (the 64 KiB canonical limit is checked in
   code).
-- **Version assigned by the database.** A `BEFORE INSERT` trigger takes
-  `pg_advisory_xact_lock` on the org, sets `version = coalesce(max(version), 0) + 1` for that
-  org and `created_at = now()`; a version supplied by the caller is ignored.
+- **Version assigned by the database.** A `BEFORE INSERT` trigger increments the org's row in
+  `policy_heads` (`org_id` primary key, `version`; no grant to any runtime role) under its row
+  lock, sets `version` from it and `created_at = now()`; a version supplied by the caller is
+  ignored. No advisory lock: anyone can take one, so a tenant could stall another org's publish
+  (independent review of S2; the lesson of 0027). Under REPEATABLE READ or SERIALIZABLE a
+  concurrent publish fails with a serialization error; publishing runs in READ COMMITTED.
 - **Tenant.** RLS: `USING (app_org_visible(org_id))`, `WITH CHECK (org_id =
 app_current_org_id())` — an agency session can read its clients' policies but **cannot write
   one**. The author must be a user of exactly that org (strict check, NULL-safe, as
@@ -158,18 +172,30 @@ app_current_org_id())` — an agency session can read its clients' policies but 
   `policy_version` set ⇒ `(org_id, policy_version)` exists in `policies`; `policy_version`
   null ⇒ `policy_decision = 'REQUIRE_APPROVAL'` (no policy means approval, ADR-008 §2.1), so
   an `ALLOW` or `DENY` always names the version that produced it.
+- **Current version** (ADR-008 §2.2 "the active version at that moment"): on insert,
+  `policy_version` equals the org's `policy_heads.version`, and is null exactly when the org has
+  no policy. A stale version cannot decide, and "no policy" cannot be claimed once one exists.
+  An app session is refused first for an org it cannot see, with the row-level-security error.
+- **Settled where it is created** (ADR-008 §2.2, §4 rule 3): at commit of the transaction that
+  inserts it, an `ALLOW` action is no longer `PENDING` and a `DENY` action is `DENIED` (deferred
+  constraint). For both, the only event accepted from `PENDING` is the decision itself: they
+  never end `REJECTED`, `CANCELLED` or `EXPIRED` in its place.
 - `check_action_event_evidence` (deferred, at commit), replacing the `AUTHORIZED` rule of
   ADR-001a §1:
   - `→ AUTHORIZED` with `source = 'policy'`: the action's `policy_decision` is `ALLOW`, the
     actor is `system`, and it is the action's first authorization event;
   - `→ AUTHORIZED` with any other source: an `approve` row on the action's snapshot hash
     (as today) **and** `policy_decision = 'REQUIRE_APPROVAL'`;
-  - `→ DENIED`: `source = 'policy'` and `policy_decision = 'DENY'`.
+  - `→ DENIED`: `source = 'policy'`, the actor is `system`, and `policy_decision = 'DENY'`.
 - `check_approval`: refuses an approval row for an action whose `policy_decision` is not
   `REQUIRE_APPROVAL`.
-- `api_keys_scopes_known` gains `policies:write` and `kill_switch:write`;
-  `api_keys_decide_needs_user` is extended so that both need `user_id`, like
-  `approvals:decide`.
+- **Scopes `policies:write` and `kill_switch:write` are not in this slice** (changed 30/11).
+  ADR-008 gives them to a person (they need `user_id`, like `approvals:decide`). An existing
+  test (`apps/api/test/openapi-routes.test.ts`) builds an agent key holding every scope of
+  `API_KEY_SCOPES` except `approvals:decide`, so adding two person-only scopes turns it red, and
+  no existing test is edited without a decision (rule 9; question in the issue "Câu hỏi founder
+  30/11–2/12"). The scopes and their constraint come in their own small migration, with the
+  routes that need them (A6). **Decided 30/11 (founder, #278 point 1): see §4.3.**
 
 ### 4.2 Tests (new file `packages/db/test/policies.pg.test.ts`)
 
@@ -193,14 +219,56 @@ app_current_org_id())` — an agency session can read its clients' policies but 
 7. `REQUIRE_APPROVAL`: the existing approval path is unchanged (LEV-002 suite passes with no
    test file edited); `AUTHORIZED` with source `policy` fails at commit.
 8. A new policy version does not change `policy_version` of existing actions.
-9. Scopes: a key with `policies:write` or `kill_switch:write` and no user is refused; an agent
-   key cannot hold them.
+9. (Moved with the scopes to their own slice: a key with `policies:write` or
+   `kill_switch:write` and no user is refused; an agent key cannot hold them.)
+10. Current version: a stale, future or foreign version number is refused; a null version is
+    refused once the org has a policy; after a publish the next action must name the new
+    version and older actions keep theirs; an insert for an invisible org gets only the
+    row-level-security error.
+11. Settled: an `ALLOW` or `DENY` action left `PENDING` at commit is refused; so is one whose
+    first event is `REJECTED`, `CANCELLED` or `EXPIRED`.
+12. Lock: a tenant holding every lock it can take (the guessed advisory key included) does not
+    delay another org's publish; the runtime role cannot read, lock or write `policy_heads`.
+
+### 4.3 S2b — the two scopes (`0036_person_only_scopes`, added 30/11)
+
+Founder decision of 30/11 (#278 point 1, option (a)): the scopes go in, a person-only scope
+needs a user, and the one statement that builds the key in
+`apps/api/test/openapi-routes.test.ts` may leave them out (own commit, no assertion changed).
+
+- `API_KEY_SCOPES` gains `policies:write` and `kill_switch:write`; `api_keys_scopes_known` is
+  rebuilt from the list.
+- New check `api_keys_person_scopes_need_user`: a key holding either scope has `user_id`.
+  `api_keys_decide_needs_user` stays as it is. With `api_keys_one_principal` this means an agent
+  key can never hold them (ADR-008 §2.1, §2.5: an agent does not rewrite its own policy or clear
+  its own switch).
+- Trigger `api_keys_person_scopes_own_org` (insert): the user of such a key belongs to
+  **exactly** the key's org. The principal check of 0013 lets a parent agency's user be the
+  person of a client's key (ADR-001 §2, approvals); ADR-008 §2.1 and §2.5 say "a user of that
+  org" for policies and switches, so that allowance stays for `approvals:decide` alone.
+- `PERSON_ONLY_SCOPES` (exported from `@levyrail/db`) names the three scopes of that kind, so
+  the key route of C2 and later tests do not repeat the list.
+- No route reads the scopes yet (A6). No existing key holds them, so the checks validate on any
+  database. Forward-only.
+
+Tests (new file `packages/db/test/api-key-scopes.pg.test.ts`, tenants A and B):
+
+1. The code lists both scopes; the person-only set is exactly the three.
+2. An agent key and a key with no principal are refused with either scope, alone or among
+   others, in both tenants; no row is left.
+3. The owner role is held to the same check.
+4. A person's key holds them (alone, and all three together), in each tenant.
+5. Another tenant's user cannot be the person of the key.
+   5a. Agency and client: the agency's user is refused as the person of a client's key holding
+   either scope (also for the owner role), and is still accepted with `approvals:decide` alone;
+   the client's own user is accepted; a client's user is refused on an agency key.
+6. An unknown scope is still refused; `approvals:decide` on an agent key is still refused.
 
 ## 5. S3 — kill switch (`0026_kill_switches`)
 
 Source: ADR-008 §2.5, §5 items 8–11. This slice gives the switch, its audit trail and the stop
 of **managed dispatch**. Refusing propose is route code (A6). Refusing and revoking execution
-tokens arrives with their table in S4, which extends the same functions and locks.
+tokens arrives with their table in S5, which extends the same functions and locks.
 
 ### 5.1 Schema
 
@@ -225,21 +293,31 @@ DEFINER`, granted to `levyrail_app`; the org is `app_current_org_id()` (never an
   are invisible to the runtime role. `kill_switch_covers(p_org, p_api_key)` (`SECURITY
 DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or null, and
   refuses an org the session cannot see — no reason, label or actor ever leaves it.
-- **Locks.** `set_*` takes `pg_advisory_xact_lock` exclusively (global key for `global`; the
-  org key for `org` and `api_key`). A guarded insert takes the global key, then the org key,
-  both **shared**, before it reads the switches. So once "on" has committed, no guarded insert
-  that read "off" is still uncommitted.
+- **Locks** (ADR-008 §2.5 as amended 30/11: row locks, never advisory locks).
+  `kill_switch_locks (scope_key text PRIMARY KEY)`: one row `global`, seeded by the migration,
+  and one row `org:<uuid>` per org, created on first use. **No grant to any runtime role**,
+  RLS on with no policy, no update or delete ever (append-only guard); only the functions below
+  touch it.
+  - `set_global_kill_switch` locks the `global` row `FOR UPDATE`; `set_kill_switch` (scopes
+    `org` and `api_key`) locks the org's row `FOR UPDATE`, creating it first with
+    `INSERT … ON CONFLICT DO NOTHING`.
+  - A guarded insert locks the `global` row, then the org's row (created the same way), both
+    `FOR SHARE`, **before** it reads the switches, and reads them with a fresh snapshot
+    (READ COMMITTED only; a guarded insert under REPEATABLE READ or SERIALIZABLE is refused).
+  - Order is always `global` then org, and a setter holds one row only, so there is no cycle.
+  - So once "on" has committed, no guarded insert that read "off" is still uncommitted; and no
+    session outside these functions can take, hold or see these locks.
 - `actions.api_key_id` (nullable, → `api_keys`, same org, immutable): the key that proposed
   the action, set from the credential by the propose code (A5/A6). Null on older rows, which
   only the `org` and `global` scopes cover.
 - Managed dispatch:
   - `check_publish_attempt` (insert of an attempt row) takes the shared locks and raises
-    `kill_switch_active` (SQLSTATE `LRK01`) when the action's org, its `api_key_id` or the
+    `kill_switch_active` (SQLSTATE `LRW01`; `LRK01` is the key limit of 0033) when the action's org, its `api_key_id` or the
     system is covered: **no attempt row, so no write** (the attempt is always committed before
     the CMS call, ADR-001 §6);
   - `claim_jobs` does not claim a `dispatch` job of a covered action. Its handling of expired
     leases is unchanged (an attempt that was already made still goes to reconciliation);
-  - the worker treats `LRK01` as "paused": it writes nothing and lets the claim lapse. With no
+  - the worker treats `LRW01` as "paused": it writes nothing and lets the claim lapse. With no
     attempt row the job is claimed again later (ADR-001a §3), which `claim_jobs` allows only
     when the switch is off. The action stays `QUEUED`; its expiry still applies.
 
@@ -256,12 +334,18 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    directly; with the global switch on, every org is covered and a tenant sees only the scope.
 5. Dispatch: with a switch on (each scope), `claim_jobs` returns no `dispatch` job of a covered
    action and still returns `verify` and `reconcile` jobs and other orgs' dispatch jobs; an
-   attempt insert for a covered action fails with `LRK01` and leaves no row; after "off" the
+   attempt insert for a covered action fails with `LRW01` and leaves no row; after "off" the
    job is claimed and the attempt is accepted.
-6. Race (real PostgreSQL, two connections): an attempt insert holding the shared lock makes
+6. Race (real PostgreSQL, two connections): an attempt insert holding the shared row lock makes
    "switch on" wait; after both commit, the attempt exists and was committed first. "Switch on"
-   holding the exclusive lock makes the attempt insert wait and then fail. Never: "on" committed
-   before an attempt that read "off".
+   holding the exclusive row lock makes the attempt insert wait and then fail. Never: "on"
+   committed before an attempt that read "off".
+   6a. Locks cannot be taken from outside: `levyrail_app` and `levyrail_auth` cannot read, lock,
+   insert, update or delete `kill_switch_locks`; a session that holds **any** advisory lock
+   (every key, shared or exclusive, for the whole test) delays neither "switch on" nor a
+   guarded insert; a guarded insert under REPEATABLE READ is refused; the lock row of an org
+   that never had a switch is created by the first guarded insert, and two concurrent first
+   inserts both succeed.
 7. Lease expiry under a switch: a dispatch job whose attempt exists and whose lease expires
    still becomes `UNKNOWN` with a `reconcile` job (rule 5 is not suspended by the switch).
 8. Worker, real loop and fake CMS, two tenants: switch on for A → within one poll interval A's
@@ -269,8 +353,240 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    published once.
 9. `actions.api_key_id`: another org's key refused; immutable; null accepted.
 
-## 6. S4–S5
+## 6. S4 — the cost operation of an action (`cost_action_operations`)
 
-Each gets its section in this file (schema and tests, as §3) in a docs PR before its code. Their
-acceptance tests are already fixed by the ADRs: ADR-007
-§5 items 1–8, 12–16 (S4), 9–11 (S5); `docs/lev-004/spec.md` §9 without LEV-004c (S5).
+Source: ADR-004b §1–§2, ADR-007 §2.2 steps 1–2, §2.6 "Hold", §5 items 9 and 11;
+`docs/lev-004/spec.md` §9.1. Brief 34 A2, first half. No route in this slice.
+
+### 6.1 Schema
+
+- `model_operations` (the table keeps its name):
+  - `kind` gains `action`; new `action_id` → `actions` (same org, unique where set, immutable)
+    and `currency` (three upper-case letters);
+  - `workflow_id`, `provider`, `model`, `price_version_id`, `max_input_tokens`,
+    `max_output_tokens` become nullable. Shape check: `generate` ⇔ all of them set, `action_id`
+    and `currency` null (every existing row); `action` ⇔ `action_id` and `currency` set, all of
+    them null;
+  - `cost_cap_micros` is the estimate for an `action`: an integer ≥ 0 (`"0"` is a valid,
+    explicit estimate, founder decision of 29/11); it stays > 0 for `generate`.
+- The reserve step (`check_reservation_start`) and `stamp_cost_rows` take the currency of an
+  `action` operation from its `currency` column and refuse a budget of another currency
+  (nothing is converted). A reservation still holds exactly the cap.
+- **Exact spent** (ADR-004b §1) replaces the upper bound of 0019 in the reserve step: per
+  operation reserved on the budget, for the UTC month of the hold being made, the reconciled
+  amount if it has one, otherwise the metered amount, plus adjustments, by the month of each
+  entry's `occurred_at`; `overage` entries are never added. `spent + held + cap ≤ limit` is
+  compared as exact rationals (no rounding, no float). Held is unchanged: live `RESERVED` plus
+  every `PENDING`.
+- **A delegated action has its hold at commit**: deferred constraint on `actions` — a row with
+  `execution_mode = 'delegated'` has exactly one `action` operation, of its org, whose
+  reservation exists. And its mirror on the authorization axis: when a delegated action is
+  `DENIED`, `REJECTED`, `CANCELLED` or `EXPIRED` at commit, its hold is not `RESERVED` (it was
+  released in the same transaction; a hold that already left `RESERVED` is untouched).
+- Write paths, `SECURITY DEFINER`, `search_path` with `pg_temp` last, executable by
+  `levyrail_app` only, the org from `app.org_id` (never an argument), budget lock then
+  reservation lock, one cost event each:
+  - `start_call(p_operation)` — `RESERVED → PENDING`; refused when the hold has expired on the
+    wall clock (`hold_expired`) or the budget is blocked (`budget_blocked`);
+  - `release_hold(p_operation, p_reason)` — `RESERVED → RELEASED` with a non-blank reason;
+    returns false and writes nothing when the hold is already released (two concurrent releases
+    → one event, one `released_at`); refused for `PENDING`, `METERED`, `RECONCILED`.
+- The runtime role still has no INSERT on `cost_events`. It keeps INSERT on `model_operations`
+  and `cost_reservations` (the reserve step is a trigger, whoever inserts).
+- TypeScript: readers of `model_operations` narrow by `kind`; `packages/model-gateway` reads
+  only `generate` rows and its tests pass unchanged.
+
+### 6.2 Tests (new file `packages/db/test/cost-action-operations.pg.test.ts`)
+
+Two tenants without a parent, two sites, one budget each; plus a second currency.
+
+1. Shape: every forbidden mix of `kind` and columns is refused; existing `generate` rows and
+   the LEV-004 suites are unchanged; `action_id` of another org refused; a second operation for
+   one action refused; `action_id` and `currency` immutable.
+2. Estimate `"0"`: accepted, holds 0, counts 0; a negative or fractional estimate refused.
+3. Currency: an `action` operation in a currency other than the budget's is refused at the
+   reserve step, and no row stays.
+4. Budget at the limit (ADR-007 §5 item 11): two concurrent proposals whose estimates fit only
+   once → one hold, the other `budget_exceeded`; same under REPEATABLE READ (one succeeds, the
+   other fails, never both).
+5. Exact spent: with metered entries of fractional amounts (owner-inserted fixtures until S6),
+   a hold that fits by less than one micro-unit is admitted and one that exceeds by less than
+   one is refused; an entry of the previous month does not count; an `overage` entry is not
+   added twice; a `RELEASED` hold counts nothing.
+6. Hold at commit: a delegated action inserted without its operation fails at commit; with it,
+   commits. A delegated action taken to `DENIED` / `REJECTED` / `CANCELLED` / `EXPIRED` without
+   releasing its hold fails at commit; with `release_hold` in the same transaction it commits,
+   and the budget's held amount drops by exactly the estimate.
+7. `start_call`: moves a live hold once; a second call refused; an expired hold refused even
+   when the transaction began before expiry; a blocked budget refused; no org in the session
+   refused; tenant A cannot start or release B's operation (same generic error as unknown).
+8. `release_hold`: two concurrent calls → one event; blank reason refused; a `PENDING` hold
+   refused (an unknown outcome keeps its hold).
+9. Grants and paths: the runtime role cannot insert a cost event; both functions revoked from
+   `PUBLIC` and from `levyrail_auth`; temporary objects named like the tables change nothing.
+
+## 7. S5 — execution tokens (`execution_tokens`)
+
+Source: ADR-007 §2.3, §2.4, §5 items 1–6, 14–16. The HMAC and the token string are code
+(`packages/actions-core`, A5); the database stores the row and enforces the single issue.
+
+### 7.1 Schema
+
+- `execution_tokens` (RLS; no INSERT, UPDATE or DELETE for the runtime role): `id`, `org_id`,
+  `action_id` (**unique**), `snapshot_hash` (hex SHA-256), `reservation_id` →
+  `cost_reservations`, `api_key_id` → `api_keys`, `kid`, `token_hash` (hex SHA-256, unique),
+  `idempotency_key`, `issued_at`, `expires_at` (whole seconds, `issued_at <` … `≤ issued_at +
+600 s`), `redeemed_at`, `revoked_at`. Same-org, strict and NULL-safe, for every reference. The
+  tenant reads its rows without `token_hash`.
+- `issue_execution_token(p_action, p_token_id, p_api_key, p_kid, p_token_hash, p_expires_at,
+p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.org_id`. Under
+  the action lock it requires all of ADR-007 §2.3 items 2–5 (delegated, `AUTHORIZED`, not
+  expired, execution `NOT_STARTED`, no token row, the key is an agent key of the action's own
+  agent) and, once kill switches exist, item 1 with the shared locks of §5.1 (`LRW01`). It
+  checks `p_expires_at` against the **database** clock after the locks, then writes together:
+  the token row, the execution event `NOT_STARTED → DISPATCHING` (source `token`), `start_call`
+  on the action's hold, and a `token_expiry` job with `run_after = expires_at`.
+  A second call with the same `p_idempotency_key` returns the stored row (`replayed = true`,
+  nothing written); with another key it raises `token_already_issued`.
+- `apply_action_event`: for a delegated action, `NOT_STARTED → DISPATCHING` is accepted only
+  with source `token` and a token row of this transaction; `QUEUED` and a `dispatch` job are
+  refused. For a managed action nothing changes.
+- Jobs: `kind` gains `token_expiry` and `expire`. Deferred constraint: a delegated action that
+  is `DISPATCHING` at commit has an open `token_expiry` job.
+- `expire_execution_token(p_action)` (worker, under its claim): when the token is unredeemed
+  and `expires_at ≤ clock_timestamp()`, or it is revoked, execution `DISPATCHING → UNKNOWN`
+  (reason `token_expired` or `token_revoked`), no network. The hold stays `PENDING`.
+- `expire_action(p_action)` (worker, the `expire` job queued at propose): authorization
+  `PENDING` or `AUTHORIZED` with execution `NOT_STARTED` and `expires_at` passed → `EXPIRED`
+  and `release_hold`, one transaction. An action whose token was issued is not expired by it.
+- Leaving `UNKNOWN` for a delegated action: the operator decision of ADR-001c gains
+  `confirmed_executed` (`UNKNOWN → SUCCEEDED`, source `operator`, user of the action's own org,
+  non-blank note), delegated only.
+
+### 7.2 Tests (new file `packages/db/test/execution-tokens.pg.test.ts`; worker tests in `apps/worker`)
+
+1. Issue: one call writes the four things together; each missing precondition refuses and
+   writes nothing (not delegated, not authorized, expired action, execution not `NOT_STARTED`,
+   blocked budget, expired hold, human key, another agent's key).
+2. One token ever: two concurrent issues with different idempotency keys → one row, the other
+   `token_already_issued`; after `FAILED`, after `UNKNOWN` and after token expiry a new issue is
+   still refused.
+3. Replay: the same idempotency key returns the same row and writes nothing (one event, one
+   job, one cost event).
+4. Lifetime: `expires_at` in the past, or more than 600 s ahead on the database clock, is
+   refused even when the transaction began earlier.
+5. Tenant: A cannot issue for B's action or with B's key, cannot read B's token rows; nobody
+   reads `token_hash`; no direct insert, update or delete; functions revoked from `PUBLIC` and
+   `levyrail_auth`.
+6. Transitions: a delegated action never gets `QUEUED`, a `dispatch` job or a
+   `publish_attempts` row; a forged `NOT_STARTED → DISPATCHING` event without a token row is
+   refused; managed actions behave as before (LEV-002 suites unchanged).
+7. Deferred constraint: a delegated `DISPATCHING` action without an open `token_expiry` job
+   fails at commit.
+8. Expiry: the worker's `token_expiry` job turns an unreported token into `UNKNOWN` once (two
+   workers → one event); before `expires_at` it does nothing; the hold stays `PENDING` and
+   counted.
+9. `expire_action`: releases the hold exactly once; does nothing after a token was issued.
+10. Operator: `confirmed_executed` only for a delegated `UNKNOWN` action, by a user of its org,
+    with a note; refused for managed actions and for another org's user.
+11. Kill switch (when S3 is on `main`): issue refused under each scope; "on" revokes live
+    tokens of the scope; the race of §5.2 item 6 with token issue in place of the attempt.
+
+## 8. S6 — usage and settlement (`cost_usage_paths`)
+
+Source: ADR-004b §1–§3, ADR-007 §2.6, §5 items 9–10; `docs/lev-004/spec.md` §9.1 (the tests
+still required for the beta). Brief 34 A2, second half. LEV-004c stays deferred: no provider is
+called; `record_usage` for a `generate` operation is tested with fixtures only.
+
+### 8.1 Schema
+
+- `usage_records`: new `source` (`provider` | `self_reported`, default `provider`) and
+  `amount_micros` (integer ≥ 0; set ⇔ `self_reported`); token counts nullable for
+  `self_reported`. Uniqueness: `(provider, provider_request_id)` stays for `provider` rows;
+  **`(org_id, provider, provider_request_id)` for `self_reported` rows**; one usage per
+  operation stays for `generate`, up to 50 for `action`.
+- Write paths (same rules as §6.1):
+  - `record_usage(p_operation, p_provider_request_id, p_input_tokens, p_output_tokens)` —
+    `generate`: usage row, metered entry priced from the operation's price version, overage,
+    `PENDING → METERED`; the same id again is a no-op, with a `usage_mismatch` alert when the
+    numbers differ;
+  - `record_reported_usage(p_operation, p_items jsonb)` — `action`, called by the report (S7):
+    one usage row and one metered entry per **new** item, `PENDING → METERED`; an item whose id
+    the org already recorded is returned as `duplicate` and not counted; an empty list meters
+    0; at most 50 items; amounts are integer strings in the operation's currency;
+  - `record_provider_rejection`, `record_reconciliation`, `operator_settle_unknown` as
+    ADR-004b §2–§3.
+- Overage (both sources): metered above the reservation, exact comparison → the full amount
+  metered, an `overage` entry for the exact difference, `over_estimate`, and the budget blocked
+  (`blocked_reason = 'overage'`), in the same transaction.
+- Evidence of `PENDING → METERED` for an `action` operation is the report row of the same
+  transaction (S7); until S7 exists the event is refused for `action` operations outside tests
+  run as the owner.
+
+### 8.2 Tests (new file `packages/db/test/cost-usage-paths.pg.test.ts`)
+
+1. Once per id: the same provider request id recorded once; a differing duplicate raises the
+   alert and changes nothing.
+2. Self-reported, per org: A and B report the same `(provider, request id)` → both recorded;
+   A reporting it twice (same report or a later action) → counted once, listed `duplicate`;
+   B's answer never reveals whether A used the id.
+3. Late usage: usage after the reservation's `expires_at` (hold `PENDING`) is metered normally.
+4. Overage: metered above the hold → full metered entry, exact overage entry, budget blocked,
+   the next reservation and the next `start_call` refused with `budget_blocked`; equal to the
+   hold → no overage.
+5. Unknown outcome: the hold stays `PENDING` and counted; only `operator_settle_unknown` with a
+   user of the operation's org and a note settles it; a user of another org is refused.
+6. Money: amounts with a decimal point, an exponent, a sign, or above the bigint range are
+   refused; 51 items refused; the sum is exact.
+7. Tenant and grants as §6.2 items 7 and 9, for every function of this slice.
+
+## 9. S7 — result reports (`execution_reports`)
+
+Source: ADR-007 §2.5, §2.8, §5 items 7–8, 12–13.
+
+### 9.1 Schema
+
+- `execution_reports` (append-only; RLS; no INSERT for the runtime role): `id`, `org_id`,
+  `action_id` (**unique**), `token_id` → `execution_tokens`, `api_key_id`, `outcome`
+  (`succeeded` | `failed` | `unknown`), `external_action_id`, `cost_state` (`reported` |
+  `unknown`), `late`, `idempotency_key`, `fingerprint` (hex SHA-256 of the canonical body),
+  `reported_at` (database clock).
+- `report_execution_result(p_action, p_token_id, p_token_hash, p_api_key, p_outcome,
+p_external_action_id, p_cost jsonb, p_idempotency_key, p_fingerprint)` — `SECURITY DEFINER`,
+  `levyrail_app` only, org from `app.org_id`, under the action lock, in the order of ADR-007
+  §2.5: wrong action, agent or token → no row and the same generic error as an unknown action;
+  an existing report → stored answer (same key and fingerprint), `idempotency_key_mismatch`, or
+  `result_already_reported`; otherwise the report row, `redeemed_at`, the execution event of
+  the table in §2.5 (source `report`), the cost settlement through `record_reported_usage`
+  (or nothing when the cost is unknown: the hold stays `PENDING`), and a `verify` job when the
+  caller says the adapter has a plan.
+- **Never closed by a kill switch.** It takes no switch lock.
+- A late report (token expired or revoked) is stored with `late = true` and its cost recorded;
+  the execution axis goes to, or stays, `UNKNOWN`.
+- `evidence_level`: a report sets it to `self_reported` when no higher rule applies, through
+  the guarded trigger path of 0024; a late report never raises it above `self_reported` and
+  never moves the execution axis.
+
+### 9.2 Tests (new file `packages/db/test/execution-reports.pg.test.ts`)
+
+1. Each row of the table of ADR-007 §2.5, with the events, the cost axis and `evidence_level`
+   that result.
+2. Idempotency: two identical reports at the same time → one row, one event, one settlement;
+   same key and other body → `idempotency_key_mismatch`; another key →
+   `result_already_reported`.
+3. Wrong token: a token of another action of the same org, of another tenant, or with a wrong
+   hash → the generic error; nothing written; the token stays unredeemed.
+4. Late: after expiry a `succeeded` report leaves execution `UNKNOWN`, stores the report and
+   meters its cost; `evidence_level` is `self_reported`.
+5. Cost: `unknown` keeps the hold `PENDING` (never 0); `reported` with an empty list meters 0;
+   above the hold blocks the budget (S6 item 4) and the report is still stored.
+6. Kill switch on (when S3 is on `main`): the report is accepted.
+7. Verification after a report: `VERIFIED` only with stored evidence and execution
+   `SUCCEEDED` (0028); a `failed` or `unknown` report never reaches `VERIFIED`.
+8. Tenant and grants as §6.2 items 7 and 9.
+
+## 10. After the slices
+
+Routes (A5, after C3's frozen contract) must not regress two things C4 noted on #183: approving
+a generic action answers its decision (never `500`), and cancelling one answers `200`. The
+quota of ADR-005 §2.10 is taken in the savepoint of the action insert (#250).
