@@ -80,6 +80,10 @@ finding. Items grow from `docs/escapes.md`.
       issue #298)?
 - [ ] Are error codes fixed strings (no provider or exception text copied)?
 - [ ] Is `LEVYRAIL_ENV` matched exactly (development, staging, production)?
+- [ ] Does the diff touch `.github/**` or `infra/ci/**`? The CI of a PR runs the PR's own
+      workflow and scope script, so a change there can shrink or skip its own checks: read every
+      such line, and check that a push to `main` still runs the full suite once per commit (a
+      shared concurrency group cancels pending runs; review of #463, 1/12/2026).
 
 ## 8. Schema and API
 

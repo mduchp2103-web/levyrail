@@ -73,10 +73,8 @@ describe.skipIf(admin === undefined)(
         // ADMIN on them to grant them, as it has by itself when its own migration creates them.
         await c.query(
           `do $$ begin
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
-             then create role levyrail_app nologin nosuperuser nobypassrls; end if;
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_auth')
-             then create role levyrail_auth nologin nosuperuser nobypassrls; end if;
+           begin create role levyrail_app nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end;
+           begin create role levyrail_auth nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end;
          end $$`,
         );
         await c.query(`create role ${owner} login createrole password '${OWNER_PASSWORD}'`);

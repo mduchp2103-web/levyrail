@@ -214,4 +214,105 @@ describe("action detail and review (spec LEV-005 §3.1, §3.4)", () => {
     expect(button("Approve this version")).toBeNull();
     expect(button("Reject")).toBeNull();
   });
+
+  it("execution mode and evidence level of the status are shown; absent ones read 'not reported'", async () => {
+    const { api } = setup();
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("Winter opening hours");
+    expect([term("Execution mode"), term("Evidence level")]).toEqual([
+      "not reported",
+      "not reported",
+    ]);
+  });
+
+  const passing = {
+    result_id: "00000000-0000-4000-8000-0000000000e1",
+    check: "rest_readback" as const,
+    result: "pass" as const,
+    checked_at: "2026-12-01T00:00:01Z",
+    evidence: {
+      fetched_at: "2026-12-01T00:00:00Z",
+      post_id: "42",
+      status: "publish",
+      modified_gmt: null,
+      content_hash: null,
+      expected_content_hash: null,
+      checks: null,
+      link: null,
+      error: null,
+    },
+  };
+  const failing = {
+    ...passing,
+    result_id: "00000000-0000-4000-8000-0000000000e2",
+    result: "fail" as const,
+  };
+  const claimed = /^Claimed, but .* treat as unconfirmed$/;
+
+  it.each([
+    [
+      "self_reported",
+      "SUCCEEDED",
+      "NOT_CHECKED",
+      [],
+      "Self-reported by the customer: not checked by Levyrail",
+    ],
+    ["verified", "SUCCEEDED", "VERIFIED", [passing], /^Verified: /],
+    // The receipt of the same load carries no evidence: the receipt page would say UNKNOWN.
+    ["verified", "SUCCEEDED", "VERIFIED", [], claimed],
+    ["verified", "SUCCEEDED", "VERIFIED", [passing, failing], claimed],
+    ["verified", "UNKNOWN", "VERIFIED", [passing], claimed],
+    ["verified", "SUCCEEDED", "NOT_CHECKED", [passing], claimed],
+    [null, "NOT_STARTED", "NOT_CHECKED", [], "None yet"],
+  ])(
+    "evidence level %j with execution %s, verification %s and %j as evidence",
+    async (level, execution, verification, results, text) => {
+      const { api } = setup((real) => ({
+        getAction: async (id) => {
+          const s = await real.getAction(id);
+          return {
+            ...s,
+            execution_mode: "delegated",
+            evidence_level: level,
+            status: { ...s.status, execution, verification },
+          };
+        },
+        getActionReceipt: async (id) => {
+          const r = await real.getActionReceipt(id);
+          return { ...r, verification: { ...r.verification, results } };
+        },
+      }));
+      render(<ActionDetail api={api} id={ACTION_A1} />);
+      await screen.findByText("Winter opening hours");
+      expect(term("Execution mode")).toBe("delegated");
+      const shown = term("Evidence level") ?? "";
+      if (typeof text === "string") expect(shown).toBe(text);
+      else expect(shown).toMatch(text);
+    },
+  );
+
+  // Hard rule 6: the Verification row says VERIFIED only when the receipt of the same load carries
+  // passing evidence; otherwise it reads as the receipt page reads it (independent review).
+  it.each([
+    ["VERIFIED", [passing], "VERIFIED"],
+    ["VERIFIED", [], /^UNKNOWN \(.*does not carry passing evidence/],
+    ["VERIFIED", [passing, failing], /^UNKNOWN \(.*does not carry passing evidence/],
+    ["NOT_CHECKED", [], "NOT_CHECKED"],
+  ])("the Verification row with %s and %j as evidence", async (verification, results, text) => {
+    const { api } = setup((real) => ({
+      getAction: async (id) => {
+        const s = await real.getAction(id);
+        return { ...s, status: { ...s.status, execution: "SUCCEEDED", verification } };
+      },
+      getActionReceipt: async (id) => {
+        const r = await real.getActionReceipt(id);
+        return { ...r, verification: { ...r.verification, results } };
+      },
+    }));
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("Winter opening hours");
+    const shown = term("Verification") ?? "";
+    if (typeof text === "string") expect(shown).toBe(text);
+    else expect(shown).toMatch(text);
+  });
 });
