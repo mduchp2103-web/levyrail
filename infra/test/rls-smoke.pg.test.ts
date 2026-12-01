@@ -322,6 +322,99 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
+  it("a reviewed global table the tenant role can WRITE is a finding, except the two INSERTs of issue #316 (reported as known)", async () => {
+    // the INSERT grant on fx_rates and rule_packs (migration 0002) is named, not hidden
+    const known = (await smoke()).filter(
+      (f) => /^global table /.test(f.check) && /KNOWN/.test(f.detail),
+    );
+    expect(known.map((f) => `${f.check} ${String(f.ok)}`).sort()).toEqual([
+      "global table fx_rates true",
+      "global table rule_packs true",
+    ]);
+    for (const f of known) expect(f.detail).toMatch(/KNOWN.*#316.*INSERT/);
+    // any other write privilege, or any write on another global table, is a failure
+    await breaks(
+      "grant update (rate_num) on fx_rates to levyrail_app",
+      "revoke update (rate_num) on fx_rates from levyrail_app",
+      /global table fx_rates: .*UPDATE/,
+    );
+    await breaks(
+      "grant insert on jurisdictions to levyrail_app",
+      "revoke insert on jurisdictions from levyrail_app",
+      /global table jurisdictions: .*INSERT/,
+    );
+    await breaks(
+      "grant delete on price_tiers to levyrail_app",
+      "revoke delete on price_tiers from levyrail_app",
+      /global table price_tiers: .*DELETE/,
+    );
+  });
+
+  it("once #316 is fixed (INSERT revoked) the KNOWN line becomes a plain read-only line and the check stays green", async () => {
+    await superuser((c) => c.query("revoke insert on fx_rates from levyrail_app"));
+    try {
+      const r = await smoke();
+      expect(failures(r)).toEqual([]);
+      const line = r.find((f) => f.check === "global table fx_rates");
+      expect(line?.ok).toBe(true);
+      expect(line?.detail).not.toMatch(/KNOWN/);
+    } finally {
+      await superuser((c) => c.query("grant insert on fx_rates to levyrail_app"));
+    }
+  });
+
+  it("every reviewed global table has a line, so the output shows what was examined", async () => {
+    const lines = (await smoke()).filter((f) => /^global table /.test(f.check));
+    expect(lines.map((f) => f.check).sort()).toEqual(
+      [
+        "fx_rates",
+        "jurisdictions",
+        "model_limits",
+        "price_tiers",
+        "price_versions",
+        "rule_packs",
+      ].map((n) => `global table ${n}`),
+    );
+  });
+
+  it("TRIGGER, REFERENCES and MAINTAIN on a global table are findings (a trigger or a table lock reaches every tenant)", async () => {
+    for (const priv of ["trigger", "references"])
+      await breaks(
+        `grant ${priv} on jurisdictions to levyrail_app`,
+        `revoke ${priv} on jurisdictions from levyrail_app`,
+        new RegExp(`global table jurisdictions: .*${priv.toUpperCase()}`),
+      );
+    await breaks(
+      "grant maintain on jurisdictions to levyrail_app",
+      "revoke maintain on jurisdictions from levyrail_app",
+      /global table jurisdictions: .*MAINTAIN/,
+    );
+  });
+
+  it("a GRANT OPTION on the known INSERT is a finding (the tenant could hand the privilege to every role)", async () => {
+    await breaks(
+      "revoke insert on fx_rates from levyrail_app; grant insert on fx_rates to levyrail_app with grant option",
+      "revoke insert on fx_rates from levyrail_app cascade; grant insert on fx_rates to levyrail_app",
+      /global table fx_rates: .*INSERT WITH GRANT OPTION/,
+    );
+  });
+
+  it("a privilege granted to the LOGIN role (reachable with SET ROLE NONE) is a finding", async () => {
+    await breaks(
+      `grant insert on jurisdictions to ${runtimeRole}`,
+      `revoke insert on jurisdictions from ${runtimeRole}`,
+      /global table jurisdictions: .*INSERT/,
+    );
+  });
+
+  it("a reviewed global table that is not in schema public is a finding, not a silent pass", async () => {
+    await breaks(
+      "create schema zz_moved; alter table jurisdictions set schema zz_moved",
+      "alter table zz_moved.jurisdictions set schema public; drop schema zz_moved",
+      /global table jurisdictions: .*not in schema public/,
+    );
+  });
+
   it("a view the role can read is a finding (it would run with its owner's rights), unless it is security_invoker", async () => {
     await breaks(
       "create view zz_view as select 1 as one; grant select on zz_view to levyrail_app",

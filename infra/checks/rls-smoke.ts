@@ -94,6 +94,17 @@ const GLOBAL_TABLES = new Set([
   "rule_packs",
 ]);
 
+/**
+ * Write privileges the tenant role holds on a reviewed global table today although it should not
+ * (issue #316, migration 0002: `GRANT SELECT, INSERT ON fx_rates, rule_packs`). Reported as a
+ * known finding, not hidden and not failing; anything else, and any write on any other global
+ * table, fails. When C1 revokes them the entry permits nothing and the line disappears.
+ */
+const GLOBAL_WRITE_KNOWN: ReadonlyMap<string, readonly string[]> = new Map([
+  ["fx_rates", ["INSERT"]],
+  ["rule_packs", ["INSERT"]],
+]);
+
 /** The shapes of row-level-security policy text that were reviewed (as PostgreSQL prints them). */
 const POLICY_BY_ORG = "app_org_visible(org_id)";
 /** An INSERT policy (`WITH CHECK` only): the new row belongs to the org of the session (0031, policies). */
@@ -212,6 +223,62 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
         `table ${t.name}`,
         `${t.name} has no row-level security and is not a reviewed global table (the tenant role can use it)`,
       );
+
+  // The reviewed global tables are shared by every tenant: the tenant role may read them and must
+  // not write, lock or attach a trigger to them (a rate or a price a tenant can insert is read by
+  // all the others; a trigger or a table lock reaches every tenant). Privileges are looked up for
+  // the session role AND the login role: the login's own grants stay reachable with SET ROLE NONE.
+  // Each privilege is also tried WITH GRANT OPTION (the tenant could hand it to every role).
+  const version = await c.query<{ n: number }>(
+    "select current_setting('server_version_num')::int as n",
+  );
+  const maintain = (version.rows[0]?.n ?? 0) >= 170000; // MAINTAIN exists from PostgreSQL 17
+  const globals = await c.query<{ name: string; privs: string[] }>(
+    `with roles(r) as (select current_user::text union select session_user::text),
+          priv(p, by_column) as (select p, false from unnest($2::text[]) p
+                                  union all select p, true from unnest($3::text[]) p)
+     select c.relname::text as name,
+            coalesce((select array_agg(distinct q.label order by q.label) from (
+              select pr.p || o.suffix as label
+                from priv pr cross join roles ro cross join (values (''), (' WITH GRANT OPTION')) o(suffix)
+               where case when pr.by_column then has_any_column_privilege(ro.r, c.oid, pr.p || o.suffix)
+                          else has_table_privilege(ro.r, c.oid, pr.p || o.suffix) end
+            ) q), '{}'::text[]) as privs
+       from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
+        and c.relname = any($1::text[]) order by 1`,
+    [
+      [...GLOBAL_TABLES],
+      ["DELETE", "TRUNCATE", "TRIGGER", ...(maintain ? ["MAINTAIN"] : [])],
+      ["INSERT", "UPDATE", "REFERENCES"],
+    ],
+  );
+  const seenGlobal = new Set(globals.rows.map((g) => g.name));
+  for (const name of [...GLOBAL_TABLES].sort())
+    if (!seenGlobal.has(name))
+      add(
+        false,
+        `global table ${name}`,
+        `${name} is a reviewed global table but is not in schema public, so its privileges were not checked`,
+      );
+  for (const g of globals.rows) {
+    const known = GLOBAL_WRITE_KNOWN.get(g.name) ?? [];
+    const unexpected = g.privs.filter((p) => !known.includes(p));
+    const tolerated = g.privs.filter((p) => known.includes(p));
+    if (unexpected.length > 0)
+      add(
+        false,
+        `global table ${g.name}`,
+        `${g.name}: the tenant role (or its login) has ${unexpected.join(", ")}; a global table is read-only for tenants`,
+      );
+    else if (tolerated.length > 0)
+      add(
+        true,
+        `global table ${g.name}`,
+        `KNOWN, issue #316: the tenant role still has ${tolerated.join(", ")} (table or column) on ${g.name} (migration 0002); not yet revoked`,
+      );
+    else add(true, `global table ${g.name}`, "read-only for the tenant role");
+  }
 
   const views = await c.query<{ name: string }>(
     `select c.relname::text as name from pg_class c
