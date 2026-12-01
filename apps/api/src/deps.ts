@@ -14,6 +14,11 @@ export interface ApiDeps {
    */
   readonly quote?: unknown;
   readonly webhookSecrets?: unknown;
+  /**
+   * The role gate (spec LEV-005 §1.3, issue #514): while it answers false, `/v1/*` and `/public/*`
+   * answer 503 and touch no database. Absent (development, tests) → no gate.
+   */
+  readonly roleGate?: () => boolean;
   /** Per-IP rate limit (ADR-005 §2.5). Absent → requests are not counted. */
   readonly rateLimit?: RateLimitDeps;
   /** Dashboard sessions (ADR-005 §2.3). Absent → the session routes are not registered. */

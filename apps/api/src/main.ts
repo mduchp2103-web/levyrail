@@ -8,6 +8,7 @@ import { createApp } from "./app.js";
 import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
+import { type RoleGate, startRoleGate } from "./role-guard.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -187,13 +188,50 @@ export interface RunningApi {
  * Process entry. Order: environment check and configuration, then the pool (which connects
  * lazily), then the port. Nothing is opened when the configuration is refused.
  */
-export async function main(env: Env = process.env): Promise<RunningApi> {
+export async function main(
+  env: Env = process.env,
+  // The end of the process after a late refusal of the database login (spec LEV-005 §1.3).
+  options: { exit: (code: number) => void } = { exit: (code) => process.exit(code) },
+): Promise<RunningApi> {
   const config = loadApiConfig(env);
   // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
-  const auth = loadAuthConfig(env, checkApiStartup(env).env, config.databaseUrl);
+  const runtimeEnv = checkApiStartup(env).env;
+  const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
   const pool = createPool(config);
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
+  const logger = {
+    // Never the error itself: it may carry a connection string or a row.
+    error: (message: string, e?: unknown) => {
+      console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
+    },
+  };
+  // Outside development the login must be the runtime login, not the owner's (issue #514, spec
+  // LEV-005 §1.3): checked before the app and the port exist. The auth pool shares the login of
+  // the app pool unless it has a URL of its own. A check that cannot run leaves /v1 and /public
+  // closed (the gate) and is retried; a late refusal ends the process.
+  let roleGate: RoleGate | null = null;
+  let shutdown: () => Promise<void> = () => Promise.resolve();
+  if (runtimeEnv !== "development") {
+    try {
+      roleGate = await startRoleGate(
+        authPool !== null && signIn?.authDatabaseUrl != null ? [pool, authPool] : [pool],
+        {
+          log: (line) => {
+            console.error(line);
+          },
+          onRefused: () => {
+            void shutdown().finally(() => {
+              options.exit(1);
+            });
+          },
+        },
+      );
+    } catch (e) {
+      await Promise.all([pool.end(), authPool?.end()]);
+      throw e;
+    }
+  }
   const db = drizzle(pool, { schema }) as unknown as Db;
   // One outbox per process: the sign-in route sends into it and the end-to-end route reads it.
   const outbox = signIn?.email.provider === "outbox" ? new OutboxEmailSender() : null;
@@ -201,12 +239,6 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
     outbox !== null && signIn?.email.provider === "outbox"
       ? { outbox, secret: signIn.email.e2eSecret }
       : null;
-  const logger = {
-    // Never the error itself: it may carry a connection string or a row.
-    error: (message: string, e?: unknown) => {
-      console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
-    },
-  };
   const app = createApp({
     db,
     apiKey: { pepper: config.apiKeyPepper },
@@ -221,6 +253,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
       keyPerMinute: auth.limits.keyPerMinute,
       logger,
     },
+    ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
     maxLiveKeys: auth.limits.maxLiveKeys,
@@ -255,20 +288,24 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
     server.once("listening", resolve);
     server.once("error", reject);
   }).catch(async (e: unknown) => {
+    roleGate?.stop();
     await Promise.all([pool.end(), authPool?.end()]);
     throw e;
   });
   const address = server.address();
+  const close = async () => {
+    roleGate?.stop();
+    await new Promise<void>((resolve) =>
+      server.close(() => {
+        resolve();
+      }),
+    );
+    await Promise.all([pool.end(), authPool?.end()]);
+  };
+  shutdown = close;
   return {
     port: typeof address === "object" && address !== null ? address.port : config.port,
-    close: async () => {
-      await new Promise<void>((resolve) =>
-        server.close(() => {
-          resolve();
-        }),
-      );
-      await Promise.all([pool.end(), authPool?.end()]);
-    },
+    close,
   };
 }
 
