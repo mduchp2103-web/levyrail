@@ -40,13 +40,18 @@ describe("status and receipt must name the same site and post (api-spec §4.9)",
     expect(screen.queryByRole("button", { name: APPROVE })).toBeNull();
   });
 
-  it("a generic target for a status that names a site and a post is not the same action", async () => {
+  it.each([
+    ["a site and a post", {}],
+    ["a post alone", { site_id: null }],
+    ["a site alone", { post_id: null }],
+  ])("a generic target for a status that names %s is not the same action", async (_, over) => {
     const orgs = twoOrgs();
     Object.assign(orgs[0]?.actions[0] ?? {}, { content: { title: "Hello" } });
     const fake = createFakeApi(orgs);
     fake.signInAs(ORG_A);
     const api: FakeApi = {
       ...fake,
+      getAction: async (id) => ({ ...(await fake.getAction(id)), ...over }),
       getActionReceipt: async (id) => ({
         ...(await fake.getActionReceipt(id)),
         target: { kind: "generic", host: "api.example.com" },
