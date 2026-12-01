@@ -51,15 +51,22 @@ const HIDING = /[\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/u;
  * or hashes the text (spec §4.6, §4.7).
  */
 export const freeText = (max: number) =>
-  z.string().refine(
-    (s) => {
-      if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
-      const text = normalizeText(s);
-      return (
-        Array.from(text).length <= max &&
-        !/\p{Cc}/u.test(text.replace(/[\n\t]/g, "")) &&
-        /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(FILLERS, ""))
-      );
-    },
-    { message: `at most ${String(max)} readable characters after NFC, no control character` },
-  );
+  z
+    .string()
+    .refine(
+      (s) => {
+        if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
+        const text = normalizeText(s);
+        return (
+          Array.from(text).length <= max &&
+          !/\p{Cc}/u.test(text.replace(/[\n\t]/g, "")) &&
+          /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(FILLERS, ""))
+        );
+      },
+      { message: `at most ${String(max)} readable characters after NFC, no control character` },
+    )
+    // In the OpenAPI document as a sentence, not as `maxLength`: the count is made after NFC and LF
+    // normalisation, which a JSON Schema cannot say, and a limit cannot be added after the freeze.
+    .meta({
+      description: `At most ${String(max)} characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab.`,
+    });
