@@ -18,15 +18,28 @@
 Every endpoint carries one status. The same value is written into OpenAPI as
 `x-levyrail-status` on every operation.
 
-| Status        | Meaning                                                                                                                                                                               |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                                                                                                   |
-| `planned`     | Documented here and in `openapi.json`, but there is no route yet. It answers 404 until its ticket merges.                                                                             |
-| `internal`    | Not part of the agent-facing surface: the managed WordPress demo, and the dashboard-only routes of §6 (magic link, session, API keys, publication). SDKs and templates do not use it. |
+| Status        | Meaning                                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `implemented` | The route exists on `main`, is in `openapi.json` and is covered by a contract test.                                                                                                                                |
+| `planned`     | Documented here and in `openapi.json`, not yet fully served: with no route it answers 404 until its ticket merges; a route that needs a wired dependency (below) or serves only the managed body is `planned` too. |
+| `internal`    | Not part of the agent-facing surface: the managed WordPress demo (`POST /v1/workflows` and the managed body of `POST /v1/actions`). SDKs and templates do not use it.                                              |
+
+The dashboard's own routes of §6 (magic link, session, API keys, publication) carry **both** a
+status of their life cycle (`implemented` once there is a route, `planned` before) **and**
+`x-levyrail-audience: dashboard`. The audience is not a status: a route that is `planned` today
+and a dashboard route cannot become `internal` after the freeze (§1.9: a changed status is a
+breaking change), so it is marked a dashboard route from the start.
+
+`POST /v1/actions` is `planned` although a route exists: only the managed body of the demo runs
+(`internal`); the delegated body of §4.1 is the public operation, and it is not there yet. The six
+dashboard routes with a route on `main` (magic link, session, API keys) are `planned` too: the
+route exists only when its dependency is wired (ADR-005a), and the app of the API's own test wires
+none. `planned` → `implemented` is the one change of status the freeze allows, so moving them is
+free once that test wires them.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
-OpenAPI document: operations and request variants marked `internal` are removed first. The
-dashboard may still call `internal` operations.
+OpenAPI document: operations marked `x-levyrail-audience: dashboard`, operations and request
+variants marked `internal` are removed first. The dashboard may still call them.
 
 Names, paths and fields of `planned` endpoints are **proposals by C3** until the ADR or spec that
 owns them is merged. Where this file and such an ADR differ, the ADR wins and this file is fixed in
@@ -69,7 +82,7 @@ A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden
 
 Delegated mode reuses these scopes (§4). Two more arrive with migration 0024 (ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
-usage scope belongs to LEV-008. The tax-era scopes (`quotes:*`,
+The tax-era scopes (`quotes:*`,
 `connectors:write`, `events:write`, `settings:write`) are not part of v1 and leave with the
 archive (LEV-005a).
 
@@ -187,6 +200,14 @@ adding an enum value; making an optional request field required; changing a type
 meaning of a status or of a field, or the set of status codes of an operation. There is no label
 for a PR that touches the contract after 8 December: the check below fails a forbidden change, and
 an allowed one needs nothing (founder, 30/11, issue #278 question 10).
+
+`internal` operations and variants are frozen like the rest: the freeze check does not look at the status, so a client that was built from the full document keeps working. `internal` only says that SDKs and templates do not use them (§0).
+
+The check reads who may call, too: a dropped way to authenticate (an alternative of `security`),
+a scope an alternative asks for that it did not, and a changed `x-levyrail-kind` or
+`x-levyrail-audience` all fail it. It is deliberately conservative: widening a kind (agent → any)
+adds callers and still fails, and a response union with a fallback variant
+(`x-levyrail-fallback`, the verification results) may gain variants, which no other union may.
 
 **How the freeze is checked.** At the tag, `apps/api/openapi.json` is copied to
 `apps/api/openapi.v1.frozen.json`. From then on `tests/contract/freeze.test.ts` compares the
@@ -715,7 +736,9 @@ account.
   → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
   for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
   read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
-  500 characters, under the rule of §4.7.
+  500 characters, under the rule of §4.7. While the switch's lock is busy the setter waits for a bounded time; if it cannot take the lock the answer is `503 kill_switch_busy` and **nothing was changed** (docs/lev-012/spec.md §5.1). An `api_key_id` that is unknown, or a key of another org,
+  is the generic `404 not_found` (§1.4: an id of another tenant is never told apart from none) —
+  C1 confirms on the PR that merges this route.
 - `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": { "state", "since" },
 "api_keys": [{ "api_key_id", "state", "since" }], "global": { "state": "on" | "off" } }`. A
   tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of
@@ -832,21 +855,23 @@ no digit bound.
 Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added to `PROBLEMS`
 (C1) before the freeze. A code cannot be renamed after it.
 
-| Code                         | Status | Retryable | Meaning                                                       |
-| ---------------------------- | ------ | --------- | ------------------------------------------------------------- |
-| `unknown_action_type` ◇      | 422    | no        | No adapter is registered for `type`.                          |
-| `invalid_payload`            | 422    | no        | The payload breaks the canonical rules or its adapter schema. |
-| `invalid_policy`             | 422    | no        | A policy document breaks ADR-008 §2.3.                        |
-| `budget_unavailable`         | 422    | no        | No budget for the estimate's currency.                        |
-| `budget_exceeded` ◇          | 409    | no        | The hold does not fit the budget.                             |
-| `budget_blocked` ◇           | 409    | no        | The budget is blocked (for example after an overage).         |
-| `execution_mode_not_allowed` | 403    | no        | A customer key asked for `managed`.                           |
-| `kill_switch_active` ◇       | 403    | no        | A kill switch applies; the problem has a `scope` member.      |
-| `token_already_issued` ◇     | 409    | no        | The action already has its one token.                         |
-| `result_already_reported` ◇  | 409    | no        | The action's one report exists.                               |
-| `action_not_executable`      | 409    | no        | Token requested in a state that does not allow it.            |
-| `hold_not_startable`         | 409    | no        | The budget hold expired or its budget is blocked.             |
-| `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.     |
+| Code                         | Status | Retryable | Meaning                                                                                                                |
+| ---------------------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `unknown_action_type` ◇      | 422    | no        | No adapter is registered for `type`.                                                                                   |
+| `invalid_payload`            | 422    | no        | The payload breaks the canonical rules or its adapter schema.                                                          |
+| `invalid_policy`             | 422    | no        | A policy document breaks ADR-008 §2.3.                                                                                 |
+| `budget_unavailable`         | 422    | no        | No budget for the estimate's currency.                                                                                 |
+| `budget_exceeded` ◇          | 409    | no        | The hold does not fit the budget.                                                                                      |
+| `budget_blocked` ◇           | 409    | no        | The budget is blocked (for example after an overage).                                                                  |
+| `execution_mode_not_allowed` | 403    | no        | A customer key asked for `managed`.                                                                                    |
+| `kill_switch_active` ◇       | 403    | no        | A kill switch applies; the problem has a `scope` member.                                                               |
+| `policy_changed`             | 409    | yes       | The org's policy changed while the action was being proposed; send the request again (LEV-012, A6.2).                  |
+| `kill_switch_busy`           | 503    | yes       | The kill switch was **not** changed (its lock did not come in time); send the request again. `Retry-After` when known. |
+| `token_already_issued` ◇     | 409    | no        | The action already has its one token.                                                                                  |
+| `result_already_reported` ◇  | 409    | no        | The action's one report exists.                                                                                        |
+| `action_not_executable`      | 409    | no        | Token requested in a state that does not allow it.                                                                     |
+| `hold_not_startable`         | 409    | no        | The budget hold expired or its budget is blocked.                                                                      |
+| `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
 
 ### 4.11 The `http.request` payload (public contract)
 
@@ -911,7 +936,7 @@ routes (LEV-005a, issue #173 point 8).
 Behaviour is ADR-005 (C2); this section fixes the public shapes, as ADR-005 §2.11 asks of C3.
 "Proposal" marks what ADR-005 leaves open; C2 confirms it on the PR that merges this section.
 Everything here except `GET /v1/usage` and the public receipt is for the dashboard (a browser):
-those operations are `internal` (§0) and SDKs do not expose them.
+those operations carry `x-levyrail-audience: dashboard` (§0) and SDKs do not expose them.
 
 ### 6.1 Credentials
 
@@ -928,7 +953,7 @@ A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `Same
 hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
 `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`, plus the session-only
 routes below; the approver recorded is the session's user. Every request with a session cookie and
-a method other than `GET` or `HEAD` sends `X-CSRF-Token` (the `csrf_token` of sign-in); missing or
+a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` too, §6.4) (the `csrf_token` of sign-in); missing or
 wrong is `403 csrf_failed`. A request with a cookie **and** an `Authorization` header is
 `400 ambiguous_credentials`. A locked org (ADR-005 §2.4) answers `403 account_locked` to every key
 and session.
@@ -938,7 +963,8 @@ and session.
 `POST /v1/auth/magic-link` — body `{ "email", "turnstile_token" }`, no credential. Always `202
 { "status": "sent" }`, the same body whether the address is known, unknown or throttled per
 address (nothing reveals who asked). The e-mail carries a link whose token is in the **fragment**.
-Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`. `email` is taken as
+Errors: `400 validation_failed`, `400 turnstile_failed`, `429 rate_limited`, and `503 service_unavailable`
+with `Retry-After` while sign-in is not available (ADR-005 §3). `email` is taken as
 typed: the server composes it (Unicode NFC), trims it, lower-cases it and composes it again (ADR-005
 §7.3), and then it has one `@` with text on both sides, no whitespace, control or invisible format
 character, and at most 254 bytes of UTF-8 (`normalizeEmail`, exported from `@levyrail/contracts`
