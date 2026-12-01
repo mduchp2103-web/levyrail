@@ -69,3 +69,10 @@ export function modeLabel(mode: string | undefined): string {
   if (mode === undefined) return NOT_REPORTED;
   return mode === "managed" || mode === "delegated" ? mode : `${mode} (not a mode this page knows)`;
 }
+
+/** The approver as a person reads it; V1 may carry no display name (api-spec §4.9). */
+export function approverLabel(displayName: string | null | undefined): string {
+  return displayName === null || displayName === undefined || displayName.trim() === ""
+    ? "an approver whose name is not on record"
+    : displayName;
+}
