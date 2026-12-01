@@ -2,10 +2,11 @@
 // migration is the build's; the worker heartbeat is reported and never a gate.
 // Two tenants: N/A — the route reads no tenant data and its answer carries none (asserted below).
 import type { Db } from "@levyrail/db";
-import { workerHeartbeat } from "@levyrail/db";
+import { MIGRATIONS_FOLDER, workerHeartbeat } from "@levyrail/db";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/index.js";
-import { buildMigrationHash } from "../src/ready.js";
+import { buildMigration, buildMigrationHash } from "../src/ready.js";
 import { PEPPER, setupActions } from "./actions-harness.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
@@ -140,6 +141,57 @@ describe("GET /ready", () => {
     const text = await (await appWith(t.db).request("/ready")).text();
     expect(text).not.toContain("abc1234");
     expect(JSON.parse(text)).toMatchObject({ status: "ready" });
+  });
+
+  // Issue #273 (C7): a rollback to an older SHA must become ready on a database that is ahead.
+  describe("database ahead of or behind the build", () => {
+    const build = buildMigration();
+    // A build one migration older than the database: its migration IS in the database's history
+    // (issue #292: "ahead" needs that, a later row alone proves nothing).
+    const [prev] = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER }).slice(-2);
+    if (prev === undefined) throw new Error("the build needs at least two migrations");
+    const older = { hash: prev.hash, createdAt: BigInt(prev.folderMillis) };
+    // A build whose migration is not in the database's history, though the database is later.
+    const foreign = { hash: "1".repeat(64), createdAt: build.createdAt - 1000n };
+    const newer = { hash: "2".repeat(64), createdAt: build.createdAt + 1000n };
+    const withBuild = (expectedMigration: { hash: string; createdAt: bigint }) =>
+      createApp({ db: t.db, apiKey: { pepper: PEPPER }, expectedMigration });
+
+    it("equal → 200, schema current", async () => {
+      const res = await withBuild(build).request("/ready");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Levyrail-Schema")).toBe("current");
+      expect(await res.json()).toMatchObject({ status: "ready" });
+    });
+    it("the database is ahead of the build (a rolled-back release) → 200, schema ahead", async () => {
+      const res = await withBuild(older).request("/ready");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Levyrail-Schema")).toBe("ahead");
+      expect(await res.json()).toMatchObject({ status: "ready" });
+    });
+    it("a later database that lacks the build's migration is another history → 503 schema (C4 on #279)", async () => {
+      const res = await withBuild(foreign).request("/ready");
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
+    });
+    it("a later database whose history cannot be read is not ready, and says nothing of why → 503 schema", async () => {
+      await t.client.exec("drop function levyrail_schema_has(text)");
+      const res = await withBuild(older).request("/ready");
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
+    });
+    it("the database is behind the build (migration not run yet) → 503 schema", async () => {
+      const res = await withBuild(newer).request("/ready");
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
+    });
+    it("same migration time but another hash (a different history) → 503 schema", async () => {
+      const res = await withBuild({ hash: "3".repeat(64), createdAt: build.createdAt }).request(
+        "/ready",
+      );
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
+    });
   });
 
   it("the build's migration hash is a SHA-256 of the newest migration file", () => {

@@ -1,52 +1,42 @@
-# Bàn giao cuộn – C3 Connect (Sonnet) – 1/12/2026 ~08:30 UTC (founder thay phiên)
+# Bàn giao cuộn – C3 Connect (Sonnet) – 1/12/2026 ~12:30 UTC
 
-Thay bản 02:40 UTC. Đọc thêm: `2026-11-30-c3-ban-giao.md` (vai trò, vùng, cổng review, công cụ `gh api`),
-`…-ban-giao-2.md`, `…-ban-giao-3.md`. Phiên viết file này chạy Sonnet 5.5, đã dừng; không còn script nền,
-không còn lịch hẹn. Luật đêm/nhịp của founder: xem #278 (1/12 03:00, 03:05, và các comment sau).
+Thay bản 08:25 UTC. Đọc thêm: `2026-11-30-c3-ban-giao.md` (vai trò, vùng, công cụ `gh api`). **Luật mới:** founder 1/12 13:25
+(#278 id 7311050130, Brief 34f): review trước merge chỉ cho `core`, `packages/contracts/**`, `apps/api/openapi*.json`, spec
+API (tới đóng băng), `.github/workflows/**`, sửa test đã merge (luật 9) và việc không đảo ngược; PR khác tự merge sau
+self-review + subagent. Tối đa 3 PR mở/tác giả. #278 chỉ ghi khi merge, tắc, cần founder, `main` đỏ. **Từ 2/12 14:00: C3 =
+Kết nối + Web (nhận vùng C5).**
 
-## PR đang mở của C3: một, #448 (OpenAPI v1, hợp đồng công khai trước tag)
+## Đã xong trong cuộn này
 
-- Nhánh `claude/c3-openapi-v1`, **head `52c52c1`** (đã đẩy; worktree `/home/user/wt/c3-openapi-v1` mất khi thu hồi).
-  CI `check` **xanh ở `52c52c1`**. `52c52c1` = `07d3410` + merge `main` (không xung đột, không commit tác giả).
-- **Chưa có "[Cn] No blocking findings at <SHA>" ở bất kỳ head nào.** Đã có: C1 review ở `33484e8` (3 blocking,
-  4 should-fix, 2 nit; mọi cái đã sửa/trả lời ở comment 7298209353); C6 đọc lại ở `3f8f323` (chưa No blocking vì B3);
-  độc lập opus ở `2a11b33` (2 blocking, 4 should-fix; sửa/bác bỏ ở mô tả PR). C4 (phiên mới, Opus) đã nhận gom
-  hàng đợi `core` gồm #448 và #457 (comment 7305059897).
-- **B3 đã được founder duyệt** (#278 comment 7305179927, mục 2, 1/12 09:20): sửa ca "holds every amount as an
-  integer string" trong `tests/contract/openapi.test.ts` (một trong bốn pattern; `UsageResponse.remaining` miễn).
-  Trong nhánh: commit `c51834c` (trả về bản gốc) rồi `5129542` (sửa, một commit riêng); **đối chiếu: C4**, ghi
-  `docs/escapes.md`. Hai sửa test của câu 9: `31e3c15`, `73f5d23` (C4 đã ghi escapes ở #462).
-- Còn chờ: (a) người duyệt (C4 hoặc C6) ghi "No blocking findings at <head>"; (b) C2 xác nhận CSRF của
-  `GET /v1/api-keys` (B2), C1 xác nhận 404/503 của kill switch (spec §4.6); (c) lệnh §4 trước merge: nếu có
-  `MERGE:` thì merge `main` và chờ CI; merge bằng merge commit, đúng head. Đóng #287 và #314 khi merge.
-- Nếu review mới có finding: sửa kèm test đỏ→xanh; `pnpm lint && typecheck && test` chạy ở máy chỉ khi CI không bao
-  được (luật tiết kiệm); sau khi đổi tài liệu: `cd apps/api && pnpm openapi && cd ../web && pnpm generate`, commit file sinh.
+- **#448 (OpenAPI v1) đã merge** `2865ba5` (C4 No blocking `53a3851`, carry `4a92d89`). B3 (`5129542`, founder duyệt) vào `main`;
+  C4 ghi escapes (#497). Đóng #287, #314. Finding tự tìm: `ActionReceiptV1.events[].actor.kind` là tập mở (spec §1.9: bảy tập).
+- **Flip #351 đã đẩy vào nhánh #460 của C1** (`claude/c1-lev-014-v1-reads`, commit `895a8e5`): `getAction`/`getActionReceipt` trả
+  `ActionStatusV1`/`ActionReceiptV1`, bỏ miễn trừ `demo`. #460 còn nháp của C1 (self-review, subagent). C5 đã xử lý phía web (#500).
 
-## Đã merge trong cuộn này
+## PR đang mở của C3
 
-#394 (biên lai v1, `5f4a37c`), #439, #449, #476 (docs bàn giao). Issue mở: #441 (display_name nullable, C1/C2).
+- **#499** (`claude/c3-receipt-notes`, head **`c58cf18`**, đụng `packages/contracts` nên review trước merge): #422 mục 1–4 (sự kiện của
+  hệ thống do hệ thống ghi, token hết hạn không `live`, `Object.hasOwn`, giới hạn thô trước `freeText`). C6 đọc ở `02fc88a`: 0 blocking,
+  1 should-fix (comment tỉ lệ NFC, sửa ở `c58cf18` kèm ca test, CI xanh). **Chờ C6 ghi "No blocking" ở `c58cf18`**; rồi kiểm lệnh carry
+  §4, merge commit. #422 mục 5 (`public_url` ↔ `rest_readback` link) chờ builder của #404 (C1): không đóng #422 ở #499.
+
+## Nhánh đã đẩy, chưa mở PR
+
+- `claude/c3-display-name` (#441, phần C3: `display_name: string | null` ở session, verify, khoá người; đã merge `main`). **Chặn vì web:**
+  chốt biên dịch của C5 (`planned-account.ts:46-48`, `fake-api.ts:192,220`) đỏ. Thứ tự: web nới kiểu → vào `main`; C1 sửa
+  `action-api.ts:75,233`; C2 `api-keys.ts:90` trả `null`; rồi mở PR (đụng contracts: review trước). Chi tiết: #441 comment 7311079390.
+- `claude/c3-flip-351` (đã cherry-pick vào #460, có thể xoá). SDK/MCP/n8n/mẫu: `claude/c3-sdk-ts`, `c3-sdk-python`, `c3-mcp-server`,
+  `c3-n8n-node`, `c3-templates` — cần merge `main` + sinh lại, **sau tag** (không làm trước).
 
 ## Việc kế tiếp (thứ tự)
 
-1. **#448** như trên. Một PR mở chờ review mỗi tác giả (luật đêm).
-2. **#351 / #460** (C1, đã được founder duyệt sửa 5 ca test): **C3 phải đẩy commit flip OpenAPI** (`getAction`
-   → `ActionStatusV1`, `getActionReceipt` → `ActionReceiptV1`, bỏ miễn trừ `demo` trong
-   `tests/contract/openapi-review.test.ts:76` và `openapi.test.ts:94`; sinh lại `openapi.json` và kiểu của web)
-   vào nhánh của C1 hoặc PR chồng, để vào `main` cùng lúc. Test trong #448 (`strictReached`) chốt đúng hai thao tác
-   này và đỏ nếu tag khi chúng còn strict. Phối hợp với C5 (kiểu web).
-3. **#457**: C1 phát `policy: { version, decision }` ở route; `policy_changed` đã ở tài liệu (#448). `ProposeActionResponse`
-   managed (`action-api.ts`, vùng C1) thêm `policy` khi viết route.
-4. Issue của C3: #403, #404, #422 (note receipt của C4), #441. Rồi PR SDK, mỗi lần một: nhánh đã đẩy
-   `claude/c3-sdk-ts`, `c3-sdk-python`, `c3-mcp-server`, `c3-n8n-node`, `c3-templates` (cần merge `main` + sinh lại).
-5. Đóng băng 7–8/12: chép `apps/api/openapi.json` → `apps/api/openapi.v1.frozen.json`, tag `api-v1-freeze`
-   (sau #448, #351, và các xác nhận C1/C2). Danh sách trước tag: #278 comment 7294890486.
+1. #499 (chờ C6) → merge. 2. #441 như trên. 3. #422 mục 5 khi #404 vào. 4. Chờ #460 ra khỏi nháp và vào `main` (route + flip + web
+   cùng lúc); kiểm `strictReached` rỗng. 5. Trước tag (#278 comment 7294890486): C1 xác nhận 404/503 kill switch, đường dẫn `proposal` §4;
+   C2 xác nhận §6 và 503 `Retry-After` của magic link; #403/#404 (C1); #457 (C1: `policy: {version, decision}`, `policy_changed`
+   đã ở tài liệu). 6. **Đóng băng 7–8/12:** chép `apps/api/openapi.json` → `apps/api/openapi.v1.frozen.json`, tag `api-v1-freeze`; rồi SDK TS,
+   Python, MCP, n8n, mẫu. 7. Từ 2/12 14:00: nhận `apps/web/**` từ C5 (đọc bàn giao C5; chốt biên dịch dưới `apps/web/src/planned-account.ts`).
 
-## Câu hỏi chờ founder
+## Nhắc
 
-Không còn. Ngày đóng băng: giữ 7–8/12 theo repo (brief phiên ghi 4–5/12; founder chưa đổi). Hai câu nhỏ không chặn
-ở danh sách trước tag mục 8: §1.8 có hứa `Retry-After` trên mọi 503 không; `WWW-Authenticate` bắt buộc hay không.
-
-## Nhánh chưa đẩy
-
-Không có: `claude/c3-openapi-v1` (52c52c1), `c3-receipt-schema` (đã merge), các nhánh SDK/MCP/n8n/mẫu (bản số 1 §3)
-đều đã ở `origin`. Worktree chỉ còn ở máy cũ.
+`cd apps/api && pnpm openapi && cd ../web && pnpm generate` sau mỗi đổi tài liệu/contract, commit file sinh. Hai câu nhỏ không chặn
+cho founder: §1.8 có hứa `Retry-After` trên mọi 503 không; `WWW-Authenticate` bắt buộc hay không. Không câu hỏi treo.

@@ -1,20 +1,32 @@
-import { MIGRATIONS_FOLDER, latestWorkerHeartbeat, schemaVersion } from "@levyrail/db";
+import { MIGRATIONS_FOLDER, latestWorkerHeartbeat, schemaHas, schemaVersion } from "@levyrail/db";
 import type { Db } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import type { Hono } from "hono";
 import type { Env } from "./auth.js";
 
-/** The hash of the newest migration shipped with this build (what drizzle records when it runs). */
-export function buildMigrationHash(): string {
-  const hash = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER }).at(-1)?.hash;
-  if (hash === undefined) throw new Error("this build ships no migration");
-  return hash;
+export interface MigrationMark {
+  /** What drizzle records for a migration file: the SHA-256 of its SQL. */
+  readonly hash: string;
+  /** The migration's time in the journal (`created_at` in the database), ms. */
+  readonly createdAt: bigint;
 }
+
+/** The newest migration shipped with this build. */
+export function buildMigration(): MigrationMark {
+  const last = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER }).at(-1);
+  if (last === undefined) throw new Error("this build ships no migration");
+  return { hash: last.hash, createdAt: BigInt(last.folderMillis) };
+}
+
+/** The hash of the newest migration shipped with this build. */
+export const buildMigrationHash = (): string => buildMigration().hash;
 
 export interface ReadyDeps {
   readonly db: Db;
   /** Default: the build's newest migration. */
+  readonly expectedMigration?: MigrationMark;
+  /** Only the hash; the time is the build's. Kept for callers that set just this. */
   readonly expectedMigrationHash?: string;
   /** Budget for the database answer, ms (spec LEV-005 §1.6: 2 s). */
   readonly readyTimeoutMs?: number;
@@ -23,7 +35,11 @@ export interface ReadyDeps {
 }
 
 type Outcome =
-  | { readonly ready: true; readonly heartbeatAgeMs: number | null }
+  | {
+      readonly ready: true;
+      readonly schema: "current" | "ahead";
+      readonly heartbeatAgeMs: number | null;
+    }
   | { readonly ready: false; readonly reason: "database" | "schema" };
 
 const within = <T>(work: Promise<T>, ms: number): Promise<T | "late"> => {
@@ -55,7 +71,11 @@ const within = <T>(work: Promise<T>, ms: number): Promise<T | "late"> => {
  * files fails at start-up, not inside this handler.
  */
 export function registerReadyRoute(app: Hono<Env>, deps: ReadyDeps): void {
-  const expected = deps.expectedMigrationHash ?? buildMigrationHash();
+  const built = deps.expectedMigration ?? buildMigration();
+  const expected: MigrationMark =
+    deps.expectedMigrationHash === undefined
+      ? built
+      : { hash: deps.expectedMigrationHash, createdAt: built.createdAt };
   const budget = deps.readyTimeoutMs ?? 2_000;
   const cacheMs = deps.readyCacheMs ?? 1_000;
 
@@ -67,22 +87,44 @@ export function registerReadyRoute(app: Hono<Env>, deps: ReadyDeps): void {
       );
       // Throws when the database is unreachable or not migrated at all (function missing).
       const version = await schemaVersion(tx);
-      return { hash: version?.hash };
+      // Only a database that is newer than the build needs to say whether the build's own
+      // migration is in its history. `schemaHas` throws when it cannot read the history (no
+      // `drizzle` schema, no function): then the answer is "not ready", never an error text.
+      let hasBuild = false;
+      if (version !== null && version.createdAt > expected.createdAt) {
+        try {
+          // A savepoint, so a failed read does not abort the transaction around it.
+          hasBuild = await tx.transaction((sp) => schemaHas(sp, expected.hash));
+        } catch {
+          hasBuild = false;
+        }
+      }
+      return { version, hasBuild };
     });
     // A check that loses the race must not become an unhandled rejection later.
     work.catch(() => undefined);
-    let found: { hash: string | undefined } | "late";
+    let found: { version: Awaited<ReturnType<typeof schemaVersion>>; hasBuild: boolean } | "late";
     try {
       found = await within(work, budget);
     } catch {
       return { ready: false, reason: "database" };
     }
     if (found === "late") return { ready: false, reason: "database" };
-    if (found.hash !== expected) return { ready: false, reason: "schema" };
+    // Ready when the database is at the build's migration, or ahead of it **and the build's own
+    // migration is in its history** (a rollback to an older release: migrations are forward-only
+    // and compatible with the previous release, see the deploy runbook). A later row alone does
+    // not prove that: another history can be later too. Behind, or another history → not ready.
+    const db = found.version;
+    if (db === null || db.createdAt < expected.createdAt) return { ready: false, reason: "schema" };
+    if (db.createdAt === expected.createdAt && db.hash !== expected.hash)
+      return { ready: false, reason: "schema" };
+    if (db.createdAt > expected.createdAt && !found.hasBuild)
+      return { ready: false, reason: "schema" };
+    const schema = db.createdAt === expected.createdAt ? "current" : "ahead";
     // Information only: a failing or slow heartbeat read does not make the API unready.
     const beat = latestWorkerHeartbeat(deps.db).catch(() => null);
     const h = await within(beat, budget);
-    return { ready: true, heartbeatAgeMs: h === "late" || h === null ? null : h.ageMs };
+    return { ready: true, schema, heartbeatAgeMs: h === "late" || h === null ? null : h.ageMs };
   };
 
   let inFlight: Promise<Outcome> | undefined;
@@ -105,7 +147,9 @@ export function registerReadyRoute(app: Hono<Env>, deps: ReadyDeps): void {
     return o.ready
       ? Response.json(
           { status: "ready", worker: { heartbeat_age_ms: o.heartbeatAgeMs } },
-          { status: 200, headers: { "Cache-Control": "no-store" } },
+          // `ahead`: an older release running on a newer database (rollback). Information for
+          // operators, in a header so the body stays what it was.
+          { status: 200, headers: { "Cache-Control": "no-store", "Levyrail-Schema": o.schema } },
         )
       : Response.json(
           { status: "not_ready", reason: o.reason },

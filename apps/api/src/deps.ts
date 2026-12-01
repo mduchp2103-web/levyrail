@@ -32,6 +32,8 @@ export interface ApiDeps {
   readonly apiKey?: ApiKeyOptions;
   /** `/ready`: the migration hash this build expects (default: its newest migration). */
   readonly expectedMigrationHash?: string;
+  /** `/ready`: hash and journal time of the migration this build expects. */
+  readonly expectedMigration?: { readonly hash: string; readonly createdAt: bigint };
   /** `/ready`: budget for the database answer, ms (default 2 000). */
   readonly readyTimeoutMs?: number;
   /** `/ready`: how long one check's result is shared, ms (default 1 000). */
