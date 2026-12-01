@@ -322,6 +322,43 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
+  it("a reviewed global table the tenant role can WRITE is a finding, except the two INSERTs of issue #316 (reported as known)", async () => {
+    // the INSERT grant on fx_rates and rule_packs (migration 0002) is named, not hidden
+    const known = (await smoke()).filter((f) => /^global table /.test(f.check));
+    expect(known.map((f) => `${f.check} ${String(f.ok)}`).sort()).toEqual([
+      "global table fx_rates true",
+      "global table rule_packs true",
+    ]);
+    for (const f of known) expect(f.detail).toMatch(/KNOWN.*#316.*INSERT/);
+    // any other write privilege, or any write on another global table, is a failure
+    await breaks(
+      "grant update (rate_num) on fx_rates to levyrail_app",
+      "revoke update (rate_num) on fx_rates from levyrail_app",
+      /global table fx_rates: .*UPDATE/,
+    );
+    await breaks(
+      "grant insert on jurisdictions to levyrail_app",
+      "revoke insert on jurisdictions from levyrail_app",
+      /global table jurisdictions: .*INSERT/,
+    );
+    await breaks(
+      "grant delete on price_tiers to levyrail_app",
+      "revoke delete on price_tiers from levyrail_app",
+      /global table price_tiers: .*DELETE/,
+    );
+  });
+
+  it("once #316 is fixed (INSERT revoked) the known entry disappears and the check stays green", async () => {
+    await superuser((c) => c.query("revoke insert on fx_rates from levyrail_app"));
+    try {
+      const r = await smoke();
+      expect(failures(r)).toEqual([]);
+      expect(r.map((f) => f.check)).not.toContain("global table fx_rates");
+    } finally {
+      await superuser((c) => c.query("grant insert on fx_rates to levyrail_app"));
+    }
+  });
+
   it("a view the role can read is a finding (it would run with its owner's rights), unless it is security_invoker", async () => {
     await breaks(
       "create view zz_view as select 1 as one; grant select on zz_view to levyrail_app",
