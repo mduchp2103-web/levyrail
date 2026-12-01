@@ -1,4 +1,4 @@
-import { MIGRATIONS_FOLDER, latestWorkerHeartbeat, schemaVersion } from "@levyrail/db";
+import { MIGRATIONS_FOLDER, latestWorkerHeartbeat, schemaHas, schemaVersion } from "@levyrail/db";
 import type { Db } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -87,23 +87,38 @@ export function registerReadyRoute(app: Hono<Env>, deps: ReadyDeps): void {
       );
       // Throws when the database is unreachable or not migrated at all (function missing).
       const version = await schemaVersion(tx);
-      return { version };
+      // Only a database that is newer than the build needs to say whether the build's own
+      // migration is in its history. `schemaHas` throws when it cannot read the history (no
+      // `drizzle` schema, no function): then the answer is "not ready", never an error text.
+      let hasBuild = false;
+      if (version !== null && version.createdAt > expected.createdAt) {
+        try {
+          // A savepoint, so a failed read does not abort the transaction around it.
+          hasBuild = await tx.transaction((sp) => schemaHas(sp, expected.hash));
+        } catch {
+          hasBuild = false;
+        }
+      }
+      return { version, hasBuild };
     });
     // A check that loses the race must not become an unhandled rejection later.
     work.catch(() => undefined);
-    let found: { version: Awaited<ReturnType<typeof schemaVersion>> } | "late";
+    let found: { version: Awaited<ReturnType<typeof schemaVersion>>; hasBuild: boolean } | "late";
     try {
       found = await within(work, budget);
     } catch {
       return { ready: false, reason: "database" };
     }
     if (found === "late") return { ready: false, reason: "database" };
-    // Ready when the database is at the build's migration, or ahead of it (a rollback to an
-    // older release: migrations are forward-only and compatible with the previous release, see
-    // the deploy runbook). Behind, or another history at the same point → not ready.
+    // Ready when the database is at the build's migration, or ahead of it **and the build's own
+    // migration is in its history** (a rollback to an older release: migrations are forward-only
+    // and compatible with the previous release, see the deploy runbook). A later row alone does
+    // not prove that: another history can be later too. Behind, or another history → not ready.
     const db = found.version;
     if (db === null || db.createdAt < expected.createdAt) return { ready: false, reason: "schema" };
     if (db.createdAt === expected.createdAt && db.hash !== expected.hash)
+      return { ready: false, reason: "schema" };
+    if (db.createdAt > expected.createdAt && !found.hasBuild)
       return { ready: false, reason: "schema" };
     const schema = db.createdAt === expected.createdAt ? "current" : "ahead";
     // Information only: a failing or slow heartbeat read does not make the API unready.

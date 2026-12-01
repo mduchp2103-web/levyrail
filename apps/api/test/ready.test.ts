@@ -2,7 +2,8 @@
 // migration is the build's; the worker heartbeat is reported and never a gate.
 // Two tenants: N/A — the route reads no tenant data and its answer carries none (asserted below).
 import type { Db } from "@levyrail/db";
-import { workerHeartbeat } from "@levyrail/db";
+import { MIGRATIONS_FOLDER, workerHeartbeat } from "@levyrail/db";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/index.js";
 import { buildMigration, buildMigrationHash } from "../src/ready.js";
@@ -145,7 +146,13 @@ describe("GET /ready", () => {
   // Issue #273 (C7): a rollback to an older SHA must become ready on a database that is ahead.
   describe("database ahead of or behind the build", () => {
     const build = buildMigration();
-    const older = { hash: "1".repeat(64), createdAt: build.createdAt - 1000n };
+    // A build one migration older than the database: its migration IS in the database's history
+    // (issue #292: "ahead" needs that, a later row alone proves nothing).
+    const [prev] = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER }).slice(-2);
+    if (prev === undefined) throw new Error("the build needs at least two migrations");
+    const older = { hash: prev.hash, createdAt: BigInt(prev.folderMillis) };
+    // A build whose migration is not in the database's history, though the database is later.
+    const foreign = { hash: "1".repeat(64), createdAt: build.createdAt - 1000n };
     const newer = { hash: "2".repeat(64), createdAt: build.createdAt + 1000n };
     const withBuild = (expectedMigration: { hash: string; createdAt: bigint }) =>
       createApp({ db: t.db, apiKey: { pepper: PEPPER }, expectedMigration });
@@ -161,6 +168,11 @@ describe("GET /ready", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("Levyrail-Schema")).toBe("ahead");
       expect(await res.json()).toMatchObject({ status: "ready" });
+    });
+    it("a later database that lacks the build's migration is another history → 503 schema (C4 on #279)", async () => {
+      const res = await withBuild(foreign).request("/ready");
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
     });
     it("the database is behind the build (migration not run yet) → 503 schema", async () => {
       const res = await withBuild(newer).request("/ready");
