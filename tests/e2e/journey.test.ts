@@ -44,11 +44,91 @@ describeStack("0. the stack is up", () => {
   });
 });
 
+// Step 1 reads the sign-in link through `GET /internal/e2e/outbox` (ADR-005 §8 item 1): the stack
+// runs with LEVYRAIL_EMAIL_PROVIDER=outbox and the fake human check (development or staging), and
+// the journey gets the route's secret as E2E_OUTBOX_SECRET. Without it the sign-in steps are
+// skipped with a warning (a stack with a real e-mail provider has no outbox to read).
+const outboxSecret = process.env.E2E_OUTBOX_SECRET ?? "";
+const humanToken = process.env.E2E_HUMAN_TOKEN ?? "fake-human-token";
+if (target !== null && outboxSecret === "")
+  console.warn("e2e: E2E_OUTBOX_SECRET is not set; the sign-in steps of the journey are SKIPPED");
+const itOutbox = it.skipIf(target === null || outboxSecret === "");
+
+/** One run, its own addresses: a second run never reads the first run's link. */
+const run = Math.random().toString(36).slice(2, 10);
+const tenants = ["A", "B"] as const;
+type Tenant = (typeof tenants)[number];
+const address: Record<Tenant, string> = {
+  A: `e2e-a-${run}@example.com`,
+  B: `e2e-b-${run}@example.com`,
+};
+/** The sign-in token each tenant's link carries (step 1), for the verify step. */
+const signInToken: Partial<Record<Tenant, string>> = {};
+const LINK = /\/auth\/callback#token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
+
+/** The newest message for an address; the API sends after it answers, so wait for it briefly. */
+async function newestMessage(to: string): Promise<{ to: string; text: string }> {
+  const path = `/internal/e2e/outbox?to=${encodeURIComponent(to)}`;
+  const until = Date.now() + 5_000;
+  for (;;) {
+    const reply = await stack().request(path, { bearer: outboxSecret });
+    if (reply.status === 200) return json(reply) as { to: string; text: string };
+    if (reply.status !== 404 || Date.now() > until)
+      throw new Error(`outbox for ${to}: status ${String(reply.status)}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 describeStack("1. sign-up and sample workspace (ADR-005 §2.1, §2.2), tenants A and B", () => {
-  it.todo(
-    "POST /v1/auth/magic-link for A and for B → 202 {status: sent}; the link is read from the " +
-      "development EmailSender (ADR-005 §2.7; how the e2e reads it outside the API process: issue #260)",
+  itOutbox(
+    "POST /v1/auth/magic-link for A and for B → 202 {status: sent}; each link is read from the " +
+      "outbox (ADR-005 §8 item 1) and carries its own one-time token",
+    async () => {
+      for (const t of tenants) {
+        const reply = await stack().request("/v1/auth/magic-link", {
+          body: { email: address[t], turnstile_token: humanToken },
+        });
+        expect(reply.status).toBe(202);
+        expect(json(reply)).toEqual({ status: "sent" });
+      }
+      for (const t of tenants) {
+        const message = await newestMessage(address[t]);
+        expect(message.to).toBe(address[t]);
+        const token = LINK.exec(message.text)?.[1];
+        expect(token).toBeDefined();
+        if (token !== undefined) signInToken[t] = token;
+      }
+      expect(signInToken.A).not.toBe(signInToken.B);
+    },
   );
+
+  itOutbox(
+    "the outbox route answers like an unknown path without its secret, with a wrong one, and " +
+      "for an address that was never sent to (ADR-005 §8 item 1)",
+    async () => {
+      const unknown = await stack().request("/internal/e2e/no-such-route");
+      const path = `/internal/e2e/outbox?to=${encodeURIComponent(address.A)}`;
+      const probes = [
+        await stack().request(path),
+        await stack().request(path, { bearer: `${outboxSecret}x` }),
+        await stack().request(
+          `/internal/e2e/outbox?to=${encodeURIComponent(`e2e-none-${run}@example.com`)}`,
+          { bearer: outboxSecret },
+        ),
+      ];
+      // A problem names its own path in `instance`; everything else is the unknown path's answer.
+      const expected = unknown.text.replace(
+        '"instance":"/internal/e2e/no-such-route"',
+        '"instance":"/internal/e2e/outbox"',
+      );
+      expect(expected).not.toBe(unknown.text);
+      for (const probe of probes) {
+        expect(probe.status).toBe(404);
+        expect(probe.text).toBe(expected);
+      }
+    },
+  );
+
   it.todo(
     "POST /v1/auth/magic-link/verify → 200 with session and csrf_token; verifying the same " +
       "token again → 400 invalid_token (ADR-005 §2.1)",
