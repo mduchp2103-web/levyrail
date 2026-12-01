@@ -72,8 +72,7 @@ describe.skipIf(!dumpOk)("restore drill on a migrated database (real PostgreSQL)
     mkdirSync(join(work, "out"), { recursive: true });
     await onDb("postgres", async (c) => {
       await c.query(
-        `do $$ begin if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
-           then create role levyrail_app nologin nosuperuser nobypassrls; end if; end $$`,
+        `do $$ begin begin create role levyrail_app nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end; end $$`,
       );
       await c.query(`create database ${source}`);
     });

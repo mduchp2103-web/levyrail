@@ -141,6 +141,36 @@ function powers(f: RoleFacts): string[] {
   return bad;
 }
 
+/**
+ * The transaction limits the job gives every runtime login role (issue #435, review of #434 F2
+ * and F6): a session that holds a transaction open holds locks the kill switch waits on. They are
+ * role defaults for all databases. Limits of this design:
+ * - both are USERSET: a session can raise its own, so this stops a forgotten transaction, not code
+ *   that acts on purpose;
+ * - a value a client sends when it connects overrides the role default: the API pools pass their
+ *   own `idle_in_transaction_session_timeout` (2 x the request budget, apps/api/src/main.ts), so
+ *   for the API the idle limit here is not the one in force; `transaction_timeout` is the ceiling
+ *   for every session of the API and the worker, and the idle limit holds for the worker (follow-up
+ *   issue for the API's owner).
+ * 60 s is above the longest transaction of the worker.
+ */
+export const RUNTIME_LIMITS = {
+  idle_in_transaction_session_timeout: "15s",
+  transaction_timeout: "60s",
+} as const;
+
+const LIMIT_SETTING = new RegExp(`^0:(${Object.keys(RUNTIME_LIMITS).join("|")})=`);
+
+/** The login role must have each limit, for all databases, with exactly the value above. */
+export function limitProblems(label: string, login: RoleFacts): string[] {
+  const bad: string[] = [];
+  for (const [name, value] of Object.entries(RUNTIME_LIMITS)) {
+    if (!login.settings.includes(`0:${name}=${value}`))
+      bad.push(`${label} must have ${name}=${value} for all databases`);
+  }
+  return bad;
+}
+
 /** The login role of one pool: the rules of spec LEV-005 §1.3 and ADR-005a §2.4. */
 export function loginProblems(label: string, login: RoleFacts, group: string): string[] {
   const own = powers(login);
@@ -150,7 +180,9 @@ export function loginProblems(label: string, login: RoleFacts, group: string): s
   if (login.direct_privileges !== "0") own.push("has direct privileges");
   if (login.groups.length !== 1 || login.groups[0] !== group)
     own.push(`must be a member of ${group} only`);
-  if (login.settings.length !== 1 || login.settings[0] !== `0:role=${group}`)
+  // The limits are checked by `limitProblems`; here they are not "another setting".
+  const others = login.settings.filter((x) => !LIMIT_SETTING.test(x));
+  if (others.length !== 1 || others[0] !== `0:role=${group}`)
     own.push(`must have the single setting role=${group} for all databases`);
   return own.map((w) => `${label} ${w}`);
 }
@@ -169,7 +201,8 @@ function groupProblems(name: string, facts: RoleFacts): string[] {
  * session runs as:
  * - the login role: can log in, NOINHERIT, no elevated attribute, member of `levyrail_app` only
  *   and without ADMIN OPTION, owns nothing, and its only setting is `role=levyrail_app` for all
- *   databases (no per-database override);
+ *   databases (no per-database override), besides the two transaction limits, which are allowed
+ *   here and checked by `limitProblems` (main.ts calls it next to this function);
  * - `levyrail_app`, the role the session really acts as: cannot log in, no elevated attribute,
  *   member of no role, owns nothing, no settings.
  * A failed check fails the job (and so the release).

@@ -292,6 +292,29 @@ describePg("kill switches (0037, real Postgres)", () => {
     expect(await covers("A", A.org, keys.A2)).toBeNull();
 
     expect(await withOrg(app, B.org, (tx) => tenantRows(tx, sql`true`))).toHaveLength(0);
+    // Nor does the setter hand it back: its result has every column but seq, also on a call
+    // that changes nothing (re-review of #434, F2).
+    const back = await set("A", "on", { key: keys.A1, reason: "again" });
+    expect(Object.keys(back).sort()).toEqual([
+      "actor_kind",
+      "actor_label",
+      "actor_user_id",
+      "api_key_id",
+      "id",
+      "occurred_at",
+      "org_id",
+      "reason",
+      "scope",
+      "state",
+    ]);
+    await expectDbError(
+      withOrg(app, B.org, (tx) =>
+        tx.execute(
+          sql`select seq from set_kill_switch('org', null, 'off', ${B.user}::uuid, 'probe')`,
+        ),
+      ),
+      /column "seq" does not exist/,
+    );
     // seq is one counter for the whole table: no tenant reads it (review of #434, F2).
     for (const q of [
       sql`select seq from kill_switches`,
