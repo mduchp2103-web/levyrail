@@ -1,20 +1,31 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
-import type { AccountApi, KillSwitchStatus, Usage } from "./planned-account.js";
+import {
+  type AccountApi,
+  type ApiKey,
+  type KillSwitchRequest,
+  type KillSwitchStatus,
+  listAllApiKeys,
+  type SwitchState,
+  type Usage,
+} from "./planned-account.js";
 
-type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch">;
+type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 type Loaded<T> =
   { readonly kind: "loading" | "failed" } | { readonly kind: "ready"; readonly value: T };
 
 /**
- * Usage of the day (ADR-005 §2.10: counts of actions, not money) and the org kill switch
- * (ADR-008 §2.5). The switch shown is always what the API last answered: after a change, also
+ * Usage of the day (ADR-005 §2.10: counts of actions, not money) and the kill switches of the
+ * workspace and of each of its keys (ADR-008 §2.5, api-spec §4.6). The switch shown is always what the API last answered: after a change, also
  * one whose answer was lost, the state is read again and never assumed.
  */
 export function UsageAndSwitch({ api }: { api: Api }) {
   const [usage, setUsage] = useState<Loaded<Usage>>({ kind: "loading" });
   const [status, setStatus] = useState<Loaded<KillSwitchStatus>>({ kind: "loading" });
   const [reason, setReason] = useState("");
+  const [keys, setKeys] = useState<Loaded<readonly ApiKey[]>>({ kind: "loading" });
+  const [keyId, setKeyId] = useState("");
+  const [keyReason, setKeyReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const latest = useRef(0);
@@ -39,17 +50,26 @@ export function UsageAndSwitch({ api }: { api: Api }) {
         setUsage({ kind: "failed" });
       },
     );
+    listAllApiKeys(api).then(
+      (value) => {
+        setKeys({ kind: "ready", value });
+      },
+      () => {
+        setKeys({ kind: "failed" });
+      },
+    );
     void readSwitch();
   }, [api, readSwitch]);
 
-  async function change(e: SyntheticEvent, state: "on" | "off") {
+  async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
     setBusy(true);
     setMessage(null);
     setStatus({ kind: "loading" }); // no stale state on the screen while the change is in flight
     try {
-      await api.setKillSwitch({ scope: "org", state, reason: reason.trim() });
-      setReason("");
+      await api.setKillSwitch(request);
+      if (request.scope === "org") setReason("");
+      else setKeyReason("");
     } catch (err) {
       setMessage(
         !isDefiniteRefusal(err)
@@ -66,6 +86,16 @@ export function UsageAndSwitch({ api }: { api: Api }) {
   const actions = usage.kind === "ready" ? usage.value.actions : null;
   const org = status.kind === "ready" ? status.value.org : null;
   const turnTo = org?.state === "on" ? "off" : "on";
+  const keyStates = new Map(
+    status.kind === "ready" ? status.value.api_keys.map((k) => [k.api_key_id, k.state]) : [],
+  );
+  // A revoked key is not offered, unless its switch is still on: that one can be turned off.
+  const offered = (keys.kind === "ready" ? keys.value : []).filter(
+    (k) => k.revoked_at === null || keyStates.get(k.id) === "on",
+  );
+  const chosen = offered.find((k) => k.id === keyId) ?? offered[0];
+  const keyTurnTo: SwitchState =
+    chosen !== undefined && keyStates.get(chosen.id) === "on" ? "off" : "on";
   const othersOn =
     status.kind === "ready" &&
     (status.value.global.state === "on" || status.value.api_keys.some((k) => k.state === "on"));
@@ -129,7 +159,11 @@ export function UsageAndSwitch({ api }: { api: Api }) {
                 ? "Switching off restores nothing by itself: revoked tokens stay revoked, and actions that became UNKNOWN stay UNKNOWN until someone settles them."
                 : "Switching on makes Levyrail refuse every new proposal and execution token of this workspace, revoke the tokens already issued (their actions become UNKNOWN unless a result was reported) and stop its own dispatch. It cannot stop a call your agent has already started. Approvals, rejections, cancels, result reports and reads continue."}
             </p>
-            <form onSubmit={(e) => void change(e, turnTo)}>
+            <form
+              onSubmit={(e) =>
+                void change(e, { scope: "org", state: turnTo, reason: reason.trim() })
+              }
+            >
               <label>
                 Reason (kept in the audit trail)
                 <input
@@ -144,6 +178,61 @@ export function UsageAndSwitch({ api }: { api: Api }) {
                 {turnTo === "on" ? "Switch on: refuse new proposals and tokens" : "Switch off"}
               </button>
             </form>
+            <h3>Switch one key</h3>
+            <p>
+              A key's own switch refuses new proposals and execution tokens of that key only; the
+              other keys of the workspace go on.
+            </p>
+            {keys.kind === "loading" && <p role="status">Loading the keys…</p>}
+            {keys.kind === "failed" && (
+              <p role="alert">Could not list the keys, so no key can be switched from here.</p>
+            )}
+            {keys.kind === "ready" && chosen === undefined && <p>No key to switch.</p>}
+            {chosen !== undefined && (
+              <form
+                onSubmit={(e) =>
+                  void change(e, {
+                    scope: "api_key",
+                    api_key_id: chosen.id,
+                    state: keyTurnTo,
+                    reason: keyReason.trim(),
+                  })
+                }
+              >
+                <label>
+                  Key
+                  <select
+                    value={chosen.id}
+                    onChange={(e) => {
+                      setKeyId(e.target.value);
+                    }}
+                  >
+                    {offered.map((k) => (
+                      <option key={k.id} value={k.id}>
+                        {k.prefix} ({k.kind === "agent" ? (k.agent_name ?? "agent") : "human"}
+                        {k.revoked_at === null ? "" : ", revoked"}): switch{" "}
+                        {keyStates.get(k.id) ?? "off"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Why this key (kept in the audit trail)
+                  <input
+                    value={keyReason}
+                    required
+                    onChange={(e) => {
+                      setKeyReason(e.target.value);
+                    }}
+                  />
+                </label>
+                <button type="submit" disabled={busy || keyReason.trim() === ""}>
+                  {keyTurnTo === "on"
+                    ? "Switch this key on: refuse its proposals and tokens"
+                    : "Switch this key off"}
+                </button>
+              </form>
+            )}
           </>
         )}
       </section>
