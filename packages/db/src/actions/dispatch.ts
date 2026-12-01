@@ -159,7 +159,14 @@ async function beginDispatchWith(
     // row the existing stop below applies.
     const [site] =
       a.siteId === null ? [] : await tx.select().from(cmsSites).where(eq(cmsSites.id, a.siteId));
-    if (ap?.decision !== "approve" || snap === undefined || site === undefined)
+    // Authorized by its recorded policy decision (ADR-008 §2.4): ALLOW needs no approval and
+    // has none (0031 refuses one); REQUIRE_APPROVAL needs an approve decision; anything else
+    // was never authorized to run, whatever queued it.
+    const authorized =
+      a.policyDecision === "ALLOW"
+        ? ap === undefined
+        : a.policyDecision === "REQUIRE_APPROVAL" && ap?.decision === "approve";
+    if (!authorized || snap === undefined || site === undefined)
       return stop("INVALIDATED", "approval or snapshot missing");
     const content = snap.content as {
       title: string;
@@ -170,7 +177,8 @@ async function beginDispatchWith(
       draft_version: string;
       expires_at: string;
     };
-    // Recompute the hash from the stored snapshot: it must be what was approved.
+    // Recompute the hash from the stored snapshot: it must be what was approved, or what the
+    // policy allowed (the action's own hash).
     const { hash } = cmsPublishSnapshot({
       org_id: a.orgId,
       agent_id: content.agent_id,
@@ -181,7 +189,7 @@ async function beginDispatchWith(
       content: content.content,
       expires_at: content.expires_at,
     });
-    if (hash !== ap.snapshotHash || hash !== a.snapshotHash)
+    if ((ap !== undefined && hash !== ap.snapshotHash) || hash !== a.snapshotHash)
       return stop("INVALIDATED", "content_changed");
     if (content.site_id !== a.siteId || content.post_id !== a.postId)
       return stop("INVALIDATED", "target_changed");

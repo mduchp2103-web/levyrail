@@ -10,6 +10,7 @@ import {
   actionEvents,
   actions,
   approvals,
+  beginDispatch,
   claimJobs,
   cmsDrafts,
   cmsSites,
@@ -19,6 +20,7 @@ import {
   openWorkflow,
   policies,
   proposeAction,
+  publishAttempts,
   withOrg,
 } from "../src/index.js";
 import { T0, type Tenant, hex, tenant } from "./action-fixtures.js";
@@ -160,6 +162,38 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
     await expect(approve("B", r.actionId, r.snapshotHash)).resolves.toBe("approved");
   });
 
+  it("2b. dispatch still needs an approval when the policy did not allow", async () => {
+    // Forged by the owner with triggers off (no honest path leads here): a REQUIRE_APPROVAL
+    // action that is AUTHORIZED and QUEUED with a dispatch job but no approval row. The last
+    // check before the CMS call must stop it, whatever put it in the queue.
+    const r = await propose("B", "forged");
+    expect(r.decision).toBe("REQUIRE_APPROVAL");
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update actions set authorization_status = 'AUTHORIZED', execution_status = 'QUEUED' where id = ${r.actionId}::uuid`,
+      );
+      await tx
+        .insert(jobs)
+        .values({ orgId: ten.B.org, kind: "dispatch", actionId: r.actionId, runAfter: T0 });
+    });
+    const job = (await claimJobs(app, new Date(T0.getTime() + 1000), 60, 50)).find(
+      (j) => j.actionId === r.actionId,
+    );
+    if (job === undefined) throw new Error("the forged job was not claimed");
+    const stopped = await withOrg(app, ten.B.org, (tx) =>
+      beginDispatch(tx, cms, job, new Date(T0.getTime() + 1000)),
+    );
+    expect(stopped).toEqual({ outcome: "stopped", reason: "approval or snapshot missing" });
+    expect(
+      await pgx.admin
+        .select()
+        .from(publishAttempts)
+        .where(eq(publishAttempts.actionId, r.actionId)),
+    ).toHaveLength(0);
+    expect((await state(r.actionId)).a.authorizationStatus).toBe("INVALIDATED");
+  });
+
   it("7. tenant: only the org's own policy decides (B, the agency and its client)", async () => {
     // B allows every cms action; A, P and C have no policy yet.
     await publish("B", [ALLOW_CMS]);
@@ -217,9 +251,21 @@ describePg("the policy decision at propose (A6.2, real Postgres)", () => {
     await expect(approve("A", r.actionId, r.snapshotHash)).rejects.toMatchObject({
       code: "not_pending",
     });
-    // No person involved: the worker's claim finds the job.
+    // No person involved: the worker claims the job and the last check before the CMS call
+    // accepts the recorded ALLOW (ADR-008 §2.4) — one attempt, on the action's snapshot.
     const claimed = await claimJobs(app, new Date(T0.getTime() + 1000), 60, 50);
-    expect(claimed.map((j) => j.actionId)).toContain(r.actionId);
+    const job = claimed.find((j) => j.actionId === r.actionId);
+    if (job === undefined) throw new Error("the dispatch job was not claimed");
+    const go = await withOrg(app, ten.A.org, (tx) =>
+      beginDispatch(tx, cms, job, new Date(T0.getTime() + 1000)),
+    );
+    expect(go.outcome).toBe("dispatch");
+    const attempts = await pgx.admin
+      .select()
+      .from(publishAttempts)
+      .where(eq(publishAttempts.actionId, r.actionId));
+    expect(attempts.map((x) => x.snapshotHash)).toEqual([r.snapshotHash]);
+    expect((await state(r.actionId)).a.executionStatus).toBe("DISPATCHING");
   });
 
   it("3, 5, 11. DENY is final and not an error; versions stay; a replay is never decided again", async () => {

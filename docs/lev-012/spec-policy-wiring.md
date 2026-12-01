@@ -52,6 +52,11 @@ action that is not `REQUIRE_APPROVAL`, a version that is not the org's current o
 - `target`: `{ host, url }` of the **stored site's base URL** (`cms_sites.base_url` of the
   workflow's site, which the snapshot names by `site_id`). See §6, interpretation 1. A base URL
   the evaluator cannot use is "cannot evaluate" there (against the caller), never an error here.
+  This is safe because a site row cannot change after a proposal: `cms_sites` is append-only
+  (0013) and the runtime role has no UPDATE on it, so a host-based `ALLOW` cannot be laundered
+  by editing the site. **If sites ever become editable, an edit of the base URL must
+  invalidate that site's actions that are not yet dispatched**, as hard rule 4 does for a
+  changed target (C4, review of #456).
 
 ## 3. The answer to the agent
 
