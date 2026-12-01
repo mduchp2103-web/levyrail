@@ -1774,9 +1774,11 @@ export const killSwitches = pgTable(
 );
 
 /**
- * The rows the kill switch locks (ADR-008 §2.5 as amended 30/11): `global`, and `org:<uuid>` per
- * org, created on first use. A setter locks its row FOR UPDATE; a guarded insert locks `global`
- * then its org's row FOR SHARE. No runtime role has any privilege here, so no session outside
+ * The rows the kill switch locks (ADR-008 §2.5 as amended 30/11 and 1/12). Each scope has a
+ * hold row (`global`, `org:<uuid>`) and a gate row (`…:gate`); an org's rows are created on first
+ * use. A setter locks its gate, then its hold row, FOR UPDATE to commit. A guarded insert
+ * passes the gate (FOR UPDATE, released at once) and keeps the hold row FOR SHARE, `global`
+ * first, then its org: so a waiting setter is never starved by later inserts (migration 0039). No runtime role has any privilege here, so no session outside
  * the owner's functions can take, hold or see these locks. Rows are never changed or removed.
  */
 export const killSwitchLocks = pgTable(
@@ -1785,7 +1787,7 @@ export const killSwitchLocks = pgTable(
   (t) => [
     check(
       "kill_switch_locks_scope_key_format",
-      sql`${t.scopeKey} = 'global' OR ${t.scopeKey} ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'`,
+      sql`${t.scopeKey} IN ('global', 'global:gate') OR ${t.scopeKey} ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(:gate)?$'`,
     ),
   ],
 );
