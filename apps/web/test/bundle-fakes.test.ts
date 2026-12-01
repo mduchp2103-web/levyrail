@@ -23,6 +23,7 @@ const SECRETS = {
   LEVYRAIL_TURNSTILE_SECRET: "turnstile-secret-canary-b4a8",
   LEVYRAIL_CRED_DEMO: "wp-app-password-canary-6f13",
   DATABASE_URL: "postgres://canary-user:canary-password-9e2b@db.internal/levyrail",
+  ANTHROPIC_API_KEY: "sk-ant-canary-5e6f",
 };
 
 it("the production bundle contains the screens, none of the fakes and no secret", async () => {
@@ -83,6 +84,8 @@ it("the production bundle contains the screens, none of the fakes and no secret"
     /LEVYRAIL_CRED/,
     /LEVYRAIL_[A-Z_]*(SECRET|PEPPER)/,
     /DATABASE_URL/,
+    /ANTHROPIC_API_KEY/,
+    /sk-ant-/,
     /lr_(live|test)_[0-9a-z]{8}/,
   ])
     expect(text).not.toMatch(pattern);
