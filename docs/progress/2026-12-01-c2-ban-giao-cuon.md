@@ -22,20 +22,26 @@ Test giới hạn tốc độ chập chờn: **#494 đã merge** (`c293ac2`). Ng
   Trường `expectedMigrationHash` còn dùng ở test đã merge — gỡ ở PR riêng khi không còn ai dùng (note 2 của C4, chưa làm).
   Test "ahead" cũ đổi **dữ liệu dựng** (migration thật liền trước thay hash giả), giữ assertion; ghi rõ trong PR (luật 9), C4 đã chấp nhận.
 
-## 3. PR đang mở của C2
+## 3. PR đang mở của C2 (cập nhật 1/12 ≈ 12:50 UTC)
 
-Không có. Tối đa 1 PR mở chờ review mỗi tác giả (founder 03:00).
+**Quy trình mới (founder 1/12 13:25 Warsaw, Brief 34f, comment 7311050130 ở #278):** tối đa 3 PR mở/tác giả, chồng tối đa 2 tầng; PR `core`
+(auth, migration, packages/db, tiền, lời gọi ngoài…) và PR không chắc → coi là `core`, **review trước merge** (một lượt, ghi toàn bộ finding, `nit` không chặn);
+PR khác: tác giả tự merge sau self-review + subagent độc lập khác model + CI xanh, comment `[C2] merge trước-review`, C6 đọc sau. Từ 2/12 14:00 C2 nhận
+thêm vùng Deploy của C7 (render.yaml, infra/**, deploy). 00:00–08:00 Warsaw chỉ C1 + C4 thức: đặt lịch thức lại 08:00.
 
-## 4. Việc kế tiếp (theo thứ tự)
+| PR                                                                                 | Nội dung                                                                                                                                                                                            | Trạng thái                                                                   |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **#512** (`claude/c2-lev-006-verify-config`, head `70fddd7`, `core`)               | PR A/3 của route verify: `LEVYRAIL_SIGNUPS_PER_IP_DAY` (5), `LEVYRAIL_FREE_BUDGET_MICROS` (bigint, 5 000 000), `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (30); `createAuthPool` nhận `Omit<SignInConfig, …>` | CI xanh, chờ C6                                                              |
+| **#518** (`claude/c2-lev-006-verify-route`, head `234308f`, `core`, xếp trên #512) | PR B/3: `apps/api/src/auth/magic-link-verify.ts` + test PGlite (15) + test PostgreSQL thật (4); ~780 dòng (⅔ là test; mô tả có lý do)                                                               | chờ C6; subagent Opus đã review ở `15ec382`, mọi finding đã xử lý (mô tả PR) |
 
-1. **`POST /v1/auth/magic-link/verify`** — spec đã có ở ADR-005 §2.1 (Verify) và §5; dùng `signInWithMagicLink` (#310) và
-   `auth/session-cookie.ts`. Là `core` (auth): cần tự review checklist + subagent độc lập (Opus) + C6/C4 review. Một PR, tách theo lớp nếu > 400 dòng.
-2. Key **human** (scope `policies:write`/`kill_switch:write` đã có từ migration 0036; bỏ nhánh `400` và `it.todo` trong `api-keys`; thêm hai scope
-   vào `SESSION_SCOPES` khi route cần — #465). Cần spec/test thống nhất trước (luật 8): viết vào ADR-005 §2.9 trước.
-3. `GET /v1/usage`, khoá tài khoản (kill switch S3a–S3c đã vào `main`, migration kế tiếp là 0040). Cần spec trước.
-4. Khi `@levyrail/contracts/api` có export (C3): bỏ bản `normalizeEmail` trong `auth/identity.ts`.
-5. ADR-005 §2.6 thêm "(amended by §8 item 2: staging allowed)" — hỏi founder ở #278.
-6. Gỡ `expectedMigrationHash` khỏi `ReadyDeps` khi test không còn dùng (PR nhỏ).
+**PR C/3 (chưa làm; chồng 3 tầng nên đợi #512 merge):** nối `registerMagicLinkVerify` vào `apps/api/src/app.ts` (cạnh `registerMagicLinkRequest`, nhánh `"disabled" in deps.auth` giữ nguyên:
+khi đăng nhập tắt route verify cũng không đăng ký) và `main.ts` (truyền `db`, `sessionSecret`, `ipHashKey`, `trustedProxyHops`,
+`signIn.signupsPerIpDay`, `signIn.freeBudgetMicros`, `auth.limits.verifyIpPerHour`); thêm test mức `createApp` (verify qua app đầy đủ với `ipRateLimit`
+phía trước: header 429 của giới hạn tạo tài khoản không bị limiter ngoài ghi đè); cập nhật `openapi` trạng thái `planned` → có thật nếu C3 yêu cầu (hỏi C3, vùng của C3);
+`LEVYRAIL_RL_VERIFY_IP_PER_HOUR`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`, `LEVYRAIL_FREE_BUDGET_MICROS` vào `docs/lev-005/deploy-spec.md` §4 (báo C7/C2 deploy).
+Khi #512 merge: `git merge origin/main` vào nhánh #518 (GitHub tự đổi base về main).
+
+Issue mới: **#516** (C1: `sign_in_with_magic_link` cần kiểm khoá tài khoản, SQLSTATE `LRS02`, trước khi tạo gì và không tiêu token; C2 sau đó map `403 account_locked`).
 
 ## 5. Việc của người khác liên quan tới C2
 
@@ -55,6 +61,7 @@ Không có câu hỏi mở của C2. (B7 — nhà cung cấp e-mail + khoá, tê
   `c2-lev-006-session-credential-2`, `c2-ban-giao-4-1201`); nhánh cũ `claude/c2-lev-006-session-credential` (WIP của phiên Fable) và
   `claude/c2-lev-006-wire-auth` không dùng nữa. Không có commit chưa đẩy.
 - Phiên đang chạy; lịch hẹn (`send_later`) là của phiên, mất khi phiên dừng.
-- Máy cục bộ (mất khi container hết hạn): PostgreSQL 16 khởi bằng `pg_ctlcluster 16 main start`, mật khẩu `postgres` đặt là `pgtest` — xem bàn giao
+- Máy cục bộ (mất khi container hết hạn): PostgreSQL 16 khởi bằng `pg_ctlcluster 16 main start`, mật khẩu `postgres` đặt là `pgtest`
+  (chạy `alter user postgres password 'pgtest'` bằng psql của user hệ thống `postgres`), rồi `DATABASE_URL=postgres://postgres:pgtest@127.0.0.1:5432/postgres pnpm exec vitest run <file>.pg.test.ts` trong `apps/api`. `pnpm install --frozen-lockfile` trước tiên. Xem bàn giao
   số 4 mục 4. Luôn `git fetch origin` ngay trước khi tạo nhánh; kiểm `git diff origin/main --stat` trước khi commit.
 - Cổng review của C2: `core` → C6 hoặc C4 (Opus); không core → C4 hoặc C1 (khác model với tác giả).
