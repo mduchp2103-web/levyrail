@@ -667,7 +667,7 @@ once at propose and shown on the receipt (§4.9); a new version never re-decides
   `{ "document": { "schema": "levyrail.policy.v1", "default", "rules": [...] } }`. `201`
   `{ "version", "document_hash", "created_at" }`. A document that breaks ADR-008 §2.3 (more than
   100 rules, over 64 KiB, an `ALLOW` rule without `action_type`, `default: "ALLOW"`, an unknown
-  key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`. There is no `Idempotency-Key` (§1.6): a resend publishes another version with the same `document_hash`. If the stored active document can no longer be read by this contract, `GET /v1/policy` answers the generic `500 internal` and never a partial document (a proposal then is decided `DENY`, ADR-008 §2.3).
+  key) is `422 invalid_policy`. An agent key is `403 wrong_principal_kind`. A signed-in session cannot publish yet (`403 forbidden_scope`) until `policies:write` is among the scopes of a session (issue #542); this sentence goes when that lands. There is no `Idempotency-Key` (§1.6): a resend publishes another version with the same `document_hash`. If the stored active document can no longer be read by this contract, `GET /v1/policy` answers the generic `500 internal` and never a partial document (a proposal then is decided `DENY`, ADR-008 §2.3).
 
 The policy document is public contract and is part of the OpenAPI schemas (`PolicyDocument`).
 Cost thresholds in it are canonical integer micro-unit strings with a currency; a cost condition
