@@ -119,6 +119,10 @@ jobs:
       - if: steps.scope.outputs.mode == 'filtered' && steps.scope.outputs.check_dirs != ''
         env:
           DIRS: ${{ steps.scope.outputs.check_dirs }}
+          # The root `pnpm lint` script sets 8192 itself; the job's 4096 is not enough when a PR
+          # reaches most of the repository (a change in packages/db): ESLint ran out of memory (C1,
+          # #278 of 1/12 01:22). The runner has 16 GB.
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           pnpm exec eslint $DIRS
           pnpm exec prettier --check .
