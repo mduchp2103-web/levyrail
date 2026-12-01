@@ -30,11 +30,19 @@ describe("docs/api-spec-v1.md §2 endpoint index", () => {
     new Set(index.filter((r) => statuses.includes(r.status)).flatMap((r) => r.ops));
   const live = operations(doc, { legacy: false });
 
-  it("lists every implemented or internal endpoint, and each one is in the OpenAPI document", () => {
-    const listed = documented(["implemented", "internal"]);
+  it("lists every endpoint of the OpenAPI document and no other, with the status the document marks", () => {
+    const listed = documented(["implemented", "planned", "internal"]);
     const inDoc = new Set(live.map((o) => key(o.method, o.path)));
     // /health is in the index but is outside /v1 and so is in the document too.
     expect([...listed].sort()).toEqual([...inDoc].sort());
+    for (const { method, path, op } of live) {
+      const rows = index.filter((r) => r.ops.includes(key(method, path)));
+      const marked = (op as { "x-levyrail-status"?: string })["x-levyrail-status"];
+      expect(
+        rows.map((r) => r.status),
+        `${method} ${path} is marked ${String(marked)}`,
+      ).toContain(marked);
+    }
   });
 
   it("does not list a legacy tax route", () => {
@@ -44,7 +52,7 @@ describe("docs/api-spec-v1.md §2 endpoint index", () => {
   });
 
   it("names, for each endpoint with a single scope, a scope the document secures it with", () => {
-    for (const row of index.filter((r) => r.status !== "planned"))
+    for (const row of index)
       for (const op of row.ops) {
         const [method, path] = op.split(" ");
         const found = live.find((o) => o.method === method && o.path === path);
