@@ -244,11 +244,11 @@ describe("POST /v1/auth/magic-link/verify", () => {
       signupsPerIpDay: 5,
       freeBudgetMicros: 5_000_000n,
     };
-    expect(() => registerMagicLinkVerify(new Hono(), { ...base, sessionSecret: "short" })).toThrow(
-      /LEVYRAIL_SESSION_SECRET/,
-    );
-    expect(() =>
-      registerMagicLinkVerify(new Hono(), { ...base, sessionSecret: SECRET, ipHashKey: "short" }),
-    ).toThrow(/LEVYRAIL_IP_HASH_KEY/);
+    expect(() => {
+      registerMagicLinkVerify(new Hono(), { ...base, sessionSecret: "short" });
+    }).toThrow(/LEVYRAIL_SESSION_SECRET/);
+    expect(() => {
+      registerMagicLinkVerify(new Hono(), { ...base, sessionSecret: SECRET, ipHashKey: "short" });
+    }).toThrow(/LEVYRAIL_IP_HASH_KEY/);
   });
 });
