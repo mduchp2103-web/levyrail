@@ -51,15 +51,21 @@ const HIDING = /[\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/u;
  * or hashes the text (spec §4.6, §4.7).
  */
 export const freeText = (max: number) =>
-  z.string().refine(
-    (s) => {
-      if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
-      const text = normalizeText(s);
-      return (
-        Array.from(text).length <= max &&
-        !/\p{Cc}/u.test(text.replace(/[\n\t]/g, "")) &&
-        /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(FILLERS, ""))
-      );
-    },
-    { message: `at most ${String(max)} readable characters after NFC, no control character` },
-  );
+  // A raw bound first, and it stops the checks (`abort`): NFC of a 10 MB string takes ~150 ms. NFC
+  // never makes a string more than three times shorter (a Hangul syllable is three jamo) and a
+  // code point is at most two UTF-16 units, so nothing that fits `max` after NFC is cut here.
+  z
+    .string()
+    .max(max * 8, { abort: true })
+    .refine(
+      (s) => {
+        if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
+        const text = normalizeText(s);
+        return (
+          Array.from(text).length <= max &&
+          !/\p{Cc}/u.test(text.replace(/[\n\t]/g, "")) &&
+          /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(FILLERS, ""))
+        );
+      },
+      { message: `at most ${String(max)} readable characters after NFC, no control character` },
+    );
