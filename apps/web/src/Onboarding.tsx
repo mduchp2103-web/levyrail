@@ -115,7 +115,7 @@ export function Onboarding({
     let wait = pollMs;
     const look = () => {
       // A tab that is not shown asks nothing: the cookie can become another user's meanwhile,
-      // and nobody is looking at the clock. It looks again as soon as it is shown.
+      // and nobody is looking at the clock. It looks again on its next turn after it is shown.
       if (document.visibilityState === "hidden") {
         pollTimer = window.setTimeout(look, pollMs);
         return;

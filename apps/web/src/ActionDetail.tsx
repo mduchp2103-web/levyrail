@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
-import { NOT_REPORTED, evidenceLabel, verifiedHolds } from "./evidence.js";
+import { evidenceLabel, modeLabel, verificationLabel, verifiedHolds } from "./evidence.js";
 import { describeTarget, targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
@@ -116,7 +116,10 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const { snapshot, target, authorization } = receipt;
   // Two answers, one action: if they disagree it changed between the reads.
   const consistent =
-    status.snapshot_hash === snapshot.hash && status.status.authorization === authorization.status;
+    status.snapshot_hash === snapshot.hash &&
+    status.status.authorization === authorization.status &&
+    status.status.execution === receipt.execution.status &&
+    status.status.verification === receipt.verification.status;
   // A decision is offered only on what the page can show in full: the content and the target.
   const reviewable =
     consistent && status.status.authorization === "PENDING" && snapshot.content !== null;
@@ -140,9 +143,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <dt>Execution</dt>
         <dd>{status.status.execution}</dd>
         <dt>Verification</dt>
-        <dd>{status.status.verification}</dd>
+        <dd>{verificationLabel(status.status.verification, receipt.verification.results)}</dd>
         <dt>Execution mode</dt>
-        <dd>{more.execution_mode ?? NOT_REPORTED}</dd>
+        <dd>{modeLabel(more.execution_mode)}</dd>
         <dt>Evidence level</dt>
         <dd>
           {evidenceLabel(
