@@ -6,6 +6,7 @@
  * same answer, and switch changes are appended (the state is the latest row).
  */
 import { ApiProblem } from "./api.js";
+import { AGENT_NAME } from "./planned-account.js";
 import type { AccountApi, ApiKey, KillSwitchRecord, KillSwitchStatus } from "./planned-account.js";
 
 export interface FakeAccount {
@@ -77,7 +78,7 @@ export function createFakeAccountApi(
     createApiKey: (body) =>
       later(() => {
         const a = account();
-        if (body.kind === "agent" && body.agent_name.trim() === "")
+        if (body.kind === "agent" && !AGENT_NAME.test(body.agent_name))
           throw problem(400, "validation_failed");
         if (a.keys.filter((k) => k.revoked_at === null).length >= maxKeys)
           throw problem(409, "key_limit_reached");

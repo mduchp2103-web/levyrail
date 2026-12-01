@@ -101,7 +101,11 @@ export function createFakeClient(): ApiClient {
         actions.decideApproval(id, body as Parameters<typeof actions.decideApproval>[1]),
     ],
     ["POST", /^\/v1\/actions\/([^/]+)\/cancel$/, (id) => actions.cancelAction(id)],
-    ["GET", /^\/v1\/api-keys$/, () => account.listApiKeys()],
+    [
+      "GET",
+      /^\/v1\/api-keys$/,
+      (query) => account.listApiKeys(new URLSearchParams(query).get("cursor") ?? undefined),
+    ],
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
