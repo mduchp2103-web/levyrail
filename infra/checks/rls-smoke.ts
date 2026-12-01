@@ -25,7 +25,7 @@ export interface Finding {
 
 /**
  * Tables that had the UPDATE/DELETE row trigger of `reject_append_only_change()` on 1/12/2026
- * (migration 0038 and earlier). A listed table that has lost it is a finding; a table that has it
+ * (migration 0039 and earlier). A listed table that has lost it is a finding; a table that has it
  * and is not listed is checked as long as it keeps it, and the test fails until a new one is added
  * here by review (it compares this list with what the catalog holds).
  */
@@ -44,6 +44,7 @@ export const APPEND_ONLY_REVIEWED = [
   "facts_snapshots",
   "inbox_events",
   "inbox_processing",
+  "kill_switch_gates",
   "kill_switch_locks",
   "kill_switches",
   "ledger_entries",
