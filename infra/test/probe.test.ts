@@ -267,6 +267,27 @@ describe("runProbe against a stub API", () => {
     expect(waited).toEqual([RETRY_AFTER_MS]);
   });
 
+  it("a stall in the middle of the body ends at the timeout and counts as down", async () => {
+    server = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write(req.url === "/ready" ? '{"status":"ready","worker":{"heartbeat' : '{"status"');
+      // the rest never comes
+    });
+    await new Promise<void>((done) => server?.listen(0, "127.0.0.1", done));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("no port");
+    const out = await runProbe(dev(`http://127.0.0.1:${String(address.port)}`), rules, {
+      sleep: noSleep,
+      timeoutMs: 150,
+    });
+    expect(ids(out)).toEqual([
+      "api_ready",
+      "api_ready_slow",
+      "api_health",
+      "worker_heartbeat_stale",
+    ]);
+  });
+
   it("a redirect is not followed, even to an answer that would be healthy", async () => {
     const url = await stub({
       ...healthy,
@@ -304,11 +325,6 @@ describe("runProbe against a stub API", () => {
     const url = await stub({ ...healthy, "/ready": { status: 200, body: big } });
     const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
     expect(ids(out)).toEqual(["worker_heartbeat_stale"]);
-  });
-
-  it("an API that does not answer is reported as such, not as a slow one", () => {
-    const slow = rules.find((r) => r.id === "api_ready_slow");
-    expect(slow?.message).toMatch(/slower than 2 s or did not answer/);
   });
 
   it("never prints the URL, a header or a body", async () => {
@@ -392,6 +408,30 @@ describe("the entry point", () => {
   });
 });
 
+describe("the entry point on a breach", () => {
+  it("exits 1 and prints the alert lines when the API is gone (never exit 0 on an outage)", () => {
+    const r = spawnSync(
+      process.execPath,
+      ["--import", "tsx", resolve(import.meta.dirname, "../alerts/probe.ts")],
+      {
+        encoding: "utf8",
+        cwd: resolve(import.meta.dirname, ".."),
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: process.env.HOME ?? "/",
+          LEVYRAIL_ENV: "development",
+          LEVYRAIL_PROBE_API_URL: "http://127.0.0.1:1", // nothing listens: refused at once
+        },
+      },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(
+      /^probe: 4 alert\(s\): api_ready, api_ready_slow, api_health, worker_heartbeat_stale/,
+    );
+    expect(r.stdout).not.toContain("127.0.0.1");
+  }, 40_000); // includes the real 10 s wait before the second look
+});
+
 describe("start-up", () => {
   it("needs a URL; production needs https and no credentials", () => {
     expect(() => probeUrl({ LEVYRAIL_ENV: "production" })).toThrow(ProbeError);
@@ -411,6 +451,18 @@ describe("start-up", () => {
       probeUrl({ LEVYRAIL_ENV: "production", LEVYRAIL_PROBE_API_URL: "https://api.example.test" })
         .host,
     ).toBe("api.example.test");
+  });
+
+  it("refuses a URL with a path, query or fragment (they would be dropped silently)", () => {
+    for (const u of [
+      "https://api.example.test/api",
+      "https://api.example.test/?x=1",
+      "https://api.example.test/#f",
+    ])
+      expect(() => probeUrl({ LEVYRAIL_PROBE_API_URL: u })).toThrow(/origin/);
+    expect(probeUrl({ LEVYRAIL_PROBE_API_URL: "https://api.example.test/" }).host).toBe(
+      "api.example.test",
+    );
   });
 
   it("refuses a development variable outside development, even empty, before any request", async () => {

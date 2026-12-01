@@ -136,8 +136,8 @@ signal into a failed cron run:
 
 - `infra/alerts/rules.json` lists each rule: source, threshold, severity, `enabled`.
 - `infra/alerts/probe.ts` fetches `GET /ready` and `GET /health` of `LEVYRAIL_PROBE_API_URL` and
-  evaluates the rules; exit code 1 and a one-line reason (no tenant data, no URL with secrets) when
-  a rule is breached.
+  evaluates the rules; exit code 1 when a rule is breached, printing only rule ids and fixed
+  messages (no tenant data, no URL with secrets). `LEVYRAIL_PROBE_API_URL` is an origin only.
 - **Now:** API answers `200` within 2 s; the worker heartbeat in `/ready`
   (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
   claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
@@ -151,7 +151,8 @@ signal into a failed cron run:
   Every breached enabled rule fails the run whatever its `severity`: Render notifies on a failed
   run, never on a printed line, so `severity` only tells the reader how urgent the line is. Limit:
   a worker down for less than 2 minutes is not caught by this probe (the threshold is above the
-  60 s lease on purpose).
+  60 s lease on purpose). The retry also means a service that fails about every other look can
+  pass a run; the cron's 5-minute rhythm is what catches a persistent fault.
 - **Not yet possible without code in another area** (rules exist with `enabled: false` and a
   `needs:` field; each has an issue):
   - 5xx rate of real traffic → C2 (a counter on `/ready`, or Render log streams, which need the

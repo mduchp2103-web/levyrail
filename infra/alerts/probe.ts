@@ -156,6 +156,10 @@ export function probeUrl(env: Readonly<Record<string, string | undefined>>): URL
     throw new ProbeError("LEVYRAIL_PROBE_API_URL must be https");
   if (url.username !== "" || url.password !== "")
     throw new ProbeError("LEVYRAIL_PROBE_API_URL must not carry credentials");
+  if (url.pathname !== "/" || url.search !== "" || url.hash !== "")
+    throw new ProbeError(
+      "LEVYRAIL_PROBE_API_URL must be an origin only (no path, query or fragment)",
+    );
   return url;
 }
 
