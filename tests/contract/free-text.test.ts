@@ -14,6 +14,9 @@ describe("freeText", () => {
     expect(t.safeParse("é".repeat(10)).success).toBe(true);
     // a decomposed text is counted after NFC: ten letters, twenty code points before
     expect(t.safeParse("é".repeat(10)).success).toBe(true);
+    // the longest composition of NFC: alpha with three combining marks (U+1F82) is four units
+    // before and one after, so ten of them are ten letters in forty units (review of C6, S1)
+    expect(t.safeParse("\u03b1\u0313\u0300\u0345".repeat(10)).success).toBe(true);
     expect(t.safeParse("a".repeat(11)).success).toBe(false);
     expect(t.safeParse("   ").success).toBe(false);
   });

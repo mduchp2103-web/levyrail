@@ -55,10 +55,12 @@ export const freeText = (max: number) =>
     .string()
     .refine(
       (s) => {
-        // A raw bound first, before anything normalises: NFC of a 10 MB string takes ~150 ms. NFC never
-        // makes a string more than three times shorter (a Hangul syllable is three jamo) and a code
-        // point is at most two UTF-16 units, so nothing that fits `max` after NFC is cut here. It is
-        // not a `maxLength` of the document (a limit cannot be added after the freeze).
+        // A raw bound first, before anything normalises: NFC of a 10 MB string takes ~150 ms. NFC
+        // composes at most four UTF-16 units into one (U+1F82 is alpha with three combining marks,
+        // checked over every code point) and a character is never fewer than one, so nothing that
+        // fits `max` after NFC is longer than 4 x `max` before it; 8 leaves room. Do not lower the
+        // factor below 4 (free-text.test.ts). Not a `maxLength` of the document: a limit cannot be
+        // added after the freeze.
         if (s.length > max * 8) return false;
         if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
         const text = normalizeText(s);
