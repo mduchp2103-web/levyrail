@@ -2,10 +2,13 @@
 // review of the wiring). Without a database every /v1 request ends at the rate limit (503), so
 // only this file can tell a registered route from a missing one.
 import { randomUUID } from "node:crypto";
+import { VerifyResponse } from "@levyrail/contracts/api";
+import { createMagicLink } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
+import { newToken, normalizeEmail, tokenHash } from "../src/auth/identity.js";
 import {
   SESSION_COOKIE,
   csrfToken,
@@ -148,6 +151,64 @@ describePg("the wired API process (real Postgres)", () => {
         const refused = await post();
         expect(refused.status).toBe(429);
         expect(refused.headers.get("RateLimit-Limit")).toBe("1");
+      },
+    );
+  });
+
+  // C6 on #528 (S1): the two values of the sign-up path must come from the environment through
+  // main(), not be the route's own defaults (5 accounts a day, 5 000 000 micro-USD).
+  it("LEVYRAIL_FREE_BUDGET_MICROS and LEVYRAIL_SIGNUPS_PER_IP_DAY reach the new account through main()", async () => {
+    await pg.admin.execute(sql`delete from rate_limit_buckets where bucket like 'signup:%'`);
+    await pg.admin.execute(sql`delete from rate_limit_buckets where bucket like 'verify_ip:%'`);
+    const issue = async (local: string): Promise<string> => {
+      const token = newToken();
+      const hash = tokenHash(token);
+      const email = normalizeEmail(`${local}-${randomUUID()}@example.com`);
+      if (hash === null || email === null) throw new Error("no hash");
+      expect(
+        await createMagicLink(pg.admin, {
+          email,
+          tokenHash: hash,
+          ipHmac: "0".repeat(64),
+          ttlSeconds: 900,
+          maxLive: 3,
+        }),
+      ).toBe(true);
+      return token;
+    };
+    const ann = await issue("ann");
+    const bob = await issue("bob");
+    await started(
+      {
+        LEVYRAIL_ENV: "development",
+        LEVYRAIL_APP_ORIGIN: "http://localhost:5173",
+        LEVYRAIL_EMAIL_PROVIDER: "fake",
+        LEVYRAIL_HUMAN_CHECK: "fake",
+        LEVYRAIL_FREE_BUDGET_MICROS: "2500001",
+        LEVYRAIL_SIGNUPS_PER_IP_DAY: "1",
+      },
+      async (origin) => {
+        const post = (token: string) =>
+          fetch(`${origin}/v1/auth/magic-link/verify`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token }),
+          });
+        const first = await post(ann);
+        expect(first.status).toBe(200);
+        const body = VerifyResponse.parse(await first.json());
+        const r: unknown = await pg.admin.execute(
+          sql`select limit_micros::bigint::text as limit_micros from budgets where org_id = ${body.org.id}`,
+        );
+        expect((r as { rows: { limit_micros: string }[] }).rows).toEqual([
+          { limit_micros: "2500001" },
+        ]);
+        // One new account per client per day: the second sign-up from the same address is refused
+        // with the limit of that bucket, and its token is kept.
+        const second = await post(bob);
+        expect(second.status).toBe(429);
+        expect(second.headers.get("RateLimit-Limit")).toBe("1");
+        expect(second.headers.getSetCookie()).toEqual([]);
       },
     );
   });
