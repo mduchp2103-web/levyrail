@@ -8,8 +8,11 @@ import { describe, expect, it } from "vitest";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 interface Step {
+  id?: string;
   name?: string;
   if?: string;
+  uses?: string;
+  with?: Record<string, string | number | boolean>;
   env?: Record<string, string>;
   run?: string;
 }
@@ -27,6 +30,43 @@ describe(".github/workflows/ci.yml", () => {
       expect(s.env?.DATABASE_URL, s.if ?? s.run).toMatch(
         /^postgres:\/\/postgres:postgres@localhost:5432\//,
       );
+  });
+
+  // #278 of 1/12 (founder): a docs-only run installs nothing, so a cache saved by a step that
+  // was set up BEFORE the scope decision finds no store and fails the job at its post step
+  // ("Path Validation Error", runs 46663970615 on main and 46678692020 on a PR).
+  it("the pnpm store is cached only after the scope decision and only when packages run (docs-only runs stay green)", () => {
+    const scope = steps.findIndex((s) => s.id === "scope");
+    const install = steps.findIndex((s) => /pnpm install/.test(s.run ?? ""));
+    expect(scope).toBeGreaterThanOrEqual(0);
+    expect(install).toBeGreaterThan(scope);
+    // setup-node's own `cache: pnpm` saves in its post step whatever the scope decided
+    const setupNode = steps.find((s) => s.uses?.startsWith("actions/setup-node@"));
+    expect(setupNode).toBeDefined();
+    expect(setupNode?.with?.cache).toBeUndefined();
+    // every cache of the pnpm store is a step of its own: after the scope, before the install,
+    // and skipped in mode=skip (a skipped step has no post step)
+    const caches = steps
+      .map((s, i) => ({ s, i }))
+      .filter(({ s }) => s.uses?.startsWith("actions/cache@") && /pnpm/.test(String(s.with?.key)));
+    expect(caches.length).toBe(1);
+    for (const { s, i } of caches) {
+      expect(i).toBeGreaterThan(scope);
+      expect(i).toBeLessThan(install);
+      // exactly this condition: `|| always()` would run the cache (and its post step) in skip mode
+      expect(s.if?.trim()).toBe("steps.scope.outputs.mode != 'skip'");
+      // the path is the one pnpm reports, read by a step of its own that is skipped the same way
+      expect(String(s.with?.path)).toBe("${{ steps.pnpmstore.outputs.path }}");
+      const store = steps.findIndex((x) => x.id === "pnpmstore");
+      expect(store).toBeGreaterThan(scope);
+      expect(store).toBeLessThan(i);
+      expect(steps[store]?.if?.trim()).toBe("steps.scope.outputs.mode != 'skip'");
+    }
+    // nothing before the scope step caches anything
+    for (const s of steps.slice(0, scope + 1)) {
+      expect(s.uses ?? "").not.toMatch(/^actions\/cache@/);
+      expect(s.with?.cache).toBeUndefined();
+    }
   });
 
   it("ESLint of the filtered mode gets its heap from the shell, not from pnpm (C1 on #469)", () => {
