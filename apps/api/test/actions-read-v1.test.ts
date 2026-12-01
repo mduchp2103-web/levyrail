@@ -14,6 +14,7 @@ import {
   costReservations,
   modelOperations,
   recordDispatchOutcome,
+  insertPolicyVersion,
   recordVerification,
   usageRecords,
   verificationResults,
@@ -694,5 +695,72 @@ describe("http_check evidence is typed (docs/lev-013/spec.md §5)", () => {
 
   it("a row that does not say what was expected has no typed evidence", () => {
     expect(verificationItem({ ...row, evidence: { ...stored, expected: null } }, "t")).toEqual([]);
+  });
+});
+
+describe("the policy of a receipt is what the propose transaction stored (review of #460)", () => {
+  const publish = (o: Org, document: Record<string, unknown>, hash: string) =>
+    withOrg(t.db, o.org, (tx) =>
+      insertPolicyVersion(tx, {
+        orgId: o.org,
+        document,
+        documentHash: hash,
+        createdByUserId: o.user,
+      }),
+    );
+  const HASH_A = "a".repeat(64);
+  const HASH_B = "b".repeat(64);
+
+  it("an ALLOW and a DENY name their rules; each tenant shows its own version 1 and document hash", async () => {
+    // Both orgs are at version 1, so a lookup by version alone would mix their documents.
+    await publish(
+      t.A,
+      {
+        schema: "levyrail.policy.v1",
+        default: "REQUIRE_APPROVAL",
+        rules: [{ id: "allow-cms", effect: "ALLOW", when: { action_type: ["cms.publish_post"] } }],
+      },
+      HASH_A,
+    );
+    await publish(
+      t.B,
+      {
+        schema: "levyrail.policy.v1",
+        default: "REQUIRE_APPROVAL",
+        rules: [{ id: "deny-cms", effect: "DENY", when: { action_type: ["cms.publish_post"] } }],
+      },
+      HASH_B,
+    );
+    const allowed = await propose(t.A, 0, "pa");
+    const denied = await propose(t.B, 0, "pb");
+    const a = await read(await t.humanKey(t.A), allowed.id);
+    const b = await read(await t.humanKey(t.B), denied.id);
+    expect(a.receipt.policy).toEqual({
+      version: 1,
+      decision: "ALLOW",
+      matched_rules: ["allow-cms"],
+      document_hash: HASH_A,
+    });
+    expect(a.receipt.authorization.status).toBe("AUTHORIZED");
+    expect(b.receipt.policy).toEqual({
+      version: 1,
+      decision: "DENY",
+      matched_rules: ["deny-cms"],
+      document_hash: HASH_B,
+    });
+    expect(b.receipt.authorization.status).toBe("DENIED");
+  });
+
+  it("a DENY that read no rule says its document was unreadable", async () => {
+    await publish(t.A, { schema: "not-a-policy" }, HASH_A);
+    const denied = await propose(t.A, 0, "pu");
+    const r = await read(await t.humanKey(t.A), denied.id);
+    expect(r.receipt.policy).toEqual({
+      version: 1,
+      decision: "DENY",
+      matched_rules: [],
+      document_hash: HASH_A,
+      reason: "policy_unreadable",
+    });
   });
 });
