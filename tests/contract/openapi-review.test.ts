@@ -133,6 +133,7 @@ describe("the open sets (spec §1.9): named by where they are, not by what the p
   it("are exactly these paths, and no other property is quietly opened", () => {
     expect([...new Set(marked.map((m) => m.path))].sort()).toEqual(
       [
+        "ActionReceiptV1.events[].actor.kind",
         "ActionReceiptV1.type",
         "ActionStatusV1.type",
         "CostLineV1.kind",

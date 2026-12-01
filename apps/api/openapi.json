@@ -6375,7 +6375,7 @@
                   "properties": {
                     "kind": {
                       "type": "string",
-                      "enum": ["user", "agent", "system"]
+                      "x-levyrail-open-set": true
                     },
                     "id": {
                       "anyOf": [

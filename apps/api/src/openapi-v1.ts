@@ -29,6 +29,7 @@ const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "ActionStatusV1.type",
   "ActionReceiptV1.type",
   "ActionReceiptV1.verification.results[].check",
+  "ActionReceiptV1.events[].actor.kind",
   "CostLineV1.kind",
   "MoneyAmountV1.basis",
   "PublicReceiptV1.type",
@@ -87,12 +88,14 @@ const open = (node: unknown, path: string): unknown => {
   return out;
 };
 /**
- * What an open set loses: its pattern and its const. What it keeps: that it is a string. An `enum`
- * is not stripped: no open set has one, and the day a contract gives one an enum the test of the
- * open sets fails, instead of the document quietly saying something the schema does not.
+ * What an open set loses: its enum, its pattern and its const. What it keeps: that it is a string.
+ * The server's own contract may stay closed (it fails closed on its own answer, a new value ships
+ * with the code that writes it); the document promises a client only a string, so a value added
+ * after the freeze is not a breaking change.
  */
 const asOpenSet = (prop: unknown): unknown => {
   const rest: Json = { ...(prop as Json) };
+  delete rest.enum;
   delete rest.pattern;
   delete rest.const;
   return { ...rest, "x-levyrail-open-set": true };
