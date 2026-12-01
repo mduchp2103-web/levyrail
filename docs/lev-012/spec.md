@@ -293,20 +293,64 @@ DEFINER`, granted to `levyrail_app`; the org is `app_current_org_id()` (never an
   are invisible to the runtime role. `kill_switch_covers(p_org, p_api_key)` (`SECURITY
 DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or null, and
   refuses an org the session cannot see — no reason, label or actor ever leaves it.
-- **Locks** (ADR-008 §2.5 as amended 30/11: row locks, never advisory locks).
-  `kill_switch_locks (scope_key text PRIMARY KEY)`: one row `global`, seeded by the migration,
-  and one row `org:<uuid>` per org, created on first use. **No grant to any runtime role**,
-  RLS on with no policy, no update or delete ever (append-only guard); only the functions below
-  touch it.
-  - `set_global_kill_switch` locks the `global` row `FOR UPDATE`; `set_kill_switch` (scopes
-    `org` and `api_key`) locks the org's row `FOR UPDATE`, creating it first with
-    `INSERT … ON CONFLICT DO NOTHING`.
-  - A guarded insert locks the `global` row, then the org's row (created the same way), both
-    `FOR SHARE`, **before** it reads the switches, and reads them with a fresh snapshot
-    (READ COMMITTED only; a guarded insert under REPEATABLE READ or SERIALIZABLE is refused).
-  - Order is always `global` then org, and a setter holds one row only, so there is no cycle.
-  - So once "on" has committed, no guarded insert that read "off" is still uncommitted; and no
-    session outside these functions can take, hold or see these locks.
+- **Locks** (ADR-008 §2.5 as amended 30/11 and 1/12: row locks, never advisory locks; a gate
+  row and a hold row per scope — founder decision on issue #278, 30/11 23:40, option b).
+  `kill_switch_locks (scope_key text PRIMARY KEY)`. Each scope has two rows: the **hold** row
+  (`global`, `org:<uuid>`) and the **gate** row (`global:gate`, `org:<uuid>:gate`). The two
+  `global` rows are seeded by a migration; an org's two rows are created on first use
+  (`INSERT … ON CONFLICT DO NOTHING`). **No grant to any runtime role**, RLS on with no policy,
+  no update or delete ever (append-only guard); only the functions below touch it.
+  - Why two rows: PostgreSQL does not queue row locks fairly. While a setter waits for
+    `FOR UPDATE` on a row that is held `FOR SHARE`, a later `FOR SHARE` is still granted at
+    once, so under overlapping dispatches "switch on" could wait for ever (measured on
+    PostgreSQL 16 and 17). Exclusive requests on one row do queue in order; the gate uses that.
+  - A **setter** (`set_global_kill_switch`: the `global` scope; `set_kill_switch`: the org's
+    scope, for both `org` and `api_key`) locks its scope's gate row `FOR UPDATE` and keeps it
+    to commit, then locks the hold row `FOR UPDATE`, then reads the state and writes.
+  - A **guarded insert** passes a scope like this: it locks the gate row `FOR UPDATE` inside
+    a subtransaction that is rolled back at once (the lock is released; the insert only
+    queued behind any setter that holds or waits for the gate), then locks the hold row
+    `FOR SHARE` and keeps it to commit. It passes `global` first, then its org, **before** it
+    reads the switches, and reads them with a fresh snapshot (READ COMMITTED only; a guarded
+    insert under REPEATABLE READ or SERIALIZABLE is refused).
+  - So: from the moment a setter holds its gate, **no new guarded insert of that scope gets
+    through**; the setter waits only for the inserts that already hold the hold row (short
+    transactions: the attempt is committed before the CMS call). Once "on" has committed, no
+    guarded insert that read "off" is still uncommitted. Guarded inserts do not block each
+    other beyond the instant at the gate.
+  - No cycle: a setter touches the rows of one scope only, gate then hold. A guarded insert
+    takes `global` then its org. It can wait while holding one lock only: the `global` hold
+    row, at its org's gate. The org setter it then waits behind waits only for inserts that
+    already hold the org's hold row, and those wait for nothing more.
+  - Scope of a wait: an org's setter delays guarded inserts of that org only; the global
+    setter delays every org's.
+  - **A setter's wait is bounded, and a setter that gives up has switched nothing** (C4's
+    review of this section). The code that calls a setter runs it in its own transaction with
+    an explicit `lock_timeout` (`LEVYRAIL_KILL_SWITCH_WAIT_MS`, default 20 000; never the
+    pool's default). While the setter waits, new guarded inserts of its scope are stopped at
+    the gate. If the wait ends first, PostgreSQL raises `lock_not_available` (SQLSTATE
+    `55P03`): the transaction is rolled back, **no row is written, the gate is released and
+    dispatch goes on** — the switch is still off. The caller is told exactly that (route:
+    `503 kill_switch_busy`, retryable, "not switched; try again"); it is never answered as
+    done, and nothing retries on its own. So a session that keeps a guarded-insert
+    transaction open can keep a switch from turning on for as long as it lives: the time limit
+    on runtime transactions (issue #435) is what ends such a session, and is **a condition of
+    S3b reaching production** (the limit on an idle transaction — 15 s for the runtime roles
+    in #435 — must be shorter than the wait, 20 s by default, so that the setter outlasts an
+    idle holder and at worst one retry succeeds).
+  - **Lock order of a guarded insert.** In its transaction: first the action's own lock
+    (`lockAction`, which already serialises everything that moves one action), then the kill
+    switch pass, and before the pass no row lock that another guarded insert could need.
+    Otherwise an insert holding a hold row and waiting for such a row, a second insert holding
+    that row and waiting at the gate, and a setter waiting for the first would form a cycle.
+    PostgreSQL would detect it and abort one of them — safe, because an aborted insert wrote
+    no attempt and so no CMS call follows (hard rule 5) — but it would surface as a sporadic
+    failure. The pass is taken in one place only (the attempt insert's check), never twice in
+    one transaction.
+  - No session outside these functions can take, hold or see these locks.
+  - Slices: S3a (0037) has the hold rows and the setters' exclusive lock on them; S3b adds
+    the gate rows (the key format check widens), the gate step in the setters and the guarded
+    insert, in its own migration.
 - `actions.api_key_id` (nullable, → `api_keys`, same org, immutable): the key that proposed
   the action, set from the credential by the propose code (A5/A6). Null on older rows, which
   only the `org` and `global` scopes cover.
@@ -336,16 +380,31 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    action and still returns `verify` and `reconcile` jobs and other orgs' dispatch jobs; an
    attempt insert for a covered action fails with `LRW01` and leaves no row; after "off" the
    job is claimed and the attempt is accepted.
-6. Race (real PostgreSQL, two connections): an attempt insert holding the shared row lock makes
-   "switch on" wait; after both commit, the attempt exists and was committed first. "Switch on"
-   holding the exclusive row lock makes the attempt insert wait and then fail. Never: "on"
+6. Race (real PostgreSQL, separate connections): an attempt insert holding the shared hold
+   lock makes "switch on" wait; after both commit, the attempt exists and was committed first.
+   "Switch on" holding its locks makes the attempt insert wait and then fail. Never: "on"
    committed before an attempt that read "off".
+   6b. Not starved (founder, 30/11 23:40): while an attempt insert A1 of org A is open and
+   "switch on" for A is waiting for it, a second attempt insert A2 of org A that starts
+   **after** the setter does not get through: it waits until the setter has committed and then
+   fails with `LRW01`; A1, which started **before**, was never blocked and its attempt was
+   committed first. The same with a stream of overlapping inserts: the setter commits as soon
+   as the inserts that were open when it arrived have ended.
+   6c. Scope of the wait: while A's setter waits, an attempt insert of org B gets through at
+   once; while the global setter waits, attempt inserts of A and of B both wait, and both fail
+   with `LRW01` after it commits. An `api_key` switch of A delays A's inserts only.
+   6d. A setter that gives up: an attempt insert keeps its transaction open longer than the
+   setter's `lock_timeout` → the setter fails with `55P03`, no `kill_switches` row exists, the
+   switch is still off, and a new attempt insert of that org gets through at once (the gate
+   was released). Never: an answer that says "on" while the switch is off. After the open
+   transaction has ended, the same setter call succeeds.
    6a. Locks cannot be taken from outside: `levyrail_app` and `levyrail_auth` cannot read, lock,
    insert, update or delete `kill_switch_locks`; a session that holds **any** advisory lock
    (every key, shared or exclusive, for the whole test) delays neither "switch on" nor a
-   guarded insert; a guarded insert under REPEATABLE READ is refused; the lock row of an org
-   that never had a switch is created by the first guarded insert, and two concurrent first
-   inserts both succeed.
+   guarded insert; a guarded insert under REPEATABLE READ is refused; the lock rows of an org
+   that never had a switch are created by the first guarded insert, and two concurrent first
+   inserts both succeed; a guarded insert leaves no lock on a gate row (a second session locks
+   the gate at once while the first is still open).
 7. Lease expiry under a switch: a dispatch job whose attempt exists and whose lease expires
    still becomes `UNKNOWN` with a `reconcile` job (rule 5 is not suspended by the switch).
 8. Worker, real loop and fake CMS, two tenants: switch on for A → within one poll interval A's
