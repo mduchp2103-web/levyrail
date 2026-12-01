@@ -324,9 +324,28 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     already hold the org's hold row, and those wait for nothing more.
   - Scope of a wait: an org's setter delays guarded inserts of that org only; the global
     setter delays every org's.
-  - A session that keeps a guarded-insert transaction open still makes a setter wait, but
-    from then on new dispatches of that scope are stopped (it fails safe). The time limit on
-    runtime transactions is issue #435.
+  - **A setter's wait is bounded, and a setter that gives up has switched nothing** (C4's
+    review of this section). The code that calls a setter runs it in its own transaction with
+    an explicit `lock_timeout` (`LEVYRAIL_KILL_SWITCH_WAIT_MS`, default 10 000; never the
+    pool's default). While the setter waits, new guarded inserts of its scope are stopped at
+    the gate. If the wait ends first, PostgreSQL raises `lock_not_available` (SQLSTATE
+    `55P03`): the transaction is rolled back, **no row is written, the gate is released and
+    dispatch goes on** — the switch is still off. The caller is told exactly that (route:
+    `503 kill_switch_busy`, retryable, "not switched; try again"); it is never answered as
+    done, and nothing retries on its own. So a session that keeps a guarded-insert
+    transaction open can keep a switch from turning on for as long as it lives: the time limit
+    on runtime transactions (issue #435) is what ends such a session, and is **a condition of
+    S3b reaching production** (the limit must be shorter than the wait, so that one retry
+    succeeds).
+  - **Lock order of a guarded insert.** In its transaction: first the action's own lock
+    (`lockAction`, which already serialises everything that moves one action), then the kill
+    switch pass, and before the pass no row lock that another guarded insert could need.
+    Otherwise an insert holding a hold row and waiting for such a row, a second insert holding
+    that row and waiting at the gate, and a setter waiting for the first would form a cycle.
+    PostgreSQL would detect it and abort one of them — safe, because an aborted insert wrote
+    no attempt and so no CMS call follows (hard rule 5) — but it would surface as a sporadic
+    failure. The pass is taken in one place only (the attempt insert's check), never twice in
+    one transaction.
   - No session outside these functions can take, hold or see these locks.
   - Slices: S3a (0037) has the hold rows and the setters' exclusive lock on them; S3b adds
     the gate rows (the key format check widens), the gate step in the setters and the guarded
@@ -373,6 +392,11 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    6c. Scope of the wait: while A's setter waits, an attempt insert of org B gets through at
    once; while the global setter waits, attempt inserts of A and of B both wait, and both fail
    with `LRW01` after it commits. An `api_key` switch of A delays A's inserts only.
+   6d. A setter that gives up: an attempt insert keeps its transaction open longer than the
+   setter's `lock_timeout` → the setter fails with `55P03`, no `kill_switches` row exists, the
+   switch is still off, and a new attempt insert of that org gets through at once (the gate
+   was released). Never: an answer that says "on" while the switch is off. After the open
+   transaction has ended, the same setter call succeeds.
    6a. Locks cannot be taken from outside: `levyrail_app` and `levyrail_auth` cannot read, lock,
    insert, update or delete `kill_switch_locks`; a session that holds **any** advisory lock
    (every key, shared or exclusive, for the whole test) delays neither "switch on" nor a
