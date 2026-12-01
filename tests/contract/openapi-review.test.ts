@@ -27,6 +27,7 @@ const byId = (id: string): { method: string; path: string; op: Obj & Operation }
 };
 const props = (name: string): Record<string, Obj> => (schemas[name]?.properties ?? {}) as never;
 const key = (o: { method: string; path: string }) => `${o.method} ${o.path}`;
+const id = (o: { op: unknown }): string => String((o.op as Obj).operationId);
 
 describe("the Problem component (blocking 1)", () => {
   const problem = schemas.Problem as Obj;
@@ -201,7 +202,8 @@ describe("who may call (blocking 3): the Kind column of §2 as security", () => 
       const cookie = security.some((a) => "sessionCookie" in a);
       const csrf = ((op.parameters ?? []) as Obj[]).find((p) => p.name === "X-CSRF-Token");
       const write = method !== "GET";
-      if (!(cookie && write)) {
+      // (`GET /v1/api-keys` is the one read that asks for it: ADR-005 §2.9, round 3 B2)
+      if (!((cookie && write) || path === "/v1/api-keys")) {
         expect(csrf, `${method} ${path} needs none`).toBeUndefined();
         continue;
       }
@@ -525,7 +527,11 @@ describe("what a 403 and a 503 say, per operation (second review, findings 7 and
       if (forbidden === undefined) continue;
       const writes = o.method.toLowerCase() !== "get";
       const takesCookie = !["agent", "none"].includes(String((o.op as Obj)["x-levyrail-kind"]));
-      expect(String(forbidden.description).includes("csrf_failed"), id).toBe(writes && takesCookie);
+      // (the one read that asks for the token: ADR-005 §2.9, `GET /v1/api-keys`)
+      const reads = id === "listApiKeys";
+      expect(String(forbidden.description).includes("csrf_failed"), id).toBe(
+        (writes && takesCookie) || reads,
+      );
       expect(String(forbidden.description), id).toContain("account_locked");
     }
   });
@@ -571,7 +577,10 @@ describe("the errors each operation names, one by one (second review, findings 1
         const r = (o.op.responses as Record<string, Obj>)[status];
         if (r === undefined) continue;
         const header = (r.headers as Record<string, Obj> | undefined)?.["Retry-After"];
-        expect(header?.required, `${key(o)} ${status}`).toBe(true);
+        // (`kill_switch_busy` names Retry-After when the route knows it: no promise before there is code)
+        expect(header?.required, `${key(o)} ${status}`).toBe(
+          id(o) !== "setKillSwitch" || status !== "503",
+        );
       }
   });
 
@@ -726,4 +735,54 @@ describe("round 2 of the review of the document", () => {
       expect(strictReached()).toEqual([]);
     },
   );
+});
+
+describe("round 3: the review of C1 on #448", () => {
+  const answer = (opId: string, status: string): Obj =>
+    (byId(opId).op.responses as Record<string, Obj>)[status] ?? {};
+
+  it("B1: a kill switch that is busy is a 503 kill_switch_busy, with an optional Retry-After", () => {
+    const busy = answer("setKillSwitch", "503");
+    expect(String(busy.description)).toContain("kill_switch_busy");
+    const header = (busy.headers as Record<string, Obj>)["Retry-After"] as Obj;
+    expect(header.required).not.toBe(true);
+    expect(spec).toContain("`kill_switch_busy`");
+  });
+
+  it("B2: listing the keys asks for the CSRF token, as the server does (ADR-005 §2.9)", () => {
+    const param = ((byId("listApiKeys").op.parameters ?? []) as Obj[]).find(
+      (p) => p.name === "X-CSRF-Token",
+    );
+    expect(param?.required).toBe(true);
+    expect(String(answer("listApiKeys", "403").description)).toContain("csrf_failed");
+    // and getSession, which the server does not ask it of, does not
+    expect(
+      ((byId("getSession").op.parameters ?? []) as Obj[]).some((p) => p.name === "X-CSRF-Token"),
+    ).toBe(false);
+  });
+
+  it("#457: a proposal can answer 409 policy_changed, and the spec has the code", () => {
+    expect(String(answer("proposeAction", "409").description)).toContain("policy_changed");
+    expect(spec).toMatch(/\| `policy_changed`\s*\| 409/);
+  });
+
+  it("N1: no scope that the document does not list is promised in the spec", () => {
+    expect(spec).not.toContain("usage\nscope belongs to LEV-008");
+    expect(spec).not.toMatch(/usage\s+scope belongs to LEV-008/);
+  });
+
+  it("N2: the kill-switch request says that a key scope needs an api_key_id", () => {
+    expect(String(props("SetKillSwitchRequest").api_key_id?.description)).toContain("api_key");
+  });
+
+  it("S2: the gate names the two operations and the schema they must answer", () => {
+    // red until C1 and C5 flip them (#351); skipped until the freeze file exists
+    const target = (opId: string): unknown =>
+      ((byId(opId).op.responses as Record<string, Obj>)["200"]?.content as Record<string, Obj>)?.[
+        "application/json"
+      ]?.schema;
+    if (!existsSync(frozenPath)) return;
+    expect(target("getAction")).toEqual({ $ref: "#/components/schemas/ActionStatusV1" });
+    expect(target("getActionReceipt")).toEqual({ $ref: "#/components/schemas/ActionReceiptV1" });
+  });
 });

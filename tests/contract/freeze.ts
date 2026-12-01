@@ -89,6 +89,25 @@ function compareSchema(w: Walk, f: unknown, c: unknown, mode: Mode, at: string):
     say(`format changed from ${String(fs.format)} to ${String(cs.format)}`);
   if (fs.pattern !== cs.pattern) say("pattern changed");
   if (JSON.stringify(fs.const) !== JSON.stringify(cs.const)) say("const changed");
+  // what a schema defaults to, and which names an object may have, are part of what a client reads
+  if (JSON.stringify(fs.default) !== JSON.stringify(cs.default)) say("default changed");
+  if (JSON.stringify(fs.propertyNames) !== JSON.stringify(cs.propertyNames))
+    say("propertyNames changed");
+  // `not` narrows what is accepted. An answer may exclude more values (a variant took them over:
+  // the fallback of a union, `x-levyrail-fallback`); nothing else about `not` may change.
+  if (JSON.stringify(fs.not) !== JSON.stringify(cs.not)) {
+    const fnot = asObj(fs.not);
+    const cnot = asObj(cs.not);
+    const grows =
+      mode === "response" &&
+      fs.not !== undefined &&
+      Object.keys(fnot).length === 1 &&
+      Object.keys(cnot).length === 1 &&
+      asList(fnot.enum).every((v) =>
+        asList(cnot.enum).some((x) => JSON.stringify(x) === JSON.stringify(v)),
+      );
+    if (!grows) say("not changed");
+  }
 
   const fe = asList(fs.enum);
   const ce = asList(cs.enum);

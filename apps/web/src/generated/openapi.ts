@@ -724,6 +724,7 @@ export interface components {
         SetKillSwitchRequest: {
             /** @enum {string} */
             scope: "org" | "api_key";
+            /** @description The key to switch. Required when `scope` is `api_key` (the server answers 400 validation_failed without it); absent or null when `scope` is `org`. */
             api_key_id?: string | null;
             /** @enum {string} */
             state: "on" | "off";
@@ -1741,7 +1742,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded or budget_blocked */
+            /** @description idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked or policy_changed (the org's policy changed while proposing: send it again) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2707,6 +2708,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            /** @description kill_switch_busy (the switch was not changed: the lock did not come in time; send the request again; `Retry-After` when the route knows it) */
+            503: {
+                headers: {
+                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
             default: {
                 headers: {
@@ -3071,7 +3083,10 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
             };
-            header?: never;
+            header: {
+                /** @description The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed. */
+                "X-CSRF-Token": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3104,7 +3119,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description session_required or account_locked */
+            /** @description csrf_failed, session_required or account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;

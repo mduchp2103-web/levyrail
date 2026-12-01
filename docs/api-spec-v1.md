@@ -82,7 +82,7 @@ A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden
 
 Delegated mode reuses these scopes (§4). Two more arrive with migration 0024 (ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
-usage scope belongs to LEV-008. The tax-era scopes (`quotes:*`,
+The tax-era scopes (`quotes:*`,
 `connectors:write`, `events:write`, `settings:write`) are not part of v1 and leave with the
 archive (LEV-005a).
 
@@ -200,6 +200,8 @@ adding an enum value; making an optional request field required; changing a type
 meaning of a status or of a field, or the set of status codes of an operation. There is no label
 for a PR that touches the contract after 8 December: the check below fails a forbidden change, and
 an allowed one needs nothing (founder, 30/11, issue #278 question 10).
+
+`internal` operations and variants are frozen like the rest: the freeze check does not look at the status, so a client that was built from the full document keeps working. `internal` only says that SDKs and templates do not use them (§0).
 
 The check reads who may call, too: a dropped way to authenticate (an alternative of `security`),
 a scope an alternative asks for that it did not, and a changed `x-levyrail-kind` or
@@ -734,7 +736,7 @@ account.
   → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
   for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
   read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
-  500 characters, under the rule of §4.7. An `api_key_id` that is unknown, or a key of another org,
+  500 characters, under the rule of §4.7. While the switch's lock is busy the setter waits for a bounded time; if it cannot take the lock the answer is `503 kill_switch_busy` and **nothing was changed** (docs/lev-012/spec.md §5.1). An `api_key_id` that is unknown, or a key of another org,
   is the generic `404 not_found` (§1.4: an id of another tenant is never told apart from none) —
   C1 confirms on the PR that merges this route.
 - `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": { "state", "since" },
@@ -853,21 +855,23 @@ no digit bound.
 Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added to `PROBLEMS`
 (C1) before the freeze. A code cannot be renamed after it.
 
-| Code                         | Status | Retryable | Meaning                                                       |
-| ---------------------------- | ------ | --------- | ------------------------------------------------------------- |
-| `unknown_action_type` ◇      | 422    | no        | No adapter is registered for `type`.                          |
-| `invalid_payload`            | 422    | no        | The payload breaks the canonical rules or its adapter schema. |
-| `invalid_policy`             | 422    | no        | A policy document breaks ADR-008 §2.3.                        |
-| `budget_unavailable`         | 422    | no        | No budget for the estimate's currency.                        |
-| `budget_exceeded` ◇          | 409    | no        | The hold does not fit the budget.                             |
-| `budget_blocked` ◇           | 409    | no        | The budget is blocked (for example after an overage).         |
-| `execution_mode_not_allowed` | 403    | no        | A customer key asked for `managed`.                           |
-| `kill_switch_active` ◇       | 403    | no        | A kill switch applies; the problem has a `scope` member.      |
-| `token_already_issued` ◇     | 409    | no        | The action already has its one token.                         |
-| `result_already_reported` ◇  | 409    | no        | The action's one report exists.                               |
-| `action_not_executable`      | 409    | no        | Token requested in a state that does not allow it.            |
-| `hold_not_startable`         | 409    | no        | The budget hold expired or its budget is blocked.             |
-| `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.     |
+| Code                         | Status | Retryable | Meaning                                                                                                                |
+| ---------------------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `unknown_action_type` ◇      | 422    | no        | No adapter is registered for `type`.                                                                                   |
+| `invalid_payload`            | 422    | no        | The payload breaks the canonical rules or its adapter schema.                                                          |
+| `invalid_policy`             | 422    | no        | A policy document breaks ADR-008 §2.3.                                                                                 |
+| `budget_unavailable`         | 422    | no        | No budget for the estimate's currency.                                                                                 |
+| `budget_exceeded` ◇          | 409    | no        | The hold does not fit the budget.                                                                                      |
+| `budget_blocked` ◇           | 409    | no        | The budget is blocked (for example after an overage).                                                                  |
+| `execution_mode_not_allowed` | 403    | no        | A customer key asked for `managed`.                                                                                    |
+| `kill_switch_active` ◇       | 403    | no        | A kill switch applies; the problem has a `scope` member.                                                               |
+| `policy_changed`             | 409    | yes       | The org's policy changed while the action was being proposed; send the request again (LEV-012, A6.2).                  |
+| `kill_switch_busy`           | 503    | yes       | The kill switch was **not** changed (its lock did not come in time); send the request again. `Retry-After` when known. |
+| `token_already_issued` ◇     | 409    | no        | The action already has its one token.                                                                                  |
+| `result_already_reported` ◇  | 409    | no        | The action's one report exists.                                                                                        |
+| `action_not_executable`      | 409    | no        | Token requested in a state that does not allow it.                                                                     |
+| `hold_not_startable`         | 409    | no        | The budget hold expired or its budget is blocked.                                                                      |
+| `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
 
 ### 4.11 The `http.request` payload (public contract)
 
@@ -949,7 +953,7 @@ A **session** is a cookie `__Host-levyrail_session` (`HttpOnly`, `Secure`, `Same
 hours, no renewal). It acts as a human key of its user's org with the scopes `actions:read`,
 `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`, plus the session-only
 routes below; the approver recorded is the session's user. Every request with a session cookie and
-a method other than `GET` or `HEAD` sends `X-CSRF-Token` (the `csrf_token` of sign-in); missing or
+a method other than `GET` or `HEAD` sends `X-CSRF-Token` (and `GET /v1/api-keys` too, §6.4) (the `csrf_token` of sign-in); missing or
 wrong is `403 csrf_failed`. A request with a cookie **and** an `Authorization` header is
 `400 ambiguous_credentials`. A locked org (ADR-005 §2.4) answers `403 account_locked` to every key
 and session.

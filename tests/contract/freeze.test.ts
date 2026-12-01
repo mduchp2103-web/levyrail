@@ -455,6 +455,25 @@ describe("scope alternatives and the audience (second review of the document, ro
   });
 });
 
+describe("what a schema excludes and defaults to (review of C1 on #448, S4)", () => {
+  it("refuses a request field that gains `not`, and one whose default or propertyNames change", () => {
+    expect(
+      broken(request(obj({ a: str })), request(obj({ a: { ...str, not: { enum: ["x"] } } }))),
+    ).toHaveLength(1);
+    const lim = (d: number): S => obj({ limit: { type: "integer", default: d } });
+    expect(broken(request(lim(25)), request(lim(10)))).toHaveLength(1);
+    expect(broken(request(lim(25)), request(lim(25)))).toEqual([]);
+    const names = (p: string): S => ({ type: "object", propertyNames: { pattern: p } });
+    expect(broken(response(names("^a")), response(names("^b")))).toHaveLength(1);
+  });
+
+  it("allows an answer to exclude more values (a variant took them over), and no fewer", () => {
+    const ex = (...v: string[]): S => obj({ a: { ...str, not: { enum: v } } });
+    expect(broken(response(ex("x")), response(ex("x", "y")))).toEqual([]);
+    expect(broken(response(ex("x", "y")), response(ex("x")))).toHaveLength(1);
+  });
+});
+
 describe("a response union with a fallback (review of the OpenAPI document, finding 1)", () => {
   const fallback = obj({ check: str }, [], { "x-levyrail-fallback": true });
   const a = obj({ check: str, a: str });

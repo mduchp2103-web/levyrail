@@ -544,7 +544,7 @@
             }
           },
           "409": {
-            "description": "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded or budget_blocked",
+            "description": "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked or policy_changed (the org's policy changed while proposing: send it again)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2276,6 +2276,26 @@
               }
             }
           },
+          "503": {
+            "description": "kill_switch_busy (the switch was not changed: the lock did not come in time; send the request again; `Retry-After` when the route knows it)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
           "default": {
             "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
             "content": {
@@ -2853,6 +2873,15 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9_-]{1,512}$"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2887,7 +2916,7 @@
             }
           },
           "403": {
-            "description": "session_required or account_locked",
+            "description": "csrf_failed, session_required or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4843,6 +4872,7 @@
             "enum": ["org", "api_key"]
           },
           "api_key_id": {
+            "description": "The key to switch. Required when `scope` is `api_key` (the server answers 400 validation_failed without it); absent or null when `scope` is `org`.",
             "anyOf": [
               {
                 "type": "string",

@@ -376,6 +376,10 @@ interface Def {
   /** The body may be left out (every member of it is optional). */
   readonly optionalBody?: boolean;
   readonly idempotent?: boolean;
+  /** A read that asks for the CSRF token all the same (ADR-005 §2.9: every call on the API keys). */
+  readonly csrfOnRead?: boolean;
+  /** `Retry-After` of a 503 is named but not promised (no code sets it yet). */
+  readonly retryAfterOptional?: boolean;
   /** A kill switch stops this operation (`403 kill_switch_active`, spec §4.6). */
   readonly killSwitch?: boolean;
   /** Success answers: status, description, response component or variants (none: no body). */
@@ -419,7 +423,7 @@ const operation = (d: Def): Json => {
     ...(d.params ?? []),
     ...(d.query === undefined ? [] : queryParams(d.query)),
     ...(d.idempotent === true ? [idempotencyKey] : []),
-    ...(cookie && write ? [csrfToken(d.credential === "session")] : []),
+    ...(cookie && (write || d.csrfOnRead === true) ? [csrfToken(d.credential === "session")] : []),
   ];
   const hasQuery = d.query !== undefined || (d.params ?? []).some((p) => p.in === "query");
   const responses: Record<string, unknown> = {};
@@ -448,7 +452,7 @@ const operation = (d: Def): Json => {
     // (spec §4.6); a CSRF token is asked for a write made with the cookie (spec §6.1).
     responses["403"] = problem(
       d.credential === "session"
-        ? `${write ? "csrf_failed, " : ""}session_required or account_locked`
+        ? `${write || d.csrfOnRead === true ? "csrf_failed, " : ""}session_required or account_locked`
         : `forbidden_scope, wrong_principal_kind, account_locked${
             d.killSwitch === true ? " or kill_switch_active" : ""
           }${cookie && write ? " (also csrf_failed, with a cookie)" : ""}`,
@@ -464,7 +468,12 @@ const operation = (d: Def): Json => {
       code === "429"
         ? RETRY_HEADERS
         : code === "503"
-          ? { "Retry-After": RETRY_HEADERS["Retry-After"] }
+          ? {
+              "Retry-After":
+                d.retryAfterOptional === true
+                  ? { ...RETRY_HEADERS["Retry-After"], required: false }
+                  : RETRY_HEADERS["Retry-After"],
+            }
           : undefined,
     );
   responses.default = problem(
@@ -550,7 +559,7 @@ const DEFS: readonly Def[] = [
       "403":
         "forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked",
       "409":
-        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded or budget_blocked",
+        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked or policy_changed (the org's policy changed while proposing: send it again)",
       "422": "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
@@ -710,7 +719,12 @@ const DEFS: readonly Def[] = [
     scope: "kill_switch:write",
     request: "SetKillSwitchRequest",
     ok: [["201", "Recorded", "KillSwitchRecord"]],
-    errors: { "404": "not_found (generic body: `api_key_id` unknown, or a key of another org)" },
+    retryAfterOptional: true,
+    errors: {
+      "404": "not_found (generic body: `api_key_id` unknown, or a key of another org)",
+      "503":
+        "kill_switch_busy (the switch was not changed: the lock did not come in time; send the request again; `Retry-After` when the route knows it)",
+    },
   },
   {
     method: "get",
@@ -790,6 +804,7 @@ const DEFS: readonly Def[] = [
     summary: "The org's API keys, never a secret (spec §6.4)",
     credential: "session",
     audience: "dashboard",
+    csrfOnRead: true,
     query: "ListApiKeysQuery",
     ok: [["200", "A page of keys", "ListApiKeysResponse"]],
   },
