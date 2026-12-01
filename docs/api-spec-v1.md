@@ -252,8 +252,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4, proposal)  |
 | `GET /v1/policy`                                | any     | `actions:read`      | `planned`     | C1 · ADR-008 (§4.5, proposal)       |
 | `POST /v1/policy/versions`                      | human   | `policies:write`    | `planned`     | C1 · ADR-008 §2.1 (§4.5, proposal)  |
-| `GET /v1/kill-switch`                           | any     | `actions:read`      | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
-| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `planned`     | C1 · ADR-008 §2.5 (§4.6, proposal)  |
+| `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6, proposal)  |
+| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6, proposal)  |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `planned`     | C2 · ADR-005 §2.10 (§6.5)           |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
@@ -733,7 +733,7 @@ account.
 
 - `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
   `{ "scope": "org" | "api_key", "api_key_id"?: uuid | null, "state": "on" | "off", "reason": string }`
-  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }`. `api_key_id` is required
+  → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }` (the row that was written). Switching `off` a switch that was never set stores nothing: the answer is `200` with the same body (what was asked, `occurred_at` the server's time), so a client reads the state it sent and never mistakes it for a stored row. `api_key_id` is required
   for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
   read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
   500 characters, under the rule of §4.7. While the switch's lock is busy the setter waits for a bounded time; if it cannot take the lock the answer is `503 kill_switch_busy` and **nothing was changed** (docs/lev-012/spec.md §5.1). An `api_key_id` that is unknown, or a key of another org,

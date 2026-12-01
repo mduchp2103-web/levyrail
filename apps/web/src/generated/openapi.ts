@@ -2651,6 +2651,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Nothing stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KillSwitchRecord"];
+                };
+            };
             /** @description Recorded */
             201: {
                 headers: {
