@@ -46,19 +46,21 @@ async function propose(o: Org, key: string, tag: string) {
 const keyOf = async (id: string) =>
   (await t.db.select({ k: actions.apiKeyId }).from(actions).where(eq(actions.id, id)))[0]?.k;
 
-it("each action stores the key that proposed it, from the credential: another agent's key is its own", async () => {
-  const [a1, a2, b1] = [
+it("each action stores the key that proposed it, from the credential: two keys of one agent, and another tenant's", async () => {
+  // Two keys of the same agent: a route that stored "the agent's key" from a lookup would confuse them.
+  const [a1, a1b, a2, b1] = [
+    await t.agentKey(t.A),
     await t.agentKey(t.A),
     await t.agentKey(t.A, t.A.agent2),
     await t.agentKey(t.B),
   ];
-  const [x, y, z] = [
+  const ids = [
     await propose(t.A, a1, "1"),
-    await propose(t.A, a2, "2"),
-    await propose(t.B, b1, "3"),
+    await propose(t.A, a1b, "2"),
+    await propose(t.A, a2, "3"),
+    await propose(t.B, b1, "4"),
   ];
-  expect(await keyOf(x)).toBe(await idOf(a1));
-  expect(await keyOf(y)).toBe(await idOf(a2));
-  expect(await keyOf(z)).toBe(await idOf(b1));
-  expect(new Set([await keyOf(x), await keyOf(y), await keyOf(z)]).size).toBe(3);
+  const stored = await Promise.all(ids.map((id) => keyOf(id)));
+  expect(stored).toEqual(await Promise.all([a1, a1b, a2, b1].map((k) => idOf(k))));
+  expect(new Set(stored).size).toBe(4);
 });
