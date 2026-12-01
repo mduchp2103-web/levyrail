@@ -2,7 +2,6 @@
 // 8). Two tenants, one site each, the real loop and an in-memory CMS: the switch of A stops A's
 // writes and B's go on; "off" lets A's action through once. A switch that comes on after the claim
 // (the race window) ends the dispatch as "paused": no attempt row, no write, nothing recorded.
-import type { CmsSiteRef } from "@levyrail/contracts";
 import {
   type Db,
   claimJobs,
@@ -55,10 +54,7 @@ describePg("kill switch and the worker (real Postgres)", () => {
 
   const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
   const deps = (now: Date = at(60)): WorkerDeps => {
-    const cms = siteCms(
-      envCredentialResolver({ LEVYRAIL_CRED_WP_DEMO: "tech:pw" }),
-      (_s: CmsSiteRef) => memory,
-    );
+    const cms = siteCms(envCredentialResolver({ LEVYRAIL_CRED_WP_DEMO: "tech:pw" }), () => memory);
     return { db: app, reader: cms, writer: cms, now: () => now };
   };
   const settings = { leaseSeconds: 60, pollMs: 5, batch: 10 };
@@ -133,7 +129,9 @@ describePg("kill switch and the worker (real Postgres)", () => {
     await runLoop(deps(), settings, first.stop.signal, first.wait);
     // B went through; A's job was never handed out (a few more polls to be sure).
     const idle = new AbortController();
-    setTimeout(() => idle.abort(), 150);
+    setTimeout(() => {
+      idle.abort();
+    }, 150);
     const polled = await runLoop(deps(), settings, idle.signal);
     expect(polled.jobs).toBe(0);
     expect(memory.writes).toBe(1);
