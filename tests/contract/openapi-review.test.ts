@@ -725,8 +725,10 @@ describe("round 2 of the review of the document", () => {
       .map((o) => String(o.op.operationId))
       .sort();
 
+  // "and no more": a third read becoming strict is a new finding. The two of #351 may leave the
+  // list (the flip); the exact empty list is the gate below.
   it("knows which implemented reads still answer a strict schema (#351), and no more", () => {
-    expect(strictReached()).toEqual(["getAction", "getActionReceipt"]);
+    expect(["getAction", "getActionReceipt"]).toEqual(expect.arrayContaining(strictReached()));
   });
 
   it.skipIf(!existsSync(frozenPath))(
