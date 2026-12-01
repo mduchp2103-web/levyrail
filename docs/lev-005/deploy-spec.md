@@ -136,10 +136,23 @@ signal into a failed cron run:
 
 - `infra/alerts/rules.json` lists each rule: source, threshold, severity, `enabled`.
 - `infra/alerts/probe.ts` fetches `GET /ready` and `GET /health` of `LEVYRAIL_PROBE_API_URL` and
-  evaluates the rules; exit code 1 and a one-line reason (no tenant data, no URL with secrets) when
-  a rule is breached.
-- **Now:** API answers `200` within 2 s; `/ready` not older than 3 polls on worker heartbeat
-  (`worker.heartbeat_age_ms`, LEV-005 §1.6).
+  evaluates the rules; exit code 1 when a rule is breached, printing only rule ids and fixed
+  messages (no tenant data, no URL with secrets). `LEVYRAIL_PROBE_API_URL` is an origin only.
+- **Now:** API answers `200` within 2 s; the worker heartbeat in `/ready`
+  (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
+  claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
+  would alert on a healthy, busy worker. A healthy run prints which rules are **not watched**
+  (`probe ok (4 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
+  `rules.json` is validated at every run (known operator, boolean `enabled`, an enabled rule only on
+  what the probe can observe) and a bad file fails the run.
+  `/health` counts only with the API's own body `{"status":"ok"}` (a 200 page of a proxy or of a
+  suspended service is a breach). A breach is looked at once more 10 s later (both requests are
+  read-only) and only a breach seen twice fails the run, so a restart during a deploy does not page.
+  Every breached enabled rule fails the run whatever its `severity`: Render notifies on a failed
+  run, never on a printed line, so `severity` only tells the reader how urgent the line is. Limit:
+  a worker down for less than 2 minutes is not caught by this probe (the threshold is above the
+  60 s lease on purpose). The retry also means a service that fails about every other look can
+  pass a run; the cron's 5-minute rhythm is what catches a persistent fault.
 - **Not yet possible without code in another area** (rules exist with `enabled: false` and a
   `needs:` field; each has an issue):
   - 5xx rate of real traffic → C2 (a counter on `/ready`, or Render log streams, which need the

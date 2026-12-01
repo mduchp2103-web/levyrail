@@ -52,6 +52,11 @@ BEGIN
     RAISE EXCEPTION 'kill switch: an operator label is required: 1 to 200 characters, not blank, no API key or long token'
       USING ERRCODE = 'check_violation';
   END IF;
+  IF public.kill_switch_passed() THEN
+    -- Its hold row against a setter's gate is the cycle the single pass avoids (review of #496, F2).
+    RAISE EXCEPTION 'kill switch: a switch is not set in a transaction that made a guarded insert'
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'kill switch: a switch is set under READ COMMITTED only'
       USING ERRCODE = 'invalid_parameter_value';
@@ -118,8 +123,20 @@ $$;
 -- One pass per transaction (spec §5.1): a transaction that holds a hold row and came to a gate
 -- again could wait there for a setter that waits for it — PostgreSQL would break the cycle by
 -- aborting one of the two, possibly the setter. A second pass is refused instead. The mark is a
--- transaction-local setting (undone with a rolled-back savepoint); a session that sets it
--- itself only has its own guarded inserts refused.
+-- shared advisory lock of the transaction, keyed by the transaction's own id: a session cannot
+-- release it (a transaction-level advisory lock goes with the transaction, or with the savepoint
+-- that took it), cannot reset it as it could a setting (review of #496, F2), and cannot block
+-- another session's pass (a shared lock, never waited for; another transaction's key is not
+-- known to it). A session that takes this lock itself only has its own passes refused.
+CREATE FUNCTION kill_switch_passed() RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_locks l
+    WHERE l.locktype = 'advisory' AND l.pid = pg_catalog.pg_backend_pid() AND l.granted
+      AND l.objsubid = 2 AND l.classid::bigint = 1279347760
+      AND l.objid::bigint = (pg_catalog.hashtext(pg_catalog.pg_current_xact_id()::text)::bigint & 4294967295));
+$$;
+--> statement-breakpoint
 CREATE FUNCTION kill_switch_pass(p_org uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -132,7 +149,7 @@ BEGIN
     RAISE EXCEPTION 'kill switch: a guarded insert runs under READ COMMITTED only'
       USING ERRCODE = 'invalid_parameter_value';
   END IF;
-  IF current_setting('levyrail.kill_switch_passed', true) = 'on' THEN
+  IF public.kill_switch_passed() THEN
     RAISE EXCEPTION 'kill switch: one guarded insert per transaction'
       USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;
@@ -140,11 +157,14 @@ BEGIN
   INSERT INTO public.kill_switch_locks (scope_key) VALUES (org_key) ON CONFLICT DO NOTHING;
   INSERT INTO public.kill_switch_gates (scope_key) VALUES (org_key) ON CONFLICT DO NOTHING;
   PERFORM public.kill_switch_pass_scope(org_key);
-  PERFORM set_config('levyrail.kill_switch_passed', 'on', true);
+  -- The mark. The result is not read: if the key is held exclusively by another session (it
+  -- cannot know this transaction's id), the pass still stands, only a later one goes unmarked.
+  PERFORM pg_catalog.pg_try_advisory_xact_lock_shared(1279347760,
+    pg_catalog.hashtext(pg_catalog.pg_current_xact_id()::text));
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION kill_switch_pass_scope(text), kill_switch_pass(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION kill_switch_pass_scope(text), kill_switch_pass(uuid), kill_switch_passed() FROM PUBLIC;
 --> statement-breakpoint
 -- The insert of an attempt row (0013, 0024), now a guarded insert. Lock order (spec §5.1): the
 -- action's own row first — the dispatch code already holds the action's lock and has just
@@ -217,11 +237,16 @@ DECLARE
 BEGIN
   PERFORM set_config('levyrail.job_change', 'on', true);
   IF 'dispatch' = ANY(p_kinds) THEN
+    -- SKIP LOCKED: a job row another transaction holds (a worker inside its attempt) is left for
+    -- the next call; claim_jobs never waits for a row lock (review of #496, F1).
     UPDATE public.jobs x SET status = 'queued', lease_until = NULL, claim_token = NULL
-      WHERE x.kind = 'dispatch' AND x.status = 'claimed' AND x.lease_until <= p_now
-        AND NOT EXISTS (SELECT 1 FROM public.publish_attempts pa WHERE pa.action_id = x.action_id)
-        AND public.kill_switch_covering(x.org_id,
-              (SELECT act.api_key_id FROM public.actions act WHERE act.id = x.action_id)) IS NOT NULL;
+      WHERE x.id IN (
+        SELECT y.id FROM public.jobs y
+        WHERE y.kind = 'dispatch' AND y.status = 'claimed' AND y.lease_until <= p_now
+          AND NOT EXISTS (SELECT 1 FROM public.publish_attempts pa WHERE pa.action_id = y.action_id)
+          AND public.kill_switch_covering(y.org_id,
+                (SELECT act.api_key_id FROM public.actions act WHERE act.id = y.action_id)) IS NOT NULL
+        FOR UPDATE OF y SKIP LOCKED);
   END IF;
   FOR j IN
     SELECT * FROM public.jobs x

@@ -489,4 +489,74 @@ describePg("kill switch: managed dispatch stops (0039, real Postgres)", () => {
       await set("A", "off");
     }
   });
+
+  it("7b. claim_jobs never waits for a job row another transaction holds (review of #496, F1)", async () => {
+    const paused = await queued("A");
+    expect(await claimed(later(1000), [paused])).toEqual([["dispatch"]]);
+    await set("A", "on");
+    try {
+      const other = await queued("B");
+      // A worker transaction still holds the row of the covered job whose lease has expired.
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let started!: () => void;
+      const ready = new Promise<void>((r) => (started = r));
+      const holder = pgx.admin.transaction(async (tx) => {
+        await tx.execute(
+          sql`select 1 from ${jobs} where action_id = ${paused.id}::uuid and kind = 'dispatch' for update`,
+        );
+        started();
+        await gate;
+      });
+      holder.catch(() => undefined);
+      await ready;
+      try {
+        // Under a lock_timeout: waiting for the held row would fail the call.
+        const got = await soon(
+          app.transaction(async (tx) => {
+            await tx.execute(sql`select set_config('lock_timeout', '300', true)`);
+            return claimJobs(tx, later(300_000), 60, 200, ["dispatch"]);
+          }),
+        );
+        expect(got.filter((j) => j.actionId === other.id).map((j) => j.kind)).toEqual(["dispatch"]);
+        expect(got.filter((j) => j.actionId === paused.id)).toEqual([]);
+      } finally {
+        release();
+        await holder;
+      }
+    } finally {
+      await set("A", "off");
+    }
+  });
+
+  it("6e. the one-pass mark cannot be reset by the session, and a setter refuses a transaction that passed (review of #496, F2)", async () => {
+    const [first, second] = [await queued("A"), await queued("A")];
+    // The session resets the setting that used to be the mark: the second insert is still refused.
+    await expectDbError(
+      withOrg(app, ten.A.org, async (tx) => {
+        await attemptIn(tx, first);
+        await tx.execute(sql`select set_config('levyrail.kill_switch_passed', 'off', true)`);
+        await attemptIn(tx, second);
+      }),
+      /one guarded insert per transaction/,
+    );
+    expect([await attemptsOf(first), await attemptsOf(second)]).toEqual([0, 0]);
+    // A transaction that made a guarded insert does not set a switch: its hold row against a
+    // setter's gate is the cycle the single pass avoids.
+    await expectDbError(
+      withOrg(app, ten.A.org, async (tx) => {
+        await attemptIn(tx, first);
+        await tx.execute(setSql("A", "on", null));
+      }),
+      /not set in a transaction that made a guarded insert/,
+    );
+    expect(await attemptsOf(first)).toBe(0);
+    expect(
+      (
+        await one<{ c: string | null }>(
+          sql`select kill_switch_covering(${ten.A.org}::uuid, null) as c`,
+        )
+      )?.c ?? null,
+    ).toBeNull();
+  });
 });
