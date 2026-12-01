@@ -1,0 +1,33 @@
+import { useMemo } from "react";
+import { App, type AppProps } from "./App.js";
+import { createApiClient } from "./api.js";
+import { PublicReceiptPage } from "./PublicReceipt.js";
+import { usePath } from "./router.js";
+
+/**
+ * Entry of the page. `/r/<public id>` is the public receipt: it is for signed-out readers, so the
+ * signed-in app is not mounted there at all and no session is asked for (dashboard-screens.md).
+ */
+const NOT_PUBLIC = "Not found. This receipt does not exist or is not public.";
+
+export function Root({ client, humanCheck }: AppProps) {
+  const path = usePath();
+  const api = useMemo(() => client ?? createApiClient(), [client]);
+  // The public page is for readers without a credential: its own requests carry no cookie.
+  const anonymous = useMemo(
+    () => client ?? createApiClient((url, init) => fetch(url, { ...init, credentials: "omit" })),
+    [client],
+  );
+  if (path === "/r" || path.startsWith("/r/")) {
+    // Exactly one segment is a public id; anything else under /r/ is the same 404.
+    const encoded = /^\/r\/([^/]+)$/.exec(path)?.[1];
+    try {
+      if (encoded !== undefined)
+        return <PublicReceiptPage client={anonymous} publicId={decodeURIComponent(encoded)} />;
+    } catch {
+      // A malformed escape is not an id.
+    }
+    return <p role="alert">{NOT_PUBLIC}</p>;
+  }
+  return <App client={api} {...(humanCheck === undefined ? {} : { humanCheck })} />;
+}
