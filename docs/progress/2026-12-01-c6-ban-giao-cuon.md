@@ -1,4 +1,4 @@
-# Bàn giao cuộn – C6 Reviewer 2 – cập nhật 1/12 02:15 UTC (03:15 Warsaw)
+# Bàn giao cuộn – C6 Reviewer 2 – cập nhật 1/12 06:55 UTC (07:55 Warsaw)
 
 File ghi đè mỗi ~4 giờ hoặc ở ngưỡng ngữ cảnh (founder #278, 1/12 00:00, 03:00, 03:05). Đủ để một
 phiên C6 mới làm tiếp không cần lịch sử chat. Đọc kèm: `CLAUDE.md` (luật 14, 15),
@@ -36,6 +36,20 @@ founder 1/12 03:05 ("LUẬT CHUNG ĐÊM NAY") trở xuống.
 
 **PR của C6:** **#471** (LEV-018, `tests/e2e`: bước đăng nhập đọc magic link qua outbox) — head
 `4388b1d`, CI xanh, **chờ C1**. Merge commit khi có "[C1] No blocking".
+
+## 2b. Từ 02:15 tới 06:55 UTC
+
+| PR   | Tác giả | Kết quả C6                                                                                                                                                                                                                      |
+| ---- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #448 | C3      | Đọc lại sau review C1: 8/9 finding đã sửa đúng; **B3 (sửa assertion tiền, luật 9) chờ founder**; CI đỏ lúc đó chỉ do OOM lint. Head nay `07d3410` (merge `main`)                                                                |
+| #477 | C7      | No blocking `a8f7140` (sửa test được phép founder 03:12, đột biến đỏ); escapes ở #481 (đã merge). Chờ #482 rồi CI xanh                                                                                                          |
+| #482 | C7      | **No blocking `400a798`** (`ci.yml` filtered: `DATABASE_URL` cho test + ESLint gọi thẳng binary 8 GB; đúng phạm vi founder đã duyệt; test workflow đỏ trên `main`, xanh trên head). Chặn #434, #450, #456, #477 → C7 merge ngay |
+| #483 | C5      | No blocking `6199d69` (thêm mẫu Anthropic vào quét bundle)                                                                                                                                                                      |
+| #472 | C5      | No blocking `0c62784` (dev fake chỉ khi `import.meta.env.DEV`; đột biến bỏ cổng → `bundle-fakes` đỏ)                                                                                                                            |
+
+C6 tìm ra lỗi `ci.yml` filtered thiếu `DATABASE_URL` (báo #278, sửa ở #482). C4 chạm 75% lúc 02:33
+UTC: founder 07:15 giao C6 cổng `core` cho C7 trước mọi review khác; PR `core` của C1/C3 chờ quá 1 giờ
+thì C6 nhận. #471 (PR e2e của C6) vẫn chờ C1.
 
 ## 3. Việc mở
 
