@@ -747,13 +747,18 @@ export const ActionReceiptV1 = z
       if (!["AUTHORIZED", "INVALIDATED", "CANCELLED", "EXPIRED"].includes(authz))
         fail(["execution", "status"], "an action is queued while authorized, or withdrawn after");
     }
-    // Nothing is held for an action that was refused or withdrawn before it ran (hard rule 7).
+    // Nothing is held for an action that was refused or withdrawn before it ran (hard rule 7). The
+    // rule is about the action's own hold (ADR-007 §2.6): a line of another kind (the workflow's
+    // generation, ADR-004b §5) is held or not on its own account, whatever this action did.
     if (
       ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"].includes(authz) &&
       (exec === "NOT_STARTED" || exec === "QUEUED")
     )
       r.cost.lines.forEach((line, i) => {
-        if (line.cost_status === "RESERVED" || line.cost_status === "PENDING")
+        if (
+          line.kind === "action" &&
+          (line.cost_status === "RESERVED" || line.cost_status === "PENDING")
+        )
           fail(
             ["cost", "lines", i, "cost_status"],
             "nothing is held for an action that did not run",
