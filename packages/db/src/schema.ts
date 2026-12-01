@@ -1774,10 +1774,11 @@ export const killSwitches = pgTable(
 );
 
 /**
- * The rows the kill switch locks (ADR-008 §2.5 as amended 30/11): `global`, and `org:<uuid>` per
- * org, created on first use. A setter locks its row FOR UPDATE; a guarded insert locks `global`
- * then its org's row FOR SHARE. No runtime role has any privilege here, so no session outside
- * the owner's functions can take, hold or see these locks. Rows are never changed or removed.
+ * The hold rows of the kill switch (ADR-008 §2.5 as amended 30/11 and 1/12): `global`, and
+ * `org:<uuid>` per org, created on first use. A setter locks its row FOR UPDATE to commit; a
+ * guarded insert keeps `global`, then its org's row, FOR SHARE. Each has a gate row in
+ * `kill_switch_gates`. No runtime role has any privilege here, so no session outside the
+ * owner's functions can take, hold or see these locks. Rows are never changed or removed.
  */
 export const killSwitchLocks = pgTable(
   "kill_switch_locks",
@@ -1785,6 +1786,25 @@ export const killSwitchLocks = pgTable(
   (t) => [
     check(
       "kill_switch_locks_scope_key_format",
+      sql`${t.scopeKey} = 'global' OR ${t.scopeKey} ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'`,
+    ),
+  ],
+);
+
+/**
+ * The gate rows of the kill switch, one per hold row of `kill_switch_locks` (migration 0039).
+ * PostgreSQL grants a new FOR SHARE while a FOR UPDATE is waiting, so with the hold row alone
+ * a setter could be starved. A setter locks its gate FOR UPDATE and keeps it to commit; a
+ * guarded insert locks the gate FOR UPDATE and releases it at once, so it queues behind a
+ * waiting setter. Same rules as the hold rows: no privilege for any runtime role, never
+ * changed or removed.
+ */
+export const killSwitchGates = pgTable(
+  "kill_switch_gates",
+  { scopeKey: text("scope_key").primaryKey() },
+  (t) => [
+    check(
+      "kill_switch_gates_scope_key_format",
       sql`${t.scopeKey} = 'global' OR ${t.scopeKey} ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'`,
     ),
   ],
