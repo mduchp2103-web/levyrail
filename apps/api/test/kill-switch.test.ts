@@ -60,6 +60,24 @@ async function agentKeyId(o: Org): Promise<string> {
   return row.id;
 }
 
+// The agency above A holds no key of A: its person gets the generic 404 for A's key, and sees
+// none of A's keys in its own status (review of #527, 7).
+describe("an agency above a client", () => {
+  it("cannot target the client's key, and the key stays on", async () => {
+    const keyOfA = await agentKeyId(t.A);
+    const res = await call(app, "POST", "/v1/kill-switch", await person(t.P), {
+      scope: "api_key",
+      api_key_id: keyOfA,
+      state: "on",
+      reason: "not mine",
+    });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual(GENERIC_NOT_FOUND);
+    expect((await status(await person(t.A))).api_keys).toEqual([]);
+    expect((await status(await person(t.P))).api_keys).toEqual([]);
+  });
+});
+
 describe("who may use it", () => {
   it("no credential is 401; an agent key and a person without the scope are 403 on POST; any key reads", async () => {
     const noCredential = await app.request("/v1/kill-switch", { method: "GET" });

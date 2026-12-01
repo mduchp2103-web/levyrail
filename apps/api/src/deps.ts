@@ -40,7 +40,7 @@ export interface ApiDeps {
   readonly readyCacheMs?: number;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
-  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS; default 20 000, held below the request budget). */
+  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up: not yet wired, C2; when absent the route waits request budget − 2 s, 8 s at the 10 s default; docs/lev-012/spec.md §5.1). */
   readonly killSwitchWaitMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
   /**

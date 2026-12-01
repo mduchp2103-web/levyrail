@@ -92,7 +92,10 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e instanceof KillSwitchInvalid)
         return problemResponse(c, "validation_failed", { detail: "the reason is refused" });
       // An unknown key and another org's key are the same generic 404 (§1.4).
-      if (e instanceof ActionError && e.code === "not_found") return notFound();
+      // (A user who is not of the org cannot be a credential's user; the database says so anyway
+      // and the answer is the same generic 404 as in actions.ts, never a 500.)
+      if (e instanceof ActionError && (e.code === "not_found" || e.code === "forbidden"))
+        return notFound();
       throw e;
     }
   });
