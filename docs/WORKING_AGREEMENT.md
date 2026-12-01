@@ -1,4 +1,4 @@
-# Levyrail – Quy tắc làm việc chung (v3.3: bảy phiên Claude và Codex)
+# Levyrail – Quy tắc làm việc chung (v3.4: bảy phiên Claude và Codex; Brief 34f)
 
 **Bản v3 (Brief 34, founder duyệt 29/11/2026); v3.2: Brief 34c (founder chốt 29/11/2026 23:10) thay mọi chỉ dẫn trước về review, CI và Codex (§4, §4b, §4c); v3.3: Brief 34d (founder chốt 30/11/2026 00:30) thêm C5, C6, C7 và chia đôi cổng `core`.** Thay bản v2 (Brief 20, 22, 31). File này trong repo là bản chuẩn cho bảy phiên Claude (C1–C7) và Codex; brief nào khác với file này thì file này đúng, trừ khi brief ghi rõ là sửa nó.
 
@@ -48,19 +48,66 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 ## 4. Review và merge (v3)
 
+### 4d. Quy trình nhanh (Brief 34f, founder 1/12 13:25, #278 comment 7311050130)
+
+**Mục này thắng mọi điểm trái ngược ở §4, §4a R3, §5 và các comment founder 1/12 03:00, 03:05.**
+Phần A hiệu lực từ 1/12 13:25; phần B từ 2/12 14:00.
+
+**A1. Review trước merge (đủ điều kiện §4b), chỉ cho:**
+- PR `core`: migration, `packages/db`, worker, verifier, tiền/budget, model gateway, auth và tách
+  tenant, mọi lời gọi ra ngoài;
+- PR đụng `packages/contracts/**`, `apps/api/openapi*.json` hoặc spec API (tới khi đóng băng 7–8/12);
+- `.github/workflows/**` (founder duyệt, "CẦN ĐỨC DUYỆT");
+- **sửa test đã merge** (luật 9);
+- **mọi thứ không đảo ngược được:** secret/credentials, migration, gửi email, thanh toán, gọi CMS
+  của khách, xoá dữ liệu.
+
+**A2.** Không chắc PR có phải `core` không → coi là `core`.
+
+**A3. Review một lượt.** Người duyệt ghi **toàn bộ** finding trong một lần đọc. `nit` không chặn
+merge. Sau khi tác giả sửa, người duyệt chỉ đọc phần chênh; finding mới ở lượt sau chỉ được nêu
+khi nằm trong phần chênh hoặc là lỗi chặn.
+
+**A4. Mọi PR khác (merge trước, review sau).** Tác giả self-review (checklist + subagent độc lập
+khác model, dòng `Self-review` trong mô tả, §4a R1), CI xanh → **tác giả tự merge** (merge commit)
+và comment một dòng `[Cn] merge trước-review`. Người duyệt khác model đọc **sau merge** trong lượt
+thức kế tiếp (C4 cho PR của C1, C3; C6 cho PR của C2, C5, C7; C1 cho PR của C4, C6), **kiểm nhãn
+`core` trước tiên**. Gắn nhầm nhãn hoặc có finding chặn → revert ngay, tác giả làm lại theo A1.
+Không comment `[Cn] nhận review` cho PR không core.
+
+**A5.** Bỏ luật "tối đa 1 PR chờ review": tối đa **3 PR mở** mỗi tác giả (không tính nháp), chồng
+tối đa 2 tầng.
+
+**A6. Giấy tờ.** Bàn giao cuộn **chỉ khi thay phiên**; chuẩn bị thay phiên ở ngữ cảnh **~40%**. #278
+chỉ ghi khi: merge (1 dòng), tắc, cần founder quyết, `main` đỏ. `docs/escapes.md` chỉ khi sửa test
+theo luật 9.
+
+**A7. Đêm 00:00–08:00 Warsaw:** chỉ C1 và C4 thức (nhịp 120). Các phiên khác đặt lịch hẹn cuối
+trước 00:00 để thức lại lúc 08:00.
+
+**A8. Giữ nguyên:** nhịp 60/120; `main` đỏ → sửa trước mọi việc; luật 14; luật 9; review khác model.
+
+**A9. Trước khi public (sau beta, tuần 14–21/12):** audit toàn bộ PR merge-trước-review bằng Fable,
+chạy lại `tests/critical`, `tests/adversarial`, rà bảo mật.
+
+**B. Từ 2/12 14:00 (hạn mức tuần đặt lại).** Năm phiên ban ngày (08:00–24:00): **C1 Lõi**
+(Sonnet) · **C2 Nền tảng + Deploy** (Sonnet, nhận vùng C7) · **C3 Kết nối + Web** (Sonnet, nhận
+vùng C5) · **C4 Reviewer** (Opus; cổng C1, C3) · **C6 Reviewer** (Opus; cổng C2). Đêm: chỉ C1 và
+C4. C5, C7 viết bàn giao cuộn cuối rồi dừng hẳn. Mục tiêu hạn mức ≤ 14%/ngày.
+
 **Ai là cổng (Brief 34c, founder chốt 29/11 23:10):**
 
 | PR | Nhãn | Người duyệt (chặn merge) |
 |---|---|---|
 | Đụng migration và schema, `packages/db`, worker, verifier, budget và tiền, model gateway, xác thực và tách tenant trong `apps/api`, mọi lời gọi ra ngoài. **Migration luôn là `core`** | `core` | **C4** cho PR của C1, C3; **C6** cho PR của C2, C5, C7; theo điều kiện §4b |
-| PR code không core | — | **Một phiên khác model với tác giả.** Fable (C1, C2, C5) → C3, C4, C6 hoặc C7; Sonnet (C3, C7) → C1, C2, C4, C5 hoặc C6 |
+| PR code không core | — | **§4d A4: tác giả tự merge, review sau merge.** Trước 1/12 13:25: một phiên khác model với tác giả. Fable (C1, C2, C5) → C3, C4, C6 hoặc C7; Sonnet (C3, C7) → C1, C2, C4, C5 hoặc C6 |
 | PR của C4 hoặc C6 (test, e2e, load, script video, docs có code) | — | **C1** (Fable ≠ Opus) |
 | PR đụng `packages/contracts` trước tag `api-v1-freeze` | theo dòng trên | Người duyệt chính như trên, **và C4 đọc lại một lượt trước khi tag** |
 | PR chỉ có docs | — | Tác giả tự merge khi CI xanh; người khác đọc sau, finding vào PR bổ sung |
 
-- **Nhận review:** với PR không core, người duyệt comment `[Cn] nhận review #<PR>` **trước** khi bắt đầu, để hai phiên không làm trùng. Đã có người nhận thì phiên khác không nhận.
+- **Nhận review** (chỉ PR review-trước-merge, §4d A1; trước đây cả PR không core): người duyệt comment `[Cn] nhận review #<PR>` **trước** khi bắt đầu, để hai phiên không làm trùng. Đã có người nhận thì phiên khác không nhận.
 - Tác giả gắn nhãn khi mở PR. PR thuộc vùng `core` mà thiếu nhãn: người thấy trước ghi finding và gắn `core`; PR đó chờ cổng `core` (C4 hoặc C6).
-- "Test thuần" (PR chỉ thêm hoặc đổi file test, fixture và cấu hình của bộ test) **không** còn tự merge: nó là PR không core, cần một phiên khác model duyệt; test của C4, C6 do C1 duyệt. Sửa một test **đã có** luôn phải hỏi trước (luật 9).
+- "Test thuần" (PR chỉ thêm file test, fixture, cấu hình bộ test): theo §4d A4 (merge trước, review sau). Trước 1/12 13:25: nó là PR không core, cần một phiên khác model duyệt; test của C4, C6 do C1 duyệt. Sửa một test **đã có** luôn phải hỏi trước (luật 9).
 - **Kết luận ghi ngay khi xong, đúng một dòng:** `[Cn] No blocking findings at <SHA>` hoặc danh sách finding. Không gom nhiều PR vào một lần kết luận.
 - **Merge:** review trên đúng head SHA, kết luận `No blocking findings at <SHA>`. Có dòng đó và CI xanh trên đúng head (head đó chứa `main` mới nhất theo nghĩa ở mục dưới) thì **tác giả tự merge** bằng merge commit (không squash, không rebase).
 - **"`main` mới nhất" (founder quyết 30/11 08:30, issue #278, phương án (a) của C1; thay quyết định 29/11 của #218).** Merge queue không dùng được (repo riêng của tài khoản cá nhân). Review và CI xanh ở head Y **vẫn có hiệu lực** khi mọi commit của `main` mà Y chưa có đều thoả cả hai điều:
@@ -135,7 +182,7 @@ Mục tiêu: không để một lỗi nào lọt vào `main`.
 
 **R2. PR nhỏ.** Dưới ~400 dòng viết tay (không tính snapshot drizzle, lockfile, file sinh tự động). Một mối quan tâm cho mỗi PR, tách theo lớp: migration và schema → hàm trong db → route API → nối dây. PR nào cũng tự đứng được, CI xanh, không để `main` dở dang. Chồng tối đa hai tầng.
 
-**R3. Review của người duyệt là bắt buộc** (§4: C4 hoặc C6 cho `core` với điều kiện §4b; một phiên khác model cho PR không core; C1 cho PR của C4, C6). Luật 14 giữ nguyên (`No blocking findings at <SHA>`, CI xanh, merge commit). Người review theo cùng checklist, tập trung vùng lõi và mục rủi ro; chạy test của package bị đổi; PR có đồng thời, migration, worker hoặc tiền thì chạy thêm `tests/critical` và `tests/adversarial` trên Postgres thật. Bộ test đầy đủ do CI chạy.
+**R3. Review của người duyệt là bắt buộc** cho PR thuộc §4d A1; PR khác review sau merge (§4d A4) (§4: C4 hoặc C6 cho `core` với điều kiện §4b; một phiên khác model cho PR không core; C1 cho PR của C4, C6). Luật 14 giữ nguyên (`No blocking findings at <SHA>`, CI xanh, merge commit). Người review theo cùng checklist, tập trung vùng lõi và mục rủi ro; chạy test của package bị đổi; PR có đồng thời, migration, worker hoặc tiền thì chạy thêm `tests/critical` và `tests/adversarial` trên Postgres thật. Bộ test đầy đủ do CI chạy.
 
 **R4. Không mất finding nào.** Mọi finding, kể cả should-fix, sửa trong PR trước khi merge. Chỉ hoãn khi reviewer ghi rõ `defer to issue #N`; issue đó gắn ID ticket và phải đóng trước khi ticket xong. Finding đụng một trong 16 luật cứng luôn là blocking.
 
@@ -145,7 +192,8 @@ Mục tiêu: không để một lỗi nào lọt vào `main`.
 
 ## 5. Khi vắng, và cuối phiên
 
-- **Nhịp tới 2/12 14:00 (Brief 34d):** làm liên tục, không dừng chờ. Bị chặn thì ghi lý do vào PR hoặc issue rồi chuyển việc khác trong vùng mình. Hàng đợi việc luôn có ít nhất 2 việc kế tiếp. Không mở PR thứ ba chồng lên hai PR chưa merge.
+- **Từ 1/12 13:25:** xem §4d (nhịp 60/120, tối đa 3 PR mở, bàn giao chỉ khi thay phiên).
+- **Nhịp tới 2/12 14:00 (Brief 34d, thay bởi §4d):** làm liên tục, không dừng chờ. Bị chặn thì ghi lý do vào PR hoặc issue rồi chuyển việc khác trong vùng mình. Hàng đợi việc luôn có ít nhất 2 việc kế tiếp. Không mở PR thứ ba chồng lên hai PR chưa merge.
 
 - **Người review vắng:** làm việc trong vùng của mình mà không phụ thuộc PR đang chờ; PR code để mở với "CHỜ REVIEW"; không chồng PR quá hai tầng.
 - **Cuối phiên, hoặc sắp hết hạn mức:** commit và push việc dở, ghi "đã làm / còn lại / bước tiếp" vào mô tả PR; không để thay đổi chỉ nằm trong máy. Viết `docs/progress/<ngày>-c<n>-<k>.md` (Codex: `<ngày>-codex-<k>.md`; PR docs, tự merge): đã merge gì (số PR, SHA), PR đang chờ ai ở head nào, việc phiên sau làm đầu tiên, câu hỏi cho founder (không có thì ghi "Không có").

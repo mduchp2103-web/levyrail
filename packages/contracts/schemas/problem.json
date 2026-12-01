@@ -47,6 +47,7 @@
         "no_draft_available",
         "draft_not_editable",
         "action_already_open",
+        "policy_changed",
         "snapshot_mismatch",
         "not_pending",
         "action_expired",
