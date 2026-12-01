@@ -5,6 +5,9 @@ import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { createApp } from "./app.js";
+import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
+import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
+import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -67,9 +70,32 @@ export function loadApiConfig(env: Env): ApiConfig {
 
 /** What the entry point prints when it stops: only messages that are fixed and secret-free. */
 export function startupDiagnostic(e: unknown): string {
-  if (e instanceof ApiConfigError || e instanceof StartupError || e instanceof RuntimeEnvError)
+  if (
+    e instanceof ApiConfigError ||
+    e instanceof AuthConfigError ||
+    e instanceof StartupError ||
+    e instanceof RuntimeEnvError
+  )
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
+}
+
+/**
+ * Session settings every pool pins (issue #374). node-postgres reads a `timestamptz` correctly
+ * only from ISO text, and `TimeZone` changes the text of every `::text` of a time. A database or
+ * role that sets something else (`ALTER DATABASE … SET`, another provider's default) must not
+ * make the API answer 500, so each new connection sets these itself. Done with a query queued
+ * before the connection is handed out, not with a start-up option: a connection pooler in front
+ * of the database may refuse unknown start-up parameters, and a URL's own `options` would win
+ * over ours.
+ */
+function pinSession(pool: pg.Pool): void {
+  pool.on("connect", (client) => {
+    client
+      .query("set DateStyle = 'ISO, MDY'; set TimeZone = 'UTC'")
+      // A failure surfaces at the first real query of the connection; never an unhandled rejection.
+      .catch(() => undefined);
+  });
 }
 
 /**
@@ -92,10 +118,63 @@ export function createPool(
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
   });
+  pinSession(pool);
   pool.on("error", (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
   });
   return pool;
+}
+
+/**
+ * The auth pool (ADR-005a): the sign-in functions are executable only by `levyrail_auth`. Outside
+ * development it connects with its own login role (`DATABASE_URL_AUTH`). In development, where
+ * one URL is used, every connection of this pool sets the role itself, as the tests do. Small:
+ * sign-in is rare.
+ */
+export function createAuthPool(
+  config: ApiConfig,
+  auth: SignInConfig,
+  log: (line: string) => void = (line) => {
+    console.error(line);
+  },
+): pg.Pool {
+  const pool = new pg.Pool({
+    connectionString: auth.authDatabaseUrl ?? config.databaseUrl,
+    // Tells the sign-in connections from the tenant pool's in pg_stat_activity.
+    application_name: "levyrail-api-auth",
+    max: 3,
+    statement_timeout: config.requestTimeoutMs,
+    lock_timeout: config.requestTimeoutMs,
+    idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
+    // Development only: one URL, the role is taken per connection before any query runs.
+    ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
+  });
+  pinSession(pool);
+  pool.on("error", (e: unknown) => {
+    log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
+  });
+  return pool;
+}
+
+/**
+ * The sender of a running server. `loadAuthConfig` decided where each may run: `console` in
+ * development, `fake` in development and staging, `outbox` never in production. `fake` drops the
+ * message; `outbox` keeps it in this process for the end-to-end test (ADR-005 §8 item 1).
+ */
+export function emailSender(
+  email: SignInConfig["email"],
+  print: (line: string) => void = (line) => {
+    console.log(line);
+  },
+): EmailSender {
+  switch (email.provider) {
+    case "outbox":
+      return new OutboxEmailSender();
+    case "console":
+      return consoleEmailSender(print);
+    case "fake":
+      return { send: () => Promise.resolve() };
+  }
 }
 
 export interface RunningApi {
@@ -109,26 +188,67 @@ export interface RunningApi {
  */
 export async function main(env: Env = process.env): Promise<RunningApi> {
   const config = loadApiConfig(env);
+  // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
+  const auth = loadAuthConfig(env, checkApiStartup(env).env, config.databaseUrl);
   const pool = createPool(config);
+  const signIn = auth.signIn;
+  const authPool = signIn === null ? null : createAuthPool(config, signIn);
   const db = drizzle(pool, { schema }) as unknown as Db;
+  // One outbox per process: the sign-in route sends into it and the end-to-end route reads it.
+  const outbox = signIn?.email.provider === "outbox" ? new OutboxEmailSender() : null;
+  const e2eOutbox =
+    outbox !== null && signIn?.email.provider === "outbox"
+      ? { outbox, secret: signIn.email.e2eSecret }
+      : null;
+  const logger = {
+    // Never the error itself: it may carry a connection string or a row.
+    error: (message: string, e?: unknown) => {
+      console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
+    },
+  };
   const app = createApp({
     db,
     apiKey: { pepper: config.apiKeyPepper },
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
-    logger: {
-      // Never the error itself: it may carry a connection string or a row.
-      error: (message, e) => {
-        console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
-      },
+    logger,
+    rateLimit: {
+      ipHashKey: auth.ipHashKey,
+      trustedProxyHops: auth.trustedProxyHops,
+      ipPerMinute: auth.limits.ipPerMinute,
+      publicIpPerMinute: auth.limits.publicIpPerMinute,
+      logger,
     },
+    session: { sessionSecret: auth.sessionSecret },
+    ...(e2eOutbox === null ? {} : { e2eOutbox }),
+    maxLiveKeys: auth.limits.maxLiveKeys,
+    auth:
+      signIn === null || authPool === null
+        ? { disabled: true }
+        : {
+            authDb: drizzle(authPool, { schema }) as unknown as Db,
+            limitDb: db,
+            humanCheck:
+              signIn.humanCheck.kind === "fake"
+                ? fakeHumanCheck()
+                : turnstileHumanCheck({
+                    secret: signIn.humanCheck.secret,
+                    hostname: signIn.humanCheck.hostname,
+                  }),
+            emailSender: outbox ?? emailSender(signIn.email),
+            ipHashKey: auth.ipHashKey,
+            appOrigin: signIn.appOrigin,
+            trustedProxyHops: auth.trustedProxyHops,
+            magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
+            logger,
+          },
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);
     server.once("error", reject);
   }).catch(async (e: unknown) => {
-    await pool.end();
+    await Promise.all([pool.end(), authPool?.end()]);
     throw e;
   });
   const address = server.address();
@@ -140,7 +260,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
           resolve();
         }),
       );
-      await pool.end();
+      await Promise.all([pool.end(), authPool?.end()]);
     },
   };
 }
