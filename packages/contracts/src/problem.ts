@@ -69,6 +69,11 @@ export const PROBLEMS = {
     title: "Another open publish action targets this post",
     retryable: false,
   },
+  policy_changed: {
+    status: 409,
+    title: "The organization's policy changed while the action was proposed: send it again",
+    retryable: true,
+  },
   snapshot_mismatch: {
     status: 409,
     title: "The decision was made on another version of the content",
