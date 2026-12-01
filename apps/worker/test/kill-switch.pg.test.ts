@@ -145,28 +145,46 @@ describePg("kill switch and the worker (real Postgres)", () => {
     expect(await attempts(a)).toBe(1);
   });
 
-  it("a switch that comes on after the claim: the dispatch is paused, with no attempt and no write", async () => {
-    const id = await approved(ten.A);
-    const [job] = await claimJobs(app, at(60), 60, 10, ["dispatch"]);
-    if (job?.actionId !== id) throw new Error("no dispatch job for the action");
-    await setOrg(ten.A, "on"); // the race: claimed, then the switch
+  it("a switch that comes on after the claim: A's dispatch is paused, B's goes on; nothing of A is written", async () => {
+    const [id, other] = [await approved(ten.A), await approved(ten.B)];
+    const claimedJobs = await claimJobs(app, at(60), 60, 10, ["dispatch"]);
+    const job = claimedJobs.find((j) => j.actionId === id);
+    const jobB = claimedJobs.find((j) => j.actionId === other);
+    if (job === undefined || jobB === undefined) throw new Error("no dispatch job for the actions");
+    await setOrg(ten.A, "on"); // the race: both claimed, then A's switch
     expect(await runDispatch(deps(), job)).toBe("paused");
     expect(memory.writes).toBe(0);
     expect(await attempts(id)).toBe(0);
     expect(await execution(id)).toBe("QUEUED");
+    // Rolled back whole: no DISPATCHING event is left either (hard rule 3).
+    const dispatching = await queryRows<{ n: number }>(
+      pgx.admin,
+      sql`select count(*)::int as n from action_events where action_id = ${id}::uuid and to_status = 'DISPATCHING'`,
+    );
+    expect(dispatching[0]?.n).toBe(0);
     const rows = await withOrg(app, ten.A.org, (tx) => tx.select().from(publishAttempts));
     expect(rows.filter((r) => r.actionId === id)).toEqual([]);
-    // The claim lapses; while the switch is on the job is not handed out again ...
+    // B is not covered: its dispatch, claimed with A's, is written once.
+    expect(await runDispatch(deps(), jobB)).toBe("published");
+    expect(memory.writes).toBe(1);
+    expect(await execution(other)).toBe("SUCCEEDED");
+    // The claim lapses; while the switch is on A's job is not handed out again, it is queued ...
     const lapsed = at(60 + 120);
     expect(
       (await claimJobs(app, lapsed, 60, 10, ["dispatch"])).filter((j) => j.actionId === id),
     ).toEqual([]);
     expect(await execution(id)).toBe("QUEUED");
+    const status = await queryRows<{ status: string }>(
+      pgx.admin,
+      sql`select status from jobs where action_id = ${id}::uuid and kind = 'dispatch'`,
+    );
+    expect(status).toEqual([{ status: "queued" }]);
     // ... and after "off" a worker dispatches it once.
     await setOrg(ten.A, "off");
     const done = until(async () => (await execution(id)) === "SUCCEEDED");
     await runLoop(deps(lapsed), settings, done.stop.signal, done.wait);
-    expect(memory.writes).toBe(1);
+    expect(memory.writes).toBe(2);
     expect(await attempts(id)).toBe(1);
+    expect(await attempts(other)).toBe(1);
   });
 });
