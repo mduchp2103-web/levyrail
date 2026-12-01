@@ -48,9 +48,12 @@ psql_check() {
   PGDATABASE="$1" psql --no-password -X -qAt --set=ON_ERROR_STOP=1
 }
 
+# Drizzle applies migrations in journal order and numbers them as it goes (id); a journal entry may
+# carry an earlier timestamp than the one before it (the journal of this repository does), so the
+# history is compared in id order, not by timestamp.
 for database in "$PGDATABASE" "$scratch"; do
   psql_check "$database" <<'SQL' > "$stage/applied"
-SELECT created_at, hash FROM drizzle.__drizzle_migrations ORDER BY created_at, id;
+SELECT created_at, hash FROM drizzle.__drizzle_migrations ORDER BY id;
 SQL
   diff -u "$stage/expected" "$stage/applied"
 done

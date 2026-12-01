@@ -40,6 +40,9 @@ function isPublicReceipt(a: unknown): a is PublicReceipt {
     text(field(a, "type")) &&
     text(field(field(a, "snapshot"), "hash")) &&
     Array.isArray(checks) &&
+    // §6.6: at least one and at most 50 checks; a receipt without evidence is not a receipt.
+    checks.length >= 1 &&
+    checks.length <= 50 &&
     checks.every(
       (c: unknown) =>
         // The projection carries passing checks only (§6.6); any other result means it is wrong.
@@ -103,17 +106,13 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
         )}
       </dl>
       <h2>Checks that passed</h2>
-      {passed.length === 0 ? (
-        <p>None is listed on this receipt.</p>
-      ) : (
-        <ul>
-          {passed.map((c, i) => (
-            <li key={i}>
-              {c.check} at {c.checked_at}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul>
+        {passed.map((c, i) => (
+          <li key={i}>
+            {c.check} at {c.checked_at}
+          </li>
+        ))}
+      </ul>
     </main>
   );
 }

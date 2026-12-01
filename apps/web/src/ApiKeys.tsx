@@ -123,7 +123,8 @@ export function ApiKeys({ api }: { api: Api }) {
             <input
               value={agentName}
               required
-              pattern={AGENT_NAME_PATTERN}
+              // The name is trimmed before it is sent, so the browser may accept spaces around it.
+              pattern={`\\s*(?:${AGENT_NAME_PATTERN})\\s*`}
               title="Letters, digits, dot, underscore and hyphen; starts with a letter or digit; at most 63 characters."
               onChange={(e) => {
                 setAgentName(e.target.value);

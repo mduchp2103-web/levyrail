@@ -172,13 +172,23 @@ describe("fake account API: usage and kill switch", () => {
   });
 });
 
-describe("the key list is read to its end (api-spec §1.9)", () => {
+describe("the key list is paged and read to its end (api-spec §1.9; C7 review of #389)", () => {
+  const key = (id: string) => ({
+    id,
+    prefix: `lr_test_${id.padStart(8, "0")}`,
+    kind: "human" as const,
+    scopes: [],
+    created_at: "2026-12-01T00:00:00Z",
+    revoked_at: null,
+  });
+
   it("follows next_cursor over every page and sends the cursor as given", async () => {
     const api = createFakeAccountApi(twoAccounts(), { maxKeys: 9, pageSize: 2 });
     api.signInAs(ORG_A);
     const made = [];
     for (let i = 0; i < 5; i++) made.push((await api.createApiKey({ kind: "human" })).id);
-    expect((await api.listApiKeys()).data).toHaveLength(2);
+    const first = await api.listApiKeys();
+    expect([first.data.length, first.next_cursor]).toEqual([2, "2"]);
     expect((await listAllApiKeys(api)).map((k) => k.id)).toEqual(made);
     const calls: string[] = [];
     await createAccountApi({
@@ -192,30 +202,11 @@ describe("the key list is read to its end (api-spec §1.9)", () => {
   });
 
   it("a list that never ends is an error, not a shortened list", async () => {
-    const endless = { listApiKeys: () => Promise.resolve({ data: [], next_cursor: "again" }) };
+    let n = 0;
+    const endless = {
+      listApiKeys: () => Promise.resolve({ data: [], next_cursor: `c${String(n++)}` }),
+    };
     await expect(listAllApiKeys(endless, 3)).rejects.toThrow("the key list did not end");
-  });
-
-  it("an agent name the API would refuse is refused by the fake too", async () => {
-    const api = asA();
-    for (const agent_name of ["", " x", "a b", "-a", "a".repeat(64), "naïve"])
-      await expect(api.createApiKey({ kind: "agent", agent_name })).rejects.toMatchObject(
-        is(400, "validation_failed"),
-      );
-    expect((await api.createApiKey({ kind: "agent", agent_name: "sample-agent.v2_x" })).kind).toBe(
-      "agent",
-    );
-  });
-});
-
-describe("key list and agent name, second review", () => {
-  const key = (id: string) => ({
-    id,
-    prefix: `lr_test_${id.padStart(8, "0")}`,
-    kind: "human" as const,
-    scopes: [],
-    created_at: "2026-12-01T00:00:00Z",
-    revoked_at: null,
   });
 
   it("a key that appears on two pages is listed once", async () => {
@@ -253,6 +244,27 @@ describe("key list and agent name, second review", () => {
     expect(asked).toBe(2);
   });
 
+  it("the fake's secret has the shape of a real one (C3's KeySecret)", async () => {
+    const api = createFakeAccountApi(twoAccounts());
+    api.signInAs(ORG_A);
+    const created = await api.createApiKey({ kind: "human" });
+    expect(created.key).toMatch(/^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
+    expect(created.key.startsWith(created.prefix)).toBe(true);
+  });
+});
+
+describe("agent name rule (C3 schemas, #312)", () => {
+  it("an agent name the API would refuse is refused by the fake too", async () => {
+    const api = asA();
+    for (const agent_name of ["", " x", "a b", "-a", "a".repeat(64), "naïve"])
+      await expect(api.createApiKey({ kind: "agent", agent_name })).rejects.toMatchObject(
+        is(400, "validation_failed"),
+      );
+    expect((await api.createApiKey({ kind: "agent", agent_name: "sample-agent.v2_x" })).kind).toBe(
+      "agent",
+    );
+  });
+
   it("the input pattern is valid where browsers compile it (v flag) and means the same as the rule", () => {
     const asBrowser = new RegExp(`^(?:${AGENT_NAME_PATTERN})$`, "v");
     const names = ["a", "sample-agent", "A.b_c-9", "a".repeat(63), "", "-a", "a b", "a".repeat(64)];
@@ -260,13 +272,5 @@ describe("key list and agent name, second review", () => {
       expect(asBrowser.test(name)).toBe(AGENT_NAME.test(name));
     expect(asBrowser.test("sample-agent")).toBe(true);
     expect(asBrowser.test("-a")).toBe(false);
-  });
-
-  it("the fake's secret has the shape of a real one (C3's KeySecret)", async () => {
-    const api = createFakeAccountApi(twoAccounts());
-    api.signInAs(ORG_A);
-    const created = await api.createApiKey({ kind: "human" });
-    expect(created.key).toMatch(/^lr_(live|test)_[0-9a-z]{8}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
-    expect(created.key.startsWith(created.prefix)).toBe(true);
   });
 });
