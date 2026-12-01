@@ -1,6 +1,7 @@
 // The kill switch of an org and of its keys (docs/api-spec-v1.md §4.6; ADR-008 §2.5; docs/lev-012/
 // spec.md §5.1). A person sets it; any credential of the org reads it. The org and the user come
 // from the credential, never from the body (hard rule 2).
+import { normalizeText } from "@levyrail/contracts";
 import {
   KillSwitchStatus,
   SetKillSwitchRequest,
@@ -59,13 +60,16 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return problemResponse(c, "wrong_principal_kind", { detail: "needs a person's credential" });
     const body = await parseBody(c, SetKillSwitchRequest);
     if (body instanceof Response) return body;
+    // The contract counts the reason after NFC (spec §4.7), so it is stored after NFC: the
+    // database counts what it is given (review of #527, S1).
+    const reason = normalizeText(body.reason);
     try {
       const row = await setKillSwitch(deps.db, key.orgId, {
         userId: key.userId,
         scope: body.scope,
         apiKeyId: body.scope === "api_key" ? (body.api_key_id ?? null) : null,
         state: body.state,
-        reason: body.reason,
+        reason,
         waitMs,
       });
       // A switch that was never set and stays off has no row: nothing was stored, and the answer
@@ -76,7 +80,7 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
               scope: body.scope,
               api_key_id: body.scope === "api_key" ? (body.api_key_id ?? null) : null,
               state: body.state,
-              reason: body.reason,
+              reason,
               occurred_at: now().toISOString(),
             }
           : {
@@ -90,12 +94,19 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
     } catch (e) {
       if (e instanceof KillSwitchBusy) return problemResponse(c, "kill_switch_busy");
       if (e instanceof KillSwitchInvalid)
-        return problemResponse(c, "validation_failed", { detail: "the reason is refused" });
+        return problemResponse(c, "validation_failed", {
+          detail: "the reason is refused: remove long tokens, keys or hidden characters",
+        });
       // An unknown key and another org's key are the same generic 404 (§1.4).
       // (A user who is not of the org cannot be a credential's user; the database says so anyway
       // and the answer is the same generic 404 as in actions.ts, never a 500.)
-      if (e instanceof ActionError && (e.code === "not_found" || e.code === "forbidden"))
+      if (e instanceof ActionError && (e.code === "not_found" || e.code === "forbidden")) {
+        // Logged by code only (never the message or params): a grant or policy fault of the
+        // deployment would otherwise look like an unknown key (review of #527, N2).
+        if (e.code === "forbidden")
+          deps.logger?.error("kill switch: setter refused the user", e.code);
         return notFound();
+      }
       throw e;
     }
   });

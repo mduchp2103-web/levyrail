@@ -143,6 +143,19 @@ describe("the org switch", () => {
     );
   });
 
+  it("a reason that is 500 characters after NFC is accepted and stored composed (review of #527, S1)", async () => {
+    // "e" + U+0301 twice per character before NFC: 1000 code points that are 500 characters.
+    const decomposed = "e\u0301".repeat(500);
+    const key = await person(t.A);
+    const res = await setOrg(key, "on", decomposed);
+    expect(res.status).toBe(201);
+    expect((await json(res)).reason).toBe("\u00e9".repeat(500));
+    const [row] = await t.db.select().from(killSwitches).where(eq(killSwitches.orgId, t.A.org));
+    expect(row?.reason).toBe("\u00e9".repeat(500));
+    // 501 composed characters stay refused.
+    expect((await setOrg(await person(t.B), "on", "\u00e9".repeat(501))).status).toBe(400);
+  });
+
   it("the org comes from the credential: a body naming an org is refused", async () => {
     const res = await call(app, "POST", "/v1/kill-switch", await person(t.A), {
       scope: "org",
