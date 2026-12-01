@@ -127,10 +127,13 @@ export async function observe(base: URL, options: ObserveOptions = {}): Promise<
     timeoutMs: options.timeoutMs ?? 5_000,
   };
   const [health, ready] = await Promise.all([get(base, "/health", o), get(base, "/ready", o)]);
+  // /health is the API's own answer only when it says so: a 200 page of a proxy, a suspended
+  // service or a wrong host is unusable (fail closed), not healthy.
+  const healthOk = (health.json as { status?: unknown } | null)?.status === "ok";
   const beat = (ready.json as { worker?: { heartbeat_age_ms?: unknown } } | null)?.worker
     ?.heartbeat_age_ms;
   return {
-    "api.health.status": health.status,
+    "api.health.status": health.status === 200 && !healthOk ? null : health.status,
     "api.ready.status": ready.status,
     "api.ready.latency_ms": ready.status === 0 ? null : Math.round(ready.ms),
     "api.ready.worker_heartbeat_age_ms":
@@ -213,15 +216,33 @@ export interface ProbeResult {
   readonly lines: readonly string[];
 }
 
-/** One run: the start-up check, the observation, the verdict. Never throws on a bad answer. */
+/** How long a run waits before it looks a second time at a breach (a restart during a deploy). */
+export const RETRY_AFTER_MS = 10_000;
+
+export interface RunOptions extends ObserveOptions {
+  /** Injected in tests; the default waits on a timer. */
+  readonly sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * One run: the start-up check, the observation, the verdict. A breach is looked at once more after
+ * RETRY_AFTER_MS (both requests are read-only GETs), and only a breach seen the second time is an
+ * alert. Never throws on a bad answer.
+ */
 export async function runProbe(
   env: Readonly<Record<string, string | undefined>>,
   rules: readonly Rule[],
-  options: ObserveOptions = {},
+  options: RunOptions = {},
 ): Promise<ProbeResult> {
   checkRuntimeEnv(env); // a development allowance on a production probe is refused, even empty
-  const seen = await observe(probeUrl(env), options);
-  const breaches = evaluate(rules, seen);
+  const base = probeUrl(env);
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  let breaches = evaluate(rules, await observe(base, options));
+  if (breaches.length > 0) {
+    await sleep(RETRY_AFTER_MS);
+    breaches = evaluate(rules, await observe(base, options));
+  }
   // A rule that is off must be visible: "ok" must not read as full coverage.
   const off = rules.filter((r) => !r.enabled).map((r) => r.id);
   const notWatched =
@@ -261,10 +282,10 @@ if (isMain(process.argv[1], import.meta.url)) {
     .then(() => runProbe(process.env, parseRules(readFileSync(rulesPath, "utf8"))))
     .then((r) => {
       for (const line of r.lines) console.log(line);
-      process.exit(r.exitCode);
+      process.exitCode = r.exitCode; // not process.exit(): a piped stdout is flushed first
     })
     .catch((e: unknown) => {
       console.error(probeDiagnostic(e));
-      process.exit(1);
+      process.exitCode = 1;
     });
 }

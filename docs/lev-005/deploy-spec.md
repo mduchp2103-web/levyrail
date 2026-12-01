@@ -145,6 +145,13 @@ signal into a failed cron run:
   (`probe ok (4 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
   `rules.json` is validated at every run (known operator, boolean `enabled`, an enabled rule only on
   what the probe can observe) and a bad file fails the run.
+  `/health` counts only with the API's own body `{"status":"ok"}` (a 200 page of a proxy or of a
+  suspended service is a breach). A breach is looked at once more 10 s later (both requests are
+  read-only) and only a breach seen twice fails the run, so a restart during a deploy does not page.
+  Every breached enabled rule fails the run whatever its `severity`: Render notifies on a failed
+  run, never on a printed line, so `severity` only tells the reader how urgent the line is. Limit:
+  a worker down for less than 2 minutes is not caught by this probe (the threshold is above the
+  60 s lease on purpose).
 - **Not yet possible without code in another area** (rules exist with `enabled: false` and a
   `needs:` field; each has an issue):
   - 5xx rate of real traffic → C2 (a counter on `/ready`, or Render log streams, which need the

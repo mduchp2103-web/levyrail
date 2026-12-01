@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_comment": "Alert rules of levyrail-probe (docs/lev-005/deploy-spec.md §6). A breached enabled rule makes the cron run exit 1, and Render e-mails or Slacks a failed cron run. A rule with enabled=false and a `needs` field cannot be evaluated yet: it names what must exist first. Thresholds are plain numbers here; the code only compares.",
+  "_comment": "Alert rules of levyrail-probe (docs/lev-005/deploy-spec.md §6). A breached enabled rule, seen again on one retry 10 s later, makes the cron run exit 1 whatever its severity (severity only tells the reader how urgent it is: Render notifies on a failed run, never on a printed line), and Render e-mails or Slacks a failed cron run. A rule with enabled=false and a `needs` field cannot be evaluated yet: it names what must exist first. Thresholds are plain numbers here; the code only compares.",
   "rules": [
     {
       "id": "api_ready",
@@ -27,7 +27,7 @@
       "source": "api.health.status",
       "op": "equals",
       "threshold": 200,
-      "message": "GET /health of the API is not 200"
+      "message": "GET /health of the API is not 200 with its own {\"status\":\"ok\"}"
     },
     {
       "id": "worker_heartbeat_stale",
@@ -36,7 +36,7 @@
       "source": "api.ready.worker_heartbeat_age_ms",
       "op": "at_most",
       "threshold": 120000,
-      "message": "no worker heartbeat for more than 2 minutes (the worker beats before each claim and a claimed batch may run for a whole 60 s lease)"
+      "message": "no fresh worker heartbeat in /ready: older than 2 minutes, or /ready unusable (see api_ready). The worker beats before each claim and a claimed batch may run for a whole 60 s lease"
     },
     {
       "id": "api_5xx_rate",
