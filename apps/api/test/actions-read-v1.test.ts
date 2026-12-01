@@ -889,7 +889,9 @@ describe("the policy of a receipt is what the propose transaction stored (review
       rules: [{ id, effect, when: { action_type: ["cms.publish_post"] } }],
     });
     await publish(t.A, document("allow-cms", "ALLOW"), HASH_A);
+    await publish(t.B, document("allow-b", "ALLOW"), HASH_B);
     const allowed = await propose(t.A, 0, "old-a");
+    const allowedB = await propose(t.B, 0, "old-ab");
     await publish(t.A, document("needs-human", "REQUIRE_APPROVAL"), HASH_B);
     const pending = await propose(t.A, 0, "old-b");
     // What 0040 did to every earlier row: the column is empty. Only the owner can, with the
@@ -899,6 +901,9 @@ describe("the policy of a receipt is what the propose transaction stored (review
       alter table actions enable trigger user;`);
     const key = await t.humanKey(t.A);
     expect((await read(key, allowed.id)).receipt.policy.matched_rules).toEqual(["allow-cms"]);
+    expect((await read(await t.humanKey(t.B), allowedB.id)).receipt.policy.matched_rules).toEqual([
+      "allow-b",
+    ]);
     expect((await read(key, pending.id)).receipt.policy.matched_rules).toEqual([]);
   });
 });

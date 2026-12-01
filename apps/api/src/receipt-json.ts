@@ -568,13 +568,12 @@ export async function buildReceipt(
   const stored = obj(decidedBy?.data);
   // The ids the propose transaction stored on the action row (ADR-008 §2.2, amended for #526);
   // a row from before that column has none, and for an ALLOW or DENY its `policy` event does.
-  const ruleIds = (
+  const ruleIds: unknown[] =
     a.policyMatchedRules.length > 0
       ? a.policyMatchedRules
       : Array.isArray(stored.matched_rules)
         ? stored.matched_rules
-        : []
-  ) as unknown[];
+        : [];
   const storedRules = {
     // The contract's rule id shape; a rule is named once.
     rules: [
