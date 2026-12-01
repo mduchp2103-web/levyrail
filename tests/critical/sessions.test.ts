@@ -207,6 +207,15 @@ describePg("0030 sessions and auth events — C4 adversarial cases", () => {
 
   it("5. a deleted person's session is not active; auth events stay append-only and same-org", async () => {
     const id = await session("B", "secret-b");
+    // Its own valid row, so the update/delete below hit a row and do not depend on case 3.
+    await admin(
+      "insert into auth_events (id, org_id, kind, user_id, occurred_at) values (gen_random_uuid(), $1, 'signed_in', $2, now())",
+      [org.B, user.B],
+    );
+    const count = async () =>
+      Number((await admin("select count(*) n from auth_events")).rows[0]?.n);
+    const rowsBefore = await count();
+    expect(rowsBefore).toBeGreaterThan(0);
     await admin("update people set deleted_at = now() where id = $1", [person.B]);
     expect((await resolve("levyrail_app", id, "secret-b")).rows[0]?.active).toBe(false);
     const out: Record<string, string> = {};
@@ -218,6 +227,7 @@ describePg("0030 sessions and auth events — C4 adversarial cases", () => {
     out.delete = await fails("delete from auth_events");
     out.truncate = await fails("truncate auth_events");
     expect(Object.values(out).every((c) => c !== "ok")).toBe(true);
+    expect(await count()).toBe(rowsBefore);
     let seen = -1;
     await as("levyrail_app", org.A, async (q) => {
       seen = Number((await q("select count(*) n from auth_events")).rows[0]?.n);
