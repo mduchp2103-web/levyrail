@@ -26,9 +26,15 @@ export const normalizeEmail = (raw: string): string | null => {
   return at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1 ? null : email;
 };
 /** A request may send the address as typed; the server normalises it. */
-const EmailIn = z.string().refine((s) => normalizeEmail(s) !== null, {
-  message: "an address with one @, no blank or control character, at most 254 bytes",
-});
+const EmailIn = z
+  .string()
+  .refine((s) => normalizeEmail(s) !== null, {
+    message: "an address with one @, no blank or control character, at most 254 bytes",
+  })
+  .meta({
+    description:
+      "An address with one `@`, no blank or control character, at most 254 bytes of UTF-8 after the server normalises it (NFC, trimmed, lower case; spec §6.2).",
+  });
 /** An answer shows it in its normal form. */
 const EmailOut = z.string().refine((s) => normalizeEmail(s) === s, {
   message: "an address in its normal form: NFC, trimmed and lower case",
