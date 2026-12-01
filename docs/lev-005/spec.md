@@ -41,6 +41,29 @@ first-party and no CORS is needed.
   no `BYPASSRLS`, no `CREATEROLE`. Its URL is `DATABASE_URL` on `api` and `worker`.
 - If Render Postgres cannot create this split, LEV-005 stops at ADR-003 check 1 and the founder
   decides (reopen ADR-003).
+- **The API refuses to start on a privileged login (issue #514, hard rule 2).** `DATABASE_URL`
+  is typed by hand on Render; the owner's "Internal Database URL" would make the API the table
+  owner and row-level security would not apply. In `staging` and `production`, `main()` opens the
+  app pool's first connection **before** the port and before any route, and reads, for both
+  `session_user` and `current_user`, from `pg_roles` and `pg_class` (readable by any role):
+  `rolsuper`, `rolbypassrls`, and whether the role is a member (`pg_has_role(..., 'MEMBER')`, which
+  includes owning) of the owner of any table of schema `public`. Any `true` stops the process with
+  a fixed message: `database role check failed: DATABASE_URL must be the runtime login (not a
+superuser, not BYPASSRLS, not the table owner or a member of it)`; a catalog query that fails
+  or times out stops it too, with `database role check could not run` (fail closed). No message
+  holds a host, a user name, a password or the URL. The pools are closed and no port is opened.
+  When `LEVYRAIL_AUTH_DATABASE_URL` is set the auth pool's login gets the same four tests; when it
+  is not, the auth pool shares the login already checked. In `development` the check does not run
+  (the tests and the local database use a superuser). It does not replace `rls-smoke` (release
+  check 2), which also checks grants and policies. The worker half (`apps/worker`, C1) is the
+  same four tests on its pool; the function may move to `packages/db` when C1 takes it.
+  Tests (`apps/api/test/role-guard.pg.test.ts`, real PostgreSQL, roles created with `CREATE ROLE`
+  in the test database): in `production` a superuser login, a BYPASSRLS login, the owner login and
+  a login that is a member of the owner each refuse with the fixed message (no URL, host or
+  password in it, port never opened, pools closed); `levyrail_runtime` (member of `levyrail_app`
+  only) starts; the same superuser login starts in `development`; a failing catalog query refuses
+  with the second message; a privileged `LEVYRAIL_AUTH_DATABASE_URL` refuses while the app URL is
+  fine; two tenants, one runtime login: it still sees only its own rows after start-up.
 
 ### 1.4 Environment variables
 

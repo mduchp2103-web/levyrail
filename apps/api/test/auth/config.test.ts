@@ -228,7 +228,7 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
         URL_,
       ).signIn,
     ).toMatchObject({ signupsPerIpDay: 3, freeBudgetMicros: 2_500_000n });
-    // More than a JS number holds exactly: still a bigint, never rounded.
+    // Read as a bigint from the digits, never rounded (hard rule 1).
     expect(
       loadAuthConfig(
         { ...DEV, LEVYRAIL_FREE_BUDGET_MICROS: "900719925474099" },
