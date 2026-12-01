@@ -594,6 +594,11 @@ export interface components {
             snapshot_hash: string;
             /** Format: date-time */
             expires_at: string;
+            policy: {
+                version: number | null;
+                /** @enum {string} */
+                decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
+            };
         };
         CancelActionRequest: {
             reason?: string | null;

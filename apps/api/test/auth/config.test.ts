@@ -216,6 +216,58 @@ describe("sign-in settings at start-up (ADR-005 §2.13, ADR-005a)", () => {
     });
   });
 
+  it("the sign-up throttle and the sample budget limit: defaults 5 and 5 USD, a bigint, refused when wrong (ADR-005 §2.2)", () => {
+    expect(loadAuthConfig(DEV, "development", URL_).signIn).toMatchObject({
+      signupsPerIpDay: 5,
+      freeBudgetMicros: 5_000_000n,
+    });
+    expect(
+      loadAuthConfig(
+        { ...DEV, LEVYRAIL_SIGNUPS_PER_IP_DAY: "3", LEVYRAIL_FREE_BUDGET_MICROS: "2500000" },
+        "development",
+        URL_,
+      ).signIn,
+    ).toMatchObject({ signupsPerIpDay: 3, freeBudgetMicros: 2_500_000n });
+    // More than a JS number holds exactly: still a bigint, never rounded.
+    expect(
+      loadAuthConfig(
+        { ...DEV, LEVYRAIL_FREE_BUDGET_MICROS: "900719925474099" },
+        "development",
+        URL_,
+      ).signIn?.freeBudgetMicros,
+    ).toBe(900_719_925_474_099n);
+    // The verify route's own per-IP hourly limit (ADR-005 §2.5): 30 unless set.
+    expect(loadAuthConfig(DEV, "development", URL_).limits.verifyIpPerHour).toBe(30);
+    expect(
+      loadAuthConfig({ ...DEV, LEVYRAIL_RL_VERIFY_IP_PER_HOUR: "7" }, "development", URL_).limits
+        .verifyIpPerHour,
+    ).toBe(7);
+    refusedAll([
+      [{ ...DEV, LEVYRAIL_RL_VERIFY_IP_PER_HOUR: "0" }, /LEVYRAIL_RL_VERIFY_IP_PER_HOUR/],
+      [{ ...DEV, LEVYRAIL_SIGNUPS_PER_IP_DAY: "0" }, /LEVYRAIL_SIGNUPS_PER_IP_DAY/],
+      [{ ...DEV, LEVYRAIL_SIGNUPS_PER_IP_DAY: "-1" }, /LEVYRAIL_SIGNUPS_PER_IP_DAY/],
+      [{ ...DEV, LEVYRAIL_SIGNUPS_PER_IP_DAY: "2.5" }, /LEVYRAIL_SIGNUPS_PER_IP_DAY/],
+      [{ ...DEV, LEVYRAIL_FREE_BUDGET_MICROS: "0" }, /LEVYRAIL_FREE_BUDGET_MICROS/],
+      [{ ...DEV, LEVYRAIL_FREE_BUDGET_MICROS: "5.0" }, /LEVYRAIL_FREE_BUDGET_MICROS/],
+      [{ ...DEV, LEVYRAIL_FREE_BUDGET_MICROS: "1e6" }, /LEVYRAIL_FREE_BUDGET_MICROS/],
+      [{ ...DEV, LEVYRAIL_FREE_BUDGET_MICROS: "$5" }, /LEVYRAIL_FREE_BUDGET_MICROS/],
+      [{ ...DEV, LEVYRAIL_FREE_BUDGET_MICROS: "9999999999999999" }, /LEVYRAIL_FREE_BUDGET_MICROS/],
+    ]);
+    // With sign-ups off neither is read (nothing of sign-in is).
+    expect(
+      loadAuthConfig(
+        {
+          ...good,
+          ...DEPLOYED,
+          LEVYRAIL_SIGNUPS_PER_IP_DAY: "x",
+          LEVYRAIL_FREE_BUDGET_MICROS: "x",
+        },
+        "production",
+        URL_,
+      ).signIn,
+    ).toBeNull();
+  });
+
   it("the auth URL must name another login role than DATABASE_URL, however it is spelled", () => {
     const dev = { ...DEV, LEVYRAIL_HUMAN_CHECK: "fake" };
     expect(
