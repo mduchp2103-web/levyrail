@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ipSubject } from "../../src/auth/rate-limit.js";
 import { createApp } from "../../src/index.js";
 import { PEPPER, T0, setupActions } from "../actions-harness.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
 let logged: string[];
 beforeEach(async () => {
   t = await setupActions();
   logged = [];
+  await awaitSafeWindow();
 });
 afterEach(async () => {
   await t.client.close();
