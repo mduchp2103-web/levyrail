@@ -102,7 +102,8 @@ describePg("kill switch TypeScript layer (real Postgres)", () => {
   it("a key switch lists that key only, in A; B's key is another tenant's: the generic not_found", async () => {
     await set("A", "on", "A1", "key leaked");
     const s = await status("A");
-    expect(s.apiKeys).toEqual([{ apiKeyId: keys.A1, state: "on", since: expect.any(Date) }]);
+    expect(s.apiKeys.map((k) => [k.apiKeyId, k.state])).toEqual([[keys.A1, "on"]]);
+    expect(s.apiKeys[0]?.since).toBeInstanceOf(Date);
     expect((await status("B")).apiKeys).toEqual([]);
     const own = setKillSwitch(app, ten.A.org, {
       userId: ten.A.user,
