@@ -8,7 +8,7 @@ import type pg from "pg";
 
 /** A catalog test said the login is too powerful. */
 export const ROLE_REFUSED =
-  "database role check failed: DATABASE_URL must be the runtime login (not a superuser, not BYPASSRLS, not the table owner or a member of it)";
+  "database role check failed: DATABASE_URL must be the runtime login (not a superuser, not BYPASSRLS, not the table owner or a member of it or of a privileged role)";
 /** The check itself could not run: fail closed (nothing is known about the login). */
 export const ROLE_UNCHECKED = "database role check could not run";
 
@@ -16,12 +16,20 @@ export class RoleGuardError extends Error {
   override readonly name = "RoleGuardError";
 }
 
-/** Both the login (`session_user`) and the role in effect (`current_user`) must be plain. */
+/**
+ * Both the login (`session_user`) and the role in effect (`current_user`) must be plain. A role in
+ * effect other than the login is one the login is a member of (or a superuser), so the login's
+ * own membership tests already imply the second row; it stays as defence in depth.
+ */
 const QUERY = `
 select r.rolsuper as super, r.rolbypassrls as bypass,
        exists (select 1 from pg_class t
                 where t.relnamespace = 'public'::regnamespace
-                  and pg_has_role(r.oid, t.relowner, 'MEMBER')) as owner_member
+                  and pg_has_role(r.oid, t.relowner, 'MEMBER')) as owner_member,
+       -- a member can SET ROLE into a role it does not inherit from (INHERIT or not)
+       exists (select 1 from pg_roles p
+                where pg_has_role(r.oid, p.oid, 'MEMBER') and (p.rolsuper or p.rolbypassrls))
+         as privileged_member
   from pg_roles r
  where r.rolname in (session_user::text, current_user::text)`;
 
@@ -30,6 +38,7 @@ interface Row {
   super: unknown;
   bypass: unknown;
   owner_member: unknown;
+  privileged_member: unknown;
 }
 
 /**
@@ -39,7 +48,7 @@ interface Row {
  */
 export async function assertRuntimeLogin(
   pool: Pick<pg.Pool, "query">,
-  timeoutMs = 5_000,
+  timeoutMs = 3_000,
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<"late">((resolve) => {
@@ -60,8 +69,16 @@ export async function assertRuntimeLogin(
   }
   // At least the login's own row must come back, or nothing was checked.
   if (rows.length === 0) throw new RoleGuardError(ROLE_UNCHECKED);
-  // Only a plain `false` in all three columns passes: a null or anything else is refused.
-  if (!rows.every((r) => r.super === false && r.bypass === false && r.owner_member === false))
+  // Only a plain `false` in every column passes: a null or anything else is refused.
+  if (
+    !rows.every(
+      (r) =>
+        r.super === false &&
+        r.bypass === false &&
+        r.owner_member === false &&
+        r.privileged_member === false,
+    )
+  )
     throw new RoleGuardError(ROLE_REFUSED);
 }
 
@@ -114,6 +131,8 @@ export async function startRoleGate(
   const first = await checkAll(pools, timeoutMs);
   if (first === "refused") throw new RoleGuardError(ROLE_REFUSED);
   let open = first === "ok";
+  // Said once, in a fixed line: a database that answers but always fails the query is otherwise silent.
+  if (!open) options.log(`${ROLE_UNCHECKED}: /v1 and /public stay closed until it can`);
   let timer: ReturnType<typeof setInterval> | undefined;
   let busy = false;
   const stop = () => {

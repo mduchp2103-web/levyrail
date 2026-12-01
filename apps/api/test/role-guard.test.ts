@@ -8,8 +8,9 @@ import {
   assertRuntimeLogin,
   startRoleGate,
 } from "../src/role-guard.js";
+import { startupDiagnostic } from "../src/main.js";
 
-const plain = { super: false, bypass: false, owner_member: false };
+const plain = { super: false, bypass: false, owner_member: false, privileged_member: false };
 const pool = (rows: unknown[]) => {
   const seen: string[] = [];
   return {
@@ -32,6 +33,10 @@ describe("assertRuntimeLogin", () => {
     ["a superuser", { ...plain, super: true }],
     ["a BYPASSRLS role", { ...plain, bypass: true }],
     ["the owner of a table or a member of it", { ...plain, owner_member: true }],
+    [
+      "a member of a role that is a superuser or has BYPASSRLS (it could SET ROLE into it)",
+      { ...plain, privileged_member: true },
+    ],
   ])("%s is refused with the fixed message", async (_name, row) => {
     const err = await assertRuntimeLogin(pool([row])).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(RoleGuardError);
@@ -48,9 +53,9 @@ describe("assertRuntimeLogin", () => {
     await expect(assertRuntimeLogin(pool([{ ...plain, bypass: null }]))).rejects.toThrow(
       ROLE_REFUSED,
     );
-    await expect(assertRuntimeLogin(pool([{ super: false, bypass: false }]))).rejects.toThrow(
-      ROLE_REFUSED,
-    );
+    await expect(
+      assertRuntimeLogin(pool([{ super: false, bypass: false, owner_member: false }])),
+    ).rejects.toThrow(ROLE_REFUSED); // the column of a newer test is missing: not a pass
   });
 
   it("a failing catalog query refuses (fail closed) and the message and error hold nothing of the cause", async () => {
@@ -158,7 +163,10 @@ describe("startRoleGate", () => {
     state.now = "refused";
     await sleep(80);
     expect(refused).toBe(1);
-    expect(lines).toEqual([ROLE_REFUSED]);
+    expect(lines).toEqual([
+      `${ROLE_UNCHECKED}: /v1 and /public stay closed until it can`,
+      ROLE_REFUSED,
+    ]);
     expect(gate.open()).toBe(false);
     gate.stop();
   });
@@ -176,5 +184,60 @@ describe("startRoleGate", () => {
     const after = asked;
     await sleep(50);
     expect(asked).toBe(after);
+  });
+});
+
+// Independent review (opus): the refusal must be readable by the operator, not "details withheld".
+describe("startupDiagnostic and the gate's lifecycle", () => {
+  it("the fixed refusal of a privileged login is printed by the entry point (both messages)", () => {
+    expect(startupDiagnostic(new RoleGuardError(ROLE_REFUSED))).toBe(
+      `RoleGuardError: ${ROLE_REFUSED}`,
+    );
+    expect(startupDiagnostic(new RoleGuardError(ROLE_UNCHECKED))).toBe(
+      `RoleGuardError: ${ROLE_UNCHECKED}`,
+    );
+    expect(startupDiagnostic(new Error("postgres://u:pw@h/db"))).toBe(
+      "api stopped: unexpected error (details withheld)",
+    );
+  });
+
+  it("a check that cannot run is logged once, by a fixed line, not at every retry", async () => {
+    const lines: string[] = [];
+    const down = { query: () => Promise.reject(new Error("down")) } as never;
+    const gate = await startRoleGate([down], {
+      retryMs: 5,
+      timeoutMs: 20,
+      log: (l) => lines.push(l),
+      onRefused: () => undefined,
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    gate.stop();
+    expect(lines).toEqual([`${ROLE_UNCHECKED}: /v1 and /public stay closed until it can`]);
+  });
+
+  it("stop() while a retry is in flight: the late answer changes nothing (no open gate, no onRefused)", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    let calls = 0;
+    const pool = {
+      query: () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new Error("down")) // the first check cannot run
+          : new Promise((resolve) => (answer = resolve)); // the retry waits for the test
+      },
+    } as never;
+    let refused = 0;
+    const gate = await startRoleGate([pool], {
+      retryMs: 5,
+      timeoutMs: 1_000,
+      log: () => undefined,
+      onRefused: () => (refused += 1),
+    });
+    await new Promise((r) => setTimeout(r, 30)); // the retry is in flight
+    gate.stop();
+    answer({ rows: [{ ...plain, super: true }] });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(refused).toBe(0);
+    expect(gate.open()).toBe(false);
   });
 });

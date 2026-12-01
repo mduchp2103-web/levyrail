@@ -44,6 +44,13 @@ describePg("start-up refusal on a privileged database login (real Postgres)", ()
     await admin().execute(sql.raw(`create role ${role} login password '${PASSWORD}' ${attrs}`));
     return role;
   };
+  /** A role nobody can log in as: only a login's membership of it matters. */
+  const makeGroupRole = async (name: string, attrs: string): Promise<string> => {
+    const role = `lg_${tag}_${name}`;
+    roles.push(role);
+    await admin().execute(sql.raw(`create role ${role} nologin ${attrs}`));
+    return role;
+  };
   const sessions = async (role: string): Promise<number> => {
     const r: unknown = await admin().execute(
       sql`select count(*)::int as n from pg_stat_activity where usename = ${role}`,
@@ -100,6 +107,33 @@ describePg("start-up refusal on a privileged database login (real Postgres)", ()
     const ownerRole = (owner as { rows: { tableowner: string }[] }).rows[0]?.tableowner ?? "";
     expect(ownerRole).not.toBe("");
     const role = await makeRole("member", `in role levyrail_app, "${ownerRole}"`);
+    await refused({ ...prod, DATABASE_URL: urlFor(role) }, role);
+  });
+
+  // Independent review (opus): the current role counts as well as the login.
+  it("production: a plain login that is set to a BYPASSRLS role by the URL (options -c role=) is refused", async () => {
+    const bypass = await makeGroupRole("rolex", "bypassrls");
+    const role = await makeRole("switcher", `in role levyrail_app, ${bypass}`);
+    const url = `${urlFor(role)}?options=${encodeURIComponent(`-c role=${bypass}`)}`;
+    await refused({ ...prod, DATABASE_URL: url }, role);
+  });
+
+  it("production: a plain login that is a member of a BYPASSRLS or superuser role (it could SET ROLE into it) is refused", async () => {
+    const bypass = await makeGroupRole("bypass_nologin", "bypassrls");
+    const role = await makeRole("member_of_bypass", `in role levyrail_app, ${bypass}`);
+    await refused({ ...prod, DATABASE_URL: urlFor(role) }, role);
+    const sup = await makeGroupRole("super_nologin", "superuser");
+    const role2 = await makeRole("member_of_super", `in role levyrail_app, ${sup}`);
+    await refused({ ...prod, DATABASE_URL: urlFor(role2) }, role2);
+  });
+
+  it("production: membership without INHERIT in an ordinary table owner still counts (it can SET ROLE into it)", async () => {
+    // An owner that is not a superuser, as on Render (levyrail_owner): otherwise the superuser
+    // test of the privileged-role rule would catch the login instead of the owner rule.
+    const owner = await makeGroupRole("tblowner", "");
+    await admin().execute(sql.raw(`alter table public.budgets owner to ${owner}`));
+    const role = await makeRole("noinherit", "in role levyrail_app");
+    await admin().execute(sql.raw(`grant ${owner} to ${role} with inherit false`));
     await refused({ ...prod, DATABASE_URL: urlFor(role) }, role);
   });
 

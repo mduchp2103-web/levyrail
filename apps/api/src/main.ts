@@ -8,7 +8,7 @@ import { createApp } from "./app.js";
 import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
-import { type RoleGate, startRoleGate } from "./role-guard.js";
+import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -75,7 +75,8 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof ApiConfigError ||
     e instanceof AuthConfigError ||
     e instanceof StartupError ||
-    e instanceof RuntimeEnvError
+    e instanceof RuntimeEnvError ||
+    e instanceof RoleGuardError
   )
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
@@ -211,7 +212,11 @@ export async function main(
   // the app pool unless it has a URL of its own. A check that cannot run leaves /v1 and /public
   // closed (the gate) and is retried; a late refusal ends the process.
   let roleGate: RoleGate | null = null;
-  let shutdown: () => Promise<void> = () => Promise.resolve();
+  // Until the server is up, a late refusal has only the pools to close; `close` replaces this.
+  let shutdown: () => Promise<void> = async () => {
+    roleGate?.stop();
+    await Promise.all([pool.end(), authPool?.end()]);
+  };
   if (runtimeEnv !== "development") {
     try {
       roleGate = await startRoleGate(
@@ -221,7 +226,9 @@ export async function main(
             console.error(line);
           },
           onRefused: () => {
-            void shutdown().finally(() => {
+            // Bounded: a close that stalls must not keep a refused process alive.
+            const wait = new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref());
+            void Promise.race([shutdown().catch(() => undefined), wait]).finally(() => {
               options.exit(1);
             });
           },
