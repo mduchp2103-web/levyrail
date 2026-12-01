@@ -2,7 +2,7 @@
 // Tenants: agency P, its client A, and an unrelated B (two sites each). Everything a session of
 // one org does is tried against the others.
 import { randomUUID } from "node:crypto";
-import { apiKeys, authEvents } from "@levyrail/db";
+import { apiKeys, authEvents, verifyApiKey } from "@levyrail/db";
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -11,7 +11,8 @@ import {
   newSessionSecret,
   sealSession,
 } from "../../src/auth/session-cookie.js";
-import { databaseClock } from "../../src/auth/api-keys.js";
+import { HUMAN_KEY_SCOPES, databaseClock } from "../../src/auth/api-keys.js";
+import { SESSION_SCOPES } from "../../src/auth.js";
 import { createApp } from "../../src/index.js";
 import { PEPPER, T0, call, setupActions } from "../actions-harness.js";
 
@@ -209,17 +210,86 @@ describe("POST /v1/api-keys", () => {
     expect((await t.db.select().from(apiKeys)).length).toBe(before);
   });
 
-  // ADR-005 §2.9: a human key carries policies:write and kill_switch:write, which the database
-  // does not know yet (they arrive with LEV-012). Until then the route refuses the kind.
-  it("a human key cannot be created yet: 400, nothing created", async () => {
+  // ADR-005 §2.9 and §8 item 5: the human scopes are in the database since migration 0036, so the
+  // interim answer ("a human key cannot be created yet": 400) is over. Replaces that case and the
+  // `it.todo` below it, which named exactly this behaviour.
+  const HUMAN_SCOPES = [
+    "actions:read",
+    "approvals:decide",
+    "kill_switch:write",
+    "policies:write",
+    "receipts:read",
+  ];
+  const createHuman = async (s: Signed) => {
+    const res = await req(s, "POST", "/v1/api-keys", { kind: "human" });
+    expect(res.status).toBe(201);
+    return (await res.json()) as Key & { user: { id: string; display_name: string } };
+  };
+
+  it("a human key belongs to the session's user and has the five human scopes; the secret is shown once", async () => {
+    const key = await createHuman(a);
+    expect(key.kind).toBe("human");
+    expect(key.user.id).toBe(a.user);
+    expect([...key.scopes].sort()).toEqual(HUMAN_SCOPES);
+    expect(key.key).toMatch(/^lr_test_/);
+    const row = (await t.db.select().from(apiKeys).where(eq(apiKeys.id, key.id)))[0];
+    expect(row).toMatchObject({ orgId: a.org, userId: a.user, agentId: null });
+    // Never again: not in the list, not as a hash.
+    const listed = JSON.stringify(await list(a));
+    expect(listed).not.toContain((key.key ?? "x").slice(17));
+    expect(listed).not.toContain(row?.secretHash ?? "x");
+    expect((await list(a)).data.find((k) => k.id === key.id)?.kind).toBe("human");
+    // The audit row names the person, in the key's org (written by the database).
+    const events = await t.db.select().from(authEvents).where(eq(authEvents.apiKeyId, key.id));
+    expect(events).toMatchObject([{ kind: "api_key_created", orgId: a.org, userId: a.user }]);
+    // The key is that person's: it verifies as the user of A, with those scopes, nowhere else.
+    const verified = await verifyApiKey(t.db, key.key ?? "", { pepper: PEPPER });
+    expect(verified).toMatchObject({ orgId: a.org, userId: a.user });
+    expect([...verified.scopes].sort()).toEqual(HUMAN_SCOPES);
+  });
+
+  it("two tenants: each session gets a key of its own org and user; the other's list does not show it", async () => {
+    const ka = await createHuman(a);
+    const kb = await createHuman(b);
+    expect(ka.user.id).toBe(a.user);
+    expect(kb.user.id).toBe(b.user);
+    expect((await list(a)).data.map((k) => k.id)).toContain(ka.id);
+    expect(JSON.stringify(await list(a))).not.toContain(kb.id);
+    expect(JSON.stringify(await list(b))).not.toContain(ka.id);
+    const rows = await t.db.select().from(apiKeys).where(eq(apiKeys.userId, b.user));
+    expect(rows.map((r) => r.orgId)).toEqual([b.org]);
+  });
+
+  it("a human key counts toward the limit of live keys, and a revoked one frees the place", async () => {
+    app = build(2);
+    const first = await createHuman(a);
+    await create(a, "writer");
+    const third = await req(a, "POST", "/v1/api-keys", { kind: "human" });
+    expect(third.status).toBe(409);
+    expect(await code(third)).toBe("key_limit_reached");
+    expect((await req(a, "POST", `/v1/api-keys/${first.id}/revoke`)).status).toBe(200);
+    expect((await req(a, "POST", "/v1/api-keys", { kind: "human" })).status).toBe(201);
+  });
+
+  it("a human key body names nothing else: scopes, an org, a user or an agent are refused, nothing is created", async () => {
     const before = (await t.db.select().from(apiKeys)).length;
-    const res = await req(a, "POST", "/v1/api-keys", { kind: "human" });
-    expect(res.status).toBe(400);
+    for (const body of [
+      { kind: "human", scopes: ["actions:write"] },
+      { kind: "human", org_id: b.org },
+      { kind: "human", user_id: b.user },
+      { kind: "human", agent_name: "w" },
+    ]) {
+      const res = await req(a, "POST", "/v1/api-keys", body);
+      expect(res.status).toBe(400);
+      expect(await code(res)).toBe("validation_failed");
+    }
     expect((await t.db.select().from(apiKeys)).length).toBe(before);
   });
-  it.todo(
-    "a human key belongs to the session's user and has the five human scopes (after LEV-012)",
-  );
+
+  it("a session is a human principal of its user: it has every scope a human key has (ADR-005 §2.3)", () => {
+    expect([...SESSION_SCOPES].sort()).toEqual(HUMAN_SCOPES);
+    expect([...HUMAN_KEY_SCOPES].sort()).toEqual(HUMAN_SCOPES);
+  });
 });
 
 describe("GET /v1/api-keys", () => {
