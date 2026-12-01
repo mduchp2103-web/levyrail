@@ -87,6 +87,11 @@ export const PROBLEMS = {
     title: "expires_at must be in the future and at most 7 days ahead",
     retryable: false,
   },
+  kill_switch_busy: {
+    status: 503,
+    title: "The kill switch was not changed: its lock did not come in time; send the request again",
+    retryable: true,
+  },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
