@@ -61,7 +61,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
           );
         registerMagicLinkVerify(app as unknown as Hono, {
           authDb: deps.auth.authDb,
-          db: deps.auth.limitDb,
+          db: deps.db,
           sessionSecret: deps.session.sessionSecret,
           ipHashKey: deps.auth.ipHashKey,
           ...(deps.auth.trustedProxyHops === undefined

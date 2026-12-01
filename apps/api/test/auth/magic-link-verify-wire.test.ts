@@ -4,6 +4,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { VerifyResponse } from "@levyrail/contracts/api";
 import { type Db, createMagicLink } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { freshPglite } from "../../../../packages/db/test/pglite.js";
 import { fakeHumanCheck } from "../../src/auth/human-check.js";
@@ -63,10 +64,10 @@ async function issue(email: string): Promise<string> {
   ).toBe(true);
   return token;
 }
-const verify = (a: ReturnType<typeof app>, body: unknown) =>
+const verify = (a: ReturnType<typeof app>, body: unknown, headers: Record<string, string> = {}) =>
   a.request("/v1/auth/magic-link/verify", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
 const cookieHeader = (res: Response): string =>
@@ -102,6 +103,11 @@ describe("verify route wired into createApp", () => {
     ).json()) as { user: { email: string }; org: { id: string } };
     expect(seenByAnn.user.email).toBe("ann@example.com");
     expect(seenByAnn.org.id).toBe(a.org.id);
+    const seenByBob = (await (
+      await app2.request("/v1/session", { headers: { Cookie: cookieHeader(bob) } })
+    ).json()) as { user: { email: string }; org: { id: string } };
+    expect(seenByBob.user.email).toBe("bob@example.com");
+    expect(seenByBob.org.id).toBe(b.org.id);
   });
 
   it("a 429 of the sign-ups-per-IP-day limit keeps its own headers; the outer limiter adds none", async () => {
@@ -125,6 +131,55 @@ describe("verify route wired into createApp", () => {
     const refused = await verify(a, { token: "x".repeat(43) });
     expect(refused.status).toBe(429);
     expect(refused.headers.get("RateLimit-Limit")).toBe("2");
+  });
+
+  // Independent review (opus): the settings must reach the route, not a default of its own.
+  it("LEVYRAIL_FREE_BUDGET_MICROS reaches the new account: the stored limit is the configured bigint", async () => {
+    const a = appFrom("203.0.113.7", {
+      verify: { signupsPerIpDay: 5, freeBudgetMicros: 2_500_000n },
+    });
+    const res = await verify(a, { token: await issue("ann@example.com") });
+    expect(res.status).toBe(200);
+    const body = VerifyResponse.parse(await res.json());
+    const r: unknown = await db.execute(
+      sql`select limit_micros::bigint::text as limit_micros from budgets where org_id = ${body.org.id}`,
+    );
+    expect((r as { rows: { limit_micros: string }[] }).rows).toEqual([{ limit_micros: "2500000" }]);
+  });
+
+  describe("trusted proxy hops reach the per-IP limits (ADR-005 §2.5)", () => {
+    const oneSignUpPerDay = { signupsPerIpDay: 1, freeBudgetMicros: 5_000_000n };
+    const xff = (value: string) => ({ "X-Forwarded-For": value });
+
+    it("0 hops: X-Forwarded-For is ignored, two forwarded addresses behind one socket share a bucket", async () => {
+      const a = appFrom("203.0.113.7", { verify: oneSignUpPerDay });
+      const first = await verify(a, { token: await issue("ann@example.com") }, xff("198.51.100.1"));
+      expect(first.status).toBe(200);
+      const second = await verify(
+        a,
+        { token: await issue("bob@example.com") },
+        xff("198.51.100.2"),
+      );
+      expect(second.status).toBe(429);
+    });
+
+    it("1 hop: the address the proxy appended counts, what the client wrote before it does not", async () => {
+      const a = appFrom("203.0.113.7", { verify: oneSignUpPerDay, trustedProxyHops: 1 });
+      // Different spoofed first entries, the same real client: one bucket.
+      expect(
+        (await verify(a, { token: await issue("ann@example.com") }, xff("9.9.9.9, 198.51.100.1")))
+          .status,
+      ).toBe(200);
+      expect(
+        (await verify(a, { token: await issue("bob@example.com") }, xff("8.8.8.8, 198.51.100.1")))
+          .status,
+      ).toBe(429);
+      // A different real client behind the same socket: its own bucket.
+      expect(
+        (await verify(a, { token: await issue("eve@example.com") }, xff("9.9.9.9, 198.51.100.2")))
+          .status,
+      ).toBe(200);
+    });
   });
 
   it("the route does not exist without the verify settings, with sign-in off, or without auth", async () => {

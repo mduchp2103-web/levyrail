@@ -126,6 +126,32 @@ describePg("the wired API process (real Postgres)", () => {
     );
   });
 
+  it("LEVYRAIL_RL_VERIFY_IP_PER_HOUR reaches the verify route through main()", async () => {
+    // The database is shared by the cases of this file and the counter is per hour: start empty.
+    await pg.admin.execute(sql`delete from rate_limit_buckets where bucket like 'verify_ip:%'`);
+    await started(
+      {
+        LEVYRAIL_ENV: "development",
+        LEVYRAIL_APP_ORIGIN: "http://localhost:5173",
+        LEVYRAIL_EMAIL_PROVIDER: "fake",
+        LEVYRAIL_HUMAN_CHECK: "fake",
+        LEVYRAIL_RL_VERIFY_IP_PER_HOUR: "1",
+      },
+      async (origin) => {
+        const post = () =>
+          fetch(`${origin}/v1/auth/magic-link/verify`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: `{"token":"${"A".repeat(43)}"}`,
+          });
+        expect((await post()).status).toBe(400);
+        const refused = await post();
+        expect(refused.status).toBe(429);
+        expect(refused.headers.get("RateLimit-Limit")).toBe("1");
+      },
+    );
+  });
+
   it("production with sign-ups off: the verify route does not exist (404)", async () => {
     await started(
       { LEVYRAIL_ENV: "production", LEVYRAIL_SIGNUPS_ENABLED: "false" },
