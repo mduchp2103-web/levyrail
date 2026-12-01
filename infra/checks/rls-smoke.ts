@@ -99,6 +99,12 @@ const POLICY_ORGANIZATIONS_CHECK =
 const POLICY_VIA_PARENT =
   /^\(EXISTS \( SELECT 1 FROM (\w+) (\w+) WHERE \(\2\.id = (\w+)\.\w+\)\)\)$/;
 
+/**
+ * The read policy of `kill_switches` (migration 0037, #434): a tenant reads its own org's rows and
+ * never the operator's `global` ones. Reviewed for that table only, as PostgreSQL prints it.
+ */
+const POLICY_KILL_SWITCHES_READ = "((scope <> 'global'::text) AND app_org_visible(org_id))";
+
 const ident = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
 /** Runs `f` in a read-only transaction scoped to `orgId` (none: no context), always rolled back. */
@@ -202,6 +208,7 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   const reviewed = (tbl: string, qual: string | null, check: string | null): boolean => {
     if (tbl === "organizations")
       return qual === POLICY_ORGANIZATIONS_USING && check === POLICY_ORGANIZATIONS_CHECK;
+    if (tbl === "kill_switches") return qual === POLICY_KILL_SWITCHES_READ && check === null;
     if (qual === null && check === POLICY_OWN_ORG_CHECK) return true;
     if ((qual === null || qual === POLICY_BY_ORG) && (check === null || check === POLICY_BY_ORG))
       return qual !== null || check !== null;

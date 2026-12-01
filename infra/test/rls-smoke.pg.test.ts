@@ -172,6 +172,20 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
       );
   });
 
+  it("the kill-switch read policy (migration 0037) is reviewed as exactly 'not global, and of a visible org'", async () => {
+    const original =
+      "create policy kill_switches_read on kill_switches for select to levyrail_app using (scope <> 'global' and app_org_visible(org_id))";
+    for (const loose of [
+      "scope <> 'global'", // every org's rows
+      "scope <> 'global' or app_org_visible(org_id)",
+    ])
+      await breaks(
+        `drop policy kill_switches_read on kill_switches; create policy kill_switches_read on kill_switches for select to levyrail_app using (${loose})`,
+        `drop policy kill_switches_read on kill_switches; ${original}`,
+        /policy kill_switches_read on kill_switches has a shape that was not reviewed/,
+      );
+  });
+
   it("an insert policy is reviewed only as 'the row belongs to the current org' (migration 0031, policies_write)", async () => {
     // accepted: the shape of policies_write, on a table with an org_id column
     await superuser((c) =>
