@@ -68,10 +68,8 @@ describe("public receipt (spec LEV-005 §3.1, §3.4; api-spec §6.6)", () => {
 
   it.each([
     ["an unknown id", "/r/nope"],
-    [
-      "a receipt that is not public (dev-allowed evidence, withdrawn, another tenant's)",
-      "/r/dev_1",
-    ],
+    // The client only sees the API's 404; which receipts the API refuses is tested on the API side.
+    ["any other 404 of the API", "/r/dev_1"],
   ])("%s shows the API's one generic 404", async (_, path) => {
     const notFound = () => json(404, { code: "not_found" });
     open(path, { "/public/receipts/nope": notFound, "/public/receipts/dev_1": notFound });
@@ -90,6 +88,8 @@ describe("public receipt (spec LEV-005 §3.1, §3.4; api-spec §6.6)", () => {
       { verification: { checks: [{ ...PUBLIC.verification.checks[0], result: "unknown" }] } },
     ],
     ["another schema", { schema: "levyrail.receipt.v1" }],
+    // api-spec §6.6: a public receipt carries at least one passing check; none is evidence missing.
+    ["no check at all", { verification: { checks: [] } }],
   ])("an answer with %s is not shown as a receipt", async (_, wrong) => {
     open("/r/pub_1", { "/public/receipts/pub_1": () => json(200, { ...PUBLIC, ...wrong }) });
     expect((await screen.findByRole("alert")).textContent).toBe("Could not load the receipt.");
