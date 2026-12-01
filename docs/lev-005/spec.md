@@ -95,15 +95,18 @@ directly into Render; the agents never see them. `render.yaml` lists the variabl
 
 - `api`: `GET /health` → `200 {"status":"ok"}` without touching the database (liveness); a new
   `GET /ready` → `200` only when a `select 1` as the runtime role succeeds within 2 s and the
-  database's latest migration is the build's last migration **or a later one** (readiness;
-  Render health check path). "Later" makes a rollback to an older SHA possible after a
+  database's latest migration is the build's last migration **or a later one whose history
+  contains the build's last migration** (readiness; Render health check path). "Later" makes a rollback to an older SHA possible after a
   migration has run (issue #273): migrations are forward-only and must stay compatible with the
   previous release (expand first, contract in a later release). A database that is behind the
-  build, or at the same point with another hash, is not ready. The answer's header
+  build, or at the same point with another hash, is not ready; so is one that is later but lacks
+  the build's migration (another history, issue #292), and one whose history cannot be read.
+  The answer's header
   `Levyrail-Schema` is `current` or `ahead`.
   The runtime role reads it through a SECURITY DEFINER function `levyrail_schema_version()`
   (owner-defined, `EXECUTE` granted to `levyrail_app`) that returns only the newest migration's
-  hash and time; the role gets no other access to the `drizzle` schema. Tests: readiness succeeds
+  hash and time, and `levyrail_schema_has(hash)`, which says whether a given migration hash was
+  applied; the role gets no other access to the `drizzle` schema. Tests: readiness succeeds
   as the runtime role, fails on a mismatched hash, and the runtime role cannot run DDL (`CREATE
 TABLE`, `ALTER`, `DROP` → permission denied).
 - `worker`: no HTTP port. It writes a heartbeat (`worker_heartbeats`: worker id, release SHA,

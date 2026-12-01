@@ -174,6 +174,12 @@ describe("GET /ready", () => {
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
     });
+    it("a later database whose history cannot be read is not ready, and says nothing of why → 503 schema", async () => {
+      await t.client.exec("drop function levyrail_schema_has(text)");
+      const res = await withBuild(older).request("/ready");
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ status: "not_ready", reason: "schema" });
+    });
     it("the database is behind the build (migration not run yet) → 503 schema", async () => {
       const res = await withBuild(newer).request("/ready");
       expect(res.status).toBe(503);
