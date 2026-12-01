@@ -92,6 +92,11 @@ export const PROBLEMS = {
     title: "The policy document breaks the rules of a policy (ADR-008 §2.3)",
     retryable: false,
   },
+  kill_switch_busy: {
+    status: 503,
+    title: "The kill switch was not changed: its lock did not come in time; send the request again",
+    retryable: true,
+  },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;

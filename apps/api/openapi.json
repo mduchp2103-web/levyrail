@@ -2040,7 +2040,7 @@
       "get": {
         "operationId": "getKillSwitch",
         "summary": "Which kill switches apply to this org and its keys (spec §4.6)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {
@@ -2150,7 +2150,7 @@
       "post": {
         "operationId": "setKillSwitch",
         "summary": "Switch the org or one key off or on (human key; spec §4.6)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "human",
         "security": [
           {
@@ -2182,6 +2182,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Nothing stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KillSwitchRecord"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Recorded",
             "content": {
