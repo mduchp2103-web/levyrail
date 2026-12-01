@@ -1,5 +1,6 @@
 // C4 adversarial cases for 0033 (PR #344). Real PostgreSQL 17, two tenants.
 import { createApiKey } from "@levyrail/db";
+import pg_ from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createOrg } from "../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../packages/db/test/pg.js";
@@ -12,8 +13,10 @@ describePg("0033 API key actors — C4 adversarial cases", () => {
   let keyA = "";
   beforeAll(async () => {
     pg = await freshPostgres();
-    for (const k of ["A", "B"]) {
-      org[k] = await createOrg(pg.admin, k);
+    org.parent = await createOrg(pg.admin, "Agency", "platform");
+    org.child = await createOrg(pg.admin, "Client", "seller", org.parent);
+    for (const k of ["A", "B", "parent", "child"]) {
+      org[k] ??= await createOrg(pg.admin, k);
       user[k] =
         (
           await pg.adminPool.query<{ id: string }>(
@@ -33,8 +36,13 @@ describePg("0033 API key actors — C4 adversarial cases", () => {
     o: string | null,
     f: (q: Q) => Promise<unknown>,
     iso = "read committed",
+    fresh = false,
   ) {
-    const c = await pg.adminPool.connect();
+    // fresh: a new connection, so no plan cached by an earlier call can hide a temp table.
+    const c = fresh
+      ? new pg_.Client({ connectionString: pg.adminPool.options.connectionString })
+      : await pg.adminPool.connect();
+    if (fresh) await c.connect();
     try {
       await c.query(`begin isolation level ${iso}`);
       await c.query(`set local role ${role}`);
@@ -46,7 +54,8 @@ describePg("0033 API key actors — C4 adversarial cases", () => {
       await c.query("rollback").catch(() => undefined);
       return (e as { code?: string }).code ?? "error";
     } finally {
-      c.release();
+      if (fresh) await c.end();
+      else (c as pg_.PoolClient).release();
     }
   }
   const insertKey = (q: Q, o: string, by: string | null, max: string | null) =>
@@ -88,10 +97,17 @@ describePg("0033 API key actors — C4 adversarial cases", () => {
       (q) => insertKey(q, org.A ?? "", user.A ?? "", "10"),
       "repeatable read",
     );
-    out.shadow = await as("levyrail_app", org.A ?? "", async (q) => {
-      await q("create temp table api_keys (org_id uuid, revoked_at timestamptz) on commit drop");
-      await insertKey(q, org.A ?? "", user.A ?? "", "2");
-    });
+    // A has exactly 1 live key and the limit is 1: counting an empty temp api_keys would let it in.
+    out.shadow = await as(
+      "levyrail_app",
+      org.A ?? "",
+      async (q) => {
+        await q("create temp table api_keys (org_id uuid, revoked_at timestamptz) on commit drop");
+        await insertKey(q, org.A ?? "", user.A ?? "", "1");
+      },
+      "read committed",
+      true,
+    );
     out.authRevoke = await as("levyrail_auth", org.A ?? "", (q) =>
       q("select revoke_api_key($1, now(), null)", [keyA]),
     );
@@ -129,11 +145,38 @@ describePg("0033 API key actors — C4 adversarial cases", () => {
       creatorOtherOrg: "42501",
       noLimit: "22023",
       repeatable: "22023",
-      shadow: "ok",
+      shadow: "LRK01",
       authRevoke: "42501",
       concurrentOk: 3,
       concurrentRefused: 7,
-      liveBefore: 2,
+      liveBefore: 1,
+    });
+  });
+
+  it("the agency parent sees its client's keys but creates none there, whoever is named creator", async () => {
+    const out: Record<string, unknown> = {};
+    out.seesChild = await as("levyrail_app", org.parent ?? "", async (q) => {
+      await createApiKey(pg.admin, org.child ?? "", ["actions:read"], { pepper: "p".repeat(40) });
+      const n = Number(
+        (await q("select count(*) n from api_keys where org_id = $1", [org.child])).rows[0]?.n,
+      );
+      if (n !== 1)
+        throw Object.assign(new Error("parent does not see the child's key"), { code: "VIS" });
+    });
+    out.parentCreator = await as("levyrail_app", org.parent ?? "", (q) =>
+      insertKey(q, org.child ?? "", user.parent ?? "", "10"),
+    );
+    out.childCreator = await as("levyrail_app", org.parent ?? "", (q) =>
+      insertKey(q, org.child ?? "", user.child ?? "", "10"),
+    );
+    out.childItself = await as("levyrail_app", org.child ?? "", (q) =>
+      insertKey(q, org.child ?? "", user.child ?? "", "10"),
+    );
+    expect(out).toEqual({
+      seesChild: "ok",
+      parentCreator: "42501",
+      childCreator: "42501",
+      childItself: "ok",
     });
   });
 });
