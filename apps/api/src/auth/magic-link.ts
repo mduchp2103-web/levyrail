@@ -7,6 +7,19 @@ import type { HumanCheck } from "./human-check.js";
 import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
 import { createCounter, ipSubject, positiveInt, refusal, tooMany } from "./rate-limit.js";
 
+/**
+ * What the verify route needs on top of `AuthDeps` (ADR-005 §2.1–§2.3, §2.5). Absent → the
+ * verify route is not registered. The session secret comes from `ApiDeps.session`.
+ */
+export interface VerifySettings {
+  /** `LEVYRAIL_SIGNUPS_PER_IP_DAY` (default 5). */
+  readonly signupsPerIpDay: number;
+  /** `LEVYRAIL_FREE_BUDGET_MICROS` (default 5 000 000), a bigint (hard rule 1). */
+  readonly freeBudgetMicros: bigint;
+  /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (default 30): verifications per client per hour. */
+  readonly verifyIpPerHour?: number;
+}
+
 /** What the sign-in routes need (ADR-005 §2.1, §2.5–§2.8; ADR-005a). */
 export interface AuthDeps {
   /**
@@ -35,6 +48,8 @@ export interface AuthDeps {
   readonly magicLinkTtlSeconds?: number;
   /** Live tokens per address (default 3). */
   readonly magicLinkMaxLive?: number;
+  /** Settings of `POST /v1/auth/magic-link/verify`; absent → that route does not exist. */
+  readonly verify?: VerifySettings;
   readonly logger?: { error(message: string, error?: unknown): void };
   /** The peer address of the connection; default: the Node socket behind Hono. */
   readonly socketAddress?: (c: Context) => string | undefined;

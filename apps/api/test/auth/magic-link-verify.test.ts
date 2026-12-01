@@ -3,6 +3,7 @@
 // A's session never shows B's address. The route is mounted on its own Hono app here; wiring it
 // into `createApp` is a separate step (LEV-006 PR C).
 import type { PGlite } from "@electric-sql/pglite";
+import { VerifyResponse } from "@levyrail/contracts/api";
 import { type Db, createMagicLink } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -95,6 +96,7 @@ describe("POST /v1/auth/magic-link/verify", () => {
       expires_at: string;
     };
     expect(Object.keys(body).sort()).toEqual(["csrf_token", "expires_at", "org", "user"]);
+    expect(VerifyResponse.safeParse(body).success).toBe(true); // the public contract, as published
     expect(body.user.email).toBe("ann@example.com");
     expect(body.csrf_token).toMatch(/^[A-Za-z0-9_-]{16,256}$/);
     // 8 hours, absolute.
