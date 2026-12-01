@@ -65,6 +65,7 @@ An open beta needs two more things:
   column existed has an empty array; for it the receipt falls back to `matched_rules` of its
   `policy` event (an old `REQUIRE_APPROVAL` row stays `[]`: the ids were never stored). The
   column is no input to any decision: nothing reads it to authorize, deny or execute.
+
 - Effects on the authorization axis:
 
 | Decision           | Authorization                                                                                   | Budget hold (ADR-007 §2.2) |
