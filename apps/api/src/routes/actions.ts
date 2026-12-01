@@ -205,6 +205,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
             content: body.content,
             expiresAt: new Date(body.expires_at),
             maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+            // The key of the credential (an empty id is a session, which has none; issue #453).
+            apiKeyId: key.keyId === "" ? null : key.keyId,
           },
           t,
         );
