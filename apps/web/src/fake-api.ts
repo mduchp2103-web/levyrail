@@ -157,17 +157,21 @@ export function createFakeApi(
       later((): ActionReceipt => {
         const a = find(id);
         const s = a.status;
+        // A site and a post make a CMS action; anything else is a generic one.
+        const cms = s.site_id !== null && s.post_id !== null;
         return {
           schema: "levyrail.receipt.v1",
           action_id: s.action_id,
           workflow_id: s.workflow_id,
           type: s.type,
           target:
-            s.site_id !== null && s.post_id !== null
+            cms && s.site_id !== null && s.post_id !== null
               ? { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" }
               : { kind: "generic", ...a.target },
           snapshot: {
-            schema: "levyrail.cms_post.v1",
+            // A CMS action keeps `levyrail.cms_publish.v1`, a generic one is `levyrail.action.v1`
+            // (ADR-006 §2.8).
+            schema: cms ? "levyrail.cms_publish.v1" : "levyrail.action.v1",
             hash: s.snapshot_hash,
             content: a.content ?? null,
           },
@@ -217,7 +221,7 @@ export function createFakeApi(
           action_id: actionId,
           decision: body.decision,
           snapshot_hash: body.snapshot_hash,
-          approver: { user_id: user.id, display_name: user.display_name },
+          approver: { user_id: user.id, display_name: user.display_name ?? "" },
           decided_at: now().toISOString(),
         };
         return action.approval;

@@ -53,6 +53,19 @@ An open beta needs two more things:
      the decision and the ids of the rules that matched in its `data`; source `policy`;
   3. **the receipt**: `policy: { version, decision, matched_rules, document_hash }`
      (`version: null` and reason `no_policy` when none existed).
+
+  _(Amended 1/12, issue #526.)_ A `REQUIRE_APPROVAL` action stays `PENDING`, so propose writes
+  no authorization event for it and place 2 holds nothing: its first authorization event is the
+  later approval, which cannot say which rules matched at propose (the receipt would show
+  `matched_rules: []` while a rule decided). Therefore **place 1 also carries the matched rule
+  ids**: `actions.policy_matched_rules` (`text[]`, not null, default empty), set in the same
+  insert as `policy_version` and `policy_decision`, immutable (`guard_actions`). It holds the ids
+  in the order the evaluation returned them, for every decision; for `ALLOW` and `DENY` the
+  event of place 2 carries the same ids. The receipt reads the column. A row written before the
+  column existed has an empty array; for it the receipt falls back to `matched_rules` of its
+  `policy` event (an old `REQUIRE_APPROVAL` row stays `[]`: the ids were never stored). The
+  column is no input to any decision: nothing reads it to authorize, deny or execute.
+
 - Effects on the authorization axis:
 
 | Decision           | Authorization                                                                                   | Budget hold (ADR-007 §2.2) |

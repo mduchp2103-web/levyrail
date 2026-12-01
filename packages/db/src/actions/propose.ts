@@ -32,6 +32,12 @@ export interface ProposeInput {
    * after the replay lookup, so a replay answers with the original action whatever it sends.
    */
   readonly maxExpiresAt?: Date;
+  /**
+   * The API key that proposed (from the credential, never the body): stored on the action so a
+   * kill switch of that key can stop its work (ADR-008 §2.5). A key of another org is refused
+   * by the database. Null or absent: no key (a session, a script).
+   */
+  readonly apiKeyId?: string | null;
 }
 
 export interface ProposedAction {
@@ -194,10 +200,14 @@ export async function proposeAction(
           workflowId: w.w.id,
           type: "cms.publish_post",
           agentId: principal.agentId,
+          apiKeyId: input.apiKeyId ?? null,
           idempotencyKey: input.idempotencyKey,
           fingerprint,
           policyVersion: version?.version ?? null,
           policyDecision: result.decision,
+          // Every decision keeps the rules that matched (ADR-008 §2.2, #526): a REQUIRE_APPROVAL
+          // writes no policy event, so this row is the only place that records them.
+          policyMatchedRules: [...result.matched_rules],
           siteId: w.w.siteId,
           postId: w.postId,
           draftVersion: draft.version,

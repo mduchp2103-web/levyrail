@@ -1931,6 +1931,15 @@ export const actions = pgTable(
     policyVersion: integer("policy_version"),
     policyDecision: text("policy_decision").notNull().default("REQUIRE_APPROVAL"),
     /**
+     * The ids of the rules that matched at propose, in the order the evaluation returned them
+     * (ADR-008 §2.2, amended 1/12 for issue #526). Set at insert, never changed; empty for a row
+     * from before the column, and when no rule matched.
+     */
+    policyMatchedRules: text("policy_matched_rules")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /**
      * The checks of the adapter's verification plan for the approved snapshot (LEV-013 §5a), in
      * order. Set at insert, never changed. Empty: this action cannot be verified. Null: the
      * rule of 0015 (the two WordPress checks), which is every row from before this column.
@@ -1968,6 +1977,21 @@ export const actions = pgTable(
         AND strpos(array_to_string(${t.plannedChecks}, '|'), ',') = 0
         AND (cardinality(${t.plannedChecks}) = 0
           OR array_to_string(${t.plannedChecks}, ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))`,
+    ),
+    // At most 100 ids (a document has at most 100 rules), each a rule id (api/receipt.ts), no NULL
+    // element, no comma inside an id. Same shape check as planned_checks.
+    check(
+      "actions_policy_matched_rules_valid",
+      sql`cardinality(${t.policyMatchedRules}) <= 100
+        AND array_position(${t.policyMatchedRules}, NULL) IS NULL
+        AND strpos(array_to_string(${t.policyMatchedRules}, '|'), ',') = 0
+        AND (cardinality(${t.policyMatchedRules}) = 0
+          OR array_to_string(${t.policyMatchedRules}, ',') ~ '^[a-z0-9][a-z0-9_-]{0,63}(,[a-z0-9][a-z0-9_-]{0,63})*$')`,
+    ),
+    // No policy decided (null version): no rule matched (receipt contract: version null, no rules).
+    check(
+      "actions_policy_matched_rules_needs_version",
+      sql`${t.policyVersion} IS NOT NULL OR cardinality(${t.policyMatchedRules}) = 0`,
     ),
     // An ALLOW or DENY always names the version that produced it.
     check(
