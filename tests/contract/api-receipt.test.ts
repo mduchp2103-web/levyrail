@@ -3239,3 +3239,114 @@ describe("review 5: the steps the first fix left open (independent review, findi
     ).toBe(false);
   });
 });
+
+// The notes of C4's re-review of #394 (issue #422): who the system's own events come from.
+describe("the actors of the events the system writes (#422, notes 1-3)", () => {
+  const managedWith = (index: number, over: object) =>
+    ok(ActionReceiptV1, {
+      ...managed,
+      events: managed.events.map((e, i) => (i === index ? { ...e, ...over } : e)),
+    });
+  // a read-back settled a customer's `unknown` report (ADR-007 §2.4)
+  const reconciled = (events: object[]) =>
+    rec({
+      evidence_level: "observed",
+      execution: {
+        ...delegated.execution,
+        report: { ...delegated.execution.report, outcome: "unknown" },
+      },
+      events,
+    });
+  const aPerson = { actor: { kind: "user", id: ID } };
+  const anAgent = { actor: { kind: "agent", id: null } };
+
+  it("1. accepts the events as the database writes them", () => {
+    expect(ok(ActionReceiptV1, managed)).toBe(true);
+    expect(reconciled(reconciledEvents)).toBe(true);
+  });
+
+  it("1. a verification is the system's, written by the verifier", () => {
+    for (const who of [aPerson, anAgent]) expect(managedWith(4, who)).toBe(false);
+    expect(managedWith(4, { source: "dispatch" })).toBe(false);
+    expect(managedWith(4, { source: "policy" })).toBe(false);
+  });
+
+  it("1. a dispatch, a lost worker, a read-back and an expiry are the system's", () => {
+    for (const who of [aPerson, anAgent]) {
+      expect(managedWith(2, who), "dispatch starts").toBe(false);
+      expect(managedWith(3, who), "dispatch ends").toBe(false);
+      expect(
+        rec({
+          events: [...reconciledEvents.slice(0, 3), { ...reconciledEvents[3], ...who }],
+        }),
+        "reconcile",
+      ).toBe(false);
+    }
+  });
+
+  it("1. the expiry of a token is the system's", () => {
+    const start = [reportedEvents[0], reportedEvents[1]];
+    const expiry = (who: object) =>
+      rec({
+        evidence_level: null,
+        execution: {
+          ...delegated.execution,
+          status: "UNKNOWN",
+          closed_at: null,
+          manual_check_required: true,
+          report: null,
+          token: { ...delegated.execution.token, state: "expired" },
+        },
+        events: [
+          ...start,
+          {
+            ...ev(3, "execution", "DISPATCHING", "UNKNOWN", "token_expiry"),
+            reason: "token_expired",
+            ...who,
+          },
+        ],
+      });
+    expect(expiry({})).toBe(true);
+    for (const who of [aPerson, anAgent]) expect(expiry(who)).toBe(false);
+  });
+
+  it("2. a token that expired or was revoked is not `live` when its expiry left the outcome UNKNOWN", () => {
+    const withToken = (state: string) =>
+      rec({
+        evidence_level: null,
+        execution: {
+          ...delegated.execution,
+          status: "UNKNOWN",
+          closed_at: null,
+          manual_check_required: true,
+          report: null,
+          token: { ...delegated.execution.token, state },
+        },
+        events: [
+          reportedEvents[0],
+          reportedEvents[1],
+          {
+            ...ev(3, "execution", "DISPATCHING", "UNKNOWN", "token_expiry"),
+            reason: "token_expired",
+          },
+        ],
+      });
+    expect(withToken("expired")).toBe(true);
+    expect(withToken("revoked")).toBe(true);
+    expect(withToken("live")).toBe(false);
+  });
+
+  it("3. a status named like a member of Object.prototype is no status and never an outcome", () => {
+    for (const to of ["constructor", "toString", "__proto__", "hasOwnProperty"])
+      expect(
+        rec({
+          events: [
+            reportedEvents[0],
+            reportedEvents[1],
+            ev(3, "execution", "DISPATCHING", to, "report"),
+          ],
+        }),
+        to,
+      ).toBe(false);
+  });
+});
