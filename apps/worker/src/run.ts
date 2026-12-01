@@ -194,7 +194,14 @@ function writeResult(r: Awaited<ReturnType<NonNullable<Adapter["execute"]>>>): C
 }
 
 export type DispatchRun =
-  "published" | "failed" | "unknown" | "stopped" | "skipped" | "claim_lost" | "read_failed";
+  | "published"
+  | "failed"
+  | "unknown"
+  | "stopped"
+  | "skipped"
+  | "claim_lost"
+  | "read_failed"
+  | "paused";
 
 async function claimIsLive(deps: WorkerDeps, job: ClaimedJob): Promise<boolean> {
   try {
@@ -231,8 +238,13 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
       beginDispatchWithRead(tx, job, draft, deps.now()),
     );
   } catch (e) {
-    for (let x: unknown = e; x instanceof Error; x = x.cause)
+    for (let x: unknown = e; x instanceof Error; x = x.cause) {
       if (x.message.includes("not a live")) return "claim_lost";
+      // A kill switch came on after the claim (SQLSTATE LRW01, spec §5.1): the attempt insert was
+      // refused, so there is no attempt and no write. Nothing is recorded; the claim lapses and
+      // claim_jobs hands the job out again once the switch is off.
+      if ((x as { code?: unknown }).code === "LRW01") return "paused";
+    }
     throw e;
   }
   if (decision.outcome !== "dispatch") return decision.outcome;

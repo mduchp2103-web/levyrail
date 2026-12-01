@@ -1,7 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { CostTable } from "./CostTable.js";
-import { evidenceLabel, modeLabel, verificationLabel, verifiedHolds } from "./evidence.js";
+import {
+  approverLabel,
+  evidenceLabel,
+  modeLabel,
+  verificationLabel,
+  verifiedHolds,
+} from "./evidence.js";
 import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
@@ -110,7 +116,8 @@ export function ReceiptPage({
         <p>{authorization.status}</p>
         {authorization.approval !== null && (
           <p>
-            {authorization.approval.decision} by {authorization.approval.approver.display_name} at{" "}
+            {authorization.approval.decision} by{" "}
+            {approverLabel(authorization.approval.approver.display_name)} at{" "}
             {authorization.approval.decided_at}, on snapshot {authorization.approval.snapshot_hash}
           </p>
         )}

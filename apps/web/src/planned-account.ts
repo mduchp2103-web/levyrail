@@ -1,11 +1,12 @@
 /**
- * Account-side operations of the dashboard that `apps/api/openapi.json` does not carry yet:
- * API keys (api-spec §6.4, ADR-005 §2.9), usage (§6.5, ADR-005 §2.10) and the kill switch (§4.6,
- * ADR-008 §2.5). Shapes are written by hand from the spec, like planned.ts, and are replaced by
- * the generated ones when the operations reach the OpenAPI document. Which org is never a
- * parameter: the API takes it from the session (hard rule 2).
+ * Account-side operations of the dashboard: API keys (api-spec §6.4, ADR-005 §2.9), usage (§6.5,
+ * ADR-005 §2.10) and the kill switch (§4.6, ADR-008 §2.5). Shapes come from `generated/openapi.ts`
+ * (the operations are `x-levyrail-status: planned` there until C1 builds the routes: until then
+ * the API answers the generic 404). A path that leaves the OpenAPI document stops this file
+ * compiling. Which org is never a parameter: the API takes it from the session (hard rule 2).
  */
 import type { ApiClient } from "./api.js";
+import type { components, paths } from "./generated/openapi.js";
 import { fillPath } from "./levyrail-api.js";
 
 /** An agent name as the API accepts it (C3's `CreateApiKeyRequest`). */
@@ -16,6 +17,12 @@ export const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
  */
 export const AGENT_NAME_PATTERN = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,62}";
 
+type Schemas = components["schemas"];
+/**
+ * An API key as the screens read it. Looser than the generated `ApiKeyV1` (a union by kind with
+ * its scopes as literals) on purpose: the screens show what they are given and do not rely on the
+ * union. Every generated key must stay assignable to it (`generatedKeysFit` below).
+ */
 export interface ApiKey {
   readonly id: string;
   /** `lr_live_xxxxxxxx` or `lr_test_xxxxxxxx`: enough to recognise a key, useless as a credential. */
@@ -28,36 +35,28 @@ export interface ApiKey {
   readonly revoked_at: string | null;
 }
 /** Scopes are fixed by kind, never chosen. */
-export type NewApiKey =
-  { readonly kind: "agent"; readonly agent_name: string } | { readonly kind: "human" };
+export type NewApiKey = Schemas["CreateApiKeyRequest"];
 /** The answer to a create: the only time the secret `key` exists outside the customer's hands. */
 export interface CreatedApiKey extends ApiKey {
   readonly key: string;
 }
+type MustHold<T extends true> = T;
+/** Compile-time only (no runtime): the generated shapes still fit the ones the screens read. */
+export type GeneratedKeysFit = [
+  MustHold<[Schemas["ApiKeyV1"]] extends [ApiKey] ? true : false>,
+  MustHold<[Schemas["CreateApiKeyResponse"]] extends [CreatedApiKey] ? true : false>,
+  MustHold<[Schemas["ListApiKeysResponse"]] extends [ApiKeyPage] ? true : false>,
+];
 
 /** Counts of actions, not money. */
-export interface Usage {
-  readonly plan: string;
-  readonly day: string;
-  readonly actions: {
-    readonly limit: number;
-    readonly used: number;
-    readonly remaining: number;
-    readonly resets_at: string;
-  };
-}
+export type Usage = Schemas["UsageResponse"];
 
 export type SwitchState = "on" | "off";
-export interface KillSwitchStatus {
-  readonly org: { readonly state: SwitchState; readonly since: string | null };
-  readonly api_keys: readonly {
-    readonly api_key_id: string;
-    readonly state: SwitchState;
-    readonly since: string;
-  }[];
-  /** The operator's switch: a tenant sees only whether it is on, never why. */
-  readonly global: { readonly state: SwitchState };
-}
+export type KillSwitchStatus = Schemas["KillSwitchStatus"];
+/**
+ * What the dashboard sends: the generated request, narrowed so an `api_key` switch always names
+ * its key and an `org` switch never does (api-spec §4.6).
+ */
 export type KillSwitchRequest =
   | { readonly scope: "org"; readonly state: SwitchState; readonly reason: string }
   | {
@@ -66,13 +65,7 @@ export type KillSwitchRequest =
       readonly state: SwitchState;
       readonly reason: string;
     };
-export interface KillSwitchRecord {
-  readonly scope: "org" | "api_key";
-  readonly api_key_id: string | null;
-  readonly state: SwitchState;
-  readonly reason: string;
-  readonly occurred_at: string;
-}
+export type KillSwitchRecord = Schemas["KillSwitchRecord"];
 
 export interface ApiKeyPage {
   readonly data: readonly ApiKey[];
@@ -114,17 +107,21 @@ export interface AccountApi {
   setKillSwitch(body: KillSwitchRequest): Promise<KillSwitchRecord>;
 }
 
+/** A path template that must exist in the OpenAPI document. */
+const route = <P extends keyof paths>(path: P): P => path;
+
 export function createAccountApi(client: ApiClient): AccountApi {
   return {
     listApiKeys: (cursor) =>
       client.request(
         "GET",
-        `/v1/api-keys?${new URLSearchParams({ limit: "100", ...(cursor === undefined ? {} : { cursor }) }).toString()}`,
+        `${route("/v1/api-keys")}?${new URLSearchParams({ limit: "100", ...(cursor === undefined ? {} : { cursor }) }).toString()}`,
       ),
-    createApiKey: (body) => client.request("POST", "/v1/api-keys", body),
-    revokeApiKey: (id) => client.request("POST", fillPath("/v1/api-keys/{id}/revoke", { id })),
-    getUsage: () => client.request("GET", "/v1/usage"),
-    getKillSwitch: () => client.request("GET", "/v1/kill-switch"),
-    setKillSwitch: (body) => client.request("POST", "/v1/kill-switch", body),
+    createApiKey: (body) => client.request("POST", route("/v1/api-keys"), body),
+    revokeApiKey: (id) =>
+      client.request("POST", fillPath(route("/v1/api-keys/{id}/revoke"), { id })),
+    getUsage: () => client.request("GET", route("/v1/usage")),
+    getKillSwitch: () => client.request("GET", route("/v1/kill-switch")),
+    setKillSwitch: (body) => client.request("POST", route("/v1/kill-switch"), body),
   };
 }
