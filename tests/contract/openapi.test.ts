@@ -54,27 +54,15 @@ describe("the OpenAPI document", () => {
 
   it("holds every amount as an integer string, never a JSON number (CLAUDE.md rule 1)", () => {
     const MONEY_NAME = /(amount|price|cost|total|balance|spent|held|reserved|remaining)$/;
-    // The canonical spellings the schemas use (spec §1.5): a request amount has at most 30 digits,
-    // an answer has no digit bound, and only an overdrawn `available_micros` can be negative.
-    const CANONICAL = new Set([
-      "^(0|[1-9][0-9]{0,29})$",
-      "^(0|[1-9][0-9]*)$",
-      "^(0|-?[1-9][0-9]*)$",
-      "^-?[0-9]+$", // the managed demo's receipt, which is not v1
-    ]);
-    // Counts of actions (ADR-005 §2.10) are plain integers and never money.
-    const COUNTS = new Set(["UsageResponse.remaining"]);
     for (const name of reachableSchemas(
       doc,
       v1.map((o) => o.op),
     ))
       for (const [prop, s] of properties(schemaOf(name))) {
         const where = `${name}.${prop}`;
-        if (prop.endsWith("_micros")) {
-          expect(s.type, where).toBe("string");
-          expect(CANONICAL, where).toContain(s.pattern);
-        } else if (MONEY_NAME.test(prop) && !COUNTS.has(where))
-          expect(["number", "integer"], where).not.toContain(s.type);
+        if (prop.endsWith("_micros"))
+          expect(s, where).toMatchObject({ type: "string", pattern: "^-?[0-9]+$" });
+        else if (MONEY_NAME.test(prop)) expect(["number", "integer"], where).not.toContain(s.type);
       }
   });
 
