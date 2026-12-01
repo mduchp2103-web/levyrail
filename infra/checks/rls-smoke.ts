@@ -280,6 +280,61 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
     else add(true, `global table ${g.name}`, "read-only for the tenant role");
   }
 
+  // The login role (session_user) switches to levyrail_app at login, but a session can SET ROLE NONE
+  // and act as the login itself. Everything the checks above read is the privilege of
+  // levyrail_app, so anything the login holds on top of it (granted straight to the login, or through
+  // another role it inherits, e.g. pg_write_all_data) is looked up here, once, for every table and
+  // view of schema public (issue #532).
+  const extra = await c.query<{ name: string; privs: string[] }>(
+    `with priv(p, by_column) as (select p, false from unnest($1::text[]) p
+                                  union all select p, true from unnest($2::text[]) p)
+     select c.relname::text as name,
+            array(select pr.p from priv pr
+                   where case when pr.by_column then has_any_column_privilege(session_user, c.oid, pr.p)
+                              else has_table_privilege(session_user, c.oid, pr.p) end
+                     and not case when pr.by_column then has_any_column_privilege(current_user, c.oid, pr.p)
+                                  else has_table_privilege(current_user, c.oid, pr.p) end
+                   order by pr.p) as privs
+       from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+      order by 1`,
+    [
+      ["DELETE", "TRUNCATE", "TRIGGER", ...(maintain ? ["MAINTAIN"] : [])],
+      ["SELECT", "INSERT", "UPDATE", "REFERENCES"],
+    ],
+  );
+  const extraTables = extra.rows.filter((r) => r.privs.length > 0);
+  // The login is NOINHERIT (the release job checks it), so a role it is a member of shows up in no
+  // has_*_privilege() above, yet SET ROLE <that role> is allowed: the memberships are listed too.
+  const memberships = await c.query<{ name: string }>(
+    `select r.rolname::text as name from pg_auth_members am
+       join pg_roles r on r.oid = am.roleid
+       join pg_roles l on l.oid = am.member and l.rolname = session_user
+      where r.rolname <> 'levyrail_app' order by 1`,
+  );
+  const shown = extraTables
+    .slice(0, 8)
+    .map((r) => `${r.name} (${r.privs.join(", ")})`)
+    .join("; ");
+  const more = extraTables.length > 8 ? `; and ${String(extraTables.length - 8)} more` : "";
+  const problems = [
+    ...(extraTables.length === 0
+      ? []
+      : [`privileges beyond levyrail_app (reachable with SET ROLE NONE) on: ${shown}${more}`]),
+    ...(memberships.rows.length === 0
+      ? []
+      : [
+          `membership of ${memberships.rows.map((r) => r.name).join(", ")} besides levyrail_app (SET ROLE into it is allowed)`,
+        ]),
+  ];
+  add(
+    problems.length === 0,
+    "login role privileges",
+    problems.length === 0
+      ? "the login role has no privilege beyond levyrail_app on any table or view of schema public, and no other membership"
+      : `the login role has ${problems.join(" and ")}`,
+  );
+
   const views = await c.query<{ name: string }>(
     `select c.relname::text as name from pg_class c
       where c.relnamespace = 'public'::regnamespace and c.relkind in ('v', 'm')

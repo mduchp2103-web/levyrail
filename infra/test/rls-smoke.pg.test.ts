@@ -415,6 +415,38 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
+  it("a privilege granted straight to the LOGIN role (SET ROLE NONE) on a tenant or append-only table is a finding (issue #532)", async () => {
+    await breaks(
+      `grant truncate on users to ${runtimeRole}`,
+      `revoke truncate on users from ${runtimeRole}`,
+      /login role privileges: .*users \(TRUNCATE\)/,
+    );
+    await breaks(
+      `grant update (reason) on kill_switches to ${runtimeRole}`,
+      `revoke update (reason) on kill_switches from ${runtimeRole}`,
+      /login role privileges: .*kill_switches \(UPDATE\)/,
+    );
+    await breaks(
+      `grant delete, truncate on action_events to ${runtimeRole}`,
+      `revoke delete, truncate on action_events from ${runtimeRole}`,
+      /login role privileges: .*action_events \(DELETE, TRUNCATE\)/,
+    );
+  });
+
+  it("a login that holds a built-in data role (pg_write_all_data) can SET ROLE into it: a finding", async () => {
+    await breaks(
+      `grant pg_write_all_data to ${runtimeRole}`,
+      `revoke pg_write_all_data from ${runtimeRole}`,
+      /login role privileges: .*membership of pg_write_all_data/,
+    );
+  });
+
+  it("the login-role check says what it compared on a clean database", async () => {
+    const line = (await smoke()).find((f) => f.check === "login role privileges");
+    expect(line?.ok).toBe(true);
+    expect(line?.detail).toMatch(/no privilege beyond levyrail_app/);
+  });
+
   it("a view the role can read is a finding (it would run with its owner's rights), unless it is security_invoker", async () => {
     await breaks(
       "create view zz_view as select 1 as one; grant select on zz_view to levyrail_app",
