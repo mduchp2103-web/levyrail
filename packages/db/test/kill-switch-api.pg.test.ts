@@ -208,4 +208,37 @@ describePg("kill switch TypeScript layer (real Postgres)", () => {
     );
     await expect(set("A", "off", null, "x", 1e12)).resolves.not.toThrow();
   });
+
+  it("the wait is a limit on the whole setter, not on each lock: two waits of 400 and 850 ms under waitMs 500", async () => {
+    await set("A", "on");
+    await set("A", "off"); // the gate and hold rows of org A exist
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const hold = async (statement: ReturnType<typeof sql>, ms: number) => {
+      let started!: () => void;
+      const ready = new Promise<void>((r) => (started = r));
+      const done = pgx.admin.transaction(async (tx) => {
+        await tx.execute(statement);
+        started();
+        await sleep(ms);
+      });
+      done.catch(() => undefined);
+      await ready;
+      return done;
+    };
+    // The gate is held 400 ms, the hold row shared 850 ms: the setter gets the gate at 400 ms
+    // and then waits for the hold row until 850 ms. Each wait is under 500 ms, the sum is not.
+    const holdShared = await hold(
+      sql`select 1 from kill_switch_locks where scope_key = ${"org:" + ten.A.org} for share`,
+      850,
+    );
+    const holdGate = await hold(
+      sql`select 1 from kill_switch_gates where scope_key = ${"org:" + ten.A.org} for update`,
+      400,
+    );
+    const began = Date.now();
+    await expect(set("A", "on", null, "slow", 500)).rejects.toBeInstanceOf(KillSwitchBusy);
+    expect(Date.now() - began).toBeLessThan(800);
+    await Promise.all([holdShared, holdGate]);
+    expect((await status("A")).org.state).toBe("off"); // nothing was written
+  });
 });
