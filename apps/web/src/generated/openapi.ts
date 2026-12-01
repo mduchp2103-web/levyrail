@@ -1093,7 +1093,7 @@ export interface components {
             user: {
                 /** Format: uuid */
                 id: string;
-                display_name: string;
+                display_name: string | null;
                 email: string;
             };
             org: {
@@ -1109,7 +1109,7 @@ export interface components {
             user: {
                 /** Format: uuid */
                 id: string;
-                display_name: string;
+                display_name: string | null;
                 email: string;
             };
             org: {
@@ -1149,7 +1149,7 @@ export interface components {
             user: {
                 /** Format: uuid */
                 id: string;
-                display_name: string;
+                display_name: string | null;
             };
             scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
             key: string;
@@ -1242,7 +1242,7 @@ export interface components {
             user: {
                 /** Format: uuid */
                 id: string;
-                display_name: string;
+                display_name: string | null;
             };
             scopes: ("actions:read" | "receipts:read" | "approvals:decide" | "policies:write" | "kill_switch:write")[];
         };

@@ -29,7 +29,7 @@ export interface ApiKey {
   readonly prefix: string;
   readonly kind: "agent" | "human";
   readonly agent_name?: string;
-  readonly user?: { readonly id: string; readonly display_name: string };
+  readonly user?: { readonly id: string; readonly display_name: string | null };
   readonly scopes: readonly string[];
   readonly created_at: string;
   readonly revoked_at: string | null;

@@ -58,7 +58,9 @@ export type MagicLinkResponse = z.infer<typeof MagicLinkResponse>;
 export const VerifyRequest = z.object({ token: z.string() }).strict();
 export type VerifyRequest = z.infer<typeof VerifyRequest>;
 
-const SessionUser = z.object({ id: Uuid, display_name: z.string(), email: EmailOut }).strict();
+const SessionUser = z
+  .object({ id: Uuid, display_name: z.string().nullable(), email: EmailOut })
+  .strict();
 const SessionOrg = z.object({ id: Uuid, name: z.string() }).strict();
 /** Opaque; the server's value is an HMAC (ADR-005 §2.3). */
 const CsrfToken = z.string().regex(/^[A-Za-z0-9_-]{16,256}$/);
@@ -104,7 +106,7 @@ const agentShape = {
 const humanShape = {
   ...KeyCommon,
   kind: z.literal("human"),
-  user: z.object({ id: Uuid, display_name: z.string() }).strict(),
+  user: z.object({ id: Uuid, display_name: z.string().nullable() }).strict(),
   scopes: z.array(z.enum(HUMAN_SCOPES)),
 };
 const agentScopes = (k: { scopes: readonly string[] }) => scopesAre(AGENT_SCOPES, k.scopes);

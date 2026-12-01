@@ -794,3 +794,42 @@ describe("the public receipt of a generic action", () => {
     expect(ok(PublicReceiptV1, { ...receipt, snapshot: {} })).toBe(false);
   });
 });
+
+// #441: a user with no name is shown as null, by every answer that names a user (before the freeze:
+// narrowing a nullable to a string is allowed after it, the reverse is not).
+describe("a user without a display name", () => {
+  const user = { id: ID, display_name: null, email: "ada@example.com" };
+  const org = { id: ID2, name: "Ada's workspace" };
+
+  it("is a null in the session and in the verify answer, never an empty string or a missing field", () => {
+    expect(ok(SessionResponse, { user, org, expires_at: T, locked: false })).toBe(true);
+    expect(ok(VerifyResponse, { user, org, csrf_token: "c".repeat(64), expires_at: T })).toBe(true);
+    expect(
+      ok(SessionResponse, {
+        user: without(user, "display_name"),
+        org,
+        expires_at: T,
+        locked: false,
+      }),
+    ).toBe(false);
+  });
+
+  it("is a null in a human key", () => {
+    const key = {
+      id: ID2,
+      prefix: "lr_test_zzzzzzzz",
+      kind: "human",
+      user: { id: ID, display_name: null },
+      scopes: [
+        "actions:read",
+        "receipts:read",
+        "approvals:decide",
+        "policies:write",
+        "kill_switch:write",
+      ],
+      created_at: T,
+      revoked_at: null,
+    };
+    expect(ok(ApiKeyV1, key)).toBe(true);
+  });
+});
