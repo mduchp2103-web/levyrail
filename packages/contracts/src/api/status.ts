@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Hash, OutRfc3339, Uuid } from "./common.js";
+import { AsciiId, Hash, OutRfc3339, Uuid } from "./common.js";
 import {
   ActionTypeName,
   EVIDENCE_LEVELS,
@@ -91,7 +91,7 @@ export const ActionStatusV1 = z
     execution_mode: z.enum(EXECUTION_MODES),
     workflow_id: Uuid.nullable(),
     site_id: Uuid.nullable(),
-    post_id: z.string().min(1).max(255).nullable(),
+    post_id: AsciiId.nullable(),
     status: Axes,
     evidence_level: z.enum(EVIDENCE_LEVELS).nullable(),
     snapshot_hash: Hash,

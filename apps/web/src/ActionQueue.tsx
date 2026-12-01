@@ -67,7 +67,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
     fetchPage(state, null);
   }, [fetchPage, state]);
 
-  const sites = [...new Set(items.map((a) => a.site_id))].sort();
+  // A delegated action has no site; it is listed under "All" and never becomes a filter option.
+  const sites = [...new Set(items.flatMap((a) => (a.site_id === null ? [] : [a.site_id])))].sort();
   const shown = site === "" ? items : items.filter((a) => a.site_id === site);
 
   return (
@@ -119,8 +120,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
               <td>
                 <Link to={`/actions/${encodeURIComponent(a.action_id)}`}>{a.type}</Link>
               </td>
-              <td>{a.site_id}</td>
-              <td>{a.post_id}</td>
+              <td>{a.site_id ?? "none"}</td>
+              <td>{a.post_id ?? "none"}</td>
               <td>{a.status.authorization}</td>
               <td>{a.status.execution}</td>
               <td>{a.status.verification}</td>

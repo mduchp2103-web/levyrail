@@ -168,4 +168,25 @@ describe("work queue (spec LEV-005 §3.1, §3.4)", () => {
       `/actions/${ACTION_A2}`,
     ]);
   });
+
+  it("a delegated action without site and post is listed, and is not a site filter option", async () => {
+    const orgs = twoOrgs();
+    const delegated = action("00000000-0000-4000-8000-000000000a07", SITE_A, HASH_A);
+    Object.assign(delegated.status, { workflow_id: null, site_id: null, post_id: null });
+    orgs[0]?.actions.push(delegated);
+    render(<ActionQueue api={signedIn(ORG_A, orgs)} />);
+    await waitFor(() => {
+      expect(rows()).toHaveLength(2);
+    });
+    const cells = [...(rows()[1]?.querySelectorAll("td") ?? [])].map((td) => td.textContent);
+    expect(cells.slice(1, 3)).toEqual(["none", "none"]);
+    const options = [...screen.getByLabelText(/^Site/).querySelectorAll("option")].map(
+      (o) => o.textContent,
+    );
+    expect(options).toEqual(["All", SITE_A]);
+    // Under a site, an action without a site is not listed.
+    fireEvent.change(screen.getByLabelText(/^Site/), { target: { value: SITE_A } });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]?.textContent).toContain(SITE_A);
+  });
 });

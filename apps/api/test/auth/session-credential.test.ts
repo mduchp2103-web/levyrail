@@ -13,6 +13,7 @@ import {
 } from "../../src/auth/session-cookie.js";
 import { createApp } from "../../src/index.js";
 import { PEPPER, T0, call, setupActions } from "../actions-harness.js";
+import { awaitSafeWindow } from "./window-guard.js";
 
 const SECRET = "s".repeat(40);
 let t: Awaited<ReturnType<typeof setupActions>>;
@@ -71,6 +72,7 @@ const build = (rateLimit?: { keyPerMinute: number }) =>
 
 beforeEach(async () => {
   t = await setupActions();
+  await awaitSafeWindow();
   app = build();
   a = await signIn(t.A.org, "ann");
   b = await signIn(t.B.org, "bob");

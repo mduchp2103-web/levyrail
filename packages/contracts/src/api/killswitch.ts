@@ -14,7 +14,10 @@ const KillSwitchState = z.enum(["on", "off"]);
 export const SetKillSwitchRequest = z
   .object({
     scope: z.enum(["org", "api_key"]),
-    api_key_id: Uuid.nullable().optional(),
+    api_key_id: Uuid.nullable().optional().meta({
+      description:
+        "The key to switch. Required when `scope` is `api_key` (the server answers 400 validation_failed without it); absent or null when `scope` is `org`.",
+    }),
     state: KillSwitchState,
     reason: freeText(500),
   })
