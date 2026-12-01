@@ -326,7 +326,7 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     setter delays every org's.
   - **A setter's wait is bounded, and a setter that gives up has switched nothing** (C4's
     review of this section). The code that calls a setter runs it in its own transaction with
-    an explicit `lock_timeout` (`LEVYRAIL_KILL_SWITCH_WAIT_MS`, default 10 000; never the
+    an explicit `lock_timeout` (`LEVYRAIL_KILL_SWITCH_WAIT_MS`, default 20 000; never the
     pool's default). While the setter waits, new guarded inserts of its scope are stopped at
     the gate. If the wait ends first, PostgreSQL raises `lock_not_available` (SQLSTATE
     `55P03`): the transaction is rolled back, **no row is written, the gate is released and
@@ -335,8 +335,9 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     done, and nothing retries on its own. So a session that keeps a guarded-insert
     transaction open can keep a switch from turning on for as long as it lives: the time limit
     on runtime transactions (issue #435) is what ends such a session, and is **a condition of
-    S3b reaching production** (the limit must be shorter than the wait, so that one retry
-    succeeds).
+    S3b reaching production** (the limit on an idle transaction — 15 s for the runtime roles
+    in #435 — must be shorter than the wait, 20 s by default, so that the setter outlasts an
+    idle holder and at worst one retry succeeds).
   - **Lock order of a guarded insert.** In its transaction: first the action's own lock
     (`lockAction`, which already serialises everything that moves one action), then the kill
     switch pass, and before the pass no row lock that another guarded insert could need.
