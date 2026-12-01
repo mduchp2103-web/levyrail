@@ -112,6 +112,13 @@ describe("display_name is null for a user with no name (#441)", () => {
     expect(nameOrNull(" Ann ")).toBe(" Ann ");
     expect(nameOrNull("")).toBeNull();
     expect(nameOrNull("   ")).toBeNull();
+    expect(nameOrNull("\u00a0")).toBeNull(); // no-break space
+    expect(nameOrNull("\u200b")).toBeNull(); // zero width space
+    expect(nameOrNull("\u3164")).toBeNull(); // Hangul filler
+    expect(nameOrNull("\u2800")).toBeNull(); // braille blank
+    expect(nameOrNull("An\u0000n")).toBeNull(); // a control character
+    expect(nameOrNull("\u202eAnn")).toBeNull(); // a bidi override hides the real order
+    expect(nameOrNull("Zoë O'Brien-Smith")).toBe("Zoë O'Brien-Smith");
     expect(nameOrNull(null)).toBeNull();
     expect(nameOrNull(undefined)).toBeNull();
   });
