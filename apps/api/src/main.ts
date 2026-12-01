@@ -217,6 +217,7 @@ export async function main(env: Env = process.env): Promise<RunningApi> {
       trustedProxyHops: auth.trustedProxyHops,
       ipPerMinute: auth.limits.ipPerMinute,
       publicIpPerMinute: auth.limits.publicIpPerMinute,
+      keyPerMinute: auth.limits.keyPerMinute,
       logger,
     },
     session: { sessionSecret: auth.sessionSecret },

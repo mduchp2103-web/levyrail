@@ -1,0 +1,49 @@
+// The CI workflow itself (issue #278 of 1/12: two defects of the "filtered" mode of ci.yml that
+// only showed on GitHub). No PostgreSQL needed: the file is read and checked as data.
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+import { describe, expect, it } from "vitest";
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+interface Step {
+  name?: string;
+  if?: string;
+  env?: Record<string, string>;
+  run?: string;
+}
+const workflow = parse(readFileSync(resolve(REPO, ".github/workflows/ci.yml"), "utf8")) as {
+  jobs: { check: { steps: Step[] } };
+};
+const steps = workflow.jobs.check.steps;
+
+describe(".github/workflows/ci.yml", () => {
+  it("every step that runs the tests sets DATABASE_URL, in full and in filtered mode (C6 on #463)", () => {
+    // test files of the real-PostgreSQL group throw when CI is set and DATABASE_URL is not
+    const running = steps.filter((s) => /pnpm -r[^\n]*\btest\b/.test(s.run ?? ""));
+    expect(running.length).toBeGreaterThanOrEqual(2); // the full step and the filtered step
+    for (const s of running)
+      expect(s.env?.DATABASE_URL, s.if ?? s.run).toMatch(
+        /^postgres:\/\/postgres:postgres@localhost:5432\//,
+      );
+  });
+
+  it("ESLint of the filtered mode gets its heap from the shell, not from pnpm (C1 on #469)", () => {
+    // `pnpm exec` sets NODE_OPTIONS from `.npmrc` (node-options) over the step's env, so the heap
+    // size of the step must be written on the command line, on the binary itself
+    const lint = steps.find((s) => /eslint/.test(s.run ?? "") && /DIRS/.test(s.run ?? ""));
+    expect(lint?.run).toBeDefined();
+    expect(lint?.run).not.toMatch(/pnpm exec eslint/);
+    const m = /NODE_OPTIONS=--max-old-space-size=(\d+)\s+(?:\.\/)?node_modules\/\.bin\/eslint/.exec(
+      lint?.run ?? "",
+    );
+    expect(m).not.toBeNull();
+    // at least what the root `pnpm lint` script gives the full run
+    const root = JSON.parse(readFileSync(resolve(REPO, "package.json"), "utf8")) as {
+      scripts: { lint: string };
+    };
+    const full = Number(/max-old-space-size=(\d+)/.exec(root.scripts.lint)?.[1]);
+    expect(Number(m?.[1])).toBeGreaterThanOrEqual(full);
+  });
+});
