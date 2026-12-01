@@ -501,9 +501,8 @@ const operation = (d: Def): Json => {
 
 const ACTION_ID = pathParam("id");
 const DEFS: readonly Def[] = [
-  // The routes that run today. Their answers are still the managed demo's shapes
-  // (`ActionStatusResponse`, `ActionReceipt`); they become `ActionStatusV1` and `ActionReceiptV1`
-  // before the freeze (issue to follow), when the routes of LEV-012 emit them.
+  // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
+  // for a managed and a delegated action alike (LEV-014, issue #351).
   {
     method: "get",
     path: "/v1/actions/{id}",
@@ -513,7 +512,7 @@ const DEFS: readonly Def[] = [
     credential: "any",
     scope: "actions:read",
     params: [ACTION_ID],
-    ok: [["200", "State", "ActionStatusResponse"]],
+    ok: [["200", "State", "ActionStatusV1"]],
   },
   {
     method: "get",
@@ -524,7 +523,7 @@ const DEFS: readonly Def[] = [
     credential: "any",
     scope: "receipts:read",
     params: [ACTION_ID],
-    ok: [["200", "Receipt", "ActionReceipt"]],
+    ok: [["200", "Receipt", "ActionReceiptV1"]],
   },
   {
     method: "post",
