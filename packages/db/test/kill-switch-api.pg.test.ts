@@ -1,0 +1,182 @@
+// REAL POSTGRES: the TypeScript layer of the kill switch (LEV-012 A6, docs/api-spec-v1.md §4.6;
+// docs/lev-012/spec.md §5.1 "setter's wait is bounded"): setKillSwitch runs the setter in its
+// own transaction with a lock_timeout and tells "busy" apart from every other failure;
+// readKillSwitchStatus shows a tenant its own org and keys and whether the global switch is on,
+// never a reason, an actor or another tenant's row. Tenants A and B, two keys in A, one in B.
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import {
+  ActionError,
+  type Db,
+  KillSwitchBusy,
+  KillSwitchInvalid,
+  apiKeys,
+  readKillSwitchStatus,
+  setKillSwitch,
+  withOrg,
+} from "../src/index.js";
+import { type Tenant, hex, tenant } from "./action-fixtures.js";
+import { createOrg } from "./fixtures.js";
+import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
+
+type K = "A" | "B";
+
+describePg("kill switch TypeScript layer (real Postgres)", () => {
+  let pgx: FreshPostgres;
+  let app: Db;
+  const ten = {} as Record<K, Tenant>;
+  const keys = {} as Record<"A1" | "A2" | "B1", string>;
+
+  beforeAll(async () => {
+    pgx = await freshPostgres();
+    app = pgx.app;
+    for (const k of ["A", "B"] as const) {
+      const org = await createOrg(pgx.admin, k);
+      ten[k] = await withOrg(app, org, (tx) => tenant(tx, k, 4, org));
+    }
+    for (const name of ["A1", "A2", "B1"] as const) {
+      const t = ten[name.charAt(0) as K];
+      const [row] = await pgx.admin
+        .insert(apiKeys)
+        .values({
+          orgId: t.org,
+          prefix: `lr_test_ka0000${name.toLowerCase()}`,
+          secretHash: hex(name),
+          scopes: ["actions:read"],
+          agentId: t.agent,
+        })
+        .returning({ id: apiKeys.id });
+      keys[name] = row?.id ?? "";
+    }
+  });
+  afterAll(async () => {
+    await pgx.close();
+  });
+
+  const set = (
+    k: K,
+    state: "on" | "off",
+    key: keyof typeof keys | null = null,
+    reason = "test",
+    waitMs?: number,
+  ) =>
+    setKillSwitch(app, ten[k].org, {
+      userId: ten[k].user,
+      scope: key === null ? "org" : "api_key",
+      apiKeyId: key === null ? null : keys[key],
+      state,
+      reason,
+      ...(waitMs === undefined ? {} : { waitMs }),
+    });
+  const status = (k: K) => withOrg(app, ten[k].org, (tx) => readKillSwitchStatus(tx, ten[k].org));
+
+  it("nothing was ever switched: everything off, no time, no row; 'off' changes nothing", async () => {
+    expect(await status("A")).toEqual({
+      org: { state: "off", since: null },
+      apiKeys: [],
+      global: { state: "off" },
+    });
+    expect(await set("A", "off")).toEqual({ changed: false, row: null });
+  });
+
+  it("org on, then the same again: one row, the second call changes nothing and shows the stored one", async () => {
+    const first = await set("A", "on", null, "incident 1");
+    expect(first.changed).toBe(true);
+    expect(first.row).toMatchObject({
+      scope: "org",
+      apiKeyId: null,
+      state: "on",
+      reason: "incident 1",
+    });
+    const again = await set("A", "on", null, "a different reason");
+    expect(again.changed).toBe(false);
+    expect(again.row).toEqual(first.row);
+    const s = await status("A");
+    expect(s.org).toEqual({ state: "on", since: first.row?.occurredAt });
+    expect(await status("B")).toMatchObject({ org: { state: "off", since: null }, apiKeys: [] });
+    await set("A", "off");
+    expect((await status("A")).org.state).toBe("off");
+    expect((await status("A")).org.since).not.toBeNull(); // the "off" row exists now
+  });
+
+  it("a key switch lists that key only, in A; B's key is another tenant's: the generic not_found", async () => {
+    await set("A", "on", "A1", "key leaked");
+    const s = await status("A");
+    expect(s.apiKeys).toEqual([{ apiKeyId: keys.A1, state: "on", since: expect.any(Date) }]);
+    expect((await status("B")).apiKeys).toEqual([]);
+    const own = setKillSwitch(app, ten.A.org, {
+      userId: ten.A.user,
+      scope: "api_key",
+      apiKeyId: keys.B1,
+      state: "on",
+      reason: "x",
+    });
+    const unknown = setKillSwitch(app, ten.A.org, {
+      userId: ten.A.user,
+      scope: "api_key",
+      apiKeyId: "01900000-0000-7000-8000-000000000000",
+      state: "on",
+      reason: "x",
+    });
+    await expect(own).rejects.toMatchObject({ name: "ActionError", code: "not_found" });
+    await expect(unknown).rejects.toMatchObject({ name: "ActionError", code: "not_found" });
+    expect((await status("B")).apiKeys).toEqual([]);
+    await set("A", "off", "A1");
+  });
+
+  it("a user of another org cannot set A's switch; a reason with a key in it is refused", async () => {
+    await expect(
+      setKillSwitch(app, ten.A.org, {
+        userId: ten.B.user,
+        scope: "org",
+        apiKeyId: null,
+        state: "on",
+        reason: "x",
+      }),
+    ).rejects.toBeInstanceOf(ActionError);
+    await expect(
+      set("A", "on", null, "paste lr_live_abcd1234_" + "x".repeat(30)),
+    ).rejects.toBeInstanceOf(KillSwitchInvalid);
+    expect((await status("A")).org.state).toBe("off");
+  });
+
+  it("a global switch shows as global on, with nothing else, to every tenant", async () => {
+    await pgx.admin.execute(sql`select set_global_kill_switch('on', 'ops:test', 'maintenance')`);
+    try {
+      for (const k of ["A", "B"] as const)
+        expect((await status(k)).global).toEqual({ state: "on" });
+    } finally {
+      await pgx.admin.execute(sql`select set_global_kill_switch('off', 'ops:test', 'done')`);
+    }
+    expect((await status("A")).global).toEqual({ state: "off" });
+  });
+
+  it("a setter that cannot take its lock in time is KillSwitchBusy and has switched nothing", async () => {
+    await set("A", "on");
+    await set("A", "off"); // the gate and hold rows of org A exist
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const ready = new Promise<void>((r) => (started = r));
+    const holder = pgx.admin.transaction(async (tx) => {
+      await tx.execute(
+        sql`select 1 from kill_switch_gates where scope_key = ${"org:" + ten.A.org} for update`,
+      );
+      started();
+      await gate;
+    });
+    holder.catch(() => undefined);
+    await ready;
+    try {
+      const began = Date.now();
+      await expect(set("A", "on", null, "busy", 300)).rejects.toBeInstanceOf(KillSwitchBusy);
+      expect(Date.now() - began).toBeLessThan(5_000);
+    } finally {
+      release();
+      await holder;
+    }
+    expect((await status("A")).org.state).toBe("off"); // nothing was written
+    expect((await set("A", "on", null, "now it works")).changed).toBe(true);
+    await set("A", "off");
+  });
+});
