@@ -48,6 +48,13 @@ export const ProposeActionResponse = z
     snapshot_schema: z.string(),
     snapshot_hash: Hash,
     expires_at: Rfc3339,
+    /** What the org's policy decided, once, at propose (ADR-008 §2.2); `version` is null with no policy. */
+    policy: z
+      .object({
+        version: z.number().int().min(1).nullable(),
+        decision: z.enum(["ALLOW", "DENY", "REQUIRE_APPROVAL"]),
+      })
+      .strict(),
   })
   .strict();
 export type ProposeActionResponse = z.infer<typeof ProposeActionResponse>;

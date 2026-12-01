@@ -223,6 +223,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           snapshot_schema: a.snapshotSchema,
           snapshot_hash: a.snapshotHash,
           expires_at: iso(a.expiresAt),
+          policy: { version: a.policyVersion, decision: p.decision },
         };
         return { res, created: p.created };
       });
@@ -235,6 +236,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code === "idempotency_conflict") return fail(c, "idempotency_key_mismatch");
       if (e.code === "expired") return fail(c, "invalid_expiry");
       if (e.code === "draft_not_editable") return fail(c, "draft_not_editable");
+      if (e.code === "policy_changed") return fail(c, "policy_changed");
       throw e;
     }
   });

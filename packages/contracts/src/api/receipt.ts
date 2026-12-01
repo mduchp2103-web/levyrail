@@ -396,6 +396,8 @@ function declaredHttpCheck(snapshot: {
 }
 
 const ENDED = ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"];
+/** Execution steps of the worker and the sweeps: always the system as the actor. */
+const SYSTEM_SOURCES: readonly string[] = ["dispatch", "reconcile", "claim_jobs", "token_expiry"];
 const OUTCOME = { SUCCEEDED: "succeeded", FAILED: "failed", UNKNOWN: "unknown" } as const;
 type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 interface Replayed {
@@ -444,10 +446,13 @@ function replay(
   /** Why the database refuses this step now; null when it accepts it. */
   const refused = (e: z.infer<typeof Event>): string | null => {
     const { to, source } = e;
-    if (e.axis === "verification")
+    if (e.axis === "verification") {
+      if (source !== "verifier" || !system(e))
+        return "a verification is the system's, written by the verifier";
       return ["VERIFIED", "FAILED", "UNKNOWN"].includes(to) && s.execution === "SUCCEEDED"
         ? null
         : "a verification is of an execution that SUCCEEDED";
+    }
     if (closed) return "a closed action takes only verification events";
     if (e.axis === "authorization") {
       if (s.authorization === "PENDING") {
@@ -487,6 +492,10 @@ function replay(
           : "an authorization is withdrawn only before dispatch";
       return "a final authorization status";
     }
+    // The worker's own steps are the system's: a person or a key never writes them (migration 0028
+    // checks who may leave each status; the source says which step it is).
+    if (SYSTEM_SOURCES.includes(source) && !system(e))
+      return `the source ${source} is the system's`;
     const authorized = s.authorization === "AUTHORIZED";
     switch (s.execution) {
       case "NOT_STARTED":
@@ -553,7 +562,7 @@ function replay(
     if (why !== null) fail(["events", i, "to"], why);
     if (e.axis === "authorization") authorizationEvents += 1;
     if (e.axis === "execution") {
-      if (s.execution === "DISPATCHING" && e.to in OUTCOME) {
+      if (s.execution === "DISPATCHING" && Object.hasOwn(OUTCOME, e.to)) {
         const outcome = OUTCOME[e.to as keyof typeof OUTCOME];
         if (e.source === "dispatch") s.attemptOutcome = outcome;
         if (e.source === "report") s.reported = outcome;
@@ -777,6 +786,9 @@ export const ActionReceiptV1 = z
       if (!report.late && !settled.includes(exec))
         fail(["execution", "status"], "the status is the outcome the customer reported");
     }
+    // An outcome left UNKNOWN by the expiry of the token means the token is no longer usable.
+    if (token?.state === "live" && r.events.some((e) => e.source === "token_expiry"))
+      fail(["execution", "token", "state"], "the expiry of a token leaves it expired or revoked");
     if (token !== null && Date.parse(token.issued_at) >= Date.parse(token.expires_at))
       fail(["execution", "token", "expires_at"], "a token expires after it was issued");
 
