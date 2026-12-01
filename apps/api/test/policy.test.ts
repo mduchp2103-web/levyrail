@@ -150,6 +150,24 @@ describe("a document that breaks the rules is 422 invalid_policy and stores noth
       expect(await t.db.select().from(policies)).toEqual([]);
     });
 
+  it("a __proto__ key is an unknown key, not a key dropped on the way in (review of #531, S1)", async () => {
+    const key = await person(t.A);
+    // Raw JSON: JSON.stringify of an object literal would not carry an own `__proto__` key.
+    for (const raw of [
+      '{"schema":"levyrail.policy.v1","default":"DENY","rules":[],"__proto__":{"x":1}}',
+      '{"schema":"levyrail.policy.v1","default":"DENY","rules":[{"id":"r","effect":"DENY","__proto__":{}}]}',
+    ]) {
+      const res = await t.app.request("/v1/policy/versions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: `{"document":${raw}}`,
+      });
+      expect(res.status).toBe(422);
+      expect(await json(res)).toMatchObject({ code: "invalid_policy" });
+    }
+    expect(await t.db.select().from(policies)).toEqual([]);
+  });
+
   it("never echoes what the document holds: a secret-looking key and a huge one stay out of the answer (review of #531, 1)", async () => {
     const secretKey = `sk_live_${"x".repeat(10_000)}`;
     const res = await publish(await person(t.A), {

@@ -13,7 +13,16 @@ import { parseBody } from "./actions.js";
 
 /** The canonical document is at most 64 KiB (docs/api-spec-v1.md §4.5). */
 const MAX_CANONICAL_BYTES = 64 * 1024;
-const Body = z.object({ document: z.record(z.string(), z.unknown()) }).strict();
+// The document is kept as sent: `z.record` would drop an own `__proto__` key, and the contract
+// refuses that key as an unknown one (review of #531, S1). Only "a plain object" is asked here;
+// what it holds is `PolicyDocument`'s to judge.
+const Body = z
+  .object({
+    document: z.custom<Record<string, unknown>>(
+      (v) => typeof v === "object" && v !== null && !Array.isArray(v),
+    ),
+  })
+  .strict();
 
 export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.get("/v1/policy", requireScope(deps, "actions:read"), async (c) => {
