@@ -66,14 +66,32 @@ export type ActionReceipt = Omit<
  * so a kind added later must not read as a site and a post, and must not be approved unseen.
  */
 export function targetKnown(target: ReceiptTarget): boolean {
-  const kind: string | undefined = target.kind;
-  return kind === undefined || kind === "cms_post" || kind === "generic";
+  // The answer is not validated against a schema, so a null or a scalar can arrive.
+  const raw: unknown = target;
+  if (typeof raw !== "object" || raw === null) return false;
+  const t: Record<string, unknown> = { ...raw };
+  const text = (v: unknown) => typeof v === "string";
+  const optional = (v: unknown) => v === undefined || v === null || text(v);
+  if (t["kind"] === "generic") return optional(t["host"]) && optional(t["url"]);
+  // A site and a post, as the page prints them: with a field missing it is not a site and a post.
+  return (
+    (t["kind"] === undefined || t["kind"] === "cms_post") &&
+    text(t["site_id"]) &&
+    text(t["post_id"]) &&
+    text(t["draft_version"])
+  );
+}
+
+function kindOf(target: unknown): unknown {
+  return typeof target === "object" && target !== null && "kind" in target
+    ? target.kind
+    : undefined;
 }
 
 /** What a target is, as label and text; a URL is text here, never a link. */
 export function describeTarget(target: ReceiptTarget): readonly (readonly [string, string])[] {
   if (!targetKnown(target))
-    return [["Target", `unknown target kind ${JSON.stringify(target.kind)}: not shown`]];
+    return [["Target", `unknown target kind ${JSON.stringify(kindOf(target))}: not shown`]];
   if (target.kind === "generic")
     return [
       ["Target", target.host ?? "not reported"],

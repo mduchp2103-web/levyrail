@@ -34,16 +34,23 @@ export function verifiedHolds(
 
 type Result = { readonly result: string; readonly evidence: unknown };
 
+/** An evidence object that holds at least one field; `{}`, an array or a scalar holds nothing. */
+function holdsSomething(evidence: unknown): boolean {
+  return (
+    typeof evidence === "object" &&
+    evidence !== null &&
+    !Array.isArray(evidence) &&
+    Object.keys(evidence).length > 0
+  );
+}
+
 /**
  * The receipt carries results, every one of them passes and every one carries the evidence it
  * stored. A "pass" with no evidence object behind it is a claim, not evidence.
  */
 export function evidenced(results: readonly Result[]): boolean {
   return (
-    results.length > 0 &&
-    results.every(
-      (r) => r.result === "pass" && typeof r.evidence === "object" && r.evidence !== null,
-    )
+    results.length > 0 && results.every((r) => r.result === "pass" && holdsSomething(r.evidence))
   );
 }
 
