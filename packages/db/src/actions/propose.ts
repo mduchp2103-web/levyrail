@@ -205,6 +205,9 @@ export async function proposeAction(
           fingerprint,
           policyVersion: version?.version ?? null,
           policyDecision: result.decision,
+          // Every decision keeps the rules that matched (ADR-008 §2.2, #526): a REQUIRE_APPROVAL
+          // writes no policy event, so this row is the only place that records them.
+          policyMatchedRules: [...result.matched_rules],
           siteId: w.w.siteId,
           postId: w.postId,
           draftVersion: draft.version,
