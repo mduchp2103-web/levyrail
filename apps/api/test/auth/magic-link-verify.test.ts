@@ -25,13 +25,22 @@ afterEach(async () => {
   await client.close();
 });
 
-const build = (over: { ip?: string; signupsPerIpDay?: number } = {}) => {
+const build = (
+  over: {
+    ip?: string;
+    signupsPerIpDay?: number;
+    verifyIpPerHour?: number;
+    db?: Db;
+    authDb?: Db;
+  } = {},
+) => {
   const app = new Hono();
   registerMagicLinkVerify(app, {
-    authDb: db,
-    db,
+    authDb: over.authDb ?? db,
+    db: over.db ?? db,
     sessionSecret: SECRET,
     ipHashKey: KEY,
+    ...(over.verifyIpPerHour === undefined ? {} : { verifyIpPerHour: over.verifyIpPerHour }),
     signupsPerIpDay: over.signupsPerIpDay ?? 5,
     freeBudgetMicros: 5_000_000n,
     socketAddress: () => over.ip ?? "203.0.113.7",
@@ -96,6 +105,12 @@ describe("POST /v1/auth/magic-link/verify", () => {
     expect(session).toMatch(
       /^__Host-levyrail_session=[^;]+; Path=\/; Secure; SameSite=Strict; HttpOnly; Max-Age=\d+$/,
     );
+    // Never longer than the 8 hours of the session.
+    for (const cookie of [session, csrf]) {
+      const age = Number(/Max-Age=(\d+)/.exec(cookie ?? "")?.[1]);
+      expect(age).toBeGreaterThanOrEqual(28_790);
+      expect(age).toBeLessThanOrEqual(28_800);
+    }
     expect(csrf).toMatch(
       /^__Host-levyrail_csrf=[^;]+; Path=\/; Secure; SameSite=Strict; Max-Age=\d+$/,
     );
@@ -133,7 +148,12 @@ describe("POST /v1/auth/magic-link/verify", () => {
     const answers = [];
     for (const token of [newToken(), used, expired, "short", "", "x".repeat(500), "ä".repeat(43)]) {
       const res = await verify(a, { token });
-      answers.push({ s: res.status, b: await res.text(), c: res.headers.getSetCookie() });
+      answers.push({
+        s: res.status,
+        b: await res.text(),
+        h: [...res.headers.entries()].sort(),
+        c: res.headers.getSetCookie(),
+      });
     }
     for (const x of answers) expect(x).toEqual(answers[0]);
     expect(answers[0]?.s).toBe(400);
@@ -142,20 +162,41 @@ describe("POST /v1/auth/magic-link/verify", () => {
     expect(await count("sessions")).toBe(1);
   });
 
-  it("the first verify provisions one account; a second sign-in provisions nothing (§5.2)", async () => {
+  it("the first verify provisions exactly one account; a second sign-in provisions nothing (§5.2)", async () => {
     const a = build();
+    const tables = [
+      "people",
+      "organizations",
+      "users",
+      "budgets",
+      "policies",
+      "action_agents",
+      "sessions",
+    ];
+    const counts = async () => Promise.all(tables.map(count));
+    const before = await counts();
     expect((await verify(a, { token: await issue("ann@example.com") })).status).toBe(200);
-    const orgs = await count("organizations");
-    const people = await count("people");
-    const users = await count("users");
-    expect(orgs).toBeGreaterThanOrEqual(2); // the person's org and the client org
+    const first = await counts();
+    // +1 person, +2 orgs (the account and its client), +1 user, +1 budget, +1 policy, +1 agent, +1 session.
+    expect(first.map((n, i) => n - (before[i] ?? 0))).toEqual([1, 2, 1, 1, 1, 1, 1]);
     expect((await verify(a, { token: await issue("ann@example.com") })).status).toBe(200);
-    expect([await count("organizations"), await count("people"), await count("users")]).toEqual([
-      orgs,
-      people,
-      users,
-    ]);
-    expect(await count("sessions")).toBe(2);
+    const second = await counts();
+    expect(second.map((n, i) => n - (first[i] ?? 0))).toEqual([0, 0, 0, 0, 0, 0, 1]);
+  });
+
+  it("the csrf_token it returns is this session's: a write with it passes, with another's it is 403", async () => {
+    const a = build();
+    const ann = await verify(a, { token: await issue("ann@example.com") });
+    const bob = await verify(a, { token: await issue("bob@example.com") });
+    const annCsrf = ((await ann.json()) as { csrf_token: string }).csrf_token;
+    const bobCsrf = ((await bob.json()) as { csrf_token: string }).csrf_token;
+    const del = (csrf: string) =>
+      a.request("/v1/session", {
+        method: "DELETE",
+        headers: { Cookie: cookieHeader(ann), "X-CSRF-Token": csrf },
+      });
+    expect((await del(bobCsrf)).status).toBe(403);
+    expect((await del(annCsrf)).status).toBe(204);
   });
 
   it("two addresses are two accounts; A's session never shows B's address", async () => {
@@ -183,6 +224,10 @@ describe("POST /v1/auth/magic-link/verify", () => {
     expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
     expect(Number(refused.headers.get("Retry-After"))).toBeLessThanOrEqual(86_400);
     expect(refused.headers.getSetCookie()).toEqual([]);
+    // The narrowest bucket that applied: the daily sign-up limit, one answer, one limit (§2.5).
+    expect(refused.headers.get("RateLimit-Limit")).toBe("1");
+    expect(refused.headers.get("RateLimit-Remaining")).toBe("0");
+    expect(refused.headers.get("RateLimit-Reset")).toBe(refused.headers.get("Retry-After"));
     expect(await count("sessions")).toBe(1);
     // Nothing was written for the refused one and its token is still good from another address.
     const elsewhere = build({ signupsPerIpDay: 1, ip: "203.0.113.99" });
@@ -211,7 +256,32 @@ describe("POST /v1/auth/magic-link/verify", () => {
     expect((await verify(a, { token })).status).toBe(200);
   });
 
-  it("an unusable client address or a database failure is a 503 that names no address or hash", async () => {
+  it("the per-IP hourly limit (§2.5) answers 429 with its own RateLimit headers before any auth work", async () => {
+    const a = build({ verifyIpPerHour: 2 });
+    const live = await issue("ann@example.com");
+    expect((await verify(a, { token: newToken() })).status).toBe(400);
+    expect((await verify(a, { token: newToken() })).status).toBe(400);
+    const refused = await verify(a, { token: live });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("RateLimit-Limit")).toBe("2");
+    expect(refused.headers.get("RateLimit-Remaining")).toBe("0");
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThanOrEqual(1);
+    expect(Number(refused.headers.get("Retry-After"))).toBeLessThanOrEqual(3600);
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    // The refused request did not touch the token; another client gets in with it.
+    expect(await count("sessions")).toBe(0);
+    expect((await verify(build({ ip: "203.0.113.99" }), { token: live })).status).toBe(200);
+  });
+
+  it("a body over 4 KiB is refused without consuming anything", async () => {
+    const a = build();
+    const token = await issue("ann@example.com");
+    const big = await verify(a, { token, pad: "x".repeat(5000) });
+    expect(big.status).toBe(400);
+    expect((await verify(a, { token })).status).toBe(200);
+  });
+
+  it("an unusable client address is a 503 that is not a refusal of the token", async () => {
     const noIp = new Hono();
     registerMagicLinkVerify(noIp, {
       authDb: db,
@@ -226,14 +296,74 @@ describe("POST /v1/auth/magic-link/verify", () => {
     const token = await issue("ann@example.com");
     const res = await verify(noIp, { token });
     expect(res.status).toBe(503);
-    await client.exec(
-      "drop function sign_in_with_magic_link(text, text, text, interval, integer, numeric, text)",
-    );
-    const broken = await verify(build(), { token });
-    expect(broken.status).toBe(503);
-    expect(await broken.text()).not.toContain("ann@example.com");
-    expect(logged.join(" ")).not.toContain("ann@example.com");
-    expect(logged.join(" ")).not.toContain(tokenHash(token) ?? "?");
+    expect(res.headers.get("Retry-After")).toBe("5");
+    expect((await verify(build(), { token })).status).toBe(200);
+  });
+
+  it("a database failure whose detail holds the secrets is a 503 and prints none of them; the token stays good", async () => {
+    // The failing insert names its row in `detail`: the IP HMAC and the session secret hash.
+    await client.exec(`
+      create function leak() returns trigger language plpgsql as $$
+      begin
+        raise exception 'boom' using errcode = 'XX001',
+          detail = format('ip_hmac %s secret_hash %s', new.ip_hmac, new.secret_hash);
+      end $$;
+      create trigger leak before insert on sessions for each row execute function leak();`);
+    const token = await issue("Ann@Example.com");
+    const res = await verify(build(), { token });
+    const out = `${await res.text()} ${[...res.headers.entries()].flat().join(" ")} ${logged.join(" ")}`;
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("5");
+    expect(res.headers.getSetCookie()).toEqual([]);
+    for (const secret of [
+      "ann@example.com",
+      "ann",
+      tokenHash(token) ?? "?",
+      keyedHash(KEY, "ip", "203.0.113.7"),
+      "secret_hash",
+    ])
+      expect(out).not.toContain(secret);
+    expect(logged).toEqual(["magic link verify: database error XX001"]);
+    await client.exec("drop trigger leak on sessions");
+    expect((await verify(build(), { token })).status).toBe(200);
+  });
+
+  it("a serialization failure or deadlock is a retryable 503, not 'invalid': the link still works", async () => {
+    for (const code of ["40001", "40P01"]) {
+      const stub = {
+        transaction: () => {
+          throw Object.assign(new Error("rolled back"), { code });
+        },
+      } as unknown as Db;
+      const token = await issue(`u${code}@example.com`);
+      const res = await verify(build({ authDb: stub }), { token });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ retryable: true });
+      expect((await verify(build(), { token })).status).toBe(200);
+    }
+  });
+
+  it("when the new session cannot be read after the commit: 503 not retryable, no cookie, the session is ended", async () => {
+    let first = true;
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "transaction" && first) {
+          first = false;
+          return () => {
+            throw new Error("tenant pool blip");
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+    const res = await verify(build({ db: flaky }), { token: await issue("ann@example.com") });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "service_unavailable", retryable: false });
+    expect(res.headers.get("Retry-After")).toBeNull();
+    expect(res.headers.getSetCookie()).toEqual([]);
+    // The spent token's session cannot be used by anyone and is ended, not left live for 8 hours.
+    expect(await count("sessions")).toBe(1);
+    expect(await count("sessions where revoked_at is not null")).toBe(1);
   });
 
   it("refuses short secrets when it is built", () => {

@@ -4,6 +4,7 @@ import {
   type Db,
   SIGNUP_THROTTLED,
   organizations,
+  revokeSession,
   sessionEmail,
   signInWithMagicLink,
   users,
@@ -13,14 +14,25 @@ import { eq } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
 import { clientIp, keyedHash, tokenHash } from "./identity.js";
-import { nodeSocketAddress, refusal } from "./rate-limit.js";
+import {
+  createCounter,
+  ipSubject,
+  nodeSocketAddress,
+  positiveInt,
+  refusal,
+  tooMany,
+} from "./rate-limit.js";
 import { csrfToken, newSessionSecret, sessionCookies } from "./session-cookie.js";
 
-/** What the verify route needs (ADR-005 §2.1–§2.3, ADR-005a). */
+/** What the verify route needs (ADR-005 §2.1–§2.3, §2.5, ADR-005a). */
 export interface VerifyDeps {
   /** The auth pool (`levyrail_auth` only): `sign_in_with_magic_link` is not executable elsewhere. */
   readonly authDb: Db;
-  /** The tenant pool: it reads the new session's user, org and address for the answer. */
+  /**
+   * The tenant pool: reads the new session's user, org and address for the answer, ends a session
+   * that could not be answered, and counts the per-IP verify limit (`rate_limit_hit` is not
+   * executable by the auth role).
+   */
   readonly db: Db;
   /** `LEVYRAIL_SESSION_SECRET`, at least 32 bytes. */
   readonly sessionSecret: string;
@@ -28,31 +40,45 @@ export interface VerifyDeps {
   readonly ipHashKey: string;
   /** `LEVYRAIL_TRUSTED_PROXY_HOPS` (default 0). */
   readonly trustedProxyHops?: number;
+  /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (default 30): verifications per client per hour. */
+  readonly verifyIpPerHour?: number;
   /** `LEVYRAIL_SIGNUPS_PER_IP_DAY`. */
   readonly signupsPerIpDay: number;
   /** `LEVYRAIL_FREE_BUDGET_MICROS`, a bigint. */
   readonly freeBudgetMicros: bigint;
+  /** Budget for one counter write, ms (default 2 000). */
+  readonly hitTimeoutMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
   readonly socketAddress?: (c: Context) => string | undefined;
 }
 
 /** The session lives 8 hours, absolute, no renewal (ADR-005 §2.3). */
 const SESSION_TTL_SECONDS = 8 * 3600;
+const HOUR = 3600;
 const MAX_BODY = 4 * 1024;
 const NO_STORE = { "Cache-Control": "no-store" };
 
-const problemResponse = (status: number, code: string, title: string, retryable: boolean) =>
+const problemResponse = (
+  status: number,
+  code: string,
+  title: string,
+  retryable: boolean,
+  extra: Record<string, string> = {},
+) =>
   new Response(JSON.stringify({ type: `${PROBLEM_BASE}${code}`, title, status, code, retryable }), {
     status,
-    headers: { "Content-Type": PROBLEM_CONTENT_TYPE, ...NO_STORE },
+    headers: { "Content-Type": PROBLEM_CONTENT_TYPE, ...NO_STORE, ...extra },
   });
 
-/** One answer for an unknown, expired, used or malformed token, and for a lost race. */
+/** One answer for an unknown, expired, used or malformed token. */
 const invalidToken = () =>
   problemResponse(400, "invalid_token", "The sign-in link is not valid", false);
 
-const generic = (code: "validation_failed" | "service_unavailable", detail: string) => {
-  const p = problem(code, { detail });
+/** The database or the tenant pool could not answer; nothing was consumed. Try again. */
+const unavailable = () => refusal("service_unavailable", { "Retry-After": "5" });
+
+const badRequest = (detail: string) => {
+  const p = problem("validation_failed", { detail });
   return new Response(JSON.stringify(p), {
     status: p.status,
     headers: { "Content-Type": PROBLEM_CONTENT_TYPE, ...NO_STORE },
@@ -84,44 +110,66 @@ const untilUtcMidnight = (now: Date): number =>
  * `POST /v1/auth/magic-link/verify` (ADR-005 §2.1). The token is consumed, the account created
  * when the address is new, and the session made, in one statement of the database. Only after
  * that statement has committed are the cookies set and anything derived from the address read.
- * Unknown, expired, used, malformed and raced tokens are one `400 invalid_token`. No credential;
- * the per-IP limit of `/v1` already counted this request.
+ * Unknown, expired, used and malformed tokens are one `400 invalid_token`. No credential. The
+ * route counts its own per-IP hourly limit before it touches the auth pool (§2.5).
+ *
+ * Not here yet: a locked account's `403 account_locked` (§2.1, §2.4). `sign_in_with_magic_link`
+ * has no lock check until the account lock of LEV-012 S3 exists; the route then maps it, with no
+ * cookie. Until then an account is never locked (as `GET /v1/session` already says).
  */
 export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
   if (Buffer.byteLength(deps.sessionSecret, "utf8") < 32)
     throw new RangeError("LEVYRAIL_SESSION_SECRET must be at least 32 bytes");
   if (Buffer.byteLength(deps.ipHashKey, "utf8") < 32)
     throw new RangeError("LEVYRAIL_IP_HASH_KEY must be at least 32 bytes");
-  const hops = deps.trustedProxyHops ?? 0;
+  const hops = positiveInt("trustedProxyHops", deps.trustedProxyHops ?? 0, 0);
+  positiveInt("signupsPerIpDay", deps.signupsPerIpDay);
+  if (deps.freeBudgetMicros < 1n) throw new RangeError("freeBudgetMicros must be positive");
   const socketAddress = deps.socketAddress ?? nodeSocketAddress;
+  // One counter for the route: it remembers refusals, so a flooding client costs no database
+  // work after the first refusal.
+  const countVerify = createCounter(deps.db, {
+    windowSeconds: HOUR,
+    max: positiveInt("verifyIpPerHour", deps.verifyIpPerHour ?? 30),
+    budgetMs: positiveInt("hitTimeoutMs", deps.hitTimeoutMs ?? 2_000),
+    clock: () => new Date(),
+  });
 
   app.post("/v1/auth/magic-link/verify", async (c) => {
     if (c.req.header("Authorization") !== undefined)
-      return generic("validation_failed", "this route takes no credential");
+      return badRequest("this route takes no credential");
     if (!/^application\/json\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
-      return generic("validation_failed", "Content-Type must be application/json");
+      return badRequest("Content-Type must be application/json");
     if (Number(c.req.header("Content-Length") ?? "0") > MAX_BODY)
-      return generic("validation_failed", "body too large");
+      return badRequest("body too large");
     const text = await readBounded(c.req.raw, MAX_BODY);
-    if (text === null) return generic("validation_failed", "body too large");
+    if (text === null) return badRequest("body too large");
     let body: unknown;
     try {
       body = JSON.parse(text);
     } catch {
-      return generic("validation_failed", "body is not JSON");
+      return badRequest("body is not JSON");
     }
     // Strict: a body naming a tenant, a user or anything else is refused (hard rule 2).
     const parsed = VerifyRequest.safeParse(body);
-    if (!parsed.success) return generic("validation_failed", "expected only token");
-    // A malformed token is the same answer as an unknown one.
-    const hash = tokenHash(parsed.data.token);
-    if (hash === null) return invalidToken();
+    if (!parsed.success) return badRequest("expected only token");
 
     const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
     if (ip === null) {
       deps.logger?.error("magic link verify: client address unavailable");
-      return generic("service_unavailable", "try again later");
+      return unavailable();
     }
+    // The per-IP hourly limit, before any auth-pool work: every guess costs a statement.
+    const hit = await countVerify(`verify_ip:${keyedHash(deps.ipHashKey, "ip", ipSubject(ip))}`);
+    if (hit === "error" || hit === "late") {
+      deps.logger?.error("magic link verify: rate-limit counter unavailable");
+      return unavailable();
+    }
+    if (!hit.allowed) return tooMany(hit, new Date(), HOUR);
+
+    // A malformed token is the same answer as an unknown one.
+    const hash = tokenHash(parsed.data.token);
+    if (hash === null) return invalidToken();
 
     const { secret, secretHash } = newSessionSecret();
     let signedIn: Awaited<ReturnType<typeof signInWithMagicLink>>;
@@ -141,14 +189,22 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
       );
     } catch (e) {
       const state = sqlState(e);
-      // Nothing was written and the token is still valid: the person may retry tomorrow.
-      if (state === SIGNUP_THROTTLED)
-        return refusal("rate_limited", { "Retry-After": String(untilUtcMidnight(new Date())) });
-      // A lost race on the token row is the same answer as a used token.
-      if (state === "40001" || state === "40P01") return invalidToken();
+      // Nothing was written and the token is still valid: the person may retry tomorrow. The
+      // answer names this bucket's limit, so the outer per-IP limiter adds none of its own.
+      if (state === SIGNUP_THROTTLED) {
+        const reset = String(untilUtcMidnight(new Date()));
+        return refusal("rate_limited", {
+          "Retry-After": reset,
+          "RateLimit-Limit": String(deps.signupsPerIpDay),
+          "RateLimit-Remaining": "0",
+          "RateLimit-Reset": reset,
+        });
+      }
+      // A serialization failure or deadlock rolled everything back: the token is still valid.
+      // Say "try again", not "invalid": the person must not give up on a working link.
       // Never the error itself: its detail can hold the address and the hashes.
       deps.logger?.error(`magic link verify: database error ${state ?? "unknown"}`);
-      return generic("service_unavailable", "try again later");
+      return unavailable();
     }
     if (signedIn === null) return invalidToken();
 
@@ -167,8 +223,10 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
       });
       const email = await sessionEmail(deps.db, signedIn.sessionId, secretHash);
       if (who.user === undefined || who.org === undefined || email === null)
-        return generic("service_unavailable", "try again later");
-      const maxAge = Math.max(1, Math.floor((signedIn.expiresAt.getTime() - Date.now()) / 1000));
+        throw new Error("the new session could not be read");
+      // Never longer than the session's life, whatever the two clocks say.
+      const left = Math.floor((signedIn.expiresAt.getTime() - Date.now()) / 1000);
+      const maxAge = Math.min(SESSION_TTL_SECONDS, Math.max(1, left));
       const headers = new Headers({ "Content-Type": "application/json", ...NO_STORE });
       for (const cookie of sessionCookies(deps.sessionSecret, signedIn.sessionId, secret, maxAge))
         headers.append("Set-Cookie", cookie);
@@ -183,7 +241,20 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
       );
     } catch (e) {
       deps.logger?.error(`magic link verify: reading the new session failed ${sqlState(e) ?? ""}`);
-      return generic("service_unavailable", "try again later");
+      // The token is spent and its session secret existed only here: nobody can use that
+      // session. End it, best effort, and say so: the person asks for a new link.
+      try {
+        const orgId = signedIn.orgId;
+        await withOrg(deps.db, orgId, (tx) => revokeSession(tx, signedIn.sessionId));
+      } catch {
+        deps.logger?.error("magic link verify: could not end the unused session");
+      }
+      return problemResponse(
+        503,
+        "service_unavailable",
+        "Sign-in could not be completed; ask for a new link",
+        false,
+      );
     }
   });
 }
