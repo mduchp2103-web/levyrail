@@ -40,14 +40,17 @@ async function setup() {
         }),
     };
     let now = T0;
-    const app = createApp({
+    const deps = {
       db: pg.app,
       quote: await quoteDeps(pg.app),
       apiKey: { pepper },
       webhookSecrets: { secretsFor: () => Promise.resolve([]) },
       cmsReader,
       now: () => now,
-    });
+    };
+    const app = createApp(deps);
+    /** The same app with another time budget per request (#230). */
+    const appWith = (timeoutMs: number) => createApp({ ...deps, timeoutMs });
     const key = async (
       org: string,
       scopes: readonly ApiKeyScope[],
@@ -100,6 +103,7 @@ async function setup() {
     return {
       pg,
       app,
+      appWith,
       A,
       B,
       parentOrg: parent.org,

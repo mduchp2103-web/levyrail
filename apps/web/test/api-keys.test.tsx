@@ -229,4 +229,21 @@ describe("API keys (ADR-005 §2.9)", () => {
     expect(rows()).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Revoke" })).toHaveLength(2);
   });
+
+  it("a refused human key is not explained with the agent-name rule (C6 note on #393)", async () => {
+    const { api, creates } = setup(ORG_A, () => ({
+      createApiKey: (body) => {
+        creates.push(body);
+        return Promise.reject(new ApiProblem({ status: 400, code: "validation_failed" }));
+      },
+    }));
+    render(<ApiKeys api={api} />);
+    await screen.findByText("No keys yet.");
+    fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "human" } });
+    create();
+    const alert = (await screen.findByRole("alert")).textContent;
+    expect(creates).toEqual([{ kind: "human" }]);
+    expect(alert).toMatch(/human key was not created/i);
+    expect(alert).not.toMatch(/agent name/i);
+  });
 });

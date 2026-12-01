@@ -39,15 +39,34 @@ const failures = async (e = expected) =>
     .filter((f) => !f.ok)
     .map((f) => `${f.check}: ${f.detail}`);
 
+/**
+ * The findings with `setup` applied inside a transaction that is rolled back. Membership of the
+ * two group roles is cluster-wide: a `GRANT ... TO levyrail_auth` that another connection can see,
+ * even for a few milliseconds, fails the job checks of suites running at the same time
+ * (`role levyrail_auth is a member of another role`, #278 of 1/12 03:12). Inside a transaction
+ * only this connection sees it, and nothing is left behind if the test fails.
+ */
+const failuresIn = async (setup: string, during?: () => Promise<void>) =>
+  admin(async (c) => {
+    await c.query("begin");
+    try {
+      await c.query(setup);
+      await during?.();
+      return (await rolesReport(c, expected))
+        .filter((f) => !f.ok)
+        .map((f) => `${f.check}: ${f.detail}`);
+    } finally {
+      await c.query("rollback");
+    }
+  });
+
 describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => {
   beforeAll(async () => {
     await admin(async (c) => {
       await c.query(
         `do $$ begin
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_app')
-             then create role levyrail_app nologin nosuperuser nobypassrls; end if;
-           if not exists (select 1 from pg_roles where rolname = 'levyrail_auth')
-             then create role levyrail_auth nologin nosuperuser nobypassrls; end if;
+           begin create role levyrail_app nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end;
+           begin create role levyrail_auth nologin nosuperuser nobypassrls; exception when duplicate_object or unique_violation then null; end;
          end $$`,
       );
       for (const r of [runtime, auth, stranger]) await c.query(`create role ${r} login`);
@@ -135,12 +154,26 @@ describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => 
   });
 
   it("a group role as a member of the other group is a finding", async () => {
-    await admin((c) => c.query("grant levyrail_app to levyrail_auth"));
-    try {
-      expect((await failures()).join("\n")).toMatch(/levyrail_auth is a member of levyrail_app/);
-    } finally {
-      await admin((c) => c.query("revoke levyrail_app from levyrail_auth"));
-    }
+    expect((await failuresIn("grant levyrail_app to levyrail_auth")).join("\n")).toMatch(
+      /levyrail_auth is a member of levyrail_app/,
+    );
+  });
+
+  it("a group membership made for a test is invisible to other connections and gone afterwards (#278 1/12 03:12)", async () => {
+    const seen = async () =>
+      (
+        await admin((c) =>
+          c.query<{ n: string }>(
+            "select count(*)::text as n from pg_auth_members where member = 'levyrail_auth'::regrole",
+          ),
+        )
+      ).rows[0]?.n;
+    let during: string | undefined;
+    await failuresIn("grant levyrail_app to levyrail_auth", async () => {
+      during = await seen();
+    });
+    expect(during).toBe("0"); // another connection never saw the membership
+    expect(await seen()).toBe("0"); // and the rollback left nothing behind
   });
 
   it("a member of a LOGIN reaches the group through it (SET ROLE) and is a finding (review)", async () => {
@@ -267,13 +300,8 @@ describe.skipIf(adminUrl === undefined)("roles-report (real PostgreSQL)", () => 
   });
 
   it("a group that is itself a member of another role is a finding", async () => {
-    await admin((c) => c.query(`grant ${stranger} to levyrail_auth`));
-    try {
-      expect(mine(await failures()).join("\n")).toMatch(
-        new RegExp(`levyrail_auth is a member of ${stranger}`),
-      );
-    } finally {
-      await admin((c) => c.query(`revoke ${stranger} from levyrail_auth`));
-    }
+    expect(mine(await failuresIn(`grant ${stranger} to levyrail_auth`)).join("\n")).toMatch(
+      new RegExp(`levyrail_auth is a member of ${stranger}`),
+    );
   });
 });

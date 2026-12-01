@@ -225,12 +225,18 @@ $$;
 -- from the credential; never an argument). An agency user cannot switch its client, and a
 -- session of the agency cannot switch with a client's user. A key of another org and a key
 -- that does not exist give the same answer.
+-- The result is the switch's current row WITHOUT seq (all null when it was never switched and
+-- stays off): the value a SECURITY DEFINER function returns is not subject to the column grant,
+-- and seq is one counter for every org (re-review of #434).
 CREATE FUNCTION set_kill_switch(p_scope text, p_api_key uuid, p_state text, p_actor_user uuid,
   p_reason text)
-RETURNS public.kill_switches
+RETURNS TABLE (id uuid, scope text, org_id uuid, api_key_id uuid, state text, actor_kind text,
+  actor_user_id uuid, actor_label text, reason text, occurred_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+#variable_conflict use_column
 DECLARE
   o uuid := public.app_current_org_id();
+  r public.kill_switches%ROWTYPE;
 BEGIN
   IF o IS NULL OR NOT EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = o) THEN
     RAISE EXCEPTION 'kill switch: no organization in this session'
@@ -250,7 +256,9 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public.api_keys k WHERE k.id = p_api_key AND k.org_id = o) THEN
     RAISE EXCEPTION 'kill switch: api key not found' USING ERRCODE = 'no_data_found';
   END IF;
-  RETURN public.apply_kill_switch(p_scope, o, p_api_key, p_state, 'user', p_actor_user, NULL, p_reason);
+  r := public.apply_kill_switch(p_scope, o, p_api_key, p_state, 'user', p_actor_user, NULL, p_reason);
+  RETURN QUERY SELECT r.id, r.scope, r.org_id, r.api_key_id, r.state, r.actor_kind,
+    r.actor_user_id, r.actor_label, r.reason, r.occurred_at;
 END
 $$;
 --> statement-breakpoint
