@@ -119,12 +119,12 @@ jobs:
       - if: steps.scope.outputs.mode == 'filtered' && steps.scope.outputs.check_dirs != ''
         env:
           DIRS: ${{ steps.scope.outputs.check_dirs }}
-          # The root `pnpm lint` script sets 8192 itself; the job's 4096 is not enough when a PR
-          # reaches most of the repository (a change in packages/db): ESLint ran out of memory (C1,
-          # #278 of 1/12 01:22). The runner has 16 GB.
-          NODE_OPTIONS: --max-old-space-size=8192
+        # The root `pnpm lint` script sets 8192 itself; the job's 4096 is not enough when a PR
+        # reaches most of the repository (a change in packages/db): ESLint ran out of memory (C1,
+        # #278 of 1/12). `pnpm exec` would put `node-options` of .npmrc (4096) over any env of this
+        # step, so the heap size is written here and the binary is called directly. 16 GB runner.
         run: |
-          pnpm exec eslint $DIRS
+          NODE_OPTIONS=--max-old-space-size=8192 ./node_modules/.bin/eslint $DIRS
           pnpm exec prettier --check .
       - if: steps.scope.outputs.mode == 'full'
         run: pnpm typecheck
@@ -155,6 +155,8 @@ jobs:
       - if: steps.scope.outputs.mode == 'filtered' && steps.scope.outputs.test_dirs != ''
         env:
           DIRS: ${{ steps.scope.outputs.test_dirs }}
+          # as in the full step: the real-PostgreSQL test files throw when CI is set and this is not
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: |
           args=()
           for d in $DIRS; do args+=(--filter "./$d"); done
