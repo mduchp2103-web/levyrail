@@ -102,10 +102,11 @@ describe("a policy that moves under the proposal (spec §4)", () => {
     // A trigger that publishes a newer version before the insert's own check (it fires first,
     // by name): every attempt finds the version it read already replaced.
     await t.db.execute(sql`
-      create function zz_publish_during_propose() returns trigger language plpgsql as $$
+      create function zz_publish_during_propose() returns trigger language plpgsql
+      security definer set search_path = public, pg_temp as $$
       begin
-        insert into policies (org_id, document, document_hash, created_by_user_id)
-          values (new.org_id, '{"schema":"levyrail.policy.v1","default":"REQUIRE_APPROVAL","rules":[]}'::jsonb,
+        insert into policies (id, org_id, document, document_hash, created_by_user_id)
+          values (gen_random_uuid(), new.org_id, '{"schema":"levyrail.policy.v1","default":"REQUIRE_APPROVAL","rules":[]}'::jsonb,
                   repeat('d', 64), (select id from users where org_id = new.org_id limit 1));
         return new;
       end $$`);
@@ -117,7 +118,9 @@ describe("a policy that moves under the proposal (spec §4)", () => {
     expect(r.headers.get("content-type")).toContain("application/problem+json");
     const body = await json(r);
     expect(body).toMatchObject({ code: "policy_changed", status: 409, retryable: true });
-    const rows = await t.db.execute(sql`select count(*)::int as n from actions`);
-    expect((rows.rows[0] as { n: number }).n).toBe(0);
+    const rows = (await t.db.execute(sql`select count(*)::int as n from actions`)) as unknown as {
+      rows: { n: number }[];
+    };
+    expect(rows.rows[0]?.n).toBe(0);
   });
 });
