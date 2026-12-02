@@ -117,7 +117,12 @@ class Generator:
         extra = schema.get("additionalProperties")
         if kind == "object" and isinstance(extra, dict):
             return f"dict[str, {self.type_of(extra, path)}]"
-        return "dict[str, Any]" if kind == "object" else "Any"
+        if kind == "object":
+            return "dict[str, Any]"
+        if kind is None:
+            return "Any"
+        # "number" (a float could hide money, hard rule 1) or a type this generator does not know
+        raise ValueError(f"{'.'.join(path)}: type {kind!r} is not one the SDK can write")
 
     def emit_object(self, name: str, schema: dict[str, Any]) -> str:
         required = set(schema.get("required", []))
