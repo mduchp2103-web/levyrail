@@ -25,7 +25,14 @@ const QUERY = `
 select r.rolsuper as super, r.rolbypassrls as bypass,
        exists (select 1 from pg_class t
                 where t.relnamespace = 'public'::regnamespace
-                  and pg_has_role(r.oid, t.relowner, 'MEMBER')) as owner_member,
+                  and pg_has_role(r.oid, t.relowner, 'MEMBER'))
+       -- the owner of schema public or of this database can drop and re-create any table of it
+       -- without owning one (#622); pg_has_role sees the implicit member of pg_database_owner
+       or exists (select 1 from pg_namespace n
+                   where n.nspname = 'public' and pg_has_role(r.oid, n.nspowner, 'MEMBER'))
+       or exists (select 1 from pg_database d
+                   where d.datname = current_database() and pg_has_role(r.oid, d.datdba, 'MEMBER'))
+         as owner_member,
        -- a member can SET ROLE into a role it does not inherit from (INHERIT or not)
        exists (select 1 from pg_roles p
                 where pg_has_role(r.oid, p.oid, 'MEMBER') and (p.rolsuper or p.rolbypassrls))
@@ -43,7 +50,8 @@ interface Row {
 
 /**
  * Throws `RoleGuardError` with `ROLE_REFUSED` when the pool's login (or the role in effect) is a
- * superuser, has BYPASSRLS, owns or is a member of the owner of a table of schema `public`, or
+ * superuser, has BYPASSRLS, owns or is a member of the owner of a table of schema `public`, of
+ * schema `public` itself or of the database (one column, `owner_member`), or
  * is a member of a superuser or BYPASSRLS role; with `ROLE_UNCHECKED` when the question cannot
  * be answered within `timeoutMs`. Opens (and keeps) at most the pool's first connection.
  */
