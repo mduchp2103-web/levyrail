@@ -26,6 +26,6 @@ describe("router: the subscription of a mounted page", () => {
     // The very function that was added is the one removed: nothing keeps listening.
     expect(popstateRemoves[0]?.[1]).toBe(popstateAdds[0]?.[1]);
     // And the same function leaves the router's own list of subscribers, which `navigate` walks.
-    expect(deleted.mock.calls.map(([x]) => x)).toContain(popstateAdds[0]?.[1]);
+    expect(deleted.mock.calls.map(([x]) => x as unknown)).toContain(popstateAdds[0]?.[1]);
   });
 });
