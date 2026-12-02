@@ -87,6 +87,17 @@ describe("a proposal under a kill switch", () => {
     expect((await propose(t.A, a2, "k2")).status).toBe(201);
   });
 
+  it("the agency above covers nothing of its client, and the client's switch nothing of the agency (review, nit 4)", async () => {
+    const a = await t.agentKey(t.A);
+    await turn(t.P, "on");
+    expect((await propose(t.A, a, "ag1")).status).toBe(201);
+    await turn(t.P, "off");
+    await turn(t.A, "on");
+    const p = await t.agentKey(t.P);
+    expect((await propose(t.P, p, "ag2")).status).toBe(201);
+    expect((await propose(t.A, a, "ag3")).status).toBe(403);
+  });
+
   it("a replay of a proposal made before the switch is still its stored answer", async () => {
     const a = await t.agentKey(t.A);
     const first = await propose(t.A, a, "same");
