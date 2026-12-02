@@ -60,21 +60,48 @@ describePg("global tables are read-only for the tenant role (0041, real Postgres
     await pgx.admin.execute(fxRate);
     for (const org of orgs) {
       const rows = await withOrg(app, org, (tx) =>
-        queryRows<{ n: string }>(tx, sql`select count(*)::text as n from fx_rates`),
+        queryRows<{ n: string }>(
+          tx,
+          sql`select count(*)::text as n from fx_rates where source = 'ecb' and rate_date = '2027-03-04'`,
+        ),
       );
       expect(rows).toEqual([{ n: "1" }]);
     }
   });
 
-  it("no global table holds a write privilege for the tenant role", async () => {
-    const rows = await queryRows<{ table_name: string; privilege_type: string }>(
+  /** Every write privilege any runtime role or PUBLIC holds on a global table, however it got it. */
+  const writes = () =>
+    queryRows<{ role: string; table_name: string; privilege: string }>(
       pgx.admin,
-      sql`select table_name, privilege_type from information_schema.role_table_grants
-          where grantee = 'levyrail_app' and table_schema = 'public'
-            and table_name = any(${`{${GLOBAL.join(",")}}`}::text[])
-            and privilege_type <> 'SELECT'
-          order by table_name, privilege_type`,
+      sql`select r.role, t.table_name, p.privilege
+          from unnest(array['levyrail_app', 'levyrail_auth', 'public']) as r(role)
+          cross join unnest(${`{${GLOBAL.join(",")}}`}::text[]) as t(table_name)
+          cross join unnest(array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) as p(privilege)
+          where has_table_privilege(r.role, format('public.%I', t.table_name), p.privilege)
+             or (p.privilege in ('INSERT', 'UPDATE', 'REFERENCES')
+                 and has_any_column_privilege(r.role, format('public.%I', t.table_name), p.privilege))
+          order by 1, 2, 3`,
     );
-    expect(rows).toEqual([]);
+
+  it("no runtime role holds a write privilege on a global table, at table or column level, directly or through a role", async () => {
+    expect(await writes()).toEqual([]);
+  });
+
+  it("the audit sees a column-level grant, so the empty answer above means something", async () => {
+    await pgx.admin.execute(sql`grant update (rate_num) on fx_rates to levyrail_app`);
+    try {
+      expect(await writes()).toEqual([
+        { role: "levyrail_app", table_name: "fx_rates", privilege: "UPDATE" },
+      ]);
+    } finally {
+      await pgx.admin.execute(sql`revoke update (rate_num) on fx_rates from levyrail_app`);
+    }
+    expect(await writes()).toEqual([]);
+  });
+
+  it("the tenant role still reads every global table", async () => {
+    for (const org of orgs)
+      for (const table of GLOBAL)
+        await withOrg(app, org, (tx) => tx.execute(sql.raw(`select 1 from ${table} limit 1`)));
   });
 });
