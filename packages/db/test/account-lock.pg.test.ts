@@ -318,7 +318,7 @@ describePg("account lock (0042, real Postgres)", () => {
     expect(await covers("B")).toBe("org");
     expect(await events(ten.B.org, "account_unlocked")).toBe(0);
     expect(await unlock(account)).toEqual([]); // nothing is locked: nothing is written
-    // Known consequence (spec §5.3): W1's own earlier "on" is off after the unlock.
+    // 0045 (spec §5.3): W1's own "on" from before the lock is restored by the unlock.
     expect(await covers("W1")).toBe("org");
 
     // "off" asked now: the current row is the operator's, shown without its label and reason.
