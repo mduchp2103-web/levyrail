@@ -2938,17 +2938,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description service_unavailable (the failure counter or a transaction conflict: the token may still be good, send it again; after a failure that follows the commit the token is spent: ask for a new link; always with `Retry-After`) */
-            503: {
-                headers: {
-                    /** @description Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present. */
-                    "Retry-After": number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
             /** @description Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do */
             default: {
                 headers: {

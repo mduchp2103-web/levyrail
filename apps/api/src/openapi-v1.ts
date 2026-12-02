@@ -787,8 +787,6 @@ const DEFS: readonly Def[] = [
     errors: {
       "400": "invalid_token or validation_failed",
       "403": "account_locked",
-      "503":
-        "service_unavailable (the failure counter or a transaction conflict: the token may still be good, send it again; after a failure that follows the commit the token is spent: ask for a new link; always with `Retry-After`)",
     },
   },
   {
