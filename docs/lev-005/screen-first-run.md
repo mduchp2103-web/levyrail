@@ -34,4 +34,4 @@ The receipt of a delegated action whose execution the customer reported, with no
 
 Two tenants (hard rule 16): the same screens, for a second user of another org on the same
 browser, keep their own clock (the stored start time is per user id) and show nothing of the first
-user's key, action or hash; the scripted server answers each session's own data only.
+user's key.
