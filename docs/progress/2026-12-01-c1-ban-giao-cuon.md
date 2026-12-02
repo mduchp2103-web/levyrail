@@ -1,4 +1,4 @@
-# Bàn giao cuộn CUỐI – C1 Lõi (Sonnet) – 2/12/2026, ~12:00 UTC (14:00 Warsaw) — **phiên C1 (Sonnet) dừng hẳn; từ 2/12 14:00 Warsaw C1 chạy Fable**
+# Bàn giao cuộn CUỐI – C1 Lõi (Sonnet) – 2/12/2026, ~12:00 UTC (13:00 Warsaw) — **phiên C1 (Sonnet) dừng hẳn; từ 2/12 14:00 Warsaw (13:00 UTC) C1 chạy Fable**
 
 Viết cho phiên C1 kế tiếp, không có lịch sử chat; file này **ghi đè** bản 15:30. Công cụ và kinh nghiệm: `2026-11-30-c1-ban-giao-2.md` (mục 1, 5); quy trình: **WORKING_AGREEMENT §4d (Brief 34f)**. Cổng `core` của C1 là **C4** (Opus). Từ 2/12 14:00 Warsaw founder đổi C1 sang Fable.
 
