@@ -25,13 +25,22 @@ export function startupDiagnostic(e: unknown): string {
   return "worker stopped: unexpected error (details withheld)";
 }
 
+/** How long the pool waits for a new connection (and for a free one) before the query rejects. */
+export const CONNECT_TIMEOUT_MS = 10_000;
+
 /**
  * The worker's connection pool. Every connection pins DateStyle and TimeZone (issue #374): the
  * worker compares lease and expiry times it reads through node-postgres, which is right only
  * for ISO text, whatever the database or role was set to.
  */
-export function createWorkerPool(url: string): pg.Pool {
-  const pool = createPinnedPool({ connectionString: url });
+export function createWorkerPool(url: string, connectTimeoutMs = CONNECT_TIMEOUT_MS): pg.Pool {
+  // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
+  // waits for ever: no claim, no heartbeat, no line in the log. With it the claim rejects, the
+  // loop says so and asks again one poll later (issue #237).
+  const pool = createPinnedPool({
+    connectionString: url,
+    connectionTimeoutMillis: connectTimeoutMs,
+  });
   // An idle pooled connection that the server ends (restart, failover) emits 'error' on the
   // pool; with no listener Node ends the process and prints the client object (issue #237).
   // The next query opens a new connection. Only the error's class name is printed, never its
