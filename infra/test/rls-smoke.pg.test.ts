@@ -327,16 +327,18 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
-  it("a reviewed global table the tenant role can WRITE is a finding, except the two INSERTs of issue #316 (reported as known)", async () => {
-    // the INSERT grant on fx_rates and rule_packs (migration 0002) is named, not hidden
-    const known = (await smoke()).filter(
-      (f) => /^global table /.test(f.check) && /KNOWN/.test(f.detail),
-    );
-    expect(known.map((f) => `${f.check} ${String(f.ok)}`).sort()).toEqual([
-      "global table fx_rates true",
-      "global table rule_packs true",
-    ]);
-    for (const f of known) expect(f.detail).toMatch(/KNOWN.*#316.*INSERT/);
+  it("a reviewed global table the tenant role can WRITE is a finding: no known exception is left (issue #316 is revoked by migration 0041)", async () => {
+    // no line says KNOWN any more, and every global table is read-only on the migrated database
+    const lines = (await smoke()).filter((f) => /^global table /.test(f.check));
+    expect(lines.filter((f) => /KNOWN/.test(f.detail))).toEqual([]);
+    expect(lines.every((f) => f.ok)).toBe(true);
+    // the two INSERTs that were known until 0041 are findings now, like any other write privilege
+    for (const t of ["fx_rates", "rule_packs"])
+      await breaks(
+        `grant insert on ${t} to levyrail_app`,
+        `revoke insert on ${t} from levyrail_app`,
+        new RegExp(`global table ${t}: .*INSERT`),
+      );
     // any other write privilege, or any write on another global table, is a failure
     await breaks(
       "grant update (rate_num) on fx_rates to levyrail_app",
@@ -353,19 +355,6 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
       "revoke delete on price_tiers from levyrail_app",
       /global table price_tiers: .*DELETE/,
     );
-  });
-
-  it("once #316 is fixed (INSERT revoked) the KNOWN line becomes a plain read-only line and the check stays green", async () => {
-    await superuser((c) => c.query("revoke insert on fx_rates from levyrail_app"));
-    try {
-      const r = await smoke();
-      expect(failures(r)).toEqual([]);
-      const line = r.find((f) => f.check === "global table fx_rates");
-      expect(line?.ok).toBe(true);
-      expect(line?.detail).not.toMatch(/KNOWN/);
-    } finally {
-      await superuser((c) => c.query("grant insert on fx_rates to levyrail_app"));
-    }
   });
 
   it("every reviewed global table has a line, so the output shows what was examined", async () => {
@@ -396,10 +385,10 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
-  it("a GRANT OPTION on the known INSERT is a finding (the tenant could hand the privilege to every role)", async () => {
+  it("a GRANT OPTION on INSERT into a global table is a finding (the tenant could hand the privilege to every role)", async () => {
     await breaks(
-      "revoke insert on fx_rates from levyrail_app; grant insert on fx_rates to levyrail_app with grant option",
-      "revoke insert on fx_rates from levyrail_app cascade; grant insert on fx_rates to levyrail_app",
+      "grant insert on fx_rates to levyrail_app with grant option",
+      "revoke insert on fx_rates from levyrail_app cascade",
       /global table fx_rates: .*INSERT WITH GRANT OPTION/,
     );
   });
