@@ -10,7 +10,10 @@ afterEach(cleanup);
 
 /** Org A signed in; every cancel the page sends is recorded before it reaches the fake. */
 function setup(over: Partial<FakeApi> = {}) {
-  const fake = createFakeApi(twoOrgs());
+  const orgs = twoOrgs();
+  // Content makes the pending action reviewable, so Approve and Reject are on the page.
+  Object.assign(orgs[0]?.actions[0] ?? {}, { content: { title: "Winter opening hours" } });
+  const fake = createFakeApi(orgs);
   fake.signInAs(ORG_A);
   const sent: string[] = [];
   const api: FakeApi = {
@@ -97,11 +100,9 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
       "Cancel this action? It will not run. This cannot be undone.",
     );
     expect(
-      (screen.getByRole("button", { name: "Approve this version" }) as HTMLButtonElement).disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "Approve this version" }).disabled,
     ).toBe(true);
-    expect((screen.getByRole("button", { name: "Reject" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Reject" }).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Keep the action" }));
     expect(confirm()).toBeNull();
     expect(sent).toEqual([]);

@@ -12,7 +12,7 @@ import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 
-type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval">;
+type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval" | "cancelAction">;
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
@@ -62,11 +62,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const latest = useRef(0);
   // One decision per review: set before the request leaves, cleared when its reload starts.
   const deciding = useRef(false);
+  // The cancel confirmation is open (docs/lev-005/screen-cancel.md); one request per confirmation.
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   const load = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" }); // nothing decidable stays on the screen while loading
     deciding.current = false;
+    setConfirmingCancel(false);
     Promise.all([api.getAction(id), api.getActionReceipt(id)]).then(
       ([status, receipt]) => {
         if (mine === latest.current) setState({ kind: "ready", status, receipt });
@@ -99,6 +102,27 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           : CHANGED.has(err.problem.code)
             ? "This action changed since you opened it, so your decision was not recorded. Its current state is shown below."
             : `Your decision was refused (${err.problem.code}) and was not recorded.`,
+      );
+    }
+    load();
+  }
+
+  async function cancel() {
+    // The same latch as a decision: one request per review, cleared when the reload starts.
+    if (deciding.current) return;
+    deciding.current = true;
+    setState({ kind: "loading" });
+    try {
+      await api.cancelAction(id);
+      setNotice("Cancelled.");
+    } catch (err) {
+      setNotice(
+        !isDefiniteRefusal(err)
+          ? // No answer, or one that says nothing about the cancel: the outcome is unknown.
+            "Your cancel could not be confirmed. The current state of the action is shown below."
+          : err.problem.code === "too_late"
+            ? "Too late to cancel: the action already started or ended (too_late). Its current state is shown below."
+            : `Cancel was refused (${err.problem.code}) and did not take effect.`,
       );
     }
     load();
@@ -140,6 +164,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   // A decision is offered only on what the page can show in full: the content and the target.
   const reviewable =
     consistent && status.status.authorization === "PENDING" && snapshot.content !== null;
+  // Cancel is offered while nothing has been dispatched (api-spec §3.3), on two agreeing answers.
+  const cancellable =
+    consistent &&
+    (status.status.authorization === "PENDING" || status.status.authorization === "AUTHORIZED") &&
+    (status.status.execution === "NOT_STARTED" || status.status.execution === "QUEUED");
   const approval = authorization.approval;
   const more: ActionStatus & StatusAdditions = status;
   return (
@@ -216,11 +245,48 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {reviewable && targetKnown(target) && (
         <p>
-          <button type="button" onClick={() => void decide("approve", snapshot.hash)}>
+          <button
+            type="button"
+            disabled={confirmingCancel}
+            onClick={() => void decide("approve", snapshot.hash)}
+          >
             Approve this version
           </button>
-          <button type="button" onClick={() => void decide("reject", snapshot.hash)}>
+          <button
+            type="button"
+            disabled={confirmingCancel}
+            onClick={() => void decide("reject", snapshot.hash)}
+          >
             Reject
+          </button>
+        </p>
+      )}
+      {cancellable && !confirmingCancel && (
+        <p>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmingCancel(true);
+            }}
+          >
+            Cancel this action
+          </button>
+        </p>
+      )}
+      {cancellable && confirmingCancel && (
+        // Away from the first button, so the second click of a double click cannot confirm.
+        <p role="alertdialog" aria-label="Confirm cancel">
+          Cancel this action? It will not run. This cannot be undone.{" "}
+          <button type="button" onClick={() => void cancel()}>
+            Confirm: cancel
+          </button>{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmingCancel(false);
+            }}
+          >
+            Keep the action
           </button>
         </p>
       )}
