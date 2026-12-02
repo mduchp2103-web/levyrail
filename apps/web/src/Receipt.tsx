@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { ApiProblem } from "./api.js";
+import { isDefiniteRefusal } from "./api.js";
 import { CostTable } from "./CostTable.js";
 import {
   approverLabel,
@@ -53,7 +53,7 @@ export function ReceiptPage({
       },
       (err: unknown) => {
         if (mine !== latest.current) return;
-        const missing = err instanceof ApiProblem && err.problem.status === 404;
+        const missing = isDefiniteRefusal(err) && err.problem.status === 404;
         setState({ kind: missing ? "missing" : "failed" });
       },
     );
