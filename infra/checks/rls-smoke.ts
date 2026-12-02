@@ -95,17 +95,6 @@ const GLOBAL_TABLES = new Set([
 ]);
 
 /**
- * Write privileges the tenant role holds on a reviewed global table today although it should not
- * (issue #316, migration 0002: `GRANT SELECT, INSERT ON fx_rates, rule_packs`). Reported as a
- * known finding, not hidden and not failing; anything else, and any write on any other global
- * table, fails. When C1 revokes them the entry permits nothing and the line disappears.
- */
-const GLOBAL_WRITE_KNOWN: ReadonlyMap<string, readonly string[]> = new Map([
-  ["fx_rates", ["INSERT"]],
-  ["rule_packs", ["INSERT"]],
-]);
-
-/**
  * SECURITY DEFINER functions and procedures of schema public (not trigger functions, which cannot
  * be called from SQL), by name and argument types, that the tenant role may execute: the ones
  * migration 0040 and earlier grant to `levyrail_app` with an explicit `GRANT EXECUTE` (1/12/2026).
@@ -297,20 +286,11 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
         `${name} is a reviewed global table but is not in schema public, so its privileges were not checked`,
       );
   for (const g of globals.rows) {
-    const known = GLOBAL_WRITE_KNOWN.get(g.name) ?? [];
-    const unexpected = g.privs.filter((p) => !known.includes(p));
-    const tolerated = g.privs.filter((p) => known.includes(p));
-    if (unexpected.length > 0)
+    if (g.privs.length > 0)
       add(
         false,
         `global table ${g.name}`,
-        `${g.name}: the tenant role (or its login) has ${unexpected.join(", ")}; a global table is read-only for tenants`,
-      );
-    else if (tolerated.length > 0)
-      add(
-        true,
-        `global table ${g.name}`,
-        `KNOWN, issue #316: the tenant role still has ${tolerated.join(", ")} (table or column) on ${g.name} (migration 0002); not yet revoked`,
+        `${g.name}: the tenant role (or its login) has ${g.privs.join(", ")}; a global table is read-only for tenants`,
       );
     else add(true, `global table ${g.name}`, "read-only for the tenant role");
   }
