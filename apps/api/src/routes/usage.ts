@@ -1,0 +1,42 @@
+// GET /v1/usage (ADR-005 §2.10, docs/api-spec-v1.md §6.5): the org's actions of today against the
+// daily quota. Counts, not money. The day is the UTC day of the DATABASE clock, the clock that
+// decides the quota (`take_action_quota`), so a skewed API host cannot show a day the quota is
+// not counting. Answers are checked against the public contract before they are sent.
+import { UsageResponse } from "@levyrail/contracts/api";
+import { withOrg } from "@levyrail/db";
+import { sql } from "drizzle-orm";
+import type { Hono } from "hono";
+import { type Env, requireScope } from "../auth.js";
+import type { ApiDeps } from "../deps.js";
+
+/** ADR-005 §2.10: the default of `LEVYRAIL_FREE_DAILY_ACTIONS` (the same as the propose route's). */
+export const DEFAULT_DAILY_ACTIONS = 100;
+
+export function registerUsageRoute(app: Hono<Env>, deps: ApiDeps): void {
+  const limit = deps.dailyActionLimit ?? DEFAULT_DAILY_ACTIONS;
+  if (!Number.isInteger(limit) || limit < 0 || limit > 1_000_000)
+    throw new RangeError("dailyActionLimit must be an integer from 0 to 1 000 000");
+
+  // Any key with actions:read, or a session (which has it, ADR-005 §2.3).
+  app.get("/v1/usage", requireScope(deps, "actions:read"), async (c) => {
+    const { orgId } = c.get("auth");
+    const row = await withOrg(deps.db, orgId, async (tx) => {
+      // The org's own row of today only: row-level security also shows an agency its clients'.
+      const r: unknown = await tx.execute(sql`
+        select d.day::text as day,
+               coalesce((select u.actions from org_daily_usage u
+                          where u.org_id = ${orgId}::uuid and u.day = d.day), 0)::int as used
+          from (select (clock_timestamp() at time zone 'UTC')::date as day) d`);
+      return (r as { rows: { day: string; used: number }[] }).rows[0];
+    });
+    if (row === undefined) throw new Error("usage read returned no row");
+    const used = row.used;
+    const resetsAt = new Date(Date.parse(`${row.day}T00:00:00Z`) + 86_400_000).toISOString();
+    const body = UsageResponse.parse({
+      plan: "free",
+      day: row.day,
+      actions: { limit, used, remaining: Math.max(0, limit - used), resets_at: resetsAt },
+    });
+    return c.json(body, 200, { "Cache-Control": "no-store" });
+  });
+}
