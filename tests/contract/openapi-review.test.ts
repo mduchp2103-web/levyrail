@@ -132,11 +132,13 @@ describe("the open sets (spec §1.9): named by where they are, not by what the p
     expect([...new Set(marked.map((m) => m.path))].sort()).toEqual(
       [
         "ActionReceiptV1.events[].actor.kind",
+        "ActionReceiptV1.policy.reason",
         "ActionReceiptV1.type",
         "ActionStatusV1.type",
         "CostLineV1.kind",
         "MoneyAmountV1.basis",
         "Problem.code",
+        "ProposeGenericActionResponse.snapshot_schema",
         "ProposeGenericActionResponse.type",
         "PublicReceiptV1.type",
         "PublicReceiptV1.verification.checks[].check",
