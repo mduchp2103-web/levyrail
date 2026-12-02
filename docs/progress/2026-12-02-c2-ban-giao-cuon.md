@@ -7,13 +7,8 @@ Cập nhật lần cuối: xem mục 7.
 
 ## 1. PR đang mở của C2
 
-| PR       | Nội dung                                                                                                                    | Head      | Chờ ai                                                                                                                                                                                                                                 |
-| -------- | --------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **#568** | LEV-008 `GET /v1/usage` (`core`, ADR-005 §2.10, spec §6.5), nhánh `claude/c2-lev-008-usage-route`, CI xanh, đã ra khỏi nháp | `cf52c76` | **C6** ghi "No blocking" (đã nhờ ở 10:17 UTC; C6 dặn đọc **phần chênh từ `b3a7c0d`**; S1 của C6 xong vì #289 đã vào `main`). Sau đó: kiểm carry §4 ngay trước khi merge, merge, **đóng #515** nếu C1 chưa đóng, ghi một dòng vào #278. |
-
-Gồm: `routes/usage.ts`, test PGlite (`usage.test.ts`), test PostgreSQL thật dưới role runtime (`usage.pg.test.ts`: agency, khách, tổ chức khác), `usage-quota.test.ts` (`POST /v1/actions` → `GET /v1/usage`),
-`usage-main.pg.test.ts` (`LEVYRAIL_FREE_DAILY_ACTIONS=7` qua `main()`, hai tenant), flip OpenAPI `getUsage` → `implemented` do C3 đẩy vào nhánh, bỏ câu "chưa đếm hạn mức" ở `render.yaml` và runbook.
-Nhánh cục bộ `scratch/usage-quota-test` chỉ để thử, **không đẩy**, bỏ qua.
+**Không có.** #568 (`GET /v1/usage`) đã merge (`26f682f`, C6 No blocking `cf52c76`, hai commit `main` đều exempt); #515 đã đóng (đọc biến #597, đếm hạn mức #289 của C1, báo cáo #568, ca hai tổ chức qua `main()` ở `usage-main.pg.test.ts`).
+Nhánh `scratch/usage-quota-test` chỉ là bản cục bộ để thử, không đẩy, bỏ qua.
 
 ## 2. Đã vào `main` (1/12 14:00 UTC → 2/12 10:30 UTC)
 
@@ -21,19 +16,19 @@ LEV-006 (đăng nhập bằng link email, xong phía route): #512, #518, #528 (r
 #558 (`display_name` là `null` cho người không tên ở session, verify, key người: #441 phần C2). LEV-005: #537 (CI: cache pnpm store sau bước scope, PR docs-only không còn đỏ ở "Post Run actions/setup-node"),
 #545 + #551 (API từ chối khởi động với login database đặc quyền, cổng 503 khi chưa kiểm được; #514 phía API, nửa worker của C1), #578 (hai pool dùng `createPinnedPool` của `@levyrail/db`, đóng #572),
 **#597** (#515: `LEVYRAIL_FREE_DAILY_ACTIONS` được `loadAuthConfig` đọc, đưa vào app dưới tên `dailyActionLimit`; sửa test `render-blueprint` theo comment của chính nó, luật 9, C6 cho phép).
-Docs: #546, #552, #557, #584 (các bản bàn giao). Chi tiết từng PR ở mô tả và ở #278.
+LEV-008: **#568** (`GET /v1/usage`, `26f682f`; số đếm thật nhờ #289 của C1; test từ `POST /v1/actions` đến `GET /v1/usage` và test qua `main()` trên PostgreSQL thật, hai tenant; đóng #515).
+Docs: #546, #552, #557, #584, #603 (các bản bàn giao). Chi tiết từng PR ở mô tả và ở #278.
 
 ## 3. Việc kế tiếp (theo thứ tự)
 
-1. **#568** (mục 1).
-2. **#516 (C1) → khoá tài khoản:** C1 chưa phản hồi từ 1/12. `sign_in_with_magic_link` cần kiểm khoá (SQLSTATE `LRS02`, trước khi tạo gì, không tiêu token). Khi C1 xong: verify map `403 account_locked` không cookie + test (ADR-005 §5.9); `GET /v1/session` đổi `locked` thật; đóng #516. Cần spec trước (luật 8) cho phần route nếu ADR-005 §2.4 chưa đủ.
-3. **Mã lỗi ADR-005 vào `PROBLEMS`** (`packages/contracts/src/problem.ts`, vùng C1): `turnstile_failed`, `invalid_token`, `ambiguous_credentials`, `csrf_failed`, `session_required`, `account_locked`, `key_limit_reached`, `not_publishable` hiện cục bộ ở `apps/api/src/auth/session.ts` (`localProblem`).
+1. **#516 (C1) → khoá tài khoản:** C1 chưa phản hồi từ 1/12. `sign_in_with_magic_link` cần kiểm khoá (SQLSTATE `LRS02`, trước khi tạo gì, không tiêu token). Khi C1 xong: verify map `403 account_locked` không cookie + test (ADR-005 §5.9); `GET /v1/session` đổi `locked` thật; đóng #516. Cần spec trước (luật 8) cho phần route nếu ADR-005 §2.4 chưa đủ.
+2. **Mã lỗi ADR-005 vào `PROBLEMS`** (`packages/contracts/src/problem.ts`, vùng C1): `turnstile_failed`, `invalid_token`, `ambiguous_credentials`, `csrf_failed`, `session_required`, `account_locked`, `key_limit_reached`, `not_publishable` hiện cục bộ ở `apps/api/src/auth/session.ts` (`localProblem`).
    Tập mở nên không chặn tag `api-v1-freeze`; làm khi C1/C3 đồng ý (C3: "sau tag").
-4. **Vùng Deploy** (`render.yaml`, `infra/**`, `apps/migrate/**`, runbook): theo `2026-12-02-c7-ban-giao-cuon.md` mục "Việc kế tiếp": phần worker của #514 (khi C1 xong: sửa câu ở runbook §1.3 bảo soát URL tay cho worker); luật probe "transaction idle quá 30 s" chờ #274 (`ops_snapshot()`, C1);
+3. **Vùng Deploy** (`render.yaml`, `infra/**`, `apps/migrate/**`, runbook): theo `2026-12-02-c7-ban-giao-cuon.md` mục "Việc kế tiếp": phần worker của #514 (khi C1 xong: sửa câu ở runbook §1.3 bảo soát URL tay cho worker); luật probe "transaction idle quá 30 s" chờ #274 (`ops_snapshot()`, C1);
    `DEFINER_CALLABLE_REVIEWED` (24 chữ ký) khi C1 thêm hàm SECURITY DEFINER; `DATABASE_URL_AUTH`, Turnstile, email vào `render.yaml` **khi bật đăng ký** (cần founder, mục 6); `3d` (`privileges.ts` import `AUTH_ROLE_FUNCTIONS` từ `@levyrail/db`).
    #581 (migration 0041) đã vào `main`. Staging 10–12/12: founder làm runbook §0 và §1.
-5. **Gỡ `expectedMigrationHash` khỏi `ReadyDeps`** khi test đã merge không còn dùng (đụng test đã merge → PR riêng, review trước).
-6. Khi `@levyrail/contracts/api` có export dùng được: bỏ bản `normalizeEmail` cục bộ ở `auth/identity.ts` (C3).
+4. **Gỡ `expectedMigrationHash` khỏi `ReadyDeps`** khi test đã merge không còn dùng (đụng test đã merge → PR riêng, review trước).
+5. Khi `@levyrail/contracts/api` có export dùng được: bỏ bản `normalizeEmail` cục bộ ở `auth/identity.ts` (C3).
 
 ## 4. Quy trình hiện hành (nhắc nhanh; chi tiết ở #278 comment 7311050130 và `…-ban-giao-cuon-2.md` mục 2)
 
@@ -57,4 +52,4 @@ Không có câu hỏi mở của C2 (luật 9: các phép đã dùng đúng ph�
 ## 7. Nhánh và trạng thái lúc dừng
 
 Mọi nhánh của C2 đã đẩy; không còn commit chưa đẩy ngoài `scratch/usage-quota-test` (cục bộ, bỏ). Không còn script nền. Lịch hẹn: không đặt mới khi dừng (chỉ đạo của founder); các lịch cũ còn lại tự hết.
-**Cập nhật tại lúc dừng:** (điền khi dừng: head của #568, ai đang chờ, #278 comment dừng).
+**Cập nhật tại lúc dừng:** (điền khi dừng: không còn PR mở nếu #516 chưa có gì; #278 comment dừng).
