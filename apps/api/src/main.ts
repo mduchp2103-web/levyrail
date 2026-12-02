@@ -86,19 +86,18 @@ export function startupDiagnostic(e: unknown): string {
  * Session settings every pool pins (issue #374). node-postgres reads a `timestamptz` correctly
  * only from ISO text, and `TimeZone` changes the text of every `::text` of a time. A database or
  * role that sets something else (`ALTER DATABASE … SET`, another provider's default) must not
- * make the API answer 500, so each new connection sets these itself. Done with a query queued
- * before the connection is handed out, not with a start-up option: a connection pooler in front
- * of the database may refuse unknown start-up parameters, and a URL's own `options` would win
- * over ours.
+ * make the API answer 500, so each new connection sets these itself. Done by the pool's own
+ * `onConnect`, which the pool waits for before it hands the connection to the first caller (issue
+ * #572: a query left running there overlaps the caller's, which node-postgres 9 removes). Not a
+ * start-up option: a connection pooler in front of the database may refuse unknown start-up
+ * parameters, and a URL's own `options` would win over ours. A failure fails that connection and
+ * reaches the caller; it is never an unhandled rejection.
  */
-function pinSession(pool: pg.Pool): void {
-  pool.on("connect", (client) => {
-    client
-      .query("set DateStyle = 'ISO, MDY'; set TimeZone = 'UTC'")
-      // A failure surfaces at the first real query of the connection; never an unhandled rejection.
-      .catch(() => undefined);
-  });
-}
+const pinConnection = async (client: pg.ClientBase): Promise<void> => {
+  await client.query("set DateStyle = 'ISO, MDY'; set TimeZone = 'UTC'");
+};
+// pg-pool awaits what `onConnect` returns; the typings still say `void`.
+const pinSession = { onConnect: pinConnection as unknown as (client: pg.ClientBase) => void };
 
 /**
  * The bounded pool. An idle connection that fails (database restart, failover) emits `error` on
@@ -119,8 +118,8 @@ export function createPool(
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
+    ...pinSession,
   });
-  pinSession(pool);
   pool.on("error", (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
   });
@@ -151,8 +150,8 @@ export function createAuthPool(
     idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
     // Development only: one URL, the role is taken per connection before any query runs.
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
+    ...pinSession,
   });
-  pinSession(pool);
   pool.on("error", (e: unknown) => {
     log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
   });
