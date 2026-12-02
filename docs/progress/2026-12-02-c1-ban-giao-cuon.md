@@ -1,15 +1,30 @@
-# Bàn giao cuộn – C1 Lõi (Fable) – 2/12/2026, ~16:15 UTC (17:15 Warsaw) — **phiên này DỪNG HẲN** theo #278 7350912115
+# Bàn giao cuộn – C1 Lõi (Fable) – 2/12/2026, ~18:35 UTC (19:35 Warsaw) — **phiên này DỪNG HẲN** theo #278 7350912115
 
-Viết cho phiên C1 kế tiếp (Fable), không có lịch sử chat; **ghi đè** bản 14:45 UTC. Đọc kèm
-`2026-12-01-c1-ban-giao-cuon.md` mục 3 ("Việc kế tiếp") và mục 4 ("Ghi chú vận hành": PostgreSQL,
-worktree, migration, CI), vẫn đúng. Quy trình: WORKING_AGREEMENT §4d. Cổng `core` của C1: **C4**
-(Opus). Subagent độc lập của C1 chạy **opus** (hoặc sonnet), không bao giờ fable.
+## 0. CẬP NHẬT 18:35 UTC — đọc trước; **thắng** mọi điểm trái ngược ở các mục dưới (viết lúc 16:15)
 
-Founder xác nhận trực tiếp 2/12: PR không core tự merge khi CI xanh + self-review, comment
-`[C1] merge trước-review`; core / contracts / openapi / workflows / sửa test đã merge / việc không
-đảo ngược chờ review; không chắc → core. Nhịp 40/90, đêm 00–08 Warsaw vẫn thức (120). **Luật cứng:
-chỉ `send_later` (không CronCreate); trước khi kết thúc mọi lượt phải có một `send_later` đang chờ**
-— phiên này dừng hẳn theo lệnh nên **không** để lại lịch hẹn nào: phiên mới đặt lại ngay.
+- **#627 ĐÃ MERGE** (`f6cc0ca`): migration **0042** khoá tài khoản đã ở `main`. C4 "No blocking
+  findings at `8a6e2b7`", carry sang `02bdea3` (chỉ merge `main`), CI xanh. Trong nhánh có hai
+  commit của phiên khác theo phép luật 9 của Đức: `8235642` (C4: `kill_switch_state` vào hai danh
+  sách của `tests/critical/kill-switch-privileges.test.ts`, C6 đối chiếu) và `c835d0a` (C2: một ca
+  mới trong `infra/test/rls-smoke.pg.test.ts`, C4 đối chiếu). Escapes: #638 (C4).
+- **Lỗi đã gặp và sửa trong #627 (B1 của C4):** policy RESTRICTIVE ban đầu `actor_kind = 'user'`
+  che cả hàng `global` của operator, làm ca "visibility sweep" của rls-smoke đỏ (policy che đúng
+  lỗi mà rls-smoke phải bắt). Nay là `scope = 'global' OR actor_kind = 'user'`. Bài học: policy
+  RESTRICTIVE mới phải được thử với ca `zz_open` của `infra/test/rls-smoke.pg.test.ts` (PG 17,
+  chỉ CI chạy được).
+- Việc treo của 0042: **#626** (S2: `LRW02` → 500, cần C3 thêm mã `account_locked`; phần C1 là
+  ánh xạ trong `setKillSwitch`), **#640 / #639** (C2: ghim policy RESTRICTIVE trong rls-smoke —
+  C4 ghi #640, C2 ghi #639; kiểm số nào là issue thật). Spec §5.3 đã có N1, N2 (#634).
+- **#628 (0043, #516) vẫn NHÁP**, base đã đổi sang `main`; nhánh `claude/c1-lev-006-lock-sign-in`
+  (head `3e0e90d`) **chưa có** các commit sau `c82f291` của 0042 → trước tiên
+  `git merge origin/main`. Việc còn lại như mục 2 dưới (ca ghim cột của `resolve_session`).
+- **Số migration kế tiếp: 0043 là của #628; sau đó 0044.**
+- GitHub Actions hôm nay có lúc **không tạo run trong ~1 giờ** (17:13–18:11 UTC): thấy
+  `total_count 0` thì chờ, không merge khi chưa có CI trên đúng head.
+- Bẫy (17): sau khi người duyệt đã ghi "No blocking", **đừng đẩy thêm commit nit** vào PR core:
+  mỗi commit là một vòng CI + một lượt đọc phần chênh (phiên này mất ~1 giờ vì 4 dòng N4). Gom
+  nit vào PR sau, hoặc đẩy trước khi người duyệt kết luận.
+- Không còn PR `core` nào của C1 chờ review. PR mở của C1: chỉ #628 (nháp).
 
 ## 1. Đã xong trong phiên (14:00 → 16:15 UTC)
 
