@@ -515,3 +515,24 @@ service_unavailable` (`Retry-After: 3600`), no e-mail provider, human check, ori
    `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`), shown once, counted
    in `LEVYRAIL_FREE_MAX_KEYS`; a body with anything else is `400`. A session has the same five
    scopes (`SESSION_SCOPES` equals `HUMAN_KEY_SCOPES`, tested).
+6. **The real e-mail provider is Resend (§2.7, §2.13; Brief 34 B7, founder answer of 2/12 in the
+   C2 session).** `LEVYRAIL_EMAIL_PROVIDER=resend` selects it, in every environment. It needs
+   `LEVYRAIL_RESEND_API_KEY` (api, secret: a Resend key with **sending access** only, limited to
+   the sending domain) and `LEVYRAIL_EMAIL_FROM` (api, not secret: an address of the domain
+   verified at Resend, `login@mail.<domain>` or `Name <login@mail.<domain>>`).
+   - One `POST https://api.resend.com/emails` per message (`from`, `to`, `subject`, `text`; no
+     `html`: the message is the link and two sentences). The address is fixed in the code; a
+     redirect is refused, so the key goes to that host only.
+   - Timeout 5 s. The send runs after the route has answered (§2.1), so this is not part of the
+     request budget of §7 item 7: it bounds how long a stalled provider holds a socket. The
+     provider's body is never read (it may repeat the recipient). **Never sent again**, whatever the
+     answer (timeout, cut connection, `429`, `5xx`): §2.7 and hard rule 5. No idempotency key is
+     sent, because nothing is ever resent.
+   - A failure is an `EmailSendError` with fixed text and the HTTP status: never the key, the
+     recipient, the link or the provider's body. The route logs its own fixed line (§2.7) and
+     the answer stays `202`.
+   - Tests inject `fetch`; no test and no CI run reaches the network. The first real message is
+     sent on staging by the founder's own sign-in.
+   - Order of work: the sender (this item), then start-up configuration and wiring (the API
+     refuses to start with `resend` when the key or the address is missing or malformed), then
+     `render.yaml`.

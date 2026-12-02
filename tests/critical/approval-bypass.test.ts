@@ -103,6 +103,80 @@ describePg("approval bypass — content changed after approval", () => {
   );
 });
 
+describePg("approval bypass — a DENY of the policy (ADR-008 §5.3, managed mode)", () => {
+  const get = useApiFixture();
+  const policy = (rules: unknown[]) => ({
+    document: { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules },
+  });
+  const DENY_CMS_PUBLISH = {
+    id: "deny-cms",
+    effect: "DENY",
+    when: { action_type: ["cms.publish_post"] },
+  };
+
+  it("DENY is final: no approval, rejection, cancel or later policy version reopens it, nothing is queued; B is untouched", async () => {
+    const f = get();
+    const publisher = await f.key(f.A.org, ["policies:write"], { userId: f.A.user });
+    // An A action proposed before the policy: the positive control for humanA (DENY is per action).
+    const w = await f.open(f.keys.agentA, f.A.site, "workflow-before");
+    expect(w.status).toBe(201);
+    const { workflow_id } = (await json(w)) as { workflow_id: string };
+    const before = await f.post("/v1/actions", f.keys.agentA, f.proposalBody(workflow_id), "p0");
+    expect(before.status).toBe(201);
+    const earlier = (await json(before)) as { action_id: string; snapshot_hash: string };
+
+    const v1 = await f.post("/v1/policy/versions", publisher, policy([DENY_CMS_PUBLISH]));
+    expect(v1.status).toBe(201);
+    const a = await f.prepare("A"); // a DENY is a created action (201), closed at once
+    expect(a).toMatchObject({ policy: { decision: "DENY" } });
+    const b = await f.prepare("B"); // B has no policy: REQUIRE_APPROVAL
+    expect(b).toMatchObject({ policy: { decision: "REQUIRE_APPROVAL" } });
+
+    const refusedAsNotPending = async () => {
+      for (const decision of ["approve", "reject"]) {
+        const r = await f.post(`/v1/approvals/${a.action_id}/decision`, f.keys.humanA, {
+          decision,
+          snapshot_hash: a.snapshot_hash,
+        });
+        expect(r.status, decision).toBe(409);
+        expect(await json(r), decision).toMatchObject({ code: "not_pending" });
+      }
+    };
+    await refusedAsNotPending();
+    const cancel = await f.cancel(f.keys.agentA, a.action_id);
+    expect(cancel.status).toBe(409);
+    expect(await json(cancel)).toMatchObject({ code: "too_late" });
+    // A later version without the rule does not reopen it.
+    const v2 = await f.post("/v1/policy/versions", publisher, policy([]));
+    expect(v2.status).toBe(201);
+    await refusedAsNotPending();
+
+    // Controls: humanA approves A's earlier pending action, humanB approves B's.
+    expect((await f.decide(f.keys.humanA, earlier.action_id, earlier.snapshot_hash)).status).toBe(
+      201,
+    );
+    expect((await f.decide(f.keys.humanB, b.action_id, b.snapshot_hash)).status).toBe(201);
+    const claimed = await claimJobs(f.pg.app, new Date("2030-01-01T00:00:00Z"), 60, 10);
+    expect(claimed.map((j) => [j.orgId, j.actionId]).sort()).toEqual(
+      [
+        [f.A.org, earlier.action_id],
+        [f.B.org, b.action_id],
+      ].sort(),
+    );
+
+    // End state: the denied action is as it was, for the reason of its rule; no approval of it.
+    const [denied] = (await f.pg.admin.select().from(actions)).filter((x) => x.id === a.action_id);
+    expect(denied).toMatchObject({
+      authorizationStatus: "DENIED",
+      executionStatus: "NOT_STARTED",
+      policyDecision: "DENY",
+      policyMatchedRules: ["deny-cms"],
+    });
+    const decided = (await f.pg.admin.select().from(approvals)).map((x) => x.actionId).sort();
+    expect(decided).toEqual([earlier.action_id, b.action_id].sort());
+  });
+});
+
 describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR-008)", () => {
   it.todo("ADR-006 §5.6 an approval of hash H does not authorise a generic snapshot with hash H′");
   it("ADR-006 §5.5 a changed value, target, estimate, verification check or expires_at gives another hash", () => {
@@ -158,7 +232,10 @@ describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR
   it.todo(
     "ADR-008 §5.2 an AUTHORIZED event with source policy is refused unless the stored decision is ALLOW",
   );
-  it.todo("ADR-008 §5.3 DENY is final: approving a denied action is refused and no hold exists");
+  it.todo(
+    "ADR-008 §5.3 DENY is final (delegated mode): a denied action gets no budget hold and no token",
+  );
+  it.todo("ADR-008 §5.3 after a DENY, a second proposal of the same content is decided anew");
   it.todo(
     "ADR-008 §5.5 publishing a new policy version never changes the decision of an existing action",
   );
