@@ -105,6 +105,35 @@ export const PROBLEMS = {
     title: "The kill switch was not changed: its lock did not come in time; send the request again",
     retryable: true,
   },
+  // Sign-in, sessions, keys and publication (ADR-005; api-spec §6.7).
+  turnstile_failed: { status: 400, title: "The human check failed", retryable: false },
+  invalid_token: {
+    status: 400,
+    title: "The sign-in link is invalid, expired or already used",
+    retryable: false,
+  },
+  ambiguous_credentials: {
+    status: 400,
+    title: "Send either a session cookie or an API key, not both",
+    retryable: false,
+  },
+  csrf_failed: { status: 403, title: "Missing or wrong CSRF token", retryable: false },
+  session_required: {
+    status: 403,
+    title: "This route needs a signed-in user, not an API key",
+    retryable: false,
+  },
+  account_locked: { status: 403, title: "This account is locked", retryable: false },
+  key_limit_reached: {
+    status: 409,
+    title: "The organisation has reached its API key limit",
+    retryable: false,
+  },
+  not_publishable: {
+    status: 409,
+    title: "This receipt cannot be made public",
+    retryable: false,
+  },
   // Delegated mode (api-spec §4.10).
   unknown_action_type: {
     status: 422,
