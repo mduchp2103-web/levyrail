@@ -154,6 +154,21 @@ describePg("the account lock at sign-in and at credential lookup (0043, real Pos
     ]);
     // A wrong secret still learns nothing, locked or not.
     expect(await resolveSession(app, who.ann.s.sessionId, fresh())).toBeNull();
+    const lockedRaw = (id: string, secretHash: string) =>
+      queryRows<{ l: boolean | null }>(
+        app,
+        sql`select session_locked(${id}::uuid, ${secretHash}) as l`,
+      ).then((r) => r[0]?.l);
+    expect(await lockedRaw(who.ann.s.sessionId, who.ann.secret)).toBe(true);
+    expect(await lockedRaw(who.ann.s.sessionId, fresh())).toBeNull();
+    expect(await lockedRaw(who.ann.s.sessionId, who.bob.secret)).toBeNull();
+    expect(await lockedRaw(who.bob.s.sessionId, who.bob.secret)).toBe(false);
+    // Being inside the other tenant changes nothing: the lookup is by credential.
+    expect(
+      await withOrg(app, who.bob.s.orgId, (tx) =>
+        resolveSession(tx, who.ann.s.sessionId, who.ann.secret),
+      ),
+    ).toMatchObject({ orgId: who.ann.s.orgId, locked: true });
     await expect(
       verifyApiKey(app, `${who.ann.key.slice(0, -4)}AAAA`, { pepper }),
     ).rejects.toThrow();
@@ -186,7 +201,11 @@ describePg("the account lock at sign-in and at credential lookup (0043, real Pos
           sql`select has_function_privilege(${role}, ${fn}, 'EXECUTE') as ok`,
         )
       )[0]?.ok;
-    for (const fn of ["find_api_key(text)", "resolve_session(uuid, text)"]) {
+    for (const fn of [
+      "find_api_key(text)",
+      "resolve_session(uuid, text)",
+      "session_locked(uuid, text)",
+    ]) {
       expect(await can("levyrail_app", fn)).toBe(true);
       expect(await can("levyrail_auth", fn)).toBe(false);
       expect(await can("public", fn)).toBe(false);

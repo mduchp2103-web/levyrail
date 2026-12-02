@@ -2,9 +2,14 @@
 -- what reads the account lock of 0042.
 -- * sign_in_with_magic_link (otherwise as 0035) raises LRS02 (account_locked) for a known person
 --   whose org is locked. A new address has no org yet and cannot be locked.
--- * find_api_key and resolve_session return `locked` (org_locked of the credential's org), so a
---   lookup stays one call. The return type changes, so both are dropped and created again with
---   the same signature and the same grant; find_api_key now pins pg_temp last as well.
+-- * find_api_key returns `locked` (org_locked of the key's org), so a key lookup stays one call.
+--   The return type changes, so it is dropped and created again with the same signature and the
+--   same grant; it now pins pg_temp last as well.
+-- * session_locked: a separate function, not a new column of resolve_session() (whose row is
+--   pinned by a test; the precedent is session_email of 0032). Same credential as
+--   resolve_session (the id AND the hash of the secret). NULL for anything that is not a session
+--   (wrong hash, unknown id, null argument), so a guessed id learns nothing; an ended session of
+--   a locked org still says true, which tells its holder nothing new.
 CREATE OR REPLACE FUNCTION sign_in_with_magic_link(
   p_token_hash text,
   p_session_secret_hash text,
@@ -138,21 +143,13 @@ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_
   FROM public.api_keys k WHERE k.prefix = p_prefix
 $$;
 --> statement-breakpoint
-DROP FUNCTION resolve_session(uuid, text);
---> statement-breakpoint
-CREATE FUNCTION resolve_session(p_id uuid, p_secret_hash text)
-RETURNS TABLE(org_id uuid, user_id uuid, person_id uuid, created_at timestamptz,
-              expires_at timestamptz, revoked_at timestamptz, active boolean, locked boolean)
+CREATE FUNCTION session_locked(p_id uuid, p_secret_hash text) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT s.org_id, s.user_id, s.person_id, s.created_at, s.expires_at, s.revoked_at,
-         s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
-           AND NOT EXISTS (SELECT 1 FROM public.people p
-                           WHERE p.id = s.person_id AND p.deleted_at IS NOT NULL),
-         public.org_locked(s.org_id)
+  SELECT public.org_locked(s.org_id)
   FROM public.sessions s
   WHERE s.id = p_id AND s.secret_hash = p_secret_hash
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION find_api_key(text), resolve_session(uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION find_api_key(text), session_locked(uuid, text) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION find_api_key(text), resolve_session(uuid, text) TO levyrail_app;
+GRANT EXECUTE ON FUNCTION find_api_key(text), session_locked(uuid, text) TO levyrail_app;

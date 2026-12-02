@@ -123,6 +123,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "revoke_api_key(uuid, timestamp with time zone, uuid)",
   "revoke_session(uuid)",
   "session_email(uuid, text)",
+  "session_locked(uuid, text)",
   "set_kill_switch(text, uuid, text, uuid, text)",
   "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",

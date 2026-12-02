@@ -56,7 +56,9 @@ export async function resolveSession(
     locked: unknown;
   }>(
     db,
-    sql`select org_id, user_id, person_id, created_at, expires_at, revoked_at, active, locked from resolve_session(${id}::uuid, ${secretHash})`,
+    // One statement, two functions: `session_locked` (0043) is separate because the row of
+    // `resolve_session` is pinned; it takes the same credential.
+    sql`select r.org_id, r.user_id, r.person_id, r.created_at, r.expires_at, r.revoked_at, r.active, session_locked(${id}::uuid, ${secretHash}) as locked from resolve_session(${id}::uuid, ${secretHash}) r`,
   );
   if (r === undefined) return null;
   return {
@@ -67,6 +69,7 @@ export async function resolveSession(
     expiresAt: date(r.expires_at),
     revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
     active: r.active,
+    // Anything but a plain `false` counts as locked: an unreadable answer must not unlock.
     ...(r.locked === false ? {} : { locked: true as const }),
   };
 }
