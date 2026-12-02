@@ -617,6 +617,19 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   );
 
   // 3. visibility, tenant by tenant and with no context at all.
+  // The check of the operator's rows reads two columns the sweep does not: without them it would
+  // be a refused query, so that is a finding here and the check is skipped below.
+  const operatorCols = await c.query<{ ok: boolean | null }>(
+    `select has_column_privilege('public.kill_switches', 'scope', 'SELECT')
+        and has_column_privilege('public.kill_switches', 'actor_kind', 'SELECT') as ok`,
+  );
+  const operatorRowsReadable = operatorCols.rows[0]?.ok === true;
+  if (!operatorRowsReadable)
+    add(
+      false,
+      "kill_switches",
+      "kill_switches: the tenant role cannot read scope or actor_kind, so the operator's rows cannot be checked",
+    );
   const visible = async (orgId: string | null, expected: string[], label: string) => {
     const bad: string[] = [];
     await inContext(c, orgId, async () => {
@@ -638,11 +651,16 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
         if (r.rows[0]?.n !== "0") bad.push(`${t.name} shows rows of another tenant`);
       }
       // Rows of the tenant's own org that it must still never read (issue #639): what the
-      // operator wrote on an org (an account lock, with its label and reason).
-      const operator = await c.query<{ n: string }>(
-        "select count(*)::text as n from kill_switches where scope <> 'global' and actor_kind = 'operator'",
-      );
-      if (operator.rows[0]?.n !== "0") bad.push("kill_switches shows an operator's row of an org");
+      // operator wrote on an org (an account lock, with its label and reason). On a database
+      // with no such row this proves nothing: the pinned text of the restrictive policy, above,
+      // is then the only guard.
+      if (operatorRowsReadable) {
+        const operator = await c.query<{ n: string }>(
+          "select count(*)::text as n from kill_switches where scope <> 'global' and actor_kind = 'operator'",
+        );
+        if (operator.rows[0]?.n !== "0")
+          bad.push("kill_switches shows an operator's row of an org");
+      }
     });
     add(
       bad.length === 0,

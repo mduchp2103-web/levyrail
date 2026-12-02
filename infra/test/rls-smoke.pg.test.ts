@@ -379,7 +379,7 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         await breaks(
           `${drop}; create policy kill_switches_read_user_rows on kill_switches ${changed}`,
           `${drop}; ${original}`,
-          /restrictive policy kill_switches_read_user_rows on kill_switches (was changed|is missing)/,
+          /restrictive policy kill_switches_read_user_rows on kill_switches was changed/,
         );
       // the same text as a PERMISSIVE policy is not the restrictive one
       await breaks(
@@ -394,6 +394,15 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         "create policy zz_hide on actions as restrictive for select to levyrail_app using (true)",
         "drop policy zz_hide on actions",
         /restrictive policy zz_hide on actions was not reviewed/,
+      );
+    });
+
+    // Independent review: the row check reads two more columns than the sweep does.
+    it("a role that cannot read scope or actor_kind is a finding, not a crash", async () => {
+      await breaks(
+        "revoke select (actor_kind) on kill_switches from levyrail_app",
+        "grant select (actor_kind) on kill_switches to levyrail_app",
+        /kill_switches: the tenant role cannot read scope or actor_kind/,
       );
     });
 
