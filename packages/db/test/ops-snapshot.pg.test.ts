@@ -165,6 +165,67 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
     });
     return a;
   };
+  /** A later verifier run on the same action: two results of `result`, and the event from → to. */
+  const reverify = async (
+    k: K,
+    actionId: string,
+    result: "pass" | "unknown",
+    from: string,
+    to: string,
+  ): Promise<string> => {
+    // One open job per action and kind: the earlier run's job is finished first (owner, triggers off).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update jobs set status = 'done' where action_id = ${actionId} and kind = 'verify'`,
+      );
+    });
+    return withOrg(app, ten[k].org, async (tx) => {
+      const [job] = await tx
+        .insert(jobs)
+        .values({ orgId: ten[k].org, kind: "verify", actionId, runAfter: T0 })
+        .returning({ id: jobs.id });
+      const rows = await tx
+        .insert(verificationResults)
+        .values(
+          ["rest_readback", "public_url"].map((check) => ({
+            orgId: ten[k].org,
+            actionId,
+            jobId: job?.id ?? "",
+            check,
+            result,
+            addressClass: check === "public_url" && result === "pass" ? "public" : null,
+            evidence: { test: true },
+            checkedAt: T0,
+          })),
+        )
+        .returning({ id: verificationResults.id });
+      const [event] = await tx
+        .insert(actionEvents)
+        .values({
+          orgId: ten[k].org,
+          actionId,
+          axis: "verification",
+          fromStatus: from,
+          toStatus: to,
+          actorKind: "system",
+          source: "verifier",
+          data: { results: rows.map((r) => r.id) },
+          occurredAt: T0,
+        })
+        .returning({ id: actionEvents.id });
+      return event?.id ?? "";
+    });
+  };
+  /** Moves one event's recorded_at back (owner, triggers off). */
+  const recordedAgo = (eventId: string, minutes: number) =>
+    pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update action_events set recorded_at = now() - make_interval(mins => ${minutes}::int)
+            where id = ${eventId}`,
+      );
+    });
   /** Moves the database's own time of the action's entry into UNKNOWN back (owner, triggers off). */
   const unknownSince = (actionId: string, axis: "execution" | "verification", minutes: number) =>
     pgx.admin.transaction(async (tx) => {
@@ -314,6 +375,16 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
     await unknownSince((await verificationUnknown("A")).id, "verification", 90);
     await unknownSince((await verificationUnknown("B")).id, "verification", 61);
     await unknownSince((await verificationUnknown("A")).id, "verification", 10);
+    // Re-entry: UNKNOWN two hours ago, then VERIFIED, then UNKNOWN again ten minutes ago: the clock
+    // is that of the latest entry, so it is not counted yet.
+    const again = await verificationUnknown("A");
+    await unknownSince(again.id, "verification", 120);
+    await recordedAgo(await reverify("A", again.id, "pass", "UNKNOWN", "VERIFIED"), 30);
+    await recordedAgo(await reverify("A", again.id, "unknown", "VERIFIED", "UNKNOWN"), 10);
+    // A second unreadable run on an action already UNKNOWN does not restart its hour: counted.
+    const stuck = await verificationUnknown("B");
+    await unknownSince(stuck.id, "verification", 120);
+    await reverify("B", stuck.id, "unknown", "UNKNOWN", "UNKNOWN");
 
     // Budgets. A: one live hold of exactly 80 %. B: PENDING 50 % + RESERVED 30 %. C: one micro
     // under 80 %, plus a released hold that counts for nothing; then blocked. D: 50 % live and
@@ -360,7 +431,7 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
       jobs_overdue_verify: 1, // B
       jobs_lease_expired: 1, // A; B's lease is live
       executions_unknown_1h: 2, // A + B
-      verifications_unknown_1h: 2, // A + B
+      verifications_unknown_1h: 3, // A + B + B's stuck one
       budgets_over_80pct: 2, // A + B; C is under, D's expired hold no longer counts
       budgets_blocked: 1, // C
       reservations_expired_unreleased: 1, // D
@@ -394,13 +465,15 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
       await sqlstate(as("levyrail_ops", (tx) => tx.execute(sql`select count(*) from jobs`))),
     ).toBe("42501");
 
-    // Beyond what PUBLIC may execute anyway, the role executes ops_snapshot() and nothing else.
+    // The role executes ops_snapshot() and nothing else: no other definer function (one left open to
+    // PUBLIC included), and nothing that PUBLIC may not execute.
     const own = await queryRows<{ name: string }>(
       pgx.admin,
       sql`select p.proname::text as name from pg_proc p
           where p.pronamespace = 'public'::regnamespace
             and has_function_privilege('levyrail_ops', p.oid, 'EXECUTE')
-            and not has_function_privilege('public', p.oid, 'EXECUTE')
+            and ((p.prosecdef and p.prorettype <> 'trigger'::regtype)
+                 or not has_function_privilege('public', p.oid, 'EXECUTE'))
           order by 1`,
     );
     expect(own.map((r) => r.name)).toEqual(["ops_snapshot"]);
@@ -446,7 +519,7 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
     // Both tenants are in the one row: each of these needs A's and B's rows.
     expect(seenCounts.jobs_overdue_dispatch).toBe(2);
     expect(seenCounts.executions_unknown_1h).toBe(2);
-    expect(seenCounts.verifications_unknown_1h).toBe(2);
+    expect(seenCounts.verifications_unknown_1h).toBe(3);
     expect(seenCounts.budgets_over_80pct).toBe(2);
     expect(o2).toBeGreaterThanOrEqual(o1 ?? Infinity);
     expect(a2).toBeGreaterThanOrEqual(a1 ?? Infinity);

@@ -40,7 +40,8 @@ AS $$
   unknown_since AS (
     SELECT e.action_id, e.axis, max(e.recorded_at) AS since
       FROM public.action_events e
-     WHERE e.to_status = 'UNKNOWN' AND e.axis IN ('execution', 'verification')
+     WHERE e.to_status = 'UNKNOWN' AND e.from_status <> 'UNKNOWN'
+       AND e.axis IN ('execution', 'verification')
      GROUP BY e.action_id, e.axis
   ),
   -- Spent and held as check_reservation_start (0019) counts them: METERED and RECONCILED in full,
@@ -59,7 +60,7 @@ AS $$
     (SELECT count(*) FROM overdue WHERE kind = 'verify')::integer,
     (SELECT floor(extract(epoch FROM t.now - min(run_after)))::integer FROM overdue),
     (SELECT count(*) FROM public.jobs j
-      WHERE j.status = 'claimed' AND j.lease_until < t.now)::integer,
+      WHERE j.status = 'claimed' AND j.lease_until <= t.now)::integer,
     (SELECT count(*) FROM public.actions a
        JOIN unknown_since u ON u.action_id = a.id AND u.axis = 'execution'
       WHERE a.execution_status = 'UNKNOWN' AND u.since < t.now - interval '1 hour')::integer,
@@ -70,7 +71,7 @@ AS $$
       WHERE u.micros * 10 >= b.limit_micros * 8)::integer,
     (SELECT count(*) FROM public.budgets b WHERE b.blocked_at IS NOT NULL)::integer,
     (SELECT count(*) FROM public.cost_reservations r
-      WHERE r.status = 'RESERVED' AND r.expires_at < t.now)::integer,
+      WHERE r.status = 'RESERVED' AND r.expires_at <= t.now)::integer,
     (SELECT floor(extract(epoch FROM t.now - max(h.seen_at)))::integer
        FROM public.worker_heartbeats h),
     t.now
