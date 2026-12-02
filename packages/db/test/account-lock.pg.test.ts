@@ -260,6 +260,10 @@ describePg("account lock (0042, real Postgres)", () => {
             if (rows === undefined) throw e;
             return rows;
           });
+      // Precondition (C4, N4): operator org rows exist, or "none is shown" below proves nothing.
+      expect(
+        await count(sql`kill_switches where scope = 'org' and actor_kind = 'operator'`),
+      ).toBeGreaterThan(0);
       // As migrated: tenant A sees no global row and no operator row at all.
       const normal = await seen("normal");
       expect(normal.filter((r) => r.scope === "global" || r.actor_kind === "operator")).toEqual([]);
