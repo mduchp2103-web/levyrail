@@ -148,10 +148,10 @@ function powers(f: RoleFacts): string[] {
  * - both are USERSET: a session can raise its own, so this stops a forgotten transaction, not code
  *   that acts on purpose;
  * - a value a client sends when it connects overrides the role default: the API pools pass their
- *   own `idle_in_transaction_session_timeout` (2 x the request budget, apps/api/src/main.ts), so
- *   for the API the idle limit here is not the one in force; `transaction_timeout` is the ceiling
- *   for every session of the API and the worker, and the idle limit holds for the worker (follow-up
- *   issue for the API's owner).
+ *   own `idle_in_transaction_session_timeout` (2 x the request budget, apps/api/src/main.ts) and
+ *   never more than the value here (issue #458; infra/test/api-idle-limit.test.ts compares the
+ *   two), so the idle limit here is the longest in force for the API and the worker;
+ *   `transaction_timeout` is the ceiling for every session of both.
  * 60 s is above the longest transaction of the worker.
  */
 export const RUNTIME_LIMITS = {

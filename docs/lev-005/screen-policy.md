@@ -26,7 +26,7 @@ A rule row shows: `id`, `effect` (word, not colour only), and `when` as plain li
 cost bound (`lte`/`gte` as the micro-unit string **with its currency, never as a JS number**: amounts
 go through `packages/money` rules, hard rule 1, shown with `formatMoney`-style display only),
 target hosts and URL prefixes, UTC time window with days. An empty `when` reads "every action".
-An `ALLOW` rule is marked "runs with no approval when it matches" (api-spec §4.5, ADR-008 §2.2).
+An `ALLOW` rule is marked "no approval is needed when it matches, unless a DENY or REQUIRE_APPROVAL rule also matches" (api-spec §4.5, ADR-008 §2.2).
 
 What the screen **never** says:
 
@@ -49,11 +49,19 @@ the existing session guard (sign-in), as every other screen.
    `number` conversion).
 4. `500`, `429`, a network error and an HTML answer from a proxy all show "Could not read the
    policy." and none of the words "denied", "approval is needed", "no policy".
-5. Two reads in a row: the later answer wins even if the earlier one arrives last (stale answer
-   never shown).
+5. Two reads in a row: the later answer wins even if the earlier one arrives last (tested by
+   giving the screen another `api`, as a tenant switch does); an answer after unmount is dropped
+   without a warning. Also: no "Try again" button while a read is in flight.
 6. Two tenants: the screen sends no tenant identifier (request has no query or body), and a second
    session reads its own answer only.
-7. The route is in the router and the menu; the generated type stays assignable (compile-time
+7. Added after the independent review of PR 1: a `when` holding a condition the page does not know
+   is never read as "every action" (it is listed as "a condition this page cannot show"); a
+   window that wraps midnight reads "starting on <days> at <from>, until <to> the next day"; the
+   page says once that a condition that cannot be checked never makes ALLOW match and always makes
+   DENY / REQUIRE_APPROVAL match (ADR-008 §2.3); the time of the read is shown apart from
+   `created_at`; a `200` that is not the documented shape is "Could not read the policy.", never a
+   blank page.
+8. The route is in the router and the menu; the generated type stays assignable (compile-time
    check as `GeneratedKeysFit`).
 
 Label: not a write, but it shows the approval lever, so treated as `core` (§4d A2: unsure means

@@ -134,6 +134,28 @@ function hasOptions(raw: string): boolean {
   }
 }
 
+/**
+ * The session limits the API pools send themselves (apps/api/src/main.ts). node-postgres merges
+ * the parsed URL over the explicit settings, so the same name as a URL parameter would replace
+ * the pool's value: a pasted `?idle_in_transaction_session_timeout=120000` would bring back the
+ * long idle transaction the kill switch waits behind (issue #458).
+ */
+const POOL_LIMITS = [
+  "statement_timeout",
+  "lock_timeout",
+  "idle_in_transaction_session_timeout",
+] as const;
+
+/** True when a connection URL carries one of the pools' own limits as a parameter. */
+export function urlSetsPoolLimit(raw: string): boolean {
+  try {
+    const params = new URL(raw).searchParams;
+    return POOL_LIMITS.some((name) => params.has(name));
+  } catch {
+    return false;
+  }
+}
+
 function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): string | null {
   const raw = env.DATABASE_URL_AUTH;
   const unset = raw === undefined || raw === "";
@@ -150,6 +172,10 @@ function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): strin
   const user = urlUser(raw);
   if (user === null)
     throw new AuthConfigError("DATABASE_URL_AUTH must be a postgres:// URL that names a role");
+  if (urlSetsPoolLimit(raw))
+    throw new AuthConfigError(
+      "DATABASE_URL_AUTH must not set statement_timeout, lock_timeout or idle_in_transaction_session_timeout",
+    );
   // ADR-005a: the sign-in functions run as another login role. Compared by role, not as text:
   // the same role spelled `postgresql://`, with a port or a parameter is still the same role.
   const runtimeUser = urlUser(databaseUrl);
