@@ -85,3 +85,4 @@ the three steps inside the caller's transaction. The route calls the three steps
 - Not in this change: the daily quota lock of #289 (it will be taken in the commit transaction,
   after the read, which is the point), reader timeouts (unchanged, 10 s), the delegated propose
   route (no CMS read).
+- The expiry of the offer is checked against the request's time in the first transaction only: after a read of up to 10 s, an offer can commit just past its `expires_at`, and its events carry the request's time. The window existed before (the read was inside the same transaction); the approval's own expiry check is what binds (review of #602, N1).

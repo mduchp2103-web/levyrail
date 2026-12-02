@@ -297,6 +297,45 @@ describePg(
       }
     });
 
+    it("a replay is never refused by a kill switch that came on during the read (review of #602, S1)", async () => {
+      // Y has passed prepare (no action yet) and is reading; X, with the same key, commits; then a
+      // switch comes on; Y's commit answers with X's action, as a replay does in prepare.
+      const slow = new Gate();
+      slow.held = true;
+      const w = await newWorkflow("A");
+      const p = { orgId: ten.A.org, agentId: ten.A.agent };
+      const refusing = { ...input(w.id, "overtaken"), refuseUnderKillSwitch: true };
+      const preparedY = await withOrg(app, ten.A.org, (tx) => prepareProposal(tx, p, refusing, T0));
+      if (preparedY.kind !== "ready") throw new Error("expected a new proposal");
+      const readingY = readProposalDraft(slow, preparedY);
+      await slow.until(1);
+      const x = await split("A", w.id, "overtaken", new Gate());
+      expect(x.created).toBe(true);
+      await setKillSwitch(app, ten.A.org, {
+        userId: ten.A.user,
+        scope: "org",
+        apiKeyId: null,
+        state: "on",
+        reason: "after the winner",
+      });
+      try {
+        slow.release();
+        const draft = await readingY;
+        const y = await withOrg(app, ten.A.org, (tx) =>
+          commitProposal(tx, p, refusing, T0, preparedY, draft),
+        );
+        expect(y).toMatchObject({ actionId: x.actionId, created: false });
+      } finally {
+        await setKillSwitch(app, ten.A.org, {
+          userId: ten.A.user,
+          scope: "org",
+          apiKeyId: null,
+          state: "off",
+          reason: "over",
+        });
+      }
+    });
+
     it("proposeAction, in one transaction, decides exactly as the three steps do", async () => {
       const cms = new Gate();
       const w1 = await newWorkflow("B");
