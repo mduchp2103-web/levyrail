@@ -9,6 +9,8 @@ export type ActionErrorCode =
   | "not_pending"
   | "expired"
   | "too_late"
+  /** A policy version was published during the proposal, twice in a row (retryable). */
+  | "policy_changed"
   /** The org's daily action quota is used up (ADR-005 §2.10). */
   | "quota_exceeded";
 

@@ -53,6 +53,19 @@ An open beta needs two more things:
      the decision and the ids of the rules that matched in its `data`; source `policy`;
   3. **the receipt**: `policy: { version, decision, matched_rules, document_hash }`
      (`version: null` and reason `no_policy` when none existed).
+
+  _(Amended 1/12, issue #526.)_ A `REQUIRE_APPROVAL` action stays `PENDING`, so propose writes
+  no authorization event for it and place 2 holds nothing: its first authorization event is the
+  later approval, which cannot say which rules matched at propose (the receipt would show
+  `matched_rules: []` while a rule decided). Therefore **place 1 also carries the matched rule
+  ids**: `actions.policy_matched_rules` (`text[]`, not null, default empty), set in the same
+  insert as `policy_version` and `policy_decision`, immutable (`guard_actions`). It holds the ids
+  in the order the evaluation returned them, for every decision; for `ALLOW` and `DENY` the
+  event of place 2 carries the same ids. The receipt reads the column. A row written before the
+  column existed has an empty array; for it the receipt falls back to `matched_rules` of its
+  `policy` event (an old `REQUIRE_APPROVAL` row stays `[]`: the ids were never stored). The
+  column is no input to any decision: nothing reads it to authorize, deny or execute.
+
 - Effects on the authorization axis:
 
 | Decision           | Authorization                                                                                   | Budget hold (ADR-007 §2.2) |
@@ -157,9 +170,24 @@ An open beta needs two more things:
   dispatch of actions proposed with it (`actions.api_key_id`, set from the credential at
   propose; null on rows from before 0024, which only the `org` and `global` scopes cover).
 - **Enforced in the database, not only in routes.** The insert of a token row and the insert of
-  an attempt row check the switches themselves. Switching on takes an exclusive advisory lock
-  per scope; token and attempt inserts take it shared. So when "switch on" has committed:
-  every token issued before it is revoked, and no token or attempt can be created after it.
+  an attempt row check the switches themselves. Switching on takes an exclusive **row lock**
+  per scope, on a row of a lock table that no runtime role has any privilege on; token and
+  attempt inserts take the same rows shared (through `SECURITY DEFINER` functions only). So
+  when "switch on" has committed: every token issued before it is revoked, and no token or
+  attempt can be created after it.
+  _(Amended 30/11, founder decision on issue #278 point 2. The first text said "advisory
+  lock". An advisory lock can be taken by any database role with any key, so a tenant session
+  could have held the "exclusive" key and stalled every dispatch and token insert, or held
+  the "shared" key and kept a switch from ever turning on — the lesson of migration 0027 and
+  of `policy_heads` in 0031. A row in a table nobody but the owner's functions can reach
+  cannot be locked from outside.)_
+  _(Added 1/12, founder decision on issue #278, 30/11 23:40; the meaning above is unchanged.)_
+  Each scope has two such rows, a gate and a hold: PostgreSQL grants a new shared row lock
+  while an exclusive request is waiting, so with one row "switch on" could be starved by
+  overlapping inserts. An insert passes the gate (exclusive, released at once) before it takes
+  the hold row shared; a switch keeps the gate to commit. From the moment a switch is asked
+  for, no new token or attempt insert of its scope gets through, and the switch waits only for
+  the inserts already under way (docs/lev-012/spec.md §5.1).
 - **Revocation does not claim that nothing ran.** A revoked token's action goes to `UNKNOWN`,
   not to `FAILED`: the customer may have executed already (rule 5).
 - **Switching off** restores nothing by itself: revoked tokens stay revoked (one token per

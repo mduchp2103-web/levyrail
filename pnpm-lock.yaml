@@ -53,6 +53,9 @@ importers:
       '@levyrail/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@electric-sql/pglite@0.3.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
@@ -103,6 +106,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../../packages/money
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -137,6 +143,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../../packages/actions-core
       '@levyrail/cms-wordpress':
         specifier: workspace:*
         version: link:../../packages/cms-wordpress
@@ -165,6 +174,28 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+
+  infra:
+    dependencies:
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/actions-core:
     dependencies:
@@ -265,6 +296,9 @@ importers:
       '@electric-sql/pglite':
         specifier: ^0.3.16
         version: 0.3.16
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../actions-core
       '@levyrail/assets':
         specifier: workspace:*
         version: link:../assets
@@ -538,6 +572,8 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+
+  tests/e2e: {}
 
 packages:
 

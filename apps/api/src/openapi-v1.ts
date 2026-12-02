@@ -1,0 +1,888 @@
+// OpenAPI operations of the public v1 contract that are not live yet, and the components their
+// schemas come from (docs/api-spec-v1.md §2, §4, §6). Every operation carries `x-levyrail-status`
+// (`implemented`, `planned` or `internal`, spec §0), so a client generator, a reader and a test can
+// tell what runs from what is promised.
+//
+// Request bodies are strict (`additionalProperties: false`) and name no principal; response
+// objects are open, so a client ignores a field it does not know (spec §1.5, §1.9); the five open
+// sets (`code`, `kind`, `basis`, `check`, `type`) are plain strings in an answer (spec §1.9).
+import * as api from "@levyrail/contracts/api";
+import { z } from "zod";
+
+type Json = Record<string, unknown>;
+
+/** The JSON Schema of a Zod schema, as a component. */
+const toJson = (s: z.ZodType): Json => {
+  const out = z.toJSONSchema(s, { target: "draft-2020-12", unrepresentable: "any" }) as Json;
+  delete out.$schema;
+  return out;
+};
+
+/**
+ * The open sets of spec §1.9, by where they are (`Component.path.to[].member`, `[]` for the items
+ * of an array, a `oneOf` adds nothing). A name is not enough: `kind` of a key (`agent`, `human`)
+ * is closed and `kind` of a cost line is open. An open set is a plain string in an answer, so a
+ * value added after the freeze is not a breaking change.
+ */
+const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
+  "ProposeGenericActionResponse.type",
+  "ActionStatusV1.type",
+  "ActionReceiptV1.type",
+  "ActionReceiptV1.verification.results[].check",
+  "ActionReceiptV1.events[].actor.kind",
+  "CostLineV1.kind",
+  "MoneyAmountV1.basis",
+  "PublicReceiptV1.type",
+  "PublicReceiptV1.verification.checks[].check",
+  "UsageResponse.plan",
+]);
+
+/**
+ * The results of a verification: a union of one variant per check this contract knows, each with
+ * the evidence of that check. A check is an open set (spec §1.9), so a result of a check the
+ * document does not name yet must be valid by the document: a last variant takes any check with
+ * its evidence as an object (`anyOf`, since a known check matches two variants). The freeze rule
+ * reads `x-levyrail-fallback`: a variant may be added to such a union after the freeze.
+ */
+const RESULTS_ITEMS = "ActionReceiptV1.verification.results[]";
+const anyCheckResult = (known: readonly string[]): Json => ({
+  type: "object",
+  description:
+    "A result of a check this document does not name yet. A client shows it and does not fail on it (spec §1.9).",
+  required: ["result_id", "check", "result", "checked_at", "evidence"],
+  properties: {
+    result_id: { type: "string", format: "uuid" },
+    // not the checks the document knows: those are held to their own evidence by their variant
+    check: { type: "string", not: { enum: known }, "x-levyrail-open-set": true },
+    result: { type: "string", enum: ["pass", "fail", "unknown"] },
+    checked_at: { type: "string", format: "date-time" },
+    evidence: { type: "object" },
+  },
+  "x-levyrail-fallback": true,
+});
+
+/** A response schema: unknown fields allowed, open sets plain (spec §1.9). */
+const open = (node: unknown, path: string): unknown => {
+  if (Array.isArray(node)) return node.map((n) => open(n, path));
+  if (typeof node !== "object" || node === null) return node;
+  const out: Json = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "additionalProperties" && v === false) continue;
+    if (k === "oneOf" && path === RESULTS_ITEMS) {
+      const known = (v as Json[]).map(
+        (x) => ((x.properties as Record<string, Json>).check as Json).const as string,
+      );
+      out.anyOf = [...(open(v, path) as unknown[]), anyCheckResult(known)];
+      continue;
+    }
+    if (k === "properties" && typeof v === "object" && v !== null) {
+      out[k] = Object.fromEntries(
+        Object.entries(v as Json).map(([name, prop]) => {
+          const here = `${path}.${name}`;
+          const opened = open(prop, here);
+          return [name, OPEN_SET_PATHS.has(here) ? asOpenSet(opened) : opened];
+        }),
+      );
+    } else out[k] = open(v, k === "items" ? `${path}[]` : path);
+  }
+  return out;
+};
+/**
+ * What an open set loses: its enum, its pattern and its const. What it keeps: that it is a string.
+ * The server's own contract may stay closed (it fails closed on its own answer, a new value ships
+ * with the code that writes it); the document promises a client only a string, so a value added
+ * after the freeze is not a breaking change.
+ */
+const asOpenSet = (prop: unknown): unknown => {
+  const rest: Json = { ...(prop as Json) };
+  delete rest.enum;
+  delete rest.pattern;
+  delete rest.const;
+  return { ...rest, "x-levyrail-open-set": true };
+};
+
+/** Components that are named, so that a copy of one inside another becomes a `$ref` to it. */
+const NAMED = {
+  ActionStatusV1: api.ActionStatusV1,
+  ApiKeyV1: api.ApiKeyV1,
+  MoneyAmountV1: api.MoneyAmountV1,
+  CostLineV1: api.CostLineV1,
+  CostTotalV1: api.CostTotalV1,
+  CostV1: api.CostV1,
+  PolicyDocument: api.PolicyDocument,
+} as const;
+
+/** Request components: exactly what a client may send. Response components: what it may rely on. */
+const REQUESTS = {
+  ProposeGenericActionRequest: api.ProposeGenericActionRequest,
+  ExecutionTokenRequest: api.ExecutionTokenRequest,
+  ReportResultRequest: api.ReportResultRequest,
+  ResolveUnknownRequest: api.ResolveUnknownRequest,
+  PublishPolicyRequest: api.PublishPolicyRequest,
+  PolicyDocument: api.PolicyDocument,
+  SetKillSwitchRequest: api.SetKillSwitchRequest,
+  MagicLinkRequest: api.MagicLinkRequest,
+  VerifyRequest: api.VerifyRequest,
+  CreateApiKeyRequest: api.CreateApiKeyRequest,
+  PublicationRequest: api.PublicationRequest,
+} as const;
+const RESPONSES = {
+  ProposeGenericActionResponse: api.ProposeGenericActionResponse,
+  ExecutionTokenResponse: api.ExecutionTokenResponse,
+  ReportResultResponse: api.ReportResultResponse,
+  ResolveUnknownResponse: api.ResolveUnknownResponse,
+  BudgetStatus: api.BudgetStatus,
+  PolicyVersion: api.PolicyVersion,
+  PublishPolicyResponse: api.PublishPolicyResponse,
+  KillSwitchRecord: api.KillSwitchRecord,
+  KillSwitchStatus: api.KillSwitchStatus,
+  ListActionsResponse: api.ListActionsResponse,
+  ActionReceiptV1: api.ActionReceiptV1,
+  MagicLinkResponse: api.MagicLinkResponse,
+  VerifyResponse: api.VerifyResponse,
+  SessionResponse: api.SessionResponse,
+  ListApiKeysResponse: api.ListApiKeysResponse,
+  CreateApiKeyResponse: api.CreateApiKeyResponse,
+  UsageResponse: api.UsageResponse,
+  PublicationResponse: api.PublicationResponse,
+  PublicReceiptV1: api.PublicReceiptV1,
+  ActionStatusV1: api.ActionStatusV1,
+  ApiKeyV1: api.ApiKeyV1,
+  MoneyAmountV1: api.MoneyAmountV1,
+  CostLineV1: api.CostLineV1,
+  CostTotalV1: api.CostTotalV1,
+  CostV1: api.CostV1,
+} as const;
+/** Query objects: each property becomes a query parameter. */
+const QUERIES = { ListActionsQuery: api.ListActionsQuery, ListApiKeysQuery: api.ListApiKeysQuery };
+
+/**
+ * Inside `node`, a subtree that is a copy of a named component becomes a `$ref` to it (never the
+ * root, which is the component itself). A generator then makes one class, not one per copy. The
+ * policy document is sent strict and read open, so it is two components.
+ */
+const NAMED_JSON: readonly (readonly [string, string])[] = Object.entries(NAMED).map(
+  ([name, schema]) => [name, JSON.stringify(toJson(schema))],
+);
+const named = (node: unknown, self: string, side: "request" | "response"): unknown => {
+  if (Array.isArray(node)) return node.map((n) => named(n, self, side));
+  if (typeof node !== "object" || node === null) return node;
+  const text = JSON.stringify(node);
+  for (const [name, schema] of NAMED_JSON)
+    if (text === schema)
+      return {
+        $ref: `#/components/schemas/${name === "PolicyDocument" && side === "response" ? "PolicyDocumentRead" : name}`,
+      };
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, named(v, self, side)]));
+};
+/** A member of a usage object never names a tenant or a user (spec §4.3, hard rule 2). */
+const PRINCIPAL_KEYS = ["org_id", "client_id", "agent_id", "user_id", "tenant", "tenant_id"];
+const refuseTenantKeys = (node: unknown): unknown => {
+  if (Array.isArray(node)) return node.map(refuseTenantKeys);
+  if (typeof node !== "object" || node === null) return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([k, v]) => [
+      k,
+      k === "propertyNames" && typeof v === "object" && v !== null && "pattern" in v
+        ? { ...v, not: { enum: PRINCIPAL_KEYS } }
+        : refuseTenantKeys(v),
+    ]),
+  );
+};
+
+/** `$defs` of a generated schema (a recursive JSON value) become components: no `#/$defs` ref. */
+const hoist = (name: string, root: Json): { schema: Json; extra: Record<string, Json> } => {
+  const defs = (root.$defs ?? {}) as Record<string, Json>;
+  const target = (key: string) => (key.startsWith("__schema") ? "JsonValue" : `${name}${key}`);
+  const rewrite = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rewrite);
+    if (typeof node !== "object" || node === null) return node;
+    return Object.fromEntries(
+      Object.entries(node).map(([k, v]) => [
+        k,
+        k === "$ref" && typeof v === "string" && v.startsWith("#/$defs/")
+          ? `#/components/schemas/${target(v.slice("#/$defs/".length))}`
+          : rewrite(v),
+      ]),
+    );
+  };
+  const rest: Json = { ...root };
+  delete rest.$defs;
+  return {
+    schema: rewrite(rest) as Json,
+    // A recursive JSON value is written as the schema that accepts any value: a generator cannot
+    // make a type that refers to itself inside `components["schemas"]` (TypeScript refuses it), and
+    // "any JSON" is what it means.
+    extra: Object.fromEntries(
+      Object.entries(defs).map(([k, v]) => [
+        target(k),
+        k.startsWith("__schema") ? { description: "Any JSON value." } : (rewrite(v) as Json),
+      ]),
+    ),
+  };
+};
+
+const EXTRA: Record<string, Json> = {};
+const withRefs = (name: string, schema: z.ZodType, side: "request" | "response"): Json => {
+  const { schema: root, extra } = hoist(name, toJson(schema));
+  Object.assign(EXTRA, extra);
+  return Object.fromEntries(
+    Object.entries(root).map(([k, v]) => [k, refuseTenantKeys(named(v, name, side))]),
+  );
+};
+
+/** The `Problem` of RFC 9457 with the members of spec §1.7. `code` is an open set (spec §1.9). */
+const PROBLEM: Json = {
+  type: "object",
+  required: ["type", "title", "status", "code", "retryable"],
+  properties: {
+    type: { type: "string", description: "`https://levyrail.com/problems/<code>`" },
+    title: { type: "string" },
+    status: { type: "integer", minimum: 400, maximum: 599 },
+    detail: { type: "string" },
+    instance: { type: "string" },
+    code: {
+      type: "string",
+      description:
+        "Stable and machine-readable; branch on it. An open set: the codes of spec §1.7, §4.10 and §6.7 today, and a client treats one it does not know as an unknown error.",
+      "x-levyrail-open-set": true,
+    },
+    retryable: {
+      type: "boolean",
+      description: "Whether the same request may succeed later (spec §1.8).",
+    },
+    remediation: { type: "string", description: "What to do about it, in a sentence." },
+    errors: {
+      type: "array",
+      description: "Field errors of a `validation_failed`.",
+      items: {
+        type: "object",
+        required: ["path", "message"],
+        properties: { path: { type: "string" }, message: { type: "string" } },
+      },
+    },
+    scope: {
+      type: "string",
+      description: "Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key`.",
+    },
+  },
+};
+
+/** A response of the implemented routes, open like every response (spec §1.5, §1.9). */
+export const openResponse = (name: string, schema: Json): Json => open(schema, name) as Json;
+
+export const v1Schemas = (): Record<string, unknown> => {
+  const requests = Object.fromEntries(
+    Object.entries(REQUESTS).map(([n, s]) => [n, withRefs(n, s, "request")]),
+  );
+  const responses = Object.fromEntries(
+    Object.entries(RESPONSES).map(([n, s]) => [n, open(withRefs(n, s, "response"), n)]),
+  );
+  return {
+    Problem: PROBLEM,
+    ...requests,
+    ...responses,
+    PolicyDocumentRead: open(toJson(api.PolicyDocument), "PolicyDocumentRead"),
+    // what `$defs` of the generated schemas became (a recursive JSON value)
+    ...Object.fromEntries(Object.entries(EXTRA).map(([n, s]) => [n, open(s, n)])),
+  };
+};
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+/** A union of requests is `oneOf` (strict bodies); a union of responses is `anyOf`: a variant that gains a field must not stop matching (spec §1.5). */
+const json = (name: string | readonly string[], side: "request" | "response" = "response") => ({
+  "application/json": {
+    schema:
+      typeof name === "string"
+        ? ref(name)
+        : { [side === "request" ? "oneOf" : "anyOf"]: name.map(ref) },
+  },
+});
+const problem = (description: string, headers?: Json) => ({
+  description,
+  content: { "application/problem+json": { schema: ref("Problem") } },
+  ...(headers === undefined ? {} : { headers }),
+});
+
+const RETRY_HEADERS = {
+  "Retry-After": {
+    description: "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+    required: true,
+    schema: { type: "integer", minimum: 1 },
+  },
+  "RateLimit-Limit": { schema: { type: "integer" } },
+  "RateLimit-Remaining": { schema: { type: "integer" } },
+  "RateLimit-Reset": { schema: { type: "integer", minimum: 1 } },
+};
+
+/** What a 401 asks for on a route a key can call (spec §1.2). */
+const WWW_AUTHENTICATE = {
+  "WWW-Authenticate": {
+    description: "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+    schema: { type: "string" },
+  },
+};
+
+/**
+ * An RFC 9651 string: double quotes round 1 to 255 printable ASCII characters, `\"` and `\\` the
+ * only escapes (the same grammar as `parseIdempotencyKey`). A bare value is `400`. At most 512
+ * characters are written: 255 characters, each escaped, and the quotes.
+ */
+const IDEMPOTENCY_KEY_PATTERN = '^"([ !#-\\[\\]-~]|\\\\["\\\\]){1,255}"$';
+const idempotencyKey = {
+  name: "Idempotency-Key",
+  in: "header",
+  required: true,
+  description:
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2).',
+  schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
+};
+const csrfToken = (required: boolean) => ({
+  name: "X-CSRF-Token",
+  in: "header",
+  required,
+  description: required
+    ? "The `csrf_token` of sign-in; missing or wrong is 403 csrf_failed."
+    : "The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it.",
+  schema: { type: "string" },
+});
+const pathParam = (name: string, schema: Json = { type: "string", format: "uuid" }) => ({
+  name,
+  in: "path",
+  required: true,
+  schema,
+});
+
+/** Who may call, as the Kind column of spec §2: an agent key, a human key, either key or a session, a session only, no one. */
+type Credential = "agent" | "human" | "any" | "session" | "none";
+
+interface Def {
+  readonly method: "get" | "post" | "delete";
+  readonly path: string;
+  readonly id: string;
+  readonly status: "implemented" | "planned" | "internal";
+  readonly summary: string;
+  readonly credential: Credential;
+  /**
+   * `dashboard`: the route is the dashboard's, not the agent surface (spec §0, §6): SDKs, the MCP
+   * server and the templates leave it out. `status` is still its life cycle (planned → implemented).
+   */
+  readonly audience?: "dashboard";
+  /** The scope a key needs (ignored for a session-only or an open route). */
+  readonly scope?: string;
+  /** Scopes of which one is enough, each its own alternative (overrides `scope`). */
+  readonly scopes?: readonly string[];
+  readonly params?: readonly Json[];
+  readonly query?: keyof typeof QUERIES;
+  /** The request component, or the variants of a `oneOf`. */
+  readonly request?: string | readonly string[];
+  /** The body may be left out (every member of it is optional). */
+  readonly optionalBody?: boolean;
+  readonly idempotent?: boolean;
+  /** A read that asks for the CSRF token all the same (ADR-005 §2.9: every call on the API keys). */
+  readonly csrfOnRead?: boolean;
+  /** `Retry-After` of a 503 is named but not promised (no code sets it yet). */
+  readonly retryAfterOptional?: boolean;
+  /** A kill switch stops this operation (`403 kill_switch_active`, spec §4.6). */
+  readonly killSwitch?: boolean;
+  /** The 403 codes of a route that answers fewer than its credential kind implies. */
+  readonly forbiddenCodes?: string;
+  /** Success answers: status, description, response component or variants (none: no body). */
+  readonly ok: readonly (readonly [string, string, (string | readonly string[])?, Json?])[];
+  /** Problem answers that are not the common ones: status → the codes. */
+  readonly errors?: Readonly<Record<string, string>>;
+}
+
+const security = (d: Def): Json[] => {
+  const scopes = d.scopes ?? (d.scope === undefined ? [] : [d.scope]);
+  const alternatives = scopes.length > 0 ? scopes.map((s) => ({ apiKey: [s] })) : [{ apiKey: [] }];
+  switch (d.credential) {
+    case "agent":
+      return alternatives;
+    case "human":
+    case "any":
+      return [...alternatives, { sessionCookie: [] }];
+    case "session":
+      return [{ sessionCookie: [] }];
+    case "none":
+      return [];
+  }
+};
+
+/** A query parameter of the document: `limit` is a number to a client, plain digits on the wire. */
+const queryParams = (name: keyof typeof QUERIES): Json[] => {
+  const schema = toJson(QUERIES[name]) as { properties?: Record<string, Json> };
+  return Object.entries(schema.properties ?? {}).map(([n, s]) => ({
+    name: n,
+    in: "query",
+    required: false,
+    schema: n === "limit" ? { type: "integer", minimum: 1, maximum: 100, default: 25 } : s,
+  }));
+};
+
+const operation = (d: Def): Json => {
+  const secured = d.credential !== "none";
+  const cookie = d.credential !== "agent" && d.credential !== "none";
+  const write = d.method !== "get";
+  const parameters = [
+    ...(d.params ?? []),
+    ...(d.query === undefined ? [] : queryParams(d.query)),
+    ...(d.idempotent === true ? [idempotencyKey] : []),
+    ...(cookie && (write || d.csrfOnRead === true) ? [csrfToken(d.credential === "session")] : []),
+  ];
+  const hasQuery = d.query !== undefined || (d.params ?? []).some((p) => p.in === "query");
+  const responses: Record<string, unknown> = {};
+  for (const [code, description, schema, headers] of d.ok)
+    responses[code] = {
+      description,
+      ...(headers === undefined ? {} : { headers }),
+      ...(schema === undefined ? {} : { content: json(schema) }),
+    };
+  if (d.request !== undefined || hasQuery || d.idempotent === true)
+    responses["400"] = problem(
+      [
+        "validation_failed",
+        ...(d.idempotent === true ? ["idempotency_key_missing"] : []),
+        ...(cookie ? ["ambiguous_credentials (a cookie and an Authorization header)"] : []),
+      ].join(", "),
+    );
+  else if (cookie)
+    responses["400"] = problem("ambiguous_credentials (a cookie and an Authorization header)");
+  if (secured) {
+    responses["401"] = problem(
+      "unauthorized",
+      d.credential === "session" ? undefined : WWW_AUTHENTICATE,
+    );
+    // `account_locked` is on every route; a kill switch stops propose and token requests only
+    // (spec §4.6); a CSRF token is asked for a write made with the cookie (spec §6.1).
+    responses["403"] = problem(
+      d.forbiddenCodes !== undefined
+        ? d.forbiddenCodes
+        : d.credential === "session"
+          ? `${write || d.csrfOnRead === true ? "csrf_failed, " : ""}session_required or account_locked`
+          : `forbidden_scope, ${d.credential === "any" ? "" : "wrong_principal_kind, "}account_locked${
+              d.killSwitch === true ? " or kill_switch_active" : ""
+            }${cookie && write ? " (also csrf_failed, with a cookie)" : ""}`,
+    );
+  }
+  if ((d.params ?? []).some((p) => p.in === "path"))
+    responses["404"] = problem("not_found (generic body: other tenant, other agent or no such id)");
+  responses["429"] = problem("rate_limited", RETRY_HEADERS);
+  // (a route that names its own 429 codes, `quota_exceeded`, still says how long to wait)
+  for (const [code, codes] of Object.entries(d.errors ?? {}))
+    responses[code] = problem(
+      codes,
+      code === "429"
+        ? RETRY_HEADERS
+        : code === "503"
+          ? {
+              "Retry-After":
+                d.retryAfterOptional === true
+                  ? { ...RETRY_HEADERS["Retry-After"], required: false }
+                  : RETRY_HEADERS["Retry-After"],
+            }
+          : undefined,
+    );
+  responses.default = problem(
+    "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+  );
+  return {
+    operationId: d.id,
+    summary: d.summary,
+    "x-levyrail-status": d.status,
+    "x-levyrail-kind": d.credential,
+    ...(d.audience === undefined ? {} : { "x-levyrail-audience": d.audience }),
+    security: security(d),
+    ...(parameters.length > 0 ? { parameters } : {}),
+    ...(d.request === undefined
+      ? {}
+      : {
+          requestBody: { required: d.optionalBody !== true, content: json(d.request, "request") },
+        }),
+    responses,
+  };
+};
+
+const ACTION_ID = pathParam("id");
+const DEFS: readonly Def[] = [
+  // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
+  // for a managed and a delegated action alike (LEV-014, issue #351).
+  {
+    method: "get",
+    path: "/v1/actions/{id}",
+    id: "getAction",
+    status: "implemented",
+    summary: "Current state of an action (agent key: own actions; human key: the org's)",
+    credential: "any",
+    scope: "actions:read",
+    params: [ACTION_ID],
+    ok: [["200", "State", "ActionStatusV1"]],
+  },
+  {
+    method: "get",
+    path: "/v1/actions/{id}/receipt",
+    id: "getActionReceipt",
+    status: "implemented",
+    summary: "Receipt: four separate axes, events, approver; money as micro-unit strings",
+    credential: "any",
+    scope: "receipts:read",
+    params: [ACTION_ID],
+    ok: [["200", "Receipt", "ActionReceiptV1"]],
+  },
+  {
+    method: "post",
+    path: "/v1/workflows",
+    id: "openWorkflow",
+    status: "internal",
+    summary: "Open a workflow and take one free draft of the site (agent key)",
+    credential: "agent",
+    scope: "workflows:write",
+    request: "OpenWorkflowRequest",
+    idempotent: true,
+    ok: [
+      ["201", "Created", "OpenWorkflowResponse"],
+      ["200", "Replay", "OpenWorkflowResponse"],
+    ],
+    errors: { "409": "idempotency_key_mismatch or no_draft_available" },
+  },
+  {
+    method: "post",
+    path: "/v1/actions",
+    id: "proposeAction",
+    status: "planned",
+    summary:
+      "Propose an action (agent key). Delegated, generic: the public contract, planned (spec §4.1). The managed cms.publish_post body is the internal demo and runs today.",
+    credential: "agent",
+    scope: "actions:write",
+    request: ["ProposeGenericActionRequest", "ProposeActionRequest"],
+    killSwitch: true,
+    idempotent: true,
+    ok: [
+      ["201", "Created", ["ProposeGenericActionResponse", "ProposeActionResponse"]],
+      ["200", "Replay", ["ProposeGenericActionResponse", "ProposeActionResponse"]],
+    ],
+    errors: {
+      "403":
+        "forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked",
+      "409":
+        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked or policy_changed (the org's policy changed while proposing: send it again)",
+      "422": "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
+      "429": "rate_limited or quota_exceeded",
+      "502": "cms_unavailable",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/cancel",
+    id: "cancelAction",
+    status: "implemented",
+    summary: "Cancel before the dispatch claim (agent key: own actions; human key)",
+    credential: "any",
+    scopes: ["actions:write", "approvals:decide"],
+    params: [ACTION_ID],
+    request: "CancelActionRequest",
+    optionalBody: true,
+    ok: [["200", "Cancelled, or already cancelled", "CancelActionResponse"]],
+    errors: { "409": "too_late" },
+  },
+  {
+    method: "post",
+    path: "/v1/approvals/{action_id}/decision",
+    id: "decideApproval",
+    status: "implemented",
+    summary: "Approve or reject the snapshot the approver was shown (human key)",
+    credential: "human",
+    scope: "approvals:decide",
+    params: [pathParam("action_id")],
+    request: "DecisionRequest",
+    ok: [
+      ["201", "Decision recorded", "DecisionResponse"],
+      ["200", "Same decision already recorded", "DecisionResponse"],
+    ],
+    errors: { "409": "snapshot_mismatch, not_pending or action_expired" },
+  },
+  {
+    method: "get",
+    path: "/v1/actions",
+    id: "listActions",
+    status: "planned",
+    summary: "List the actions the key may see, newest first (spec §4.8)",
+    credential: "any",
+    scope: "actions:read",
+    query: "ListActionsQuery",
+    ok: [["200", "A page of actions", "ListActionsResponse"]],
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/execution-token",
+    id: "issueExecutionToken",
+    status: "planned",
+    summary: "Permission to execute: the one token of the action (spec §4.2)",
+    credential: "agent",
+    scope: "actions:write",
+    params: [ACTION_ID],
+    request: "ExecutionTokenRequest",
+    optionalBody: true,
+    killSwitch: true,
+    idempotent: true,
+    ok: [
+      ["201", "Issued", "ExecutionTokenResponse"],
+      ["200", "Replay: the same token", "ExecutionTokenResponse"],
+    ],
+    errors: {
+      "409": "token_already_issued, action_not_executable, hold_expired or budget_blocked",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/result",
+    id: "reportActionResult",
+    status: "planned",
+    summary: "Report what happened: outcome and cost, by the execution token (spec §4.3)",
+    credential: "agent",
+    scope: "actions:write",
+    params: [ACTION_ID],
+    request: "ReportResultRequest",
+    idempotent: true,
+    ok: [
+      ["201", "Recorded", "ReportResultResponse"],
+      ["200", "Replay", "ReportResultResponse"],
+    ],
+    errors: { "409": "result_already_reported or idempotency_key_mismatch" },
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/resolution",
+    id: "resolveUnknownAction",
+    status: "planned",
+    summary: "A person settles an UNKNOWN outcome (human key; spec §4.7)",
+    credential: "human",
+    scope: "approvals:decide",
+    params: [ACTION_ID],
+    request: "ResolveUnknownRequest",
+    ok: [["200", "Settled", "ResolveUnknownResponse"]],
+    errors: { "409": "not_unknown" },
+  },
+  {
+    method: "get",
+    path: "/v1/budget",
+    id: "getBudget",
+    status: "planned",
+    summary: "What is left of the budget; holds nothing (spec §4.4)",
+    credential: "any",
+    scope: "actions:read",
+    params: [
+      {
+        name: "currency",
+        in: "query",
+        required: false,
+        schema: { type: "string", pattern: "^[A-Z]{3}$" },
+      },
+    ],
+    ok: [["200", "Budget", "BudgetStatus"]],
+    errors: { "404": "not_found (no budget in that currency)" },
+  },
+  {
+    method: "get",
+    path: "/v1/policy",
+    id: "getPolicy",
+    status: "implemented",
+    summary: "The active policy version, or none (spec §4.5)",
+    credential: "any",
+    scope: "actions:read",
+    ok: [["200", "The active version", "PolicyVersion"]],
+  },
+  {
+    method: "post",
+    path: "/v1/policy/versions",
+    id: "publishPolicy",
+    status: "implemented",
+    summary: "Publish a new policy version (human key; spec §4.5)",
+    credential: "human",
+    scope: "policies:write",
+    request: "PublishPolicyRequest",
+    ok: [["201", "Published", "PublishPolicyResponse"]],
+    errors: { "422": "invalid_policy" },
+  },
+  {
+    method: "get",
+    path: "/v1/kill-switch",
+    id: "getKillSwitch",
+    status: "implemented",
+    summary: "Which kill switches apply to this org and its keys (spec §4.6)",
+    credential: "any",
+    scope: "actions:read",
+    ok: [["200", "State", "KillSwitchStatus"]],
+  },
+  {
+    method: "post",
+    path: "/v1/kill-switch",
+    id: "setKillSwitch",
+    status: "implemented",
+    summary: "Switch the org or one key off or on (human key; spec §4.6)",
+    credential: "human",
+    scope: "kill_switch:write",
+    request: "SetKillSwitchRequest",
+    ok: [
+      ["201", "Recorded", "KillSwitchRecord"],
+      ["200", "Nothing stored", "KillSwitchRecord"],
+    ],
+    retryAfterOptional: true,
+    errors: {
+      "404": "not_found (generic body: `api_key_id` unknown, or a key of another org)",
+      "503":
+        "kill_switch_busy (the switch was not changed: the lock did not come in time; send the request again; `Retry-After` when the route knows it)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/usage",
+    id: "getUsage",
+    status: "planned",
+    summary: "Actions counted today against the daily quota (spec §6.5)",
+    credential: "any",
+    scope: "actions:read",
+    forbiddenCodes: "forbidden_scope or account_locked",
+    ok: [["200", "Counts", "UsageResponse"]],
+  },
+  {
+    method: "post",
+    path: "/v1/auth/magic-link",
+    id: "requestMagicLink",
+    status: "planned",
+    summary: "Ask for a sign-in link; the same answer for every address (spec §6.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "MagicLinkRequest",
+    ok: [["202", "Accepted", "MagicLinkResponse"]],
+    errors: {
+      "400": "validation_failed or turnstile_failed",
+      "503": "service_unavailable (sign-in is not available now; Retry-After says when to try)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/auth/magic-link/verify",
+    id: "verifyMagicLink",
+    status: "planned",
+    summary: "Exchange the token of the link for a session (spec §6.2)",
+    credential: "none",
+    audience: "dashboard",
+    request: "VerifyRequest",
+    ok: [
+      [
+        "200",
+        "Signed in; cookies set",
+        "VerifyResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The session cookie `__Host-levyrail_session` (HttpOnly, Secure, SameSite=Strict, 8 hours) and the second cookie of spec §6.2; one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "400": "invalid_token or validation_failed",
+      "403": "account_locked",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/session",
+    id: "getSession",
+    status: "planned",
+    summary: "The signed-in person and org (spec §6.3)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "Session", "SessionResponse"]],
+  },
+  {
+    method: "delete",
+    path: "/v1/session",
+    id: "endSession",
+    status: "planned",
+    summary: "Sign out; also for an ended session (spec §6.3)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["204", "Signed out"]],
+  },
+  {
+    method: "get",
+    path: "/v1/api-keys",
+    id: "listApiKeys",
+    status: "planned",
+    summary: "The org's API keys, never a secret (spec §6.4)",
+    credential: "session",
+    audience: "dashboard",
+    csrfOnRead: true,
+    query: "ListApiKeysQuery",
+    ok: [["200", "A page of keys", "ListApiKeysResponse"]],
+  },
+  {
+    method: "post",
+    path: "/v1/api-keys",
+    id: "createApiKey",
+    status: "planned",
+    summary: "Make an API key; the secret is shown once (spec §6.4)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateApiKeyRequest",
+    ok: [["201", "Created, with the secret", "CreateApiKeyResponse"]],
+    errors: { "409": "key_limit_reached" },
+  },
+  {
+    method: "post",
+    path: "/v1/api-keys/{id}/revoke",
+    id: "revokeApiKey",
+    status: "planned",
+    summary: "Revoke a key at once; already revoked is the same answer (spec §6.4)",
+    credential: "session",
+    audience: "dashboard",
+    params: [ACTION_ID],
+    ok: [["200", "The key, revoked", "ApiKeyV1"]],
+  },
+  {
+    method: "post",
+    path: "/v1/actions/{id}/publication",
+    id: "setActionPublication",
+    status: "planned",
+    summary: "Publish or withdraw the public receipt of a verified action (spec §6.6)",
+    credential: "session",
+    audience: "dashboard",
+    params: [ACTION_ID],
+    request: "PublicationRequest",
+    ok: [["200", "Recorded", "PublicationResponse"]],
+    errors: { "409": "not_publishable" },
+  },
+  {
+    method: "get",
+    path: "/public/receipts/{public_id}",
+    id: "getPublicReceipt",
+    status: "planned",
+    summary: "The public receipt of a verified action; the same 404 for anything else (spec §6.6)",
+    credential: "none",
+    params: [pathParam("public_id", { type: "string" })],
+    ok: [
+      [
+        "200",
+        "The public receipt",
+        "PublicReceiptV1",
+        {
+          "Cache-Control": {
+            description: "`no-store` (spec §6.6).",
+            schema: { type: "string", const: "no-store" },
+          },
+        },
+      ],
+    ],
+  },
+];
+
+/** The operations of DEFS, by path then method. */
+export const v1Paths = (): Record<string, Record<string, unknown>> => {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const d of DEFS) (paths[d.path] ??= {})[d.method] = operation(d);
+  return paths;
+};

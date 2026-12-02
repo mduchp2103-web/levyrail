@@ -71,6 +71,11 @@ export const PROBLEMS = {
     title: "Another open publish action targets this post",
     retryable: false,
   },
+  policy_changed: {
+    status: 409,
+    title: "The organization's policy changed while the action was proposed: send it again",
+    retryable: true,
+  },
   snapshot_mismatch: {
     status: 409,
     title: "The decision was made on another version of the content",
@@ -82,6 +87,66 @@ export const PROBLEMS = {
   invalid_expiry: {
     status: 422,
     title: "expires_at must be in the future and at most 7 days ahead",
+    retryable: false,
+  },
+  invalid_policy: {
+    status: 422,
+    title: "The policy document breaks the rules of a policy (ADR-008 §2.3)",
+    retryable: false,
+  },
+  // A kill switch applies (ADR-008 §2.5): the problem carries `scope` and never a reason.
+  kill_switch_active: {
+    status: 403,
+    title: "A kill switch applies: no new action or token can be requested",
+    retryable: false,
+  },
+  kill_switch_busy: {
+    status: 503,
+    title: "The kill switch was not changed: its lock did not come in time; send the request again",
+    retryable: true,
+  },
+  // Delegated mode (api-spec §4.10).
+  unknown_action_type: {
+    status: 422,
+    title: "No adapter is registered for this action type",
+    retryable: false,
+  },
+  invalid_payload: {
+    status: 422,
+    title: "The payload breaks the canonical rules or the schema of its adapter",
+    retryable: false,
+  },
+  budget_unavailable: {
+    status: 422,
+    title: "The organization has no budget for the currency of the estimate",
+    retryable: false,
+  },
+  budget_exceeded: { status: 409, title: "The hold does not fit the budget", retryable: false },
+  budget_blocked: { status: 409, title: "The budget is blocked", retryable: false },
+  execution_mode_not_allowed: {
+    status: 403,
+    title: "This key may not ask for the managed execution mode",
+    retryable: false,
+  },
+  token_already_issued: {
+    status: 409,
+    title: "The action already has its one execution token",
+    retryable: false,
+  },
+  result_already_reported: {
+    status: 409,
+    title: "The action's one result has been reported",
+    retryable: false,
+  },
+  action_not_executable: {
+    status: 409,
+    title: "The action is not in a state that allows an execution token",
+    retryable: false,
+  },
+  hold_expired: { status: 409, title: "The budget hold of the action expired", retryable: false },
+  not_unknown: {
+    status: 409,
+    title: "The action is not UNKNOWN, so there is nothing to resolve",
     retryable: false,
   },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
@@ -103,9 +168,17 @@ export const Problem = z
     retryable: z.boolean(),
     errors: z.array(z.object({ path: z.string(), message: z.string() }).strict()).optional(),
     remediation: z.string().optional(),
+    /** Of a `kill_switch_active` only: which switch applies (api-spec §4.6). */
+    scope: z.enum(["global", "org", "api_key"]).optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
+    if (p.scope !== undefined && p.code !== "kill_switch_active")
+      ctx.addIssue({
+        code: "custom",
+        path: ["scope"],
+        message: "scope is a member of a kill_switch_active only",
+      });
     const def = PROBLEMS[p.code];
     if (p.type !== PROBLEM_BASE + p.code)
       ctx.addIssue({ code: "custom", path: ["type"], message: "type must match code" });
@@ -127,6 +200,7 @@ export function problem(
     instance?: string;
     errors?: { path: string; message: string }[];
     remediation?: string;
+    scope?: "global" | "org" | "api_key";
   } = {},
 ): Problem {
   const def = PROBLEMS[code];

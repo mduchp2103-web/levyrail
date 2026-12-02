@@ -48,11 +48,26 @@
         "no_draft_available",
         "draft_not_editable",
         "action_already_open",
+        "policy_changed",
         "snapshot_mismatch",
         "not_pending",
         "action_expired",
         "too_late",
         "invalid_expiry",
+        "invalid_policy",
+        "kill_switch_active",
+        "kill_switch_busy",
+        "unknown_action_type",
+        "invalid_payload",
+        "budget_unavailable",
+        "budget_exceeded",
+        "budget_blocked",
+        "execution_mode_not_allowed",
+        "token_already_issued",
+        "result_already_reported",
+        "action_not_executable",
+        "hold_expired",
+        "not_unknown",
         "cms_unavailable",
         "internal"
       ]
@@ -78,6 +93,10 @@
     },
     "remediation": {
       "type": "string"
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["global", "org", "api_key"]
     }
   },
   "required": ["type", "title", "status", "code", "retryable"],

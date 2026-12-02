@@ -6,8 +6,19 @@ import type {
   CmsWriter,
 } from "@levyrail/contracts";
 import {
+  type Adapter,
+  type AdapterContext,
+  type AdapterRegistry,
+  type AnySnapshot,
+  cmsPublishAdapter,
+  createRegistry,
+  customAdapter,
+  httpRequestAdapter,
+} from "@levyrail/actions-core";
+import {
   type ClaimedJob,
   type Db,
+  actionSnapshots,
   actions,
   beginDispatchWithRead,
   claimJobs,
@@ -28,6 +39,11 @@ export interface WorkerDeps {
   readonly reader: CmsReader;
   readonly writer: CmsWriter;
   readonly now: () => Date;
+  /**
+   * The adapters this worker may run (ADR-006 §2.4): the worker resolves the adapter of the
+   * stored action's type instead of calling the WordPress package. Default: the built-in ones.
+   */
+  readonly registry?: AdapterRegistry;
   /** Called after T1 committed and right before the writer (tests observe the attempt here). */
   readonly beforeWrite?: (job: ClaimedJob) => Promise<void>;
   /**
@@ -63,29 +79,129 @@ export function enoughLeaseLeft(deps: WorkerDeps, claimedAt: Date, leaseSeconds:
   return deps.now().getTime() + (deps.jobBudgetMs ?? DEFAULT_JOB_BUDGET_MS) <= leaseEnd;
 }
 
-async function target(
-  deps: WorkerDeps,
-  job: ClaimedJob,
-): Promise<{ site: CmsSiteRef; postId: string } | null> {
+/**
+ * The built-in adapters (docs/lev-013/spec.md §6.2). Built when this module loads: a wrong set
+ * throws there, before the worker claims anything (the intended stop at start-up; the messages
+ * are fixed strings).
+ */
+export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
+  cmsPublishAdapter,
+  httpRequestAdapter,
+  customAdapter,
+]);
+
+interface Target {
+  readonly site: CmsSiteRef;
+  readonly postId: string;
+  /** The stored action's type and approved snapshot: what the adapter is resolved and called with. */
+  readonly type: string;
+  /** Null when the action has no snapshot row: the database checks then decide, as before. */
+  readonly snapshot: AnySnapshot | null;
+}
+
+async function target(deps: Pick<WorkerDeps, "db">, job: ClaimedJob): Promise<Target | null> {
   const [r] = await withOrg(deps.db, job.orgId, (tx) =>
     tx
       .select({
         postId: actions.postId,
+        type: actions.type,
         id: cmsSites.id,
         baseUrl: cmsSites.baseUrl,
         credentialRef: cmsSites.credentialRef,
+        snapshot: actionSnapshots.content,
       })
       .from(actions)
       .innerJoin(cmsSites, eq(cmsSites.id, actions.siteId))
+      // A left join: an action without a snapshot must still reach the database checks, which
+      // stop it (dispatch: INVALIDATED; reconcile: not UNKNOWN) and end the job.
+      .leftJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
   );
   return r?.postId == null
     ? null
-    : { site: { id: r.id, baseUrl: r.baseUrl, credentialRef: r.credentialRef }, postId: r.postId };
+    : {
+        site: { id: r.id, baseUrl: r.baseUrl, credentialRef: r.credentialRef },
+        postId: r.postId,
+        type: r.type,
+        snapshot: (r.snapshot as AnySnapshot | null) ?? null,
+      };
+}
+
+/**
+ * The adapter that executes this stored action in managed mode, or null: no adapter for the
+ * type, the type is not managed, or the adapter cannot execute. Decided before anything is
+ * recorded or sent. Always `managed`: only managed actions are ever queued for dispatch (the
+ * database refuses to queue a generic action, and a cms_post action is managed by constraint).
+ */
+function managedAdapter(deps: Pick<WorkerDeps, "registry">, type: string): Adapter | null {
+  const found = (deps.registry ?? DEFAULT_REGISTRY).resolve(type, "managed");
+  return "refused" in found || typeof found.execute !== "function" ? null : found;
+}
+
+/** What an adapter call receives: only stored values and the worker's own ports (rules 2, 16). */
+const context = (
+  deps: Pick<WorkerDeps, "reader"> & { readonly writer?: CmsWriter },
+  job: ClaimedJob,
+  t: Target,
+  snapshot: AnySnapshot,
+): AdapterContext => ({
+  org_id: job.orgId,
+  action_id: job.actionId,
+  snapshot,
+  credential_ref: t.site.credentialRef,
+  ports: {
+    cms_site: t.site,
+    cms_reader: deps.reader,
+    ...(deps.writer === undefined ? {} : { cms_writer: deps.writer }),
+  },
+});
+
+const isPost = (v: unknown): v is CmsPost => {
+  const p = v as Partial<CmsPost> | null | undefined;
+  return (
+    typeof p === "object" &&
+    p !== null &&
+    typeof p.postId === "string" &&
+    typeof p.status === "string" &&
+    typeof p.version === "string" &&
+    typeof p.title === "string" &&
+    typeof p.content === "string" &&
+    typeof p.link === "string"
+  );
+};
+
+/**
+ * The CMS's own result for `publish_attempts` (ADR-006 §2.4): the adapter's `detail` when it is
+ * a complete result with the adapter's own verdict; otherwise the same verdict built from the
+ * generic result, so the attempt never records more than the adapter said. A success that
+ * cannot be recorded in full (no post) is `unknown`: the read-back concludes it, never a guess.
+ */
+function writeResult(r: Awaited<ReturnType<NonNullable<Adapter["execute"]>>>): CmsWriteResult {
+  const d = r.detail as Partial<CmsWriteResult> | null | undefined;
+  if (typeof d === "object" && d !== null && d.kind === r.kind) {
+    if (d.kind === "succeeded" && isPost(d.post)) return { kind: "succeeded", post: d.post };
+    if (
+      d.kind === "failed" &&
+      typeof d.errorClass === "string" &&
+      (d.httpStatus === null || typeof d.httpStatus === "number")
+    )
+      return { kind: "failed", errorClass: d.errorClass, httpStatus: d.httpStatus };
+    if (d.kind === "unknown" && typeof d.reason === "string")
+      return { kind: "unknown", reason: d.reason };
+  }
+  if (r.kind === "failed") return { kind: "failed", errorClass: r.code, httpStatus: null };
+  return { kind: "unknown", reason: r.kind === "unknown" ? r.code : "adapter_no_detail" };
 }
 
 export type DispatchRun =
-  "published" | "failed" | "unknown" | "stopped" | "skipped" | "claim_lost" | "read_failed";
+  | "published"
+  | "failed"
+  | "unknown"
+  | "stopped"
+  | "skipped"
+  | "claim_lost"
+  | "read_failed"
+  | "paused";
 
 async function claimIsLive(deps: WorkerDeps, job: ClaimedJob): Promise<boolean> {
   try {
@@ -106,6 +222,9 @@ async function claimIsLive(deps: WorkerDeps, job: ClaimedJob): Promise<boolean> 
 export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<DispatchRun> {
   const t = await target(deps, job);
   if (t === null) return "skipped";
+  // No adapter that can execute this type: nothing is read, recorded or sent.
+  const adapter = managedAdapter(deps, t.type);
+  if (adapter?.execute === undefined) return "skipped";
   let draft: CmsPost;
   try {
     draft = await deps.reader.readPost(t.site, t.postId);
@@ -119,24 +238,28 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
       beginDispatchWithRead(tx, job, draft, deps.now()),
     );
   } catch (e) {
-    for (let x: unknown = e; x instanceof Error; x = x.cause)
+    for (let x: unknown = e; x instanceof Error; x = x.cause) {
       if (x.message.includes("not a live")) return "claim_lost";
+      // A kill switch came on after the claim (SQLSTATE LRW01, spec §5.1): the attempt insert was
+      // refused, so there is no attempt and no write. Nothing is recorded; the claim lapses and
+      // claim_jobs hands the job out again once the switch is off.
+      if ((x as { code?: unknown }).code === "LRW01") return "paused";
+    }
     throw e;
   }
   if (decision.outcome !== "dispatch") return decision.outcome;
-  const snap = decision.snapshot as { title: string; content: string };
   if (deps.beforeWrite !== undefined) await deps.beforeWrite(job);
   // Last check before the write, in its own short transaction: if the lease was reclaimed
   // since T1 (claim_jobs has turned the action UNKNOWN), this worker must not write
   // (Codex adversarial test, #105). The CMS call below then runs with no transaction open.
   if (!(await claimIsLive(deps, job))) return "claim_lost";
+  // The one write, through the adapter, with the snapshot the dispatch decision just verified
+  // against the approval (not the copy read before T1).
   let result: CmsWriteResult;
   try {
-    result = await deps.writer.publishPost(t.site, {
-      postId: t.postId,
-      title: snap.title,
-      content: snap.content,
-    });
+    result = writeResult(
+      await adapter.execute(context(deps, job, t, decision.snapshot as unknown as AnySnapshot)),
+    );
   } catch {
     // Only the adapter can prove that nothing was written.
     result = { kind: "unknown", reason: "adapter_error" };
@@ -150,16 +273,25 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
 
 /** R1 read (no transaction) → R2 conclusion. Has no writer. */
 export async function runReconcile(
-  deps: Pick<WorkerDeps, "db" | "reader" | "now">,
+  deps: Pick<WorkerDeps, "db" | "reader" | "now" | "registry">,
   job: ClaimedJob,
 ) {
-  const t = await target(deps as WorkerDeps, job);
+  const t = await target(deps, job);
   if (t === null) return "skipped" as const;
-  let read: CmsPost | null;
-  try {
-    read = await deps.reader.readPost(t.site, t.postId);
-  } catch {
-    read = null;
+  const adapter = managedAdapter(deps, t.type);
+  if (adapter?.observe_result === undefined) return "skipped" as const;
+  // The adapter's read-back; `detail` is the post as the CMS returned it. No writer is passed.
+  // Without a snapshot nothing is read: recordReconcile ends the job as before.
+  let read: CmsPost | null = null;
+  if (t.snapshot !== null) {
+    try {
+      const seen = await adapter.observe_result(
+        context({ reader: deps.reader }, job, t, t.snapshot),
+      );
+      read = seen.kind !== "inconclusive" && isPost(seen.detail) ? seen.detail : null;
+    } catch {
+      read = null;
+    }
   }
   return withOrg(deps.db, job.orgId, (tx) => recordReconcile(tx, job, read, deps.now()));
 }

@@ -1,6 +1,8 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
 import type { CmsReader } from "@levyrail/contracts";
+import type { RateLimitDeps } from "./auth/rate-limit.js";
+import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 
 export interface ApiDeps {
@@ -12,18 +14,39 @@ export interface ApiDeps {
    */
   readonly quote?: unknown;
   readonly webhookSecrets?: unknown;
-  /** Sign-in routes (ADR-005). Absent → they are not registered. */
-  readonly auth?: AuthDeps;
+  /**
+   * The role gate (spec LEV-005 §1.3, issue #514): while it answers false, `/v1/*` and `/public/*`
+   * answer 503 and touch no database. Absent (development, tests) → no gate.
+   */
+  readonly roleGate?: () => boolean;
+  /** Per-IP rate limit (ADR-005 §2.5). Absent → requests are not counted. */
+  readonly rateLimit?: RateLimitDeps;
+  /** Dashboard sessions (ADR-005 §2.3). Absent → the session routes are not registered. */
+  readonly session?: { readonly sessionSecret: string };
+  /**
+   * Sign-in routes (ADR-005). Absent → they are not registered. `disabled` → the magic-link
+   * request answers 503 (`LEVYRAIL_SIGNUPS_ENABLED=false`).
+   */
+  readonly auth?: AuthDeps | { readonly disabled: true };
+  /**
+   * `GET /internal/e2e/outbox` (ADR-005 §8 item 1). Present only with the `outbox` e-mail
+   * provider; absent → the route is not registered.
+   */
+  readonly e2eOutbox?: E2eOutboxDeps;
   /** Pepper for API keys; default: LEVYRAIL_API_KEY_PEPPER. */
   readonly apiKey?: ApiKeyOptions;
   /** `/ready`: the migration hash this build expects (default: its newest migration). */
   readonly expectedMigrationHash?: string;
+  /** `/ready`: hash and journal time of the migration this build expects. */
+  readonly expectedMigration?: { readonly hash: string; readonly createdAt: bigint };
   /** `/ready`: budget for the database answer, ms (default 2 000). */
   readonly readyTimeoutMs?: number;
   /** `/ready`: how long one check's result is shared, ms (default 1 000). */
   readonly readyCacheMs?: number;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
+  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up: not yet wired, C2; when absent the route waits request budget − 2 s, 8 s at the 10 s default; docs/lev-012/spec.md §5.1). */
+  readonly killSwitchWaitMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
   /**
    * Reads CMS posts for the action routes (draft check at proposal). Resolves each site's
@@ -41,4 +64,6 @@ export interface ApiDeps {
   readonly dailyActionLimit?: number;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
+  /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
+  readonly maxLiveKeys?: number;
 }

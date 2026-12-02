@@ -7,17 +7,21 @@
  * tenant scope from the signed-in session and the generic 404 (hard rule 2); the order of checks
  * of a decision (packages/db/src/actions/api.ts, decide.ts: approval record, not pending,
  * expired, snapshot hash) and of a cancel (transitions.ts: only before dispatch); the three axes
- * and `closed_at` moving together. One user per org; execution modes are not modelled.
+ * and `closed_at` moving together. One user per org. An action whose status carries
+ * `execution_mode: "delegated"` is not queued by an approval; other effects of the mode
+ * (token, report) are not modelled.
  */
 import { ApiProblem } from "./api.js";
 import type { ActionReceipt, ActionStatus, DecisionResponse, LevyrailApi } from "./levyrail-api.js";
-import type { ActionList, PlannedApi, Session } from "./planned.js";
+import type { ActionList, PlannedApi, Session, StatusAdditions } from "./planned.js";
 
 export interface FakeAction {
   status: ActionStatus;
   /** Parts of the receipt the status does not carry; defaults are what a new action has. */
   readonly content?: unknown;
   readonly draftVersion?: string;
+  /** For an action without site and post: what its adapter names as the target, if anything. */
+  readonly target?: { readonly host?: string; readonly url?: string };
   readonly cost?: ActionReceipt["cost"];
   readonly results?: ActionReceipt["verification"]["results"];
   readonly events?: ActionReceipt["events"];
@@ -66,6 +70,7 @@ const NO_FEE: ActionReceipt["cost"] = {
 };
 
 const problem = (status: number, code: string) => new ApiProblem({ status, code });
+const delegated = (a: FakeAction) => (a.status as StatusAdditions).execution_mode === "delegated";
 
 export function createFakeApi(
   seed: readonly FakeOrg[],
@@ -128,15 +133,18 @@ export function createFakeApi(
           (["authorization_status", "execution_status", "verification_status"] as const).some(
             (k) => query[k] !== undefined && !(AXES[k] as readonly string[]).includes(query[k]),
           );
-        if (bad) throw problem(400, "validation_failed");
-        if (query.execution_mode !== undefined)
-          throw new Error("fake: execution_mode not modelled");
+        const mode = query.execution_mode;
+        if (bad || (mode !== undefined && mode !== "managed" && mode !== "delegated"))
+          throw problem(400, "validation_failed");
         const matching = all.filter(
           (s) =>
             (query.authorization_status ?? s.status.authorization) === s.status.authorization &&
             (query.execution_status ?? s.status.execution) === s.status.execution &&
             (query.verification_status ?? s.status.verification) === s.status.verification &&
-            (query.type ?? s.type) === s.type,
+            (query.type ?? s.type) === s.type &&
+            (query.execution_mode === undefined ||
+              // A status without the field is a managed action (ADR-007 §2.1: existing rows).
+              query.execution_mode === ((s as StatusAdditions).execution_mode ?? "managed")),
         );
         const end = Number(cursor) + limit;
         return {
@@ -149,14 +157,21 @@ export function createFakeApi(
       later((): ActionReceipt => {
         const a = find(id);
         const s = a.status;
+        // A site and a post make a CMS action; anything else is a generic one.
+        const cms = s.site_id !== null && s.post_id !== null;
         return {
           schema: "levyrail.receipt.v1",
           action_id: s.action_id,
           workflow_id: s.workflow_id,
           type: s.type,
-          target: { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" },
+          target:
+            cms && s.site_id !== null && s.post_id !== null
+              ? { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" }
+              : { kind: "generic", ...a.target },
           snapshot: {
-            schema: "levyrail.cms_post.v1",
+            // A CMS action keeps `levyrail.cms_publish.v1`, a generic one is `levyrail.action.v1`
+            // (ADR-006 §2.8).
+            schema: cms ? "levyrail.cms_publish.v1" : "levyrail.action.v1",
             hash: s.snapshot_hash,
             content: a.content ?? null,
           },
@@ -197,13 +212,16 @@ export function createFakeApi(
         }
         if (body.snapshot_hash !== action.status.snapshot_hash)
           throw problem(409, "snapshot_mismatch");
-        if (body.decision === "approve") set(action, "AUTHORIZED", "QUEUED", false);
+        // Managed: the worker's dispatch is queued. Delegated: nothing starts until the agent
+        // asks for its execution token (ADR-007 §2.2), so execution stays NOT_STARTED.
+        if (body.decision === "approve")
+          set(action, "AUTHORIZED", delegated(action) ? "NOT_STARTED" : "QUEUED", false);
         else set(action, "REJECTED", "NOT_STARTED", true);
         action.approval = {
           action_id: actionId,
           decision: body.decision,
           snapshot_hash: body.snapshot_hash,
-          approver: { user_id: user.id, display_name: user.display_name },
+          approver: { user_id: user.id, display_name: user.display_name ?? "" },
           decided_at: now().toISOString(),
         };
         return action.approval;

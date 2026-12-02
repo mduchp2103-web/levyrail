@@ -1,3 +1,4 @@
+import { ActionReceiptV1 } from "@levyrail/contracts/api";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 
@@ -9,7 +10,9 @@ import { isIP } from "node:net";
  */
 export function normalizeEmail(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const email = raw.trim().toLowerCase();
+  // NFC, so one address typed composed or decomposed is one person and one limit; and again
+  // after lower-casing, which can leave a letter and its accent uncomposed ("J̌" → "ǰ").
+  const email = raw.normalize("NFC").trim().toLowerCase().normalize("NFC");
   if (email.length < 3 || Buffer.byteLength(email, "utf8") > 254) return null;
   // No whitespace, control or invisible format character anywhere.
   if (/[\s\p{Cc}\p{Cf}]/u.test(email)) return null;
@@ -17,6 +20,16 @@ export function normalizeEmail(raw: unknown): string | null {
   if (at <= 0 || at !== email.lastIndexOf("@") || at === email.length - 1) return null;
   return email;
 }
+
+/**
+ * A user's name as the public contract has it (#441): `null` when there is none. `users.display_name`
+ * is NOT NULL, so "none" is the empty string, or text a reader cannot see (blank, zero-width,
+ * fillers, control characters): the one rule of the receipt (spec §3.2 rule 9, `freeText`). A real
+ * name is returned exactly as stored.
+ */
+const READABLE = ActionReceiptV1.shape.events.element.shape.reason;
+export const nameOrNull = (name: string | null | undefined): string | null =>
+  name !== null && name !== undefined && READABLE.safeParse(name).success ? name : null;
 
 /** A sign-in token: 32 random bytes, base64url (43 characters). Shown once, in the e-mail. */
 export const newToken = (): string => randomBytes(32).toString("base64url");

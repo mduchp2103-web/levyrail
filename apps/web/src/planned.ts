@@ -1,22 +1,17 @@
 /**
- * Operations the dashboard needs that `apps/api/openapi.json` does not carry yet
- * (`x-levyrail-status: planned`, docs/api-spec-v1.md §4.8 and §6.3). The shapes are written by
- * hand from that spec and are proposals until C3 adds the operations to the OpenAPI document.
- *
- * To replace one with the real thing: regenerate (`pnpm generate`), move the method to
- * `levyrail-api.ts` on top of the generated path, and delete its types here. Nothing else in the
- * app imports these paths. Until the route exists the API answers the generic 404.
+ * Session and list operations (docs/api-spec-v1.md §4.8 and §6.3). Their paths are in
+ * `apps/api/openapi.json` (`x-levyrail-status: planned`: until C1 builds the routes the API
+ * answers the generic 404), and `route` stops this file compiling when one leaves the document.
+ * `Session` is the generated schema; `ActionList` stays looser than `ListActionsResponse` on
+ * purpose (it carries the screens' `ActionStatus`, which also accepts the managed demo's shape),
+ * and `GeneratedListFits` fails to compile if the generated list stops fitting it.
  */
 import { ApiProblem, type ApiClient } from "./api.js";
+import type { components, paths } from "./generated/openapi.js";
 import type { ActionStatus } from "./levyrail-api.js";
 
 /** `GET /v1/session` (§6.3). */
-export interface Session {
-  readonly user: { readonly id: string; readonly display_name: string; readonly email: string };
-  readonly org: { readonly id: string; readonly name: string };
-  readonly expires_at: string;
-  readonly locked: boolean;
-}
+export type Session = components["schemas"]["SessionResponse"];
 
 /** Query of `GET /v1/actions` (§4.8, §1.9). Tenant scope is never a parameter (hard rule 2). */
 export interface ActionListQuery {
@@ -34,6 +29,13 @@ export interface ActionList {
   readonly data: readonly ActionStatus[];
   readonly next_cursor: string | null;
 }
+type MustHold<T extends true> = T;
+/** Compile-time only (no runtime). */
+export type GeneratedListFits = MustHold<
+  [components["schemas"]["ListActionsResponse"]] extends [ActionList] ? true : false
+>;
+/** A path template that must exist in the OpenAPI document. */
+const route = <P extends keyof paths>(path: P): P => path;
 
 export interface PlannedApi {
   getSession(): Promise<Session>;
@@ -69,10 +71,10 @@ function queryString(query: ActionListQuery): string {
 
 export function createPlannedApi(client: ApiClient): PlannedApi {
   return {
-    getSession: () => client.request("GET", "/v1/session"),
+    getSession: () => client.request("GET", route("/v1/session")),
     deleteSession: async () => {
       try {
-        await client.request("DELETE", "/v1/session");
+        await client.request("DELETE", route("/v1/session"));
       } catch (err) {
         if (!(err instanceof ApiProblem && err.problem.status === 401)) throw err;
         client.resetScope();
@@ -80,6 +82,49 @@ export function createPlannedApi(client: ApiClient): PlannedApi {
       }
       client.resetScope();
     },
-    listActions: (query = {}) => client.request("GET", `/v1/actions${queryString(query)}`),
+    listActions: (query = {}) =>
+      client.request("GET", `${route("/v1/actions")}${queryString(query)}`),
   };
+}
+
+/**
+ * Receipt additions of delegated mode (api-spec §4.9, ADR-004b §4, ADR-007 §2.6, §2.8), not in
+ * the OpenAPI document yet. Every field is optional: a receipt from a server that does not send
+ * one shows "not reported", never a default.
+ */
+/** A fractional exact value (ADR-004b §4): reduced, both parts integer strings. */
+export interface Exact {
+  readonly num: string;
+  readonly den: string;
+}
+
+export type ReceiptAmount =
+  | {
+      readonly state: "known";
+      readonly amount_micros: string;
+      /** Open set: `provider_usage`, `provider_billing`, `server_cap`, `customer_estimate`, `customer_reported`, … */
+      readonly basis?: string;
+      /** The source of a reconciled figure (`level` in the OpenAPI document). */
+      readonly level?: string;
+      /** The exact value when it is fractional; `amount_micros` is then rounded up by the server. */
+      readonly exact?: Exact;
+    }
+  | { readonly state: "pending"; readonly reserved_micros?: string }
+  | { readonly state: "not_applicable"; readonly note: string };
+
+/** The four cost values of ADR-004 §1 on a cost line; they are different values (hard rule 7). */
+export interface CostValues {
+  readonly estimated?: ReceiptAmount;
+  readonly reserved?: ReceiptAmount;
+  readonly metered?: ReceiptAmount;
+  readonly reconciled?: ReceiptAmount;
+}
+
+/** The same two fields on the status answer of `GET /v1/actions/{id}` and of the list (§4.9). */
+export type StatusAdditions = ReceiptAdditions;
+
+export interface ReceiptAdditions {
+  readonly execution_mode?: string;
+  /** `null`, `self_reported`, `observed` or `verified`; only `verified` may be shown as verified. */
+  readonly evidence_level?: string | null;
 }

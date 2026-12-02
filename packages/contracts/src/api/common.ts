@@ -23,6 +23,11 @@ export const OutMicros = z.string().regex(/^(0|[1-9][0-9]*)$/);
 /** Signed, for the one field that can be negative: an overdrawn `available_micros`. */
 export const OutSignedMicros = z.string().regex(/^(0|-?[1-9][0-9]*)$/);
 
+/** An id a provider gives its own requests: lower-case, at most 63 characters. */
+export const ProviderId = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/);
+/** 1–255 printable ASCII characters, no space: the form of an id, so it never needs NFC. */
+export const AsciiId = z.string().regex(/^[\x21-\x7E]{1,255}$/);
+
 export const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -46,15 +51,29 @@ const HIDING = /[\u202a-\u202e\u2066-\u2069\u{e0000}-\u{e007f}]/u;
  * or hashes the text (spec §4.6, §4.7).
  */
 export const freeText = (max: number) =>
-  z.string().refine(
-    (s) => {
-      if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
-      const text = normalizeText(s);
-      return (
-        Array.from(text).length <= max &&
-        !/\p{Cc}/u.test(text.replace(/[\n\t]/g, "")) &&
-        /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(FILLERS, ""))
-      );
-    },
-    { message: `at most ${String(max)} readable characters after NFC, no control character` },
-  );
+  z
+    .string()
+    .refine(
+      (s) => {
+        // A raw bound first, before anything normalises: NFC of a 10 MB string takes ~150 ms. NFC
+        // composes at most four UTF-16 units into one (U+1F82 is alpha with three combining marks,
+        // checked over every code point) and a character is never fewer than one, so nothing that
+        // fits `max` after NFC is longer than 4 x `max` before it; 8 leaves room. Do not lower the
+        // factor below 4 (free-text.test.ts). Not a `maxLength` of the document: a limit cannot be
+        // added after the freeze.
+        if (s.length > max * 8) return false;
+        if (/\p{Cs}/u.test(s) || HIDING.test(s)) return false;
+        const text = normalizeText(s);
+        return (
+          Array.from(text).length <= max &&
+          !/\p{Cc}/u.test(text.replace(/[\n\t]/g, "")) &&
+          /[\p{L}\p{N}\p{P}\p{S}]/u.test(text.replace(FILLERS, ""))
+        );
+      },
+      { message: `at most ${String(max)} readable characters after NFC, no control character` },
+    )
+    // In the OpenAPI document as a sentence, not as `maxLength`: the count is made after NFC and LF
+    // normalisation, which a JSON Schema cannot say, and a limit cannot be added after the freeze.
+    .meta({
+      description: `At most ${String(max)} characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab.`,
+    });

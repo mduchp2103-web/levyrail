@@ -41,6 +41,39 @@ first-party and no CORS is needed.
   no `BYPASSRLS`, no `CREATEROLE`. Its URL is `DATABASE_URL` on `api` and `worker`.
 - If Render Postgres cannot create this split, LEV-005 stops at ADR-003 check 1 and the founder
   decides (reopen ADR-003).
+- **The API refuses to start on a privileged login (issue #514, hard rule 2).** `DATABASE_URL`
+  is typed by hand on Render; the owner's "Internal Database URL" would make the API the table
+  owner and row-level security would not apply. In `staging` and `production`, `main()` opens the
+  app pool's first connection **before** the port and before any route, and reads, for both
+  `session_user` and `current_user`, from `pg_roles` and `pg_class` (readable by any role):
+  `rolsuper`, `rolbypassrls`, and whether the role is a member (`pg_has_role(..., 'MEMBER')`, which
+  includes owning, with or without INHERIT) of the owner of any table of schema `public`, and
+  whether it is a member of any role that is a superuser or has BYPASSRLS (it could `SET ROLE`
+  into it). Any `true` stops the process with
+  a fixed message: `database role check failed: DATABASE_URL must be the runtime login (not a
+superuser, not BYPASSRLS, not the table owner or a member of it or of a privileged role)`;
+  no message holds a host, a
+  user name, a password or the URL, the pools are closed and no port is opened. If the check
+  **cannot run** (the database is away or does not answer within 3 s), the process still starts,
+  so `/health` answers (liveness, §1.6; the behaviour of `main.test.ts` "the database being
+  away"), but `/v1/*` and `/public/*` answer `503 service_unavailable` with `Retry-After: 5` and
+  touch no database until a retry (every 5 s) completes the check; a retry that finds a
+  privileged login logs the fixed refusal line, closes the server and the pools, and exits with
+  code 1. Nothing is ever served on a login that was not checked.
+  When `DATABASE_URL_AUTH` is set the auth pool's login gets the same tests; when it
+  is not, the auth pool shares the login already checked. In `development` the check does not run
+  (the tests and the local database use a superuser). It does not replace `rls-smoke` (release
+  check 2), which also checks grants and policies. The worker half (`apps/worker`, C1) is the
+  same tests on its pool; the function may move to `packages/db` when C1 takes it.
+  Tests (`apps/api/test/role-guard.pg.test.ts`, real PostgreSQL, roles created with `CREATE ROLE`
+  in the test database): in `production` a superuser login, a BYPASSRLS login, the owner login and
+  a login that is a member of the owner (also without INHERIT), a login that is a member of a
+  BYPASSRLS or superuser role, and a plain login whose URL sets such a role (`options=-c role=`)
+  each refuse with the fixed message (no URL, host or
+  password in it, port never opened, pools closed); `levyrail_runtime` (member of `levyrail_app`
+  only) starts; the same superuser login starts in `development`; a catalog query that fails or hangs leaves `/v1/*` and `/public/*` at 503 while
+  `/health` answers, the gate opens when a retry succeeds, and a late refusal calls the exit
+  callback once; a privileged `DATABASE_URL_AUTH` refuses while the app URL is fine; two tenants, one runtime login: it still sees only its own rows after start-up.
 
 ### 1.4 Environment variables
 
@@ -95,10 +128,18 @@ directly into Render; the agents never see them. `render.yaml` lists the variabl
 
 - `api`: `GET /health` → `200 {"status":"ok"}` without touching the database (liveness); a new
   `GET /ready` → `200` only when a `select 1` as the runtime role succeeds within 2 s and the
-  latest migration hash equals the build's last migration (readiness; Render health check path).
+  database's latest migration is the build's last migration **or a later one whose history
+  contains the build's last migration** (readiness; Render health check path). "Later" makes a rollback to an older SHA possible after a
+  migration has run (issue #273): migrations are forward-only and must stay compatible with the
+  previous release (expand first, contract in a later release). A database that is behind the
+  build, or at the same point with another hash, is not ready; so is one that is later but lacks
+  the build's migration (another history, issue #292), and one whose history cannot be read.
+  The answer's header
+  `Levyrail-Schema` is `current` or `ahead`.
   The runtime role reads it through a SECURITY DEFINER function `levyrail_schema_version()`
   (owner-defined, `EXECUTE` granted to `levyrail_app`) that returns only the newest migration's
-  hash and time; the role gets no other access to the `drizzle` schema. Tests: readiness succeeds
+  hash and time, and `levyrail_schema_has(hash)`, which says whether a given migration hash was
+  applied; the role gets no other access to the `drizzle` schema. Tests: readiness succeeds
   as the runtime role, fails on a mismatched hash, and the runtime role cannot run DDL (`CREATE
 TABLE`, `ALTER`, `DROP` → permission denied).
 - `worker`: no HTTP port. It writes a heartbeat (`worker_heartbeats`: worker id, release SHA,

@@ -1,0 +1,289 @@
+import type { RuntimeEnv } from "@levyrail/contracts";
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** A configuration mistake of the sign-in settings. Names the variable, never its value. */
+export class AuthConfigError extends Error {
+  override readonly name = "AuthConfigError";
+}
+
+export interface SignInConfig {
+  /**
+   * The auth pool's URL (a login role that is a member of `levyrail_auth` only). `null` only in
+   * development: the pool then uses `DATABASE_URL` and sets the role itself.
+   */
+  readonly authDatabaseUrl: string | null;
+  /** The dashboard origin, e.g. `https://app.levyrail.com`: scheme and host, no path. */
+  readonly appOrigin: string;
+  /**
+   * `outbox` (ADR-005 §8 item 1): nothing is sent; the end-to-end test reads the message through
+   * a route that needs `e2eSecret`. Never in production.
+   */
+  readonly email:
+    | { readonly provider: "fake" | "console" }
+    | { readonly provider: "outbox"; readonly e2eSecret: string };
+  readonly humanCheck:
+    | { readonly kind: "fake" }
+    | { readonly kind: "turnstile"; readonly secret: string; readonly hostname: string };
+  /** `LEVYRAIL_SIGNUPS_PER_IP_DAY` (ADR-005 §2.2, default 5): new accounts one IP may create per UTC day. */
+  readonly signupsPerIpDay: number;
+  /**
+   * `LEVYRAIL_FREE_BUDGET_MICROS` (ADR-005 §2.2, default 5 000 000 = 5 USD): the limit of the sample
+   * budget, in micro-units. A bigint: money is never a JS number (hard rule 1).
+   */
+  readonly freeBudgetMicros: bigint;
+}
+
+/**
+ * Everything the sign-in, session and rate-limit code reads from the environment (ADR-005 §2.13,
+ * §7; ADR-005a). Read once at start-up; a mistake refuses the start before any port is opened.
+ */
+export interface AuthConfig {
+  readonly sessionSecret: string;
+  readonly ipHashKey: string;
+  readonly trustedProxyHops: number;
+  /**
+   * `null` when `LEVYRAIL_SIGNUPS_ENABLED=false` (docs/lev-005/deploy-spec.md §9): the magic-link
+   * request answers 503, no e-mail provider, human check, origin or auth pool is needed. Sessions
+   * and rate limits stay live.
+   */
+  readonly signIn: SignInConfig | null;
+  readonly limits: {
+    readonly ipPerMinute: number;
+    readonly publicIpPerMinute: number;
+    /** `LEVYRAIL_RL_KEY_PER_MIN` (ADR-005 §2.5): requests per API key or per session. */
+    readonly keyPerMinute: number;
+    readonly magicLinkIpPerHour: number;
+    /** `LEVYRAIL_RL_VERIFY_IP_PER_HOUR` (ADR-005 §2.5, default 30): sign-in verifications per client per hour. */
+    readonly verifyIpPerHour: number;
+    /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org. */
+    readonly maxLiveKeys: number;
+  };
+}
+
+const secret = (env: Env, name: string): string => {
+  const v = env[name];
+  if (v === undefined || Buffer.byteLength(v, "utf8") < 32)
+    throw new AuthConfigError(`${name} must be set to at least 32 bytes`);
+  return v;
+};
+
+function int(env: Env, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined) return fallback;
+  if (!/^[0-9]{1,6}$/.test(raw)) throw new AuthConfigError(`${name} must be an integer`);
+  const n = Number(raw);
+  if (n < min || n > max)
+    throw new AuthConfigError(`${name} must be between ${String(min)} and ${String(max)}`);
+  return n;
+}
+
+/** A positive whole amount of micro-units, as a bigint (hard rule 1: money is never a `number`). */
+function micros(env: Env, name: string, fallback: bigint, max: bigint): bigint {
+  const raw = env[name];
+  if (raw === undefined) return fallback;
+  if (!/^[0-9]{1,18}$/.test(raw))
+    throw new AuthConfigError(`${name} must be a whole number of micro-units`);
+  const n = BigInt(raw);
+  if (n < 1n || n > max)
+    throw new AuthConfigError(`${name} must be between 1 and ${max.toString()}`);
+  return n;
+}
+
+function appOrigin(env: Env, mode: RuntimeEnv): string {
+  const raw = env.LEVYRAIL_APP_ORIGIN;
+  let url: URL | null;
+  try {
+    url = raw === undefined ? null : new URL(raw);
+  } catch {
+    url = null;
+  }
+  // The origin exactly as a browser writes it: no path, query, fragment, userinfo, trailing slash.
+  if (url === null || url.origin !== raw)
+    throw new AuthConfigError(
+      "LEVYRAIL_APP_ORIGIN must be an origin such as https://app.example.com",
+    );
+  // The session cookie is `Secure`: outside development the dashboard is served over https only.
+  if (url.protocol !== "https:" && !(mode === "development" && url.protocol === "http:"))
+    throw new AuthConfigError("LEVYRAIL_APP_ORIGIN must be https");
+  return raw;
+}
+
+/** The login role a connection URL names, or null when it is not a PostgreSQL URL with one. */
+function urlUser(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return null;
+    // pg also takes the role as a `user` parameter: the last one given wins over the userinfo,
+    // and an empty one falls back to it. Read here exactly as pg-connection-string reads it.
+    const user = url.searchParams.getAll("user").at(-1) || decodeURIComponent(url.username);
+    return user === "" ? null : user;
+  } catch {
+    return null;
+  }
+}
+
+/** An `options` parameter as pg sees it: the key is percent-decoded before it is compared. */
+function hasOptions(raw: string): boolean {
+  try {
+    return new URL(raw).searchParams.has("options");
+  } catch {
+    return false;
+  }
+}
+
+function authDatabaseUrl(env: Env, mode: RuntimeEnv, databaseUrl: string): string | null {
+  const raw = env.DATABASE_URL_AUTH;
+  const unset = raw === undefined || raw === "";
+  if (mode === "development" && (unset || raw === databaseUrl)) {
+    // One URL: the pool sets the role through `options`, which an `options` in the URL would
+    // silently replace (pg merges the parsed URL over the explicit settings).
+    if (/[?&]options=/i.test(databaseUrl) || hasOptions(databaseUrl))
+      throw new AuthConfigError(
+        "DATABASE_URL must not carry options when DATABASE_URL_AUTH is not set",
+      );
+    return null;
+  }
+  if (unset) throw new AuthConfigError("DATABASE_URL_AUTH is required");
+  const user = urlUser(raw);
+  if (user === null)
+    throw new AuthConfigError("DATABASE_URL_AUTH must be a postgres:// URL that names a role");
+  // ADR-005a: the sign-in functions run as another login role. Compared by role, not as text:
+  // the same role spelled `postgresql://`, with a port or a parameter is still the same role.
+  const runtimeUser = urlUser(databaseUrl);
+  // A role that cannot be read cannot be compared: pg would take it from PGUSER or the system.
+  if (runtimeUser === null)
+    throw new AuthConfigError("DATABASE_URL must name its role when DATABASE_URL_AUTH is set");
+  if (raw === databaseUrl || user === runtimeUser)
+    throw new AuthConfigError("DATABASE_URL_AUTH must name another role than DATABASE_URL");
+  return raw;
+}
+
+/**
+ * The secret of the outbox route (ADR-005 §8 item 1). Its own value: whoever holds it reads
+ * sign-in links, so a leak of it must not also open sessions or reverse the IP hashes.
+ */
+function e2eSecret(env: Env): string {
+  const value = env.LEVYRAIL_E2E_SECRET;
+  if (value === undefined || Buffer.byteLength(value, "utf8") < 32)
+    throw new AuthConfigError(
+      "LEVYRAIL_E2E_SECRET must be set to at least 32 bytes with LEVYRAIL_EMAIL_PROVIDER=outbox",
+    );
+  if (value === env.LEVYRAIL_SESSION_SECRET || value === env.LEVYRAIL_IP_HASH_KEY)
+    throw new AuthConfigError(
+      "LEVYRAIL_E2E_SECRET must differ from LEVYRAIL_SESSION_SECRET and LEVYRAIL_IP_HASH_KEY",
+    );
+  return value;
+}
+
+/**
+ * Where the `fake` e-mail sender and the `fake` human check may run (ADR-005 §8 item 2). Named,
+ * not "everything but production": an environment added later gets no fake until it is listed.
+ */
+const FAKES_ALLOWED: readonly RuntimeEnv[] = ["development", "staging"];
+
+function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig | null {
+  const enabled = env.LEVYRAIL_SIGNUPS_ENABLED ?? "true";
+  if (enabled !== "true" && enabled !== "false")
+    throw new AuthConfigError("LEVYRAIL_SIGNUPS_ENABLED must be true or false");
+
+  const check = env.LEVYRAIL_HUMAN_CHECK ?? "turnstile";
+  if (check !== "fake" && check !== "turnstile")
+    throw new AuthConfigError("LEVYRAIL_HUMAN_CHECK must be turnstile or fake");
+  // ADR-005 §8 item 2: the end-to-end test on staging cannot solve a real challenge.
+  if (check === "fake" && !FAKES_ALLOWED.includes(mode))
+    throw new AuthConfigError(
+      "LEVYRAIL_HUMAN_CHECK=fake is allowed only in development and staging",
+    );
+  // Before the switch: a fake check in production is refused whatever the switch says.
+  if (enabled === "false") return null;
+
+  const provider = env.LEVYRAIL_EMAIL_PROVIDER;
+  if (provider !== "fake" && provider !== "console" && provider !== "outbox")
+    throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER must be set to a known provider");
+  // ADR-005 §2.13, §8 item 2 and deploy-spec §4: `console` prints sign-in links into the log and
+  // is a development tool; `fake` sends nothing and may also run on staging. Until a real
+  // provider exists, production sets LEVYRAIL_SIGNUPS_ENABLED=false. (`outbox` in production was
+  // refused in loadAuthConfig, whatever the sign-ups switch says.)
+  if (provider === "console" && mode !== "development")
+    throw new AuthConfigError(
+      "LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
+    );
+  if (provider === "fake" && !FAKES_ALLOWED.includes(mode))
+    throw new AuthConfigError(
+      "LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development and staging (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
+    );
+
+  const origin = appOrigin(env, mode);
+  const humanCheck: SignInConfig["humanCheck"] =
+    check === "fake"
+      ? { kind: "fake" }
+      : {
+          kind: "turnstile",
+          secret: secret(env, "LEVYRAIL_TURNSTILE_SECRET"),
+          hostname: new URL(origin).hostname,
+        };
+
+  return {
+    authDatabaseUrl: authDatabaseUrl(env, mode, databaseUrl),
+    appOrigin: origin,
+    email: provider === "outbox" ? { provider, e2eSecret: e2eSecret(env) } : { provider },
+    humanCheck,
+    signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
+    freeBudgetMicros: micros(
+      env,
+      "LEVYRAIL_FREE_BUDGET_MICROS",
+      5_000_000n,
+      1_000_000_000_000_000n,
+    ),
+  };
+}
+
+/**
+ * Reads and checks the sign-in settings. `mode` is the checked `LEVYRAIL_ENV`.
+ *
+ * Refused:
+ * - any environment: a missing or short `LEVYRAIL_SESSION_SECRET` / `LEVYRAIL_IP_HASH_KEY`; the
+ *   two being the same value (one leak must not open both); a bad limit;
+ * - outside development: `LEVYRAIL_TRUSTED_PROXY_HOPS` not set (behind a proxy the default 0
+ *   would count every client as the proxy: one shared limit; the operator states it);
+ * - with sign-in enabled (the default): a bad origin; a missing or short Turnstile secret; and
+ *   outside development the `console` e-mail sender and a `DATABASE_URL_AUTH` that is missing or
+ *   names the role of `DATABASE_URL` (ADR-005a); in production the `fake` e-mail sender and the
+ *   `fake` human check (ADR-005 §8 item 2: both may run on staging);
+ * - also with sign-ups off (ADR-005 §8 item 1): the `outbox` sender in production, or anywhere
+ *   without a `LEVYRAIL_E2E_SECRET` of 32 bytes that differs from the two secrets above; and in
+ *   production `LEVYRAIL_E2E_SECRET` present at all, also empty.
+ */
+export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string): AuthConfig {
+  const sessionSecret = secret(env, "LEVYRAIL_SESSION_SECRET");
+  const ipHashKey = secret(env, "LEVYRAIL_IP_HASH_KEY");
+  if (sessionSecret === ipHashKey)
+    throw new AuthConfigError("LEVYRAIL_IP_HASH_KEY must differ from LEVYRAIL_SESSION_SECRET");
+  // Whatever the sign-ups switch says (a variable copied from staging): production has no
+  // outbox and no key to one, and an outbox anywhere has its secret.
+  if (mode === "production" && env.LEVYRAIL_E2E_SECRET !== undefined)
+    throw new AuthConfigError("LEVYRAIL_E2E_SECRET must not be set in production");
+  if (env.LEVYRAIL_EMAIL_PROVIDER === "outbox") {
+    if (mode === "production")
+      throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER=outbox is not allowed in production");
+    e2eSecret(env);
+  }
+  if (mode !== "development" && env.LEVYRAIL_TRUSTED_PROXY_HOPS === undefined)
+    throw new AuthConfigError("LEVYRAIL_TRUSTED_PROXY_HOPS must be set (0 when no proxy)");
+
+  return {
+    sessionSecret,
+    ipHashKey,
+    trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
+    signIn: signIn(env, mode, databaseUrl),
+    limits: {
+      ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),
+      publicIpPerMinute: int(env, "LEVYRAIL_RL_PUBLIC_IP_PER_MIN", 60, 1, 100_000),
+      keyPerMinute: int(env, "LEVYRAIL_RL_KEY_PER_MIN", 60, 1, 100_000),
+      magicLinkIpPerHour: int(env, "LEVYRAIL_RL_MAGIC_IP_PER_HOUR", 10, 1, 100_000),
+      verifyIpPerHour: int(env, "LEVYRAIL_RL_VERIFY_IP_PER_HOUR", 30, 1, 100_000),
+      maxLiveKeys: int(env, "LEVYRAIL_FREE_MAX_KEYS", 10, 1, 1000),
+    },
+  };
+}

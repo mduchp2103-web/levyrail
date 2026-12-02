@@ -1,11 +1,31 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App.js";
+import type { ApiClient } from "./api.js";
+import { Root } from "./Root.js";
+
+/**
+ * In development only, VITE_LEVYRAIL_FAKE_API=1 answers every request from sample data in
+ * memory. `import.meta.env.DEV` is false in a production build, so the import below is removed
+ * from the bundle and the fake can never be switched on there.
+ */
+async function devFake(): Promise<{ client: ApiClient; notice: string } | undefined> {
+  if (!import.meta.env.DEV || import.meta.env.VITE_LEVYRAIL_FAKE_API !== "1") return undefined;
+  const { createFakeClient, FAKE_NOTICE } = await import("./dev/fake-client.js");
+  return { client: createFakeClient(), notice: FAKE_NOTICE };
+}
 
 const root = document.getElementById("root");
 if (root !== null)
-  createRoot(root).render(
-    <StrictMode>
-      <App />
-    </StrictMode>,
+  devFake().then(
+    (fake) => {
+      createRoot(root).render(
+        <StrictMode>
+          <Root {...(fake ?? {})} />
+        </StrictMode>,
+      );
+    },
+    (err: unknown) => {
+      root.textContent = "The development fake failed to load.";
+      console.error(err);
+    },
   );

@@ -1,5 +1,6 @@
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   date,
   index,
@@ -12,6 +13,7 @@ import {
   unique,
   uuid,
   check,
+  foreignKey,
   customType,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
@@ -1142,7 +1144,20 @@ export const API_KEY_SCOPES = [
   "actions:write",
   "actions:read",
   "approvals:decide",
+  // Policy and kill switch (ADR-008 §2.1, §2.5).
+  "policies:write",
+  "kill_switch:write",
 ] as const;
+/**
+ * Scopes only a person's key may hold (`user_id` set): deciding an approval (ADR-001 §10),
+ * writing a policy and setting a kill switch (ADR-008). An agent must not approve its own
+ * action, rewrite its own policy or clear its own switch.
+ */
+export const PERSON_ONLY_SCOPES = [
+  "approvals:decide",
+  "policies:write",
+  "kill_switch:write",
+] as const satisfies readonly (typeof API_KEY_SCOPES)[number][];
 export const API_KEY_EVENT_KINDS = ["revoked"] as const;
 
 /**
@@ -1166,12 +1181,29 @@ export const apiKeys = pgTable(
     agentId: uuid("agent_id").references((): AnyPgColumn => actionAgents.id),
     /** Human keys: the person who decides approvals (F06). */
     userId: uuid("user_id").references((): AnyPgColumn => users.id),
+    /** The person who created the key (ADR-005 §2.9). Null for script-made and older keys. */
+    createdByUserId: uuid("created_by_user_id").references((): AnyPgColumn => users.id),
+    /** The person who revoked it. Null while live, and for a revocation with no person. */
+    revokedByUserId: uuid("revoked_by_user_id").references((): AnyPgColumn => users.id),
   },
   (t) => [
+    check(
+      "api_keys_revoker_needs_revocation",
+      sql`${t.revokedByUserId} IS NULL OR ${t.revokedAt} IS NOT NULL`,
+    ),
     check("api_keys_one_principal", sql`${t.agentId} IS NULL OR ${t.userId} IS NULL`),
     check(
       "api_keys_decide_needs_user",
       sql`NOT ('approvals:decide' = ANY(${t.scopes})) OR ${t.userId} IS NOT NULL`,
+    ),
+    check(
+      "api_keys_person_scopes_need_user",
+      // approvals:decide has its own, older check (api_keys_decide_needs_user).
+      sql`NOT (${t.scopes} && ARRAY[${sql.raw(
+        PERSON_ONLY_SCOPES.filter((s) => s !== "approvals:decide")
+          .map((s) => `'${s}'`)
+          .join(", "),
+      )}]::text[]) OR ${t.userId} IS NOT NULL`,
     ),
     check("api_keys_prefix_format", sql`${t.prefix} ~ '^lr_(test|live)_[0-9a-z]{8}$'`),
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),
@@ -1406,6 +1438,10 @@ export const EXECUTION_STATUSES = [
   "UNKNOWN",
 ] as const;
 export const VERIFICATION_STATUSES = ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"] as const;
+export const POLICY_DECISIONS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;
+export const KILL_SWITCH_SCOPES = ["global", "org", "api_key"] as const;
+export const KILL_SWITCH_STATES = ["on", "off"] as const;
+export const KILL_SWITCH_ACTOR_KINDS = ["user", "operator"] as const;
 export const ACTION_EVENT_AXES = ["authorization", "execution", "verification"] as const;
 export const ACTOR_KINDS = ["agent", "user", "system"] as const;
 export const JOB_KINDS = ["dispatch", "reconcile", "verify"] as const;
@@ -1625,6 +1661,155 @@ export const authEvents = pgTable(
   ],
 );
 
+/**
+ * The current policy version of each org: the counter `stamp_policy()` increments under its row
+ * lock, and what a new action's `policy_version` must equal. No runtime role has a grant, so no
+ * tenant can hold that lock (an advisory lock could be taken by anyone, as 0027 learned).
+ */
+export const policyHeads = pgTable(
+  "policy_heads",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    version: integer("version").notNull(),
+  },
+  (t) => [check("policy_heads_version_positive", sql`${t.version} >= 1`)],
+);
+
+/**
+ * One policy document per org, in immutable versions (ADR-008 §2.1). The database assigns the
+ * version; a tenant writes only its own org's policy (an agency reads its clients' and writes
+ * none); rows are never changed.
+ */
+export const policies = pgTable(
+  "policies",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** Assigned by the database: 1, 2, … per org. A supplied value is ignored. */
+    version: integer("version").notNull().default(0),
+    document: jsonb("document").notNull(),
+    /** Hex SHA-256 of the canonical (RFC 8785) document, computed by the server code. */
+    documentHash: text("document_hash").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("policies_org_id_version_key").on(t.orgId, t.version),
+    check("policies_version_positive", sql`${t.version} >= 1`),
+    check("policies_document_object", sql`jsonb_typeof(${t.document}) = 'object'`),
+    // Backstop only: the 64 KiB limit on the canonical form is checked in code.
+    check("policies_document_size", sql`pg_column_size(${t.document}) <= 131072`),
+    hexSha256Check("policies", t.documentHash, "document_hash"),
+  ],
+);
+
+/**
+ * A short note kept for ever in an append-only row: `kill_switch_note_ok()` of migration 0037
+ * (not blank once whitespace, control and invisible characters are removed; bounded; no API key
+ * and no long token, issue #298). One rule for both columns and for the setters.
+ */
+const killSwitchNote = (col: AnyPgColumn, name: string, max: number) =>
+  check(
+    `kill_switches_${name}_note`,
+    sql`${col} IS NULL OR kill_switch_note_ok(${col}, ${sql.raw(String(max))})`,
+  );
+
+/**
+ * Every change of a kill switch (ADR-008 §2.5), append-only: the state of a switch is its latest
+ * row by `seq`. No runtime role inserts: rows are written by `set_kill_switch()` (a user of the
+ * session's org) and `set_global_kill_switch()` (the operator) only. A tenant reads the `org`
+ * and `api_key` rows of the orgs it can see, never a `global` row, and never the column `seq`:
+ * it is one counter for the whole table, so its gaps would count other orgs' and the operator's
+ * changes. A tenant session selects the other columns by name and orders by `occurred_at`.
+ */
+export const killSwitches = pgTable(
+  "kill_switches",
+  {
+    id: pk(),
+    seq: bigint("seq", { mode: "bigint" }).generatedAlwaysAsIdentity().unique(),
+    scope: text("scope").notNull(),
+    /** Null only for `global`. */
+    orgId: uuid("org_id").references(() => organizations.id),
+    /** Set only for `api_key`: a key of exactly `org_id`. */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    state: text("state").notNull(),
+    actorKind: text("actor_kind").notNull(),
+    /** A user of exactly `org_id` (not of its agency). */
+    actorUserId: uuid("actor_user_id").references(() => users.id),
+    /** Who the operator was; never shown to a tenant. */
+    actorLabel: text("actor_label"),
+    reason: text("reason").notNull(),
+    /** The database clock at the insert, whatever the caller supplied. */
+    occurredAt: tstz("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [
+    oneOf("kill_switches", t.scope, "scope", KILL_SWITCH_SCOPES),
+    oneOf("kill_switches", t.state, "state", KILL_SWITCH_STATES),
+    oneOf("kill_switches", t.actorKind, "actor_kind", KILL_SWITCH_ACTOR_KINDS),
+    check(
+      "kill_switches_scope_shape",
+      sql`CASE ${t.scope}
+        WHEN 'global' THEN num_nonnulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'operator'
+        WHEN 'org' THEN ${t.orgId} IS NOT NULL AND ${t.apiKeyId} IS NULL AND ${t.actorKind} = 'user'
+        WHEN 'api_key' THEN num_nulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'user'
+        ELSE false END`,
+    ),
+    check(
+      "kill_switches_actor_shape",
+      sql`CASE ${t.actorKind}
+        WHEN 'user' THEN ${t.actorUserId} IS NOT NULL AND ${t.actorLabel} IS NULL
+        WHEN 'operator' THEN ${t.actorUserId} IS NULL AND ${t.actorLabel} IS NOT NULL
+        ELSE false END`,
+    ),
+    killSwitchNote(t.reason, "reason", 500),
+    killSwitchNote(t.actorLabel, "actor_label", 200),
+    index("kill_switches_switch_seq_idx").on(t.scope, t.orgId, t.apiKeyId, t.seq),
+  ],
+);
+
+/**
+ * The hold rows of the kill switch (ADR-008 §2.5 as amended 30/11 and 1/12): `global`, and
+ * `org:<uuid>` per org, created on first use. A setter locks its row FOR UPDATE to commit; a
+ * guarded insert keeps `global`, then its org's row, FOR SHARE. Each has a gate row in
+ * `kill_switch_gates`. No runtime role has any privilege here, so no session outside the
+ * owner's functions can take, hold or see these locks. Rows are never changed or removed.
+ */
+export const killSwitchLocks = pgTable(
+  "kill_switch_locks",
+  { scopeKey: text("scope_key").primaryKey() },
+  (t) => [
+    check(
+      "kill_switch_locks_scope_key_format",
+      sql`${t.scopeKey} = 'global' OR ${t.scopeKey} ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'`,
+    ),
+  ],
+);
+
+/**
+ * The gate rows of the kill switch, one per hold row of `kill_switch_locks` (migration 0039).
+ * PostgreSQL grants a new FOR SHARE while a FOR UPDATE is waiting, so with the hold row alone
+ * a setter could be starved. A setter locks its gate FOR UPDATE and keeps it to commit; a
+ * guarded insert locks the gate FOR UPDATE and releases it at once, so it queues behind a
+ * waiting setter. Same rules as the hold rows: no privilege for any runtime role, never
+ * changed or removed.
+ */
+export const killSwitchGates = pgTable(
+  "kill_switch_gates",
+  { scopeKey: text("scope_key").primaryKey() },
+  (t) => [
+    check(
+      "kill_switch_gates_scope_key_format",
+      sql`${t.scopeKey} = 'global' OR ${t.scopeKey} ~ '^org:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'`,
+    ),
+  ],
+);
+
 export const cmsSites = pgTable(
   "cms_sites",
   {
@@ -1725,6 +1910,12 @@ export const actions = pgTable(
     agentId: uuid("agent_id")
       .notNull()
       .references(() => actionAgents.id),
+    /**
+     * The API key that proposed the action, set from the credential (ADR-008 §2.5): what the
+     * `api_key` kill switch covers. A key of this org; immutable. Null on older rows, which
+     * only the `org` and `global` switches cover.
+     */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
     idempotencyKey: text("idempotency_key").notNull(),
     fingerprint: text("fingerprint").notNull(),
     /** Shape of the target binding, not an adapter name (ADR-006 §2.7). */
@@ -1733,6 +1924,27 @@ export const actions = pgTable(
     executionMode: text("execution_mode").notNull().default("managed"),
     /** Derived by the event trigger only (ADR-007 §2.8); null until there is evidence. */
     evidenceLevel: text("evidence_level"),
+    /**
+     * The policy version that decided this action, and its decision (ADR-008 §2.2). Set at
+     * insert, never changed. No policy → null version and REQUIRE_APPROVAL.
+     */
+    policyVersion: integer("policy_version"),
+    policyDecision: text("policy_decision").notNull().default("REQUIRE_APPROVAL"),
+    /**
+     * The ids of the rules that matched at propose, in the order the evaluation returned them
+     * (ADR-008 §2.2, amended 1/12 for issue #526). Set at insert, never changed; empty for a row
+     * from before the column, and when no rule matched.
+     */
+    policyMatchedRules: text("policy_matched_rules")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /**
+     * The checks of the adapter's verification plan for the approved snapshot (LEV-013 §5a), in
+     * order. Set at insert, never changed. Empty: this action cannot be verified. Null: the
+     * rule of 0015 (the two WordPress checks), which is every row from before this column.
+     */
+    plannedChecks: text("planned_checks").array(),
     // The four CMS columns are set for `cms_post` and null for `generic`.
     siteId: uuid("site_id").references(() => cmsSites.id),
     postId: text("post_id"),
@@ -1755,6 +1967,43 @@ export const actions = pgTable(
     oneOf("actions", t.targetKind, "target_kind", TARGET_KINDS),
     oneOf("actions", t.executionMode, "execution_mode", EXECUTION_MODES),
     oneOf("actions", t.evidenceLevel, "evidence_level", EVIDENCE_LEVELS),
+    oneOf("actions", t.policyDecision, "policy_decision", POLICY_DECISIONS),
+    // At most 8 names, each a check name (ADR-006 §2.6), no NULL element. Duplicates are
+    // refused by the insert trigger (a CHECK cannot count distinct elements).
+    check(
+      "actions_planned_checks_valid",
+      sql`${t.plannedChecks} IS NULL OR (cardinality(${t.plannedChecks}) <= 8
+        AND array_position(${t.plannedChecks}, NULL) IS NULL
+        AND strpos(array_to_string(${t.plannedChecks}, '|'), ',') = 0
+        AND (cardinality(${t.plannedChecks}) = 0
+          OR array_to_string(${t.plannedChecks}, ',') ~ '^[a-z][a-z0-9_]{0,63}(,[a-z][a-z0-9_]{0,63})*$'))`,
+    ),
+    // At most 100 ids (a document has at most 100 rules), each a rule id (api/receipt.ts), no NULL
+    // element, no comma inside an id. Same shape check as planned_checks.
+    check(
+      "actions_policy_matched_rules_valid",
+      sql`cardinality(${t.policyMatchedRules}) <= 100
+        AND array_position(${t.policyMatchedRules}, NULL) IS NULL
+        AND strpos(array_to_string(${t.policyMatchedRules}, '|'), ',') = 0
+        AND (cardinality(${t.policyMatchedRules}) = 0
+          OR array_to_string(${t.policyMatchedRules}, ',') ~ '^[a-z0-9][a-z0-9_-]{0,63}(,[a-z0-9][a-z0-9_-]{0,63})*$')`,
+    ),
+    // No policy decided (null version): no rule matched (receipt contract: version null, no rules).
+    check(
+      "actions_policy_matched_rules_needs_version",
+      sql`${t.policyVersion} IS NOT NULL OR cardinality(${t.policyMatchedRules}) = 0`,
+    ),
+    // An ALLOW or DENY always names the version that produced it.
+    check(
+      "actions_policy_decision_needs_version",
+      sql`${t.policyVersion} IS NOT NULL OR ${t.policyDecision} = 'REQUIRE_APPROVAL'`,
+    ),
+    // The version exists for exactly this org (null version: no policy decided).
+    foreignKey({
+      name: "actions_policy_version_fk",
+      columns: [t.orgId, t.policyVersion],
+      foreignColumns: [policies.orgId, policies.version],
+    }),
     // cms_post: workflow and the four CMS columns all set; generic: the four CMS columns all null.
     check(
       "actions_target_shape",

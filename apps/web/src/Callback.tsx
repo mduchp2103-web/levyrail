@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ApiProblem, type ApiClient } from "./api.js";
 
 export interface SignedIn {
-  readonly user: { readonly id: string; readonly display_name: string; readonly email: string };
+  readonly user: {
+    readonly id: string;
+    readonly display_name: string | null;
+    readonly email: string;
+  };
   readonly org: { readonly id: string; readonly name: string };
   readonly expires_at: string;
 }
@@ -10,12 +14,21 @@ export interface SignedIn {
 const text = (o: unknown, key: string): boolean =>
   typeof o === "object" && o !== null && typeof (o as Record<string, unknown>)[key] === "string";
 
-function isSignedIn(a: unknown): a is SignedIn {
+/** A text, or null: the display name of a user who has none (spec §6.2, #441). */
+const textOrNull = (o: unknown, key: string): boolean =>
+  typeof o === "object" &&
+  o !== null &&
+  ["string", "object"].includes(typeof (o as Record<string, unknown>)[key]) &&
+  ((o as Record<string, unknown>)[key] === null ||
+    typeof (o as Record<string, unknown>)[key] === "string");
+
+/** The session shape of sign-in and of `GET /v1/session` (which adds `locked`). */
+export function isSignedIn(a: unknown): a is SignedIn {
   if (typeof a !== "object" || a === null) return false;
   const { user, org } = a as { user?: unknown; org?: unknown };
   return (
     text(user, "id") &&
-    text(user, "display_name") &&
+    textOrNull(user, "display_name") &&
     text(user, "email") &&
     text(org, "id") &&
     text(org, "name") &&
@@ -62,10 +75,17 @@ export function Callback({
           );
           return;
         }
+        // Only the API's own word makes the link invalid or used. A 429 did not use the token,
+        // and a 5xx or a proxy's page says nothing about it, so neither blames the link.
+        const { code, status } = err.problem;
         setError(
-          err.problem.code === "account_locked"
+          code === "account_locked"
             ? "This account is locked. Contact support."
-            : "This sign-in link is invalid, expired or already used. Please request a new one.",
+            : code === "invalid_token" || code === "validation_failed"
+              ? "This sign-in link is invalid, expired or already used. Please request a new one."
+              : status === 429
+                ? "Too many sign-in attempts right now. Open the link again later: it has not been used."
+                : "Could not finish signing you in. Open the link from your e-mail again, or request a new one.",
         );
       });
   }, [api, onSignedIn]);

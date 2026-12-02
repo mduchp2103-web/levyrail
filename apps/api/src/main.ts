@@ -1,10 +1,14 @@
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import type { Db } from "@levyrail/db";
+import { type Db, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { createApp } from "./app.js";
+import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
+import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
+import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
+import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -67,13 +71,20 @@ export function loadApiConfig(env: Env): ApiConfig {
 
 /** What the entry point prints when it stops: only messages that are fixed and secret-free. */
 export function startupDiagnostic(e: unknown): string {
-  if (e instanceof ApiConfigError || e instanceof StartupError || e instanceof RuntimeEnvError)
+  if (
+    e instanceof ApiConfigError ||
+    e instanceof AuthConfigError ||
+    e instanceof StartupError ||
+    e instanceof RuntimeEnvError ||
+    e instanceof RoleGuardError
+  )
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
 }
 
 /**
- * The bounded pool. An idle connection that fails (database restart, failover) emits `error` on
+ * The bounded pool; every connection pins the session settings before it is handed out
+ * (`createPinnedPool`, issues #374 and #572). An idle connection that fails (database restart, failover) emits `error` on
  * the pool; without a listener Node treats that as an uncaught exception, prints the client
  * object and exits. Here it is one fixed line and the pool replaces the connection.
  */
@@ -83,7 +94,7 @@ export function createPool(
     console.error(line);
   },
 ): pg.Pool {
-  const pool = new pg.Pool({
+  const pool = createPinnedPool({
     connectionString: config.databaseUrl,
     max: config.poolMax,
     // The request budget only answers the client. These end the work in the database too, so a
@@ -98,6 +109,58 @@ export function createPool(
   return pool;
 }
 
+/**
+ * The auth pool (ADR-005a): the sign-in functions are executable only by `levyrail_auth`. Outside
+ * development it connects with its own login role (`DATABASE_URL_AUTH`). In development, where
+ * one URL is used, every connection of this pool sets the role itself, as the tests do. Small:
+ * sign-in is rare.
+ */
+export function createAuthPool(
+  config: ApiConfig,
+  // Only the pool settings: the pool needs none of the sign-up limits (ADR-005a).
+  auth: Omit<SignInConfig, "signupsPerIpDay" | "freeBudgetMicros">,
+  log: (line: string) => void = (line) => {
+    console.error(line);
+  },
+): pg.Pool {
+  const pool = createPinnedPool({
+    connectionString: auth.authDatabaseUrl ?? config.databaseUrl,
+    // Tells the sign-in connections from the tenant pool's in pg_stat_activity.
+    application_name: "levyrail-api-auth",
+    max: 3,
+    statement_timeout: config.requestTimeoutMs,
+    lock_timeout: config.requestTimeoutMs,
+    idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
+    // Development only: one URL, the role is taken per connection before any query runs.
+    ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
+  });
+  pool.on("error", (e: unknown) => {
+    log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
+  });
+  return pool;
+}
+
+/**
+ * The sender of a running server. `loadAuthConfig` decided where each may run: `console` in
+ * development, `fake` in development and staging, `outbox` never in production. `fake` drops the
+ * message; `outbox` keeps it in this process for the end-to-end test (ADR-005 §8 item 1).
+ */
+export function emailSender(
+  email: SignInConfig["email"],
+  print: (line: string) => void = (line) => {
+    console.log(line);
+  },
+): EmailSender {
+  switch (email.provider) {
+    case "outbox":
+      return new OutboxEmailSender();
+    case "console":
+      return consoleEmailSender(print);
+    case "fake":
+      return { send: () => Promise.resolve() };
+  }
+}
+
 export interface RunningApi {
   readonly port: number;
   close(): Promise<void>;
@@ -107,41 +170,130 @@ export interface RunningApi {
  * Process entry. Order: environment check and configuration, then the pool (which connects
  * lazily), then the port. Nothing is opened when the configuration is refused.
  */
-export async function main(env: Env = process.env): Promise<RunningApi> {
+export async function main(
+  env: Env = process.env,
+  // The end of the process after a late refusal of the database login (spec LEV-005 §1.3).
+  options: { exit: (code: number) => void } = { exit: (code) => process.exit(code) },
+): Promise<RunningApi> {
   const config = loadApiConfig(env);
+  // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
+  const runtimeEnv = checkApiStartup(env).env;
+  const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
   const pool = createPool(config);
+  const signIn = auth.signIn;
+  const authPool = signIn === null ? null : createAuthPool(config, signIn);
+  const logger = {
+    // Never the error itself: it may carry a connection string or a row.
+    error: (message: string, e?: unknown) => {
+      console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
+    },
+  };
+  // Outside development the login must be the runtime login, not the owner's (issue #514, spec
+  // LEV-005 §1.3): checked before the app and the port exist. The auth pool shares the login of
+  // the app pool unless it has a URL of its own. A check that cannot run leaves /v1 and /public
+  // closed (the gate) and is retried; a late refusal ends the process.
+  let roleGate: RoleGate | null = null;
+  // Until the server is up, a late refusal has only the pools to close; `close` replaces this.
+  let shutdown: () => Promise<void> = async () => {
+    roleGate?.stop();
+    await Promise.all([pool.end(), authPool?.end()]);
+  };
+  if (runtimeEnv !== "development") {
+    try {
+      roleGate = await startRoleGate(
+        authPool !== null && signIn?.authDatabaseUrl != null ? [pool, authPool] : [pool],
+        {
+          log: (line) => {
+            console.error(line);
+          },
+          onRefused: () => {
+            // Bounded: a close that stalls must not keep a refused process alive.
+            const wait = new Promise<void>((resolve) => setTimeout(resolve, 10_000).unref());
+            void Promise.race([shutdown().catch(() => undefined), wait]).finally(() => {
+              options.exit(1);
+            });
+          },
+        },
+      );
+    } catch (e) {
+      await Promise.all([pool.end(), authPool?.end()]);
+      throw e;
+    }
+  }
   const db = drizzle(pool, { schema }) as unknown as Db;
+  // One outbox per process: the sign-in route sends into it and the end-to-end route reads it.
+  const outbox = signIn?.email.provider === "outbox" ? new OutboxEmailSender() : null;
+  const e2eOutbox =
+    outbox !== null && signIn?.email.provider === "outbox"
+      ? { outbox, secret: signIn.email.e2eSecret }
+      : null;
   const app = createApp({
     db,
     apiKey: { pepper: config.apiKeyPepper },
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
-    logger: {
-      // Never the error itself: it may carry a connection string or a row.
-      error: (message, e) => {
-        console.error(`${message}: ${e instanceof Error ? e.name : "error"}`);
-      },
+    logger,
+    rateLimit: {
+      ipHashKey: auth.ipHashKey,
+      trustedProxyHops: auth.trustedProxyHops,
+      ipPerMinute: auth.limits.ipPerMinute,
+      publicIpPerMinute: auth.limits.publicIpPerMinute,
+      keyPerMinute: auth.limits.keyPerMinute,
+      logger,
     },
+    ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
+    session: { sessionSecret: auth.sessionSecret },
+    ...(e2eOutbox === null ? {} : { e2eOutbox }),
+    maxLiveKeys: auth.limits.maxLiveKeys,
+    auth:
+      signIn === null || authPool === null
+        ? { disabled: true }
+        : {
+            authDb: drizzle(authPool, { schema }) as unknown as Db,
+            limitDb: db,
+            humanCheck:
+              signIn.humanCheck.kind === "fake"
+                ? fakeHumanCheck()
+                : turnstileHumanCheck({
+                    secret: signIn.humanCheck.secret,
+                    hostname: signIn.humanCheck.hostname,
+                  }),
+            emailSender: outbox ?? emailSender(signIn.email),
+            ipHashKey: auth.ipHashKey,
+            appOrigin: signIn.appOrigin,
+            trustedProxyHops: auth.trustedProxyHops,
+            magicLinkIpPerHour: auth.limits.magicLinkIpPerHour,
+            verify: {
+              signupsPerIpDay: signIn.signupsPerIpDay,
+              freeBudgetMicros: signIn.freeBudgetMicros,
+              verifyIpPerHour: auth.limits.verifyIpPerHour,
+            },
+            logger,
+          },
   });
   const server = serve({ fetch: app.fetch, port: config.port });
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);
     server.once("error", reject);
   }).catch(async (e: unknown) => {
-    await pool.end();
+    roleGate?.stop();
+    await Promise.all([pool.end(), authPool?.end()]);
     throw e;
   });
   const address = server.address();
+  const close = async () => {
+    roleGate?.stop();
+    await new Promise<void>((resolve) =>
+      server.close(() => {
+        resolve();
+      }),
+    );
+    await Promise.all([pool.end(), authPool?.end()]);
+  };
+  shutdown = close;
   return {
     port: typeof address === "object" && address !== null ? address.port : config.port,
-    close: async () => {
-      await new Promise<void>((resolve) =>
-        server.close(() => {
-          resolve();
-        }),
-      );
-      await pool.end();
-    },
+    close,
   };
 }
 
