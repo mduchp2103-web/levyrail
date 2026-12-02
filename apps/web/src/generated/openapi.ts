@@ -1380,7 +1380,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1463,7 +1463,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1649,7 +1649,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1845,7 +1845,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie) */
+            /** @description forbidden_scope, account_locked (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2079,7 +2079,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description token_already_issued, idempotency_key_mismatch, action_not_executable or hold_not_startable */
+            /** @description token_already_issued, action_not_executable, hold_expired or budget_blocked */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2360,7 +2360,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2441,7 +2441,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2601,7 +2601,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;

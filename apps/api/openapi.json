@@ -76,7 +76,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "description": "forbidden_scope, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -209,7 +209,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "description": "forbidden_scope, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -749,7 +749,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "description": "forbidden_scope, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -894,7 +894,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie)",
+            "description": "forbidden_scope, account_locked (also csrf_failed, with a cookie)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1257,7 +1257,7 @@
             }
           },
           "409": {
-            "description": "token_already_issued, idempotency_key_mismatch, action_not_executable or hold_not_startable",
+            "description": "token_already_issued, action_not_executable, hold_expired or budget_blocked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1713,7 +1713,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "description": "forbidden_scope, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1835,7 +1835,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "description": "forbidden_scope, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2090,7 +2090,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "description": "forbidden_scope, account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {

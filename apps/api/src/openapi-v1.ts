@@ -460,7 +460,7 @@ const operation = (d: Def): Json => {
         ? d.forbiddenCodes
         : d.credential === "session"
           ? `${write || d.csrfOnRead === true ? "csrf_failed, " : ""}session_required or account_locked`
-          : `forbidden_scope, wrong_principal_kind, account_locked${
+          : `forbidden_scope, ${d.credential === "any" ? "" : "wrong_principal_kind, "}account_locked${
               d.killSwitch === true ? " or kill_switch_active" : ""
             }${cookie && write ? " (also csrf_failed, with a cookie)" : ""}`,
     );
@@ -630,8 +630,7 @@ const DEFS: readonly Def[] = [
       ["200", "Replay: the same token", "ExecutionTokenResponse"],
     ],
     errors: {
-      "409":
-        "token_already_issued, idempotency_key_mismatch, action_not_executable or hold_not_startable",
+      "409": "token_already_issued, action_not_executable, hold_expired or budget_blocked",
     },
   },
   {
