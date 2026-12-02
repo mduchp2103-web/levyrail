@@ -51,11 +51,12 @@ services:
       - key: LEVYRAIL_REQUEST_TIMEOUT_MS
         value: "10000"
       # Free tier, first week (ADR-005 §2.10, B6): lower than the defaults of 100, 10 and 5.
-      # LEVYRAIL_FREE_MAX_KEYS is read by the API (loadAuthConfig). LEVYRAIL_FREE_DAILY_ACTIONS is
-      # DECLARED, NOT ENFORCED yet: nothing in apps/ or packages/ reads it (issue #515, C1).
+      # LEVYRAIL_FREE_MAX_KEYS and LEVYRAIL_FREE_DAILY_ACTIONS are read by the API (loadAuthConfig,
+      # issue #515) and given to the app as `dailyActionLimit`. The propose route takes the quota
+      # with the lock of #289 (C1): until that is on `main` the number is read but nothing counts
+      # against it, and `GET /v1/usage` is not served either.
       # LEVYRAIL_SIGNUPS_PER_IP_DAY is read by the sign-in configuration (C2, #512) only while
-      # LEVYRAIL_SIGNUPS_ENABLED=true; with "false", as below, it has no effect yet. The test of this
-      # file goes red the day the code starts reading LEVYRAIL_FREE_DAILY_ACTIONS.
+      # LEVYRAIL_SIGNUPS_ENABLED=true; with "false", as below, it has no effect yet.
       - key: LEVYRAIL_FREE_DAILY_ACTIONS
         value: "20"
       - key: LEVYRAIL_FREE_MAX_KEYS
