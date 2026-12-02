@@ -10,20 +10,11 @@ import type { CostValues, Exact, ReceiptAmount } from "./planned.js";
 
 type Schemas = components["schemas"];
 /**
- * The status and the receipt as the screens read them. The API is moving from the managed
- * demo's shapes to `ActionStatusV1` / `ActionReceiptV1` (issue #351, api-spec §4.9): a delegated
- * action has no workflow, site or post, and its target is `generic`. These types accept both, so
- * the screens are ready before the OpenAPI document flips; on the flip the aliases become the
- * generated V1 schemas.
+ * The status and the receipt as the API now answers them: the V1 schemas of the OpenAPI document
+ * (issue #351, api-spec §4.9). A delegated action has no workflow, site or post, and its target is
+ * `generic`.
  */
-export type ActionStatus = Omit<
-  Schemas["ActionStatusResponse"],
-  "workflow_id" | "site_id" | "post_id"
-> & {
-  workflow_id: string | null;
-  site_id: string | null;
-  post_id: string | null;
-};
+export type ActionStatus = Schemas["ActionStatusV1"];
 export type ReceiptTarget =
   | { kind?: "cms_post"; site_id: string; post_id: string; draft_version: string }
   | { kind: "generic"; host?: string; url?: string };
@@ -58,18 +49,7 @@ export interface ReceiptApproval {
   approver: { user_id: string; display_name: string | null };
   decided_at: string;
 }
-export type ActionReceipt = Omit<
-  Schemas["ActionReceipt"],
-  "workflow_id" | "target" | "verification" | "cost" | "authorization"
-> & {
-  workflow_id: string | null;
-  authorization: Omit<Schemas["ActionReceipt"]["authorization"], "approval"> & {
-    approval: ReceiptApproval | null;
-  };
-  target: ReceiptTarget;
-  verification: { status: string; results: VerificationResult[] };
-  cost: ReceiptCost;
-};
+export type ActionReceipt = Schemas["ActionReceiptV1"];
 
 /**
  * Whether this page knows how to show the target. The answer is not validated against a schema,

@@ -87,7 +87,12 @@ export function createFakeApi(
     if (action === undefined) throw problem(404, "not_found");
     return action;
   };
-  const set = (action: FakeAction, authorization: string, execution: string, closed: boolean) => {
+  const set = (
+    action: FakeAction,
+    authorization: ActionStatus["status"]["authorization"],
+    execution: ActionStatus["status"]["execution"],
+    closed: boolean,
+  ) => {
     const { status } = action;
     action.status = {
       ...status,
@@ -161,12 +166,28 @@ export function createFakeApi(
         const cms = s.site_id !== null && s.post_id !== null;
         return {
           schema: "levyrail.receipt.v1",
+          receipt_id: `receipt-${s.action_id}`,
           action_id: s.action_id,
           workflow_id: s.workflow_id,
           type: s.type,
+          execution_mode: s.execution_mode,
+          evidence_level: s.evidence_level,
+          // The fake keeps no policy history: what a workspace without a policy version decides.
+          policy: {
+            version: null,
+            decision: "REQUIRE_APPROVAL",
+            matched_rules: [],
+            document_hash: null,
+            reason: "fake: no policy version",
+          },
           target:
             cms && s.site_id !== null && s.post_id !== null
-              ? { site_id: s.site_id, post_id: s.post_id, draft_version: a.draftVersion ?? "1" }
+              ? {
+                  kind: "cms_post",
+                  site_id: s.site_id,
+                  post_id: s.post_id,
+                  draft_version: a.draftVersion ?? "1",
+                }
               : { kind: "generic", ...a.target },
           snapshot: {
             // A CMS action keeps `levyrail.cms_publish.v1`, a generic one is `levyrail.action.v1`
@@ -186,8 +207,14 @@ export function createFakeApi(
             reconciliation_pending: false,
             manual_check_required: s.status.execution === "UNKNOWN",
             attempts: [],
+            report: null,
+            token: null,
           },
-          verification: { status: s.status.verification, results: a.results ?? [] },
+          verification: {
+            status: s.status.verification,
+            planned_checks: [],
+            results: a.results ?? [],
+          },
           cost: a.cost ?? NO_FEE,
           events: a.events ?? [],
         };
