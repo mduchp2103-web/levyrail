@@ -312,8 +312,37 @@ describe("tenant leak — new beta routes", () => {
   it.todo(
     "LEV-006 (ADR-005): session, API key and workspace routes never return another org's keys or members",
   );
-  it.todo("LEV-008: usage and quota routes show only the caller's own org");
   it.todo(
     "LEV-005: GET /v1/actions (list) returns only the caller's client and agent scope, on both sites",
   );
+});
+
+describePg("tenant leak — usage (LEV-008)", () => {
+  const fixture = useApiFixture();
+
+  it("GET /v1/usage counts only the caller's own org: not the other tenant's, and an agency parent sees its own unit, not its client's", async () => {
+    const f = fixture();
+    const usage = async (bearer: string) => {
+      const r = await f.app.request("/v1/usage", {
+        headers: { Authorization: `Bearer ${bearer}` },
+      });
+      expect(r.status).toBe(200);
+      return ((await r.json()) as { actions: { used: number } }).actions.used;
+    };
+    const readA = await f.key(f.A.org, ["actions:read"], { agentId: f.A.agent });
+    const readB = await f.key(f.B.org, ["actions:read"], { agentId: f.B.agent });
+    const readParent = await f.key(f.parentOrg, ["actions:read"], { userId: f.parentUser });
+    const start = [await usage(readA), await usage(readB), await usage(readParent)];
+    expect(start).toEqual([0, 0, 0]);
+
+    await f.prepare("A"); // one action of A (a client of the parent agency)
+    await f.prepare("B"); // one of B
+    const w = await f.open(f.keys.agentA, f.A.site, "second");
+    const { workflow_id } = (await w.json()) as { workflow_id: string };
+    expect(
+      (await f.post("/v1/actions", f.keys.agentA, f.proposalBody(workflow_id), "two")).status,
+    ).toBe(201);
+
+    expect([await usage(readA), await usage(readB), await usage(readParent)]).toEqual([2, 1, 0]);
+  });
 });
