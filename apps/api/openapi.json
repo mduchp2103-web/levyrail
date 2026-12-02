@@ -2323,7 +2323,7 @@
       "get": {
         "operationId": "getUsage",
         "summary": "Actions counted today against the daily quota (spec §6.5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {

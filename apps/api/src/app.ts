@@ -10,6 +10,7 @@ import { problemResponse } from "./problems.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerUsageRoute } from "./routes/usage.js";
 import { registerPolicyRoutes } from "./routes/policy.js";
 import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
@@ -103,6 +104,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
+  registerUsageRoute(app, deps);
   registerPolicyRoutes(app, deps);
   registerKillSwitchRoutes(app, deps);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.

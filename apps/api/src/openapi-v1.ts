@@ -740,7 +740,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/usage",
     id: "getUsage",
-    status: "planned",
+    status: "implemented",
     summary: "Actions counted today against the daily quota (spec §6.5)",
     credential: "any",
     scope: "actions:read",
