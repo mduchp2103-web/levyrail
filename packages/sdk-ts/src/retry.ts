@@ -78,11 +78,12 @@ export function decideRetry(input: RetryInput): RetryDecision {
     input.maxWaitMs > MAX_TIMER_MS
   )
     return { retry: false, reason: "invalid_input" };
-  if (input.retriesDone >= input.maxRetries) return { retry: false, reason: "no_retries_left" };
-  // The one rule that protects against doing something twice (hard rule 5).
+  // The one rule that protects against doing something twice (hard rule 5). It is said first: a
+  // caller who reads "no retries left" would raise `maxRetries`, which cannot make this request safe.
   const verb = method.toUpperCase();
   if (!SAFE_TO_REPEAT.has(verb) && !(verb === "POST" && input.hasIdempotencyKey))
     return { retry: false, reason: "not_safe_to_resend" };
+  if (input.retriesDone >= input.maxRetries) return { retry: false, reason: "no_retries_left" };
 
   if (failure.kind === "problem" && !failure.retryable)
     return { retry: false, reason: "not_retryable" };

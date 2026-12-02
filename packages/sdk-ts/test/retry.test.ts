@@ -77,10 +77,10 @@ describe("what may be sent again", () => {
       retry: false,
       reason: "no_retries_left",
     });
-    // the first rule wins: no retries left is said even for a request that could not be sent
+    // the safety rule is said first: raising `maxRetries` cannot make this request safe to resend
     expect(decide({ method: "POST", retriesDone: 5, failure: network })).toEqual({
       retry: false,
-      reason: "no_retries_left",
+      reason: "not_safe_to_resend",
     });
   });
 });
