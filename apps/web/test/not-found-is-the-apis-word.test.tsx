@@ -14,7 +14,7 @@ const proxy404 = () => Promise.reject(new ApiProblem({ status: 404, code: "unkno
 const api404 = () => Promise.reject(new ApiProblem({ status: 404, code: "not_found" }));
 const NOT_FOUND = /^Not found\./;
 
-describe("'Not found' is shown only for the API's own 404 (hard rule 5: say only what the API said)", () => {
+describe("'Not found' is shown only for the API's own 404 (say only what the API said, cf. hard rule 5)", () => {
   it("action page: the API's 404 is not found; a proxy's 404 is a failure with a retry", async () => {
     const one = render(
       <ActionDetail
