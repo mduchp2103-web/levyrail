@@ -32,6 +32,7 @@ Read the CMS **between two short transactions**, never inside one.
    committed meanwhile; that is the answer), load the workflow and site **again** and require the
    same `siteId`, `postId` and `credentialRef`/`baseUrl` as at prepare (else the proposal is
    refused as `not_found`, nothing written: the workflow or site changed under the proposer),
+   and the kill switch again when the route asks for it (one may have come on during the read),
    then the policy decision, the insert and the events, **exactly as today** (same code, same
    transaction, same `policy_changed` retry). The snapshot and fingerprint are built from the draft
    read in step 2.
@@ -52,18 +53,27 @@ the three steps inside the caller's transaction. The route calls the three steps
 
 ## 4. Tests (Postgres, two tenants, two sites)
 
-1. **A hanging reader holds no connection.** A pool of size 1: with a reader that never answers,
-   a second query on the same pool completes while the proposal is pending (red today: the
-   proposal holds the only connection).
-2. **Tenant B proposes while tenant A's site hangs** (apps/api on real PostgreSQL, a pool smaller
-   than the number of hanging proposals): B's proposal is `201`; A's pending ones end in
-   `cms_unavailable` when the reader gives up.
+1. **A hanging reader holds no connection and no transaction** (`packages/db/test/propose-split.pg.test.ts`,
+   real PostgreSQL): with a reader that never answers, no connection of the database sits
+   `idle in transaction` while the proposal is pending (the old shape holds one; a pool of size 1
+   is not needed to show it). `apps/api/test/propose-cms-read.test.ts` shows the same through the
+   route on PGlite, which has one connection: a reader that needs the database from inside its own
+   call waits for ever when the route's transaction is open, and answers at once now.
+2. **Tenant B proposes while tenant A's reads hang** (db level, real PostgreSQL): B's proposal is
+   made and no connection is held; A's pending ones finish when the site answers. (The route's
+   `cms_unavailable` answer for a reader that fails is covered by the existing route tests; a real
+   PostgreSQL route test with a small pool is not added: the db-level test shows the connection is
+   not held, which is the property.)
 3. **Replay never calls the CMS**, also when the first request committed between prepare and commit
-   (a reader that blocks until the other request has committed: the slower one answers `200` with the
+   (a reader that blocks until both requests are past prepare: the slower one answers with the
    stored action, one action row).
-4. **Changed under the proposer**: the workflow's site (or credential reference) is changed by the
-   owner between read and commit → `404`, no action row, no event.
-5. Every existing propose test (`propose-policy`, `propose-api-key`, `propose-matched-rules`,
+4. **Changed under the proposer**: the credential reference or the base URL of the site, the post
+   of the draft, or the site of the workflow is changed by the owner between read and commit →
+   `not_found`, no action row and no event. (The comparison of the site id itself is redundant with
+   the base URL, which differs between two sites of an org; it is kept as a plain defence.)
+5. **A kill switch turned on during the read** refuses the proposal at the commit
+   (`refuseUnderKillSwitch` is checked again in the commit transaction): nothing is written.
+6. Every existing propose test (`propose-policy`, `propose-api-key`, `propose-matched-rules`,
    `propose-kill-switch`, `apps/api` actions tests) passes **unchanged**; mutation: committing without
    the re-check of step 3 turns test 4 red.
 
