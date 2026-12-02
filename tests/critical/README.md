@@ -18,5 +18,7 @@ Rules:
   a real test when the PR that adds the feature merges. No `it.todo` may remain on 17 Dec 2026.
 - `tenant-leak.test.ts` lists a todo for every route of `apps/api/openapi.json` with a path
   parameter that it does not sweep yet: a new route shows up there by itself.
+- `propose-hung-cms-pool.test.ts` runs `POST /v1/actions` on a pool of two connections with three
+  hanging CMS reads (#602, #323): a slow customer site must hold no connection of the shared pool.
 - Sources: the existing `tests/adversarial/**` (kept unchanged), the "Adversarial cases" in
   Codex's reviews, and the ADRs.
