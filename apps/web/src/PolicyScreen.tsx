@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
 import { PublishPolicy } from "./PublishPolicy.js";
 import type {
@@ -53,6 +52,7 @@ export function PolicyScreen({
     );
   }, [api, now]);
   useEffect(() => {
+    setPublished(null); // a new session or tenant: nothing of the earlier one stays
     void read();
     return () => {
       latest.current++; // an answer that arrives after unmount is dropped
@@ -71,12 +71,17 @@ export function PolicyScreen({
           </button>
         </p>
       )}
-      {state.kind === "ready" && published !== null && (
-        <Published published={published} held={state.value} />
+      {published !== null && (
+        <Published published={published} held={state.kind === "ready" ? state.value : null} />
       )}
       {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
       {publish !== undefined && (
-        <PublishPolicy api={publish} read={read} onPublished={setPublished} />
+        <PublishPolicy
+          api={publish}
+          read={read}
+          onPublished={setPublished}
+          current={state.kind === "ready" ? state.value.version : undefined}
+        />
       )}
     </section>
   );
@@ -183,14 +188,22 @@ function Rule({ rule }: { rule: PolicyRule }) {
 }
 
 /** What the publish answered next to what a read then returned: a difference is never hidden. */
-function Published({ published, held }: { published: PublishedPolicy; held: PolicyVersion }) {
-  const same = held.version === published.version && held.document_hash === published.document_hash;
+function Published({
+  published,
+  held,
+}: {
+  published: PublishedPolicy;
+  held: PolicyVersion | null;
+}) {
   return (
     <p role="status">
       Published: the server answered version {published.version} (hash{" "}
       <code>{published.document_hash}</code>).
-      {!same &&
-        ` The policy read back (${held.version === null ? "no policy" : `version ${held.version}`}) differs from the answer to the publish (version ${published.version}); what is shown below is what the server holds.`}
+      {held === null
+        ? " The policy could not be read back yet."
+        : held.version === published.version && held.document_hash === published.document_hash
+          ? ""
+          : ` The policy read back (${held.version === null ? "no policy" : `version ${held.version}, hash ${held.document_hash}`}) differs from the answer to the publish (version ${published.version}); what is shown below is what the server holds.`}
     </p>
   );
 }

@@ -12,6 +12,9 @@ type Phase =
     }
   | { readonly kind: "unknown" };
 
+const label = (version: number | null | undefined) =>
+  version === null || version === undefined ? "no policy" : `version ${version}`;
+
 const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
@@ -33,21 +36,37 @@ export function PublishPolicy({
   api,
   read,
   onPublished,
+  current,
 }: {
   api: PolicyPublishApi;
   read: () => Promise<boolean>;
-  onPublished: (published: PublishedPolicy) => void;
+  /** `null` when a new send starts: an earlier answer is not read as the new one. */
+  onPublished: (published: PublishedPolicy | null) => void;
+  /** The version the page shows now: a number, `null` for no policy, `undefined` while unread. */
+  current?: number | null | undefined;
 }) {
   const [text, setText] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "edit" });
   const [notice, setNotice] = useState<string | null>(null);
+  // After an unknown outcome: the version shown when the send started, to compare with the read.
+  const [sentFrom, setSentFrom] = useState<number | null | undefined>(undefined);
+  const [afterUnknown, setAfterUnknown] = useState(false);
   const alive = useRef(true);
+  /** Counts sessions: an answer that belongs to an earlier api (tenant switch) is dropped. */
+  const epoch = useRef(0);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
+  useEffect(() => {
+    epoch.current++;
+    setText("");
+    setPhase({ kind: "edit" });
+    setNotice(null);
+    setAfterUnknown(false);
+  }, [api]);
 
   function review() {
     let document: unknown;
@@ -63,17 +82,21 @@ export function PublishPolicy({
 
   async function send(document: unknown) {
     if (phase.kind !== "confirm") return; // one request per confirmation
+    const mine = epoch.current;
     setPhase({ ...phase, kind: "sending" });
+    setSentFrom(current);
+    setAfterUnknown(false);
+    onPublished(null);
     try {
       const published = await api.publishPolicy(document);
-      if (!alive.current) return;
+      if (!alive.current || mine !== epoch.current) return;
       setText("");
       setNotice(null);
       setPhase({ kind: "edit" });
       onPublished(published);
       await read();
     } catch (err) {
-      if (!alive.current) return;
+      if (!alive.current || mine !== epoch.current) return;
       if (!isDefiniteRefusal(err)) {
         setNotice(null);
         setPhase({ kind: "unknown" });
@@ -101,8 +124,11 @@ export function PublishPolicy({
         <button
           type="button"
           onClick={() => {
+            const mine = epoch.current;
             void read().then((ok) => {
-              if (ok && alive.current) setPhase({ kind: "edit" });
+              if (!ok || !alive.current || mine !== epoch.current) return;
+              setAfterUnknown(true);
+              setPhase({ kind: "edit" });
             });
           }}
         >
@@ -126,6 +152,13 @@ export function PublishPolicy({
         />
       </label>
       {notice !== null && <p role="alert">{notice}</p>}
+      {afterUnknown && phase.kind === "edit" && (
+        <p role="status">
+          {current === sentFrom
+            ? `The policy read back is still ${label(current)}: the publish may still land, so read again before sending the same document.`
+            : `The policy read back is now ${label(current)}; it was ${label(sentFrom)} when you sent.`}
+        </p>
+      )}
       {phase.kind === "edit" ? (
         <button type="button" disabled={text.trim() === ""} onClick={review}>
           Review before publishing

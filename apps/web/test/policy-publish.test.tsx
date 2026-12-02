@@ -76,7 +76,7 @@ describe("publishing a policy version (docs/lev-005/screen-policy.md, PR 2)", ()
     review();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(sent).toEqual([]);
-    expect((screen.getByLabelText(/^Policy document/) as HTMLTextAreaElement).value).toBe(TEXT);
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Policy document/).value).toBe(TEXT);
   });
 
   it("text that is not JSON is refused on the page and sends nothing", async () => {
@@ -142,7 +142,7 @@ describe("publishing a policy version (docs/lev-005/screen-policy.md, PR 2)", ()
     await screen.findByText(/^Not published: the document was refused/);
     expect(body()).toContain("an ALLOW rule needs action_type");
     expect(sent).toHaveLength(1);
-    expect((screen.getByLabelText(/^Policy document/) as HTMLTextAreaElement).value).toBe(TEXT);
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Policy document/).value).toBe(TEXT);
   });
 
   it.each([

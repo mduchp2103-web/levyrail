@@ -45,7 +45,7 @@ describe("publishing through the whole app over the fake", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review before publishing" }));
     fireEvent.click(screen.getByRole("button", { name: "Publish this version" }));
     await screen.findByText(/^Not published: the document was refused: rules must be a list/);
-    expect((screen.getByLabelText(/^Policy document/) as HTMLTextAreaElement).value).toBe(
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Policy document/).value).toBe(
       '{"rules": 3}',
     );
     expect(screen.getByText(/^Version 1/)).toBeTruthy();
