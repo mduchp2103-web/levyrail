@@ -115,3 +115,13 @@ def test_a_network_error_says_a_timeout_and_hands_the_key_back() -> None:
     b = LevyrailNetworkError(timed_out=False, outcome_unknown=False, attempts=1)
     assert str(b) == "the request could not be sent"
     assert b.idempotency_key is None
+
+
+def test_an_integer_too_large_for_a_float_is_invalid_input_not_an_overflow() -> None:
+    huge = 10**400
+    assert decide(max_retries=huge) == INVALID
+    assert decide(retries_done=huge) == INVALID
+    assert decide(max_wait_ms=huge) == INVALID
+    assert decide(ProblemFailure(True, huge)) == RetryDecision(
+        False, reason="retry_after_unreadable"
+    )
