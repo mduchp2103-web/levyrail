@@ -1,7 +1,7 @@
 // The call with its retries, against a fake `fetch` (docs/api-spec-v1.md §1.6–§1.8): what is sent
 // again, with which key, after how long, and what the error says when it stops.
 import { describe, expect, it } from "vitest";
-import { LevyrailError, LevyrailNetworkError } from "../src/index.js";
+import { LevyrailNetworkError } from "../src/index.js";
 import { createSender, type SenderOptions } from "../src/send.js";
 import type { Call } from "../src/transport.js";
 
@@ -290,15 +290,32 @@ describe("an earlier attempt that got no answer is not forgotten", () => {
       new Response(null, { status: 302, headers: { Location: "/" } }),
       new Response("<html>ok</html>", { status: 200 }),
     ];
-    for (const reply of later) {
+    for (const [i, reply] of later.entries()) {
       const { send } = setup([down(), reply]);
       const e = await fails(send(create));
-      expect([e.outcomeUnknown, e.attempts, e.idempotencyKey], String(reply)).toEqual([
+      expect([e.outcomeUnknown, e.attempts, e.idempotencyKey], `reply ${String(i)}`).toEqual([
         true,
         2,
         "key-1",
       ]);
     }
+  });
+
+  it("keeps it unknown when a retryable answer sits between the lost attempt and the last one", async () => {
+    // no answer, then a retryable refusal, then a plain one: the first attempt may have been done
+    const { send, seen } = setup([
+      down(),
+      problem(429, "rate_limited", true),
+      problem(409, "conflict", false),
+    ]);
+    const e = await fails(send(create));
+    expect([e.code, e.attempts, e.outcomeUnknown, e.idempotencyKey, seen.length]).toEqual([
+      "conflict",
+      3,
+      true,
+      "key-1",
+      3,
+    ]);
   });
 
   it("does not invent it for a read, or for a clean refusal on the first attempt", async () => {

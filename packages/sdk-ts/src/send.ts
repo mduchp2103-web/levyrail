@@ -4,6 +4,10 @@
  * at least what `Retry-After` asked. When it stops, the error thrown is the one of the last attempt:
  * it says how many attempts were made, and, for a request that changes state, whether an earlier
  * attempt may have been done (`outcomeUnknown`) and which key to resend it with.
+ *
+ * The worst case is `maxRetries` waits of `maxWaitMs` each (10 retries of a day at the limits): both
+ * are the caller's to set. A `sleep` that rejects (only one injected for a test can) is thrown as it
+ * is, in place of the error of the last attempt.
  */
 import { decideRetry } from "./retry.js";
 import {
