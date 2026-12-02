@@ -266,8 +266,16 @@ export async function commitProposal(
   draft: CmsPost,
 ): Promise<ProposedAction> {
   const fingerprint = prepared.fingerprint;
+  // The steps are made with one input: a prepared proposal of another input is a caller's bug.
+  if (prepared.workflow.w.id !== input.workflowId || fingerprint !== proposalFingerprint(input))
+    throw new Error("proposal: the prepared proposal is not of this input");
   const again = await findReplay(db, principal, input, fingerprint);
   if (again !== undefined) return again;
+  // A switch that came on during the read refuses it too (the check of prepare ran before it).
+  if (input.refuseUnderKillSwitch === true) {
+    const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId ?? null);
+    if (covering !== null) throw new KillSwitchActive(covering);
+  }
   const w = await loadWorkflow(db, principal, input.workflowId);
   const read = prepared.workflow;
   if (

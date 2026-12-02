@@ -8,6 +8,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   ActionError,
   type Db,
+  KillSwitchActive,
   type ProposedAction,
   actions,
   cmsDrafts,
@@ -16,6 +17,7 @@ import {
   prepareProposal,
   proposeAction,
   readProposalDraft,
+  setKillSwitch,
   withOrg,
 } from "../src/index.js";
 import { T0, type Tenant, tenant, workflow } from "./action-fixtures.js";
@@ -191,29 +193,108 @@ describePg(
       expect(await rows("A")).toBe(before + 1);
     });
 
-    it("a workflow's site changed between the read and the commit is not found, and nothing is written", async () => {
+    /** The owner changes a row with the table's triggers off (these tables are append-only). */
+    const tamper = (table: string, set: ReturnType<typeof sql>, where: ReturnType<typeof sql>) =>
+      pgx.admin.transaction(async (tx) => {
+        await tx.execute(sql.raw(`alter table ${table} disable trigger user`));
+        await tx.execute(sql`update ${sql.raw(table)} set ${set} where ${where}`);
+        await tx.execute(sql.raw(`alter table ${table} enable trigger user`));
+      });
+    const events = async (k: K) =>
+      Number(
+        (
+          await queryRows<{ n: string }>(
+            pgx.admin,
+            sql`select count(*)::text as n from action_events where org_id = ${ten[k].org}::uuid`,
+          )
+        )[0]?.n,
+      );
+    // What the read used (site, post, base URL, credential reference) must be what the commit
+    // finds: any one changed is `not_found`, and nothing, no action and no event, is written.
+    it.each([
+      [
+        "the credential reference of its site",
+        "cms_sites",
+        sql`credential_ref = 'WP_OTHER'`,
+        "site",
+      ],
+      ["the base URL of its site", "cms_sites", sql`base_url = 'https://moved.example/'`, "site"],
+      ["the post of its draft", "cms_drafts", sql`post_id = '999999'`, "draft"],
+      ["its site", "workflows", () => sql`site_id = ${siteA2}::uuid`, "workflow"],
+    ] as const)(
+      "%s changed between the read and the commit is not found, and nothing is written",
+      async (_name, table, change, what) => {
+        const cms = new Gate();
+        cms.held = true;
+        const w = await newWorkflow("A");
+        const rowId = what === "site" ? ten.A.site : what === "draft" ? w.draft : w.id;
+        const columns =
+          what === "site"
+            ? "credential_ref, base_url"
+            : what === "draft"
+              ? "post_id"
+              : "site_id::text as site_id";
+        const [original] = await queryRows<Record<string, string>>(
+          pgx.admin,
+          sql`select ${sql.raw(columns)} from ${sql.raw(table)} where id = ${rowId}::uuid`,
+        );
+        const restore =
+          what === "site"
+            ? sql`credential_ref = ${original?.credential_ref ?? ""}, base_url = ${original?.base_url ?? ""}`
+            : what === "draft"
+              ? sql`post_id = ${original?.post_id ?? ""}`
+              : sql`site_id = ${original?.site_id ?? ""}::uuid`;
+        const where = sql`id = ${rowId}::uuid`;
+        const [before, eventsBefore] = [await rows("A"), await events("A")];
+        const pending = split("A", w.id, `moved-${what}-${String(++n)}`, cms).catch(
+          (e: unknown) => e,
+        );
+        await cms.until(1);
+        await tamper(table, typeof change === "function" ? change() : change, where);
+        cms.release();
+        const result = await pending;
+        await tamper(table, restore, where);
+        expect(result).toBeInstanceOf(ActionError);
+        expect((result as ActionError).code).toBe("not_found");
+        expect([await rows("A"), await events("A")]).toEqual([before, eventsBefore]);
+      },
+    );
+
+    it("a kill switch turned on during the read refuses the proposal at the commit", async () => {
       const cms = new Gate();
       cms.held = true;
       const w = await newWorkflow("A");
       const before = await rows("A");
-      const pending = split("A", w.id, "moved", cms).catch((e: unknown) => e);
+      const p = { orgId: ten.A.org, agentId: ten.A.agent };
+      const refusing = { ...input(w.id, "switched"), refuseUnderKillSwitch: true };
+      const prepared = await withOrg(app, ten.A.org, (tx) => prepareProposal(tx, p, refusing, T0));
+      if (prepared.kind !== "ready") throw new Error("expected a new proposal");
+      const reading = readProposalDraft(cms, prepared);
       await cms.until(1);
-      // Sites are append-only; only the owner, with the table's triggers off, can change one.
-      const tamper = (ref: string) =>
-        pgx.admin.transaction(async (tx) => {
-          await tx.execute(sql`alter table cms_sites disable trigger user`);
-          await tx.execute(
-            sql`update cms_sites set credential_ref = ${ref} where id = ${ten.A.site}::uuid`,
-          );
-          await tx.execute(sql`alter table cms_sites enable trigger user`);
+      await setKillSwitch(app, ten.A.org, {
+        userId: ten.A.user,
+        scope: "org",
+        apiKeyId: null,
+        state: "on",
+        reason: "during the read",
+      });
+      try {
+        cms.release();
+        const draft = await reading;
+        const result = await withOrg(app, ten.A.org, (tx) =>
+          commitProposal(tx, p, refusing, T0, prepared, draft),
+        ).catch((e: unknown) => e);
+        expect(result).toBeInstanceOf(KillSwitchActive);
+        expect(await rows("A")).toBe(before);
+      } finally {
+        await setKillSwitch(app, ten.A.org, {
+          userId: ten.A.user,
+          scope: "org",
+          apiKeyId: null,
+          state: "off",
+          reason: "over",
         });
-      await tamper("WP_OTHER");
-      cms.release();
-      const result = await pending;
-      expect(result).toBeInstanceOf(ActionError);
-      expect((result as ActionError).code).toBe("not_found");
-      expect(await rows("A")).toBe(before);
-      await tamper("WP_DEMO");
+      }
     });
 
     it("proposeAction, in one transaction, decides exactly as the three steps do", async () => {
