@@ -70,7 +70,8 @@ describe("propose", () => {
 
   it("takes money as a canonical string of micro-units: zero included, never a number", () => {
     expect(est("0")).toBe(true);
-    expect(est("9".repeat(30))).toBe(true);
+    expect(est("9223372036854775807")).toBe(true);
+    expect(est("9223372036854775808")).toBe(false);
     for (const bad of [250000, 10n, "-1", "-0", "0.5", "1e3", "+1", " 1", "1 ", "1\n", "１２３"])
       expect(est(bad), String(bad)).toBe(false);
   });
@@ -199,6 +200,7 @@ describe("result report", () => {
     for (const bad of [8341, "-1", "00", "0123", "9".repeat(31), "1e3"])
       expect(withItem({ amount_micros: bad }), String(bad)).toBe(false);
     expect(withItem({ amount_micros: "0" })).toBe(true);
+    expect(withItem({ amount_micros: "9223372036854775808" })).toBe(false);
   });
 
   it("takes a provider id in its fixed form and a request id as printable ASCII", () => {
