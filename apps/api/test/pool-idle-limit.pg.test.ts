@@ -84,6 +84,31 @@ describePg(
       for (const pool of both("60000")) expect(await show(pool)).toBe("15s");
     });
 
+    // C6's review of #617 (adversarial cases 1 and 2): `options` in the URL, or PGOPTIONS, asks for
+    // a longer limit; PostgreSQL applies the start-up parameter the pool sends after `options`, so
+    // the pool's value stays in force. Locked here because `urlSetsPoolLimit` does not refuse it.
+    it("an `options=-c idle_in_transaction_session_timeout=…` in the URL does not raise it", async () => {
+      const c = config();
+      const u = new URL(c.databaseUrl);
+      u.searchParams.set("options", "-c idle_in_transaction_session_timeout=120000");
+      const pool = createPool({ ...c, databaseUrl: u.toString() });
+      pools.push(pool);
+      expect(await show(pool)).toBe("15s");
+    });
+
+    it("PGOPTIONS in the environment does not raise it either", async () => {
+      const before = process.env.PGOPTIONS;
+      process.env.PGOPTIONS = "-c idle_in_transaction_session_timeout=120000";
+      try {
+        const pool = createPool(config());
+        pools.push(pool);
+        expect(await show(pool)).toBe("15s");
+      } finally {
+        if (before === undefined) delete process.env.PGOPTIONS;
+        else process.env.PGOPTIONS = before;
+      }
+    });
+
     it("a short budget keeps its shorter limit, and a transaction left idle past it is ended by the database", async () => {
       const [pool] = both("1000");
       if (pool === undefined) throw new Error("no pool");
