@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApiProblem, type ApiClient } from "./api.js";
+import { ApiProblem, RequestTimeout, type ApiClient } from "./api.js";
 
 export interface SignedIn {
   readonly user: {
@@ -68,8 +68,16 @@ export function Callback({
         else setError("Sign-in failed. Please request a new link.");
       })
       .catch((err: unknown) => {
+        if (err instanceof RequestTimeout) {
+          // No answer in time: the server may have used the token and set the session already, so
+          // the link is neither called invalid nor used, and nobody is told they are signed out.
+          setError(
+            "We could not confirm that you are signed in. Open Levyrail again: if you are signed in you will see your workspace, otherwise request a new link.",
+          );
+          return;
+        }
         if (!(err instanceof ApiProblem)) {
-          // Nothing was checked or used: the request never got an answer.
+          // The request failed before any answer (no network): the page cannot tell more.
           setError(
             "Could not reach Levyrail. Open the link from your e-mail again, or request a new one.",
           );
