@@ -22,14 +22,15 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   const timeoutMs = deps.timeoutMs ?? 10_000;
   const errorCounter = deps.errorCounter ?? new ErrorCounter();
 
-  // Outermost, so it sees the answer that leaves (a timeout, an unhandled error): server errors of
-  // the last five minutes, shown on /ready for the probe (issue #302). /ready's own 503 is not
-  // counted: it is polled, and a database that is down would raise the number by itself.
+  // Outermost, so it sees the answer that leaves: unexpected server errors of the last five
+  // minutes, shown on /ready for the probe (issue #302). A 503 is not counted here: routes send it
+  // on purpose (sign-up switched off, kill switch busy, the role gate, /ready itself), and anyone
+  // could raise the number with those. The one 503 that is a fault, a request out of time, is
+  // counted where it is made, below.
   app.use("*", async (c: Context<Env>, next) => {
     await next();
-    const path = c.req.path;
-    if (path === "/ready") c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
-    else if (c.res.status >= 500) errorCounter.record();
+    if (c.req.path === "/ready") c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
+    else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
   });
 
   // Time budget per request.
@@ -42,8 +43,10 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     });
     const won = await Promise.race([next().then(() => "done" as const), late]);
     clearTimeout(timer);
-    if (won === "late")
+    if (won === "late") {
+      errorCounter.record();
       c.res = problemResponse(c, "service_unavailable", { detail: "request timed out" });
+    }
   });
 
   // Nothing is served on a database login that nobody has checked (spec LEV-005 §1.3); /health,
