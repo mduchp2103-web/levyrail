@@ -1,0 +1,126 @@
+// The SDK against the strict mock of the public API (tests/contract/mock): the sample workflow end
+// to end over real HTTP, and the retry rule (spec §1.8) against faults it injects.
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
+import { LevyrailError, LevyrailNetworkError, createClient } from "../src/index.js";
+
+const AGENT = mockKey("agent", 1);
+const OTHER_AGENT = mockKey("agent", 2);
+const HUMAN = mockKey("human", 1);
+
+let mock: MockLevyrail;
+let baseUrl: string;
+const slept: number[] = [];
+const client = (apiKey: string) =>
+  createClient({
+    apiKey,
+    baseUrl,
+    maxWaitMs: 5_000,
+    sleep: (ms) => {
+      slept.push(ms);
+      return Promise.resolve();
+    },
+  });
+const proposal = (summary: string, micros = "250000") => ({
+  type: "http.request",
+  payload: { method: "POST", url: "https://api.example.com/v1/orders", summary },
+  estimate: { amount_micros: micros, currency: "USD" },
+  expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+});
+
+beforeAll(async () => {
+  mock = new MockLevyrail();
+  baseUrl = await mock.start();
+});
+afterAll(async () => {
+  await mock.stop();
+});
+
+describe("the sample workflow", () => {
+  it("proposes, is approved by a person, takes the token, reports, and reads the receipt", async () => {
+    const agent = client(AGENT);
+    const human = client(HUMAN);
+    const p = await agent.actions.propose(proposal("e2e order"));
+    expect(p.policy.decision).toBe("REQUIRE_APPROVAL");
+    // an agent key cannot approve
+    const refused = await agent.actions
+      .decide(p.action_id, { decision: "approve", snapshot_hash: p.snapshot_hash })
+      .catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(LevyrailError);
+    expect((refused as LevyrailError).code).toBe("forbidden_scope");
+    await human.actions.decide(p.action_id, {
+      decision: "approve",
+      snapshot_hash: p.snapshot_hash,
+    });
+    const t = await agent.actions.issueExecutionToken(p.action_id);
+    const done = await agent.actions.reportResult(p.action_id, {
+      execution_token: t.execution_token,
+      outcome: "succeeded",
+      cost: { state: "unknown" },
+    });
+    expect(done.execution_status).toBe("SUCCEEDED");
+    const receipt = await agent.actions.receipt(p.action_id);
+    expect(receipt.schema).toBe("levyrail.receipt.v1");
+    // the agent's own word is not verification (hard rule 6)
+    expect(receipt.evidence_level).toBe("self_reported");
+    expect(receipt.verification.status).not.toBe("VERIFIED");
+    // the money is a string of micro-units, never a number
+    expect(typeof (await agent.budget.get()).held_micros).toBe("string");
+  });
+
+  it("lists only the key's own actions, page by page", async () => {
+    const a = client(OTHER_AGENT);
+    for (const n of ["one", "two", "three"]) await a.actions.propose(proposal(`list ${n}`));
+    const mine: string[] = [];
+    for await (const item of a.actions.listAll({ limit: 2 })) mine.push(item.action_id);
+    expect(mine).toHaveLength(3);
+    const theirs = [];
+    for await (const item of client(AGENT).actions.listAll({ limit: 50 }))
+      theirs.push(item.action_id);
+    expect(theirs.some((id) => mine.includes(id))).toBe(false);
+  });
+
+  it("gives a problem as a LevyrailError with its code, and never the key", async () => {
+    const e = (await client(AGENT)
+      .actions.get("01900000-0000-7000-8000-000000000000")
+      .catch((x: unknown) => x)) as LevyrailError;
+    expect(e).toBeInstanceOf(LevyrailError);
+    expect([e.status, e.code, e.attempts]).toEqual([404, "not_found", 1]);
+    expect(JSON.stringify(e) + e.message + String(e.stack)).not.toContain(AGENT);
+  });
+});
+
+describe("the retry rule against injected faults", () => {
+  it("resends a create whose answer was lost, with the same key, and gets the same action", async () => {
+    const before = mock.actions.size;
+    mock.inject({ match: /^POST \/v1\/actions$/, fault: "drop_after" });
+    const p = await client(AGENT).actions.propose(proposal("answer lost"));
+    expect(p.action_id).toBeTruthy();
+    expect(mock.actions.size).toBe(before + 1); // done once, not twice
+  });
+
+  it("retries a read after a 503, and waits what a 429 asks", async () => {
+    mock.inject({ match: /^GET \/v1\/usage$/, fault: "503" });
+    expect(await client(AGENT).usage.get()).toBeTruthy();
+    slept.length = 0;
+    mock.inject({ match: /^GET \/v1\/usage$/, fault: "429" });
+    expect(await client(AGENT).usage.get()).toBeTruthy();
+    expect(slept.length).toBe(1);
+    expect(slept[0]).toBeGreaterThanOrEqual(1_000); // never sooner than Retry-After
+  });
+
+  it("never resends a call that changes state and has no key: the outcome is unknown", async () => {
+    const agent = client(AGENT);
+    const p = await agent.actions.propose(proposal("cancel me"));
+    mock.requests.length = 0;
+    mock.inject({ match: /\/cancel$/, fault: "drop_after" });
+    const e = (await agent.actions
+      .cancel(p.action_id)
+      .catch((x: unknown) => x)) as LevyrailNetworkError;
+    expect(e).toBeInstanceOf(LevyrailNetworkError);
+    expect([e.outcomeUnknown, e.attempts]).toEqual([true, 1]);
+    expect(mock.requests.filter((r) => r.path.endsWith("/cancel"))).toHaveLength(1);
+    // settled by reading, not by repeating
+    expect((await agent.actions.get(p.action_id)).status.authorization).toBe("CANCELLED");
+  });
+});
