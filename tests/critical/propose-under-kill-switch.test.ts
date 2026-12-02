@@ -73,6 +73,15 @@ describe("every product call of proposeAction refuses under a kill switch (#576)
     expect(missing).toEqual([]);
   });
 
+  // The daily action quota (ADR-005 §2.10, #289) is optional in `proposeAction` for the same
+  // reason: omitted means no quota. Every product call passes it (review of #289, N1).
+  it("passes the org's dailyActionLimit at each of them", () => {
+    const missing = calls
+      .filter((c) => !/[{,]\s*dailyActionLimit\s*[:,}]/.test(c.args))
+      .map((c) => c.at);
+    expect(missing).toEqual([]);
+  });
+
   it("the scan sees a call that forgets the flag (self-check of the matcher)", () => {
     const text = `const a = await proposeAction(db, p, { idempotencyKey: "k", expiresAt: x }, now);
       export async function proposeAction(db: Db) {}
@@ -80,5 +89,13 @@ describe("every product call of proposeAction refuses under a kill switch (#576)
     const found = callsOf(text, "proposeAction");
     expect(found).toHaveLength(2);
     expect(found.map((c) => /refuseUnderKillSwitch\s*:\s*true\b/.test(c))).toEqual([false, true]);
+  });
+  it("the quota is matched as a key of the input, not as a value given to another key (self-check)", () => {
+    const key = /[{,]\s*dailyActionLimit\s*[:,}]/;
+    expect(
+      ["{ dailyActionLimit, x }", "{ a, dailyActionLimit: n }", "{ other: dailyActionLimit }"].map(
+        (t) => key.test(t),
+      ),
+    ).toEqual([true, true, false]);
   });
 });
