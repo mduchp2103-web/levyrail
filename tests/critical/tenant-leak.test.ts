@@ -136,6 +136,99 @@ describePg("tenant leak — database", () => {
   });
 });
 
+describePg("tenant leak — kill switches (LEV-009, ADR-008 §5.10)", () => {
+  const fixture = useApiFixture();
+
+  /** The id of the API key of `agent` in `org` (the fixture gives the key string only). */
+  const keyIdOf = async (f: Fixture, org: string, agent: string) => {
+    const r = await f.pg.adminPool.query<{ id: string }>(
+      "select id from api_keys where org_id = $1 and agent_id = $2",
+      [org, agent],
+    );
+    expect(r.rows).toHaveLength(1);
+    return r.rows[0]?.id ?? "";
+  };
+  const workflow = async (f: Fixture, bearer: string, site: string) => {
+    const w = await f.open(bearer, site, `workflow-${bearer.slice(-6)}`);
+    expect(w.status).toBe(201);
+    return ((await w.json()) as { workflow_id: string }).workflow_id;
+  };
+  const propose = (f: Fixture, bearer: string, workflowId: string, idem: string) =>
+    f.post("/v1/actions", bearer, f.proposalBody(workflowId), idem);
+  const refusedWith = async (response: Response, scope: string) => {
+    expect(response.status).toBe(403);
+    expect((await response.json()) as unknown).toMatchObject({ code: "kill_switch_active", scope });
+  };
+  const status = async (f: Fixture, bearer: string) =>
+    (
+      await f.app.request("/v1/kill-switch", { headers: { Authorization: `Bearer ${bearer}` } })
+    ).json() as Promise<{ org: { state: string }; api_keys: { api_key_id: string }[] }>;
+
+  it("a switch on one key of A stops that key only; A's other key and B go on", async () => {
+    const f = fixture();
+    const wA = await workflow(f, f.keys.agentA, f.A.site);
+    const wA2 = await workflow(f, f.keys.secondAgentA, f.A.site);
+    const wB = await workflow(f, f.keys.agentB, f.B.site);
+    const adminA = await f.key(f.A.org, ["kill_switch:write", "actions:read"], {
+      userId: f.A.user,
+    });
+    const readerB = await f.key(f.B.org, ["actions:read"], { userId: f.B.user });
+    const keyA = await keyIdOf(f, f.A.org, f.A.agent);
+    const on = await f.post("/v1/kill-switch", adminA, {
+      scope: "api_key",
+      api_key_id: keyA,
+      state: "on",
+      reason: "this key misbehaves",
+    });
+    expect(on.status).toBe(201);
+
+    await refusedWith(await propose(f, f.keys.agentA, wA, "k1"), "api_key");
+    expect((await propose(f, f.keys.secondAgentA, wA2, "k2")).status).toBe(201);
+    expect((await propose(f, f.keys.agentB, wB, "k3")).status).toBe(201);
+    // B sees nothing of A's switch.
+    const seenByB = await status(f, readerB);
+    expect(seenByB.org.state).toBe("off");
+    expect(seenByB.api_keys).toEqual([]);
+    expect(JSON.stringify(seenByB)).not.toContain(keyA);
+  });
+
+  it("a switch on org A stops both of A's keys and nothing of B", async () => {
+    const f = fixture();
+    const wA = await workflow(f, f.keys.agentA, f.A.site);
+    const wA2 = await workflow(f, f.keys.secondAgentA, f.A.site);
+    const wB = await workflow(f, f.keys.agentB, f.B.site);
+    const adminA = await f.key(f.A.org, ["kill_switch:write"], { userId: f.A.user });
+    const readerB = await f.key(f.B.org, ["actions:read"], { userId: f.B.user });
+    const on = await f.post("/v1/kill-switch", adminA, {
+      scope: "org",
+      state: "on",
+      reason: "stop everything",
+    });
+    expect(on.status).toBe(201);
+
+    await refusedWith(await propose(f, f.keys.agentA, wA, "o1"), "org");
+    await refusedWith(await propose(f, f.keys.secondAgentA, wA2, "o2"), "org");
+    expect((await propose(f, f.keys.agentB, wB, "o3")).status).toBe(201);
+    expect((await status(f, readerB)).org.state).toBe("off");
+  });
+
+  it("B cannot switch a key of A: the same 404 as for a missing key, and nothing is written", async () => {
+    const f = fixture();
+    const adminB = await f.key(f.B.org, ["kill_switch:write"], { userId: f.B.user });
+    const keyA = await keyIdOf(f, f.A.org, f.A.agent);
+    const body = (id: string) => ({ scope: "api_key", api_key_id: id, state: "on", reason: "x" });
+    const foreign = await f.post("/v1/kill-switch", adminB, body(keyA));
+    const absent = await f.post("/v1/kill-switch", adminB, body(missingId));
+    expect(absent.status).toBe(404);
+    expect(foreign.status).toBe(404);
+    expect(await foreign.text()).toBe(await absent.text());
+    const rows = await f.pg.adminPool.query("select 1 from kill_switches");
+    expect(rows.rowCount).toBe(0);
+    const wA = await workflow(f, f.keys.agentA, f.A.site);
+    expect((await propose(f, f.keys.agentA, wA, "b1")).status).toBe(201);
+  });
+});
+
 describe("tenant leak — new beta routes", () => {
   it.todo(
     "LEV-012 (ADR-007 §5.2): a token of another tenant gets the generic 404, byte for byte equal to an unknown action",
@@ -148,9 +241,6 @@ describe("tenant leak — new beta routes", () => {
   );
   it.todo(
     "LEV-012 (ADR-008 §5.7): A cannot read, write or be decided by B's policy; an agent key cannot write a policy",
-  );
-  it.todo(
-    "LEV-009 (ADR-008 §5.10): a switch on org A, or on one key of A, changes nothing for org B or A's other key",
   );
   it.todo(
     "LEV-006 (ADR-005): session, API key and workspace routes never return another org's keys or members",
