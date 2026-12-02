@@ -1,0 +1,351 @@
+"""One request to the API and what came back (docs/api-spec-v1.md sections 1.6 to 1.8), as
+packages/sdk-ts/src/transport.ts. It sends a request once, never again: the retry loop is ``_send``.
+
+What it keeps from going wrong (hard rule 5): the bearer key goes only to an https address (or http
+to this computer), a redirect is refused and never followed (``http.client`` follows none), an id
+that is not a UUID never reaches a path, and a request that changes state whose answer is lost or is
+not the API's own is marked ``outcome_unknown``, never "failed": no answer; an answer that is not an
+``application/problem+json`` (a proxy, a gateway) with a 5xx; a 2xx that cannot be read; or a 5xx
+problem whose code does not say "nothing was written" (only ``cms_unavailable`` and
+``kill_switch_busy`` do). A 4xx problem is a refusal. Nothing here puts the key in an error.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import math
+import re
+import ssl
+import time
+import uuid
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any, Literal
+from urllib.parse import quote, urlsplit
+
+from levyrail._retry import Failure, HttpFailure, NetworkFailure, ProblemFailure, parse_retry_after
+from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
+
+DEFAULT_BASE_URL = "https://api.levyrail.com"
+_KEY = re.compile(r"[\x21-\x7e]+")
+_IDEMPOTENCY_KEY = re.compile(r"[\x20-\x7e]{1,255}")
+#: An answer larger than this is not read: an API answer is far smaller (spec 1.9: 512 KiB bodies).
+MAX_ANSWER_BYTES = 1_048_576
+_CHUNK = 65_536
+_MAX_TIMEOUT_MS = 86_400_000
+#: 5xx problem codes of the spec that say nothing was written (section 1.7, 1.8).
+_NOTHING_WRITTEN = frozenset({"cms_unavailable", "kill_switch_busy"})
+_PROBLEM_JSON = re.compile(r"application/problem\+json(?:\s*;|\Z)", re.IGNORECASE)
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+_BASE_URL_ERROR = "base_url must be an https address (or http to localhost)"
+
+
+def check_base_url(value: str) -> str:
+    """The bearer key goes to this address with every request: https, or http to this computer,
+    with no user name, query or fragment. The message never repeats the address."""
+    try:
+        url = urlsplit(value)
+        url.port  # noqa: B018 (a port that is not a number raises)
+    except ValueError:
+        raise ValueError(_BASE_URL_ERROR) from None
+    host = url.hostname or ""
+    safe = url.scheme == "https" or (url.scheme == "http" and host in _LOCAL_HOSTS)
+    if (
+        not safe
+        or not host
+        or "@" in url.netloc
+        or "?" in value
+        or "#" in value
+        or not value.isascii()
+        or any(c <= " " or c == "\x7f" for c in value)
+    ):
+        raise ValueError(f"{_BASE_URL_ERROR} with no user name, query or fragment")
+    return value.rstrip("/")
+
+
+def check_id(value: str) -> str:
+    """A path carries an id only if it is a UUID: ``..``, ``a/b`` and ``?x=1`` never leave it."""
+    if not isinstance(value, str) or not _UUID.fullmatch(value):
+        raise ValueError("an id is a UUID")
+    return value
+
+
+@dataclass(frozen=True)
+class Call:
+    method: Literal["GET", "POST", "DELETE"]
+    #: The path, with ``{id}`` where the id goes.
+    path: str
+    #: A member that is not a string or a finite number is left out.
+    query: Mapping[str, object] | None = None
+    #: The JSON body; ``None`` is no body.
+    body: object = None
+    #: The route takes an ``Idempotency-Key`` (spec 1.6): a create route.
+    creates: bool = False
+    #: Your own ``Idempotency-Key`` (1-255 printable ASCII characters); the SDK makes one otherwise.
+    idempotency_key: str | None = None
+    #: Replaces ``{id}`` in ``path``; it must be a UUID.
+    id: str | None = None
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """A checked call, built once and sent as it is by each attempt. It never holds the API key."""
+
+    method: str
+    url: str
+    headers: Mapping[str, str]
+    body: bytes | None
+    #: The key of this call, the same on every attempt: that is what makes a resend safe.
+    idempotency_key: str | None
+
+
+@dataclass(frozen=True)
+class Ok:
+    value: Any
+
+
+@dataclass(frozen=True)
+class Failed:
+    #: What ``decide_retry`` needs.
+    failure: Failure
+    #: This attempt may have changed state although it got no usable answer.
+    unanswered: bool
+    error: LevyrailError | LevyrailNetworkError = field(compare=False)
+
+
+Attempt = Ok | Failed
+
+
+def _query_value(v: object) -> str | None:
+    if isinstance(v, str):
+        return v
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return None
+    return str(int(v)) if isinstance(v, int) or v.is_integer() else repr(v)
+
+
+def _no_constant(name: str) -> object:
+    raise ValueError(name)  # NaN and Infinity are not JSON
+
+
+class Transport:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str = DEFAULT_BASE_URL,
+        timeout_ms: float = 30_000,
+        now: Callable[[], float] | None = None,
+        new_idempotency_key: Callable[[], str] | None = None,
+    ) -> None:
+        if not isinstance(api_key, str) or not _KEY.fullmatch(api_key):
+            raise ValueError(
+                "api_key must be a non-empty string of printable characters, no spaces"
+            )
+        self._base_url = check_base_url(base_url)
+        if (
+            isinstance(timeout_ms, bool)
+            or not isinstance(timeout_ms, (int, float))
+            or not 1 <= timeout_ms <= _MAX_TIMEOUT_MS
+        ):
+            raise ValueError("timeout_ms must be a number of milliseconds from 1 to one day")
+        self._api_key = api_key
+        self._timeout_s = timeout_ms / 1000
+        self._now = now or (lambda: time.time() * 1000)
+        self._new_key = new_idempotency_key or (lambda: str(uuid.uuid4()))
+
+    def __repr__(self) -> str:  # never the key
+        return "Transport(<api key hidden>)"
+
+    def prepare(self, call: Call) -> Prepared:
+        """Checks a call and builds the request, once: nothing is sent if anything is wrong."""
+        # A path starts with one /: `@host/x` after the base address would name another host.
+        if not call.path.startswith("/") or call.path.startswith("//"):
+            raise ValueError("a path starts with a single /")
+        path = call.path if call.id is None else call.path.replace("{id}", check_id(call.id), 1)
+        key = None
+        if call.creates:
+            key = self._new_key() if call.idempotency_key is None else call.idempotency_key
+        if key is not None and not _IDEMPOTENCY_KEY.fullmatch(key):
+            raise ValueError("idempotency_key must be 1 to 255 printable ASCII characters")
+        pairs = [(k, _query_value(v)) for k, v in (call.query or {}).items()]
+        safe = "-_.!~*'()"  # what encodeURIComponent leaves
+        query = "&".join(f"{quote(k, safe)}={quote(v, safe)}" for k, v in pairs if v is not None)
+        headers = {"Accept": "application/json"}
+        if call.body is not None:
+            headers["Content-Type"] = "application/json"
+        if key is not None:  # an RFC 9651 string: a quote and a backslash are escaped
+            headers["Idempotency-Key"] = '"' + re.sub(r'([\\"])', r"\\\1", key) + '"'
+        body = None
+        if call.body is not None:
+            text = json.dumps(call.body, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+            body = text.encode()
+        url = f"{self._base_url}{path}{'?' + query if query else ''}"
+        return Prepared(call.method, url, headers, body, key)
+
+    def _exchange(
+        self, req: Prepared, deadline: float
+    ) -> tuple[int, http.client.HTTPResponse, bytes | None]:
+        """Sends the request; returns the status, the headers and the body (``None`` past 1 MiB)."""
+        url = urlsplit(req.url)
+        host, port = url.hostname or "", url.port
+        conn: http.client.HTTPConnection = (
+            http.client.HTTPSConnection(
+                host, port, timeout=self._timeout_s, context=ssl.create_default_context()
+            )
+            if url.scheme == "https"
+            else http.client.HTTPConnection(host, port, timeout=self._timeout_s)
+        )
+        try:
+            target = url.path + (f"?{url.query}" if url.query else "")
+            headers = {**req.headers, "Authorization": f"Bearer {self._api_key}"}
+            conn.request(req.method, target, body=req.body, headers=headers)
+            # Each read of the answer waits at most what was left of the attempt's time when the
+            # answer began; the time is checked again between two pieces of the body.
+            if conn.sock is not None:
+                conn.sock.settimeout(max(deadline - time.monotonic(), 0.001))
+            res = conn.getresponse()
+            if 300 <= res.status < 400:
+                return res.status, res, b""  # never read, never followed
+            try:
+                declared = int(res.getheader("Content-Length") or "0")
+            except ValueError:
+                declared = 0
+            if declared > MAX_ANSWER_BYTES:
+                return res.status, res, None
+            # Read in pieces, never past the limit: a gateway may stream without end.
+            data = bytearray()
+            while True:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+                chunk = res.read1(_CHUNK)
+                if not chunk:
+                    return res.status, res, bytes(data)
+                data += chunk
+                if len(data) > MAX_ANSWER_BYTES:
+                    return res.status, res, None
+        finally:
+            conn.close()
+
+    def attempt(
+        self, req: Prepared, attempts: int = 1, earlier_unanswered: bool = False
+    ) -> Attempt:
+        """One attempt: sent once, never again."""
+        changes_state = req.method != "GET"
+        keyed = req.idempotency_key
+        deadline = time.monotonic() + self._timeout_s
+        try:
+            status, res, raw = self._exchange(req, deadline)
+        except (OSError, http.client.HTTPException) as e:
+            # Any request that changes state may have been done, key or not (hard rule 5).
+            timed_out = isinstance(e, TimeoutError) or time.monotonic() >= deadline
+            lost = LevyrailNetworkError(
+                timed_out=timed_out,
+                outcome_unknown=changes_state,
+                attempts=attempts,
+                idempotency_key=keyed,
+            )
+            return Failed(NetworkFailure(), changes_state, lost)
+
+        def known(unknown_now: bool) -> dict[str, Any]:
+            # Once an attempt of a call that changes state got no answer, the call may have been
+            # done, whatever the later attempts were answered (spec 1.8).
+            return {
+                "attempts": attempts,
+                "outcome_unknown": earlier_unanswered or unknown_now,
+                "idempotency_key": keyed,
+            }
+
+        if 300 <= status < 400:
+            error = LevyrailError(
+                status=status, code="unexpected_redirect", retryable=False, **known(False)
+            )
+            return Failed(HttpFailure(status), False, error)
+        ok = 200 <= status < 300
+        gateway_5xx = changes_state and status >= 500
+        # An answer that cannot be read leaves nothing to rely on for a request that changes state.
+        unreadable = changes_state and (ok or gateway_5xx)
+
+        def invalid() -> Failed:
+            error = LevyrailError(
+                status=status, code="invalid_response", retryable=False, **known(unreadable)
+            )
+            return Failed(HttpFailure(status), unreadable, error)
+
+        if raw is None:  # over the limit
+            return invalid()
+        text = raw.decode("utf-8-sig", errors="replace")
+        try:
+            value = (
+                None
+                if text == ""
+                else json.loads(text, parse_float=Decimal, parse_constant=_no_constant)
+            )
+            parsed = True
+        except ValueError:
+            value, parsed = None, False
+        # A 2xx is the answer, whatever it says (a 202, an UNKNOWN outcome): a value, never an error
+        # to retry. One that is not JSON is not an answer to rely on; an empty one is only a 204.
+        if ok:
+            return Ok(value) if parsed and (text != "" or status == 204) else invalid()
+
+        asked = parse_retry_after(res.getheader("Retry-After"), self._now())
+        seconds = asked.seconds if asked is not None else None
+        after_unreadable = asked is not None and asked.unreadable
+        # Only a problem document is the API's own word (a proxy may answer JSON with a code too).
+        if (
+            _PROBLEM_JSON.match(res.getheader("Content-Type") or "")
+            and isinstance(value, dict)
+            and isinstance(value.get("code"), str)
+        ):
+            code: str = value["code"]
+            retryable = value.get("retryable") is True
+            # A 5xx of the API is a refusal only where the spec says nothing was written.
+            maybe_done = changes_state and status >= 500 and code not in _NOTHING_WRITTEN
+            raw_errors = value.get("errors")
+            errors = (
+                tuple(
+                    FieldError(e["path"], e["message"])
+                    for e in raw_errors
+                    if isinstance(e, dict)
+                    and isinstance(e.get("path"), str)
+                    and isinstance(e.get("message"), str)
+                )
+                if isinstance(raw_errors, list)
+                else None
+            )
+
+            def text_of(name: str) -> str | None:
+                v = value.get(name)
+                return v if isinstance(v, str) else None
+
+            error = LevyrailError(
+                status=status,
+                code=code,
+                retryable=retryable,
+                title=text_of("title"),
+                detail=text_of("detail"),
+                remediation=text_of("remediation"),
+                errors=errors,
+                retry_after_seconds=seconds,
+                **known(maybe_done),
+            )
+            return Failed(ProblemFailure(retryable, seconds, after_unreadable), maybe_done, error)
+        error = LevyrailError(
+            status=status,
+            code="unknown",
+            retryable=False,
+            retry_after_seconds=seconds,
+            **known(gateway_5xx),
+        )
+        return Failed(HttpFailure(status, seconds, after_unreadable), gateway_5xx, error)
+
+    def send(self, call: Call) -> Any:
+        """Checks the call, sends it once, returns the value or raises the error."""
+        result = self.attempt(self.prepare(call))
+        if isinstance(result, Ok):
+            return result.value
+        raise result.error
