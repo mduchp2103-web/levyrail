@@ -21,6 +21,8 @@ export interface RequestOptions {
   /** Agent or human API key (`Authorization: Bearer`). */
   readonly bearer?: string;
   readonly idempotencyKey?: string;
+  /** A dashboard session: its cookies, and its CSRF token for a write (ADR-005 §2.3). */
+  readonly session?: { readonly cookie: string; readonly csrf?: string };
   readonly body?: unknown;
   readonly timeoutMs?: number;
 }
@@ -61,6 +63,10 @@ export function stack(baseUrl: URL): Stack {
       if (options.bearer !== undefined) headers.Authorization = `Bearer ${options.bearer}`;
       if (options.idempotencyKey !== undefined)
         headers["Idempotency-Key"] = `"${options.idempotencyKey}"`;
+      if (options.session !== undefined) {
+        headers.Cookie = options.session.cookie;
+        if (options.session.csrf !== undefined) headers["X-CSRF-Token"] = options.session.csrf;
+      }
       if (options.body !== undefined) headers["Content-Type"] = "application/json";
       // One deadline for the headers and the body: a body that stalls still ends at it. The
       // deadline is our own promise, raced against both steps: undici holds its abort listener
