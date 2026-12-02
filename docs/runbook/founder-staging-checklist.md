@@ -125,14 +125,20 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
       nào chưa có giá trị thì gõ đúng chữ `unset` (đừng để trống). Kiểm vùng là **Frankfurt**.
       Rồi bấm _Apply_ / _Deploy Blueprint_.
 
-  | Render hỏi biến (dịch vụ)                                                                                     | Điền gì tối nay                                                                            |
-  | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-  | `LEVYRAIL_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                           | mật khẩu `runtime role password` của D1                                                    |
-  | `DATABASE_URL` (levyrail-api **và** levyrail-worker)                                                          | tạm: `postgres://levyrail_runtime:MATKHAU@HOST:5432/DBNAME` (thay `MATKHAU`; sửa lại ở E6) |
-  | `LEVYRAIL_PROBE_API_URL` (levyrail-probe)                                                                     | `https://levyrail-api.onrender.com`                                                        |
-  | `LEVYRAIL_CRED_WP_EUROVN_BLOG` (levyrail-worker)                                                              | `unset` (blog demo làm sau)                                                                |
-  | `LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS` (levyrail-migrate)                                      | `unset`                                                                                    |
-  | `BACKUP_GPG_PUBLIC_KEY`, `BACKUP_GPG_RECIPIENT`, `BACKUP_REMOTE`, `RCLONE_CONFIG_OFFSITE_*` (levyrail-backup) | `unset`                                                                                    |
+  | Render hỏi biến (dịch vụ)                                                                                     | Điền gì tối nay                                                                                                                |
+  | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+  | `LEVYRAIL_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                           | mật khẩu `runtime role password` của D1                                                                                        |
+  | `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                      | mật khẩu `auth runtime role password` của D1 (**không** gõ `unset` ở ô này: job release sẽ từ chối)                            |
+  | `DATABASE_URL` (levyrail-api **và** levyrail-worker)                                                          | tạm: `postgres://levyrail_runtime:MATKHAU@HOST:5432/DBNAME` (thay `MATKHAU`; sửa lại ở E6)                                     |
+  | `DATABASE_URL_AUTH` (levyrail-api)                                                                            | tạm: `postgres://levyrail_auth_runtime:MATKHAU2@HOST:5432/DBNAME` (thay `MATKHAU2` bằng mật khẩu thứ hai của D1; sửa lại ở E6) |
+  | `LEVYRAIL_APP_ORIGIN` (levyrail-api)                                                                          | `https://app.TENMIEN` (không có dấu `/` ở cuối)                                                                                |
+  | `LEVYRAIL_TURNSTILE_SECRET` (levyrail-api)                                                                    | Secret key của B3                                                                                                              |
+  | `LEVYRAIL_RESEND_API_KEY` (levyrail-api)                                                                      | khoá `re_…` của C5                                                                                                             |
+  | `LEVYRAIL_EMAIL_FROM` (levyrail-api)                                                                          | `Levyrail <login@mail.TENMIEN>`                                                                                                |
+  | `LEVYRAIL_PROBE_API_URL` (levyrail-probe)                                                                     | `https://levyrail-api.onrender.com`                                                                                            |
+  | `LEVYRAIL_CRED_WP_EUROVN_BLOG` (levyrail-worker)                                                              | `unset` (blog demo làm sau)                                                                                                    |
+  | `LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS` (levyrail-migrate)                                      | `unset`                                                                                                                        |
+  | `BACKUP_GPG_PUBLIC_KEY`, `BACKUP_GPG_RECIPIENT`, `BACKUP_REMOTE`, `RCLONE_CONFIG_OFFSITE_*` (levyrail-backup) | `unset`                                                                                                                        |
 
 - [ ] **E6. Sửa `DATABASE_URL`.** Khi database `levyrail-db` báo _Available_: mở nó → mục
       _Connections_ → **Internal Database URL**. Trong URL đó chỉ lấy hai mẩu: `HOST` (dạng
@@ -140,21 +146,23 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
       _Environment_ → sửa `DATABASE_URL` thành
       `postgres://levyrail_runtime:MATKHAU@HOST:5432/DBNAME`. Làm y hệt cho `levyrail-worker`.
       **Đừng dán nguyên Internal Database URL**: đó là tài khoản chủ database, API sẽ từ chối chạy.
-- [ ] **E7. Dán các khoá của B, C, D** (mỗi dịch vụ → _Environment_ → _Add Environment
-      Variable_ → _Save_):
-
-  | Dịch vụ            | Tên biến chính xác                    | Giá trị                                                                                                         | Bí mật? |
-  | ------------------ | ------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------- |
-  | `levyrail-api`     | `LEVYRAIL_TURNSTILE_SECRET`           | Secret key của B3                                                                                               | **có**  |
-  | `levyrail-api`     | `LEVYRAIL_RESEND_API_KEY`             | khoá `re_…` của C5                                                                                              | **có**  |
-  | `levyrail-api`     | `LEVYRAIL_EMAIL_FROM`                 | `Levyrail <login@mail.TENMIEN>`                                                                                 | không   |
-  | `levyrail-api`     | `LEVYRAIL_APP_ORIGIN`                 | `https://app.TENMIEN` (không có dấu `/` ở cuối)                                                                 | không   |
-  | `levyrail-api`     | `DATABASE_URL_AUTH`                   | `postgres://levyrail_auth_runtime:MATKHAU2@HOST:5432/DBNAME` (mật khẩu thứ hai của D1; `HOST`, `DBNAME` như E6) | **có**  |
-  | `levyrail-migrate` | `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` | mật khẩu `auth runtime role password` của D1                                                                    | **có**  |
-  | `levyrail-web`     | `VITE_TURNSTILE_SITE_KEY`             | Site key của B3                                                                                                 | không   |
+- [ ] **E7. Kiểm các khoá của B, C, D.** Năm biến của `levyrail-api` và mật khẩu thứ hai trên
+      `levyrail-migrate` đã được Render hỏi ở E5. Giờ làm ba việc (mỗi dịch vụ → _Environment_ →
+      sửa → _Save_):
+  - `levyrail-api` → `DATABASE_URL_AUTH`: sửa thành
+    `postgres://levyrail_auth_runtime:MATKHAU2@HOST:5432/DBNAME` với `HOST`, `DBNAME` như E6
+    (`MATKHAU2` là mật khẩu thứ hai của D1, **khác** mật khẩu trong `DATABASE_URL`).
+  - `levyrail-api`: ô nào ở E5 anh đã gõ `unset` trong bốn biến `LEVYRAIL_APP_ORIGIN`,
+    `LEVYRAIL_TURNSTILE_SECRET`, `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM` thì điền giá
+    trị thật trước khi bật đăng ký (khi đăng ký còn tắt, API không đọc bốn biến này).
+  - `levyrail-web` → _Add Environment Variable_: `VITE_TURNSTILE_SITE_KEY` = Site key của B3
+    (không bí mật; dùng lúc build).
 
   **Chưa đổi** `LEVYRAIL_SIGNUPS_ENABLED` (đang là `false`) và **chưa thêm**
-  `LEVYRAIL_EMAIL_PROVIDER`: C2 sẽ báo ở #278 khi nào bật, sau khi bản release đầu chạy ổn.
+  `LEVYRAIL_EMAIL_PROVIDER`: C2 sẽ báo ở #278 khi nào bật, sau khi bản release đầu chạy ổn. Lúc
+  bật: thêm `LEVYRAIL_EMAIL_PROVIDER` = `resend`, rồi đổi `LEVYRAIL_SIGNUPS_ENABLED` thành
+  `true`. Nếu một biến thiếu hoặc sai dạng, API không khởi động và log nêu **tên biến** (không
+  in giá trị).
 
 - [ ] **E8. Cất ba khoá Render tự sinh.** `levyrail-api` → _Environment_: chép
       `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY` vào trình quản
