@@ -7,6 +7,7 @@ import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-l
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
 import type { ApiDeps } from "./deps.js";
 import { problemResponse } from "./problems.js";
+import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
@@ -19,6 +20,17 @@ import { registerApiKeyRoutes } from "./auth/api-keys.js";
 export function createApp(deps: ApiDeps): Hono<Env> {
   const app = new Hono<Env>();
   const timeoutMs = deps.timeoutMs ?? 10_000;
+  const errorCounter = deps.errorCounter ?? new ErrorCounter();
+
+  // Outermost, so it sees the answer that leaves (a timeout, an unhandled error): server errors of
+  // the last five minutes, shown on /ready for the probe (issue #302). /ready's own 503 is not
+  // counted: it is polled, and a database that is down would raise the number by itself.
+  app.use("*", async (c: Context<Env>, next) => {
+    await next();
+    const path = c.req.path;
+    if (path === "/ready") c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
+    else if (c.res.status >= 500) errorCounter.record();
+  });
 
   // Time budget per request.
   app.use("*", async (c: Context<Env>, next) => {
