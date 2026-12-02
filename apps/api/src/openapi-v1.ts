@@ -334,7 +334,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2).',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -460,7 +460,7 @@ const operation = (d: Def): Json => {
         ? d.forbiddenCodes
         : d.credential === "session"
           ? `${write || d.csrfOnRead === true ? "csrf_failed, " : ""}session_required or account_locked`
-          : `forbidden_scope, wrong_principal_kind, account_locked${
+          : `forbidden_scope, ${d.credential === "any" ? "" : "wrong_principal_kind, "}account_locked${
               d.killSwitch === true ? " or kill_switch_active" : ""
             }${cookie && write ? " (also csrf_failed, with a cookie)" : ""}`,
     );
@@ -630,8 +630,7 @@ const DEFS: readonly Def[] = [
       ["200", "Replay: the same token", "ExecutionTokenResponse"],
     ],
     errors: {
-      "409":
-        "token_already_issued, idempotency_key_mismatch, action_not_executable or hold_not_startable",
+      "409": "token_already_issued, action_not_executable, hold_expired or budget_blocked",
     },
   },
   {

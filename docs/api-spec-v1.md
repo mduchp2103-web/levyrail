@@ -80,9 +80,9 @@ A key holds a set of scopes; a route needs one. Missing scope → `403 forbidden
 | `receipts:read`    | read a receipt                         | `implemented` |
 | `approvals:decide` | approve or reject; cancel (human keys) | `implemented` |
 
-Delegated mode reuses these scopes (§4). Two more arrive with migration 0024 (ADR-008 §6) and
+Delegated mode reuses these scopes (§4). Two more arrive with migration 0036 (`0036_person_only_scopes`, ADR-008 §6) and
 need a **human** key, like `approvals:decide`: `policies:write` and `kill_switch:write`. The
-The tax-era scopes (`quotes:*`,
+tax-era scopes (`quotes:*`,
 `connectors:write`, `events:write`, `settings:write`) are not part of v1 and leave with the
 archive (LEV-005a).
 
@@ -250,12 +250,12 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)            |
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.3 (§4.2)            |
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.5 (§4.3)            |
-| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `planned`     | C1 · ADR-007 §2.4 (§4.7, proposal)  |
-| `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4, proposal)  |
-| `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5, proposal)       |
-| `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5, proposal)  |
-| `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6, proposal)  |
-| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6, proposal)  |
+| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `planned`     | C1 · ADR-007 §2.4 (§4.7)            |
+| `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4)            |
+| `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                 |
+| `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)            |
+| `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
+| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `planned`     | C2 · ADR-005 §2.10 (§6.5)           |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
@@ -442,8 +442,8 @@ UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was 
     - _execution, delegated._ `NOT_STARTED → DISPATCHING` by source `token` only while
       `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report`, or
       `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report) or by a late
-      `report`. The two
-      source names `token` and `token_expiry` are C3 proposals until C1's slice S4 writes them.
+      `report`. The
+      source names `token`, `report` and `token_expiry` are confirmed by C1 (slice S4 writes them).
     - _leaving `UNKNOWN`_ (never a second attempt, a timer, a late report or a new token):
       `→ SUCCEEDED` by source `reconcile` (a read-back found the effect); `→ FAILED` by source
       `operator`, a `user`, reason `confirmed_not_written`; and, delegated only, `→ SUCCEEDED` by
@@ -538,10 +538,13 @@ keys, so the propose route checks them on the raw request text and answers
 ±(2^53 − 1), money always as strings; strings in NFC; no duplicate key after NFC; depth ≤ 16;
 canonical size ≤ 64 KiB. A violation is `422 invalid_payload`, never repaired. If the payload
 declares a verification check, it is part of the snapshot and cannot change after approval
-(`http.request`: `levyrail.http_request.v1`, §5.1).
+(`http.request`: `levyrail.http_request.v1`, §4.11).
 
-Before anything is written the server checks the kill switch (§4.6), runs `prepare` and
-`estimate`, decides the policy (§4.5) and takes the budget hold. One transaction writes the
+The checks come in this order: `400` (shape), a replay of the same key (§1.6), the kill switch
+`403` (§4.6), then the adapter's checks: `403 execution_mode_not_allowed` (the adapter or the key does not allow the mode), `422` (`unknown_action_type`, `invalid_payload`, `invalid_expiry`: `prepare` and `estimate`), the policy
+decision (§4.5), the budget hold. A `DENY` never takes a hold (ADR-008 §2.2): it is a `201` even
+when the estimate does not fit or the org has no budget in that currency; `budget_exceeded` and
+`budget_unavailable` are answered only when the decision is not `DENY`. One transaction writes the
 action, its snapshot (`levyrail.action.v1`, hashed by the server over the RFC 8785 form), the
 policy decision, the hold and the expiry job.
 
@@ -561,12 +564,18 @@ Response `201` (replay `200`, same body) — fields fixed at creation only:
 user approves the displayed hash) or `DENY` (`DENIED`, final, no hold). A `DENY` is a `201`: the
 action exists and its receipt says which rules decided. Read the current state with `GET`.
 
-| Status    | Code                                                                                                          |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active` |
-| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold)                    |
-| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry` |
+The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
+`{type, execution_mode, payload, estimate}` (ADR-006 §2.8; an absent `execution_mode` counts as
+`delegated`). `expires_at` is **not** in it: the same key with another `expires_at` is a `200`
+replay of the original action, never a `409`.
+
+| Status    | Code                                                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                   |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `execution_mode_not_allowed`, `kill_switch_active`                                    |
+| 409       | `idempotency_key_mismatch`; `budget_exceeded`, `budget_blocked` (nothing written, no hold); `policy_changed` (retryable: send the request again) |
+| 429       | `rate_limited`; `quota_exceeded` (§6.5; `Retry-After`)                                                                                           |
+| 422       | `unknown_action_type`, `invalid_payload`, `budget_unavailable` (no budget in that currency), `invalid_expiry`                                    |
 
 ### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute
 
@@ -583,15 +592,19 @@ it. It authenticates nothing by itself and selects no tenant.
 - Issued only if: no kill switch applies; the action is `delegated`, `AUTHORIZED` and unexpired;
   execution is `NOT_STARTED`; the budget hold can start. The same transaction moves execution
   `NOT_STARTED → DISPATCHING` and the hold `RESERVED → PENDING`.
+- The token request keeps no fingerprint of its body: the same `Idempotency-Key` returns **the same
+  token whatever the body** (`ttl_seconds` is not compared), another key is `409 token_already_issued`.
+  A replay under a kill switch (§4.6) returns the stored token as it is now (it may be `revoked` or
+  `expired`; a report made with it is a late report, §4.3).
 - A token that is not reported before `expires_at` puts execution in `UNKNOWN` (reason
   `token_expired`): the customer may have executed. Levyrail never guesses `FAILED`.
 
-| Status    | Code                                                                                                                                                                                                                    |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                          |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `kill_switch_active`                                                                                                                                         |
-| 404       | generic `not_found`: unknown action, another tenant's, another agent's                                                                                                                                                  |
-| 409       | `token_already_issued` (other key); `idempotency_key_mismatch`; `action_not_executable` (not `AUTHORIZED`, expired, not `NOT_STARTED`; `detail` names the state); `hold_not_startable` (hold expired or budget blocked) |
+| Status    | Code                                                                                                                                                                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                                             |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `kill_switch_active`                                                                                                                                                            |
+| 404       | generic `not_found`: unknown action, another tenant's, another agent's                                                                                                                                                                     |
+| 409       | `token_already_issued` (other key); `action_not_executable` (not `AUTHORIZED`, expired, not `NOT_STARTED`, or a `managed` action; `detail` names the state); `hold_expired` (the hold expired) or `budget_blocked` (its budget is blocked) |
 
 ### 4.3 `POST /v1/actions/{id}/result` — report what happened
 
@@ -619,8 +632,9 @@ is **not counted again** and is returned with `status: "duplicate"` (a counted o
 Response `201` (replay `200`): `{ "action_id", "execution_status", "evidence_level", "late",
 "cost": { "state", "items": [{ "provider_id", "provider_request_id", "amount_micros",
 "status" }] } }`. `late` is true when the token had expired or been revoked:
-the report is stored and its cost recorded, but execution stays `UNKNOWN` and
-`evidence_level` stays `self_reported`.
+the report is stored and its cost recorded. A late report changes nothing but `DISPATCHING →
+UNKNOWN` when the expiry has not been recorded yet, and never raises `evidence_level`; the answer
+shows the current state (a read-back or an operator's resolution may already have concluded).
 
 A reported cost **above the reservation** is recorded in full, an overage entry is added and the
 budget is blocked: the next propose and token request answer `budget_blocked` until an operator
@@ -641,18 +655,17 @@ What a report does to execution (ADR-007 §2.5), while the token is live:
 | 404       | generic `not_found`                                                                        |
 | 409       | `result_already_reported` (another key); `idempotency_key_mismatch` (same key, other body) |
 
-### 4.4 `GET /v1/budget` — check the budget (proposal)
+### 4.4 `GET /v1/budget` — check the budget
 
 Scope `actions:read`, agent or human key. Query: `currency` (required when the org has more than
-one budget). It holds nothing and promises nothing: only propose reserves. One snapshot read:
+one budget: without it, `400 validation_failed`). It holds nothing and promises nothing: only propose reserves. One snapshot read:
 
 `{ "budget_id", "currency", "period": { "start", "end" }, "limit_micros", "spent_micros",
 "held_micros", "available_micros", "blocked", "blocked_reason" }`
 
 All `*_micros` are canonical integer strings with **no digit bound** in an answer (the database
 columns are unbounded). Only `available_micros` can be negative, after an overage. `blocked` is
-true exactly when `blocked_reason` is set, and `period.end` is after `period.start`. Rounding
-(proposal): `spent` and `held` round **up**, `available` rounds **down**, so a client never
+true exactly when `blocked_reason` is set, and `period.end` is after `period.start`. Rounding: `spent` and `held` round **up**, `available` rounds **down**, so a client never
 believes it has more than it has. No budget in that currency is `404 not_found`.
 
 ### 4.5 Policy
@@ -661,9 +674,9 @@ Policy is one document per org in immutable versions; no policy means `REQUIRE_A
 everything; an unreadable active version means `DENY` (ADR-008 §2.1–§2.3). The decision is taken
 once at propose and shown on the receipt (§4.9); a new version never re-decides old actions.
 
-- `GET /v1/policy` (proposal) — scope `actions:read`: `{ "version", "document_hash",
+- `GET /v1/policy` — scope `actions:read`: `{ "version", "document_hash",
 "created_at", "document" }`, or `{ "version": null }` when the org has no policy.
-- `POST /v1/policy/versions` (proposal) — human key, scope `policies:write`; body
+- `POST /v1/policy/versions` — human key, scope `policies:write`; body
   `{ "document": { "schema": "levyrail.policy.v1", "default", "rules": [...] } }`. `201`
   `{ "version", "document_hash", "created_at" }`. A document that breaks ADR-008 §2.3 (more than
   100 rules, over 64 KiB, an `ALLOW` rule without `action_type`, `default: "ALLOW"`, an unknown
@@ -733,20 +746,22 @@ A locked account (ADR-005 §2.4) is the org kill switch set by the operator, and
 A switch a tenant sets itself blocks propose and token requests only, as above; it never locks the
 account.
 
-- `POST /v1/kill-switch` (proposal) — human key, scope `kill_switch:write`:
+- `POST /v1/kill-switch` — human key, scope `kill_switch:write`:
   `{ "scope": "org" | "api_key", "api_key_id"?: uuid | null, "state": "on" | "off", "reason": string }`
   → `201` `{ "scope", "api_key_id", "state", "reason", "occurred_at" }` (the **current row** of the switch: written now, or already in the state asked, in which case nothing is written and the row shown is the older one). Only a switch that was never set and is switched `off` has no row: the answer is `200` with the same body (what was asked, `occurred_at` the server's time). A client reads the state back from the body and never relies on `201` versus `200` to know whether something was written. `api_key_id` is required
   for `api_key` and absent (or `null`, as an answer shows it, so a client can send back what it
   read) for `org`; there is no `global` scope here. `reason` is text a person can read, at most
   500 characters, under the rule of §4.7. While the switch's lock is busy the setter waits for a bounded time; if it cannot take the lock the answer is `503 kill_switch_busy` and **nothing was changed** (docs/lev-012/spec.md §5.1). An `api_key_id` that is unknown, or a key of another org,
   is the generic `404 not_found` (§1.4: an id of another tenant is never told apart from none) —
-  C1 confirmed this on the PR that merged the route (#527).
-- `GET /v1/kill-switch` (proposal) — scope `actions:read`: `{ "org": { "state", "since" },
+  C1 confirmed this on the PR that merged the route (#527). A `reason` that holds what the database
+  refuses (a secret-shaped value) is `400 validation_failed`. A replay of an `Idempotency-Key` of a
+  token request under a switch returns the stored token (§4.2); a switch never rewrites it.
+- `GET /v1/kill-switch` — scope `actions:read`: `{ "org": { "state", "since" },
 "api_keys": [{ "api_key_id", "state", "since" }], "global": { "state": "on" | "off" } }`. A
   tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of
   the latest row (UTC); it is `null` only for an `off` switch that never had a row.
 
-### 4.7 `POST /v1/actions/{id}/resolution` — settle an `UNKNOWN` (proposal)
+### 4.7 `POST /v1/actions/{id}/resolution` — settle an `UNKNOWN`
 
 Human key, scope `approvals:decide`, a user of the action's own org. Body: `{ "resolution":
 "confirmed_not_written" | "confirmed_executed", "note": string }`. `confirmed_executed` is for
@@ -759,10 +774,21 @@ than what is stored, or hide text from a reader. Right-to-left text itself is fi
 is `400`. The same rule gives the kill switch's
 `reason` (at most 500). The server stores the text after `normalizeText`. Answers `200`
 `{ "action_id", "execution_status": "FAILED" | "SUCCEEDED", "evidence_level": "self_reported" }`
-(the operator's word, never `verified`); `409 not_unknown` when the action is not `UNKNOWN`. Nothing else leaves
+(the operator's word, never `verified`); `409 not_unknown` when the action is not `UNKNOWN` (or
+is already settled the other way). `confirmed_executed` on a `managed` action is `400
+validation_failed` (`detail` "delegated only"). The same resolution again is a `200` with the same
+answer (idempotent by its natural key, like a decision and a cancel, §1.6). Nothing else leaves
 `UNKNOWN`: not a late report, not a timer, not a new token (ADR-007 §2.4).
 
-### 4.8 `GET /v1/actions` — list (proposal)
+**A resolution never changes the cost.** The hold of a delegated action that is `UNKNOWN` stays
+`PENDING` until an operator settles it with a separate act (`operator_settle_unknown`, ADR-004b §3:
+`not_charged` releases it, `charged_at_cap` meters the cap); the receipt shows that cost as
+`pending` meanwhile, never `"0"` (hard rule 7). A public route for that act is a **new
+operation** after the freeze (adding one is allowed, §1.9). This holds when no report recorded the
+cost: if a report (live or late, with `cost.state: "reported"`) recorded it, the hold is metered
+(`record_reported_usage`) and the receipt shows that amount.
+
+### 4.8 `GET /v1/actions` — list
 
 Scope `actions:read`; agent key sees its own, human key the org's. Query, all optional:
 `authorization_status`, `execution_status`, `verification_status` (the closed lists of §3.1),
@@ -776,15 +802,15 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 
 `GET /v1/actions/{id}` and the receipt gain, as new response fields:
 
-| Field            | Where                | Values                                                                                                                                                                                           |
-| ---------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `execution_mode` | status, receipt      | `managed`, `delegated`                                                                                                                                                                           |
-| `evidence_level` | status, receipt      | `null`, `self_reported`, `observed`, `verified` (ADR-007 §2.8)                                                                                                                                   |
-| `policy`         | receipt              | `{ version, decision, matched_rules, document_hash, reason? }`; `version: null` and `reason: "no_policy"` with no policy, `reason: "policy_unreadable"` for a stored version that cannot be read |
-| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `external_action_id`, `reported_at`; `null` before one                                                                                                 |
-| `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; `null` before one                                                                                     |
-| `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                       |
-| `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                 |
+| Field            | Where                | Values                                                                                                                                                                                                                                                                            |
+| ---------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `execution_mode` | status, receipt      | `managed`, `delegated`                                                                                                                                                                                                                                                            |
+| `evidence_level` | status, receipt      | `null`, `self_reported`, `observed`, `verified` (ADR-007 §2.8)                                                                                                                                                                                                                    |
+| `policy`         | receipt              | `{ version, decision, matched_rules, document_hash, reason? }`; `version: null` and `reason: "no_policy"` with no policy, `reason: "policy_unreadable"` for a stored version that cannot be read                                                                                  |
+| `report`         | receipt, `execution` | the customer's report: `outcome`, `late`, `external_action_id`, `reported_at`; `null` before one                                                                                                                                                                                  |
+| `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; it is `redeemed` once a report exists, also when the token had expired or been revoked (`report.late` says that the report came after the expiry or the revocation); `null` before one |
+| `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                                                                                                        |
+| `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -830,8 +856,8 @@ pending, `k` known, `n` not applicable:
 - **A line of kind `action` never carries `provider_usage` or `provider_billing`**, because a
   customer's figure is never the provider's. Its `amount` uses `server_cap`, `customer_estimate`,
   `customer_reported` or `operator_decision`; its `metered` is `customer_reported`, or
-  `operator_decision` when an operator settled an unknown outcome at the cap (ADR-004b §3, a new
-  `basis`); its `reconciled` is `not_applicable` and its status is never `RECONCILED`.
+  `operator_decision` when an operator settled an unknown outcome at the cap by the separate act of
+  ADR-004b §3 (not by the resolution of §4.7, which never changes the cost; a new `basis`); its `reconciled` is `not_applicable` and its status is never `RECONCILED`.
 - **`level`** (the billing level of a reconciled amount) appears only on `reconciled` and on the
   `amount` of a `RECONCILED` line, and every reconciled value has one (`cost_entries_level`).
   **`duplicates`** (≤ 50, only on a line of kind `action`) lists the items of the customer's
@@ -854,8 +880,8 @@ no digit bound.
 
 ### 4.10 Problem codes of delegated mode
 
-Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added to `PROBLEMS`
-(C1) before the freeze. A code cannot be renamed after it.
+Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All are in `PROBLEMS`
+(`packages/contracts/src/problem.ts`). A code cannot be renamed after it. A token request that cannot start is `409 budget_blocked` (the budget is blocked, as for a proposal) or `409 hold_expired` (the hold ran out).
 
 | Code                         | Status | Retryable | Meaning                                                                                                                |
 | ---------------------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -872,7 +898,7 @@ Codes marked ◇ are named by an ADR; the others are C3 proposals. All are added
 | `token_already_issued` ◇     | 409    | no        | The action already has its one token.                                                                                  |
 | `result_already_reported` ◇  | 409    | no        | The action's one report exists.                                                                                        |
 | `action_not_executable`      | 409    | no        | Token requested in a state that does not allow it.                                                                     |
-| `hold_not_startable`         | 409    | no        | The budget hold expired or its budget is blocked.                                                                      |
+| `hold_expired`               | 409    | no        | The budget hold of the action expired before the token was requested.                                                  |
 | `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
 
 ### 4.11 The `http.request` payload (public contract)
@@ -883,16 +909,16 @@ on the target and an approver can read it. The full rules are in docs/lev-013/sp
 evidence of its verification is `http_check` (§5 there). The shape is closed: any other key, at
 any level, is `422 invalid_payload`.
 
-| Field                 | Type   | Notes                                                                                          |
-| --------------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| `method`              | string | `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`, upper case                                  |
-| `url`                 | string | Absolute `https` URL, see below                                                                |
-| `summary`             | string | 1–500 characters, shown to the approver                                                        |
-| `body_sha256`         | string | Optional, 64 hex: binds the body the customer will send, without storing it                    |
-| `verification`        | object | Optional. Without it the result is self-reported and never `verified`                          |
-| `verification.check`  | string | `http_check`                                                                                   |
-| `verification.url`    | string | A public `https` URL whose host is a DNS name; Levyrail reads it anonymously                   |
-| `verification.expect` | object | `status` (integer 200–299), and optionally `body_contains` (1–256 characters) or `body_sha256` |
+| Field                 | Type   | Notes                                                                                                                          |
+| --------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `method`              | string | `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`, upper case                                                                  |
+| `url`                 | string | Absolute `https` URL, see below                                                                                                |
+| `summary`             | string | 1–500 characters, not blank, shown to the approver                                                                             |
+| `body_sha256`         | string | Optional, 64 hex: binds the body the customer will send, without storing it                                                    |
+| `verification`        | object | Optional. Without it the result is self-reported and never `verified`                                                          |
+| `verification.check`  | string | `http_check`                                                                                                                   |
+| `verification.url`    | string | A public `https` URL whose host is a dotted DNS name (not `localhost`, `.local` or `.internal`); Levyrail reads it anonymously |
+| `verification.expect` | object | `status` (integer 200–299), and optionally `body_contains` (1–256 characters) and/or `body_sha256`                             |
 
 `url` and `verification.url` are parsed by the WHATWG URL rules: scheme `https` only, no userinfo,
 no fragment, **no query string** (a query is where keys and signed tokens travel, and the URL is
@@ -915,8 +941,10 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 
 - **`http.request` payload and `http_check` evidence.** Defined by C1 in docs/lev-013/spec.md §4
   and §5 and summarised in §4.11; the receipt types the evidence (`HttpCheckEvidence`).
-- **Confirmation of every "proposal" above.** Names of routes, request and response fields and
-  problem codes of §4. A renamed route or code is cheap now and impossible after 8 December.
+- **Confirmation of §4.** C1 confirmed it (#278, 2/12); what waits for the freeze is B1 (money of a
+  request at most 2^63 − 1), B3 (`snapshot_schema` an open set) and N9 (`policy.reason` an open
+  set), which need the founder's leave to change a merged test (rule 9). A renamed route or code
+  is cheap now and impossible after 8 December.
 - **Timeout code.** `apps/api/src/app.ts` answers a timed-out request with
   `tax_quote_unavailable` (503), a tax-era code. v1 uses a neutral retryable code,
   `service_unavailable` (503); C1 adds it to `problem.ts` and `app.ts` in a `core` PR before the

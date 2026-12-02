@@ -103,6 +103,50 @@ export const PROBLEMS = {
     title: "The kill switch was not changed: its lock did not come in time; send the request again",
     retryable: true,
   },
+  // Delegated mode (api-spec §4.10).
+  unknown_action_type: {
+    status: 422,
+    title: "No adapter is registered for this action type",
+    retryable: false,
+  },
+  invalid_payload: {
+    status: 422,
+    title: "The payload breaks the canonical rules or the schema of its adapter",
+    retryable: false,
+  },
+  budget_unavailable: {
+    status: 422,
+    title: "The organization has no budget for the currency of the estimate",
+    retryable: false,
+  },
+  budget_exceeded: { status: 409, title: "The hold does not fit the budget", retryable: false },
+  budget_blocked: { status: 409, title: "The budget is blocked", retryable: false },
+  execution_mode_not_allowed: {
+    status: 403,
+    title: "This key may not ask for the managed execution mode",
+    retryable: false,
+  },
+  token_already_issued: {
+    status: 409,
+    title: "The action already has its one execution token",
+    retryable: false,
+  },
+  result_already_reported: {
+    status: 409,
+    title: "The action's one result has been reported",
+    retryable: false,
+  },
+  action_not_executable: {
+    status: 409,
+    title: "The action is not in a state that allows an execution token",
+    retryable: false,
+  },
+  hold_expired: { status: 409, title: "The budget hold of the action expired", retryable: false },
+  not_unknown: {
+    status: 409,
+    title: "The action is not UNKNOWN, so there is nothing to resolve",
+    retryable: false,
+  },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
