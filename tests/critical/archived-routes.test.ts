@@ -48,25 +48,31 @@ describePg("archived tax routes (LEV-005a)", () => {
       (await f.pg.admin.select().from(actions)).length,
       (await f.pg.admin.select().from(workflows)).length,
     ];
-    // A tax-era key row, as one written before #207 retired these scopes: the check of the scopes
-    // is lifted for this one insert and put back with its own definition (NOT VALID after #207),
-    // in one transaction of the owner. Setup only (founder, rule 9, 2/12/2026).
+    // A tax-era key row, as one written before #207 retired these scopes: the insert gate of #207
+    // (trigger api_keys_scopes_current, 0047) is switched off for this one insert and back on, in
+    // one transaction of the owner; every other trigger and check still runs. Setup only (founder,
+    // rule 9, 2/12/2026).
     const taxKey = await f.pg.admin.transaction(async (tx) => {
-      const [check] = await queryRows<{ def: string }>(
+      const gate = await queryRows<{ n: string }>(
         tx,
-        sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'api_keys_scopes_known'`,
+        sql`select tgname as n from pg_trigger where tgrelid = 'api_keys'::regclass and tgname = 'api_keys_scopes_current'`,
       );
-      if (check === undefined) throw new Error("api_keys_scopes_known missing");
-      await tx.execute(sql`alter table api_keys drop constraint api_keys_scopes_known`);
+      const toggle = (on: boolean) =>
+        gate.length === 0
+          ? Promise.resolve()
+          : tx.execute(
+              sql.raw(
+                `alter table api_keys ${on ? "enable" : "disable"} trigger api_keys_scopes_current`,
+              ),
+            );
+      await toggle(false);
       const created = await createApiKey(
         tx,
         f.A.org,
         ["quotes:write", "quotes:bind", "connectors:write"] as unknown as ApiKeyScope[],
         { pepper: "fixture-pepper".repeat(3), agentId: f.A.agent },
       );
-      await tx.execute(
-        sql.raw(`alter table api_keys add constraint api_keys_scopes_known ${check.def}`),
-      );
+      await toggle(true);
       return created.key;
     });
     const get = (path: string) =>
