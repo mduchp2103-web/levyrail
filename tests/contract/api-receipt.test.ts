@@ -3373,6 +3373,11 @@ describe("a hold of the workflow beside a rejected action (#507)", () => {
     expect(ok(ActionReceiptV1, withLines(ownReleased, generationHold))).toBe(true);
   });
 
+  it("still refuses a hold of a line of any kind that is not the workflow's generation (C4 on #560, S1)", () => {
+    for (const kind of ["publish", "action", "storage", "anything_new"])
+      expect(ok(ActionReceiptV1, withLines({ ...ownHeld, kind })), kind).toBe(false);
+  });
+
   it("still refuses a hold of the action's own line", () => {
     expect(ok(ActionReceiptV1, withLines(ownHeld))).toBe(false);
     expect(ok(ActionReceiptV1, withLines(ownHeld, generationHold))).toBe(false);
