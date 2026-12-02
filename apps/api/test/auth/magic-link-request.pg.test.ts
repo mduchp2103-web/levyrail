@@ -34,7 +34,14 @@ describePg("POST /v1/auth/magic-link per-IP limit on real Postgres", () => {
       void client.query("set role levyrail_auth");
     });
     auth = drizzle(authPool, { schema });
-  });
+    // The window of `rate_limit_hit` is the clock hour of the database (floor(epoch / 3600)): a
+    // run that crossed the hour would see the counts start again. Close to the hour, wait it out.
+    const r: unknown = await pgx.admin.execute(
+      sql`select (3600 - (extract(epoch from clock_timestamp())::bigint % 3600))::int as left`,
+    );
+    const left = (r as { rows: { left: number }[] }).rows[0]?.left ?? 0;
+    if (left <= 15) await new Promise((done) => setTimeout(done, (left + 1) * 1000));
+  }, 60_000);
   afterAll(async () => {
     await authPool.end();
     await pgx.close();
@@ -88,13 +95,20 @@ describePg("POST /v1/auth/magic-link per-IP limit on real Postgres", () => {
   });
 
   it("the count is in the database: a restarted instance and a second replica still refuse", async () => {
-    // IP_A used its two requests in the case above. Nothing of that lives in these instances.
-    expect((await post(instance(IP_A, 2), "r1@one.example")).status).toBe(429);
-    expect((await post(instance(IP_A, 2), "r2@one.example")).status).toBe(429);
-    expect(await tokensFor("r_@one.example")).toBe(0);
+    // Its own addresses, so the case stands alone. Every request is a new instance: nothing of
+    // an earlier one (its remembered refusals, its queue) lives in the next.
+    const [first, second] = ["192.0.2.10", "192.0.2.20"];
+    expect((await post(instance(first, 2), "r0@five.example")).status).toBe(202);
+    expect((await post(instance(first, 2), "r1@five.example")).status).toBe(202);
+    expect((await post(instance(second, 2), "t0@five.example")).status).toBe(202);
+    expect((await post(instance(first, 2), "r2@five.example")).status).toBe(429);
+    expect((await post(instance(first, 2), "r3@five.example")).status).toBe(429);
+    await expect.poll(() => tokensFor("r%@five.example")).toBe(2);
+    expect(await tokensFor("r2@five.example")).toBe(0);
+    expect(await tokensFor("r3@five.example")).toBe(0);
     // The other address still has one request left of its two, on any instance; then none.
-    expect((await post(instance(IP_B, 2), "q2@two.example")).status).toBe(202);
-    expect((await post(instance(IP_B, 2), "q3@two.example")).status).toBe(429);
+    expect((await post(instance(second, 2), "t1@five.example")).status).toBe(202);
+    expect((await post(instance(second, 2), "t2@five.example")).status).toBe(429);
   });
 
   it("requests that fail the human check are counted too", async () => {
