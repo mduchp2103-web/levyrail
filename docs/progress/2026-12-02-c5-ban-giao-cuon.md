@@ -5,9 +5,10 @@
 ## Trạng thái
 
 - **Không còn PR C5 mở. Mọi nhánh đã đẩy và đã merge.** Nhánh còn lại trên remote chỉ là lịch sử.
-- Đã merge từ 1/12 08:30 UTC: #486 (hình dạng V1 của status/receipt, `4079364`), #495 (nút bật/tắt công tắc theo từng khoá, `fe8a781`), #500 (kiểu từ OpenAPI + chốt biên dịch V1; approver `display_name: null`, `4d08cb5`), #517 (trang action chỉ cho duyệt khi site/post của status khớp target của receipt, `a2feffc`), #522 (fake: schema snapshot CMS/generic, `2346a4a`), #566 (test cho Turnstile, lỗi đăng nhập, trạng thái receipt, `3eda423`).
-- `apps/web`: 308 test, độ phủ câu lệnh ~97%. Còn thấp: `main.tsx` (điểm vào, 0%), `router.tsx` (nhánh), `Receipt.tsx` (nhánh), `SignIn.tsx` (nhánh).
-- **Chưa có ai review sau merge** #566 và #522 (không core, merge trước-review theo Brief 34f A4). C6 đọc sau merge.
+- Đã merge từ 1/12 08:30 UTC: #486 (hình dạng V1 của status/receipt, `4079364`), #495 (nút bật/tắt công tắc theo từng khoá, `fe8a781`), #500 (kiểu từ OpenAPI + chốt biên dịch V1; approver `display_name: null`, `4d08cb5`), #517 (trang action chỉ cho duyệt khi site/post của status khớp target của receipt, `a2feffc`), #522 (fake: schema snapshot CMS/generic, `2346a4a`), #566 (test cho Turnstile, lỗi đăng nhập, trạng thái receipt, `3eda423`), #569 (test router và từ chối tạo khoá, `b9c71ca`), #577 (test Reload của trang action lệch, lỗi 5xx của kiểm tra phiên, listener của router, `a73e6ba`), **#582** (callback đăng nhập chỉ nói "link hỏng/đã dùng" khi API nói vậy; 429 và 5xx nói khác, `bf3d172`, core, C6 duyệt trước merge), **#585** (quyết định duyệt mà câu trả lời không phải lời từ chối của chính API nói "không xác nhận được", không còn "not recorded", `b5c9eff`, core, C6 duyệt trước merge).
+- `apps/web`: 339 test, độ phủ câu lệnh ~97%. Còn thấp: `main.tsx` (điểm vào, 0%), `router.tsx` (nhánh), `Receipt.tsx` (nhánh), `SignIn.tsx` (nhánh).
+- #522, #566, #569, #577 (không core, merge trước-review theo lệnh founder): C6 đã đọc sau merge #566 và #569 (không finding); #522 đã được C6 duyệt trước merge; #577 chưa thấy kết luận sau merge.
+- Lớp lỗi đã tìm thấy bằng cách đọc màn hình đối chiếu spec: "màn hình khẳng định điều mà API không nói" (câu "link đã dùng" / "chưa được ghi" cho lỗi 429, 5xx, trang proxy). Đã quét: callback, quyết định duyệt; usage, API key, onboarding đã dùng `isDefiniteRefusal`. Khi thêm màn hình mới có lệnh ghi: dùng `isDefiniteRefusal` từ `api.ts`, không tự viết điều kiện status.
 
 ## Quy tắc đã học (đừng làm lại sai)
 
