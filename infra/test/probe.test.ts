@@ -354,6 +354,8 @@ describe("runProbe against a stub API", () => {
       "3 errors",
       "many",
       "9".repeat(16),
+      "0".repeat(16), // above the 15-digit cap: unusable, never read as 0
+      "0, 0", // the header sent twice, as fetch joins it
     ];
     for (const value of unusable) {
       const url = await stub(readyWith(value === undefined ? {} : { "levyrail-errors-5m": value }));

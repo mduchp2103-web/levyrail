@@ -61,6 +61,7 @@ Một release là **một SHA của `main` có CI xanh**. Không dịch vụ nà
 
 Đưa **cả sáu dịch vụ** (migrate, api, worker, web, probe, backup) về SHA tốt trước đó bằng cùng các bước §2 (bước 2–3 cho migrate là tuỳ chọn nếu bản cũ không cần migration khác). Render cũng có nút _Rollback_ ở trang _Deploys_ (dùng lại build cũ, nhanh hơn).
 
+- **API và probe đi cùng nhau:** probe từ bản có luật `api_5xx_rate` (#302) cần API từ `0057c99` trở đi (header `Levyrail-Errors-5m` trên `/ready`). Rollback riêng `levyrail-api` về bản cũ hơn mà để probe mới thì probe báo `api_5xx_rate` mỗi 5 phút: rollback cả probe.
 - Migration chỉ đi **tiến**; mỗi migration phải tương thích với bản release ngay trước (thêm trước, bỏ sau ở release sau nữa).
 - **Chặn cũ đã gỡ (issue #273, PR #279 đã merge 1/12):** `/ready` nay chấp nhận database **đi trước** bản build khi migration cuối của bản build nằm trong lịch sử của database (header `Levyrail-Schema: ahead`; spec LEV-005 §1.6). Vì vậy rollback về SHA cũ sau khi migration mới đã áp là khả thi, miễn migration đó tương thích với bản cũ (dòng trên). Database có lịch sử khác, hoặc **đi sau** bản build, vẫn không khoẻ. **Chưa thử trên Render thật**: lần rollback đầu ở staging là lần kiểm; nếu `/ready` vẫn 503, đọc body (nó nêu `current`, `ahead` hay lý do khác) và mở issue cho C2.
 

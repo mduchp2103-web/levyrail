@@ -188,7 +188,9 @@ signal into a failed cron run:
     digits); a missing header, any other text or no answer from `/ready` is unusable and the rule
     fails closed, like every other rule. Limits: a restart sets the count to 0, so errors just
     before a crash are seen only if a run fell in between (the crash itself is `api_ready`); with
-    more than one instance the probe sees the instance that answered;
+    more than one instance the probe sees the instance that answered; the second look of a
+    breach (10 s later) can fall in the next minute, where the oldest slot has left the window, so
+    a count just above the threshold whose errors sit in that slot may not be confirmed;
   - verifier queue age and number of `UNKNOWN` outcomes, and reserved/metered cost against budgets
     → C1 `need-migration`: `ops_snapshot()` returning aggregates only (no tenant data), executable
     by one new login role `levyrail_ops` (ADR-005a pattern);
