@@ -4,7 +4,7 @@ Phiên này **dừng hẳn** lúc 14:00 Warsaw (Brief 34f phần B). Vùng Deplo
 
 ## PR đang mở của C7
 
-Không có. Nhánh chuẩn bị (chưa PR): **`claude/c7-prep-581`, head `ccb96cb`** — xem mục "Chờ founder" bên dưới.
+Không có. Nhánh chuẩn bị `claude/c7-prep-581` (`ccb96cb`) đã được dùng cho #581 (xem Việc kế tiếp, mục 1).
 
 ## Đã merge (phiên này, từ 1/12 14:00 UTC)
 
@@ -26,7 +26,7 @@ Trước đó (1/12): #489 (probe), #501 (`rls-smoke` bản đầu), #509 (runbo
 
 ## Việc kế tiếp (thứ tự)
 
-1. **#581 (migration 0041 của C1, `core`)** chờ **một câu của Đức** (luật 9; hỏi ở `#278` comment của C7 sau comment 7332963053 của C1): sửa **ba** test đã merge của `infra/test/rls-smoke.pg.test.ts` và bỏ `GLOBAL_WRITE_KNOWN` khỏi `infra/checks/rls-smoke.ts`. Bản đã làm và chạy xanh (261 test `infra`) nằm ở nhánh `claude/c7-prep-581` (`ccb96cb`, xây trên head `12ccc71` của #581). Khi Đức đồng ý: kiểm head #581 còn `12ccc71` (nếu đổi thì cherry-pick lên head mới và chạy lại `pnpm --filter @levyrail/infra exec vitest run` với Postgres), `git cherry-pick ccb96cb` vào `claude/c1-lev-005-global-readonly`, đẩy, báo C1 và C6 trên #581. Không có câu đó thì không đụng nhánh của C1 (#581 đỏ ở CI, không merge).
+1. **#581 (migration 0041 của C1, `core`)**: Đức đã duyệt luật 9 (`#278` comment 7338351620, 2/12 08:34); C7 đã đẩy hai commit vào `claude/c1-lev-005-global-readonly` (`015026c` bỏ `GLOBAL_WRITE_KNOWN`; `aac4af0` chỉ chứa ba sửa test, head `aac4af0`; test `infra` 261 xanh với migration 0041). **Còn lại:** cổng core (C4, hoặc C6 nếu C4 bận) đối chiếu từng dòng `git show aac4af0`; C4 ghi `docs/escapes.md` (điều kiện của Đức); C1 merge `main` vào nhánh nếu cần, chờ CI xanh, rồi merge theo carry §4. Nhánh `claude/c7-prep-581` (`ccb96cb`) chỉ là bản chuẩn bị, có thể xoá.
 2. **`LEVYRAIL_FREE_DAILY_ACTIONS`** (#515): C2 sẽ nối biến vào mã sau #289. Test `render.yaml` đỏ ngay ngày mã đọc nó (đúng thiết kế): bỏ `LEVYRAIL_FREE_DAILY_ACTIONS` khỏi `NOT_READ` trong `infra/test/render-blueprint.test.ts` và kiểm giá trị (`"20"`), cùng comment ở `render.yaml`.
 3. **Phần worker của #514** (C1): worker cũng phải từ chối role đặc quyền; runbook §1.3 đang bảo soát URL tay cho worker. Khi vào `main`: sửa câu đó.
 4. **Luật probe "transaction idle quá 30 s"** chờ #274 (`ops_snapshot()`, role `levyrail_ops`, migration của C1); thêm vào `infra/alerts/rules.json` khi có.
@@ -47,4 +47,4 @@ Trước đó (1/12): #489 (probe), #501 (`rls-smoke` bản đầu), #509 (runbo
 
 ## Chờ founder
 
-Một câu cho #581 (xem Việc kế tiếp, mục 1): **"đồng ý C7 sửa ba test này trong #581"**. Việc ở runbook §0 (tài khoản Render, tên miền, email, Turnstile, khoá GPG và bucket backup, Application Password WordPress, hạn mức chi tiêu, người nhận thông báo) vẫn chờ.
+Không có câu hỏi riêng cho Đức. Việc ở runbook §0 (tài khoản Render, tên miền, email, Turnstile, khoá GPG và bucket backup, Application Password WordPress, hạn mức chi tiêu, người nhận thông báo) vẫn chờ.
