@@ -8,9 +8,8 @@ import { sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
-
-/** ADR-005 §2.10: the default of `LEVYRAIL_FREE_DAILY_ACTIONS` (the same as the propose route's). */
-const DEFAULT_DAILY_ACTIONS = 100;
+// One default for the propose route and for what it reports (ADR-005 §2.10).
+import { DEFAULT_DAILY_ACTIONS } from "./actions.js";
 
 export function registerUsageRoute(app: Hono<Env>, deps: ApiDeps): void {
   const limit = deps.dailyActionLimit ?? DEFAULT_DAILY_ACTIONS;

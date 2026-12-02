@@ -52,9 +52,9 @@ services:
         value: "10000"
       # Free tier, first week (ADR-005 §2.10, B6): lower than the defaults of 100, 10 and 5.
       # LEVYRAIL_FREE_MAX_KEYS and LEVYRAIL_FREE_DAILY_ACTIONS are read by the API (loadAuthConfig,
-      # issue #515) and given to the app as `dailyActionLimit`. What counts against the daily
-      # number is the propose route (ADR-005 §2.10, #289): while that is not on `main` the number
-      # is read and nothing counts against it. Delete this sentence in the PR that merges it.
+      # issue #515) and given to the app as `dailyActionLimit`. The propose route takes one unit
+      # of the daily number per action created (429 `quota_exceeded` at the limit, ADR-005 §2.10)
+      # and `GET /v1/usage` reports it.
       # LEVYRAIL_SIGNUPS_PER_IP_DAY is read by the sign-in configuration (C2, #512) only while
       # LEVYRAIL_SIGNUPS_ENABLED=true; with "false", as below, it has no effect yet.
       - key: LEVYRAIL_FREE_DAILY_ACTIONS
