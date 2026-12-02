@@ -27,8 +27,11 @@ import {
   cancelActionOutcome,
   cmsPostTarget,
   decideApprovalOutcome,
+  type ProposedAction,
+  commitProposal,
   openWorkflow,
-  proposeAction,
+  prepareProposal,
+  readProposalDraft,
   secondsToQuotaReset,
   withOrg,
 } from "@levyrail/db";
@@ -202,27 +205,26 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const agentId = key.agentId;
     const t = now();
     try {
-      const out = await withOrg(deps.db, key.orgId, async (tx) => {
-        const p = await proposeAction(
-          tx,
-          guardedReader(deps.cmsReader),
-          { orgId: key.orgId, agentId },
-          {
-            idempotencyKey: idem.key,
-            workflowId: body.workflow_id,
-            title: body.title,
-            content: body.content,
-            expiresAt: new Date(body.expires_at),
-            maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
-            dailyActionLimit,
-            // A switch on the org, the key or the system refuses it at once (ADR-008 §2.5).
-            refuseUnderKillSwitch: true,
-            // The key of the credential, never the body. Defensive: an empty id (a session, which
-            // cannot reach this route as it has no agent) is null (issue #453).
-            apiKeyId: key.keyId === "" ? null : key.keyId,
-          },
-          t,
-        );
+      const principal = { orgId: key.orgId, agentId };
+      // `refuseUnderKillSwitch: true` is passed at each call below (ADR-008 §2.5: a switch on the
+      // org, the key or the system refuses a new proposal at once; guard of #576 reads the calls).
+      const input = {
+        idempotencyKey: idem.key,
+        workflowId: body.workflow_id,
+        title: body.title,
+        content: body.content,
+        expiresAt: new Date(body.expires_at),
+        maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+        dailyActionLimit,
+        // The key of the credential, never the body. Defensive: an empty id (a session, which
+        // cannot reach this route as it has no agent) is null (issue #453).
+        apiKeyId: key.keyId === "" ? null : key.keyId,
+      };
+      /** The answer for an action of this org, built in the transaction that made or found it. */
+      const answer = async (
+        tx: Parameters<Parameters<typeof withOrg>[2]>[0],
+        p: ProposedAction,
+      ) => {
         const [a] = await tx
           .select()
           .from(actions)
@@ -241,7 +243,38 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
           policy: { version: a.policyVersion, decision: p.decision },
         };
         return { res, created: p.created };
+      };
+      // The CMS read is an HTTPS request to the customer's site: it is made between two short
+      // transactions, never inside one (#323, docs/lev-008/spec-propose-cms-read.md), so a slow
+      // site holds no connection of the pool shared by every tenant and no quota lock.
+      const prepared = await withOrg(deps.db, key.orgId, async (tx) => {
+        const r = await prepareProposal(
+          tx,
+          principal,
+          { ...input, refuseUnderKillSwitch: true },
+          t,
+        );
+        return r.kind === "replay" ? { done: await answer(tx, r.proposed) } : { ready: r };
       });
+      const out =
+        "done" in prepared
+          ? prepared.done
+          : await (async () => {
+              const draft = await readProposalDraft(guardedReader(deps.cmsReader), prepared.ready);
+              return withOrg(deps.db, key.orgId, async (tx) =>
+                answer(
+                  tx,
+                  await commitProposal(
+                    tx,
+                    principal,
+                    { ...input, refuseUnderKillSwitch: true },
+                    t,
+                    prepared.ready,
+                    draft,
+                  ),
+                ),
+              );
+            })();
       return c.json(out.res, out.created ? 201 : 200);
     } catch (e) {
       if (e instanceof CmsUnavailable) return fail(c, "cms_unavailable");
