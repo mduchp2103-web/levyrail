@@ -75,10 +75,17 @@ export function Callback({
           );
           return;
         }
+        // Only the API's own word makes the link invalid or used. A 429 did not use the token,
+        // and a 5xx or a proxy's page says nothing about it, so neither blames the link.
+        const { code, status } = err.problem;
         setError(
-          err.problem.code === "account_locked"
+          code === "account_locked"
             ? "This account is locked. Contact support."
-            : "This sign-in link is invalid, expired or already used. Please request a new one.",
+            : code === "invalid_token" || code === "validation_failed"
+              ? "This sign-in link is invalid, expired or already used. Please request a new one."
+              : status === 429
+                ? "Too many attempts. Wait a few minutes, then open the link again."
+                : "Could not finish signing you in. Open the link from your e-mail again, or request a new one.",
         );
       });
   }, [api, onSignedIn]);
