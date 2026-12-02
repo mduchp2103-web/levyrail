@@ -523,7 +523,9 @@ service_unavailable` (`Retry-After: 3600`), no e-mail provider, human check, ori
    - One `POST https://api.resend.com/emails` per message (`from`, `to`, `subject`, `text`; no
      `html`: the message is the link and two sentences). The address is fixed in the code; a
      redirect is refused, so the key goes to that host only.
-   - Timeout 5 s (half of the request budget of §7 item 7). **Never sent again**, whatever the
+   - Timeout 5 s. The send runs after the route has answered (§2.1), so this is not part of the
+     request budget of §7 item 7: it bounds how long a stalled provider holds a socket. The
+     provider's body is never read (it may repeat the recipient). **Never sent again**, whatever the
      answer (timeout, cut connection, `429`, `5xx`): §2.7 and hard rule 5. No idempotency key is
      sent, because nothing is ever resent.
    - A failure is an `EmailSendError` with fixed text and the HTTP status: never the key, the

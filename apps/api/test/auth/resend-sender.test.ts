@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   EmailSendError,
   RESEND_ENDPOINT,
+  RESEND_TIMEOUT_MS,
   resendEmailSender,
 } from "../../src/auth/resend-sender.js";
 
@@ -104,7 +105,7 @@ describe("resendEmailSender", () => {
     }
   });
 
-  it("is never sent again: one call after a network error, a 429 or a 500 (hard rule 5)", async () => {
+  it("is never sent again after a network error, even when a second call would succeed (hard rule 5)", async () => {
     let n = 0;
     const flaky: typeof fetch = () => {
       n += 1;
@@ -128,6 +129,34 @@ describe("resendEmailSender", () => {
       resendEmailSender({ apiKey: KEY, from: FROM, fetch: throwing }).send(message),
     );
     expectNoLeak(e);
+  });
+
+  it("the provider's body is never read and is cancelled, on success and on failure", async () => {
+    for (const status of [200, 500]) {
+      let cancelled = false;
+      let pulls = 0;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            pulls += 1;
+            controller.enqueue(new TextEncoder().encode(`{"to":"${message.to}"}`));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        },
+        { highWaterMark: 0 }, // nothing is pulled until somebody reads
+      );
+      const { fetchStub } = recorder(() => new Response(body, { status }));
+      const sent = resendEmailSender({ apiKey: KEY, from: FROM, fetch: fetchStub }).send(message);
+      if (status === 200) await sent;
+      else await failure(sent);
+      expect([status, cancelled, pulls]).toEqual([status, true, 0]);
+    }
+  });
+
+  it("the default timeout is 5 s", () => {
+    expect(RESEND_TIMEOUT_MS).toBe(5_000);
   });
 
   it("a body that cannot be cancelled does not turn a sent message into a failure", async () => {

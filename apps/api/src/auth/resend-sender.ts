@@ -3,12 +3,18 @@ import type { EmailSender } from "./email-sender.js";
 /** The one address the sender posts to. Not configurable: a key must never go to another host. */
 export const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
+/**
+ * How long one send may stay in flight. The send runs after the route has answered, so this is
+ * not part of a request's budget: it bounds how long a stalled provider holds a socket.
+ */
+export const RESEND_TIMEOUT_MS = 5_000;
+
 export interface ResendOptions {
   /** `LEVYRAIL_RESEND_API_KEY`: a key with sending access only. Never logged, never in an error. */
   readonly apiKey: string;
   /** `LEVYRAIL_EMAIL_FROM`: an address of the domain verified at Resend. */
   readonly from: string;
-  /** Default 5 000: half of the API's request budget, so a slow provider ends before the request. */
+  /** Default `RESEND_TIMEOUT_MS`. */
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
 }
@@ -46,7 +52,7 @@ export function resendEmailSender(options: ResendOptions): EmailSender {
             subject: message.subject,
             text: message.text,
           }),
-          signal: AbortSignal.timeout(options.timeoutMs ?? 5_000),
+          signal: AbortSignal.timeout(options.timeoutMs ?? RESEND_TIMEOUT_MS),
           redirect: "error",
         });
       } catch {
