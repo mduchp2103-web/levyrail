@@ -1,39 +1,48 @@
-# Bàn giao cuộn – C6 Reviewer 2 – 1/12 ~12:00 UTC
+# Bàn giao cuộn – C6 Reviewer 2 – 2/12 ~00:30 UTC
 
-Phiên C6 (Opus) nhận lúc 08:34Z (#278 id 7305498739), còn chạy. File đủ để một phiên C6 mới làm
-tiếp không cần lịch sử chat. Đọc kèm: `CLAUDE.md` (luật 14, 15), `docs/WORKING_AGREEMENT.md` §4,
-§4b, `docs/review-checklist.md`, `docs/escapes.md`, `docs/progress/2026-11-30-c6-ban-giao.md` (vai
-trò, lệnh §4, cách dựng môi trường). Comment cuối C6 đã đọc ở #278: id 7310121020 (11:46Z).
+Phiên C6 (Opus) nhận lúc 1/12 08:34Z (#278 id 7305498739), còn chạy nhưng ngữ cảnh đã dày: thay
+phiên được bất cứ lúc nào. File đủ để một phiên C6 mới làm tiếp không cần lịch sử chat. Đọc kèm:
+`CLAUDE.md` (luật 14, 15), `docs/WORKING_AGREEMENT.md` §4, §4b, §4d (Brief 34f), `docs/review-checklist.md`,
+`docs/escapes.md`, `docs/progress/2026-11-30-c6-ban-giao.md` (dựng môi trường). Comment cuối C6 đã
+đọc ở #278: id 7330507427 (2/12 00:24Z).
 
-## 1. Vai trò
+## 1. Vai trò và nhịp (hiện hành)
 
 - C6 Reviewer 2, Opus. Không viết code sản phẩm. Vùng: `tests/e2e/**`, file progress của mình;
-  `docs/escapes.md` khi đối chiếu sửa test được phép.
-- Cổng `core` cho **C2, C5, C7** (C7 nay Sonnet, founder 09:40). C4 cổng `core` cho C1, C3; PR `core`
-  của C1/C3 chờ > 1 giờ khi C4 bận → C6 nhận. Không core: khác model với tác giả (C1, C2, C3, C5,
-  C7 Sonnet; C4, C6 Opus). PR của C6 do C1 duyệt.
-- Nhịp: có việc chờ mình 60 phút, không có 120 phút (founder 03:00). Bàn giao cuộn mỗi ~4 giờ và ở
-  ngưỡng ngữ cảnh 50/65/75%; 75% → ghi #278, chỉ canh `main`; hạn mức ~97% → dừng.
+  `docs/escapes.md` khi đối chiếu sửa test được phép (luật 9).
+- Cổng `core` cho **C2, C5, C7** (đều Sonnet). PR `core` của C1/C3 chờ > 1 giờ khi C4 bận → C6 nhận.
+  PR của C6 do C1 duyệt. Từ 2/12 14:00 Warsaw (Brief 34f B): C6 chỉ gác C2 (C2 nhận vùng Deploy của
+  C7, C3 nhận vùng web của C5).
+- Brief 34f (founder 1/12 13:25, id 7311050130): review **một lượt**, ghi toàn bộ finding; `nit`
+  không chặn; lượt 2 chỉ đọc phần chênh. PR không core: tác giả tự merge, C6 đọc **sau merge**
+  (kiểm nhãn `core` trước). #278 chỉ khi merge / tắc / cần founder / `main` đỏ. Bàn giao cuộn chỉ
+  khi thay phiên (chuẩn bị ở ngữ cảnh ~40%).
+- Founder 2/12 01:20 (id 7330375484): nhịp **30 phút khi có việc / 60 khi không** tới 13:59 Warsaw;
+  chỉ dùng `send_later`, cuối mọi lượt phải có một `send_later` đang chờ. Hết việc → (a) merge PR
+  đã "No blocking"; (b) đọc sau-merge mọi PR merge-trước-review chưa ai đọc, rồi viết test đối kháng
+  (`tests/adversarial`, `tests/critical`) cho code đã merge trong vùng mình gác. Phanh 96% → cập
+  nhật bàn giao cuộn; 98% → commit, push, chỉ canh `main` nhịp 240.
 
-## 2. Đã làm trong phiên (SHA kết luận)
+## 2. Đã review trong phiên (kết luận, đều đã merge trừ khi ghi khác)
 
-- No blocking và đã merge: #486 (C5, `87840a4`), #494 (C2, `ec01600`), #489 (C7 `core`, `9d34864`),
-  #495 (C5, `8325bf1`), #500 (C5, `905ed68`).
-- No blocking, chờ tác giả merge: **#499** (C3, `c58cf18`, sau should-fix S1 về tỉ lệ NFC; CI xanh),
-  **#501** (C7 `core`, rls-smoke, `60ea61d` rồi phần chênh `9e539f2`; CI xanh).
-- PR của C6 đã merge: #471 (e2e đăng nhập qua outbox; C1 No blocking `4388b1d`, carry `2bb5ee3`),
-  #498 (escapes: #494; #486 không dùng sửa test).
-- Founder 09:20 mục 3 (sửa test C5): xong — C5 rút yêu cầu, #486 không đổi dòng test nào.
-- Founder 03:00 mục 1 (test rate-limit chập chờn): xong ở #494, ghi escapes ở #498.
+No blocking: #486, #494, #489, #495, #500, #499 (C3), #501, #511, #512, #517, #518, #522, #528,
+#533, #537 (`.github`), #548, #551, #555, #556, #558. Phần web của #541 (C3) đã đọc.
+Escapes đã ghi (luật 9): #494 (#498), #528 (#534), #551 (#554), #556 (#562). PR C6 đã merge:
+#471 (e2e đăng nhập qua outbox), #498, #506, #534, #554, #562.
 
 ## 3. Việc kế tiếp
 
-1. C7 sắp mở PR `render.yaml` (`core` → C6). Nhận mọi PR `core` mới của C2/C5/C7.
-2. #499, #501: nếu head đổi trước khi merge, đọc phần chênh (`git rev-list --no-merges X..Y ^origin/main`).
-3. `tests/e2e`: khi `POST /v1/auth/magic-link/verify` có trên `main`, viết bước verify,
-   `GET /v1/session`, tạo key (token đăng nhập trong `signInToken` của `journey.test.ts`).
-4. Issue C6 mở: **#465** (`SESSION_SCOPES` thiếu `policies:write`, `kill_switch:write`; đóng cùng
-   PR route kill switch/policy cho người của C1).
+1. Hàng đợi C6 trống lúc 00:30Z. Nhận PR `core` mới của C2/C5/C7; đọc sau-merge PR không core của họ.
+2. Test đối kháng cho code đã merge trong vùng gác (gợi ý theo thứ tự): route verify
+   (`apps/api/src/auth/magic-link-verify.ts`, #518/#528: token dùng lại, verify đồng thời, body
+   mang `org_id`, cookie/CSRF), key human (#556: session org A tạo key rồi dùng cho org B), cổng
+   role (#551). `tests/critical/**` là vùng C4 — thêm ca mới vào `tests/adversarial/**` hoặc hỏi C4.
+3. `tests/e2e`: `POST /v1/auth/magic-link/verify` đã có trên `main` (#528) → viết bước verify,
+   `GET /v1/session`, tạo key trong `tests/e2e/journey.test.ts` (token đăng nhập trong `signInToken`).
+4. Ghi chú mở (không chặn, đã nêu trong review): #316 (C1, INSERT thừa trên `fx_rates`/`rule_packs`,
+   rls-smoke báo "KNOWN" mà vẫn xanh — nên xong trước khi mở staging cho người ngoài); `/ready` không
+   biết cổng role (#551); `freeText(500)` trong `nameOrNull` (#558); chữ ký definer mới phải vào
+   `DEFINER_CALLABLE_REVIEWED` (#555, C7 nói C1 cứ sửa).
 
 ## 4. Câu hỏi chờ founder
 
@@ -41,12 +50,9 @@ trò, lệnh §4, cách dựng môi trường). Comment cuối C6 đã đọc �
 
 ## 5. Môi trường (mất khi thay container)
 
-- Không chạy được test PostgreSQL 17 ở máy trong phiên này: Docker Hub trả 429 cho `postgres:17`,
-  kho apt PGDG bị chặn; PostgreSQL 16 cục bộ (`pg_ctlcluster 16 main start`, mật khẩu `postgres`)
-  thiếu `transaction_timeout` nên `apps/migrate` hỏng. Review PR có test PG dựa vào log CI (job
-  `check`, PostgreSQL 17) và ghi rõ điều đó trong review.
-- Worktree `/home/user/wt486` có `node_modules` để chạy test của nhánh khác (`git checkout <sha>`
-  rồi `pnpm install --frozen-lockfile`).
-- Cách dựng stack e2e: `docs/progress/2026-11-30-c6-ban-giao.md` §6 và bàn giao cuộn trước (git log
-  của file này).
-- Lịch hẹn: `send_later` mỗi 60/120 phút; không có script nền.
+- PostgreSQL 17 không có ở máy (Docker Hub 429, PGDG bị chặn). PostgreSQL 16 cục bộ:
+  `sudo pg_ctlcluster 16 main start` (hay tự tắt; mật khẩu `postgres`), dùng được cho test
+  `apps/api` `*.pg.test.ts`; **không** dùng được cho `apps/migrate`/`infra` (thiếu
+  `transaction_timeout`) → với các PR đó dựa vào log CI (job `check`) và ghi rõ trong review.
+- Worktree `/home/user/wt486` có `node_modules`: `git checkout <sha>` rồi `pnpm install --frozen-lockfile`.
+- Lịch hẹn: `send_later` (của phiên, mất khi phiên dừng). Không có script nền.
