@@ -164,6 +164,22 @@ describePg("tenant leak — kill switches (LEV-009, ADR-008 §5.10)", () => {
       await f.app.request("/v1/kill-switch", { headers: { Authorization: `Bearer ${bearer}` } })
     ).json() as Promise<{ org: { state: string }; api_keys: { api_key_id: string }[] }>;
 
+  const actionsOf = async (f: Fixture, org: string) =>
+    (
+      await f.pg.adminPool.query<{ n: number }>(
+        "select count(*)::int as n from actions where org_id = $1",
+        [org],
+      )
+    ).rows[0]?.n;
+  const switchKey = (f: Fixture, bearer: string, id: string, state: "on" | "off") =>
+    f.post("/v1/kill-switch", bearer, { scope: "api_key", api_key_id: id, state, reason: "x" });
+  const sameAnswer = async (foreign: Response, absent: Response) => {
+    expect(absent.status).toBe(404);
+    expect(foreign.status).toBe(404);
+    expect(foreign.headers.get("content-type")).toBe(absent.headers.get("content-type"));
+    expect(await foreign.text()).toBe(await absent.text());
+  };
+
   it("a switch on one key of A stops that key only; A's other key and B go on", async () => {
     const f = fixture();
     const wA = await workflow(f, f.keys.agentA, f.A.site);
@@ -173,23 +189,25 @@ describePg("tenant leak — kill switches (LEV-009, ADR-008 §5.10)", () => {
       userId: f.A.user,
     });
     const readerB = await f.key(f.B.org, ["actions:read"], { userId: f.B.user });
+    const readerParent = await f.key(f.parentOrg, ["actions:read"], { userId: f.parentUser });
     const keyA = await keyIdOf(f, f.A.org, f.A.agent);
-    const on = await f.post("/v1/kill-switch", adminA, {
-      scope: "api_key",
-      api_key_id: keyA,
-      state: "on",
-      reason: "this key misbehaves",
-    });
-    expect(on.status).toBe(201);
+    expect((await switchKey(f, adminA, keyA, "on")).status).toBe(201);
 
     await refusedWith(await propose(f, f.keys.agentA, wA, "k1"), "api_key");
     expect((await propose(f, f.keys.secondAgentA, wA2, "k2")).status).toBe(201);
     expect((await propose(f, f.keys.agentB, wB, "k3")).status).toBe(201);
-    // B sees nothing of A's switch.
-    const seenByB = await status(f, readerB);
-    expect(seenByB.org.state).toBe("off");
-    expect(seenByB.api_keys).toEqual([]);
-    expect(JSON.stringify(seenByB)).not.toContain(keyA);
+    // The refused proposal wrote nothing: A has the one action of its other key.
+    expect(await actionsOf(f, f.A.org)).toBe(1);
+    // Control: A itself sees its switch.
+    const seenByA = await status(f, adminA);
+    expect(seenByA.api_keys.map((k) => k.api_key_id)).toEqual([keyA]);
+    // B and the parent agency see nothing of it.
+    for (const reader of [readerB, readerParent]) {
+      const seen = await status(f, reader);
+      expect(seen.org.state).toBe("off");
+      expect(seen.api_keys).toEqual([]);
+      expect(JSON.stringify(seen)).not.toContain(keyA);
+    }
   });
 
   it("a switch on org A stops both of A's keys and nothing of B", async () => {
@@ -197,7 +215,9 @@ describePg("tenant leak — kill switches (LEV-009, ADR-008 §5.10)", () => {
     const wA = await workflow(f, f.keys.agentA, f.A.site);
     const wA2 = await workflow(f, f.keys.secondAgentA, f.A.site);
     const wB = await workflow(f, f.keys.agentB, f.B.site);
-    const adminA = await f.key(f.A.org, ["kill_switch:write"], { userId: f.A.user });
+    const adminA = await f.key(f.A.org, ["kill_switch:write", "actions:read"], {
+      userId: f.A.user,
+    });
     const readerB = await f.key(f.B.org, ["actions:read"], { userId: f.B.user });
     const on = await f.post("/v1/kill-switch", adminA, {
       scope: "org",
@@ -208,24 +228,71 @@ describePg("tenant leak — kill switches (LEV-009, ADR-008 §5.10)", () => {
 
     await refusedWith(await propose(f, f.keys.agentA, wA, "o1"), "org");
     await refusedWith(await propose(f, f.keys.secondAgentA, wA2, "o2"), "org");
+    expect(await actionsOf(f, f.A.org)).toBe(0);
     expect((await propose(f, f.keys.agentB, wB, "o3")).status).toBe(201);
-    expect((await status(f, readerB)).org.state).toBe("off");
+    expect((await status(f, adminA)).org.state).toBe("on");
+    const seenByB = await status(f, readerB);
+    expect(seenByB.org.state).toBe("off");
+    expect(seenByB.api_keys).toEqual([]);
   });
 
-  it("B cannot switch a key of A: the same 404 as for a missing key, and nothing is written", async () => {
+  it("a switch on the parent agency is its own org only: A's keys go on (ADR-008: org is one client org)", async () => {
     const f = fixture();
-    const adminB = await f.key(f.B.org, ["kill_switch:write"], { userId: f.B.user });
-    const keyA = await keyIdOf(f, f.A.org, f.A.agent);
-    const body = (id: string) => ({ scope: "api_key", api_key_id: id, state: "on", reason: "x" });
-    const foreign = await f.post("/v1/kill-switch", adminB, body(keyA));
-    const absent = await f.post("/v1/kill-switch", adminB, body(missingId));
-    expect(absent.status).toBe(404);
-    expect(foreign.status).toBe(404);
-    expect(await foreign.text()).toBe(await absent.text());
-    const rows = await f.pg.adminPool.query("select 1 from kill_switches");
-    expect(rows.rowCount).toBe(0);
     const wA = await workflow(f, f.keys.agentA, f.A.site);
-    expect((await propose(f, f.keys.agentA, wA, "b1")).status).toBe(201);
+    const adminParent = await f.key(f.parentOrg, ["kill_switch:write", "actions:read"], {
+      userId: f.parentUser,
+    });
+    const on = await f.post("/v1/kill-switch", adminParent, {
+      scope: "org",
+      state: "on",
+      reason: "agency stop",
+    });
+    expect(on.status).toBe(201);
+    expect((await status(f, adminParent)).org.state).toBe("on");
+    expect((await propose(f, f.keys.agentA, wA, "p1")).status).toBe(201);
+  });
+
+  it("B and the parent agency cannot switch a key of A, on or off: the 404 of a missing key, nothing written", async () => {
+    const f = fixture();
+    const adminA = await f.key(f.A.org, ["kill_switch:write"], { userId: f.A.user });
+    const adminB = await f.key(f.B.org, ["kill_switch:write"], { userId: f.B.user });
+    const adminParent = await f.key(f.parentOrg, ["kill_switch:write"], {
+      userId: f.parentUser,
+    });
+    const keyA = await keyIdOf(f, f.A.org, f.A.agent);
+    // A's second key: the key of A's other agent.
+    const keyA2 = (
+      await f.pg.adminPool.query<{ id: string }>(
+        "select id from api_keys where org_id = $1 and agent_id is not null and agent_id <> $2",
+        [f.A.org, f.A.agent],
+      )
+    ).rows[0]?.id;
+    if (keyA2 === undefined) throw new Error("A's second key missing");
+    const rows = async () => (await f.pg.adminPool.query("select 1 from kill_switches")).rowCount;
+
+    // A key never switched, on and off (off of a never-set switch is its own path, 200 with no row).
+    for (const who of [adminB, adminParent])
+      for (const state of ["on", "off"] as const)
+        await sameAnswer(
+          await switchKey(f, who, keyA2, state),
+          await switchKey(f, who, missingId, state),
+        );
+    expect(await rows()).toBe(0);
+
+    // A key A switched on: nobody else can switch it off.
+    expect((await switchKey(f, adminA, keyA, "on")).status).toBe(201);
+    for (const who of [adminB, adminParent])
+      await sameAnswer(
+        await switchKey(f, who, keyA, "off"),
+        await switchKey(f, who, missingId, "off"),
+      );
+    expect(await rows()).toBe(1);
+    const wA = await workflow(f, f.keys.agentA, f.A.site);
+    await refusedWith(await propose(f, f.keys.agentA, wA, "b1"), "api_key");
+
+    // Control: B's credential works on B's own key.
+    const keyB = await keyIdOf(f, f.B.org, f.B.agent);
+    expect((await switchKey(f, adminB, keyB, "on")).status).toBe(201);
   });
 });
 
