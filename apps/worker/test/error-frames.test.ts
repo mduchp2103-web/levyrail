@@ -17,13 +17,32 @@ it("a message of several lines with a line shaped like a frame is not printed", 
   expect(frames).toMatch(/error-frames\.test\.ts/);
 });
 
-it("a message changed after the throw: only the frames that end the stack are kept", () => {
-  const e = new Error("before\n    at secret-one");
-  e.message = "after";
-  const frames = errorFrames(e);
-  expect(frames).not.toMatch(/secret-one/);
+it("a stack that does not open with this error's own message gives no frames at all", () => {
+  // The message was changed after the stack was built (a library adding context).
+  const changed = new Error("before\n    at secret-one");
+  expect(changed.stack).toMatch(/before/);
+  changed.message = "after";
+  expect(errorFrames(changed)).toBe("");
+  // A hand-made stack.
+  const made = new Error("p");
+  made.stack = "Error: other\n    at secret-two\n    at x (f.js:1:1)";
+  expect(errorFrames(made)).toBe("");
+  // The message also appears in a name that is not a plain class name.
+  const named = new Error("x\n    at secret-three");
+  named.name = "x\n    at secret-three";
+  expect(errorFrames(named)).not.toMatch(/secret-three/);
+});
+
+it("a class that names itself after construction still gives its frames", () => {
+  class DatabaseError extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = "DatabaseError";
+    }
+  }
+  const frames = errorFrames(new DatabaseError("terminating connection"));
   expect(frames).toMatch(/error-frames\.test\.ts/);
-  for (const line of frames.split("\n")) expect(line).toMatch(FRAME);
+  expect(frames).not.toMatch(/terminating/);
 });
 
 it("no stack, no message, a non-error: nothing or frames only; at most `max` lines", () => {

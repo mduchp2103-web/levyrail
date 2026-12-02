@@ -35,8 +35,10 @@ export const CONNECT_TIMEOUT_MS = 10_000;
  */
 export function createWorkerPool(url: string, connectTimeoutMs = CONNECT_TIMEOUT_MS): pg.Pool {
   // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
-  // waits for ever: no claim, no heartbeat, no line in the log. With it the claim rejects, the
-  // loop says so and asks again one poll later (issue #237).
+  // waits for ever: no claim, no heartbeat, no line in the log. With it the query that needed
+  // the connection rejects, the loop says so and asks again one poll later (issue #237). The
+  // bound covers the connect and the start-up handshake (and the wait for a free client), not
+  // a server that answers the handshake and then stalls inside a query.
   const pool = createPinnedPool({
     connectionString: url,
     connectionTimeoutMillis: connectTimeoutMs,
