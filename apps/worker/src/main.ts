@@ -31,7 +31,15 @@ export function startupDiagnostic(e: unknown): string {
  * for ISO text, whatever the database or role was set to.
  */
 export function createWorkerPool(url: string): pg.Pool {
-  return createPinnedPool({ connectionString: url });
+  const pool = createPinnedPool({ connectionString: url });
+  // An idle pooled connection that the server ends (restart, failover) emits 'error' on the
+  // pool; with no listener Node ends the process and prints the client object (issue #237).
+  // The next query opens a new connection. Only the error's class name is printed, never its
+  // message or the client.
+  pool.on("error", (e: unknown) => {
+    console.error(`database pool error: ${e instanceof Error ? e.name : "error"}`);
+  });
+  return pool;
 }
 
 /**
