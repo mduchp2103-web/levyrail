@@ -446,6 +446,68 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
    published once.
 9. `actions.api_key_id`: another org's key refused; immutable; null accepted.
 
+### 5.3 Account lock (ADR-005 §2.4, issue #191 point 9; migrations 0042 and 0043)
+
+The lock of ADR-005 §2.4 is the org kill switch written by the operator. Founder, 2/12/2026 (#278,
+answer to comment 7348165295): rule-9 permission for the one merged case that refused such a row.
+
+**0042 — the lock itself.**
+
+- `kill_switches_scope_shape`: an `org` row may be written by `user` or by `operator`; `api_key`
+  stays `user` only, `global` stays `operator` only.
+- `org_locked(org) → boolean`: the latest `org` row of that org is `on` **and** its
+  `actor_kind` is `operator`. Internal (no runtime role executes it).
+- `lock_account(account_org_id, actor_label, reason)` and `unlock_account(account_org_id,
+actor_label, reason)`: (both through the internal `set_account_lock`) executable by the owner only, as `set_global_kill_switch` (no operator
+  role exists yet); READ COMMITTED only. The account is the org named **and every org directly
+  under it** (`parent_org_id`), taken in `id` order. An unknown org is refused. In one transaction,
+  per org: `lock_account` writes an `on` row of the operator unless the org is already locked —
+  **also when the customer's own switch is already on** (otherwise the org would not be locked);
+  `unlock_account` writes an `off` row of the operator for each org that is locked and touches
+  no other org. Each written row comes with one `auth_events` row (`account_locked` /
+  `account_unlocked`, no user). Both return the rows they wrote. Label and reason follow the note
+  rule of §5.1. Every other ADR-008 effect follows from the row being an `on` org switch.
+- **A user cannot change the org switch of a locked org.** `set_kill_switch` with scope `org`,
+  `on` or `off`, raises SQLSTATE `LRW02` (`account_locked`) while the org is locked; nothing is
+  written. The check is made under the switch's locks (inside `apply_kill_switch`), so it cannot
+  race with `lock_account`. The `api_key` scope is not refused here (authentication is, 0043).
+- **Known consequence, accepted with the ADR's wording** ("only `unlock_account` writes the `off`
+  row"): a customer who had their own org switch on before the lock finds it **off** after the
+  unlock. The operator tells the customer when unlocking. (Restoring the earlier state would need
+  a row the customer did not write.)
+- **The operator's reason and label never reach a tenant** (ADR-008 §2.5). The read policy of
+  `kill_switches` shows the runtime role only rows with `actor_kind = 'user'` of a visible org.
+  Because the latest row of a switch may now be one the tenant cannot see, the state is read
+  through `kill_switch_state(org) → (scope, api_key_id, state, since)`: the latest row of the org
+  switch and of each key switch of a **visible** org (another org is refused, as
+  `kill_switch_covers`), never a reason, a label or an actor. `GET /v1/kill-switch` reads it
+  (same answer as before for rows of users). `set_kill_switch` returns the current row as before;
+  when that row is the operator's (possible only for "off" asked after an unlock) the returned
+  `reason` is the fixed text `set by the operator` and `actor_label` is null.
+- Tests (`packages/db/test/account-lock.pg.test.ts`, two tenants without a parent, an account
+  with two workspaces, two sites): shape (org by operator accepted, api_key by operator
+  refused); `levyrail_app` and `levyrail_auth` cannot execute `lock_account`, `unlock_account`
+  or `org_locked`; lock of account X locks both its workspaces and neither tenant A nor B; a
+  lock over the customer's own "on" writes a row and locks; a second lock writes nothing; a user
+  of a locked org gets `LRW02` for org `on` and `off` and no row is written, and can still switch
+  a key; another tenant's user is unaffected; unlock writes `off` only for locked orgs and the
+  user can switch again; the tenant reads no operator row, and neither reason nor label through
+  `kill_switch_state` or `set_kill_switch`; `kill_switch_state` of another org is refused and of
+  an org after unlock says `off` with the unlock's time; a locked org is covered (`kill_switch_covers` says `org`, which is what stops dispatch and proposals, §5.2 case 5) and another tenant is not; `auth_events` has one row per
+  written switch row; a lock under REPEATABLE READ is refused.
+
+**0043 — what reads the lock (#516).**
+
+- `sign_in_with_magic_link` raises SQLSTATE `LRS02` (`account_locked`) when the person exists and
+  the org of their user is locked: before anything is created, and the exception rolls the
+  statement back, so **the token is not consumed** (as `LRS01`). A new address cannot be locked.
+- `find_api_key` and `resolve_session` return a `locked` column (`org_locked` of the credential's
+  org), so a lookup stays one call. The routes (`403 account_locked` on every route, `GET
+/v1/session` `locked`) are C2's.
+- Tests: two tenants; a locked person's valid token → `LRS02`, no session, no `signed_in` event,
+  the token still works after the unlock; the other tenant signs in meanwhile; `locked` is true
+  for the locked org's key and session and false for the other tenant's.
+
 ## 6. S4 — the cost operation of an action (`cost_action_operations`)
 
 Source: ADR-004b §1–§2, ADR-007 §2.2 steps 1–2, §2.6 "Hold", §5 items 9 and 11;
