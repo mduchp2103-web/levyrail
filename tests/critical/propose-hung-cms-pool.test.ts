@@ -3,11 +3,12 @@
 // of the pool every tenant shares. The API harness is PGlite (one connection, no pool); this file
 // runs the route on real PostgreSQL with an application pool of TWO connections and THREE hanging
 // reads of tenant A on two sites. Tenant B must still be answered, and while A's reads hang no
-// application session may sit idle in a transaction. With the read inside one transaction (the shape
-// before #602) the two pooled connections are held by A, B waits for the pool and this file is red.
+// application session may sit idle in a transaction. With the read inside a transaction (the shape
+// before #602) the two pooled connections are held by A's first two reads, the third never starts
+// and this file is red (checked by mutation; with a pool of four the in-transaction check is red).
 import { ProposeActionResponse, OpenWorkflowResponse, type CmsReader } from "@levyrail/contracts";
-import { cmsDrafts, cmsSites, createApiKey } from "@levyrail/db";
-import { sql } from "drizzle-orm";
+import { actions, cmsDrafts, cmsSites, createApiKey } from "@levyrail/db";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -19,15 +20,20 @@ import { describePg } from "../adversarial/fixture.js";
 
 const pepper = "fixture-pepper".repeat(3);
 const POOL = 2;
+/** How long the test waits for the reads to start; the pool's own wait limit stays below it. */
+const START_WAIT_MS = 5000;
+const POOL_WAIT_MS = START_WAIT_MS - 1000;
 
 let base: FreshPostgres | undefined;
 let small: pg.Pool | undefined;
 /** Releases of the hanging reads; also called after a failure, so the pool can close. */
 const waiting: Array<() => void> = [];
+/** Requests still in flight; awaited after a failure before the pool closes. */
+const inFlight: Array<Promise<Response>> = [];
 beforeEach(async () => {
   base = await freshPostgres();
   const { connectionString } = base.adminPool.options;
-  small = new pg.Pool({ connectionString, max: POOL, connectionTimeoutMillis: 4000 });
+  small = new pg.Pool({ connectionString, max: POOL, connectionTimeoutMillis: POOL_WAIT_MS });
   small.on("error", () => undefined);
   small.on("connect", (client) => {
     void client.query("set role levyrail_app");
@@ -35,6 +41,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const release of waiting.splice(0)) release();
+  await Promise.allSettled(inFlight.splice(0));
   await small?.end();
   await base?.close();
   small = base = undefined;
@@ -120,8 +127,10 @@ describePg("a hanging CMS read under a small pool (real PostgreSQL)", () => {
     const wB = await open(keyB, B.site, "wb");
 
     // Three of A's proposals hang in the CMS read: one more than the pool has connections.
+    // Promise.resolve: `app.request` is typed `Response | Promise<Response>`.
     const hanging = wA.map((w, i) => Promise.resolve(propose(keyA, w, `pa${i}`)));
-    for (let i = 0; i < 500 && waiting.length < wA.length; i++)
+    inFlight.push(...hanging);
+    for (let i = 0; i < START_WAIT_MS / 10 && waiting.length < wA.length; i++)
       await new Promise((r) => setTimeout(r, 10));
     expect(waiting.length).toBe(wA.length);
 
@@ -147,5 +156,8 @@ describePg("a hanging CMS read under a small pool (real PostgreSQL)", () => {
       done.map(async (r) => ProposeActionResponse.parse(await r.json()).site_id),
     );
     expect(sites).toEqual([A.site, A.site, site2.id]);
+    const count = async (org: string) =>
+      (await admin.select().from(actions).where(eq(actions.orgId, org))).length;
+    expect([await count(A.org), await count(B.org)]).toEqual([3, 1]);
   });
 });
