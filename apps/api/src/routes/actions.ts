@@ -13,6 +13,7 @@ import {
   type ProblemCode,
   ProposeActionRequest,
   type ProposeActionResponse,
+  normalizeText,
   parseIdempotencyKey,
   problem,
   validationProblem,
@@ -267,7 +268,14 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (body instanceof Response) return body;
       if (!UUID.test(id)) return notFound();
       const r = await withOrg(deps.db, key.orgId, (tx) =>
-        cancelActionOutcome(tx, principalOf(key), id, now(), body.reason ?? null),
+        cancelActionOutcome(
+          tx,
+          principalOf(key),
+          id,
+          now(),
+          // After NFC, as the contract counts it (spec §4.7).
+          body.reason == null ? null : normalizeText(body.reason),
+        ),
       );
       if (r.outcome === "not_found") return notFound();
       if (r.outcome === "too_late") return fail(c, "too_late", `the action is ${r.state}`);
