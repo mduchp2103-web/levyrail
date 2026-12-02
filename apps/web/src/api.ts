@@ -32,6 +32,17 @@ export function isDefiniteRefusal(err: unknown): err is ApiProblem {
   );
 }
 
+/**
+ * Thrown when a request has not been answered in full within its limit. It is not an
+ * `ApiProblem`: nothing is known about whether a write was applied (`isDefiniteRefusal` is false).
+ */
+export class RequestTimeout extends Error {
+  override readonly name = "RequestTimeout";
+}
+
+/** One limit for every request, from the call to the end of the body. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 /** Thrown instead of a response that arrived after the tenant (session) changed. */
 export class StaleResponse extends Error {
   override readonly name = "StaleResponse";
@@ -64,6 +75,7 @@ export interface ApiClient {
 export function createApiClient(
   fetchImpl: typeof fetch = (...a) => fetch(...a),
   cookie: () => string = () => document.cookie,
+  { timeoutMs = REQUEST_TIMEOUT_MS }: { timeoutMs?: number } = {},
 ): ApiClient {
   let scope = 0;
   return {
@@ -78,13 +90,34 @@ export function createApiClient(
         const csrf = readCsrfCookie(cookie());
         if (csrf !== null) headers["X-CSRF-Token"] = csrf;
       }
-      const res = await fetchImpl(path, {
-        method,
-        headers,
-        credentials: "same-origin",
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      // The limit covers the answer and its body. It abandons the request, never repeats it.
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new RequestTimeout(path));
+          controller.abort();
+        }, timeoutMs);
       });
-      const text = await res.text();
+      let res: Response;
+      let text: string;
+      try {
+        [res, text] = await Promise.race([
+          (async () => {
+            const r = await fetchImpl(path, {
+              method,
+              headers,
+              credentials: "same-origin",
+              signal: controller.signal,
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            });
+            return [r, await r.text()] as const;
+          })(),
+          expired,
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
       if (issuedIn !== scope) throw new StaleResponse(path);
       let json: unknown = null;
       let parsed = true;
