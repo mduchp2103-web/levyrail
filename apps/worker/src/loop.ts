@@ -1,4 +1,5 @@
 import { type Db, claimJobs, workerHeartbeat } from "@levyrail/db";
+import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
@@ -43,6 +44,14 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
     const timer = setTimeout(done, ms);
     signal.addEventListener("abort", done);
   });
+}
+
+/** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
+function report(what: "claim" | "job", e: unknown): void {
+  // The frames locate a programming error (a TypeError that repeats once per lease) without
+  // printing any message.
+  const frames = errorFrames(e);
+  console.error(`worker ${what} failed: ${errorLabel(e)}${frames === "" ? "" : `\n${frames}`}`);
 }
 
 /**
@@ -96,20 +105,40 @@ export async function runLoop(
     }
     // Taken after the heartbeat, so the lease of this claim starts now.
     const claimedAt = deps.now();
-    const claimed = await claimJobs(
-      deps.db,
-      claimedAt,
-      settings.leaseSeconds,
-      settings.batch,
-      kindsFor(deps),
-    );
+    let claimed: Awaited<ReturnType<typeof claimJobs>>;
+    try {
+      claimed = await claimJobs(
+        deps.db,
+        claimedAt,
+        settings.leaseSeconds,
+        settings.batch,
+        kindsFor(deps),
+      );
+    } catch (e) {
+      // The database is away (restart, failover, pool timeout): nothing was claimed, so nothing
+      // is owed. Say so, wait one poll and ask again; the process stays up (issue #237).
+      report("claim", e);
+      await wait(settings.pollMs, signal);
+      continue;
+    }
     for (const job of claimed) {
       if (stopped()) break;
       // Not enough lease left for this job: leave it untouched; it is handed out again when the
       // lease ends (no attempt was made).
       if (!enoughLeaseLeft(deps, claimedAt, settings.leaseSeconds)) continue;
-      await runJob(deps, job);
-      jobs++;
+      try {
+        await runJob(deps, job);
+        jobs++;
+      } catch (e) {
+        // The job stopped part-way (its transaction lost the connection, say). It is NOT run
+        // again here: its claim stands until the lease ends, then the same job is handed out
+        // again and a recorded attempt sends it to read-only reconciliation, never to a second
+        // call (hard rule 5, ADR-001a §3) — the path a crashed worker takes, kept by claim_jobs
+        // in the database. The rest of the batch still runs: a job that fails every time must
+        // not starve the jobs ordered after it; if the database is away, each of them fails in
+        // its first transaction, before any attempt.
+        report("job", e);
+      }
     }
     if (claimed.length === 0) await wait(settings.pollMs, signal);
   }
