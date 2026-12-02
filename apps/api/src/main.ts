@@ -13,6 +13,7 @@ import {
 } from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
+import { resendEmailSender } from "./auth/resend-sender.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
@@ -183,7 +184,8 @@ export function createAuthPool(
 /**
  * The sender of a running server. `loadAuthConfig` decided where each may run: `console` in
  * development, `fake` in development and staging, `outbox` never in production. `fake` drops the
- * message; `outbox` keeps it in this process for the end-to-end test (ADR-005 §8 item 1).
+ * message; `outbox` keeps it in this process for the end-to-end test (ADR-005 §8 item 1); `resend`
+ * is the real provider, in any environment (§8 item 6): one POST per message, never sent again.
  */
 export function emailSender(
   email: SignInConfig["email"],
@@ -198,6 +200,8 @@ export function emailSender(
       return consoleEmailSender(print);
     case "fake":
       return { send: () => Promise.resolve() };
+    case "resend":
+      return resendEmailSender({ apiKey: email.apiKey, from: email.from });
   }
 }
 

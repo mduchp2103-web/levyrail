@@ -484,7 +484,7 @@ OR actor_kind = 'user'`, so `global` rows stay under the permissive policy of 00
   written. The check is made under the switch's locks (inside `apply_kill_switch`), so it cannot
   race with `lock_account`. The `api_key` scope is not refused here (authentication is, 0043).
 - **Unlock restores the customer's own org switch (founder, 2/12/2026, #278 comment of 19:48
-  Warsaw and #657 §4; migration 0044; replaces the "known consequence" of 0042).** An unlock must
+  Warsaw and #657 §4; migration 0045; replaces the "known consequence" of 0042).** An unlock must
   not silently let actions run that the customer had stopped. For each org it unlocks,
   `unlock_account` looks at the org-switch row written just before the lock row (the row with
   the next lower `seq` for that org): when that row is `on` (it is then a row of a user), the
@@ -495,7 +495,7 @@ OR actor_kind = 'user'`, so `global` rows stay under the permissive policy of 00
   as before. The repeated row is told from one the customer wrote by the operator's `off` row
   directly before it, in the same transaction. `unlock_account` returns every row it wrote; one
   `auth_events` row (`account_unlocked`) per org unlocked, as before. Locks and unlocks made
-  before 0044 are not rewritten.
+  before 0045 are not rewritten.
   Tests (two tenants, an account with two workspaces): (a) the customer's switch on before the
   lock → on after the unlock, with the customer's user and reason, `kill_switch_covers` still
   says `org`, the org is not locked and the user can switch it off; (b) off (or never set)
