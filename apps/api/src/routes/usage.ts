@@ -10,7 +10,7 @@ import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 
 /** ADR-005 §2.10: the default of `LEVYRAIL_FREE_DAILY_ACTIONS` (the same as the propose route's). */
-export const DEFAULT_DAILY_ACTIONS = 100;
+const DEFAULT_DAILY_ACTIONS = 100;
 
 export function registerUsageRoute(app: Hono<Env>, deps: ApiDeps): void {
   const limit = deps.dailyActionLimit ?? DEFAULT_DAILY_ACTIONS;
@@ -23,7 +23,7 @@ export function registerUsageRoute(app: Hono<Env>, deps: ApiDeps): void {
     const row = await withOrg(deps.db, orgId, async (tx) => {
       // The org's own row of today only: row-level security also shows an agency its clients'.
       const r: unknown = await tx.execute(sql`
-        select d.day::text as day,
+        select to_char(d.day, 'YYYY-MM-DD') as day,
                coalesce((select u.actions from org_daily_usage u
                           where u.org_id = ${orgId}::uuid and u.day = d.day), 0)::int as used
           from (select (clock_timestamp() at time zone 'UTC')::date as day) d`);

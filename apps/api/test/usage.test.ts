@@ -90,7 +90,8 @@ describe("GET /v1/usage", () => {
     await take(t.P.org, 2);
     expect((await usage(await t.agentKey(t.A))).actions.used).toBe(4);
     expect((await usage(await t.agentKey(t.B))).actions.used).toBe(1);
-    // The agency sees its client's rows through row-level visibility; the route is about its own org.
+    // PGlite runs as superuser, so this shows the explicit org filter only; row-level visibility
+    // (an agency's role can read its client's rows) is in usage.pg.test.ts, as the runtime role.
     expect((await usage(await t.agentKey(t.P))).actions.used).toBe(2);
   });
 
