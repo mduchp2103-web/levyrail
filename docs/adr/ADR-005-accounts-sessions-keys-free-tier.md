@@ -536,3 +536,11 @@ service_unavailable` (`Retry-After: 3600`), no e-mail provider, human check, ori
    - Order of work: the sender (this item), then start-up configuration and wiring (the API
      refuses to start with `resend` when the key or the address is missing or malformed), then
      `render.yaml`.
+   - **Start-up (done with the wiring):** with sign-ups on and `resend`, the API refuses to start
+     unless `LEVYRAIL_RESEND_API_KEY` is 16 to 256 visible ASCII characters without a space (it
+     travels in a header) and differs from the session, IP hash, Turnstile and end-to-end
+     secrets, and `LEVYRAIL_EMAIL_FROM` is one address of at most 200 characters,
+     `login@mail.example.com` or `Name <login@mail.example.com>` (name: ASCII letters, digits,
+     space, `.`, `_`, `-`, starting with a letter or digit, up to 63 characters; no label of the
+     domain starts or ends with a hyphen, the last one is letters). The diagnostic names the
+     variable, never the value. With sign-ups off neither is read.
