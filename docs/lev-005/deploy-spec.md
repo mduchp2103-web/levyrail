@@ -194,7 +194,11 @@ silently. The job therefore fails, with a fixed message that carries no hash:
 - after migrating: when a migration file of the build is not recorded.
 
 Rows later than the build's newest file are a newer build's and are accepted: that is the rollback
-above. (`apps/migrate/src/history.ts`.)
+above. Two limits. A recorded row without a time is refused as another history. And "later" is the
+journal's time (`when`), not the file's number: a rollback to a build is refused when a newer build
+added a migration whose journal time is **earlier** than that build's newest file (in the journal on
+`main`, 0023 is earlier than 0022, so a build that ends at 0022 cannot be rolled back to); journal
+times must rise with the numbers from here on. (`apps/migrate/src/history.ts`.)
 
 **Known blocker (issue #273, PR #279 of C2):** `/ready` returns `503 schema` unless the database's
 newest migration **equals** the build's, so an older build never becomes healthy after a newer

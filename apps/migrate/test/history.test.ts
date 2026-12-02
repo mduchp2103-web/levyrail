@@ -3,14 +3,19 @@
 // merged with an earlier journal time) is skipped silently. The job compares the whole history.
 // Two-tenant data: N/A (migration bookkeeping, no tenant row).
 import { describe, expect, it } from "vitest";
-import { HISTORY_DIVERGED, HISTORY_INCOMPLETE, historyProblem } from "../src/history.js";
+import {
+  HISTORY_DIVERGED,
+  HISTORY_INCOMPLETE,
+  HISTORY_NO_BUILD,
+  historyProblem,
+} from "../src/history.js";
 
 const local = [
   { hash: "a".repeat(64), folderMillis: 1000 },
   { hash: "b".repeat(64), folderMillis: 2000 },
   { hash: "c".repeat(64), folderMillis: 3000 },
 ];
-const row = (hash: string, createdAt: string) => ({ hash: hash.repeat(64), createdAt });
+const row = (hash: string, createdAt: string | null) => ({ hash: hash.repeat(64), createdAt });
 const [ra, rb, rc] = [row("a", "1000"), row("b", "2000"), row("c", "3000")];
 const applied = [ra, rb, rc];
 
@@ -64,11 +69,35 @@ describe("history of a database against the build's migrations (#285)", () => {
     ).toBeNull();
   });
 
-  it("a build without migrations is refused: nothing to compare with", () => {
-    expect(historyProblem([], applied, "before")).toBe(HISTORY_INCOMPLETE);
+  it("a build without migrations is refused with its own message: nothing to compare with", () => {
+    expect(historyProblem([], applied, "before")).toBe(HISTORY_NO_BUILD);
+    expect(historyProblem([], [], "after")).toBe(HISTORY_NO_BUILD);
+  });
+
+  // Independent review: `created_at` is a nullable column, and drizzle reads a NULL as time 0
+  // and sorts it first, so it would try to apply every file again.
+  it("a row without a time is another history, whatever its hash: never an unexpected error", () => {
+    for (const phase of ["before", "after"] as const) {
+      expect(
+        historyProblem(local, [...applied, { hash: "f".repeat(64), createdAt: null }], phase),
+      ).toBe(HISTORY_DIVERGED);
+      expect(
+        historyProblem(local, [ra, rb, { hash: "c".repeat(64), createdAt: null }], phase),
+      ).toBe(HISTORY_DIVERGED);
+    }
+  });
+
+  it("a time that is not a whole number is another history too", () => {
+    expect(
+      historyProblem(local, [...applied, { hash: "f".repeat(64), createdAt: "" }], "before"),
+    ).toBe(HISTORY_DIVERGED);
+    expect(
+      historyProblem(local, [...applied, { hash: "f".repeat(64), createdAt: "1e3" }], "before"),
+    ).toBe(HISTORY_DIVERGED);
   });
 
   it("the messages are fixed text: no hash and no time", () => {
-    for (const m of [HISTORY_DIVERGED, HISTORY_INCOMPLETE]) expect(m).not.toMatch(/[0-9]/);
+    for (const m of [HISTORY_DIVERGED, HISTORY_INCOMPLETE, HISTORY_NO_BUILD])
+      expect(m).not.toMatch(/[0-9]/);
   });
 });
