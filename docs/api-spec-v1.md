@@ -541,7 +541,7 @@ declares a verification check, it is part of the snapshot and cannot change afte
 (`http.request`: `levyrail.http_request.v1`, §4.11).
 
 The checks come in this order: `400` (shape), a replay of the same key (§1.6), the kill switch
-`403` (§4.6), `422` (type, mode, payload: the adapter's `prepare` and `estimate`), the policy
+`403` (§4.6), then the adapter's checks: `403 execution_mode_not_allowed` (the adapter or the key does not allow the mode), `422` (`unknown_action_type`, `invalid_payload`, `invalid_expiry`: `prepare` and `estimate`), the policy
 decision (§4.5), the budget hold. A `DENY` never takes a hold (ADR-008 §2.2): it is a `201` even
 when the estimate does not fit or the org has no budget in that currency; `budget_exceeded` and
 `budget_unavailable` are answered only when the decision is not `DENY`. One transaction writes the
@@ -784,7 +784,9 @@ answer (idempotent by its natural key, like a decision and a cancel, §1.6). Not
 `PENDING` until an operator settles it with a separate act (`operator_settle_unknown`, ADR-004b §3:
 `not_charged` releases it, `charged_at_cap` meters the cap); the receipt shows that cost as
 `pending` meanwhile, never `"0"` (hard rule 7). A public route for that act is a **new
-operation** after the freeze (adding one is allowed, §1.9).
+operation** after the freeze (adding one is allowed, §1.9). This holds when no report recorded the
+cost: if a report (live or late, with `cost.state: "reported"`) recorded it, the hold is metered
+(`record_reported_usage`) and the receipt shows that amount.
 
 ### 4.8 `GET /v1/actions` — list
 
@@ -939,8 +941,10 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 
 - **`http.request` payload and `http_check` evidence.** Defined by C1 in docs/lev-013/spec.md §4
   and §5 and summarised in §4.11; the receipt types the evidence (`HttpCheckEvidence`).
-- **Confirmation of every "proposal" above.** Names of routes, request and response fields and
-  problem codes of §4. A renamed route or code is cheap now and impossible after 8 December.
+- **Confirmation of §4.** C1 confirmed it (#278, 2/12); what waits for the freeze is B1 (money of a
+  request at most 2^63 − 1), B3 (`snapshot_schema` an open set) and N9 (`policy.reason` an open
+  set), which need the founder's leave to change a merged test (rule 9). A renamed route or code
+  is cheap now and impossible after 8 December.
 - **Timeout code.** `apps/api/src/app.ts` answers a timed-out request with
   `tax_quote_unavailable` (503), a tax-era code. v1 uses a neutral retryable code,
   `service_unavailable` (503); C1 adds it to `problem.ts` and `app.ts` in a `core` PR before the

@@ -32,6 +32,24 @@ describe("the problem codes of §4.10", () => {
     }
   });
 
+  it("lists in §4.10 every code that problem.ts declares for delegated mode", () => {
+    const source = readFileSync(
+      new URL("../../packages/contracts/src/problem.ts", import.meta.url),
+      "utf8",
+    );
+    const block = source.slice(
+      source.indexOf("// Delegated mode"),
+      source.indexOf("cms_unavailable:"),
+    );
+    const declared = [...block.matchAll(/^ {2}([a-z_]+): \{/gm)].map((m) => m[1]);
+    expect(declared.length).toBe(11);
+    for (const code of declared)
+      expect(
+        rows.map((r) => r.code),
+        code,
+      ).toContain(code);
+  });
+
   it("has `hold_expired` and `budget_blocked` for a token that cannot start, not `hold_not_startable`", () => {
     expect(spec).not.toContain("hold_not_startable");
     expect(Object.keys(PROBLEMS)).toContain("hold_expired");
