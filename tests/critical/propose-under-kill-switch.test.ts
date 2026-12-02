@@ -54,13 +54,44 @@ function callsOf(text: string, name: string): string[] {
   return out;
 }
 
+/** The calls of a proposal: the composed one and the two steps of the split route (#323). */
+const PROPOSE_CALLS = ["proposeAction", "prepareProposal", "commitProposal"];
+/**
+ * Where the three are defined: `proposeAction` there composes the two steps and forwards its
+ * caller's input unchanged, and that caller is checked like any other.
+ */
+const DEFINED_IN = "packages/db/src/actions/propose.ts";
+
+/** `args` and, for each `...name` spread in it, the object literal `const name = { … }` of `text`. */
+function withSpreads(text: string, args: string): string {
+  let out = args;
+  for (const m of args.matchAll(/\.\.\.([A-Za-z_$][\w$]*)/g)) {
+    const at = text.search(new RegExp(`const\\s+${m[1] ?? ""}\\s*=\\s*\\{`));
+    if (at < 0) continue;
+    let depth = 0;
+    let i = text.indexOf("{", at);
+    const from = i;
+    for (; i < text.length; i++) {
+      if (text[i] === "{") depth++;
+      else if (text[i] === "}" && --depth === 0) break;
+    }
+    out += text.slice(from, i + 1);
+  }
+  return out;
+}
+
 describe("every product call of proposeAction refuses under a kill switch (#576)", () => {
-  const calls = sources().flatMap((file) =>
-    callsOf(readFileSync(file, "utf8"), "proposeAction").map((args) => ({
-      at: relative(ROOT, file),
-      args,
-    })),
-  );
+  const calls = sources().flatMap((file) => {
+    if (relative(ROOT, file) === DEFINED_IN) return [];
+    const text = readFileSync(file, "utf8");
+    return PROPOSE_CALLS.flatMap((name) =>
+      callsOf(text, name).map((args) => ({
+        at: relative(ROOT, file),
+        args,
+        withInput: withSpreads(text, args),
+      })),
+    );
+  });
 
   it("finds the calls (the scan is not empty: the managed propose route calls it)", () => {
     expect(calls.map((c) => c.at)).toContain("apps/api/src/routes/actions.ts");
@@ -77,7 +108,7 @@ describe("every product call of proposeAction refuses under a kill switch (#576)
   // reason: omitted means no quota. Every product call passes it (review of #289, N1).
   it("passes the org's dailyActionLimit at each of them", () => {
     const missing = calls
-      .filter((c) => !/[{,]\s*dailyActionLimit\s*[:,}]/.test(c.args))
+      .filter((c) => !/[{,]\s*dailyActionLimit\s*[:,}]/.test(c.withInput))
       .map((c) => c.at);
     expect(missing).toEqual([]);
   });
@@ -97,5 +128,14 @@ describe("every product call of proposeAction refuses under a kill switch (#576)
         (t) => key.test(t),
       ),
     ).toEqual([true, true, false]);
+  });
+  it("reads the object spread into a call, and only a key of it (self-check of withSpreads)", () => {
+    const text = `const input = { a: 1, dailyActionLimit, b: { c: 2 } };
+      const other = { x: dailyActionLimit };
+      f(tx, { ...input, refuseUnderKillSwitch: true });
+      g(tx, { ...other, refuseUnderKillSwitch: true });`;
+    const key = /[{,]\s*dailyActionLimit\s*[:,}]/;
+    const [f, g] = [callsOf(text, "f")[0] ?? "", callsOf(text, "g")[0] ?? ""];
+    expect([key.test(withSpreads(text, f)), key.test(withSpreads(text, g))]).toEqual([true, false]);
   });
 });
