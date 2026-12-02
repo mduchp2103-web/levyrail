@@ -15,6 +15,22 @@ export const Currency = z.string().regex(/^[A-Z]{3}$/);
  * no sign, no leading zero, at most 30 digits, so one amount has one spelling and one fingerprint.
  */
 export const NonNegativeMicros = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
+/** The largest amount a request may carry: what the core accepts (a signed 64-bit integer). */
+const MAX_REQUEST_MICROS = 9223372036854775807n;
+/**
+ * A money amount in a *request* that the core takes as a number: the canonical form of
+ * `NonNegativeMicros` and at most 2^63 − 1 (`checkedEstimate` of actions-core), so a client is told
+ * `400 validation_failed` and never an error of the core with another code. The thresholds of a
+ * policy keep the 30 digits of `NonNegativeMicros`: the evaluator compares them as BigInt. The
+ * document shows the 30-digit pattern; the bound is in the description (a refinement has no
+ * JSON Schema spelling).
+ */
+export const RequestMicros = NonNegativeMicros.refine((s) => BigInt(s) <= MAX_REQUEST_MICROS, {
+  message: "at most 9223372036854775807",
+}).meta({
+  description:
+    "Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer).",
+});
 /**
  * The same canonical form in an answer. The server's own amounts have no digit bound (the
  * database columns are unbounded `numeric`), so an answer must not be refused for its length.
