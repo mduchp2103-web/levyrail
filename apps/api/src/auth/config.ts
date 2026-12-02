@@ -58,6 +58,8 @@ export interface AuthConfig {
     readonly verifyIpPerHour: number;
     /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org. */
     readonly maxLiveKeys: number;
+    /** `LEVYRAIL_FREE_DAILY_ACTIONS` (ADR-005 §2.10): actions per org per UTC day (default 100). */
+    readonly freeDailyActions: number;
   };
 }
 
@@ -284,6 +286,10 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       magicLinkIpPerHour: int(env, "LEVYRAIL_RL_MAGIC_IP_PER_HOUR", 10, 1, 100_000),
       verifyIpPerHour: int(env, "LEVYRAIL_RL_VERIFY_IP_PER_HOUR", 30, 1, 100_000),
       maxLiveKeys: int(env, "LEVYRAIL_FREE_MAX_KEYS", 10, 1, 1000),
+      // ADR-005 §2.10 (#515): actions an org may create per UTC day. 0 is allowed (a deliberate
+      // "closed" setting); unset is the ADR's default, never "no quota". The most `int` reads is six
+      // digits, inside the 0 to 1 000 000 that `ApiDeps.dailyActionLimit` accepts.
+      freeDailyActions: int(env, "LEVYRAIL_FREE_DAILY_ACTIONS", 100, 0, 999_999),
     },
   };
 }

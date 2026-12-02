@@ -357,11 +357,11 @@ describe("secrets: none in the file, each one on the service that needs it", () 
 describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () => {
   const api = (key: string) => String(valueOf("levyrail-api", key));
 
-  it("LEVYRAIL_FREE_DAILY_ACTIONS is declared but not enforced yet (no code reads it); LEVYRAIL_FREE_MAX_KEYS is read", () => {
-    // Red the day the code starts reading it: move it out of NOT_READ and check the value.
+  it("LEVYRAIL_FREE_DAILY_ACTIONS and LEVYRAIL_FREE_MAX_KEYS are read by the API (#515)", () => {
+    // Was "declared but not enforced": red the day the code read it (loadAuthConfig does since #515),
+    // as its own comment said. The value is checked below and in apps/api's config test.
     // LEVYRAIL_SIGNUPS_PER_IP_DAY is not listed on purpose: the sign-in configuration (#512) reads it,
-    // and this test must be green before and after that PR (it only has effect with sign-ups enabled).
-    const NOT_READ = ["LEVYRAIL_FREE_DAILY_ACTIONS"];
+    // and it only has effect with sign-ups enabled.
     const sources = ["apps", "packages"]
       .flatMap((d) => walk(resolve(root, d)))
       .filter((f) => /\.ts$/.test(f) && !/[\\/](test|node_modules|dist)[\\/]/.test(f))
@@ -369,8 +369,10 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
     // a read is the name as a string literal or as env.NAME (a comment in backticks is not a read)
     const reads = (name: string) =>
       sources.filter((t) => new RegExp(`["']${name}["']|env\\.${name}\\b`).test(t)).length;
-    for (const name of NOT_READ) expect([name, reads(name)]).toEqual([name, 0]);
-    expect(reads("LEVYRAIL_FREE_MAX_KEYS")).toBeGreaterThan(0);
+    for (const name of ["LEVYRAIL_FREE_DAILY_ACTIONS", "LEVYRAIL_FREE_MAX_KEYS"])
+      expect([name, reads(name) > 0]).toEqual([name, true]);
+    // what the API accepts: whole digits, at most six, as `int` of loadAuthConfig reads them
+    expect(api("LEVYRAIL_FREE_DAILY_ACTIONS")).toMatch(/^[0-9]{1,6}$/);
   });
 
   it("the first week is stricter than the defaults, and inside what the API accepts", () => {

@@ -109,14 +109,14 @@ Mọi cờ là biến môi trường đọc lúc khởi động: **sửa trong D
 | `LEVYRAIL_SEED_DEMO` (migrate)                              | true             | —                | có seed EuroVN + workspace demo hay không      |
 | `LEVYRAIL_SIGNUPS_ENABLED` (api)                            | false            | true             | đăng ký mới (xem §9: cần nhà cung cấp email)   |
 
-Tăng hạn mức sau tuần đầu là sửa một dòng ở đây và ở `render.yaml` cho khớp. **`LEVYRAIL_FREE_DAILY_ACTIONS` chưa được mã nào đọc (issue #515), nên chưa có tác dụng.** `LEVYRAIL_SIGNUPS_PER_IP_DAY` và các giới hạn theo IP do cấu hình đăng nhập của C2 đọc, **chỉ khi `LEVYRAIL_SIGNUPS_ENABLED=true`**; trong lúc đăng ký còn tắt (`false`) chúng chưa có tác dụng. `LEVYRAIL_FREE_MAX_KEYS` được API đọc ngay.
+Tăng hạn mức sau tuần đầu là sửa một dòng ở đây và ở `render.yaml` cho khớp. **`LEVYRAIL_FREE_DAILY_ACTIONS` được API đọc từ #515 (`loadAuthConfig`, 0 đến 999999, mặc định 100) nhưng chỉ có tác dụng khi đường đề xuất đếm hạn mức (ADR-005 §2.10; PR #289 của C1) đã vào `main`; đến 2/12 nó chưa vào, nên đặt giá trị nào cũng chưa chặn gì (xoá vế này trong PR đưa #289 vào `main`).** `LEVYRAIL_SIGNUPS_PER_IP_DAY` và các giới hạn theo IP do cấu hình đăng nhập của C2 đọc, **chỉ khi `LEVYRAIL_SIGNUPS_ENABLED=true`**; trong lúc đăng ký còn tắt (`false`) chúng chưa có tác dụng. `LEVYRAIL_FREE_MAX_KEYS` được API đọc ngay.
 
 ### Chạy load test trên staging (C4, `tests/load`, 18–21/12)
 
 Mục tiêu của C4 là 50 request/giây trong 10 phút, vượt hạn mức Free và giới hạn tốc độ (ADR-005 §2.5, §2.10). Cách làm (phương án (a) của C4: nâng giới hạn **chỉ ở staging**, trong lúc chạy, rồi đặt lại):
 
 1. Chỉ làm trên môi trường staging, **trước khi có khách thật**. Ghi vào bằng chứng release giá trị cũ của từng biến dưới đây (lấy từ `render.yaml` hoặc từ Dashboard).
-2. Dashboard → `levyrail-api` → Environment: đặt `LEVYRAIL_FREE_DAILY_ACTIONS` đủ lớn cho cả lượt chạy (ví dụ 100000; **hôm nay mã chưa đọc biến này**, đặt trước để khỏi quên khi nó được nối), và nếu cần `LEVYRAIL_RL_IP_PER_MIN` (mặc định 120 mỗi phút mỗi IP cho `/v1`) và `LEVYRAIL_RL_PUBLIC_IP_PER_MIN` (mặc định 60, cho `/public`); 50 request/giây từ một IP là 3000 mỗi phút (tên và mặc định đọc từ `apps/api/src/auth/config.ts`). Lưu → API khởi động lại.
+2. Dashboard → `levyrail-api` → Environment: đặt `LEVYRAIL_FREE_DAILY_ACTIONS` đủ lớn cho cả lượt chạy (ví dụ 100000; **mã đọc biến này từ #515; nó chặn thật khi đường đề xuất đếm hạn mức (#289) đã vào `main`: kiểm bằng ca 429 `quota_exceeded` ở bước 4**), và nếu cần `LEVYRAIL_RL_IP_PER_MIN` (mặc định 120 mỗi phút mỗi IP cho `/v1`) và `LEVYRAIL_RL_PUBLIC_IP_PER_MIN` (mặc định 60, cho `/public`); 50 request/giây từ một IP là 3000 mỗi phút (tên và mặc định đọc từ `apps/api/src/auth/config.ts`). Lưu → API khởi động lại.
 3. Chạy load test. Sau đó **đặt lại đúng giá trị cũ** (hoặc xoá biến đã thêm; với biến đã có trong `render.yaml`, gõ lại đúng giá trị đã ghi ở bước 1; **đừng dùng Manual Sync** vì nó cũng có thể deploy lại dịch vụ), lưu, chờ API khởi động lại.
 4. Chạy kịch bản ngắn của C4 kiểm `429 quota_exceeded` và `429` của giới hạn tốc độ ở **giá trị thật** (bước này chứng minh đã đặt lại).
 5. Không bao giờ để giá trị nâng lên lúc mở onboarding; hạn mức tuần đầu (bảng trên) là giá trị của beta.
