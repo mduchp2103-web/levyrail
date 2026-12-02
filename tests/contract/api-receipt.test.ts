@@ -3350,3 +3350,36 @@ describe("the actors of the events the system writes (#422, notes 1-3)", () => {
       ).toBe(false);
   });
 });
+
+// #507 (C1, review of #460): the receipt also carries the generation lines of the workflow; the
+// rule "nothing is held for an action that did not run" is about the action's own hold only.
+describe("a hold of the workflow beside a rejected action (#507)", () => {
+  const [ownReleased, ownHeld] = [releasedCost.lines[0], holdingCost.lines[0]] as [object, object];
+  const generationHold = {
+    ...ownHeld,
+    kind: "generation",
+    operation_id: ID2,
+  };
+  const withLines = (...lines: object[]) => ({
+    ...rejected,
+    cost: {
+      ...releasedCost,
+      lines,
+      total: { state: "pending", known_micros: "0" },
+    },
+  });
+
+  it("accepts the action's released line next to a generation line that is held", () => {
+    expect(ok(ActionReceiptV1, withLines(ownReleased, generationHold))).toBe(true);
+  });
+
+  it("still refuses a hold of a line of any kind that is not the workflow's generation (C4 on #560, S1)", () => {
+    for (const kind of ["publish", "action", "storage", "anything_new"])
+      expect(ok(ActionReceiptV1, withLines({ ...ownHeld, kind })), kind).toBe(false);
+  });
+
+  it("still refuses a hold of the action's own line", () => {
+    expect(ok(ActionReceiptV1, withLines(ownHeld))).toBe(false);
+    expect(ok(ActionReceiptV1, withLines(ownHeld, generationHold))).toBe(false);
+  });
+});
