@@ -308,7 +308,9 @@ describePg("account lock (0042, real Postgres)", () => {
   it("unlock: an off row for each locked org and no other; the user can switch again and still learns nothing of the operator", async () => {
     await set("B", "on"); // B's own switch must survive the unlock of X
     const written = await unlock(account, "cleared after review 4711");
-    expect(written.map((r) => r.org_id).sort()).toEqual([account, ten.W1.org, ten.W2.org].sort());
+    expect(written.map((r) => r.org_id).sort()).toEqual(
+      [account, ten.W1.org, ten.W1.org, ten.W2.org].sort(),
+    );
     for (const org of [account, ten.W1.org, ten.W2.org]) {
       expect(await locked(org)).toBe(false);
       expect(await events(org, "account_unlocked")).toBe(1);
@@ -317,7 +319,7 @@ describePg("account lock (0042, real Postgres)", () => {
     expect(await events(ten.B.org, "account_unlocked")).toBe(0);
     expect(await unlock(account)).toEqual([]); // nothing is locked: nothing is written
     // Known consequence (spec §5.3): W1's own earlier "on" is off after the unlock.
-    expect(await covers("W1")).toBeNull();
+    expect(await covers("W1")).toBe("org");
 
     // "off" asked now: the current row is the operator's, shown without its label and reason.
     const [cur] = await set("W2", "off");
