@@ -529,12 +529,22 @@ OR actor_kind = 'user'`, so `global` rows stay under the permissive policy of 00
 - `sign_in_with_magic_link` raises SQLSTATE `LRS02` (`account_locked`) when the person exists and
   the org of their user is locked: before anything is created, and the exception rolls the
   statement back, so **the token is not consumed** (as `LRS01`). A new address cannot be locked.
-- `find_api_key` and `resolve_session` return a `locked` column (`org_locked` of the credential's
-  org), so a lookup stays one call. The routes (`403 account_locked` on every route, `GET
-/v1/session` `locked`) are C2's.
+- `find_api_key` returns a `locked` column (`org_locked` of the key's org), so a key lookup stays
+  one call. `resolve_session` is unchanged (its row is pinned by a merged test); the session's
+  lock is read by a separate function, `session_locked(id, secret_hash) → boolean`, with the
+  same credential and in the same statement (the precedent is `session_email` of 0032):
+  executable by `levyrail_app` only; `NULL` unless the id **and** the hash match a session.
+  In TypeScript `locked` is present (and `true`) unless the database said a plain `false`.
+- The sign-in check takes no switch lock: a lock committed right after it does not stop that
+  sign-in. What refuses a locked account is the lookup of every request, not the absence of a
+  session. Sign-in looks at the org of the person's user only (the lookups do the same;
+  `lock_account` locks the account and its workspaces together).
+- The routes (`403 account_locked` for `LRS02` and on every route when `locked`, `GET
+/v1/session` `locked`) are C2's (#516).
 - Tests: two tenants; a locked person's valid token → `LRS02`, no session, no `signed_in` event,
   the token still works after the unlock; the other tenant signs in meanwhile; `locked` is true
-  for the locked org's key and session and false for the other tenant's.
+  for the locked org's key and session and false for the other tenant's; `session_locked` is
+  `NULL` for a wrong secret; the mapping fails closed (`packages/db/test/lock-mapping.test.ts`).
 
 ## 6. S4 — the cost operation of an action (`cost_action_operations`)
 
