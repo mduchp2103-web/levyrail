@@ -12,7 +12,8 @@ never lets anything run.
 
 ## Behaviour (action page `/actions/{id}`)
 
-- **Offered only** when the two answers of the page agree (`consistent`, as for a decision), the
+- **Offered only** when the page was given `cancelAction` (the prop is optional, so a caller that
+  cannot cancel gets no button), when the two answers of the page agree (`consistent`, as for a decision), the
   authorization is `PENDING` or `AUTHORIZED` and the execution is `NOT_STARTED` or `QUEUED`
   (api-spec §3.3: before a worker holds the dispatch claim). Not offered otherwise, and never
   while loading.

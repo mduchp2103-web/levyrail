@@ -12,7 +12,9 @@ import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 
-type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval" | "cancelAction">;
+type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
+  // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
+  Partial<Pick<LevyrailApi, "cancelAction">>;
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
@@ -109,7 +111,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
 
   async function cancel() {
     // The same latch as a decision: one request per review, cleared when the reload starts.
-    if (deciding.current) return;
+    if (deciding.current || api.cancelAction === undefined) return;
     deciding.current = true;
     setState({ kind: "loading" });
     try {
@@ -166,6 +168,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     consistent && status.status.authorization === "PENDING" && snapshot.content !== null;
   // Cancel is offered while nothing has been dispatched (api-spec §3.3), on two agreeing answers.
   const cancellable =
+    api.cancelAction !== undefined &&
     consistent &&
     (status.status.authorization === "PENDING" || status.status.authorization === "AUTHORIZED") &&
     (status.status.execution === "NOT_STARTED" || status.status.execution === "QUEUED");
