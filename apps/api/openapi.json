@@ -4481,7 +4481,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 500
+                "description": "At most 500 characters, counted as code points after Unicode NFC and LF normalisation (spec §1.5); no control character except a line feed or a tab."
               },
               {
                 "type": "null"
