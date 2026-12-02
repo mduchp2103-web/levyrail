@@ -69,14 +69,17 @@ core) until C6 says otherwise.
 
 ## PR 2: publish a version (`POST /v1/policy/versions`, human session, CSRF)
 
-Separate PR and `core` (changes what needs approval). Spec only here; the code waits for PR 1.
+Separate PR and `core` (changes what needs approval). Code: `PublishPolicy.tsx`, `policy.ts`
+(`publishPolicy`, one request, no retry); the screen takes it as an optional `publish` prop, so a
+screen without it stays read-only.
 
 - A text area with the JSON document (the document is the public contract `PolicyDocument`; the
   server is the validator: `422 invalid_policy` is shown as "Not published: the document was
   refused", with the problem's detail text). The client does **not** re-implement ADR-008 §2.3;
   it only checks that the text is JSON before sending.
-- Before sending, a confirmation that lists the effects: "N rules, M of them `ALLOW`: an `ALLOW`
-  rule lets an action run with no person approving it." Sending needs an explicit click.
+- Before sending, a confirmation that lists the effects: "N rules, M of them `ALLOW`: no approval
+  is needed for an action an `ALLOW` rule matches, unless a `DENY` or `REQUIRE_APPROVAL` rule also
+  matches." (same reading as PR 1; the first wording was too broad, found in PR 1's review) Sending needs an explicit click.
 - **Not idempotent, never resent** (api-spec §1.6, §1.8). If the answer is lost or is not a clear
   refusal (`isDefiniteRefusal`, as every write screen), the screen says "It may or may not have
   been published. Read the policy again before sending anything." and offers only the read. The

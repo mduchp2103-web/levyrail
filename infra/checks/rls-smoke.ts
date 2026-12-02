@@ -123,6 +123,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "revoke_api_key(uuid, timestamp with time zone, uuid)",
   "revoke_session(uuid)",
   "session_email(uuid, text)",
+  "session_locked(uuid, text)",
   "set_kill_switch(text, uuid, text, uuid, text)",
   "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",
@@ -146,6 +147,32 @@ const POLICY_VIA_PARENT =
  * never the operator's `global` ones. Reviewed for that table only, as PostgreSQL prints it.
  */
 const POLICY_KILL_SWITCHES_READ = "((scope <> 'global'::text) AND app_org_visible(org_id))";
+
+/**
+ * Restrictive policies, reviewed by their exact text (issue #639). A restrictive policy is AND-ed
+ * with the permissive ones: the sweep over other tenants' rows proves nothing about it, because
+ * what it hides are rows of the tenant's own org. Removing or loosening one of these is a leak
+ * that only this list sees; one that is not listed was reviewed by nobody.
+ * - kill_switches_read_user_rows (migration 0042): the operator's org rows (an account lock: its
+ *   label and reason) are never read by a tenant.
+ */
+export const RESTRICTIVE_REVIEWED: readonly {
+  readonly tbl: string;
+  readonly name: string;
+  readonly cmd: string;
+  readonly roles: string;
+  readonly qual: string | null;
+  readonly check: string | null;
+}[] = [
+  {
+    tbl: "kill_switches",
+    name: "kill_switches_read_user_rows",
+    cmd: "SELECT",
+    roles: "{levyrail_app}",
+    qual: "((scope = 'global'::text) OR (actor_kind = 'user'::text))",
+    check: null,
+  },
+];
 
 const ident = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
@@ -552,7 +579,58 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
     `${String(policyCount)} permissive policies, each of a reviewed shape or listed above`,
   );
 
+  // Restrictive policies: each reviewed one is there with exactly its text, and there is no other.
+  const restrictive = await c.query<{
+    tbl: string;
+    name: string;
+    cmd: string;
+    roles: string;
+    qual: string | null;
+    check: string | null;
+  }>(
+    `select tablename::text as tbl, policyname::text as name, cmd::text as cmd, roles::text as roles,
+            qual, with_check as check
+       from pg_policies where schemaname = 'public' and permissive = 'RESTRICTIVE' order by 1, 2`,
+  );
+  for (const want of RESTRICTIVE_REVIEWED) {
+    const got = restrictive.rows.find((p) => p.tbl === want.tbl && p.name === want.name);
+    if (got === undefined)
+      add(false, `policy ${want.tbl}`, `restrictive policy ${want.name} on ${want.tbl} is missing`);
+    else if (
+      got.cmd !== want.cmd ||
+      got.roles !== want.roles ||
+      norm(got.qual) !== want.qual ||
+      norm(got.check) !== want.check
+    )
+      add(
+        false,
+        `policy ${want.tbl}`,
+        `restrictive policy ${want.name} on ${want.tbl} was changed (command, roles or condition are not the reviewed ones)`,
+      );
+  }
+  for (const p of restrictive.rows)
+    if (!RESTRICTIVE_REVIEWED.some((w) => w.tbl === p.tbl && w.name === p.name))
+      add(false, `policy ${p.tbl}`, `restrictive policy ${p.name} on ${p.tbl} was not reviewed`);
+  add(
+    true,
+    "restrictive policies",
+    `${String(RESTRICTIVE_REVIEWED.length)} reviewed by their exact text, or listed above`,
+  );
+
   // 3. visibility, tenant by tenant and with no context at all.
+  // The check of the operator's rows reads two columns the sweep does not: without them it would
+  // be a refused query, so that is a finding here and the check is skipped below.
+  const operatorCols = await c.query<{ ok: boolean | null }>(
+    `select has_column_privilege('public.kill_switches', 'scope', 'SELECT')
+        and has_column_privilege('public.kill_switches', 'actor_kind', 'SELECT') as ok`,
+  );
+  const operatorRowsReadable = operatorCols.rows[0]?.ok === true;
+  if (!operatorRowsReadable)
+    add(
+      false,
+      "kill_switches",
+      "kill_switches: the tenant role cannot read scope or actor_kind, so the operator's rows cannot be checked",
+    );
   const visible = async (orgId: string | null, expected: string[], label: string) => {
     const bad: string[] = [];
     await inContext(c, orgId, async () => {
@@ -572,6 +650,17 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
           [expected],
         );
         if (r.rows[0]?.n !== "0") bad.push(`${t.name} shows rows of another tenant`);
+      }
+      // Rows of the tenant's own org that it must still never read (issue #639): what the
+      // operator wrote on an org (an account lock, with its label and reason). On a database
+      // with no such row this proves nothing: the pinned text of the restrictive policy, above,
+      // is then the only guard.
+      if (operatorRowsReadable) {
+        const operator = await c.query<{ n: string }>(
+          "select count(*)::text as n from kill_switches where scope <> 'global' and actor_kind = 'operator'",
+        );
+        if (operator.rows[0]?.n !== "0")
+          bad.push("kill_switches shows an operator's row of an org");
       }
     });
     add(
