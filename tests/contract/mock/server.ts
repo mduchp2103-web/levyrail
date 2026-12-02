@@ -1,0 +1,850 @@
+// A small, strict stand-in for the Levyrail API of docs/api-spec-v1.md (§1, §3, §4), for the SDKs,
+// the MCP server and the n8n node to run the sample workflow against: propose, approve (a human
+// key), take the execution token, report the result, read the status and the receipt. It keeps
+// everything in memory, speaks real HTTP on the loopback interface, parses every request with the
+// schemas of @levyrail/contracts (and the payload with the adapters of @levyrail/actions-core) and
+// checks each of its own answers with the schemas, so it can only say what the contract allows.
+//
+// It is NOT the API: one org, no database, no policy language (the decision is a setting), no
+// verification run, no kill switch to set. Faults can be injected (503, 429, a dropped connection,
+// a connection dropped after the work, a slow answer) to exercise the retry rule of spec §1.8.
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+  AdapterPayloadError,
+  PayloadError,
+  SnapshotError,
+  actionSnapshot,
+  canonicalPayload,
+  createRegistry,
+  customAdapter,
+  httpRequestAdapter,
+  proposeFingerprint,
+  type Adapter,
+} from "../../../packages/actions-core/src/index.js";
+import * as api from "../../../packages/contracts/src/api/index.js";
+import {
+  CancelActionRequest,
+  CancelActionResponse,
+  DecisionRequest,
+  DecisionResponse,
+  Problem,
+  type ProblemCode,
+  normalizeText,
+  parseIdempotencyKey,
+  problem,
+  requestFingerprint,
+} from "../../../packages/contracts/src/index.js";
+
+type Decision = "ALLOW" | "REQUIRE_APPROVAL" | "DENY";
+type Kind = "agent" | "human";
+/** `drop`: no work, no answer. `drop_after`: the work is done, the answer is lost (§1.8). */
+type Fault = "503" | "429" | "drop" | "drop_after" | "slow";
+const FAULTS: readonly Fault[] = ["503", "429", "drop", "drop_after", "slow"];
+
+export interface MockOptions {
+  /** What the policy answers every proposal. Default `REQUIRE_APPROVAL` (the org has no policy). */
+  readonly decision?: Decision;
+  /** The org's one budget, limit in micro-units. Default 10 USD. */
+  readonly budget?: { readonly currency: string; readonly limitMicros: bigint };
+  /** Actions the org may create per UTC day (spec §6.5). Default 100. */
+  readonly dailyActions?: number;
+  readonly now?: () => Date;
+}
+export interface Injection {
+  /** Only requests whose `METHOD path` matches. Default: every request. */
+  readonly match?: RegExp;
+  readonly fault: Fault;
+  /** How many requests it spoils. Default 1. */
+  readonly times?: number;
+}
+export interface Seen {
+  readonly method: string;
+  readonly path: string;
+  readonly headers: Readonly<Record<string, string | undefined>>;
+  readonly body: unknown;
+}
+
+/**
+ * A key of the documented shape (spec §1.2, `lr_test_<8>_<43>`). The API cannot tell a key's kind
+ * from its text; the mock reads it from the 8 public characters: `agent` or `human`, then 3 digits.
+ * Each key is its own principal (one agent, or one person), all of one org.
+ */
+export const mockKey = (kind: Kind, n: number): string =>
+  `lr_test_${kind}${String(n).padStart(3, "0")}_${"k".repeat(42)}A`;
+const KEY = /^lr_test_(agent|human)[0-9]{3}_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
+/** The scopes of each kind of key, as apps/api gives them (spec §1.3). */
+const SCOPES: Record<Kind, readonly string[]> = {
+  agent: ["actions:write", "actions:read", "receipts:read"],
+  human: ["actions:read", "receipts:read", "approvals:decide"],
+};
+const ORG = "01900000-0000-7000-8000-00000000000a";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DAY = 86_400_000;
+const SYSTEM = { kind: "system", id: null } as const;
+const OFF = { state: "off" } as const;
+const OFF_SINCE = { state: "off", since: null } as const;
+const HIDDEN = { detail: "The resource does not exist or is not visible to this key." };
+const OUTCOME = { succeeded: "SUCCEEDED", failed: "FAILED", unknown: "UNKNOWN" } as const;
+/** A stable UUID (v8, RFC 9562) for a principal, from its key. */
+const idOf = (key: string): string => {
+  const h = createHash("sha256").update(key).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+const registry = createRegistry([customAdapter, httpRequestAdapter]);
+const money = (m: bigint, basis: string) => ({ state: "known", amount_micros: String(m), basis });
+const na = (note: string) => ({ state: "not_applicable", note });
+const sum = (items: readonly { amount_micros: string }[]) =>
+  items.reduce((s, i) => s + BigInt(i.amount_micros), 0n);
+
+class Refusal extends Error {
+  constructor(
+    readonly code: ProblemCode,
+    readonly extra: Parameters<typeof problem>[1] = {},
+    readonly headers: Record<string, string> = {},
+  ) {
+    super(code);
+  }
+}
+interface Issue {
+  readonly path: readonly PropertyKey[];
+  readonly message: string;
+}
+const invalid = (issues: readonly Issue[]) =>
+  new Refusal("validation_failed", {
+    errors: issues.map((i) => ({ path: `/${i.path.map(String).join("/")}`, message: i.message })),
+  });
+type Parsed<T> = { success: true; data: T } | { success: false; error: { issues: Issue[] } };
+const parse = <T>(schema: { safeParse(v: unknown): Parsed<T> }, v: unknown): T => {
+  const r = schema.safeParse(v);
+  if (!r.success) throw invalid(r.error.issues);
+  return r.data;
+};
+
+interface Event {
+  readonly axis: "authorization" | "execution";
+  readonly from: string;
+  readonly to: string;
+  readonly actor: { readonly kind: "user" | "agent" | "system"; readonly id: string | null };
+  readonly source: string;
+  readonly reason: string | null;
+  readonly occurred_at: string;
+}
+type Item = Omit<api.ReportedCostItem, "usage"> & { status: "recorded" | "duplicate" };
+interface Action {
+  readonly id: string;
+  readonly operationId: string;
+  readonly ownerKey: string;
+  readonly adapter: Adapter;
+  readonly snapshot: ReturnType<typeof actionSnapshot>["snapshot"];
+  readonly hash: string;
+  readonly estimate: bigint;
+  readonly createdAt: number;
+  readonly events: Event[];
+  authorization: string;
+  execution: string;
+  closedAt: string | null;
+  approval?: { userId: string; answer: DecisionResponse };
+  token?: { key: string; answer: api.ExecutionTokenResponse; issuedAt: string; expired: boolean };
+  report?: { key: string; fingerprint: string; answer: api.ReportResultResponse };
+  reported?: {
+    outcome: string;
+    late: boolean;
+    external_action_id: string | null;
+    reported_at: string;
+  };
+  items?: Item[];
+  resolution?: { name: string; answer: api.ResolveUnknownResponse };
+}
+
+export class MockLevyrail {
+  readonly requests: Seen[] = [];
+  readonly actions = new Map<string, Action>();
+  private readonly proposals = new Map<string, { fingerprint: string; body: unknown }>();
+  private readonly providerRequests = new Set<string>();
+  private readonly injections: { rule: Injection; left: number }[] = [];
+  private readonly timers = new Set<NodeJS.Timeout>();
+  private server: Server | undefined;
+  private readonly decision: Decision;
+  private readonly budget: { readonly currency: string; readonly limitMicros: bigint };
+  private readonly dailyActions: number;
+  private readonly now: () => Date;
+  private spent = 0n;
+  private blocked = false;
+
+  constructor(options: MockOptions = {}) {
+    this.decision = options.decision ?? "REQUIRE_APPROVAL";
+    this.budget = options.budget ?? { currency: "USD", limitMicros: 10_000_000n };
+    this.dailyActions = options.dailyActions ?? 100;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /** Listens on the loopback interface; resolves with the base URL. */
+  async start(port = 0): Promise<string> {
+    const server = createServer((req, res) => {
+      void this.handle(req, res).catch(() => {
+        if (res.headersSent) res.end();
+        else this.send(res, 500, problem("internal"));
+      });
+    });
+    this.server = server;
+    await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+    return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  }
+
+  async stop(): Promise<void> {
+    const server = this.server;
+    if (server === undefined) return;
+    for (const timer of this.timers) clearTimeout(timer);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  /** Spoil the next requests that match. */
+  inject(rule: Injection): void {
+    this.injections.push({ rule, left: rule.times ?? 1 });
+  }
+
+  // ---------------------------------------------------------------------------------------------
+
+  private iso(offsetMs = 0): string {
+    return new Date(this.now().getTime() + offsetMs).toISOString();
+  }
+
+  private send(res: ServerResponse, status: number, body: unknown, headers = {}): void {
+    // a problem is held to the schema too, so the mock cannot invent a code or a status
+    const type = status >= 400 ? "application/problem+json" : "application/json";
+    if (status >= 400) Problem.parse(body);
+    res.writeHead(status, { "Content-Type": type, ...headers });
+    res.end(JSON.stringify(body));
+  }
+
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? "/", "http://mock");
+    const method = req.method ?? "GET";
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    let body: unknown;
+    let badJson = false;
+    try {
+      body = raw === "" ? undefined : JSON.parse(raw);
+    } catch {
+      badJson = true;
+    }
+    if (url.pathname.startsWith("/__mock/")) {
+      this.control(res, method, url.pathname, body);
+      return;
+    }
+    const headers = Object.entries(req.headers).map(([k, v]) => [k, v?.toString()] as const);
+    const path = `${url.pathname}${url.search}`;
+    this.requests.push({ method, path, headers: Object.fromEntries(headers), body });
+    const at = `${method} ${url.pathname}`;
+    const hit = this.injections.find((i) => i.left > 0 && (i.rule.match?.test(at) ?? true));
+    if (hit !== undefined) hit.left -= 1;
+    if (hit?.rule.fault === "drop") {
+      req.socket.destroy();
+      return;
+    }
+    if (hit?.rule.fault === "slow")
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 2_000);
+        this.timers.add(timer);
+        timer.unref();
+      });
+    if (hit?.rule.fault === "drop_after") {
+      // the work below is done as usual; whatever would be answered is not
+      res.writeHead = () => res;
+      res.end = (() => {
+        req.socket.destroy();
+        return res;
+      }) as typeof res.end;
+    }
+    try {
+      if (hit?.rule.fault === "503") throw new Refusal("service_unavailable");
+      if (hit?.rule.fault === "429") throw new Refusal("rate_limited", {}, { "Retry-After": "1" });
+      if (at === "GET /health") {
+        res.writeHead(200).end();
+        return;
+      }
+      const key = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1] ?? "";
+      const kind = KEY.exec(key)?.[1] as Kind | undefined;
+      if (kind === undefined)
+        throw new Refusal("unauthorized", {}, { "WWW-Authenticate": "Bearer" });
+      if (badJson) throw invalid([{ path: [], message: "the body is not JSON" }]);
+      const idem = req.headers["idempotency-key"];
+      const [status, answer] = this.route(method, url, key, kind, idem, body);
+      this.send(res, status, answer);
+    } catch (e) {
+      if (!(e instanceof Refusal)) throw e;
+      this.send(res, problem(e.code).status, problem(e.code, e.extra), e.headers);
+    }
+  }
+
+  /** Control routes, for a client in another language: spoil requests, read what was sent. */
+  private control(res: ServerResponse, method: string, path: string, body: unknown): void {
+    if (method === "GET" && path === "/__mock/requests") {
+      this.send(res, 200, this.requests);
+      return;
+    }
+    const { match, fault, times } = (body ?? {}) as Record<string, unknown>;
+    if (method !== "POST" || path !== "/__mock/inject") {
+      this.send(res, 404, problem("not_found"));
+    } else if (
+      !FAULTS.includes(fault as Fault) ||
+      !(match === undefined || typeof match === "string") ||
+      !(times === undefined || (Number.isInteger(times) && (times as number) > 0))
+    ) {
+      const errors = [{ path: "/fault", message: FAULTS.join(", ") }];
+      this.send(res, 400, problem("validation_failed", { errors }));
+    } else {
+      let pattern: RegExp | undefined;
+      try {
+        pattern = match === undefined ? undefined : new RegExp(match);
+      } catch {
+        this.send(
+          res,
+          400,
+          problem("validation_failed", { errors: [{ path: "/match", message: "not a pattern" }] }),
+        );
+        return;
+      }
+      this.inject({
+        fault: fault as Fault,
+        ...(pattern === undefined ? {} : { match: pattern }),
+        ...(times === undefined ? {} : { times: times as number }),
+      });
+      res.writeHead(204).end();
+    }
+  }
+
+  private route(
+    method: string,
+    url: URL,
+    key: string,
+    kind: Kind,
+    idemHeader: string | undefined | string[],
+    body: unknown,
+  ): [number, unknown] {
+    const idem = (): string => {
+      const p = parseIdempotencyKey(idemHeader?.toString());
+      if (p.ok) return p.key;
+      throw new Refusal(p.problem.code, p.problem.errors && { errors: p.problem.errors });
+    };
+    /** The generic 404 of §1.4: unknown, malformed, or another agent's. */
+    const it = (): Action => {
+      const id = url.pathname.split("/")[3] ?? "";
+      const a = UUID.test(id) ? this.actions.get(id) : undefined;
+      if (a === undefined || (kind === "agent" && a.ownerKey !== key))
+        throw new Refusal("not_found", HIDDEN);
+      this.tick(a);
+      return a;
+    };
+    const ok = (v: unknown): [number, unknown] => [200, v];
+    const routes: Record<string, [string[], () => [number, unknown]]> = {
+      "POST /v1/actions": [["actions:write"], () => this.propose(key, idem(), body)],
+      "GET /v1/actions": [["actions:read"], () => ok(this.list(url, key, kind))],
+      "GET /v1/actions/{id}": [["actions:read"], () => ok(this.status(it()))],
+      "GET /v1/actions/{id}/receipt": [["receipts:read"], () => ok(this.receipt(it()))],
+      "POST /v1/actions/{id}/cancel": [
+        ["actions:write", "approvals:decide"],
+        () => this.cancel(it(), key, kind, body),
+      ],
+      "POST /v1/approvals/{id}/decision": [
+        ["approvals:decide"],
+        () => this.decide(it(), key, body),
+      ],
+      "POST /v1/actions/{id}/execution-token": [
+        ["actions:write"],
+        () => this.issueToken(idem(), it(), body),
+      ],
+      "POST /v1/actions/{id}/result": [["actions:write"], () => this.report(idem(), it(), body)],
+      "POST /v1/actions/{id}/resolution": [
+        ["approvals:decide"],
+        () => this.resolve(it(), key, body),
+      ],
+      "GET /v1/budget": [["actions:read"], () => ok(this.getBudget(url))],
+      "GET /v1/usage": [["actions:read"], () => ok(this.usage())],
+      "GET /v1/kill-switch": [
+        ["actions:read"],
+        () => ok(api.KillSwitchStatus.parse({ org: OFF_SINCE, api_keys: [], global: OFF })),
+      ],
+    };
+    const template = url.pathname.replace(/^(\/v1\/(?:actions|approvals))\/[^/]+/, "$1/{id}");
+    const r = routes[`${method} ${template}`];
+    if (r === undefined) throw new Refusal("not_found");
+    // the scope first, then the kind (§1.2): with these keys, a scope is always what is missing
+    if (!r[0].some((s) => SCOPES[kind].includes(s))) throw new Refusal("forbidden_scope");
+    return r[1]();
+  }
+
+  private event(
+    a: Action,
+    axis: Event["axis"],
+    to: string,
+    actor: Event["actor"],
+    source: string,
+    reason: string | null = null,
+  ): void {
+    a.events.push({ axis, from: a[axis], to, actor, source, reason, occurred_at: this.iso() });
+    a[axis] = to;
+  }
+
+  /** What the clock has done since the last look: an offer ends, a token expires (ADR-007 §2.5). */
+  private tick(a: Action): void {
+    const now = this.now().getTime();
+    const open = a.authorization === "PENDING" || a.authorization === "AUTHORIZED";
+    if (open && a.execution === "NOT_STARTED" && Date.parse(a.snapshot.expires_at) <= now) {
+      this.event(a, "authorization", "EXPIRED", SYSTEM, "expiry", "approval offer expired");
+      a.closedAt = this.iso();
+    }
+    if (a.token?.expired === false && Date.parse(a.token.answer.expires_at) <= now) {
+      a.token.expired = true;
+      if (a.execution === "DISPATCHING")
+        this.event(a, "execution", "UNKNOWN", SYSTEM, "token_expiry", "token_expired");
+    }
+  }
+
+  // ---------------------------------------------------------------------------------- propose
+
+  private propose(key: string, idemKey: string, body: unknown): [number, unknown] {
+    const req = parse(api.ProposeGenericActionRequest, body);
+    const mode = req.execution_mode ?? "delegated";
+    let fingerprint: string;
+    try {
+      fingerprint = proposeFingerprint({ ...req, execution_mode: mode });
+    } catch {
+      // a payload the canonical rules refuse: it matches no stored proposal
+      fingerprint = requestFingerprint("POST", "/v1/actions", body);
+    }
+    // a replay is answered before any business check (§1.6), so also after the offer has ended
+    const replay = this.proposals.get(`${key}|${idemKey}`);
+    if (replay !== undefined) {
+      if (replay.fingerprint !== fingerprint) throw new Refusal("idempotency_key_mismatch");
+      return [200, replay.body];
+    }
+    const now = this.now().getTime();
+    const today = this.iso().slice(0, 10);
+    if (this.createdOn(today) >= this.dailyActions) {
+      const left = Math.ceil((Date.parse(`${today}T00:00:00Z`) + DAY - now) / 1000);
+      throw new Refusal("quota_exceeded", {}, { "Retry-After": String(left) });
+    }
+    const adapter = registry.resolve(req.type, mode);
+    if ("refused" in adapter) throw new Refusal(adapter.refused);
+    let prepared;
+    try {
+      prepared = adapter.prepare(canonicalPayload(req.payload));
+    } catch (e) {
+      if (!(e instanceof PayloadError || e instanceof AdapterPayloadError)) throw e;
+      throw new Refusal("invalid_payload", { errors: [{ path: e.path, message: e.code }] });
+    }
+    const expires = Date.parse(req.expires_at);
+    if (!(expires > now) || expires > now + 7 * DAY) throw new Refusal("invalid_expiry");
+    const amount = BigInt(req.estimate.amount_micros);
+    // a DENY takes no hold, so it is created whatever the budget says (§4.1)
+    if (this.decision !== "DENY") {
+      if (req.estimate.currency !== this.budget.currency) throw new Refusal("budget_unavailable");
+      if (this.blocked) throw new Refusal("budget_blocked");
+      if (amount > this.budget.limitMicros - this.spent - this.held())
+        throw new Refusal("budget_exceeded");
+    }
+    let built;
+    try {
+      const declared = { state: "known", ...req.estimate, basis: "customer_estimate" } as const;
+      built = actionSnapshot({
+        action_type: req.type,
+        execution_mode: "delegated",
+        org_id: ORG,
+        agent_id: idOf(key),
+        payload_schema: prepared.payload_schema,
+        payload: prepared.payload,
+        target: prepared.target,
+        estimate: adapter.estimate(prepared, declared),
+        expires_at: new Date(expires).toISOString(),
+      });
+    } catch (e) {
+      if (!(e instanceof SnapshotError)) throw e;
+      throw new Refusal("invalid_payload", { errors: [{ path: e.field, message: e.code }] });
+    }
+    const a: Action = {
+      id: randomUUID(),
+      operationId: randomUUID(),
+      ownerKey: key,
+      adapter,
+      ...built,
+      estimate: amount,
+      createdAt: now,
+      events: [],
+      authorization: "PENDING",
+      execution: "NOT_STARTED",
+      closedAt: null,
+    };
+    this.actions.set(a.id, a);
+    // the policy decides at propose, in the same transaction: ALLOW authorizes, DENY ends it
+    if (this.decision !== "REQUIRE_APPROVAL") {
+      const to = this.decision === "ALLOW" ? "AUTHORIZED" : "DENIED";
+      this.event(a, "authorization", to, SYSTEM, "policy");
+    }
+    if (this.decision === "DENY") a.closedAt = this.iso();
+    const answer = api.ProposeGenericActionResponse.parse({
+      action_id: a.id,
+      type: req.type,
+      execution_mode: "delegated",
+      snapshot_schema: a.snapshot.schema,
+      snapshot_hash: a.hash,
+      expires_at: a.snapshot.expires_at,
+      policy: { version: this.decision === "REQUIRE_APPROVAL" ? null : 1, decision: this.decision },
+    });
+    this.proposals.set(`${key}|${idemKey}`, { fingerprint, body: answer });
+    return [201, answer];
+  }
+
+  private createdOn(day: string): number {
+    const all = [...this.actions.values()];
+    return all.filter((a) => new Date(a.createdAt).toISOString().startsWith(day)).length;
+  }
+
+  // -------------------------------------------------------------------------------------- read
+
+  private evidence(a: Action): "self_reported" | null {
+    const operator = a.events.at(-1)?.source === "operator";
+    return a.report !== undefined || operator ? "self_reported" : null;
+  }
+
+  private status(a: Action): api.ActionStatusV1 {
+    return api.ActionStatusV1.parse({
+      action_id: a.id,
+      type: a.snapshot.action_type,
+      execution_mode: "delegated",
+      workflow_id: null,
+      site_id: null,
+      post_id: null,
+      status: {
+        authorization: a.authorization,
+        execution: a.execution,
+        verification: "NOT_CHECKED",
+      },
+      evidence_level: this.evidence(a),
+      snapshot_hash: a.hash,
+      expires_at: a.snapshot.expires_at,
+      closed_at: a.closedAt,
+    });
+  }
+
+  private list(url: URL, key: string, kind: Kind): api.ListActionsResponse {
+    const f = parse(api.ListActionsQuery, Object.fromEntries(url.searchParams));
+    const limit = Number(f.limit ?? "25");
+    const all = [...this.actions.values()]
+      .filter((a) => kind === "human" || a.ownerKey === key)
+      .map((a) => (this.tick(a), a))
+      .filter((a) => (f.authorization_status ?? a.authorization) === a.authorization)
+      .filter((a) => (f.execution_status ?? a.execution) === a.execution)
+      .filter((a) => (f.type ?? a.snapshot.action_type) === a.snapshot.action_type)
+      .filter(() => (f.verification_status ?? "NOT_CHECKED") === "NOT_CHECKED")
+      .filter(() => (f.execution_mode ?? "delegated") === "delegated")
+      // newest first, ties by id
+      .sort((x, y) => y.createdAt - x.createdAt || (x.id < y.id ? -1 : 1));
+    // a cursor is what this API handed out; anything else is the caller's mistake
+    const start = f.cursor === undefined ? "0" : Buffer.from(f.cursor, "base64url").toString();
+    if (!/^(0|[1-9][0-9]{0,8})$/.test(start))
+      throw invalid([{ path: ["cursor"], message: "not a cursor of this API" }]);
+    const end = Number(start) + limit;
+    return api.ListActionsResponse.parse({
+      data: all.slice(Number(start), end).map((a) => this.status(a)),
+      next_cursor: end < all.length ? Buffer.from(String(end)).toString("base64url") : null,
+    });
+  }
+
+  /** The hold of an action and what it spent (ADR-004a §2, spec §4.9); `known` unless pending. */
+  private costLine(a: Action): { line: object; known?: bigint } {
+    const line = {
+      kind: "action",
+      operation_id: a.operationId,
+      estimated: money(a.estimate, "customer_estimate"),
+    };
+    if (a.items !== undefined) {
+      const spent = sum(a.items.filter((i) => i.status === "recorded"));
+      const dups = a.items.filter((i) => i.status === "duplicate");
+      const metered = money(spent, "customer_reported");
+      const duplicates = dups.map(({ provider_id, provider_request_id, amount_micros }) => ({
+        provider_id,
+        provider_request_id,
+        amount_micros,
+      }));
+      return {
+        known: spent,
+        line: {
+          ...line,
+          cost_status: "METERED",
+          amount: metered,
+          metered,
+          reserved: na("settled"),
+          reconciled: na("no_billing_source"),
+          ...(dups.length > 0 ? { duplicates } : {}),
+        },
+      };
+    }
+    if (a.execution === "NOT_STARTED" && !["PENDING", "AUTHORIZED"].includes(a.authorization)) {
+      const released = {
+        reserved: na("released"),
+        metered: na("released"),
+        reconciled: na("released"),
+      };
+      const amount = money(0n, "customer_estimate");
+      return { known: 0n, line: { ...line, cost_status: "RELEASED", amount, ...released } };
+    }
+    // a hold, and nothing known to be spent: pending, never 0 (hard rule 7)
+    return {
+      line: {
+        ...line,
+        cost_status: a.token === undefined ? "RESERVED" : "PENDING",
+        amount: { state: "pending", reserved_micros: String(a.estimate) },
+        reserved: money(a.estimate, "customer_estimate"),
+        metered: { state: "pending" },
+        reconciled: na("no_billing_source"),
+      },
+    };
+  }
+
+  private held(): bigint {
+    let held = 0n;
+    for (const a of this.actions.values()) {
+      this.tick(a);
+      if (this.costLine(a).known === undefined) held += a.estimate;
+    }
+    return held;
+  }
+
+  /** The receipt of §3.2 and §4.9, from what the mock knows, checked with the schema. */
+  private receipt(a: Action): api.ActionReceiptV1 {
+    const { line, known } = this.costLine(a);
+    const rule = this.decision === "ALLOW" ? "mock-allow" : "mock-deny";
+    const policy =
+      this.decision === "REQUIRE_APPROVAL"
+        ? {
+            version: null,
+            decision: "REQUIRE_APPROVAL",
+            matched_rules: [],
+            document_hash: null,
+            reason: "no_policy",
+          }
+        : {
+            version: 1,
+            decision: this.decision,
+            matched_rules: [rule],
+            document_hash: "a".repeat(64),
+          };
+    const t = a.token;
+    const tokenState = a.report !== undefined ? "redeemed" : t?.expired ? "expired" : "live";
+    const { approver, decided_at, decision } = a.approval?.answer ?? {};
+    return api.ActionReceiptV1.parse({
+      schema: "levyrail.receipt.v1",
+      receipt_id: `rcpt_${a.id}`,
+      action_id: a.id,
+      workflow_id: null,
+      type: a.snapshot.action_type,
+      execution_mode: "delegated",
+      evidence_level: this.evidence(a),
+      target: { kind: "generic", ...a.snapshot.target },
+      snapshot: { schema: a.snapshot.schema, hash: a.hash, content: a.snapshot },
+      policy,
+      authorization: {
+        status: a.authorization,
+        expires_at: a.snapshot.expires_at,
+        approval:
+          decision === undefined ? null : { decision, snapshot_hash: a.hash, approver, decided_at },
+      },
+      execution: {
+        status: a.execution,
+        closed_at: a.closedAt,
+        reconciliation_pending: false,
+        manual_check_required: a.execution === "UNKNOWN",
+        attempts: [],
+        report: a.reported ?? null,
+        token:
+          t === undefined
+            ? null
+            : { issued_at: t.issuedAt, expires_at: t.answer.expires_at, state: tokenState },
+      },
+      verification: {
+        status: "NOT_CHECKED",
+        planned_checks: a.adapter.verification_plan(a.snapshot).map((c) => c.check),
+        results: [],
+      },
+      cost: {
+        currency: a.snapshot.estimate.state === "known" ? a.snapshot.estimate.currency : "",
+        lines: [line],
+        total:
+          known === undefined
+            ? { state: "pending", known_micros: "0" }
+            : { state: "known", amount_micros: String(known) },
+      },
+      events: a.events.map((e, i) => ({ seq: i + 1, ...e })),
+    });
+  }
+
+  // ------------------------------------------------------------------------------------- write
+
+  private cancel(a: Action, key: string, kind: Kind, body: unknown): [number, unknown] {
+    const { reason } = parse(CancelActionRequest, body ?? {});
+    if (a.authorization !== "CANCELLED") {
+      if (a.execution !== "NOT_STARTED" || !["PENDING", "AUTHORIZED"].includes(a.authorization))
+        throw new Refusal("too_late", {
+          detail: `the action is ${a.authorization}, ${a.execution}`,
+        });
+      const actor = { kind: kind === "human" ? "user" : "agent", id: idOf(key) } as const;
+      const text = reason == null ? null : normalizeText(reason);
+      this.event(a, "authorization", "CANCELLED", actor, "cancel", text);
+      a.closedAt = this.iso();
+    }
+    const answer = { action_id: a.id, authorization_status: "CANCELLED", cancelled_at: a.closedAt };
+    return [200, CancelActionResponse.parse(answer)];
+  }
+
+  private decide(a: Action, key: string, body: unknown): [number, unknown] {
+    const req = parse(DecisionRequest, body);
+    const userId = idOf(key);
+    const same = a.approval?.answer;
+    // the same person, the same decision, the same hash: the recorded answer again (§3.4)
+    if (
+      same?.approver.user_id === userId &&
+      same.decision === req.decision &&
+      req.snapshot_hash === a.hash
+    )
+      return [200, same];
+    // an offer whose time is up says so (spec §3.4), not that it is no longer pending
+    if (a.authorization === "EXPIRED") throw new Refusal("action_expired");
+    if (a.authorization !== "PENDING")
+      throw new Refusal("not_pending", { detail: `the action is ${a.authorization}` });
+    if (req.snapshot_hash !== a.hash) throw new Refusal("snapshot_mismatch");
+    const answer = DecisionResponse.parse({
+      action_id: a.id,
+      decision: req.decision,
+      snapshot_hash: a.hash,
+      approver: { user_id: userId, display_name: "Ada" },
+      decided_at: this.iso(),
+    });
+    a.approval = { userId, answer };
+    const to = req.decision === "approve" ? "AUTHORIZED" : "REJECTED";
+    this.event(a, "authorization", to, { kind: "user", id: userId }, "approval");
+    if (req.decision === "reject") a.closedAt = this.iso();
+    return [201, answer];
+  }
+
+  private issueToken(idemKey: string, a: Action, body: unknown): [number, unknown] {
+    const req = parse(api.ExecutionTokenRequest, body ?? {});
+    // no fingerprint: the same key is the same token whatever the body (§4.2)
+    if (a.token !== undefined) {
+      if (a.token.key !== idemKey) throw new Refusal("token_already_issued");
+      return [200, a.token.answer];
+    }
+    if (a.authorization !== "AUTHORIZED" || a.execution !== "NOT_STARTED") {
+      const detail = `the action is ${a.authorization}, ${a.execution}`;
+      throw new Refusal("action_not_executable", { detail });
+    }
+    if (this.blocked) throw new Refusal("budget_blocked");
+    const answer = api.ExecutionTokenResponse.parse({
+      action_id: a.id,
+      execution_token: randomBytes(32).toString("base64url"),
+      expires_at: this.iso((req.ttl_seconds ?? 600) * 1000),
+      snapshot_hash: a.hash,
+    });
+    a.token = { key: idemKey, answer, issuedAt: this.iso(), expired: false };
+    this.event(a, "execution", "DISPATCHING", { kind: "agent", id: idOf(a.ownerKey) }, "token");
+    return [201, answer];
+  }
+
+  private report(idemKey: string, a: Action, body: unknown): [number, unknown] {
+    const req = parse(api.ReportResultRequest, body);
+    const fingerprint = requestFingerprint("POST", "/v1/actions/{id}/result", req);
+    if (a.report?.key === idemKey) {
+      if (a.report.fingerprint !== fingerprint) throw new Refusal("idempotency_key_mismatch");
+      return [200, a.report.answer];
+    }
+    // a token that is not the action's own is the generic 404, never a hint (§4.3)
+    if (a.token === undefined || req.execution_token !== a.token.answer.execution_token)
+      throw new Refusal("not_found", HIDDEN);
+    if (a.report !== undefined) throw new Refusal("result_already_reported");
+    const late = a.token.expired;
+    if (req.cost.state === "reported") {
+      a.items = req.cost.items.map(({ provider_id, provider_request_id, amount_micros }) => {
+        // counted once per provider request, also within one report (hard rule 7)
+        const id = `${provider_id}|${provider_request_id}`;
+        const seen = this.providerRequests.has(id);
+        this.providerRequests.add(id);
+        if (!seen) this.spent += BigInt(amount_micros);
+        return {
+          provider_id,
+          provider_request_id,
+          amount_micros,
+          status: seen ? "duplicate" : "recorded",
+        };
+      });
+      // a cost above the hold is recorded in full and blocks the budget (§4.3)
+      if (sum(a.items.filter((i) => i.status === "recorded")) > a.estimate) this.blocked = true;
+    }
+    // a late report concludes nothing: the expiry already left the outcome UNKNOWN (ADR-007 §2.5)
+    if (!late) {
+      const agent = { kind: "agent", id: idOf(a.ownerKey) } as const;
+      this.event(a, "execution", OUTCOME[req.outcome], agent, "report");
+      if (a.execution !== "UNKNOWN") a.closedAt = this.iso();
+    }
+    const answer = api.ReportResultResponse.parse({
+      action_id: a.id,
+      execution_status: a.execution,
+      evidence_level: "self_reported",
+      late,
+      cost: a.items === undefined ? { state: "unknown" } : { state: "reported", items: a.items },
+    });
+    a.report = { key: idemKey, fingerprint, answer };
+    const external_action_id = req.external_action_id ?? null;
+    a.reported = { outcome: req.outcome, late, external_action_id, reported_at: this.iso() };
+    return [201, answer];
+  }
+
+  private resolve(a: Action, key: string, body: unknown): [number, unknown] {
+    const req = parse(api.ResolveUnknownRequest, body);
+    if (a.resolution?.name === req.resolution) return [200, a.resolution.answer];
+    if (a.execution !== "UNKNOWN") throw new Refusal("not_unknown");
+    // the operator's word settles the outcome, never the cost (§4.7)
+    const to = req.resolution === "confirmed_executed" ? "SUCCEEDED" : "FAILED";
+    this.event(a, "execution", to, { kind: "user", id: idOf(key) }, "operator", req.resolution);
+    a.closedAt = this.iso();
+    const answer = api.ResolveUnknownResponse.parse({
+      action_id: a.id,
+      execution_status: to,
+      evidence_level: "self_reported",
+    });
+    a.resolution = { name: req.resolution, answer };
+    return [200, answer];
+  }
+
+  private getBudget(url: URL): api.BudgetStatus {
+    const currency = url.searchParams.get("currency") ?? this.budget.currency;
+    if (currency !== this.budget.currency) throw new Refusal("not_found");
+    const held = this.held();
+    const now = this.now();
+    const month = (n: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + n, 1));
+    return api.BudgetStatus.parse({
+      budget_id: "01900000-0000-7000-8000-0000000000b1",
+      currency,
+      period: { start: month(0).toISOString(), end: month(1).toISOString() },
+      limit_micros: String(this.budget.limitMicros),
+      spent_micros: String(this.spent),
+      held_micros: String(held),
+      available_micros: String(this.budget.limitMicros - this.spent - held),
+      blocked: this.blocked,
+      blocked_reason: this.blocked ? "overage" : null,
+    });
+  }
+
+  private usage(): api.UsageResponse {
+    const day = this.iso().slice(0, 10);
+    const used = this.createdOn(day);
+    const limit = this.dailyActions;
+    const resets_at = new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString();
+    const actions = { limit, used, remaining: Math.max(0, limit - used), resets_at };
+    return api.UsageResponse.parse({ plan: "free", day, actions });
+  }
+}
