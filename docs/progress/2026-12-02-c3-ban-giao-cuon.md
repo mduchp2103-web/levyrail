@@ -7,17 +7,25 @@ merge sau self-review + subagent khác model, CI xanh (comment `[C3] merge trư�
 
 ## PR mở của C3: không có. Nhánh dở: không (mọi việc đã đẩy)
 
-Đã merge trong ca 1–2/12: #448 (OpenAPI v1), #499, #513, #541, #553, #560, #583, #588, #594; flip OpenAPI vào #460 (C1), #527, #531 (C1), #568
+Đã merge trong ca 1–2/12: #448 (OpenAPI v1), #499, #513, #541, #553, #560, #583, #588, #594, **#607 (bản đóng băng)**; flip OpenAPI vào #460 (C1), #527, #531 (C1), #568
 (C2, nhánh `claude/c2-lev-008-usage-route`, `a2d2a95`). Đóng: #287, #314, #441, #507, #544, #561.
 Nhánh `claude/c3-*` còn trên remote chỉ là lịch sử, trừ các nhánh SDK ở dưới.
 
+## Trạng thái PR đóng băng API (cập nhật 2/12 ~12:00 UTC, cuối ca)
+
+- **#607 đã mở và đã merge** (`1ec2734`): `apps/api/openapi.v1.frozen.json` = bản sao byte-giống của `apps/api/openapi.json` ở `main`. C4 "No blocking" ở
+  `a25780b` (11:44Z), CI xanh, 14 commit `main` đều exempt. Từ nay `tests/contract/freeze.test.ts` so mọi PR với bản đóng băng (chỉ được cộng thêm) và ca cổng
+  #351 chạy: `tests/contract` 430 xanh, 0 skipped. **Đừng sửa tay file này.** Mọi PR đổi `openapi.json` phải chỉ cộng thêm hoặc đi `/v2`.
+- **Chưa đặt tag `api-v1-freeze`.** Chờ **một câu của founder** (đã hỏi ở #278, comment 7343587771; C4 đã đồng ý bằng "No blocking" ở #607). Phiên C3 mới: nếu
+  founder đồng ý → `gh api repos/mduchp2103-web/levyrail/git/refs -f ref=refs/tags/api-v1-freeze -f sha=1ec2734c2feeb0c90374c5f4a7fe08837d0d94ca` (merge commit
+  của #607; kiểm `git cmp` giữa `origin/main:apps/api/openapi.json` và file đóng băng trước), rồi ghi một dòng ở #278 và mở khoá nhánh SDK (mục 4).
+- **Lỗi chập chờn `apps/api/test/key-limit.pg.test.ts` (run 46838381798, #594):** đỏ lần đầu ("404 thay vì 429", session rate-limit), **xanh khi điều phối chạy lại**
+  (08:36Z). Vùng C2 (rate-limit/phiên), không liên quan `packages/contracts/src/api/common.ts` của #594 (cùng test xanh trên các PR khác cùng ngày). Chưa có issue riêng;
+  nếu thấy lại trên PR của C3: chạy lại một lần, đỏ lần hai thì ghi issue cho C2, không sửa test đã merge.
+
 ## Hàng đợi (theo thứ tự)
 
-1. **Đóng băng (`api-v1-freeze`)** — bước kế tiếp, chưa làm vì founder 09:25 cấm việc mới. Điều kiện đã đủ: C1 xác nhận §4 (7334679808) và mọi mục
-   của nó đã xử lý (#588, #594), C2 xác nhận §6 (7332756765, #583). Cách làm: trên `main` mới nhất, `cd apps/api && pnpm openapi`, chép
-   `apps/api/openapi.json` → `apps/api/openapi.v1.frozen.json` (đường dẫn mà `tests/contract/freeze*.ts` đọc), chạy `cd tests/contract && npx vitest run`:
-   phải **xanh, 0 skipped** (đã thử khô: 410 xanh ở 1/12; nay ~428). PR (đụng contracts/openapi → C4 đọc trước), rồi tag `api-v1-freeze`
-   chỉ khi C4 và founder đồng ý (`gh api repos/mduchp2103-web/levyrail/git/refs -f ref=refs/tags/api-v1-freeze -f sha=<merge commit>`). Hạn nội bộ 6/12; repo 7–8/12.
+1. **Tag `api-v1-freeze`** như trên (một lệnh, sau câu của founder). Trước tag không cần PR nào nữa.
 2. **#422 mục 5** (`public_url.evidence.url` = `link` của `rest_readback`): chờ builder của #404 (C1; #586 đã vào phần lý do huỷ). Giữ #422 mở.
    **#403** (C1, migration 0042 `actions_cms_post_plan`) vẫn mở.
 3. **Web (vùng mới):** đọc bàn giao C5. Việc chờ founder (luật 9): đổi alias `ActionStatus`/`ActionReceipt` sang kiểu sinh; test onboarding fake timers.
@@ -40,4 +48,4 @@ Nhánh `claude/c3-*` còn trên remote chỉ là lịch sử, trừ các nhánh 
 
 ## Câu hỏi chờ founder
 
-Không. (Tag đóng băng: founder đồng ý khi C4 đọc xong PR đóng băng.)
+Một: đặt tag `api-v1-freeze` ở `1ec2734` (đồng ý?). C4 đã đọc #607.
