@@ -36,8 +36,15 @@ export function createWorkerPool(url: string): pg.Pool {
   // pool; with no listener Node ends the process and prints the client object (issue #237).
   // The next query opens a new connection. Only the error's class name is printed, never its
   // message or the client.
-  pool.on("error", (e: unknown) => {
+  const report = (e: unknown) => {
     console.error(`database pool error: ${e instanceof Error ? e.name : "error"}`);
+  };
+  pool.on("error", report);
+  // The pool's own listener covers idle clients only: it is taken off a client that is checked
+  // out (a transaction of `withOrg`), and pg emits 'error' on that client when the socket ends,
+  // also after the running query was rejected. The query's rejection is what the job sees.
+  pool.on("connect", (client) => {
+    client.on("error", report);
   });
   return pool;
 }

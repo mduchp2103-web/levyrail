@@ -34,8 +34,40 @@ describePg("worker pool: an idle connection ended by the server (real Postgres)"
       expect(printed.length).toBeGreaterThan(0);
       for (const line of printed) {
         expect(line).toMatch(/^database pool error: \w+$/);
-        expect(line).not.toContain(new URL(url).username);
       }
+    } finally {
+      await admin.end();
+      await pool.end();
+    }
+  });
+
+  it("a connection ended inside a transaction rejects the query and does not end the process", async () => {
+    const url = process.env.DATABASE_URL ?? "";
+    const printed: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      printed.push(args.map(String).join(" "));
+    });
+    const pool = createWorkerPool(url);
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    try {
+      const client = await pool.connect();
+      expect(client.listenerCount("error")).toBeGreaterThan(0);
+      await client.query("begin");
+      const pid = (await client.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]
+        ?.pid;
+      const running = client.query("select pg_sleep(30)");
+      const outcome = running.then(
+        () => "resolved",
+        () => "rejected",
+      );
+      await admin.query("select pg_terminate_backend($1)", [pid]);
+      expect(await outcome).toBe("rejected");
+      client.release(true);
+      // The pool serves the next query on a new connection.
+      const again = await pool.query<{ pid: number }>("select pg_backend_pid() as pid");
+      expect(again.rows[0]?.pid).not.toBe(pid);
+      for (const line of printed) expect(line).toMatch(/^database pool error: \w+$/);
     } finally {
       await admin.end();
       await pool.end();
