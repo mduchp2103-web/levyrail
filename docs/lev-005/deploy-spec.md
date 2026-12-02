@@ -160,7 +160,7 @@ signal into a failed cron run:
   (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
   claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
   would alert on a healthy, busy worker. A healthy run prints which rules are **not watched**
-  (`probe ok (4 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
+  (`probe ok (5 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
   `rules.json` is validated at every run (known operator, boolean `enabled`, an enabled rule only on
   what the probe can observe) and a bad file fails the run.
   `/health` counts only with the API's own body `{"status":"ok"}` (a 200 page of a proxy or of a
@@ -182,8 +182,13 @@ signal into a failed cron run:
     `/ready` itself): anyone could raise the number with those, and a database that is down is the
     rule `api_ready`'s. An in-process ring: no path, tenant or request is stored; per instance (one
     instance in the beta), and it starts at 0 after a restart. A header, not a body field: the
-    body of `/ready` stays what its tests pin. The rule `api_5xx_rate` stays disabled until the
-    probe reads the header (next PR: it changes a merged probe test, rule 9);
+    body of `/ready` stays what its tests pin. **The probe reads it** (source
+    `api.counters.http_5xx_5m`) and the rule `api_5xx_rate` is **enabled**: more than 5 in the
+    window fails the run. The value counts only when it is digits alone (a whole number, at most 15
+    digits); a missing header, any other text or no answer from `/ready` is unusable and the rule
+    fails closed, like every other rule. Limits: a restart sets the count to 0, so errors just
+    before a crash are seen only if a run fell in between (the crash itself is `api_ready`); with
+    more than one instance the probe sees the instance that answered;
   - verifier queue age and number of `UNKNOWN` outcomes, and reserved/metered cost against budgets
     → C1 `need-migration`: `ops_snapshot()` returning aggregates only (no tenant data), executable
     by one new login role `levyrail_ops` (ADR-005a pattern);

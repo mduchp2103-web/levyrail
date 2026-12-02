@@ -338,6 +338,52 @@ describe("runProbe against a stub API", () => {
     expect(ids(out)).toEqual(["worker_heartbeat_stale"]);
   });
 
+  // Issue #302: the API's own count of unexpected server errors, header Levyrail-Errors-5m of /ready.
+  const readyWith = (headers: Record<string, string>) => ({
+    ...healthy,
+    "/ready": { status: 200, body: ready(900), headers },
+  });
+  it("/ready without the error count, or with one that is not a whole number → api_5xx_rate (fail closed)", async () => {
+    const unusable = [
+      undefined,
+      "",
+      "-1",
+      "1.5",
+      "1e3",
+      "0x10",
+      "3 errors",
+      "many",
+      "9".repeat(16),
+    ];
+    for (const value of unusable) {
+      const url = await stub(readyWith(value === undefined ? {} : { "levyrail-errors-5m": value }));
+      const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
+      expect([value, ids(out)]).toEqual([value, ["api_5xx_rate"]]);
+      await stopServer();
+    }
+  });
+  it("6 unexpected server errors in the window → api_5xx_rate, critical", async () => {
+    const url = await stub(readyWith({ "levyrail-errors-5m": "6" }));
+    const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
+    expect(out.exitCode).toBe(1);
+    expect(ids(out)).toEqual(["api_5xx_rate"]);
+    expect(out.breaches[0]?.severity).toBe("critical");
+  });
+  it("5 unexpected server errors, the boundary, is not an alert", async () => {
+    const url = await stub(readyWith({ "levyrail-errors-5m": "5" }));
+    const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
+    expect(out.exitCode).toBe(0);
+  });
+  it("the count is read from a 503 of /ready too: a database outage does not also read as 5xx", async () => {
+    const url = await stub({
+      ...healthy,
+      "/ready": { status: 503, body: "{}", headers: { "levyrail-errors-5m": "2" } },
+    });
+    const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
+    expect(ids(out)).not.toContain("api_5xx_rate");
+    expect(ids(out)).toContain("api_ready");
+  });
+
   it("never prints the URL, a header or a body", async () => {
     const url = await stub({
       "/health": { status: 500, body: "secret-canary-body" },

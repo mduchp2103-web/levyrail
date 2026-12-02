@@ -83,9 +83,9 @@ Mỗi kiểm tra ghi (SHA, ngày, kết quả) vào bằng chứng release; mộ
 
 ## 6. Cảnh báo
 
-Render gửi email khi: deploy hỏng, **một lần chạy cron thất bại**, dịch vụ không khoẻ. `levyrail-probe` (5 phút một lần) gọi `GET /health` và `/ready` của API từ ngoài và thất bại (→ email) khi: API không trả 200, `/ready` chậm hơn 2 s, worker không có heartbeat trong 2 phút. Dòng email/log nêu **mã quy tắc** (`api_ready`, `worker_heartbeat_stale`, …), không có dữ liệu khách.
+Render gửi email khi: deploy hỏng, **một lần chạy cron thất bại**, dịch vụ không khoẻ. `levyrail-probe` (5 phút một lần) gọi `GET /health` và `/ready` của API từ ngoài và thất bại (→ email) khi: API không trả 200, `/ready` chậm hơn 2 s, worker không có heartbeat trong 2 phút, hoặc API trả hơn 5 lỗi máy chủ không mong đợi trong 5 phút (`api_5xx_rate`: mã 500 trở lên trừ 503, và request hết giờ; số do API tự đếm, đọc từ header `Levyrail-Errors-5m` của `/ready`; thiếu header cũng tính là hỏng). Dòng email/log nêu **mã quy tắc** (`api_ready`, `worker_heartbeat_stale`, …), không có dữ liệu khách.
 
-Chưa có (đã có issue, quy tắc nằm sẵn trong `infra/alerts/rules.json` ở trạng thái tắt): tỉ lệ 5xx (#302, C2), hàng đợi verifier, kết quả `UNKNOWN` quá một giờ, ngân sách vượt 80% (#274, C1). Cho tới lúc đó chi phí được chặn bởi hạn mức chi tiêu đặt ở console Anthropic (§0).
+Chưa có (đã có issue, quy tắc nằm sẵn trong `infra/alerts/rules.json` ở trạng thái tắt): hàng đợi verifier, kết quả `UNKNOWN` quá một giờ, ngân sách vượt 80% (#274, C1). Cho tới lúc đó chi phí được chặn bởi hạn mức chi tiêu đặt ở console Anthropic (§0).
 
 Mỗi lần chạy hỏng gửi một email; trong một sự cố dài sẽ có nhiều email (mỗi 5 phút).
 
