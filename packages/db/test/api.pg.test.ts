@@ -34,7 +34,7 @@ describePg("API keys and idempotency (real Postgres)", () => {
 
   it("verifies without an org context, and B can neither see nor revoke A's key", async () => {
     const k = await withOrg(app, ids.A, (tx) =>
-      createApiKey(tx, ids.A, ["quotes:write"], { pepper }),
+      createApiKey(tx, ids.A, ["actions:write"], { pepper }),
     );
     expect((await verifyApiKey(app, k.key, { pepper })).orgId).toBe(ids.A);
     expect(await withOrg(app, ids.B, (tx) => tx.select().from(apiKeys))).toEqual([]);
@@ -43,7 +43,7 @@ describePg("API keys and idempotency (real Postgres)", () => {
       /not found/,
     );
     await expectDbError(
-      withOrg(app, ids.B, (tx) => createApiKey(tx, ids.A, ["quotes:write"], { pepper })),
+      withOrg(app, ids.B, (tx) => createApiKey(tx, ids.A, ["actions:write"], { pepper })),
       /row-level security/,
     );
     await withOrg(app, ids.A, (tx) => revokeApiKey(tx, k.id));
@@ -51,7 +51,7 @@ describePg("API keys and idempotency (real Postgres)", () => {
   });
 
   it("the app role cannot update or delete keys directly", async () => {
-    await withOrg(app, ids.A, (tx) => createApiKey(tx, ids.A, ["quotes:write"], { pepper }));
+    await withOrg(app, ids.A, (tx) => createApiKey(tx, ids.A, ["actions:write"], { pepper }));
     await expectDbError(
       withOrg(app, ids.A, (tx) => tx.execute(sql`update api_keys set revoked_at = now()`)),
       /permission denied/,
