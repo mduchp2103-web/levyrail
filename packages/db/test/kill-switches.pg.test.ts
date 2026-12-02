@@ -224,7 +224,6 @@ describePg("kill switches (0037, real Postgres)", () => {
       ["global by a user", { ...glob, kind: "user", user: A.user, label: null }],
       ["org without an org", { ...org, org: null }],
       ["org with a key", { ...org, key: keys.A1 }],
-      ["org by the operator", { ...org, kind: "operator", user: null, label: "ops" }],
       ["api_key without a key", { ...key, key: null }],
       ["api_key without an org", { ...key, org: null }],
       ["api_key by the operator", { ...key, kind: "operator", user: null, label: "ops" }],

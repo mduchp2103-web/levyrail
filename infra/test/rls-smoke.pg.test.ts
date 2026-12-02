@@ -262,6 +262,85 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     );
   });
 
+  // Added with migration 0042 (review of #627, B1; founder's rule-9 approval of 2/12/2026): the
+  // case above shows the leak through the operator's GLOBAL row, which the restrictive policy
+  // `kill_switches_read_user_rows` leaves to the permissive policies. This one does not depend on
+  // that: a tenant's own (user) rows are what an open policy shows to another tenant, and the
+  // operator's ORG rows (an account lock: label and reason) stay hidden even then.
+  it("kill_switches under 0042: an open policy leaks another tenant's user rows, never the operator's org rows", async () => {
+    const tenants = await superuser(async (c) => {
+      const users = await c.query<{ org_id: string; user_id: string }>(
+        "select distinct on (org_id) org_id::text as org_id, id::text as user_id from users order by org_id, id",
+      );
+      expect(users.rows.length).toBeGreaterThanOrEqual(2); // two tenants, each with a person
+      for (const t of users.rows.slice(0, 2)) {
+        // insert-only table: both rows stay until the test database is dropped
+        await c.query(
+          `insert into kill_switches (id, scope, org_id, state, actor_kind, actor_user_id, reason)
+           values (gen_random_uuid(), 'org', $1::uuid, 'off', 'user', $2::uuid, 'test row of a tenant user')`,
+          [t.org_id, t.user_id],
+        );
+        await c.query(
+          `insert into kill_switches (id, scope, org_id, state, actor_kind, actor_label, reason)
+           values (gen_random_uuid(), 'org', $1::uuid, 'off', 'operator', 'rls-smoke test', 'operator-only test row')`,
+          [t.org_id],
+        );
+      }
+      return users.rows.slice(0, 2);
+    });
+    const [a, b] = tenants;
+    if (a === undefined || b === undefined) throw new Error("two tenants are needed");
+
+    /** What the runtime role reads of `kill_switches` with tenant `me` as its context. */
+    const seenBy = (me: string) =>
+      asRuntime(async (c) => {
+        await c.query("begin read only");
+        try {
+          await c.query("select set_config('app.org_id', $1, true)", [me]);
+          const r = await c.query<{ operator_org: string; other_user: string; own_user: string }>(
+            `select count(*) filter (where scope = 'org' and actor_kind = 'operator')::text as operator_org,
+                    count(*) filter (where actor_kind = 'user' and org_id <> $1::uuid)::text as other_user,
+                    count(*) filter (where actor_kind = 'user' and org_id = $1::uuid)::text as own_user
+               from kill_switches`,
+            [me],
+          );
+          return r.rows[0];
+        } finally {
+          await c.query("rollback");
+        }
+      });
+
+    // As migrated: each tenant reads its own user rows, nobody else's, and no operator row.
+    expect(failures(await smoke())).toEqual([]);
+    for (const t of [a, b]) {
+      const seen = await seenBy(t.org_id);
+      expect([t.org_id, seen?.operator_org, seen?.other_user]).toEqual([t.org_id, "0", "0"]);
+      expect(Number(seen?.own_user)).toBeGreaterThanOrEqual(1);
+    }
+
+    // An open permissive policy: the sweep still reports the table...
+    await breaks(
+      "create policy zz_open on kill_switches for select to levyrail_app using (true)",
+      "drop policy zz_open on kill_switches",
+      /kill_switches shows rows of another tenant/,
+    );
+    // ...and the leak is there through the user rows alone, while the operator's org rows
+    // (label, reason) stay hidden behind the restrictive policy.
+    await superuser((c) =>
+      c.query("create policy zz_open on kill_switches for select to levyrail_app using (true)"),
+    );
+    try {
+      for (const t of [a, b]) {
+        const seen = await seenBy(t.org_id);
+        expect(Number(seen?.other_user)).toBeGreaterThanOrEqual(1);
+        expect([t.org_id, seen?.operator_org]).toEqual([t.org_id, "0"]);
+      }
+    } finally {
+      await superuser((c) => c.query("drop policy zz_open on kill_switches"));
+    }
+    expect(failures(await smoke())).toEqual([]);
+  });
+
   it("a table with an org_id the role cannot read (column grants without it) is a finding, not a crash", async () => {
     await breaks(
       "create table zz_nocol (id int, org_id uuid, secret text); alter table zz_nocol enable row level security; grant select (secret) on zz_nocol to levyrail_app",

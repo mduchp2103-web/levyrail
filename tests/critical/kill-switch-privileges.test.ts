@@ -14,6 +14,7 @@ const ROLES = ["levyrail_app", "levyrail_auth", "public"] as const;
 const APP_MAY_RUN = new Set([
   "kill_switch_covers(uuid,uuid)",
   "set_kill_switch(text,uuid,text,uuid,text)",
+  "kill_switch_state(uuid)",
 ]);
 /** Every kill switch function of 0037 and 0039. A new one makes this case fail until it is listed. */
 const FUNCTIONS = [
@@ -24,6 +25,7 @@ const FUNCTIONS = [
   "kill_switch_pass",
   "kill_switch_pass_scope",
   "kill_switch_passed",
+  "kill_switch_state",
   "set_global_kill_switch",
   "set_kill_switch",
   "stamp_kill_switch",
