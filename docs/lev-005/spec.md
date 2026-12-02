@@ -64,7 +64,7 @@ superuser, not BYPASSRLS, not the table owner or a member of it or of a privileg
   is not, the auth pool shares the login already checked. In `development` the check does not run
   (the tests and the local database use a superuser). It does not replace `rls-smoke` (release
   check 2), which also checks grants and policies.
-- **The worker refuses it too (issue #514, C1).** The same four tests, on the worker's pool, as
+- **The worker refuses it too (issue #514, C1).** The same four tests, on a connection of its own with the worker's `DATABASE_URL`, as
   `assertRuntimeLogin` of `packages/db` (the API keeps its copy until C2 moves it to this one). In
   `staging` and `production`, `main()` asks after the configuration is read and **before the
   first claim and the first heartbeat**. A privileged login ends the process with code 1 and the
