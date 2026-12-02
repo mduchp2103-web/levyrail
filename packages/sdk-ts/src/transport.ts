@@ -1,0 +1,318 @@
+/**
+ * One request to the API and what came back (docs/api-spec-v1.md §1.6–§1.8). This file sends a
+ * request once: it never sends one again. The loop that does, by `decideRetry`, is the next PR; this
+ * hands it, for each attempt, either the value or the failure and the error to throw.
+ *
+ * What it keeps from going wrong (hard rule 5): the bearer key goes only to an https address (or
+ * http to this computer), a redirect is refused and never followed, an id that is not a UUID never
+ * reaches a path, and a request that changes state whose answer is lost or is not the API's own is
+ * marked `outcomeUnknown`, never "failed". Nothing here puts the key in an error.
+ */
+import { LevyrailError, LevyrailNetworkError, type FieldError } from "./errors.js";
+import { parseRetryAfter, type Failure } from "./retry.js";
+
+export interface TransportOptions {
+  /** An agent key or a human key (`lr_test_…`, `lr_live_…`), sent as `Authorization: Bearer`. */
+  readonly apiKey: string;
+  readonly baseUrl?: string;
+  /** Defaults to the global `fetch`. */
+  readonly fetch?: typeof fetch;
+  /** Per attempt; finite, from 1 ms to one day. Default 30 s. */
+  readonly timeoutMs?: number;
+  /** For tests: the clock a `Retry-After` date is read against. */
+  readonly now?: () => number;
+  /** Makes the `Idempotency-Key` of a call that creates something. Default `crypto.randomUUID`. */
+  readonly newIdempotencyKey?: () => string;
+}
+
+/** Per call. */
+export interface CallOptions {
+  /** Your own `Idempotency-Key` (1–255 printable ASCII characters); the SDK makes one otherwise. */
+  readonly idempotencyKey?: string;
+}
+
+export interface Call {
+  readonly method: "GET" | "POST" | "DELETE";
+  /** The path, with `{id}` where the id goes. */
+  readonly path: string;
+  /** A member that is not a string or a number is left out. */
+  readonly query?: object;
+  readonly body?: unknown;
+  /** The route takes an `Idempotency-Key` (spec §1.6): a create route. */
+  readonly creates?: boolean;
+  readonly options?: CallOptions;
+  /** Replaces `{id}` in `path`; it must be a UUID. */
+  readonly id?: string;
+}
+
+/** A call that has been checked: everything an attempt needs, built once and reused by each. */
+export interface Prepared {
+  readonly method: Call["method"];
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: string | undefined;
+  /** The key of this call, the same on every attempt: that is what makes a resend safe. */
+  readonly idempotencyKey: string | undefined;
+}
+
+export type Attempt<T> =
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      /** What `decideRetry` needs. */
+      readonly failure: Failure;
+      /** This attempt may have changed state although it got no usable answer. */
+      readonly unanswered: boolean;
+      readonly error: LevyrailError | LevyrailNetworkError;
+    };
+
+/** Which attempt this is, and whether an earlier one of the same call went unanswered. */
+export interface AttemptInfo {
+  readonly attempts: number;
+  readonly earlierUnanswered: boolean;
+}
+
+const DEFAULT_BASE_URL = "https://api.levyrail.com";
+const KEY_PATTERN = /^[\x21-\x7E]+$/;
+const IDEMPOTENCY_KEY_PATTERN = /^[\x20-\x7E]{1,255}$/;
+/** An answer larger than this is not read: an API answer is far smaller (spec §1.9: 512 KiB bodies). */
+const MAX_ANSWER_CHARS = 1_048_576;
+/** A timer longer than a day is no timer: `setTimeout` fires at once for a delay past 2^31 ms. */
+const MAX_TIMER_MS = 86_400_000;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+const fieldErrors = (v: unknown): FieldError[] | undefined => {
+  if (!Array.isArray(v)) return undefined;
+  const out: FieldError[] = [];
+  for (const item of v as unknown[])
+    if (isRecord(item) && typeof item.path === "string" && typeof item.message === "string")
+      out.push({ path: item.path, message: item.message });
+  return out;
+};
+
+/** The API never redirects (a browser's `manual` answer is opaque, with a status of 0). */
+const isRedirect = (res: Response): boolean =>
+  res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400);
+
+/**
+ * The bearer key goes to this address with every request: https, or http to this computer (a mock
+ * or a local test). No user name, query or fragment: they would be sent or lost. The message never
+ * repeats the address, which may hold a secret.
+ */
+export function checkBaseUrl(value: string): string {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new TypeError("baseUrl must be an https address (or http to localhost)");
+  }
+  const safe =
+    url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname));
+  if (!safe || url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
+    throw new TypeError(
+      "baseUrl must be an https address (or http to localhost) with no user name, query or fragment",
+    );
+  return value.replace(/\/+$/, "");
+}
+
+/** A path carries an id only if it is a UUID: `..`, `a/b` and `?x=1` never leave it. */
+export function checkId(value: string): string {
+  if (!UUID.test(value)) throw new TypeError("an id is a UUID");
+  return value;
+}
+
+export function createTransport(options: TransportOptions) {
+  if (!KEY_PATTERN.test(options.apiKey))
+    throw new TypeError("apiKey must be a non-empty string of printable characters, no spaces");
+  const baseUrl = checkBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMER_MS)
+    throw new TypeError("timeoutMs must be a number of milliseconds from 1 to one day");
+  const doFetch = options.fetch ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
+  const now = options.now ?? (() => Date.now());
+  const newKey = options.newIdempotencyKey ?? (() => crypto.randomUUID());
+
+  /** Checks a call and builds the request, once: nothing is sent if anything in it is wrong. */
+  function prepare(call: Call): Prepared {
+    const path = call.id === undefined ? call.path : call.path.replace("{id}", checkId(call.id));
+    const key = call.creates === true ? (call.options?.idempotencyKey ?? newKey()) : undefined;
+    if (key !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(key))
+      throw new TypeError("idempotencyKey must be 1 to 255 printable ASCII characters");
+    const query = Object.entries(call.query ?? {})
+      .filter(
+        (e): e is [string, string | number] => typeof e[1] === "string" || typeof e[1] === "number",
+      )
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join("&");
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${options.apiKey}`,
+      Accept: "application/json",
+    };
+    if (call.body !== undefined) headers["Content-Type"] = "application/json";
+    // An RFC 9651 string: a quote and a backslash inside are escaped with a backslash.
+    if (key !== undefined) headers["Idempotency-Key"] = `"${key.replace(/[\\"]/g, "\\$&")}"`;
+    return {
+      method: call.method,
+      url: `${baseUrl}${path}${query === "" ? "" : `?${query}`}`,
+      headers,
+      body: call.body === undefined ? undefined : JSON.stringify(call.body),
+      idempotencyKey: key,
+    };
+  }
+
+  /** One attempt: sent once, never again. */
+  async function attempt<T>(
+    req: Prepared,
+    info: AttemptInfo = { attempts: 1, earlierUnanswered: false },
+  ): Promise<Attempt<T>> {
+    const changesState = req.method !== "GET";
+    const fail = (
+      failure: Failure,
+      unanswered: boolean,
+      error: LevyrailError | LevyrailNetworkError,
+    ): Attempt<T> => ({ ok: false, failure, unanswered, error });
+    const keyed = req.idempotencyKey === undefined ? {} : { idempotencyKey: req.idempotencyKey };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+    let res: Response;
+    let text = "";
+    let tooBig = false;
+    try {
+      res = await doFetch(req.url, {
+        method: req.method,
+        headers: req.headers,
+        signal: controller.signal,
+        // The API never redirects. A redirect would send the same request, and the key, to a place
+        // the caller did not name, so it is refused, not followed.
+        redirect: "manual",
+        ...(req.body === undefined ? {} : { body: req.body }),
+      });
+      if (!isRedirect(res)) {
+        const declared = Number(res.headers.get("Content-Length") ?? "0");
+        if (declared > MAX_ANSWER_CHARS) {
+          void res.body?.cancel();
+          tooBig = true;
+        } else {
+          text = await res.text();
+          tooBig = text.length > MAX_ANSWER_CHARS;
+        }
+      }
+    } catch {
+      // Any request that changes state may have been done, key or not (hard rule 5).
+      return fail(
+        { kind: "network" },
+        changesState,
+        new LevyrailNetworkError({
+          timedOut: controller.signal.aborted,
+          outcomeUnknown: changesState,
+          attempts: info.attempts,
+          ...keyed,
+        }),
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+
+    // Once any attempt of a call that changes state got no answer, the call may have been done,
+    // whatever the later attempts were answered (spec §1.8).
+    const known = (unknownNow: boolean) => ({
+      attempts: info.attempts,
+      outcomeUnknown: info.earlierUnanswered || unknownNow,
+      ...keyed,
+    });
+
+    if (isRedirect(res)) {
+      const error = new LevyrailError({
+        status: res.status,
+        code: "unexpected_redirect",
+        retryable: false,
+        ...known(false),
+      });
+      return fail({ kind: "http", status: res.status }, false, error);
+    }
+    // A gateway's answer that is not the API's: for a request that changes state, it may be done.
+    const gateway5xx = changesState && res.status >= 500;
+    // An answer that cannot be read (too big, or a success that is not JSON) leaves nothing to rely
+    // on for a request that changes state: replay it with its key, or read the result.
+    const unreadable = changesState && (res.ok || gateway5xx);
+    const invalid = (): Attempt<T> =>
+      fail(
+        { kind: "http", status: res.status },
+        unreadable,
+        new LevyrailError({
+          status: res.status,
+          code: "invalid_response",
+          retryable: false,
+          ...known(unreadable),
+        }),
+      );
+    if (tooBig) return invalid();
+
+    let json: unknown;
+    let parsed = true;
+    try {
+      json = text === "" ? undefined : JSON.parse(text);
+    } catch {
+      parsed = false;
+    }
+    // A 2xx is the answer, whatever it says: a 202 or an `UNKNOWN` outcome is a value to read, never
+    // an error to retry (spec §1.8). One that is not JSON is not an answer to rely on.
+    if (res.ok) return parsed ? { ok: true, value: json as T } : invalid();
+
+    const asked = parseRetryAfter(res.headers.get("Retry-After"), now());
+    const retryAfterSeconds = asked !== undefined && "seconds" in asked ? asked.seconds : undefined;
+    const after = retryAfterSeconds === undefined ? {} : { retryAfterSeconds };
+    const unreadableAfter =
+      asked !== undefined && "unreadable" in asked ? { retryAfterUnreadable: true } : {};
+
+    if (isRecord(json) && typeof json.code === "string") {
+      // The API itself refused: that is a refusal, never an unknown outcome.
+      const retryable = json.retryable === true;
+      const errors = fieldErrors(json.errors);
+      return fail(
+        { kind: "problem", retryable, ...after, ...unreadableAfter },
+        false,
+        new LevyrailError({
+          status: res.status,
+          code: json.code,
+          retryable,
+          ...known(false),
+          ...(typeof json.title === "string" ? { title: json.title } : {}),
+          ...(typeof json.detail === "string" ? { detail: json.detail } : {}),
+          ...(typeof json.remediation === "string" ? { remediation: json.remediation } : {}),
+          ...(errors === undefined ? {} : { errors }),
+          ...after,
+        }),
+      );
+    }
+    return fail(
+      { kind: "http", status: res.status, ...after, ...unreadableAfter },
+      gateway5xx,
+      new LevyrailError({
+        status: res.status,
+        code: "unknown",
+        retryable: false,
+        ...known(gateway5xx),
+        ...after,
+      }),
+    );
+  }
+
+  /** Checks the call, sends it once, returns the value or throws the error. */
+  async function send<T>(call: Call): Promise<T> {
+    const result = await attempt<T>(prepare(call));
+    if (result.ok) return result.value;
+    throw result.error;
+  }
+
+  return { prepare, attempt, send };
+}
+
+export type Transport = ReturnType<typeof createTransport>;
