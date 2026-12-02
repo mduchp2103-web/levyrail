@@ -147,6 +147,18 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
       {load === "ready" && shown.length === 0 && (
         <p>{cursor === null ? "No actions." : "No matching actions among those loaded so far."}</p>
       )}
+      {load === "ready" &&
+        cursor === null &&
+        (state === "" || state === "PENDING") &&
+        items.length === 0 && (
+          // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING, so
+          // an empty list does not say the workspace is new, and the API does not say whether the
+          // account is: a question and a link, never a redirect.
+          <p>
+            New here? <Link to="/start">Get started</Link>: create an agent key and propose a first
+            action.
+          </p>
+        )}
       {load === "ready" && cursor !== null && (
         <button
           type="button"

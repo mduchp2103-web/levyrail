@@ -59,7 +59,10 @@ sổ ẩn danh.
 2. **Email đúng.** Người gửi là miền của Levyrail (không `resend.dev`); header
    `Authentication-Results` có `spf=pass` và `dkim=pass`; link trỏ tới **miền web của staging**,
    `https`; email không chứa gì khác ngoài link và câu hướng dẫn (không mã khoá API, không tên org
-   của người khác).
+   của người khác). **Link không bị Resend viết lại**: href phải là đúng địa chỉ web của
+   staging, không phải một địa chỉ chuyển hướng của Resend. Bị viết lại → tắt _click tracking_ và
+   _open tracking_ của miền gửi ở Resend (Domains → miền → Configuration), xin link mới, kiểm lại:
+   bật thì token đăng nhập đi qua máy chủ của bên thứ ba và nằm trong log của họ (review #648, N1).
 3. **Đăng nhập.** Bấm link → vào được workspace của A. Cookie phiên có `Secure`, `HttpOnly`,
    `SameSite=Strict`, `Path=/`, không `Domain`; cookie CSRF không `HttpOnly` (đúng thiết kế) — xem
    trong DevTools.
@@ -173,8 +176,10 @@ Release <SHA> · <ngày> · người chạy <Cn/founder>
 
 - **e2e trên staging:** stack staging chạy `LEVYRAIL_ENV=production` (runbook-staging đầu file)
   hay `staging` với `outbox` (tests/e2e/README, deploy-spec §4)? Cần founder/C2 chốt trước 18/12.
-- **Resend:** bộ gửi chưa có trong mã lúc viết (`apps/api/src/auth/config.ts` chỉ biết `fake`,
-  `console`, `outbox`); §2 chạy được khi PR của C2 đã merge và deploy.
+- **Resend:** bộ gửi là #648 (1/3, chưa nối dây); cấu hình khởi động và nối dây (2/3),
+  `render.yaml` (3/3) theo sau. §2 chạy được khi cả ba đã merge và deploy (ADR-005 §8 mục 6:
+  `LEVYRAIL_EMAIL_PROVIDER=resend`, `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM`).
 - **Turnstile:** `levyrail-web` lấy site key lúc build; đổi khoá phải build lại web.
-- **5xx trên `/ready`:** header `Levyrail-Errors-5m` từ #641; probe đọc nó ở PR sau của C2.
+- **5xx trên `/ready`:** header `Levyrail-Errors-5m` từ #641 (`0057c99`); probe đọc nó và bật
+  luật `api_5xx_rate` ở #656. Probe mới cần API từ `0057c99`: rollback api thì rollback cả probe.
 - File này do C6 giữ; sai lệch với runbook của C2 (vùng Deploy) → issue, không sửa chéo.

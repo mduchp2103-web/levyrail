@@ -124,6 +124,11 @@ export interface VerifiedApiKey {
   readonly agentId?: string;
   /** Human keys only (approvers); absent on agent and tax-era keys. */
   readonly userId?: string;
+  /**
+   * Present (and true) only when the key's org is locked by the operator (ADR-005 §2.4): the
+   * caller answers `403 account_locked` on every route. Read with the key, on every request.
+   */
+  readonly locked?: true;
 }
 
 const DUMMY_HASH = "0".repeat(64);
@@ -142,7 +147,7 @@ export async function verifyApiKey(
   const m = KEY_RE.exec(presented);
   if (m?.[1] === undefined || m[2] === undefined) throw new ApiKeyError("malformed");
   const result: unknown = await db.execute(
-    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id from find_api_key(${m[1]})`,
+    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked from find_api_key(${m[1]})`,
   );
   const row = (
     result as {
@@ -154,6 +159,7 @@ export async function verifyApiKey(
         revoked_at: Date | string | null;
         agent_id: string | null;
         user_id: string | null;
+        locked: unknown;
       }[];
     }
   ).rows[0];
@@ -169,6 +175,8 @@ export async function verifyApiKey(
     scopes: row.scopes as ApiKeyScope[],
     ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
     ...(row.user_id === null ? {} : { userId: row.user_id }),
+    // Anything but a plain `false` counts as locked: an unreadable answer must not unlock.
+    ...(row.locked === false ? {} : { locked: true as const }),
   };
 }
 
