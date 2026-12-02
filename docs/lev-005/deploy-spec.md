@@ -184,6 +184,18 @@ deploy, which reuses the build artifact). Migrations are **forward only** and ea
 with the previous release (expand, then contract in a later release); that rule goes in the runbook
 and in `docs/review-checklist.md` by C4's decision.
 
+**The job compares the whole migration history (issue #285).** drizzle's migrator applies only the
+files later than the newest recorded row, so a file of the build that was never applied is skipped
+silently. The job therefore fails, with a fixed message that carries no hash:
+
+- before migrating and after: when the database records a migration that the build does not have
+  and that is **not later** than the build's newest file (another history; nothing is applied on
+  top of it);
+- after migrating: when a migration file of the build is not recorded.
+
+Rows later than the build's newest file are a newer build's and are accepted: that is the rollback
+above. (`apps/migrate/src/history.ts`.)
+
 **Known blocker (issue #273, PR #279 of C2):** `/ready` returns `503 schema` unless the database's
 newest migration **equals** the build's, so an older build never becomes healthy after a newer
 migration ran, and Render cancels its deploy. PR #279 makes it ready when the database is at or
