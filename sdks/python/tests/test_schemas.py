@@ -70,3 +70,17 @@ def test_the_generator_refuses_two_different_schemas_under_one_name() -> None:
     assert g.type_of({"type": "object"}, ["X"]) == "dict[str, Any]"
     assert g.type_of({}, ["X"]) == "Any"
     assert g.type_of(None, ["X"]) == "Any"
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [{"type": "number"}, {"type": ["number", "null"]}, {"type": "float"}, {"type": 3}],
+)
+def test_the_generator_refuses_a_type_it_does_not_know_so_no_float_hides_as_any(
+    schema: dict[str, object],
+) -> None:
+    g = load_generator().Generator({})
+    with pytest.raises(ValueError):
+        g.type_of(schema, ["X"])
+    with pytest.raises(ValueError):
+        g.type_of({"type": "object", "properties": {"amount": schema}}, ["Y"])

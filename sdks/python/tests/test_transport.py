@@ -374,3 +374,68 @@ def test_a_redirect_is_refused_and_never_followed(fake: Fake) -> None:
             1,
         )
         assert len(fake.seen) == 1
+
+
+def test_deeply_nested_json_is_an_unreadable_answer_not_a_crash(fake: Fake) -> None:
+    t = setup(fake, reply(200, b"[" * 200_000), reply(200, b"[" * 200_000))
+    e = err(t, CREATE)
+    assert (e.code, e.status, e.outcome_unknown, e.idempotency_key) == (
+        "invalid_response",
+        200,
+        True,
+        "key-1",
+    )
+    assert err(t, GET).outcome_unknown is False
+
+
+def dripping(head: bool) -> Any:
+    """One line of the head (or one byte of the body) every 40 ms: quick reads, a slow whole."""
+
+    def write(w: BinaryIO) -> None:
+        try:
+            w.write(b"HTTP/1.1 200 OK\r\n")
+            for i in range(30 if head else 0):
+                w.write(b"X-Slow-%d: 1\r\n" % i)
+                w.flush()
+                time.sleep(0.04)
+            w.write(b"Content-Length: 30\r\n\r\n")
+            for _ in range(0 if head else 30):
+                w.write(b" ")
+                w.flush()
+                time.sleep(0.04)
+        except OSError:
+            pass
+
+    return write
+
+
+@pytest.mark.parametrize("head", [True, False], ids=["head", "body"])
+def test_the_time_limit_is_for_the_whole_attempt(fake: Fake, head: bool) -> None:
+    t = setup(fake, dripping(head), timeout_ms=100)
+    started = time.monotonic()
+    e = err(t, CREATE)
+    assert time.monotonic() - started < 0.5
+    assert isinstance(e, LevyrailNetworkError)
+    assert (e.timed_out, e.outcome_unknown, e.idempotency_key) == (True, True, "key-1")
+
+
+def test_a_delete_changes_state(fake: Fake) -> None:
+    t = setup(fake, "drop", reply(502, b"<html/>"))
+    delete = Call("DELETE", "/v1/x")
+    assert [err(t, delete).outcome_unknown for _ in range(2)] == [True, True]
+
+
+def test_a_backslash_in_the_base_url_is_refused() -> None:
+    for bad in ["https://evil.com\\.api.levyrail.com", "https://api.levyrail.com\\x"]:
+        with pytest.raises(ValueError):
+            check_base_url(bad)
+
+
+def test_a_decimal_read_from_an_answer_is_sent_as_its_exact_number(fake: Fake) -> None:
+    t = setup(fake)
+    body = {"n": Decimal("1.50"), "m": [Decimal("10"), Decimal("1E-7")], "s": "1.5"}
+    req = t.prepare(Call("POST", "/v1/x", body=body))
+    assert req.body == b'{"n":1.50,"m":[10,1E-7],"s":"1.5"}'
+    for bad in [Decimal("NaN"), Decimal("Infinity")]:
+        with pytest.raises(ValueError):
+            t.prepare(Call("POST", "/v1/x", body={"n": bad}))
