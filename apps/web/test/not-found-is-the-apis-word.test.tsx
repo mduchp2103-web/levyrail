@@ -54,7 +54,7 @@ describe("'Not found' is shown only for the API's own 404 (hard rule 5: say only
     ["a 404 whose JSON has no code", '{"error":"nope"}', "application/json", false],
   ])("public receipt, %s", async (_, body, type, apiWord) => {
     const client = createApiClient(
-      async () => new Response(body, { status: 404, headers: { "Content-Type": type } }),
+      () => Promise.resolve(new Response(body, { status: 404, headers: { "Content-Type": type } })),
       () => "",
     );
     render(<PublicReceiptPage client={client} publicId="dev_1" />);
