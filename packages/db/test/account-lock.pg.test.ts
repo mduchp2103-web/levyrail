@@ -173,8 +173,10 @@ describePg("account lock (0042, real Postgres)", () => {
     expect(await covers("W2")).toBe("org"); // what stops dispatch and proposals (§5.2 case 5)
     expect(await covers("B")).toBeNull();
 
-    // A second lock writes nothing.
+    // A second lock writes nothing; its reason and label are held to the same rule all the same.
     expect(await lock(account, LABEL, "again")).toEqual([]);
+    await expectDbError(lock(account, LABEL, " "), /reason/);
+    await expectDbError(lock(account, null, "again"), /label/);
     expect(await switchRows(ten.W2.org)).toBe(1);
     expect(await events(ten.W2.org, "account_locked")).toBe(1);
   });
@@ -225,6 +227,34 @@ describePg("account lock (0042, real Postgres)", () => {
       );
   });
 
+  // Independent review (opus), F2: "was a row written by this call" is decided under the gate.
+  it("race: concurrent locks, then concurrent unlocks, of one account write each row once, with one event per row", async () => {
+    const acct = await createOrg(admin(), "Y", "platform");
+    const child = await createOrg(admin(), "Y1", "seller", acct);
+    for (const [fn, kind, state] of [
+      ["lock_account", "account_locked", "on"],
+      ["unlock_account", "account_unlocked", "off"],
+    ] as const)
+      for (let round = 0; round < 3; round += 1) {
+        const before = ((await switchRows(acct)) ?? 0) + ((await switchRows(child)) ?? 0);
+        const results = await Promise.all(
+          Array.from({ length: 4 }, () =>
+            queryRows<Row>(
+              admin(),
+              sql`select * from ${sql.identifier(fn)}(${acct}::uuid, ${LABEL}, 'race')`,
+            ),
+          ),
+        );
+        const returned = results.flat();
+        const after = ((await switchRows(acct)) ?? 0) + ((await switchRows(child)) ?? 0);
+        // The first round writes one row per org; later rounds find the state and write nothing.
+        expect(after - before).toBe(round === 0 ? 2 : 0);
+        expect(returned).toHaveLength(after - before);
+        expect(returned.every((r) => r.state === state)).toBe(true);
+        expect(((await events(acct, kind)) ?? 0) + ((await events(child, kind)) ?? 0)).toBe(2);
+      }
+  });
+
   it("unlock: an off row for each locked org and no other; the user can switch again and still learns nothing of the operator", async () => {
     await set("B", "on"); // B's own switch must survive the unlock of X
     const written = await unlock(account, "cleared after review 4711");
@@ -250,7 +280,18 @@ describePg("account lock (0042, real Postgres)", () => {
     expect(await tenantView("W2")).not.toContain("4711");
     const status = await withOrg(app, ten.W2.org, (tx) => readKillSwitchStatus(tx, ten.W2.org));
     expect(status.org.state).toBe("off");
-    expect(status.org.since).toBeInstanceOf(Date);
+    // `since` is the time of the unlock's own row.
+    const at = await queryRows<{ t: Date | string }>(
+      admin(),
+      sql`select occurred_at as t from kill_switches where id = ${written.find((r) => r.org_id === ten.W2.org)?.id ?? ""}::uuid`,
+    );
+    expect(status.org.since?.getTime()).toBe(new Date(at[0]?.t ?? 0).getTime());
+    // The account (parent) reads its workspace's state, again without reason or label.
+    const fromAccount = await withOrg(app, account, (tx) =>
+      queryRows(tx, sql`select * from kill_switch_state(${ten.W2.org}::uuid)`),
+    );
+    expect(JSON.stringify(fromAccount)).not.toContain("4711");
+    expect(fromAccount.length).toBeGreaterThan(0);
     // And the user's own switch works again.
     const [on] = await set("W2", "on");
     expect([on?.state, on?.actor_kind, on?.reason]).toEqual(["on", "user", "customer reason"]);
