@@ -341,6 +341,85 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     expect(failures(await smoke())).toEqual([]);
   });
 
+  // Issue #639 (review of #627, S1): the restrictive policy of 0042 is the only thing that keeps an
+  // operator's label and reason of an account lock from the locked tenant. The rows are the
+  // tenant's own org's, so the sweep "rows of another tenant" cannot see them: the policy's text
+  // and the rows themselves are checked.
+  describe("the restrictive policy on kill_switches (0042) is pinned", () => {
+    const original =
+      "create policy kill_switches_read_user_rows on kill_switches as restrictive for select to levyrail_app using (scope = 'global' or actor_kind = 'user')";
+    const drop = "drop policy kill_switches_read_user_rows on kill_switches";
+    const operatorLock = async () =>
+      superuser((c) =>
+        c.query(
+          `insert into kill_switches (id, scope, org_id, state, actor_kind, actor_label, reason)
+           select gen_random_uuid(), 'org', o.id, 'off', 'operator', 'rls-smoke test', 'operator-only test row'
+             from organizations o`,
+        ),
+      );
+
+    it("removed: a finding for the policy, and a finding for the operator rows a tenant now reads", async () => {
+      await operatorLock();
+      const found = await breaks(
+        drop,
+        original,
+        /restrictive policy kill_switches_read_user_rows on kill_switches is missing/,
+      );
+      expect(found.join("\n")).toMatch(/kill_switches shows an operator's row of an org/);
+    });
+
+    it("loosened or changed in any part: a finding", async () => {
+      for (const changed of [
+        "as restrictive for select to levyrail_app using (true)",
+        "as restrictive for select to levyrail_app using (scope = 'global' or actor_kind in ('user', 'operator'))",
+        "as restrictive for select to levyrail_app using (actor_kind = 'user')", // the shape that hid the global row
+        "as restrictive for select to public using (scope = 'global' or actor_kind = 'user')",
+        "as restrictive for all to levyrail_app using (scope = 'global' or actor_kind = 'user')",
+      ])
+        await breaks(
+          `${drop}; create policy kill_switches_read_user_rows on kill_switches ${changed}`,
+          `${drop}; ${original}`,
+          /restrictive policy kill_switches_read_user_rows on kill_switches was changed/,
+        );
+      // the same text as a PERMISSIVE policy is not the restrictive one
+      await breaks(
+        `${drop}; create policy kill_switches_read_user_rows on kill_switches for select to levyrail_app using (scope = 'global' or actor_kind = 'user')`,
+        `${drop}; ${original}`,
+        /restrictive policy kill_switches_read_user_rows on kill_switches is missing/,
+      );
+    });
+
+    it("a restrictive policy nobody reviewed is a finding, on any table", async () => {
+      await breaks(
+        "create policy zz_hide on actions as restrictive for select to levyrail_app using (true)",
+        "drop policy zz_hide on actions",
+        /restrictive policy zz_hide on actions was not reviewed/,
+      );
+    });
+
+    // Independent review: the row check reads two more columns than the sweep does.
+    it("a role that cannot read scope or actor_kind is a finding, not a crash", async () => {
+      await breaks(
+        "revoke select (actor_kind) on kill_switches from levyrail_app",
+        "grant select (actor_kind) on kill_switches to levyrail_app",
+        /kill_switches: the tenant role cannot read scope or actor_kind/,
+      );
+    });
+
+    it("with the policy in place an operator's org row is there and no tenant reads it", async () => {
+      await operatorLock();
+      const n = await superuser((c) =>
+        c.query<{ n: string }>(
+          "select count(*)::text as n from kill_switches where scope = 'org' and actor_kind = 'operator'",
+        ),
+      );
+      expect(Number(n.rows[0]?.n)).toBeGreaterThanOrEqual(2);
+      const r = await smoke();
+      expect(failures(r)).toEqual([]);
+      expect(r.map((f) => f.check).join(" ")).toContain("restrictive policies");
+    });
+  });
+
   it("a table with an org_id the role cannot read (column grants without it) is a finding, not a crash", async () => {
     await breaks(
       "create table zz_nocol (id int, org_id uuid, secret text); alter table zz_nocol enable row level security; grant select (secret) on zz_nocol to levyrail_app",

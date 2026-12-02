@@ -11,7 +11,7 @@ import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
-import { createPolicyApi, type PolicyApi } from "./policy.js";
+import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
@@ -275,7 +275,7 @@ export function App({ client, humanCheck }: AppProps) {
 /** More screens arrive in the next PRs (onboarding, keys, usage). */
 function route(
   path: string,
-  api: LevyrailApi & PlannedApi & AccountApi & PolicyApi,
+  api: LevyrailApi & PlannedApi & AccountApi & PolicyApi & PolicyPublishApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/start")
@@ -283,7 +283,7 @@ function route(
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} />;
-  if (path === "/policy") return <PolicyScreen api={api} />;
+  if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
