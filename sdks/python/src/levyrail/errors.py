@@ -1,0 +1,83 @@
+"""Errors of the SDK. A caller branches on ``code`` (docs/api-spec-v1.md section 1.7), never on
+``title`` or ``detail``, and never on the message: nothing here ever contains the API key."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class FieldError:
+    """One entry of ``errors[]`` of a ``validation_failed`` problem."""
+
+    path: str
+    message: str
+
+
+class LevyrailError(Exception):
+    """An answer of the API that is a problem (RFC 9457 ``application/problem+json``), or an answer
+    the SDK cannot use (``unknown``, ``invalid_response``, ``unexpected_redirect``)."""
+
+    def __init__(
+        self,
+        *,
+        status: int,
+        code: str,
+        retryable: bool,
+        attempts: int,
+        title: str | None = None,
+        detail: str | None = None,
+        remediation: str | None = None,
+        errors: tuple[FieldError, ...] | None = None,
+        retry_after_seconds: int | None = None,
+        outcome_unknown: bool = False,
+        idempotency_key: str | None = None,
+    ) -> None:
+        super().__init__(f"{code} ({status})")
+        #: The problem ``code``: an open set, so a code this SDK does not know is still a string.
+        self.code = code
+        self.status = status
+        #: The server's word on whether the same request may succeed later (spec section 1.8).
+        self.retryable = retryable
+        #: How many times the SDK sent the request (1 when it was not retried).
+        self.attempts = attempts
+        self.title = title
+        self.detail = detail
+        self.remediation = remediation
+        self.errors = errors
+        #: Seconds the server asked to wait, from ``Retry-After``.
+        self.retry_after_seconds = retry_after_seconds
+        #: The request changes state and the answer is not one the API itself gave (a gateway
+        #: error with no problem body): the server may have done it. Settle it by reading; resend
+        #: only a create, with ``idempotency_key``. A 4xx problem of the API is a refusal.
+        self.outcome_unknown = outcome_unknown
+        #: The ``Idempotency-Key`` the call carried: resend with this one, never with a new one.
+        self.idempotency_key = idempotency_key
+
+
+class LevyrailNetworkError(Exception):
+    """No answer arrived: the connection failed or the request timed out.
+
+    For a request that changes state the outcome is **unknown**: the server may have done it,
+    whatever the number of attempts and whether or not the call carried an ``Idempotency-Key``. A
+    key makes a resend safe, so the error hands it back (``idempotency_key``): resend a create with
+    that key, and settle any other request by reading, never by repeating it (spec section 1.8,
+    hard rule 5).
+    """
+
+    def __init__(
+        self,
+        *,
+        timed_out: bool,
+        outcome_unknown: bool,
+        attempts: int,
+        idempotency_key: str | None = None,
+    ) -> None:
+        super().__init__("the request timed out" if timed_out else "the request could not be sent")
+        self.timed_out = timed_out
+        #: True for any request that changes state: it may have been done. A read has nothing to
+        #: settle.
+        self.outcome_unknown = outcome_unknown
+        self.attempts = attempts
+        #: The ``Idempotency-Key`` the call carried, when it carried one.
+        self.idempotency_key = idempotency_key
