@@ -5,7 +5,7 @@ import {
   jcsSha256,
   normalizeText,
 } from "@levyrail/contracts";
-import { uuidv7 } from "@levyrail/contracts";
+import { type CmsPost, uuidv7 } from "@levyrail/contracts";
 import {
   type ActionTarget,
   type PolicyDecision,
@@ -95,71 +95,19 @@ function siteTarget(baseUrl: string): ActionTarget | null {
   }
 }
 
-/**
- * Proposes `cms.publish_post` for the workflow's draft (blueprint §3 step 3). Reads the draft
- * through the CMS port (it must still be a draft), records its version and freezes a normalised
- * snapshot of the content to publish. Idempotent on (org, agent, key): the fingerprint covers
- * the stable input only (type, workflow, title, content), not ids or expiry the server sets.
- *
- * The org's active policy decides the new action in the same transaction (A6.2,
- * docs/lev-012/spec-policy-wiring.md): REQUIRE_APPROVAL leaves it PENDING as before; ALLOW
- * writes the authorization and QUEUED events (actor system, source policy) and the dispatch
- * job an approval would write; DENY writes the DENIED event, which closes it. The policy clock
- * is the database's (`clock_timestamp()`). A version published between the read and the insert makes the code decide
- * again once; a second one is `policy_changed`.
- * Run inside `withOrg` (READ COMMITTED).
- */
-export async function proposeAction(
-  db: Db,
-  cms: CmsReader,
-  principal: AgentPrincipal,
-  input: ProposeInput,
-  now: Date,
-): Promise<ProposedAction> {
-  const fingerprint = jcsSha256({
-    type: "cms.publish_post",
-    workflow_id: input.workflowId,
-    title: normalizeText(input.title),
-    content: normalizeText(input.content),
-  });
-  const replay = async (): Promise<ProposedAction | undefined> => {
-    const [a] = await db
-      .select()
-      .from(actions)
-      .where(
-        and(
-          eq(actions.orgId, principal.orgId),
-          eq(actions.agentId, principal.agentId),
-          eq(actions.idempotencyKey, input.idempotencyKey),
-        ),
-      );
-    if (a === undefined) return undefined;
-    if (a.fingerprint !== fingerprint)
-      throw new ActionError(
-        "idempotency_conflict",
-        "this Idempotency-Key was used with another input",
-      );
-    return {
-      actionId: a.id,
-      snapshotHash: a.snapshotHash,
-      created: false,
-      decision: a.policyDecision as PolicyDecision,
-    };
-  };
-  const before = await replay();
-  if (before !== undefined) return before;
-  // A kill switch on this org, key or the system refuses a new proposal at once, with its scope
-  // only (ADR-008 §2.5); a replay above is the stored answer and is not refused. Before the
-  // input is looked at: the caller is told what stops it, not what is wrong with its request.
-  if (input.refuseUnderKillSwitch === true) {
-    const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId ?? null);
-    if (covering !== null) throw new KillSwitchActive(covering);
-  }
-  if (input.expiresAt.getTime() <= now.getTime())
-    throw new ActionError("expired", "expires_at must be in the future");
-  if (input.maxExpiresAt !== undefined && input.expiresAt.getTime() > input.maxExpiresAt.getTime())
-    throw new ActionError("expired", "expires_at is too far ahead");
+type WorkflowRow = {
+  readonly w: typeof workflows.$inferSelect;
+  readonly postId: string;
+  readonly baseUrl: string;
+  readonly credentialRef: string;
+};
 
+/** The workflow of this org and agent with its draft's post and its site, or undefined. */
+async function loadWorkflow(
+  db: Db,
+  principal: AgentPrincipal,
+  workflowId: string,
+): Promise<WorkflowRow | undefined> {
   const [w] = await db
     .select({
       w: workflows,
@@ -176,17 +124,160 @@ export async function proposeAction(
       and(
         eq(workflows.orgId, principal.orgId),
         eq(workflows.agentId, principal.agentId),
-        eq(workflows.id, input.workflowId),
+        eq(workflows.id, workflowId),
       ),
     );
-  if (w === undefined) throw new ActionError("not_found", "workflow not found");
+  return w;
+}
 
+/** The action already made for this (org, agent, key), if any; another input is a conflict. */
+async function findReplay(
+  db: Db,
+  principal: AgentPrincipal,
+  input: ProposeInput,
+  fingerprint: string,
+): Promise<ProposedAction | undefined> {
+  const [a] = await db
+    .select()
+    .from(actions)
+    .where(
+      and(
+        eq(actions.orgId, principal.orgId),
+        eq(actions.agentId, principal.agentId),
+        eq(actions.idempotencyKey, input.idempotencyKey),
+      ),
+    );
+  if (a === undefined) return undefined;
+  if (a.fingerprint !== fingerprint)
+    throw new ActionError(
+      "idempotency_conflict",
+      "this Idempotency-Key was used with another input",
+    );
+  return {
+    actionId: a.id,
+    snapshotHash: a.snapshotHash,
+    created: false,
+    decision: a.policyDecision as PolicyDecision,
+  };
+}
+
+const proposalFingerprint = (input: ProposeInput): string =>
+  jcsSha256({
+    type: "cms.publish_post",
+    workflow_id: input.workflowId,
+    title: normalizeText(input.title),
+    content: normalizeText(input.content),
+  });
+
+/** The result of the first step: the stored answer of a replay, or what the read needs. */
+export type PreparedProposal =
+  | { readonly kind: "replay"; readonly proposed: ProposedAction }
+  | { readonly kind: "ready"; readonly fingerprint: string; readonly workflow: WorkflowRow };
+
+/**
+ * Step 1 of a managed proposal (docs/lev-008/spec-propose-cms-read.md, issue #323): everything
+ * that can be answered without the CMS and nothing that writes. A replay is the stored answer
+ * (no CMS call); then the kill switch refusal, the expiry checks and the workflow with its site.
+ * Run in its own short `withOrg`; the draft is read after it, outside any transaction.
+ */
+export async function prepareProposal(
+  db: Db,
+  principal: AgentPrincipal,
+  input: ProposeInput,
+  now: Date,
+): Promise<PreparedProposal> {
+  const fingerprint = proposalFingerprint(input);
+  const before = await findReplay(db, principal, input, fingerprint);
+  if (before !== undefined) return { kind: "replay", proposed: before };
+  // A kill switch on this org, key or the system refuses a new proposal at once, with its scope
+  // only (ADR-008 §2.5); a replay above is the stored answer and is not refused. Before the
+  // input is looked at: the caller is told what stops it, not what is wrong with its request.
+  if (input.refuseUnderKillSwitch === true) {
+    const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId ?? null);
+    if (covering !== null) throw new KillSwitchActive(covering);
+  }
+  if (input.expiresAt.getTime() <= now.getTime())
+    throw new ActionError("expired", "expires_at must be in the future");
+  if (input.maxExpiresAt !== undefined && input.expiresAt.getTime() > input.maxExpiresAt.getTime())
+    throw new ActionError("expired", "expires_at is too far ahead");
+  const workflow = await loadWorkflow(db, principal, input.workflowId);
+  if (workflow === undefined) throw new ActionError("not_found", "workflow not found");
+  return { kind: "ready", fingerprint, workflow };
+}
+
+/**
+ * Step 2: the draft, read through the CMS port. Call it with **no transaction open**: the read
+ * is an HTTPS request to the customer's site and may take as long as the reader's own limit.
+ * The post must still be a draft.
+ */
+export async function readProposalDraft(
+  cms: CmsReader,
+  prepared: Extract<PreparedProposal, { kind: "ready" }>,
+): Promise<CmsPost> {
+  const w = prepared.workflow;
   const draft = await cms.readPost(
     { id: w.w.siteId, baseUrl: w.baseUrl, credentialRef: w.credentialRef },
     w.postId,
   );
   if (draft.status !== "draft")
     throw new ActionError("draft_not_editable", `post ${w.postId} is ${draft.status}, not a draft`);
+  return draft;
+}
+
+/**
+ * Proposes `cms.publish_post` for the workflow's draft (blueprint §3 step 3), in one caller
+ * transaction: prepare, read, commit. Idempotent on (org, agent, key): the fingerprint covers
+ * the stable input only (type, workflow, title, content), not ids or expiry the server sets.
+ * The API route does not use this: it makes the three steps itself with the read between two
+ * short transactions (#323).
+ * Run inside `withOrg` (READ COMMITTED).
+ */
+export async function proposeAction(
+  db: Db,
+  cms: CmsReader,
+  principal: AgentPrincipal,
+  input: ProposeInput,
+  now: Date,
+): Promise<ProposedAction> {
+  const prepared = await prepareProposal(db, principal, input, now);
+  if (prepared.kind === "replay") return prepared.proposed;
+  const draft = await readProposalDraft(cms, prepared);
+  return commitProposal(db, principal, input, now, prepared, draft);
+}
+
+/**
+ * Step 3: the write (docs/lev-008/spec-propose-cms-read.md). Looks the replay up again (another
+ * request with the same key may have committed meanwhile: that is the answer) and loads the
+ * workflow and its site again: if the site, post or credential reference is not what the read
+ * used, the proposal is refused as not found and nothing is written. Then the policy decides
+ * the new action in the same transaction (A6.2, docs/lev-012/spec-policy-wiring.md):
+ * REQUIRE_APPROVAL leaves it PENDING; ALLOW writes the authorization and QUEUED events (actor
+ * system, source policy) and the dispatch job an approval would write; DENY writes the DENIED
+ * event, which closes it. The policy clock is the database's (`clock_timestamp()`). A version
+ * published between the read and the insert makes the code decide again once; a second one is
+ * `policy_changed`. Run inside `withOrg` (READ COMMITTED).
+ */
+export async function commitProposal(
+  db: Db,
+  principal: AgentPrincipal,
+  input: ProposeInput,
+  now: Date,
+  prepared: Extract<PreparedProposal, { kind: "ready" }>,
+  draft: CmsPost,
+): Promise<ProposedAction> {
+  const fingerprint = prepared.fingerprint;
+  const again = await findReplay(db, principal, input, fingerprint);
+  if (again !== undefined) return again;
+  const w = await loadWorkflow(db, principal, input.workflowId);
+  const read = prepared.workflow;
+  if (
+    w === undefined ||
+    w.w.siteId !== read.w.siteId ||
+    w.postId !== read.postId ||
+    w.baseUrl !== read.baseUrl ||
+    w.credentialRef !== read.credentialRef
+  )
+    throw new ActionError("not_found", "workflow not found");
   const { snapshot, hash } = cmsPublishSnapshot({
     org_id: principal.orgId,
     agent_id: principal.agentId,
@@ -312,8 +403,8 @@ export async function proposeAction(
     }
   } catch (e) {
     // A concurrent proposal with the same key may have committed meanwhile: that is the answer.
-    const again = await replay();
-    if (again !== undefined) return again;
+    const raced = await findReplay(db, principal, input, fingerprint);
+    if (raced !== undefined) return raced;
     if (e instanceof PolicyMoved)
       throw new ActionError("policy_changed", "the policy changed during the proposal; try again");
     throw e;
