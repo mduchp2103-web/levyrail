@@ -2562,6 +2562,11 @@ export const costEntries = pgTable(
     ),
     check("cost_entries_currency_code", sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check("cost_entries_level", sql`(${t.kind} = 'reconciled') = (${t.level} IS NOT NULL)`),
+    // The receipt contract's token (api-spec §4.9, issue #283): a stored level always fits it.
+    check(
+      "cost_entries_level_shape",
+      sql`${t.level} IS NULL OR ${t.level} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'`,
+    ),
     check(
       "cost_entries_text",
       sql`btrim(${t.sourceRef}) <> '' AND (${t.level} IS NULL OR btrim(${t.level}) <> '')`,
