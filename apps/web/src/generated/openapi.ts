@@ -2781,7 +2781,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope or account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
