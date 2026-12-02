@@ -3383,3 +3383,38 @@ describe("a hold of the workflow beside a rejected action (#507)", () => {
     expect(ok(ActionReceiptV1, withLines(ownHeld, generationHold))).toBe(false);
   });
 });
+
+describe("the public page is the link of the WordPress read-back (#422 item 5)", () => {
+  const withLinks = (link: string | null, url: string | null) =>
+    ok(ActionReceiptV1, {
+      ...managed,
+      verification: {
+        ...managed.verification,
+        results: [
+          {
+            ...managed.verification.results[0],
+            evidence: { ...restEvidence, link },
+          },
+          {
+            ...managed.verification.results[1],
+            evidence: { ...publicEvidence, url, final_url: url },
+          },
+        ],
+      },
+    });
+
+  it("accepts a public_url of the very link the read-back gave", () => {
+    expect(withLinks("https://blog.example.com/p/42", "https://blog.example.com/p/42")).toBe(true);
+  });
+
+  it("refuses a public_url that names another address, or one when the read-back gave no link", () => {
+    expect(withLinks("https://blog.example.com/p/42", "https://blog.example.com/p/43")).toBe(false);
+    expect(withLinks("https://blog.example.com/p/42", "https://evil.example.com/p/42")).toBe(false);
+    expect(withLinks(null, "https://blog.example.com/p/42")).toBe(false);
+  });
+
+  it("leaves a public_url that has no address (it never ran) alone", () => {
+    expect(withLinks("https://blog.example.com/p/42", null)).toBe(true);
+    expect(withLinks(null, null)).toBe(true);
+  });
+});

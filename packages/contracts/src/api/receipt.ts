@@ -930,6 +930,21 @@ export const ActionReceiptV1 = z
         );
     });
 
+    // The public page is the one the WordPress read-back named: the worker reads `link` of the
+    // `rest_readback` and nothing else (docs/lev-003/spec.md §3, V2). A `public_url` that names
+    // another address is not a check of this post's page, and ties the two reads together.
+    const readbacks = results.flatMap((x) =>
+      x.check === "rest_readback" ? [x.evidence.link] : [],
+    );
+    results.forEach((x, i) => {
+      if (x.check !== "public_url" || x.evidence.url === null || readbacks.length === 0) return;
+      if (!readbacks.includes(x.evidence.url))
+        fail(
+          ["verification", "results", i, "evidence", "url"],
+          "the public page is the link of the WordPress read-back",
+        );
+    });
+
     // The events are the history behind the statuses, and the schema replays them as the
     // database accepted them (`apply_action_event` of 0028, `check_action_event_evidence` of 0031,
     // ADR-007 §2.3 to §2.5 for a delegated action): numbered 1, 2, 3 with none missing, each one a

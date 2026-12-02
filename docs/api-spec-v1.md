@@ -405,7 +405,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     hash is the approved one (`content_hash` equals a non-null `expected_content_hash`); it fails
     with no error and a check that is false. A `public_url` passes with no error, a 2xx page, both
     markers true and an address class, and fails on a 2xx page whose markers are those of another
-    post (`postid_class: "other"`); anything else it cannot decide is `unknown`. An
+    post (`postid_class: "other"`); anything else it cannot decide is `unknown`. When the receipt
+    has a `rest_readback`, a `public_url` that names an address (`evidence.url`) names the `link`
+    of that read-back and no other: it is the page the read-back pointed to. An
     `http_check` with no error, the **expected status** (`checks.status` is true exactly when the
     status was the expected one), a final URL and an address class, and each body check that was
     declared and only those. A pass or a fail is **only of the check the approved snapshot
