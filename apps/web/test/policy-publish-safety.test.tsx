@@ -257,8 +257,10 @@ describe("what the page says about the answer it got", () => {
     render(el(s));
     await screen.findByText("Could not read the policy.");
     type(TEXT);
-    const review = screen.getByRole("button", { name: "Review before publishing" });
-    expect((review as HTMLButtonElement).disabled).toBe(true);
+    const review = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Review before publishing",
+    });
+    expect(review.disabled).toBe(true);
     expect(body()).toContain("The policy has not been read, so a version cannot be published yet.");
     fireEvent.click(review);
     expect(screen.queryByRole("button", { name: "Publish this version" })).toBeNull();
@@ -266,8 +268,7 @@ describe("what the page says about the answer it got", () => {
     click("Try again");
     await screen.findByText(/^Version 5/);
     expect(
-      (screen.getByRole("button", { name: "Review before publishing" }) as HTMLButtonElement)
-        .disabled,
+      screen.getByRole<HTMLButtonElement>("button", { name: "Review before publishing" }).disabled,
     ).toBe(false);
     expect(body()).not.toContain("cannot be published yet");
   });
