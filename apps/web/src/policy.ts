@@ -21,12 +21,55 @@ const route = <P extends keyof paths>(path: P): P => path;
 const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 
-/** Only what the screen reads: a `null` version, or a document with a list of rules. */
+const strings = (x: unknown): boolean => Array.isArray(x) && x.every((v) => typeof v === "string");
+const absentOr = (x: unknown, ok: (v: Record<string, unknown>) => boolean): boolean =>
+  x === undefined || (isObject(x) && ok(x));
+const EFFECTS = new Set(["ALLOW", "DENY", "REQUIRE_APPROVAL"]);
+
+/** What `Rule` reads from a `when`; unknown extra keys are allowed (they are listed, not read). */
+function isWhen(when: Record<string, unknown>): boolean {
+  const { action_type: types, estimated_cost: cost, target, time_utc: window } = when;
+  return (
+    (types === undefined || strings(types)) &&
+    absentOr(
+      cost,
+      (c) =>
+        typeof c["currency"] === "string" &&
+        optionalText(c["lte_micros"]) &&
+        optionalText(c["gte_micros"]),
+    ) &&
+    absentOr(
+      target,
+      (t) =>
+        (t["hosts"] === undefined || strings(t["hosts"])) &&
+        (t["url_prefixes"] === undefined || strings(t["url_prefixes"])),
+    ) &&
+    absentOr(
+      window,
+      (w) => strings(w["days"]) && typeof w["from"] === "string" && typeof w["to"] === "string",
+    )
+  );
+}
+const optionalText = (x: unknown): boolean => x === undefined || typeof x === "string";
+
+/** Only what the screen reads: a `null` version, or a document whose rules it can draw. */
 function isPolicyVersion(x: unknown): x is PolicyVersion {
   if (!isObject(x)) return false;
   if (x["version"] === null) return true;
   const doc = x["document"];
-  return typeof x["version"] === "number" && isObject(doc) && Array.isArray(doc["rules"]);
+  return (
+    typeof x["version"] === "number" &&
+    isObject(doc) &&
+    Array.isArray(doc["rules"]) &&
+    doc["rules"].every(
+      (r: unknown) =>
+        isObject(r) &&
+        typeof r["id"] === "string" &&
+        typeof r["effect"] === "string" &&
+        EFFECTS.has(r["effect"]) &&
+        absentOr(r["when"], isWhen),
+    )
+  );
 }
 
 export function createPolicyApi(client: ApiClient): PolicyApi {

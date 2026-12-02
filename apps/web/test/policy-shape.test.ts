@@ -7,12 +7,30 @@ const clientAnswering = (answer: unknown): ApiClient => ({
   resetScope: () => undefined,
 });
 
+const rule = (over: Record<string, unknown>) => ({
+  version: 1,
+  document_hash: "h",
+  created_at: "t",
+  document: {
+    schema: "levyrail.policy.v1",
+    default: "DENY",
+    rules: [{ id: "r", effect: "DENY", ...over }],
+  },
+});
+
 describe("the policy read checks the shape it renders", () => {
   it.each([
     ["an empty object", {}],
     ["a version without a document", { version: 1, document_hash: "h", created_at: "t" }],
     ["rules that are not a list", { version: 1, document: { default: "DENY", rules: "x" } }],
     ["null", null],
+    ["a rule whose action_type is not a list", rule({ when: { action_type: "a.b" } })],
+    ["a rule without an effect", rule({ effect: undefined })],
+    ["a rule with an unknown effect", rule({ effect: "MAYBE" })],
+    ["a rule whose id is not text", rule({ id: 5 })],
+    ["a rule whose time window has no days list", rule({ when: { time_utc: { days: "mon" } } })],
+    ["a rule whose hosts are not a list", rule({ when: { target: { hosts: "x" } } })],
+    ["a rule that is not an object", { version: 1, document: { default: "DENY", rules: ["x"] } }],
     ["a string", "ok"],
   ])("%s is an invalid response, not a blank page", async (_, answer) => {
     const err = await createPolicyApi(clientAnswering(answer))

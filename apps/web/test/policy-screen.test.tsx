@@ -293,4 +293,44 @@ describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
     spy.mockRestore();
     expect(errors).toEqual([]);
   });
+
+  it("never says 'every action' for an unknown key nested inside a known condition (C6 review)", async () => {
+    const nested = {
+      ...BASE,
+      version: 9,
+      document: {
+        schema: "levyrail.policy.v1",
+        default: "DENY",
+        rules: [
+          { id: "ports", effect: "DENY", when: { target: { ports: [22] } } },
+          {
+            id: "lt",
+            effect: "DENY",
+            when: { estimated_cost: { currency: "EUR", lt_micros: "5" } },
+          },
+          {
+            id: "paths",
+            effect: "DENY",
+            when: {
+              action_type: ["a.b"],
+              target: { hosts: ["x.example.com"], paths: ["/admin"] },
+            },
+          },
+          { id: "bare", effect: "DENY", when: { estimated_cost: { currency: "EUR" } } },
+          { id: "emptytarget", effect: "DENY", when: { target: {} } },
+        ],
+      },
+    } as unknown as PolicyVersion;
+    render(<PolicyScreen api={apiOf(() => Promise.resolve(nested))} />);
+    await screen.findByText(/^Version 9/);
+    const rule = (id: string) => document.querySelector(`[data-rule="${id}"]`)?.textContent ?? "";
+    expect(rule("ports")).toContain("a condition this page cannot show: target.ports");
+    expect(rule("lt")).toContain("a condition this page cannot show: estimated_cost.lt_micros");
+    expect(rule("paths")).toContain("host: x.example.com");
+    expect(rule("paths")).toContain("a condition this page cannot show: target.paths");
+    expect(rule("bare")).toContain("a condition this page cannot show: estimated_cost");
+    expect(rule("emptytarget")).toContain("a condition this page cannot show: target");
+    for (const id of ["ports", "lt", "paths", "bare", "emptytarget"])
+      expect(rule(id)).not.toContain("every action");
+  });
 });

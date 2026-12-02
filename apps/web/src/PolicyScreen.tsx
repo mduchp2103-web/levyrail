@@ -108,24 +108,37 @@ function Rule({ rule }: { rule: PolicyRule }) {
   const when = rule.when ?? {};
   const cost = when.estimated_cost;
   const lines: string[] = [];
+  // A key this page does not know, at any level, is listed: never read as "no condition".
+  const unknown = (found: string) => lines.push(`a condition this page cannot show: ${found}`);
+  const extra = (inner: object, known: readonly string[], name: string) => {
+    for (const key of Object.keys(inner)) if (!known.includes(key)) unknown(`${name}.${key}`);
+  };
   if (when.action_type !== undefined) lines.push(`action type: ${when.action_type.join(", ")}`);
-  if (cost?.lte_micros !== undefined)
-    lines.push(`estimated cost at most ${amount(cost.lte_micros, cost.currency)}`);
-  if (cost?.gte_micros !== undefined)
-    lines.push(`estimated cost at least ${amount(cost.gte_micros, cost.currency)}`);
-  if (when.target?.hosts !== undefined) lines.push(`host: ${when.target.hosts.join(", ")}`);
-  if (when.target?.url_prefixes !== undefined)
-    lines.push(`URL prefix: ${when.target.url_prefixes.join(", ")}`);
+  if (cost !== undefined) {
+    if (cost.lte_micros !== undefined)
+      lines.push(`estimated cost at most ${amount(cost.lte_micros, cost.currency)}`);
+    if (cost.gte_micros !== undefined)
+      lines.push(`estimated cost at least ${amount(cost.gte_micros, cost.currency)}`);
+    if (cost.lte_micros === undefined && cost.gte_micros === undefined) unknown("estimated_cost");
+    extra(cost, ["currency", "lte_micros", "gte_micros"], "estimated_cost");
+  }
+  if (when.target !== undefined) {
+    if (when.target.hosts !== undefined) lines.push(`host: ${when.target.hosts.join(", ")}`);
+    if (when.target.url_prefixes !== undefined)
+      lines.push(`URL prefix: ${when.target.url_prefixes.join(", ")}`);
+    if (when.target.hosts === undefined && when.target.url_prefixes === undefined)
+      unknown("target");
+    extra(when.target, ["hosts", "url_prefixes"], "target");
+  }
   if (when.time_utc !== undefined) {
     const { days, from, to } = when.time_utc;
     // `days` names the day the window starts; `to` is exclusive (api-spec §4.5).
     lines.push(
       `UTC, starting on ${days.join(", ")} at ${from}, until ${to}${to < from ? " the next day" : ""}`,
     );
+    extra(when.time_utc, ["days", "from", "to"], "time_utc");
   }
-  // A condition added after this page was written: never read as "no condition".
-  for (const key of Object.keys(when))
-    if (!KNOWN.has(key)) lines.push(`a condition this page cannot show: ${key}`);
+  for (const key of Object.keys(when)) if (!KNOWN.has(key)) unknown(key);
   return (
     <>
       <strong>{rule.id}</strong> — {EFFECT[rule.effect]}
@@ -133,8 +146,8 @@ function Rule({ rule }: { rule: PolicyRule }) {
         <p>When: every action.</p>
       ) : (
         <ul>
-          {lines.map((line) => (
-            <li key={line}>{line}</li>
+          {lines.map((line, i) => (
+            <li key={i}>{line}</li>
           ))}
         </ul>
       )}
