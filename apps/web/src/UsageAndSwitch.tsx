@@ -145,7 +145,7 @@ export function UsageAndSwitch({ api }: { api: Api }) {
                 ? `Workspace switch ON since ${org.since ?? "an unknown time"}: Levyrail refuses new proposals and execution tokens for this workspace.`
                 : othersOn
                   ? "Workspace switch OFF, but another switch above or below still applies."
-                  : "Workspace switch OFF: proposals and execution tokens are accepted."}
+                  : "Workspace switch OFF."}
             </p>
             <ul>
               {status.value.api_keys.map((k) => (
