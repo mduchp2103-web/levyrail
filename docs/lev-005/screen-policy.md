@@ -49,8 +49,8 @@ the existing session guard (sign-in), as every other screen.
    `number` conversion).
 4. `500`, `429`, a network error and an HTML answer from a proxy all show "Could not read the
    policy." and none of the words "denied", "approval is needed", "no policy".
-5. Two reads in a row: the later answer wins even if the earlier one arrives last (stale answer
-   never shown).
+5. While a second read (after "Try again") is in flight there is no button, so two reads never
+   overlap; the second answer is the one shown.
 6. Two tenants: the screen sends no tenant identifier (request has no query or body), and a second
    session reads its own answer only.
 7. The route is in the router and the menu; the generated type stays assignable (compile-time
