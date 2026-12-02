@@ -46,6 +46,8 @@ class Fake:
     url: str
     replies: list[Reply] = field(default_factory=list)
     seen: list[Seen] = field(default_factory=list)
+    #: What is answered once the script is done: by default, nothing.
+    default: Reply = "drop"
 
     def script(self, *replies: Reply) -> None:
         self.replies[:] = replies
@@ -63,7 +65,7 @@ def fake() -> Iterator[Fake]:
             n = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(n)
             state.seen.append(Seen(self.command, self.path, dict(self.headers.items()), body))
-            r = state.replies.pop(0) if state.replies else "drop"
+            r = state.replies.pop(0) if state.replies else state.default
             self.close_connection = True
             if r == "drop":
                 return
