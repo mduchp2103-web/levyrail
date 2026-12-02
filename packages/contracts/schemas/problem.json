@@ -54,6 +54,7 @@
         "too_late",
         "invalid_expiry",
         "invalid_policy",
+        "kill_switch_active",
         "kill_switch_busy",
         "cms_unavailable",
         "internal"
@@ -80,6 +81,10 @@
     },
     "remediation": {
       "type": "string"
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["global", "org", "api_key"]
     }
   },
   "required": ["type", "title", "status", "code", "retryable"],
