@@ -11,21 +11,26 @@ type Loaded =
  * the spec) gives. A read that fails says only that: a generic 500 can be an outage as well as an
  * unreadable stored version, so the screen never claims what decides while it cannot read.
  */
-export function PolicyScreen({ api }: { api: PolicyApi }) {
+const clock = () => new Date();
+
+export function PolicyScreen({ api, now = clock }: { api: PolicyApi; now?: () => Date }) {
   const [state, setState] = useState<Loaded>({ kind: "loading" });
+  const [readAt, setReadAt] = useState<string | null>(null);
   const latest = useRef(0);
   const read = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
     api.getPolicy().then(
       (value) => {
-        if (mine === latest.current) setState({ kind: "ready", value });
+        if (mine !== latest.current) return;
+        setReadAt(now().toISOString());
+        setState({ kind: "ready", value });
       },
       () => {
         if (mine === latest.current) setState({ kind: "failed" });
       },
     );
-  }, [api]);
+  }, [api, now]);
   useEffect(() => {
     read();
     return () => {
@@ -45,12 +50,12 @@ export function PolicyScreen({ api }: { api: PolicyApi }) {
           </button>
         </p>
       )}
-      {state.kind === "ready" && <Version policy={state.value} />}
+      {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
     </section>
   );
 }
 
-function Version({ policy }: { policy: PolicyVersion }) {
+function Version({ policy, readAt }: { policy: PolicyVersion; readAt: string | null }) {
   if (policy.version === null) {
     return <p>No policy has been published. Every action needs a person's approval.</p>;
   }
@@ -59,7 +64,8 @@ function Version({ policy }: { policy: PolicyVersion }) {
     <>
       <p>
         Version {policy.version}, published {policy.created_at} (UTC). Hash{" "}
-        <code>{policy.document_hash}</code>.
+        <code>{policy.document_hash}</code>.{" "}
+        {readAt !== null && `Read at ${readAt} (UTC): this is the answer as of that read.`}
       </p>
       <p>
         A policy is read when an action is proposed. A new version never changes the decision of an
@@ -68,7 +74,9 @@ function Version({ policy }: { policy: PolicyVersion }) {
       <p>When no rule matches: {document.default}</p>
       <p>
         When several rules match, the most restrictive effect wins (DENY over REQUIRE_APPROVAL over
-        ALLOW), whatever the order. Rules in the order of the document:
+        ALLOW), whatever the order. A condition that cannot be checked (no estimate, another
+        currency, no target) never makes an ALLOW rule match and always makes a DENY or
+        REQUIRE_APPROVAL rule match. Rules in the order of the document:
       </p>
       <ul>
         {document.rules.map((rule) => (
@@ -82,7 +90,8 @@ function Version({ policy }: { policy: PolicyVersion }) {
 }
 
 const EFFECT: Record<PolicyRule["effect"], string> = {
-  ALLOW: "ALLOW: runs with no approval when it matches",
+  ALLOW:
+    "ALLOW: no approval is needed when it matches, unless a DENY or REQUIRE_APPROVAL rule also matches",
   REQUIRE_APPROVAL: "REQUIRE_APPROVAL: a person decides",
   DENY: "DENY: refused",
 };
@@ -92,6 +101,8 @@ function amount(micros: string, currency: string): string {
   const shown = formatMicros(micros);
   return shown === null ? `${micros} micro-units of ${currency}` : `${shown} ${currency}`;
 }
+
+const KNOWN = new Set(["action_type", "estimated_cost", "target", "time_utc"]);
 
 function Rule({ rule }: { rule: PolicyRule }) {
   const when = rule.when ?? {};
@@ -105,10 +116,16 @@ function Rule({ rule }: { rule: PolicyRule }) {
   if (when.target?.hosts !== undefined) lines.push(`host: ${when.target.hosts.join(", ")}`);
   if (when.target?.url_prefixes !== undefined)
     lines.push(`URL prefix: ${when.target.url_prefixes.join(", ")}`);
-  if (when.time_utc !== undefined)
+  if (when.time_utc !== undefined) {
+    const { days, from, to } = when.time_utc;
+    // `days` names the day the window starts; `to` is exclusive (api-spec §4.5).
     lines.push(
-      `UTC, on ${when.time_utc.days.join(", ")}, from ${when.time_utc.from} up to ${when.time_utc.to}`,
+      `UTC, starting on ${days.join(", ")} at ${from}, until ${to}${to < from ? " the next day" : ""}`,
     );
+  }
+  // A condition added after this page was written: never read as "no condition".
+  for (const key of Object.keys(when))
+    if (!KNOWN.has(key)) lines.push(`a condition this page cannot show: ${key}`);
   return (
     <>
       <strong>{rule.id}</strong> — {EFFECT[rule.effect]}

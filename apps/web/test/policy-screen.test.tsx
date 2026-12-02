@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import { PolicyScreen } from "../src/PolicyScreen.js";
 import type { PolicyApi, PolicyVersion } from "../src/policy.js";
@@ -30,7 +30,8 @@ const WORDPRESS: PolicyVersion = {
 };
 const apiOf = (answer: () => Promise<PolicyVersion>): PolicyApi => ({ getPolicy: answer });
 const text = () => document.body.textContent;
-const ANY_CLAIM = /denied|approval is needed|every action needs|no policy has been published/i;
+const ANY_CLAIM =
+  /denied|refused|approval is needed|every action needs|no policy has been published|runs with no approval/i;
 
 describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
   it("says there is no policy, and what the spec says follows from it", async () => {
@@ -56,7 +57,9 @@ describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
     await screen.findByText(/^Version 3/);
     const allow = document.querySelector('[data-rule="small-posts"]')?.textContent ?? "";
     expect(allow).toContain("ALLOW");
-    expect(allow).toContain("runs with no approval when it matches");
+    expect(allow).toContain(
+      "no approval is needed when it matches, unless a DENY or REQUIRE_APPROVAL rule also matches",
+    );
     expect(allow).toContain("cms.wordpress.*");
     expect(allow).toContain("blog.example.com");
     expect(allow).toContain("https://blog.example.com/wp");
@@ -67,7 +70,7 @@ describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
     const deny = document.querySelector('[data-rule="no-money-moves"]')?.textContent ?? "";
     expect(deny).toContain("DENY");
     expect(deny).toContain("every action");
-    expect(deny).not.toContain("runs with no approval");
+    expect(deny).not.toContain("no approval is needed");
   });
 
   it("keeps a cost bound above 2^53 exact", async () => {
@@ -175,5 +178,119 @@ describe("the Policy screen (docs/lev-005/screen-policy.md, PR 1)", () => {
     render(<PolicyScreen api={api} />);
     await screen.findByText(/^No policy/);
     expect(seen).toEqual([[]]);
+  });
+
+  it("a condition that cannot be checked counts against the caller, and the screen says so once", async () => {
+    render(<PolicyScreen api={apiOf(() => Promise.resolve(WORDPRESS))} />);
+    await screen.findByText(/^Version 3/);
+    expect(text()).toContain(
+      "A condition that cannot be checked (no estimate, another currency, no target) never makes an ALLOW rule match and always makes a DENY or REQUIRE_APPROVAL rule match.",
+    );
+  });
+
+  it("never says 'every action' for a `when` that holds a condition this page does not know", async () => {
+    const future = {
+      ...BASE,
+      version: 6,
+      document: {
+        schema: "levyrail.policy.v1",
+        default: "DENY",
+        rules: [
+          { id: "later", effect: "ALLOW", when: { weekday_only: true } },
+          { id: "empty", effect: "DENY", when: {} },
+          { id: "absent", effect: "REQUIRE_APPROVAL" },
+          {
+            id: "mixed",
+            effect: "DENY",
+            when: { action_type: ["a.b"], region: ["eu"] },
+          },
+        ],
+      },
+    } as unknown as PolicyVersion;
+    render(<PolicyScreen api={apiOf(() => Promise.resolve(future))} />);
+    await screen.findByText(/^Version 6/);
+    const rule = (id: string) => document.querySelector(`[data-rule="${id}"]`)?.textContent ?? "";
+    expect(rule("later")).toContain("a condition this page cannot show: weekday_only");
+    expect(rule("later")).not.toContain("every action");
+    expect(rule("empty")).toContain("every action");
+    expect(rule("absent")).toContain("every action");
+    expect(rule("mixed")).toContain("action type: a.b");
+    expect(rule("mixed")).toContain("a condition this page cannot show: region");
+  });
+
+  it("reads a window that wraps midnight as starting on its day and ending the next day", async () => {
+    const wrap: PolicyVersion = {
+      ...BASE,
+      version: 8,
+      document: {
+        schema: "levyrail.policy.v1",
+        default: "DENY",
+        rules: [
+          {
+            id: "night",
+            effect: "REQUIRE_APPROVAL",
+            when: { time_utc: { days: ["fri"], from: "22:00", to: "06:00" } },
+          },
+        ],
+      },
+    };
+    render(<PolicyScreen api={apiOf(() => Promise.resolve(wrap))} />);
+    await screen.findByText(/^Version 8/);
+    const night = document.querySelector('[data-rule="night"]')?.textContent ?? "";
+    expect(night).toContain("starting on fri at 22:00, until 06:00 the next day");
+    expect(night).toContain("REQUIRE_APPROVAL: a person decides");
+  });
+
+  it("shows when the policy was read, apart from when it was published", async () => {
+    render(
+      <PolicyScreen
+        api={apiOf(() => Promise.resolve(WORDPRESS))}
+        now={() => new Date("2026-12-02T15:00:00Z")}
+      />,
+    );
+    await screen.findByText(/^Version 3/);
+    expect(text()).toContain("Read at 2026-12-02T15:00:00.000Z (UTC)");
+  });
+
+  it("an answer for the old api never shows after the screen reads another (tenant switch, late answer)", async () => {
+    const late: ((v: PolicyVersion) => void)[] = [];
+    const apiA = apiOf(() => new Promise((resolve) => late.push(resolve)));
+    const apiB = apiOf(() => Promise.resolve({ version: null }));
+    const { rerender } = render(<PolicyScreen api={apiA} />);
+    rerender(<PolicyScreen api={apiB} />);
+    await screen.findByText(
+      "No policy has been published. Every action needs a person's approval.",
+    );
+    late[0]?.(WORDPRESS); // the first tenant's answer arrives last
+    await Promise.resolve();
+    expect(screen.queryByText(/^Version 3/)).toBeNull();
+    expect(document.querySelector('[data-rule="small-posts"]')).toBeNull();
+  });
+
+  it("the first tenant's rules are gone as soon as the second is read, not after", async () => {
+    const hold: ((v: PolicyVersion) => void)[] = [];
+    const apiA = apiOf(() => Promise.resolve(WORDPRESS));
+    const apiB = apiOf(() => new Promise((resolve) => hold.push(resolve)));
+    const { rerender } = render(<PolicyScreen api={apiA} />);
+    await screen.findByText(/^Version 3/);
+    rerender(<PolicyScreen api={apiB} />);
+    await screen.findByText("Loading the policy…");
+    expect(document.querySelector('[data-rule="small-posts"]')).toBeNull();
+    hold[0]?.({ version: null });
+    await screen.findByText(/^No policy has been published/);
+  });
+
+  it("an answer that arrives after the screen is gone is dropped without a warning", async () => {
+    const late: ((v: PolicyVersion) => void)[] = [];
+    const errors: unknown[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => errors.push(a));
+    const { unmount } = render(
+      <PolicyScreen api={apiOf(() => new Promise((resolve) => late.push(resolve)))} />,
+    );
+    unmount();
+    late[0]?.(WORDPRESS);
+    await Promise.resolve();
+    spy.mockRestore();
+    expect(errors).toEqual([]);
   });
 });
