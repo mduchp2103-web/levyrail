@@ -1,6 +1,6 @@
-# Bàn giao cuộn CUỐI – C7 Deploy – 2/12/2026 (Sonnet 5.5; phiên chạy tới 14:00 Warsaw)
+# Bàn giao cuộn CUỐI – C7 Deploy – 2/12/2026 (Sonnet 5.5; dừng ~08:30 UTC theo lệnh founder 09:25 Warsaw, #278 comment 7339366212)
 
-Phiên này **dừng hẳn** lúc 14:00 Warsaw (Brief 34f phần B). Vùng Deploy (`render.yaml`, script deploy, `infra/**`, `apps/migrate/**`, `docs/lev-005/runbook-staging.md`) **chuyển cho C2** (cổng `core`: C6). Phiên này có lịch `send_later` (không còn cron: `CronCreate` mất giữa các lượt); lịch cuối là nhắc bàn giao 12:03 UTC, sau đó không còn lịch nào của C7. Bản này thay `2026-12-01-c7-ban-giao-cuon.md` (vẫn hữu ích cho mẹo môi trường cũ).
+Phiên này **dừng hẳn** (founder cho kết thúc ca sớm hơn 14:00 Warsaw; Brief 34f phần B). Vùng Deploy (`render.yaml`, script deploy, `infra/**`, `apps/migrate/**`, `docs/lev-005/runbook-staging.md`) **chuyển cho C2** (cổng `core`: C6). Phiên này có lịch `send_later` (không còn cron: `CronCreate` mất giữa các lượt); mọi lịch hẹn của C7 đã xoá lúc dừng, không còn script nền nào (container Docker thử đã dừng). Bản này thay `2026-12-01-c7-ban-giao-cuon.md` (vẫn hữu ích cho mẹo môi trường cũ).
 
 ## PR đang mở của C7
 
@@ -26,7 +26,7 @@ Trước đó (1/12): #489 (probe), #501 (`rls-smoke` bản đầu), #509 (runbo
 
 ## Việc kế tiếp (thứ tự)
 
-1. **#581 (migration 0041 của C1, `core`)**: Đức đã duyệt luật 9 (`#278` comment 7338351620, 2/12 08:34); C7 đã đẩy hai commit vào `claude/c1-lev-005-global-readonly` (`015026c` bỏ `GLOBAL_WRITE_KNOWN`; `aac4af0` chỉ chứa ba sửa test, head `aac4af0`; test `infra` 261 xanh với migration 0041). **Còn lại:** cổng core (C4, hoặc C6 nếu C4 bận) đối chiếu từng dòng `git show aac4af0`; C4 ghi `docs/escapes.md` (điều kiện của Đức); C1 merge `main` vào nhánh nếu cần, chờ CI xanh, rồi merge theo carry §4. Nhánh `claude/c7-prep-581` (`ccb96cb`) chỉ là bản chuẩn bị, có thể xoá.
+1. **#581 (migration 0041 của C1, `core`)**: Đức đã duyệt luật 9 (`#278` comment 7338351620); C7 đã đẩy `015026c` (bỏ `GLOBAL_WRITE_KNOWN`) và `aac4af0` (chỉ ba sửa test) vào `claude/c1-lev-005-global-readonly`. C4 đã đối chiếu và ghi **"No blocking findings at `9ece5fc`"** (08:20 UTC; `9ece5fc` là head sau khi C1 merge `main` và thêm một test); C4 ghi `docs/escapes.md` ở #595. **Còn lại:** C1 chạy carry §4 và merge (nếu chưa). Sau khi vào `main`: xoá nhánh chuẩn bị `claude/c7-prep-581` (không còn cần).
 2. **`LEVYRAIL_FREE_DAILY_ACTIONS`** (#515): C2 sẽ nối biến vào mã sau #289. Test `render.yaml` đỏ ngay ngày mã đọc nó (đúng thiết kế): bỏ `LEVYRAIL_FREE_DAILY_ACTIONS` khỏi `NOT_READ` trong `infra/test/render-blueprint.test.ts` và kiểm giá trị (`"20"`), cùng comment ở `render.yaml`.
 3. **Phần worker của #514** (C1): worker cũng phải từ chối role đặc quyền; runbook §1.3 đang bảo soát URL tay cho worker. Khi vào `main`: sửa câu đó.
 4. **Luật probe "transaction idle quá 30 s"** chờ #274 (`ops_snapshot()`, role `levyrail_ops`, migration của C1); thêm vào `infra/alerts/rules.json` khi có.
