@@ -32,16 +32,25 @@ describe("sign-in callback: what each refusal of the verify request says (ADR-00
     );
   });
 
-  it("429 does not blame the link: the token was not used, so opening it again later works", async () => {
-    const text = await shown(new ApiProblem({ status: 429, code: "rate_limited" }));
-    expect(text).toBe("Too many attempts. Wait a few minutes, then open the link again.");
-    expect(text).not.toMatch(/invalid|expired|already used/);
-  });
+  it.each([
+    ["rate_limited", "rate_limited"],
+    ["a 429 page of an edge proxy", "unknown"],
+  ])(
+    "429 (%s) does not blame the link: the token was not used, so opening it again later works",
+    async (_, code) => {
+      const text = await shown(new ApiProblem({ status: 429, code }));
+      expect(text).toBe(
+        "Too many sign-in attempts right now. Open the link again later: it has not been used.",
+      );
+      expect(text).not.toMatch(/invalid|expired|already used/);
+    },
+  );
 
   it.each([
     ["500", 500, "internal"],
     ["503", 503, "service_unavailable"],
     ["a proxy's page", 502, "unknown"],
+    ["a 400 page of a proxy (no problem code)", 400, "unknown"],
   ])(
     "%s does not claim the link was invalid or used: the server did not say so",
     async (_, status, code) => {

@@ -84,7 +84,7 @@ export function Callback({
             : code === "invalid_token" || code === "validation_failed"
               ? "This sign-in link is invalid, expired or already used. Please request a new one."
               : status === 429
-                ? "Too many attempts. Wait a few minutes, then open the link again."
+                ? "Too many sign-in attempts right now. Open the link again later: it has not been used."
                 : "Could not finish signing you in. Open the link from your e-mail again, or request a new one.",
         );
       });
