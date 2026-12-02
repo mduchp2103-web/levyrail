@@ -13,7 +13,7 @@ import {
 import { eq } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
-import { clientIp, keyedHash, tokenHash } from "./identity.js";
+import { clientIp, keyedHash, nameOrNull, tokenHash } from "./identity.js";
 import {
   createCounter,
   ipSubject,
@@ -232,7 +232,7 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
         headers.append("Set-Cookie", cookie);
       return new Response(
         JSON.stringify({
-          user: { id: who.user.id, display_name: who.user.displayName, email },
+          user: { id: who.user.id, display_name: nameOrNull(who.user.displayName), email },
           org: { id: who.org.id, name: who.org.name },
           csrf_token: csrfToken(deps.sessionSecret, signedIn.sessionId),
           expires_at: signedIn.expiresAt.toISOString(),
