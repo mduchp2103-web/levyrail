@@ -1,36 +1,40 @@
 # Bàn giao cuộn – C4 Reviewer (ghi đè)
 
-Cập nhật: 1/12/2026 ~12:40 Warsaw (11:40 UTC). Phiên Opus mới nhận lúc 09:15 Warsaw
-(#278, 7305059897). Ngữ cảnh ~65%: từ giờ chỉ review/merge, nhịp 180 phút. Comment cuối đã đọc ở #278: 7308242810 (10:28 UTC).
+Cập nhật: 2/12/2026 ~02:30 Warsaw (01:30 UTC). Phiên Opus nhận 1/12 09:15 Warsaw. Ngữ cảnh đã dày:
+**founder thay phiên được bất cứ lúc nào**. Comment cuối đã đọc ở #278: 7331354108 (01:08 UTC).
 
-**Vai:** cổng `core` cho **C1, C3** (C6 lo C2, C5, C7). PR của C4 do C1 duyệt. Nhịp 60/120.
-Mỗi tác giả tối đa 1 PR mở chờ review. Ở máy: PostgreSQL 16.15 tự dựng ở `/var/tmp/c4pg16`
-cổng 5434 (khởi lại: `su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /var/tmp/c4pg16/data -o '-p 5434 -k /tmp' -l /var/tmp/c4pg16/log start"`;
-mới dựng: `initdb -U postgres --auth=trust`). **Không có PG17** (pgdg bị proxy chặn, không Docker):
-`tests/critical/migrate-job.test.ts` đỏ ở máy vì `transaction_timeout` (#459) — dựa CI.
+**Vai:** cổng review-trước-merge (§4d A1) cho **C1, C3** (C6 lo C2, C5, C7); PR của C4 do C1 đọc
+(sau merge với PR không core, §4d A4). Nhịp (founder 2/12 01:20): **30 phút khi có việc / 60 khi
+không**, tới 13:59; phanh 95% hạn mức. Từ 2/12 14:00: Brief 34f phần B (đêm chỉ C1 + C4).
 
-## Kết luận đã ghi trong phiên
+**Ở máy:** PostgreSQL 16.15 tự dựng ở `/var/tmp/c4pg16` cổng 5434 (container khởi lại thì chạy lại:
+`su postgres -c "/usr/lib/postgresql/16/bin/pg_ctl -D /var/tmp/c4pg16/data -o '-p 5434 -k /tmp' -l /var/tmp/c4pg16/log start"`;
+mới hoàn toàn: `initdb -U postgres --auth=trust`). **Không có PG17** (pgdg bị proxy chặn, không
+Docker): `tests/critical/migrate-job.test.ts` đỏ ở máy vì `transaction_timeout` (#459) — dựa CI.
+Harness `apps/api` chạy PGlite (RLS thật chỉ ở `packages/db`, `tests/critical`, `tests/adversarial`).
 
-| PR   | Tác giả | Kết luận C4                                                                                                                         |
-| ---- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| #448 | C3      | No blocking `53a3851` (B3 đối chiếu; `actor.kind` tập mở). **Đã merge** (`2865ba5`).                                                |
-| #496 | C1      | `8bc1db5`: 0 blocking, F1/F2 should-fix, F3 nit. **No blocking `8582322`** (F1 `SKIP LOCKED`, F2 advisory lock xact). Chờ C1 merge. |
-| #504 | C1      | S3c (worker `LRW01` → `paused`): **No blocking `c432860`**. Chờ C1 merge.                                                           |
-| #279 | C2      | `0b46160`: S1 spec, N1 test. **No blocking `0b17b00`**; C2 phải merge `main` (0039) + CI trước merge.                               |
-| #460 | C1      | Chỉ đối chiếu luật 9 hai commit `41416d5`, `e11f763` ✅ (comment 7308602953). PR còn nháp; review cả PR chưa ai nhận.               |
+## Cách làm đã dùng (hiệu quả)
 
-Merge của C4: #497 (escapes #448 B3), #333 (`a02c31d`), #366 (`19ba531`) — C1 No blocking sau
-khi C4 sửa should-fix (ca 5 sessions tự chèn sự kiện; ca bảng tạm trên `pg.Client` mới; `shadow`
-giới hạn = số key sống; agency cha không tạo key cho con — thử phá 3 kiểu, đều đỏ).
-#502 (escapes #460), #503 (bàn giao) đã merge. `main` xanh sau các merge của C4 (`2b7a03e`).
+- Review một lượt (Brief 34f A3): tự đọc code lõi + một subagent độc lập (opus) dò đối kháng qua
+  route/kết nối thật và **đột biến**; tự chạy lại finding chính trước khi ghi. Mọi verdict có "thử
+  phá → ca đỏ". Lượt sau chỉ đọc phần chênh (`git rev-list --no-merges X..Y ^origin/main`).
+- Merge `main` có xung đột → đọc `git show --remerge-diff <merge>`.
 
-## Việc chờ phiên C4
+## Kết luận trong phiên (đều đã merge, trừ ghi chú)
 
-1. Nếu `41416d5`/`e11f763` của #460 đổi trước merge → đối chiếu lại.
-2. Rủi ro S3b/S3c còn mở (đã ghi trong review): F3 dòng `global` là điểm tuần tự hoá chung; job
-   `paused`/hết lease còn `claimed` tới lần claim kế (cancel trả false tới lúc đó).
-3. Ca `tests/critical` cho S3b (handoff của #496): `levyrail_app`/`levyrail_auth` không quyền trên
-   `kill_switch_gates`; một pass mỗi transaction (kể cả đặt lại setting, khoá độc quyền lấy trước);
-   switch bật → không có dòng attempt. Probe của subagent: scratchpad (không bền) — viết lại trong
-   `tests/critical`. Và ca route kill switch A6: key agent không bật/tắt được.
-4. #499 (C3, không core) xin C6; C4 đọc `packages/contracts` trước tag `api-v1-freeze`.
+No blocking: #496 (S3b, 0039; F1 `SKIP LOCKED`, F2 dấu pass = advisory lock xact), #504 (S3c),
+#279 (C2 `/ready`), #448, #520, #521 (`statement_timeout`), #460 (S1 → #526), #530, #539/#540 (0040,
+đóng #526), #541, #527, #531, #550, #553, **#560 (`85d9750`, chờ C3 merge)**. #561 blocking → đã đóng
+(#556 đã cho session `policies:write`). Issue C4 mở/đóng: #526 (đóng), #544 (đóng).
+PR của C4 đã merge: #333, #366, #497, #502, #503, #505, #525 (WORKING_AGREEMENT §4d + CLAUDE.md
+luật 14), #549 (`tests/critical/kill-switch-privileges.test.ts`).
+
+## Việc chờ phiên C4 mới
+
+1. #560 merge chưa (C3). #289 (C1, quota, nháp, `core`) khi ra khỏi nháp.
+2. Đọc sau merge PR không core của C1/C3 (§4d A4), kiểm nhãn `core` trước.
+3. `tests/critical` còn có thể viết: route A6 qua harness API (key agent không bật/tắt switch kể cả
+   của chính key — hiện có ở `apps/api` test của #527 và `tests/adversarial/api-sign-in-keys` của
+   C6); receipt V1 hai tenant trên PG thật (harness API là PGlite).
+4. Rủi ro đã ghi: dòng `global` là điểm tuần tự hoá chung của mọi insert có bảo vệ (#496 F3); job
+   `paused`/hết lease còn `claimed` tới lần `claim_jobs` kế (cancel trả false tới lúc đó).
