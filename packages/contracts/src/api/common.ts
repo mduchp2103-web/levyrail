@@ -25,9 +25,13 @@ const MAX_REQUEST_MICROS = 9223372036854775807n;
  * document shows the 30-digit pattern; the bound is in the description (a refinement has no
  * JSON Schema spelling).
  */
-export const RequestMicros = NonNegativeMicros.refine((s) => BigInt(s) <= MAX_REQUEST_MICROS, {
-  message: "at most 9223372036854775807",
-}).meta({
+// (the refinement also runs on a string the pattern refused, so it reads only digits)
+export const RequestMicros = NonNegativeMicros.refine(
+  (s) => !/^[0-9]+$/.test(s) || BigInt(s) <= MAX_REQUEST_MICROS,
+  {
+    message: "at most 9223372036854775807",
+  },
+).meta({
   description:
     "Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer).",
 });

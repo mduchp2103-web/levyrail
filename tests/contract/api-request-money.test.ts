@@ -35,6 +35,13 @@ describe("money in a request", () => {
     expect(parses(ProposeGenericActionRequest, propose("99999999999999999999"))).toBe(false);
   });
 
+  it("refuses what is not a number without throwing (the bound reads digits only)", () => {
+    for (const bad of ["1e3", "0x10", "-1", "1.5", " 1", "", "９"])
+      expect(() => ReportResultRequest.safeParse(report(bad)), bad).not.toThrow();
+    for (const bad of ["1e3", "0x10", "-1", "1.5", " 1", "", "９"])
+      expect(parses(ReportResultRequest, report(bad)), bad).toBe(false);
+  });
+
   it("is the same in the cost a customer reports", () => {
     expect(parses(ReportResultRequest, report(MAX))).toBe(true);
     expect(parses(ReportResultRequest, report("9223372036854775808"))).toBe(false);
