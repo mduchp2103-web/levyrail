@@ -33,15 +33,23 @@ export interface ApiKeyRouteDeps extends SessionDeps {
   readonly maxLiveKeys?: number;
 }
 
-/**
- * Scopes are fixed by the kind of key, never chosen by the caller (ADR-005 §2.9). A human key
- * also needs `policies:write` and `kill_switch:write`, which the database does not know yet
- * (they arrive with their routes, LEV-012): until then a human key cannot be created here.
- */
+/** Scopes are fixed by the kind of key, never chosen by the caller (ADR-005 §2.9). */
 export const AGENT_KEY_SCOPES: readonly ApiKeyScope[] = [
   "actions:write",
   "actions:read",
   "receipts:read",
+];
+/**
+ * A human key is its user's: what a session of that user may do (ADR-005 §2.3, §2.9).
+ * `policies:write` and `kill_switch:write` are person's scopes, known to the database since
+ * migration 0036; the database refuses them on a key without a user.
+ */
+export const HUMAN_KEY_SCOPES: readonly ApiKeyScope[] = [
+  "actions:read",
+  "receipts:read",
+  "approvals:decide",
+  "policies:write",
+  "kill_switch:write",
 ];
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -234,31 +242,41 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
     // Strict: a body naming an org, a user or scopes is refused, not ignored (hard rule 2).
     if (kind === "human") {
       if (names.length !== 1) return refused("validation_failed", "unknown field");
-      return refused("validation_failed", "human keys cannot be created yet");
+    } else {
+      if (kind !== "agent" || names.some((k) => k !== "kind" && k !== "agent_name"))
+        return refused("validation_failed", "kind must be agent or human, with its own fields");
+      if (typeof agentName !== "string" || !AGENT_NAME.test(agentName))
+        return refused("validation_failed", "agent_name is not valid");
     }
-    if (kind !== "agent" || names.some((k) => k !== "kind" && k !== "agent_name"))
-      return refused("validation_failed", "kind must be agent or human, with its own fields");
-    if (typeof agentName !== "string" || !AGENT_NAME.test(agentName))
-      return refused("validation_failed", "agent_name is not valid");
 
     const { orgId, userId } = state.session;
     let created: KeyRow & { key: string };
     try {
       created = await withOrg(deps.db, orgId, async (tx) => {
-        // Found or created by name in the session's org (unique per org).
-        await tx.insert(actionAgents).values({ orgId, name: agentName }).onConflictDoNothing();
-        const [agent] = await tx
-          .select({ id: actionAgents.id })
-          .from(actionAgents)
-          .where(and(eq(actionAgents.orgId, orgId), eq(actionAgents.name, agentName)));
-        if (agent === undefined) throw new Error("agent not found after insert");
+        // An agent key: the agent is found or created by name in the session's org (unique per
+        // org). A human key: the session's own user, nobody else's (hard rule 2).
+        let owner: { agentId: string } | { userId: string };
+        if (kind === "human") owner = { userId };
+        else {
+          await tx
+            .insert(actionAgents)
+            .values({ orgId, name: agentName as string })
+            .onConflictDoNothing();
+          const [agent] = await tx
+            .select({ id: actionAgents.id })
+            .from(actionAgents)
+            .where(and(eq(actionAgents.orgId, orgId), eq(actionAgents.name, agentName as string)));
+          if (agent === undefined) throw new Error("agent not found after insert");
+          owner = { agentId: agent.id };
+        }
         // Always with the creator and the limit: without them the database neither counts the
         // key nor records who made it (review of #344).
-        const key = await createApiKey(tx, orgId, AGENT_KEY_SCOPES, {
-          ...deps.apiKey,
-          agentId: agent.id,
-          createdBy: { userId, maxLiveKeys },
-        });
+        const key = await createApiKey(
+          tx,
+          orgId,
+          kind === "human" ? HUMAN_KEY_SCOPES : AGENT_KEY_SCOPES,
+          { ...deps.apiKey, ...owner, createdBy: { userId, maxLiveKeys } },
+        );
         const [row] = await keysOf(tx).where(and(ownKey(orgId), eq(apiKeys.id, key.id)));
         if (row === undefined) throw new Error("key not found after insert");
         return { ...row, key: key.key };
