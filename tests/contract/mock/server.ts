@@ -164,6 +164,7 @@ export class MockLevyrail {
   private readonly proposals = new Map<string, { fingerprint: string; body: unknown }>();
   private readonly providerRequests = new Set<string>();
   private readonly injections: { rule: Injection; left: number }[] = [];
+  private readonly timers = new Set<NodeJS.Timeout>();
   private server: Server | undefined;
   private readonly decision: Decision;
   private readonly budget: { readonly currency: string; readonly limitMicros: bigint };
@@ -195,6 +196,7 @@ export class MockLevyrail {
   async stop(): Promise<void> {
     const server = this.server;
     if (server === undefined) return;
+    for (const timer of this.timers) clearTimeout(timer);
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
@@ -245,7 +247,12 @@ export class MockLevyrail {
       req.socket.destroy();
       return;
     }
-    if (hit?.rule.fault === "slow") await new Promise((r) => setTimeout(r, 2_000));
+    if (hit?.rule.fault === "slow")
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 2_000);
+        this.timers.add(timer);
+        timer.unref();
+      });
     if (hit?.rule.fault === "drop_after") {
       // the work below is done as usual; whatever would be answered is not
       res.writeHead = () => res;
@@ -292,9 +299,20 @@ export class MockLevyrail {
       const errors = [{ path: "/fault", message: FAULTS.join(", ") }];
       this.send(res, 400, problem("validation_failed", { errors }));
     } else {
+      let pattern: RegExp | undefined;
+      try {
+        pattern = match === undefined ? undefined : new RegExp(match);
+      } catch {
+        this.send(
+          res,
+          400,
+          problem("validation_failed", { errors: [{ path: "/match", message: "not a pattern" }] }),
+        );
+        return;
+      }
       this.inject({
         fault: fault as Fault,
-        ...(match === undefined ? {} : { match: new RegExp(match) }),
+        ...(pattern === undefined ? {} : { match: pattern }),
         ...(times === undefined ? {} : { times: times as number }),
       });
       res.writeHead(204).end();
@@ -695,6 +713,8 @@ export class MockLevyrail {
       req.snapshot_hash === a.hash
     )
       return [200, same];
+    // an offer whose time is up says so (spec §3.4), not that it is no longer pending
+    if (a.authorization === "EXPIRED") throw new Refusal("action_expired");
     if (a.authorization !== "PENDING")
       throw new Refusal("not_pending", { detail: `the action is ${a.authorization}` });
     if (req.snapshot_hash !== a.hash) throw new Refusal("snapshot_mismatch");

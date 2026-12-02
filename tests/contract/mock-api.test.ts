@@ -729,3 +729,107 @@ describe("the faults it can be told to make, for the retry rule of spec §1.8", 
     expect(bad.status).toBe(400);
   });
 });
+
+describe("review of the mock", () => {
+  it("answers action_expired to a decision made after the offer's time is up (spec §3.4)", async () => {
+    let now = Date.now();
+    const m = new MockLevyrail({ now: () => new Date(now) });
+    const base = await m.start();
+    try {
+      const p = await propose(
+        AGENT,
+        { ...PROPOSAL("late"), expires_at: new Date(now + 60_000).toISOString() },
+        base,
+      );
+      now += 120_000;
+      const late = await call(
+        base,
+        "POST",
+        "/v1/approvals/{action_id}/decision",
+        `/v1/approvals/${p.action_id}/decision`,
+        {
+          key: HUMAN,
+          body: { decision: "approve", snapshot_hash: p.snapshot_hash },
+          expect: 409,
+        },
+      );
+      expect(late.body.code).toBe("action_expired");
+    } finally {
+      await m.stop();
+    }
+  });
+
+  it("does not take another estimate under the same Idempotency-Key: the estimate is the money approved", async () => {
+    const k = fresh();
+    const base = PROPOSAL("estimate", "1000");
+    await call(url, "POST", "/v1/actions", "/v1/actions", {
+      key: AGENT,
+      body: base,
+      idem: k,
+      expect: 201,
+    });
+    const changed = await call(url, "POST", "/v1/actions", "/v1/actions", {
+      key: AGENT,
+      body: PROPOSAL("estimate", "2000"),
+      idem: k,
+      expect: 409,
+    });
+    expect(changed.body.code).toBe("idempotency_key_mismatch");
+  });
+
+  it("counts a provider request once in the budget, however often it is reported (hard rule 7)", async () => {
+    const m = new MockLevyrail({ decision: "ALLOW" });
+    const base = await m.start();
+    try {
+      const p = await propose(AGENT, PROPOSAL("dup spend", "5000"), base);
+      const t = await token(p.action_id, { key: AGENT, idem: fresh(), expect: 201 }, base);
+      const item = {
+        provider_id: "openai",
+        provider_request_id: "req-once",
+        amount_micros: "1000",
+      };
+      await report(
+        p.action_id,
+        {
+          key: AGENT,
+          idem: fresh(),
+          body: REPORT(t.body.execution_token as string, {
+            state: "reported",
+            items: [item, item],
+          }),
+          expect: 201,
+        },
+        base,
+      );
+      expect((await budget(base)).spent_micros).toBe("1000");
+    } finally {
+      await m.stop();
+    }
+  });
+
+  it("does no work for a dropped request (drop), unlike drop_after", async () => {
+    const before = mock.actions.size;
+    mock.inject({ match: /^POST \/v1\/actions$/, fault: "drop" });
+    await expect(
+      fetch(`${url}/v1/actions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${AGENT}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": fresh(),
+        },
+        body: JSON.stringify(PROPOSAL("dropped")),
+      }),
+    ).rejects.toThrow();
+    expect(mock.actions.size).toBe(before);
+  });
+
+  it("refuses a control rule whose pattern is not a regular expression", async () => {
+    const res = await fetch(`${url}/__mock/inject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fault: "503", match: "(" }),
+    });
+    expect(res.status).toBe(400);
+  });
+});
