@@ -68,9 +68,11 @@ const dev = (url: string, extra: Record<string, string> = {}) => ({
 const ready = (ageMs: unknown) =>
   JSON.stringify({ status: "ready", worker: { heartbeat_age_ms: ageMs } });
 const healthBody = JSON.stringify({ status: "ok" });
+/** What the API sends on /ready when it answered no unexpected server error (issue #302). */
+const errors0 = { "levyrail-errors-5m": "0" };
 const healthy = {
   "/health": { status: 200, body: healthBody },
-  "/ready": { status: 200, body: ready(900) },
+  "/ready": { status: 200, body: ready(900), headers: errors0 },
 };
 /** The retry waits on this, never on a timer. */
 const noSleep = async (): Promise<void> => {};
@@ -99,10 +101,13 @@ describe("rules.json", () => {
     for (const r of rules)
       if (r.enabled) expect(OBSERVABLE as readonly string[]).toContain(r.source);
       else expect(OBSERVABLE as readonly string[]).not.toContain(r.source);
-    // The ones the brief names: 5xx, verifier queue, cost.
+    // The ones the brief names: verifier queue, cost. The 5xx rule is on since issue #302.
     expect(rules.filter((r) => !r.enabled).map((r) => r.id)).toEqual(
-      expect.arrayContaining(["api_5xx_rate", "verifier_queue_age", "budget_pressure"]),
+      expect.arrayContaining(["verifier_queue_age", "budget_pressure"]),
     );
+    const fiveXx = rules.find((r) => r.id === "api_5xx_rate");
+    expect(fiveXx?.enabled).toBe(true);
+    expect(OBSERVABLE as readonly string[]).toContain(fiveXx?.source);
   });
 });
 
@@ -165,7 +170,7 @@ describe("runProbe against a stub API", () => {
 
   it("stale, missing or malformed worker heartbeat → worker_heartbeat_stale", async () => {
     for (const body of [ready(130_000), ready(null), ready("soon"), ready(-5), "not json"]) {
-      const url = await stub({ ...healthy, "/ready": { status: 200, body } });
+      const url = await stub({ ...healthy, "/ready": { status: 200, body, headers: errors0 } });
       const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
       expect([body, ids(out)]).toEqual([body, ["worker_heartbeat_stale"]]);
       await stopServer();
@@ -173,14 +178,17 @@ describe("runProbe against a stub API", () => {
   });
 
   it("a fresh heartbeat on the boundary passes", async () => {
-    const url = await stub({ ...healthy, "/ready": { status: 200, body: ready(120_000) } });
+    const url = await stub({
+      ...healthy,
+      "/ready": { status: 200, body: ready(120_000), headers: errors0 },
+    });
     expect((await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) })).exitCode).toBe(
       0,
     );
   });
 
   it("/health down → api_health only", async () => {
-    const url = await stub({ "/ready": { status: 200, body: ready(10) } });
+    const url = await stub({ "/ready": { status: 200, body: ready(10), headers: errors0 } });
     expect(ids(await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) }))).toEqual([
       "api_health",
     ]);
@@ -200,6 +208,7 @@ describe("runProbe against a stub API", () => {
       "api_ready_slow",
       "api_health",
       "worker_heartbeat_stale",
+      "api_5xx_rate",
     ]);
   });
 
@@ -215,6 +224,7 @@ describe("runProbe against a stub API", () => {
       "api_ready_slow",
       "api_health",
       "worker_heartbeat_stale",
+      "api_5xx_rate",
     ]);
   });
 
@@ -236,7 +246,7 @@ describe("runProbe against a stub API", () => {
       ...healthy,
       "/ready": [
         { status: 503, body: "{}" },
-        { status: 200, body: ready(900) },
+        { status: 200, body: ready(900), headers: errors0 },
       ],
     });
     const waited: number[] = [];
@@ -252,7 +262,7 @@ describe("runProbe against a stub API", () => {
   });
 
   it("a breach still there on the retry is an alert; a healthy run never waits", async () => {
-    const url = await stub({ ...healthy, "/ready": { status: 503, body: "{}" } });
+    const url = await stub({ ...healthy, "/ready": { status: 503, body: "{}", headers: errors0 } });
     const waited: number[] = [];
     const sleep = (ms: number): Promise<void> => {
       waited.push(ms);
@@ -285,6 +295,7 @@ describe("runProbe against a stub API", () => {
       "api_ready_slow",
       "api_health",
       "worker_heartbeat_stale",
+      "api_5xx_rate",
     ]);
   });
 
@@ -322,7 +333,7 @@ describe("runProbe against a stub API", () => {
       pad: "x".repeat(70_000),
       worker: { heartbeat_age_ms: 5 },
     });
-    const url = await stub({ ...healthy, "/ready": { status: 200, body: big } });
+    const url = await stub({ ...healthy, "/ready": { status: 200, body: big, headers: errors0 } });
     const out = await runProbe(dev(url), rules, { sleep: noSleep, clock: clock(10) });
     expect(ids(out)).toEqual(["worker_heartbeat_stale"]);
   });
@@ -426,7 +437,7 @@ describe("the entry point on a breach", () => {
     );
     expect(r.status).toBe(1);
     expect(r.stdout).toMatch(
-      /^probe: 4 alert\(s\): api_ready, api_ready_slow, api_health, worker_heartbeat_stale/,
+      /^probe: 5 alert\(s\): api_ready, api_ready_slow, api_health, worker_heartbeat_stale, api_5xx_rate/,
     );
     expect(r.stdout).not.toContain("127.0.0.1");
   }, 40_000); // includes the real 10 s wait before the second look
