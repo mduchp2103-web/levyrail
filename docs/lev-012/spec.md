@@ -458,7 +458,7 @@ answer to comment 7348165295): rule-9 permission for the one merged case that re
 - `org_locked(org) → boolean`: the latest `org` row of that org is `on` **and** its
   `actor_kind` is `operator`. Internal (no runtime role executes it).
 - `lock_account(account_org_id, actor_label, reason)` and `unlock_account(account_org_id,
-actor_label, reason)`: executable by the owner only, as `set_global_kill_switch` (no operator
+actor_label, reason)`: (both through the internal `set_account_lock`) executable by the owner only, as `set_global_kill_switch` (no operator
   role exists yet); READ COMMITTED only. The account is the org named **and every org directly
   under it** (`parent_org_id`), taken in `id` order. An unknown org is refused. In one transaction,
   per org: `lock_account` writes an `on` row of the operator unless the org is already locked —
@@ -493,8 +493,7 @@ actor_label, reason)`: executable by the owner only, as `set_global_kill_switch`
   a key; another tenant's user is unaffected; unlock writes `off` only for locked orgs and the
   user can switch again; the tenant reads no operator row, and neither reason nor label through
   `kill_switch_state` or `set_kill_switch`; `kill_switch_state` of another org is refused and of
-  an org after unlock says `off` with the unlock's time; dispatch of a locked org is stopped
-  (`LRW01` at the attempt insert) and another tenant's is not; `auth_events` has one row per
+  an org after unlock says `off` with the unlock's time; a locked org is covered (`kill_switch_covers` says `org`, which is what stops dispatch and proposals, §5.2 case 5) and another tenant is not; `auth_events` has one row per
   written switch row; a lock under REPEATABLE READ is refused.
 
 **0043 — what reads the lock (#516).**
