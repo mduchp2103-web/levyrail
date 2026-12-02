@@ -94,7 +94,8 @@ function world(sessions: ReturnType<typeof session>[]) {
   let signedIn = 0;
   const fetchImpl = (url: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? "GET";
-    const path = url.toString();
+    const path =
+      typeof url === "string" ? url : url instanceof URL ? url.pathname + url.search : url.url;
     const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     calls.push({ method, path, body });
     const who = sessions[signedIn] ?? sessions[0];
@@ -155,6 +156,11 @@ function world(sessions: ReturnType<typeof session>[]) {
     },
   };
 }
+/** Everything a Storage holds, as plain data. */
+const storage = (s: Storage) =>
+  Object.fromEntries(
+    Array.from({ length: s.length }, (_, i) => s.key(i) ?? "").map((k) => [k, s.getItem(k)]),
+  );
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 const A = session("u-a", "org-a", "anna@a.example");
 const B = session("u-b", "org-b", "ben@b.example");
@@ -180,8 +186,8 @@ describe("first run: magic link → workspace → key → first action → recei
     fireEvent.click(screen.getByRole("button", { name: "Create the key for sample-agent" }));
     expect((await screen.findByTestId("new-key")).textContent).toBe(KEY_SECRET);
     expect(screen.getByTestId("script").textContent).toContain("/v1/actions");
-    expect(JSON.stringify({ ...window.localStorage })).not.toContain(KEY_SECRET);
-    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(KEY_SECRET);
+    expect(JSON.stringify(storage(window.localStorage))).not.toContain(KEY_SECRET);
+    expect(JSON.stringify(storage(window.sessionStorage))).not.toContain(KEY_SECRET);
     expect(w.calls.filter((c) => c.method === "POST" && c.path === "/v1/api-keys")).toHaveLength(1);
 
     // The customer's agent proposes; the page only watches.
