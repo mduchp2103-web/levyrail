@@ -109,6 +109,21 @@ export function createFakeClient(): ApiClient {
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
+    [
+      "GET",
+      /^\/v1\/policy$/,
+      () =>
+        Promise.resolve({
+          version: 1,
+          document_hash: "0".repeat(64),
+          created_at: "2026-12-01T10:00:00.000Z",
+          document: {
+            schema: "levyrail.policy.v1",
+            default: "REQUIRE_APPROVAL",
+            rules: [{ id: "no-payments", effect: "DENY", when: { action_type: ["payment.*"] } }],
+          },
+        }),
+    ],
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
   ];
