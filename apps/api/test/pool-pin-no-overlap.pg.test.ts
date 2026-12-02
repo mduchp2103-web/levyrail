@@ -42,6 +42,15 @@ describePg("the pools pin the session without overlapping queries (#572)", () =>
       email: { provider: "fake" },
       humanCheck: { kind: "fake" },
     });
+    // Independent review (opus): a pin that was started but not awaited would pass the checks
+    // below on pg 8 (it queues). At the moment a connection is handed out it must be idle: nothing
+    // active, nothing queued.
+    const handedOut: boolean[] = [];
+    for (const pool of [app, auth])
+      pool.on("acquire", (c) => {
+        const internals = c as unknown as { activeQuery: unknown; _queryQueue: unknown[] };
+        handedOut.push(internals.activeQuery == null && internals._queryQueue.length === 0);
+      });
     try {
       // The very first statement of each pool, and several at once: each needs its own connection.
       for (const pool of [app, auth]) {
@@ -54,6 +63,8 @@ describePg("the pools pin the session without overlapping queries (#572)", () =>
         );
         for (const a of answers) expect(a.rows[0]).toEqual({ d: "ISO, MDY", t: "UTC" });
       }
+      expect(handedOut.length).toBeGreaterThanOrEqual(8);
+      expect(handedOut.every(Boolean)).toBe(true);
       await new Promise((r) => setTimeout(r, 100)); // emitWarning is asynchronous
       expect(warnings.filter((w) => /already executing a query/.test(w))).toEqual([]);
     } finally {

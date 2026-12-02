@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import type { Db } from "@levyrail/db";
+import { type Db, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -83,24 +83,8 @@ export function startupDiagnostic(e: unknown): string {
 }
 
 /**
- * Session settings every pool pins (issue #374). node-postgres reads a `timestamptz` correctly
- * only from ISO text, and `TimeZone` changes the text of every `::text` of a time. A database or
- * role that sets something else (`ALTER DATABASE … SET`, another provider's default) must not
- * make the API answer 500, so each new connection sets these itself. Done by the pool's own
- * `onConnect`, which the pool waits for before it hands the connection to the first caller (issue
- * #572: a query left running there overlaps the caller's, which node-postgres 9 removes). Not a
- * start-up option: a connection pooler in front of the database may refuse unknown start-up
- * parameters, and a URL's own `options` would win over ours. A failure fails that connection and
- * reaches the caller; it is never an unhandled rejection.
- */
-const pinConnection = async (client: pg.ClientBase): Promise<void> => {
-  await client.query("set DateStyle = 'ISO, MDY'; set TimeZone = 'UTC'");
-};
-// pg-pool awaits what `onConnect` returns; the typings still say `void`.
-const pinSession = { onConnect: pinConnection as unknown as (client: pg.ClientBase) => void };
-
-/**
- * The bounded pool. An idle connection that fails (database restart, failover) emits `error` on
+ * The bounded pool; every connection pins the session settings before it is handed out
+ * (`createPinnedPool`, issues #374 and #572). An idle connection that fails (database restart, failover) emits `error` on
  * the pool; without a listener Node treats that as an uncaught exception, prints the client
  * object and exits. Here it is one fixed line and the pool replaces the connection.
  */
@@ -110,7 +94,7 @@ export function createPool(
     console.error(line);
   },
 ): pg.Pool {
-  const pool = new pg.Pool({
+  const pool = createPinnedPool({
     connectionString: config.databaseUrl,
     max: config.poolMax,
     // The request budget only answers the client. These end the work in the database too, so a
@@ -118,7 +102,6 @@ export function createPool(
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
-    ...pinSession,
   });
   pool.on("error", (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
@@ -140,7 +123,7 @@ export function createAuthPool(
     console.error(line);
   },
 ): pg.Pool {
-  const pool = new pg.Pool({
+  const pool = createPinnedPool({
     connectionString: auth.authDatabaseUrl ?? config.databaseUrl,
     // Tells the sign-in connections from the tenant pool's in pg_stat_activity.
     application_name: "levyrail-api-auth",
@@ -150,7 +133,6 @@ export function createAuthPool(
     idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
     // Development only: one URL, the role is taken per connection before any query runs.
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
-    ...pinSession,
   });
   pool.on("error", (e: unknown) => {
     log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
