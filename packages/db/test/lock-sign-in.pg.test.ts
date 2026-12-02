@@ -123,11 +123,20 @@ describePg("the account lock at sign-in and at credential lookup (0043, real Pos
     const token = await link(who.ann.email);
     const sessions = await count(sql`sessions`);
     const signedIn = await count(sql`auth_events where kind = 'signed_in'`);
+    const lastSignIn = async () =>
+      (
+        await queryRows<{ t: string | null }>(
+          pgx.admin,
+          sql`select last_sign_in_at::text as t from people where email = ${who.ann.email}`,
+        )
+      )[0]?.t;
+    const before = await lastSignIn();
 
     expect(await sqlstate(signIn(token))).toBe(ACCOUNT_LOCKED);
     expect(await sqlstate(signIn(token))).toBe(ACCOUNT_LOCKED); // still LRS02: not "used"
     expect(await count(sql`sessions`)).toBe(sessions);
     expect(await count(sql`auth_events where kind = 'signed_in'`)).toBe(signedIn);
+    expect(await lastSignIn()).toBe(before);
     expect(
       await count(sql`magic_link_tokens where token_hash = ${token} and consumed_at is null`),
     ).toBe(1);

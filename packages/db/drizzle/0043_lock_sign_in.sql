@@ -2,6 +2,9 @@
 -- what reads the account lock of 0042.
 -- * sign_in_with_magic_link (otherwise as 0035) raises LRS02 (account_locked) for a known person
 --   whose org is locked. A new address has no org yet and cannot be locked.
+--   The check takes no switch lock: a lock committed just after it does not stop this sign-in,
+--   so "a locked org never has a new session" is NOT promised; every key and session lookup
+--   reads the lock again, and that is what refuses the request.
 -- * find_api_key returns `locked` (org_locked of the key's org), so a key lookup stays one call.
 --   The return type changes, so it is dropped and created again with the same signature and the
 --   same grant; it now pins pg_temp last as well.
