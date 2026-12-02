@@ -24,6 +24,7 @@ const {
   loadApiConfig,
   main,
 } = await import("../src/main.js");
+const { loadAuthConfig } = await import("../src/auth/config.js");
 
 const URL_ = "postgres://runtime:pw-canary-77@127.0.0.1:1/none";
 const AUTH_URL = "postgres://auth_runtime:pw-canary-78@127.0.0.1:1/none";
@@ -78,6 +79,51 @@ describe("the idle-in-transaction limit of the API pools (#458)", () => {
         expect(idle).toBeGreaterThan(0);
         expect(idle).toBeLessThanOrEqual(15_000);
       }
+  });
+});
+
+// Independent review of #617: node-postgres merges the parsed URL over the pool's settings.
+describe("a connection URL may not replace the pools' limits (#458)", () => {
+  const LIMITS = ["statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout"];
+  const deployed = {
+    LEVYRAIL_SESSION_SECRET: "session-canary-".padEnd(40, "s"),
+    LEVYRAIL_IP_HASH_KEY: "iphash-canary-".padEnd(40, "i"),
+    LEVYRAIL_TRUSTED_PROXY_HOPS: "1",
+    LEVYRAIL_APP_ORIGIN: "https://app.example.com",
+    LEVYRAIL_EMAIL_PROVIDER: "fake",
+    LEVYRAIL_HUMAN_CHECK: "fake",
+  };
+
+  it("DATABASE_URL with one of them refuses the start, naming the variable and never the value", () => {
+    for (const name of LIMITS)
+      for (const url of [`${URL_}?${name}=120000`, `${URL_}?sslmode=require&${name}=77`])
+        expect(() => loadApiConfig({ ...good, DATABASE_URL: url })).toThrow(
+          /^DATABASE_URL must not set [a-z_, ]+$/,
+        );
+    expect(() => loadApiConfig({ ...good, DATABASE_URL: `${URL_}?lock_timeout=120000` })).toThrow(
+      ApiConfigError,
+    );
+  });
+
+  it("DATABASE_URL_AUTH with one of them refuses the start too", () => {
+    for (const name of LIMITS)
+      expect(() =>
+        loadAuthConfig(
+          { ...deployed, DATABASE_URL_AUTH: `${AUTH_URL}?${name}=120000` },
+          "staging",
+          URL_,
+        ),
+      ).toThrow(/^DATABASE_URL_AUTH must not set [a-z_, ]+$/);
+    // the same settings with a plain URL start
+    expect(
+      loadAuthConfig({ ...deployed, DATABASE_URL_AUTH: AUTH_URL }, "staging", URL_).signIn
+        ?.authDatabaseUrl,
+    ).toBe(AUTH_URL);
+  });
+
+  it("other parameters stay allowed", () => {
+    const url = `${URL_}?sslmode=require&application_name=x`;
+    expect(loadApiConfig({ ...good, DATABASE_URL: url }).databaseUrl).toBe(url);
   });
 });
 

@@ -1,11 +1,16 @@
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import { type Db, createPinnedPool } from "@levyrail/db";
+import { type Db, KILL_SWITCH_WAIT_MS, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { createApp } from "./app.js";
-import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
+import {
+  AuthConfigError,
+  type SignInConfig,
+  loadAuthConfig,
+  urlSetsPoolLimit,
+} from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
@@ -68,6 +73,11 @@ export function loadApiConfig(env: Env): ApiConfig {
   const databaseUrl = env.DATABASE_URL;
   if (databaseUrl === undefined || databaseUrl === "")
     throw new ApiConfigError("DATABASE_URL is required");
+  // The pools send these limits themselves; a URL parameter of the same name would win (#458).
+  if (urlSetsPoolLimit(databaseUrl))
+    throw new ApiConfigError(
+      "DATABASE_URL must not set statement_timeout, lock_timeout or idle_in_transaction_session_timeout",
+    );
   const apiKeyPepper = env.LEVYRAIL_API_KEY_PEPPER;
   // Spec LEV-005 §1.4: 32 random bytes, base64. Length as text is not enough ("   …" passes it).
   if (
@@ -87,7 +97,15 @@ export function loadApiConfig(env: Env): ApiConfig {
     costCurrency,
     requestTimeoutMs: integer(env, "LEVYRAIL_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000),
     // At most the runtime roles' `transaction_timeout` (60 s): the database ends the setter there.
-    killSwitchWaitMs: integer(env, "LEVYRAIL_KILL_SWITCH_WAIT_MS", 20_000, 500, 60_000),
+    // A wait below the roles' idle limit (15 s) is accepted: the setter then may not outlast an
+    // idle holder and the person sends the request again (spec §5.1; issue #542 item 2).
+    killSwitchWaitMs: integer(
+      env,
+      "LEVYRAIL_KILL_SWITCH_WAIT_MS",
+      KILL_SWITCH_WAIT_MS,
+      500,
+      60_000,
+    ),
   };
 }
 

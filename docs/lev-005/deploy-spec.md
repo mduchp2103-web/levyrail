@@ -208,6 +208,9 @@ runbook records SHA, date and result for each:
    than the roles' 15 s** (issue #458; `IDLE_IN_TRANSACTION_MAX_MS` in `apps/api/src/main.ts`, compared
    with the job's value by `infra/test/api-idle-limit.test.ts`), so 15 s is the longest an idle
    transaction of the API or the worker lives and `transaction_timeout = 60s` is the ceiling of both.
+   A connection URL that carries `statement_timeout`, `lock_timeout` or
+   `idle_in_transaction_session_timeout` as a parameter would replace the pool's value: the API
+   refuses to start on such a `DATABASE_URL` or `DATABASE_URL_AUTH`.
 2. **RLS with two tenants** on the deployed database through the runtime role (smoke derived from
    `tests/critical`, throwaway orgs removed after).
 3. **PITR restore drill** + `verify-restore.sh`, with the measured time.
