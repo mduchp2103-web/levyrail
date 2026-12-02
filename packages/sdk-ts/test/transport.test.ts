@@ -264,7 +264,13 @@ describe("what comes back", () => {
   });
 
   it("keeps a code it has never heard of, and reads a problem with no extras", async () => {
-    const bare = json({ type: "t", status: 400, code: "validation_failed", retryable: false }, 400);
+    const bare = json(
+      { type: "t", status: 400, code: "validation_failed", retryable: false },
+      400,
+      {
+        "Content-Type": "application/problem+json; charset=utf-8",
+      },
+    );
     const { transport } = setup([
       problem(409, "brand_new_code", false),
       bare,
@@ -380,11 +386,15 @@ describe("a request that may have been done is never called a failure", () => {
       gw(404),
       problem(500, "internal", false),
       problem(409, "conflict", false),
+      problem(502, "cms_unavailable", true),
+      problem(503, "kill_switch_busy", true),
+      problem(500, "internal", false),
     ]);
     const flags = [];
-    for (const call of [create, get, create, create, create])
+    for (const call of [create, get, create, create, create, create, create, get])
       flags.push((await err(transport.send(call))).outcomeUnknown);
-    expect(flags).toEqual([true, false, false, false, false]);
+    // a 5xx of the API that does not say "nothing was written" may have been committed (review 1)
+    expect(flags).toEqual([true, false, false, true, false, false, false, false]);
   });
 
   it("keeps it unknown after an earlier attempt that got no answer, whatever this one is answered", async () => {
@@ -477,5 +487,170 @@ describe("a request is never sent to a place the caller did not name", () => {
     const { transport, seen } = setup([opaque, json({})]);
     const e = await err(transport.send(get));
     expect([e.code, e.status, seen.length]).toEqual(["unexpected_redirect", 0, 1]);
+  });
+});
+
+describe("review: what is the API's own answer, and what is not", () => {
+  it("takes a JSON body with a `code` for a problem only when it is a problem document", async () => {
+    const asJson = (status: number) =>
+      json({ code: "origin_timeout", retryable: true, message: "x" }, status);
+    const { transport } = setup([asJson(504), asJson(504), asJson(409)]);
+    const rows = [];
+    for (const call of [create, get, create]) {
+      const e = await err(transport.send(call));
+      rows.push([e.code, e.retryable, e.outcomeUnknown]);
+    }
+    // a proxy's JSON is not the API: no problem code, no trusted `retryable`, a change of state may be done
+    expect(rows).toEqual([
+      ["unknown", false, true],
+      ["unknown", false, false],
+      ["unknown", false, false],
+    ]);
+    const { transport: t } = setup([asJson(504)]);
+    const r = await t.attempt(t.prepare(create));
+    expect(!r.ok && r.failure).toEqual({ kind: "http", status: 504 });
+  });
+
+  it("reads the problem content type in any case and with parameters, and nothing that only starts with it", async () => {
+    const ct = (value: string) =>
+      json({ code: "c", retryable: false }, 409, { "Content-Type": value });
+    const { transport } = setup([
+      ct("Application/Problem+JSON"),
+      ct("application/problem+json;charset=utf-8"),
+      ct("application/problem+jsonp"),
+      ct("text/application/problem+json"),
+    ]);
+    const codes = [];
+    for (let i = 0; i < 4; i++) codes.push((await err(transport.send(get))).code);
+    expect(codes).toEqual(["c", "c", "unknown", "unknown"]);
+  });
+
+  it("does not read an empty 200, 201 or 202 as an answer; only a 204 is empty", async () => {
+    const { transport } = setup([
+      new Response("", { status: 200 }),
+      new Response("", { status: 201 }),
+      new Response("", { status: 202 }),
+      new Response(null, { status: 204 }),
+    ]);
+    const rows = [];
+    for (let i = 0; i < 3; i++) {
+      const e = await err(transport.send(create));
+      rows.push([e.code, e.status, e.outcomeUnknown]);
+    }
+    expect(rows).toEqual([
+      ["invalid_response", 200, true],
+      ["invalid_response", 201, true],
+      ["invalid_response", 202, true],
+    ]);
+    expect(await transport.send(create)).toBeUndefined();
+  });
+});
+
+describe("review: an answer is not buffered past the limit", () => {
+  /** A body with no declared length that never ends: counts what was pulled and whether it was cancelled. */
+  function endless() {
+    const state = { pulled: 0, cancelled: false };
+    const chunk = new TextEncoder().encode("x".repeat(65_536));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        state.pulled += chunk.byteLength;
+        if (state.pulled > 64 * 1_048_576) throw new Error("read without end");
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    return { state, response: (status: number) => new Response(body, { status }) };
+  }
+
+  it("stops reading a chunked body at 1 MiB and cancels it", async () => {
+    const { state, response } = endless();
+    const { transport } = setup([response(200)]);
+    const e = await err(transport.send(create));
+    expect([e.code, e.status, e.outcomeUnknown]).toEqual(["invalid_response", 200, true]);
+    expect(state.cancelled).toBe(true);
+    expect(state.pulled).toBeLessThan(4 * 1_048_576); // a few chunks past the limit, not the stream
+  });
+
+  it("counts bytes, so a multi-byte body over the limit is refused, and reads one under it", async () => {
+    const wide = JSON.stringify({ f: "é".repeat(524_288) }); // 2 bytes a character
+    expect(wide.length).toBeLessThan(1_048_576); // fewer characters than the limit, more bytes
+    const { transport } = setup([
+      new Response(wide, { status: 200 }),
+      new Response(JSON.stringify({ f: "é".repeat(500_000) }), { status: 200 }),
+    ]);
+    expect((await err(transport.send(get))).code).toBe("invalid_response");
+    expect(await transport.send(get)).toMatchObject({ f: expect.any(String) as string });
+  });
+
+  it("reads a body that arrives in pieces, with a character split between two of them", async () => {
+    const bytes = new TextEncoder().encode('{"f":"é"}');
+    const cut = bytes.indexOf(0xc3) + 1; // between the two bytes of é
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(bytes.slice(0, cut));
+        c.enqueue(bytes.slice(cut));
+        c.close();
+      },
+    });
+    const { transport } = setup([new Response(body, { status: 200 })]);
+    expect(await transport.send(get)).toEqual({ f: "é" });
+  });
+
+  it("times out while the body is being read, and says so", async () => {
+    // a fake fetch that honours the signal in the body, as a real one does
+    const transport = createTransport({
+      apiKey: KEY,
+      timeoutMs: 5,
+      fetch: (_url, init) =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(c) {
+                init?.signal?.addEventListener("abort", () => {
+                  c.error(new DOMException("aborted", "AbortError"));
+                });
+              },
+            }),
+            { status: 200 },
+          ),
+        ),
+    });
+    const e = (await err(transport.send(create))) as unknown as LevyrailNetworkError;
+    expect([e.name, e.timedOut, e.outcomeUnknown]).toEqual(["LevyrailNetworkError", true, true]);
+  });
+});
+
+describe("review: nits", () => {
+  it("refuses a base address with an empty `?` or `#`, which would swallow every path", () => {
+    for (const bad of [
+      "https://api.example.test/#",
+      "https://api.example.test/?",
+      "https://api.example.test?",
+    ])
+      expect(() => checkBaseUrl(bad), bad).toThrow(TypeError);
+  });
+
+  it("refuses a path that does not start with a single /, so it never names another host", () => {
+    const { transport, seen } = setup([]);
+    for (const path of ["@evil.test/x", "v1/x", "", "//evil.test/x", ".evil.test"])
+      expect(() => transport.prepare({ method: "GET", path }), path).toThrow(TypeError);
+    expect(seen).toHaveLength(0);
+    expect(() => transport.prepare({ method: "GET", path: "/" })).not.toThrow();
+  });
+
+  it("keeps the key out of what is prepared, and adds it only to the request", async () => {
+    const { transport, seen } = setup([json({})]);
+    const prepared = transport.prepare(get);
+    expect(JSON.stringify(prepared)).not.toContain("lr_test_");
+    await transport.attempt(prepared);
+    expect(seen[0]?.headers.Authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  it("leaves out a query number that is not finite", async () => {
+    const { transport, seen } = setup([json({})]);
+    await transport.send({ ...get, query: { a: NaN, b: Infinity, c: -Infinity, d: 0, e: -1 } });
+    expect(seen[0]?.url).toBe("https://api.example.test/v1/usage?d=0&e=-1");
   });
 });

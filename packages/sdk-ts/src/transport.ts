@@ -7,6 +7,11 @@
  * http to this computer), a redirect is refused and never followed, an id that is not a UUID never
  * reaches a path, and a request that changes state whose answer is lost or is not the API's own is
  * marked `outcomeUnknown`, never "failed". Nothing here puts the key in an error.
+ *
+ * `outcomeUnknown` (hard rule 5) is set for a request that changes state when: no answer came; the
+ * answer is not the API's own (no `application/problem+json`: a proxy, a gateway); a 2xx cannot be
+ * read; or the API answered 5xx with a code that does not say "nothing was written" (spec §1.7,
+ * §1.8: only `cms_unavailable` and `kill_switch_busy` do). A 4xx problem is a refusal.
  */
 import { LevyrailError, LevyrailNetworkError, type FieldError } from "./errors.js";
 import { parseRetryAfter, type Failure } from "./retry.js";
@@ -76,9 +81,12 @@ const DEFAULT_BASE_URL = "https://api.levyrail.com";
 const KEY_PATTERN = /^[\x21-\x7E]+$/;
 const IDEMPOTENCY_KEY_PATTERN = /^[\x20-\x7E]{1,255}$/;
 /** An answer larger than this is not read: an API answer is far smaller (spec §1.9: 512 KiB bodies). */
-const MAX_ANSWER_CHARS = 1_048_576;
+const MAX_ANSWER_BYTES = 1_048_576;
 /** A timer longer than a day is no timer: `setTimeout` fires at once for a delay past 2^31 ms. */
 const MAX_TIMER_MS = 86_400_000;
+/** 5xx problem codes of the spec that say nothing was written (§1.7 `cms_unavailable`, §1.8). */
+const NOTHING_WRITTEN = new Set(["cms_unavailable", "kill_switch_busy"]);
+const PROBLEM_JSON = /^application\/problem\+json(?:\s*;|$)/i;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -112,11 +120,37 @@ export function checkBaseUrl(value: string): string {
   }
   const safe =
     url.protocol === "https:" || (url.protocol === "http:" && LOCAL_HOSTS.has(url.hostname));
-  if (!safe || url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
+  // (a bare `?` or `#` leaves `search` and `hash` empty, and would swallow every path after it)
+  if (
+    !safe ||
+    url.username !== "" ||
+    url.password !== "" ||
+    value.includes("?") ||
+    value.includes("#")
+  )
     throw new TypeError(
       "baseUrl must be an https address (or http to localhost) with no user name, query or fragment",
     );
   return value.replace(/\/+$/, "");
+}
+
+/** The text of an answer, or `undefined` once it is over the limit (the rest is never read). */
+async function readLimited(res: Response): Promise<string | undefined> {
+  if (res.body === null) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > MAX_ANSWER_BYTES) {
+      void reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
 }
 
 /** A path carries an id only if it is a UUID: `..`, `a/b` and `?x=1` never leave it. */
@@ -138,20 +172,21 @@ export function createTransport(options: TransportOptions) {
 
   /** Checks a call and builds the request, once: nothing is sent if anything in it is wrong. */
   function prepare(call: Call): Prepared {
+    // A path starts with one `/`: `@host/x` after the base address would name another host.
+    if (!/^\/(?!\/)/.test(call.path)) throw new TypeError("a path starts with a single /");
     const path = call.id === undefined ? call.path : call.path.replace("{id}", checkId(call.id));
     const key = call.creates === true ? (call.options?.idempotencyKey ?? newKey()) : undefined;
     if (key !== undefined && !IDEMPOTENCY_KEY_PATTERN.test(key))
       throw new TypeError("idempotencyKey must be 1 to 255 printable ASCII characters");
     const query = Object.entries(call.query ?? {})
       .filter(
-        (e): e is [string, string | number] => typeof e[1] === "string" || typeof e[1] === "number",
+        (e): e is [string, string | number] =>
+          typeof e[1] === "string" || (typeof e[1] === "number" && Number.isFinite(e[1])),
       )
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
       .join("&");
-    const headers: Record<string, string> = {
-      Authorization: `Bearer ${options.apiKey}`,
-      Accept: "application/json",
-    };
+    // (no `Authorization` here: a `Prepared` is a thing a caller may log, the key must not be in it)
+    const headers: Record<string, string> = { Accept: "application/json" };
     if (call.body !== undefined) headers["Content-Type"] = "application/json";
     // An RFC 9651 string: a quote and a backslash inside are escaped with a backslash.
     if (key !== undefined) headers["Idempotency-Key"] = `"${key.replace(/[\\"]/g, "\\$&")}"`;
@@ -182,12 +217,11 @@ export function createTransport(options: TransportOptions) {
       controller.abort();
     }, timeoutMs);
     let res: Response;
-    let text = "";
-    let tooBig = false;
+    let text: string | undefined;
     try {
       res = await doFetch(req.url, {
         method: req.method,
-        headers: req.headers,
+        headers: { ...req.headers, Authorization: `Bearer ${options.apiKey}` },
         signal: controller.signal,
         // The API never redirects. A redirect would send the same request, and the key, to a place
         // the caller did not name, so it is refused, not followed.
@@ -195,14 +229,10 @@ export function createTransport(options: TransportOptions) {
         ...(req.body === undefined ? {} : { body: req.body }),
       });
       if (!isRedirect(res)) {
+        // Not read past the limit, whatever the answer declares: a gateway may stream without end.
         const declared = Number(res.headers.get("Content-Length") ?? "0");
-        if (declared > MAX_ANSWER_CHARS) {
-          void res.body?.cancel();
-          tooBig = true;
-        } else {
-          text = await res.text();
-          tooBig = text.length > MAX_ANSWER_CHARS;
-        }
+        if (declared > MAX_ANSWER_BYTES) void res.body?.cancel();
+        else text = await readLimited(res);
       }
     } catch {
       // Any request that changes state may have been done, key or not (hard rule 5).
@@ -253,7 +283,7 @@ export function createTransport(options: TransportOptions) {
           ...known(unreadable),
         }),
       );
-    if (tooBig) return invalid();
+    if (text === undefined) return invalid(); // over the limit
 
     let json: unknown;
     let parsed = true;
@@ -263,8 +293,12 @@ export function createTransport(options: TransportOptions) {
       parsed = false;
     }
     // A 2xx is the answer, whatever it says: a 202 or an `UNKNOWN` outcome is a value to read, never
-    // an error to retry (spec §1.8). One that is not JSON is not an answer to rely on.
-    if (res.ok) return parsed ? { ok: true, value: json as T } : invalid();
+    // an error to retry (spec §1.8). One that is not JSON is not an answer to rely on, and an empty
+    // one is only a 204 (a proxy that cut a 200 short leaves nothing to rely on either).
+    if (res.ok)
+      return parsed && (text !== "" || res.status === 204)
+        ? { ok: true, value: json as T }
+        : invalid();
 
     const asked = parseRetryAfter(res.headers.get("Retry-After"), now());
     const retryAfterSeconds = asked !== undefined && "seconds" in asked ? asked.seconds : undefined;
@@ -272,18 +306,25 @@ export function createTransport(options: TransportOptions) {
     const unreadableAfter =
       asked !== undefined && "unreadable" in asked ? { retryAfterUnreadable: true } : {};
 
-    if (isRecord(json) && typeof json.code === "string") {
-      // The API itself refused: that is a refusal, never an unknown outcome.
+    // Only a problem document is the API's own word (a proxy may answer JSON with a `code` too).
+    if (
+      PROBLEM_JSON.test(res.headers.get("Content-Type") ?? "") &&
+      isRecord(json) &&
+      typeof json.code === "string"
+    ) {
+      // A 4xx is a refusal. A 5xx of the API is one only where the spec says nothing was written;
+      // the commit may have happened before the failure (hard rule 5).
       const retryable = json.retryable === true;
       const errors = fieldErrors(json.errors);
+      const maybeDone = changesState && res.status >= 500 && !NOTHING_WRITTEN.has(json.code);
       return fail(
         { kind: "problem", retryable, ...after, ...unreadableAfter },
-        false,
+        maybeDone,
         new LevyrailError({
           status: res.status,
           code: json.code,
           retryable,
-          ...known(false),
+          ...known(maybeDone),
           ...(typeof json.title === "string" ? { title: json.title } : {}),
           ...(typeof json.detail === "string" ? { detail: json.detail } : {}),
           ...(typeof json.remediation === "string" ? { remediation: json.remediation } : {}),
