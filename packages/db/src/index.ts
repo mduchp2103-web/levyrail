@@ -17,3 +17,4 @@ export * from "./verify/index.js";
 export * from "./health.js";
 export * from "./auth/index.js";
 export * from "./session-settings.js";
+export * from "./role-guard.js";

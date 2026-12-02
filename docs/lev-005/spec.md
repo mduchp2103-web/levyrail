@@ -63,8 +63,22 @@ superuser, not BYPASSRLS, not the table owner or a member of it or of a privileg
   When `DATABASE_URL_AUTH` is set the auth pool's login gets the same tests; when it
   is not, the auth pool shares the login already checked. In `development` the check does not run
   (the tests and the local database use a superuser). It does not replace `rls-smoke` (release
-  check 2), which also checks grants and policies. The worker half (`apps/worker`, C1) is the
-  same tests on its pool; the function may move to `packages/db` when C1 takes it.
+  check 2), which also checks grants and policies.
+- **The worker refuses it too (issue #514, C1).** The same four tests, on a connection of its own with the worker's `DATABASE_URL`, as
+  `assertRuntimeLogin` of `packages/db` (the API keeps its copy until C2 moves it to this one). In
+  `staging` and `production`, `main()` asks after the configuration is read and **before the
+  first claim and the first heartbeat**. A privileged login ends the process with code 1 and the
+  same fixed message (no host, user name, password or URL), the pool closed. If the test
+  **cannot run** (database away, no answer within 3 s) the worker stays up but claims no job and
+  writes no heartbeat (so `/ready` of the API reports the worker as missing); it logs one fixed
+  line and asks again every 5 s; a later answer "privileged" ends the process the same way.
+  The question is asked on a connection of its own, opened for one answer and closed at once (connect and answer bounded by the same 3 s), never on the worker's pool: a database that accepts and never speaks leaves no connection waiting, and `SIGTERM` during the wait ends the worker at once (a signal that arrives while one question is open waits for that answer, at most 3 s). In `development` there is no test.
+  Tests: `apps/worker/test/role-guard.pg.test.ts` (real roles: superuser, BYPASSRLS, table
+  owner, member of the owner with and without INHERIT, member of a superuser or BYPASSRLS role,
+  a URL that sets such a role — each refused, no heartbeat, pool closed; the runtime login runs
+  and two tenants stay separate; a superuser runs in `development`),
+  `apps/worker/test/role-guard.test.ts` (retry, one log line, stop while waiting) and
+  `packages/db/test/role-guard.test.ts` (only a plain `false` in every column passes).
   Tests (`apps/api/test/role-guard.pg.test.ts`, real PostgreSQL, roles created with `CREATE ROLE`
   in the test database): in `production` a superuser login, a BYPASSRLS login, the owner login and
   a login that is a member of the owner (also without INHERIT), a login that is a member of a

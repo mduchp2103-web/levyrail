@@ -1,11 +1,16 @@
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import { type Db, createPinnedPool } from "@levyrail/db";
+import { type Db, KILL_SWITCH_WAIT_MS, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { createApp } from "./app.js";
-import { AuthConfigError, type SignInConfig, loadAuthConfig } from "./auth/config.js";
+import {
+  AuthConfigError,
+  type SignInConfig,
+  loadAuthConfig,
+  urlSetsPoolLimit,
+} from "./auth/config.js";
 import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/email-sender.js";
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
@@ -27,7 +32,27 @@ export interface ApiConfig {
   readonly costCurrency: string;
   /** Budget of one request, ms. The same value ends its statements in the database. */
   readonly requestTimeoutMs: number;
+  /**
+   * `LEVYRAIL_KILL_SWITCH_WAIT_MS` (docs/lev-012/spec.md §5.1, default 20 000): the most a kill
+   * switch setter waits for its locks. The route still holds it under the request budget.
+   */
+  readonly killSwitchWaitMs: number;
 }
+
+/**
+ * The idle-in-transaction limit of the runtime login roles (15 s: `RUNTIME_LIMITS` of the release
+ * job, issue #435; infra/test compares the two). A value sent at connect time replaces the role's
+ * default, so the pools never send a longer one (issue #458): a transaction left idle holds the
+ * lock a kill switch setter waits on.
+ */
+export const IDLE_IN_TRANSACTION_MAX_MS = 15_000;
+
+/**
+ * What both pools send: 2 x the request budget, at most the roles' limit. Always sent, so a login
+ * without the role default (development, tests) is limited too.
+ */
+const idleInTransactionMs = (config: ApiConfig): number =>
+  Math.min(2 * config.requestTimeoutMs, IDLE_IN_TRANSACTION_MAX_MS);
 
 function integer(env: Env, name: string, fallback: number, min: number, max: number): number {
   const raw = env[name];
@@ -48,6 +73,11 @@ export function loadApiConfig(env: Env): ApiConfig {
   const databaseUrl = env.DATABASE_URL;
   if (databaseUrl === undefined || databaseUrl === "")
     throw new ApiConfigError("DATABASE_URL is required");
+  // The pools send these limits themselves; a URL parameter of the same name would win (#458).
+  if (urlSetsPoolLimit(databaseUrl))
+    throw new ApiConfigError(
+      "DATABASE_URL must not set statement_timeout, lock_timeout or idle_in_transaction_session_timeout",
+    );
   const apiKeyPepper = env.LEVYRAIL_API_KEY_PEPPER;
   // Spec LEV-005 §1.4: 32 random bytes, base64. Length as text is not enough ("   …" passes it).
   if (
@@ -66,6 +96,16 @@ export function loadApiConfig(env: Env): ApiConfig {
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
     requestTimeoutMs: integer(env, "LEVYRAIL_REQUEST_TIMEOUT_MS", 10_000, 1_000, 60_000),
+    // At most the runtime roles' `transaction_timeout` (60 s): the database ends the setter there.
+    // A wait below the roles' idle limit (15 s) is accepted: the setter then may not outlast an
+    // idle holder and the person sends the request again (spec §5.1; issue #542 item 2).
+    killSwitchWaitMs: integer(
+      env,
+      "LEVYRAIL_KILL_SWITCH_WAIT_MS",
+      KILL_SWITCH_WAIT_MS,
+      500,
+      60_000,
+    ),
   };
 }
 
@@ -101,7 +141,7 @@ export function createPool(
     // request that ran out of time (a lock, a slow plan) gives its connection back.
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
-    idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
+    idle_in_transaction_session_timeout: idleInTransactionMs(config),
   });
   pool.on("error", (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
@@ -130,7 +170,7 @@ export function createAuthPool(
     max: 3,
     statement_timeout: config.requestTimeoutMs,
     lock_timeout: config.requestTimeoutMs,
-    idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
+    idle_in_transaction_session_timeout: idleInTransactionMs(config),
     // Development only: one URL, the role is taken per connection before any query runs.
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
   });
@@ -232,6 +272,7 @@ export async function main(
     apiKey: { pepper: config.apiKeyPepper },
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
+    killSwitchWaitMs: config.killSwitchWaitMs,
     logger,
     rateLimit: {
       ipHashKey: auth.ipHashKey,
