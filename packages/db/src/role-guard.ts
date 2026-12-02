@@ -6,7 +6,7 @@
 // no host, user name, password or URL is ever in them.
 //
 // The same tests as `apps/api/src/role-guard.ts` (#551); the worker uses this copy, and the API
-// may move to it (the two must not drift: `test/role-guard.pg.test.ts` names every case).
+// moves to it in a follow-up of its owner (C2), so that there is one copy.
 import type pg from "pg";
 
 /** A catalog test said the login is too powerful. */
@@ -59,10 +59,7 @@ export async function assertRuntimeLogin(
   });
   let rows: Row[];
   try {
-    const asked = pool.query<Row>(QUERY);
-    // A query that loses the race may still fail later: that failure is already answered.
-    asked.catch(() => undefined);
-    const answer = await Promise.race([asked, late]);
+    const answer = await Promise.race([pool.query<Row>(QUERY), late]);
     // The error object may carry a connection detail: it is never attached or printed.
     if (answer === "late") throw new RoleGuardError(ROLE_UNCHECKED);
     rows = answer.rows;

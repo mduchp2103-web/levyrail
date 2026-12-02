@@ -72,7 +72,7 @@ superuser, not BYPASSRLS, not the table owner or a member of it or of a privileg
   **cannot run** (database away, no answer within 3 s) the worker stays up but claims no job and
   writes no heartbeat (so `/ready` of the API reports the worker as missing); it logs one fixed
   line and asks again every 5 s; a later answer "privileged" ends the process the same way.
-  `SIGTERM` during the wait ends it cleanly. In `development` there is no test.
+  The question is asked on a connection of its own, opened for one answer and closed at once (connect and answer bounded by the same 3 s), never on the worker's pool: a database that accepts and never speaks leaves no connection waiting, and `SIGTERM` during the wait ends the worker at once (a signal that arrives while one question is open waits for that answer, at most 3 s). In `development` there is no test.
   Tests: `apps/worker/test/role-guard.pg.test.ts` (real roles: superuser, BYPASSRLS, table
   owner, member of the owner with and without INHERIT, member of a superuser or BYPASSRLS role,
   a URL that sets such a role — each refused, no heartbeat, pool closed; the runtime login runs

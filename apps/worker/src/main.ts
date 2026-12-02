@@ -6,7 +6,7 @@ import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { runLoop } from "./loop.js";
-import { awaitRuntimeLogin } from "./role-guard.js";
+import { awaitRuntimeLogin, oneShot } from "./role-guard.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -59,7 +59,7 @@ export async function main(
   process.once("SIGINT", onSignal);
   try {
     // Before the first claim and the first heartbeat; stopped while waiting → nothing ran.
-    if (!(await awaitRuntimeLogin(pool, config.env, stop.signal))) return;
+    if (!(await awaitRuntimeLogin(oneShot(url), config.env, stop.signal))) return;
     await runLoop(
       {
         db,

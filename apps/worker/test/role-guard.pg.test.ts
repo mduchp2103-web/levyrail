@@ -4,10 +4,11 @@
 // a heartbeat written; the runtime login (member of `levyrail_app` only) runs. Roles are
 // cluster-wide: each is created with a random suffix and dropped after the test database.
 import { randomBytes } from "node:crypto";
+import { type AddressInfo, type Socket, createServer } from "node:net";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { type Db, ROLE_REFUSED, organizations, withOrg } from "@levyrail/db";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
@@ -84,8 +85,7 @@ describePg("worker: start-up refusal on a privileged database login (real Postgr
       expect(printed).not.toContain(secret);
     // No heartbeat was written, and the pool was closed.
     expect(await heartbeats(id)).toBe(0);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(await sessions(role)).toBe(0);
+    await expect.poll(() => sessions(role), { timeout: 5_000, interval: 50 }).toBe(0);
   };
 
   /** Runs the worker until its first heartbeat is stored, then stops it as the host does. */
@@ -164,6 +164,45 @@ describePg("worker: start-up refusal on a privileged database login (real Postgr
       await pool.end();
     }
   });
+
+  // Independent review (opus) of #514: a database that accepts the connection and never speaks.
+  it("production: SIGTERM while the test cannot run ends the worker at once, with no connection left waiting", async () => {
+    const sockets = new Set<Socket>();
+    const silent = createServer((s) => {
+      sockets.add(s);
+      s.resume(); // a socket nobody reads never sees the other side close
+      s.on("close", () => sockets.delete(s));
+      s.on("error", () => undefined);
+    });
+    await new Promise<void>((r) => {
+      silent.listen(0, "127.0.0.1", r);
+    });
+    const port = (silent.address() as AddressInfo).port;
+    const lines: string[] = [];
+    const error = vi.spyOn(console, "error").mockImplementation((l: string) => void lines.push(l));
+    try {
+      const url = `postgres://someone:${PASSWORD}@127.0.0.1:${String(port)}/nothing`;
+      const running = main(env("production", url, "silent-worker"));
+      // The first try has given up (3 s) and its connection is gone; the worker waits to retry.
+      await expect.poll(() => lines.length, { timeout: 8_000, interval: 50 }).toBe(1);
+      await expect.poll(() => sockets.size, { timeout: 2_000, interval: 20 }).toBe(0);
+      process.emit("SIGTERM");
+      const ended = await Promise.race([
+        running.then(() => "ended"),
+        new Promise((r) => {
+          setTimeout(() => {
+            r("still running");
+          }, 2_000);
+        }),
+      ]);
+      expect(ended).toBe("ended");
+      expect(lines).toEqual(["database role check could not run: no job is claimed until it can"]);
+    } finally {
+      error.mockRestore();
+      for (const s of sockets) s.destroy();
+      await new Promise((r) => silent.close(r));
+    }
+  }, 20_000);
 
   it("development: the same superuser login runs (local databases and tests use one)", async () => {
     const role = await makeRole("super_dev", "superuser");

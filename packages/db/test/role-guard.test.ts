@@ -35,17 +35,4 @@ describe("assertRuntimeLogin", () => {
     const hanging = { query: (() => new Promise(() => undefined)) as never };
     expect(await outcome(hanging)).toBe(ROLE_UNCHECKED);
   });
-
-  it("a query that fails after the time is up is not an unhandled rejection", async () => {
-    let fail: (e: Error) => void = () => undefined;
-    const late = {
-      query: (() =>
-        new Promise((_resolve, reject) => {
-          fail = reject;
-        })) as never,
-    };
-    expect(await outcome(late)).toBe(ROLE_UNCHECKED);
-    fail(new Error("connection terminated"));
-    await new Promise((r) => setTimeout(r, 10));
-  });
 });

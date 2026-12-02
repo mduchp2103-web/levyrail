@@ -1,5 +1,5 @@
 // The worker refuses a privileged database login (issue #514, spec LEV-005 §1.3, hard rule 2).
-import type pg from "pg";
+import pg from "pg";
 import { ROLE_REFUSED, ROLE_UNCHECKED, RoleGuardError, assertRuntimeLogin } from "@levyrail/db";
 import type { RuntimeEnv } from "@levyrail/contracts";
 
@@ -25,6 +25,35 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> =>
     const timer = setTimeout(done, ms);
     signal.addEventListener("abort", done, { once: true });
   });
+
+/**
+ * The question on a connection of its own, opened for one answer and always destroyed: the
+ * worker's pool is not touched before the login is known. Connecting and answering are bounded
+ * by `timeoutMs`, so a database that accepts and never speaks leaves no connection waiting (a
+ * pool without a connect timeout would collect one per try, and closing it would wait for them:
+ * independent review of #514).
+ */
+export function oneShot(url: string, timeoutMs = 3_000): Pick<pg.Pool, "query"> {
+  const query = async (text: string) => {
+    const client = new pg.Client({
+      connectionString: url,
+      connectionTimeoutMillis: timeoutMs,
+      query_timeout: timeoutMs,
+    });
+    // A connection error after the answer (or after the time is up) is already answered.
+    client.on("error", () => undefined);
+    try {
+      await client.connect();
+      return await client.query(text);
+    } finally {
+      // Not `end()`: it waits for a server that may never answer. The socket is closed now.
+      (
+        client as unknown as { connection: { stream: { destroy(): void } } }
+      ).connection.stream.destroy();
+    }
+  };
+  return { query: query as unknown as pg.Pool["query"] };
+}
 
 /**
  * Returns `true` once the pool's login was tested and is plain: only then may the worker claim a
