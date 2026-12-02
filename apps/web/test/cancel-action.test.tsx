@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionDetail } from "../src/ActionDetail.js";
 import { ApiProblem } from "../src/api.js";
@@ -114,8 +114,11 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     render(<ActionDetail api={api} id={ACTION_A1} />);
     fireEvent.click(await screen.findByRole("button", { name: "Cancel this action" }));
     const yes = screen.getByRole("button", { name: "Confirm: cancel" });
-    fireEvent.click(yes);
-    fireEvent.click(yes);
+    // Both clicks reach the handler before React re-renders: only the latch stops the second.
+    act(() => {
+      fireEvent.click(yes);
+      fireEvent.click(yes);
+    });
     await screen.findByText("Cancelled.");
     expect(sent).toEqual([ACTION_A1]);
     expect(term("Authorization")).toBe("CANCELLED");
@@ -143,9 +146,41 @@ describe("cancel from the action page (docs/lev-005/screen-cancel.md)", () => {
     expect(term("Authorization")).toBe("AUTHORIZED");
   });
 
+  it("a 404 for the cancel with the API's code: the reload is the API's 404 too, and says 'Not found'", async () => {
+    const gone = () => Promise.reject(new ApiProblem({ status: 404, code: "not_found" }));
+    let loads = 0;
+    const base = setup();
+    const { api, sent } = setup({
+      getAction: (id) => (sent.length > 0 ? gone() : base.api.getAction(id)),
+      getActionReceipt: (id) => {
+        loads += 1;
+        return sent.length > 0 ? gone() : base.api.getActionReceipt(id);
+      },
+      cancelAction: (id) => {
+        sent.push(id);
+        return gone();
+      },
+    });
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel this action" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm: cancel" }));
+    await screen.findByText(/^Not found\./);
+    expect(sent).toEqual([ACTION_A1]);
+    expect(loads).toBe(2); // the page read again after the answer
+    expect(cancelButton()).toBeNull();
+  });
+
+  it("an action that is already cancelled has no cancel", async () => {
+    const { api, fake } = setup();
+    await fake.cancelAction(ACTION_A1);
+    render(<ActionDetail api={api} id={ACTION_A1} />);
+    await screen.findByText("CANCELLED");
+    expect(cancelButton()).toBeNull();
+  });
+
   it.each([
-    ["a 404 with the API's code", new ApiProblem({ status: 404, code: "not_found" })],
     ["a 403 scope refusal", new ApiProblem({ status: 403, code: "forbidden_scope" })],
+    ["a 409 not_pending", new ApiProblem({ status: 409, code: "not_pending" })],
   ])("%s: refused, and says it did not take effect", async (_, refusal) => {
     const { api } = setup({ cancelAction: () => Promise.reject(refusal) });
     render(<ActionDetail api={api} id={ACTION_A1} />);

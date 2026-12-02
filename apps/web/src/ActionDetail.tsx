@@ -275,13 +275,16 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       )}
       {cancellable && confirmingCancel && (
         // Away from the first button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm cancel">
-          Cancel this action? It will not run. This cannot be undone.{" "}
+        <p role="alertdialog" aria-label="Confirm cancel" aria-describedby="cancel-question">
+          <span id="cancel-question">
+            Cancel this action? It will not run. This cannot be undone.
+          </span>{" "}
           <button type="button" onClick={() => void cancel()}>
             Confirm: cancel
           </button>{" "}
           <button
             type="button"
+            autoFocus // the safe default takes the focus the removed button had
             onClick={() => {
               setConfirmingCancel(false);
             }}

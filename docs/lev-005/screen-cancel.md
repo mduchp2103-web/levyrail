@@ -16,10 +16,11 @@ never lets anything run.
   authorization is `PENDING` or `AUTHORIZED` and the execution is `NOT_STARTED` or `QUEUED`
   (api-spec §3.3: before a worker holds the dispatch claim). Not offered otherwise, and never
   while loading.
-- **Two steps.** "Cancel this action" opens a confirmation under the buttons ("Cancel this action?
-  It will not run. This cannot be undone."), with "Confirm: cancel" and "Keep the action". The
-  confirmation is not under the first button, so the second click of a double click cannot confirm.
-  Approve and Reject stay disabled while the confirmation is open.
+- **Two steps.** "Cancel this action" is replaced by a confirmation ("Cancel this action? It will not
+  run. This cannot be undone.") with "Confirm: cancel" and "Keep the action"; focus goes to "Keep the
+  action", the safe default. Approve and Reject stay disabled while the confirmation is open. A
+  double click on the first button cannot confirm, and two clicks on Confirm send one request (the
+  latch of a decision).
 - **One request per confirmation:** `POST /v1/actions/{id}/cancel`, no body (the optional `reason`
   is not asked in this PR). The session carries the tenant and the CSRF token (hard rule 2); the
   page sends no org, client or agent id. The page never sends it a second time by itself.
@@ -28,13 +29,13 @@ never lets anything run.
 
 ## What the page says (each text says only what the API said)
 
-| Answer                                                                 | Text                                                                                                                       |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `200`                                                                  | "Cancelled." then the reloaded state (an already cancelled action also answers `200`, same body)                           |
-| `409 too_late`                                                         | "Too late to cancel: the action already started or ended (too_late). Its current state is shown below."                    |
-| `404 not_found`                                                        | "Cancel was refused (not_found) and did not take effect." then the reload says "Not found"                                 |
-| any other definite refusal (`isDefiniteRefusal`: 4xx with an API code) | "Cancel was refused (<code>) and did not take effect."                                                                     |
-| anything else (no answer, `5xx`, a proxy's page, `4xx` without a code) | "Your cancel could not be confirmed. The current state of the action is shown below." (never "not cancelled": hard rule 5) |
+| Answer                                                                 | Text                                                                                                                                               |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `200`                                                                  | "Cancelled." then the reloaded state (an already cancelled action also answers `200`, same body)                                                   |
+| `409 too_late`                                                         | "Too late to cancel: the action already started or ended (too_late). Its current state is shown below."                                            |
+| `404 not_found`                                                        | The reload follows; the API's 404 for the action is shown as "Not found" (there is no action left to show the notice on), and no cancel is offered |
+| any other definite refusal (`isDefiniteRefusal`: 4xx with an API code) | "Cancel was refused (<code>) and did not take effect."                                                                                             |
+| anything else (no answer, `5xx`, a proxy's page, `4xx` without a code) | "Your cancel could not be confirmed. The current state of the action is shown below." (never "not cancelled": hard rule 5)                         |
 
 ## Tests (`apps/web/test/cancel-action.test.tsx`), two tenants and two sites
 
