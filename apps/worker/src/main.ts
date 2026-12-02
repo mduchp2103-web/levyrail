@@ -43,6 +43,7 @@ export function createWorkerPool(url: string): pg.Pool {
   // The pool's own listener covers idle clients only: it is taken off a client that is checked
   // out (a transaction of `withOrg`), and pg emits 'error' on that client when the socket ends,
   // also after the running query was rejected. The query's rejection is what the job sees.
+  // A client that fails while idle is reported by both listeners: two lines for one event.
   pool.on("connect", (client) => {
     client.on("error", report);
   });
