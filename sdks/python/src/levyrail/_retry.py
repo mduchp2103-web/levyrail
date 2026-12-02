@@ -68,7 +68,12 @@ _MAX_TIMER_MS = 2_147_483_647  # the largest delay a JavaScript timer takes, as 
 
 
 def _is_number(n: object) -> TypeGuard[float]:
-    return isinstance(n, (int, float)) and not isinstance(n, bool) and math.isfinite(n)
+    """A finite int or float, not a bool; an int too large for a float (10**400) is not one."""
+    if isinstance(n, bool) or not isinstance(n, (int, float)):
+        return False
+    if isinstance(n, int):
+        return abs(n) <= sys.float_info.max  # math.isfinite would raise OverflowError
+    return math.isfinite(n)
 
 
 def _is_count(n: object) -> bool:
