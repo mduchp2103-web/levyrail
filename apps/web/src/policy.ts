@@ -15,6 +15,17 @@ export interface PolicyApi {
   getPolicy(): Promise<PolicyVersion>;
 }
 
+export type PublishedPolicy = components["schemas"]["PublishPolicyResponse"];
+
+/**
+ * Publishing is **not idempotent** (api-spec §1.6): a resend makes another version. So this is one
+ * request and never retried here; a caller that does not get a clear refusal must read the policy
+ * before it sends anything again (docs/lev-005/screen-policy.md, PR 2).
+ */
+export interface PolicyPublishApi {
+  publishPolicy(document: unknown): Promise<PublishedPolicy>;
+}
+
 /** A path template that must exist in the OpenAPI document. */
 const route = <P extends keyof paths>(path: P): P => path;
 
@@ -72,13 +83,27 @@ function isPolicyVersion(x: unknown): x is PolicyVersion {
   );
 }
 
-export function createPolicyApi(client: ApiClient): PolicyApi {
+export function createPolicyApi(client: ApiClient): PolicyApi & PolicyPublishApi {
   return {
     // A 200 that is not the documented shape is an unreadable answer, never a blank page.
     getPolicy: async () => {
       const answer = await client.request<unknown>("GET", route("/v1/policy"));
       if (!isPolicyVersion(answer)) throw new ApiProblem({ status: 200, code: "invalid_response" });
       return answer;
+    },
+    publishPolicy: async (document) => {
+      const answer = await client.request<unknown>("POST", route("/v1/policy/versions"), {
+        document,
+      });
+      // A 2xx the page cannot read says nothing about whether it was published: an unknown outcome.
+      if (
+        !isObject(answer) ||
+        typeof answer["version"] !== "number" ||
+        typeof answer["document_hash"] !== "string" ||
+        typeof answer["created_at"] !== "string"
+      )
+        throw new ApiProblem({ status: 200, code: "invalid_response" });
+      return answer as PublishedPolicy;
     },
   };
 }

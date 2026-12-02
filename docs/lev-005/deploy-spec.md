@@ -173,8 +173,17 @@ signal into a failed cron run:
   pass a run; the cron's 5-minute rhythm is what catches a persistent fault.
 - **Not yet possible without code in another area** (rules exist with `enabled: false` and a
   `needs:` field; each has an issue):
-  - 5xx rate of real traffic → C2 (a counter on `/ready`, or Render log streams, which need the
-    founder's log provider);
+  - 5xx rate of real traffic: **the API side exists** (issue #302). `GET /ready` carries the header
+    `Levyrail-Errors-5m: <whole number>` on every answer (200 and 503): the **unexpected** server
+    errors this process answered in the current minute and the five before it (six slots, so the
+    five minutes between two runs of the probe are always covered). Counted: a status of 500 or
+    more that is not 503, and a request that ran out of its time budget. Not counted: a 503 a
+    route sends on purpose (sign-up switched off, `kill_switch_busy`, the role gate at start-up,
+    `/ready` itself): anyone could raise the number with those, and a database that is down is the
+    rule `api_ready`'s. An in-process ring: no path, tenant or request is stored; per instance (one
+    instance in the beta), and it starts at 0 after a restart. A header, not a body field: the
+    body of `/ready` stays what its tests pin. The rule `api_5xx_rate` stays disabled until the
+    probe reads the header (next PR: it changes a merged probe test, rule 9);
   - verifier queue age and number of `UNKNOWN` outcomes, and reserved/metered cost against budgets
     → C1 `need-migration`: `ops_snapshot()` returning aggregates only (no tenant data), executable
     by one new login role `levyrail_ops` (ADR-005a pattern);
