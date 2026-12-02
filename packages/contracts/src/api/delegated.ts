@@ -77,7 +77,8 @@ export const ProposeGenericActionResponse = z
     action_id: Uuid,
     type: ActionTypeName,
     execution_mode: ExecutionMode,
-    snapshot_schema: z.literal("levyrail.action.v1"),
+    /** An open set (spec §1.9): a changed field of the snapshot is a new schema id, ADR-006 §2.8. */
+    snapshot_schema: z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/),
     snapshot_hash: Hash,
     expires_at: OutRfc3339,
     policy: z

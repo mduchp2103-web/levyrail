@@ -26,6 +26,8 @@ const toJson = (s: z.ZodType): Json => {
  */
 const OPEN_SET_PATHS: ReadonlySet<string> = new Set([
   "ProposeGenericActionResponse.type",
+  "ProposeGenericActionResponse.snapshot_schema",
+  "ActionReceiptV1.policy.reason",
   "ActionStatusV1.type",
   "ActionReceiptV1.type",
   "ActionReceiptV1.verification.results[].check",

@@ -4641,7 +4641,8 @@
             "properties": {
               "amount_micros": {
                 "type": "string",
-                "pattern": "^(0|[1-9][0-9]{0,29})$"
+                "pattern": "^(0|[1-9][0-9]{0,29})$",
+                "description": "Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer)."
               },
               "currency": {
                 "type": "string",
@@ -4721,7 +4722,8 @@
                         },
                         "amount_micros": {
                           "type": "string",
-                          "pattern": "^(0|[1-9][0-9]{0,29})$"
+                          "pattern": "^(0|[1-9][0-9]{0,29})$",
+                          "description": "Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer)."
                         },
                         "usage": {
                           "type": "object",
@@ -5011,7 +5013,7 @@
           },
           "snapshot_schema": {
             "type": "string",
-            "const": "levyrail.action.v1"
+            "x-levyrail-open-set": true
           },
           "snapshot_hash": {
             "type": "string",
@@ -5546,7 +5548,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "const": "no_policy"
+                    "x-levyrail-open-set": true
                   }
                 },
                 "required": ["version", "decision", "matched_rules", "document_hash", "reason"]
@@ -5577,7 +5579,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "const": "policy_unreadable"
+                    "x-levyrail-open-set": true
                   }
                 },
                 "required": ["version", "decision", "matched_rules", "document_hash"]
