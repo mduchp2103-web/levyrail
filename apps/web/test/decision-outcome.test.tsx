@@ -23,7 +23,7 @@ async function decideWith(failure: ApiProblem, button: "Approve this version" | 
   };
   render(<ActionDetail api={api} id={ACTION_A1} />);
   fireEvent.click(await screen.findByRole("button", { name: button }));
-  const notice = await screen.findByText(/^Your decision/);
+  const notice = await screen.findByText(/^(Your decision|This action changed)/);
   return { text: notice.textContent, sent };
 }
 const UNCONFIRMED =
@@ -32,7 +32,7 @@ const UNCONFIRMED =
 describe("a decision whose answer is not the API's own refusal (hard rule 5)", () => {
   it.each([
     ["a 4xx page of a proxy (no problem code)", 403, "unknown"],
-    ["a 4xx page the client cannot read", 400, "invalid_response"],
+    ["a 2xx answer that is not JSON", 200, "invalid_response"],
     ["a 408 from a gateway in front of the API", 408, "unknown"],
     ["a 502", 502, "unknown"],
     ["a 503", 503, "service_unavailable"],
@@ -46,11 +46,35 @@ describe("a decision whose answer is not the API's own refusal (hard rule 5)", (
     expect(sent).toBe(1); // and nothing was sent again
   });
 
-  it("a refusal with a code of the API's own still says it was refused and not recorded", async () => {
-    const { text } = await decideWith(
-      new ApiProblem({ status: 403, code: "forbidden_scope" }),
-      "Reject",
-    );
-    expect(text).toBe("Your decision was refused (forbidden_scope) and was not recorded.");
+  it.each([
+    ["403 forbidden_scope", 403, "forbidden_scope"],
+    ["429 rate_limited", 429, "rate_limited"],
+    ["422 validation_failed", 422, "validation_failed"],
+    ["401 unauthorized", 401, "unauthorized"],
+  ])("%s: the API's own refusal says it was refused and not recorded", async (_, status, code) => {
+    const { text, sent } = await decideWith(new ApiProblem({ status, code }), "Reject");
+    expect(text).toBe(`Your decision was refused (${code}) and was not recorded.`);
+    expect(sent).toBe(1);
+  });
+
+  it.each(["snapshot_mismatch", "not_pending", "action_expired"])(
+    "409 %s: the action changed since it was opened, so the decision was not recorded",
+    async (code) => {
+      const { text, sent } = await decideWith(
+        new ApiProblem({ status: 409, code }),
+        "Approve this version",
+      );
+      expect(text).toBe(
+        "This action changed since you opened it, so your decision was not recorded. Its current state is shown below.",
+      );
+      expect(sent).toBe(1);
+    },
+  );
+
+  it("after any failure the page shows the state the server has, still undecided here", async () => {
+    await decideWith(new ApiProblem({ status: 503, code: "service_unavailable" }), "Reject");
+    expect(
+      screen.getByText("Authorization", { selector: "dt" }).nextElementSibling?.textContent,
+    ).toBe("PENDING");
   });
 });
