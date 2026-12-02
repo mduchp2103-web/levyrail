@@ -83,6 +83,11 @@ export interface SignedIn {
 
 /** SQLSTATE of "this IP created its daily number of accounts": answer `429`, the token is kept. */
 export const SIGNUP_THROTTLED = "LRS01";
+/**
+ * SQLSTATE of "the person's account is locked by the operator" (ADR-005 §2.1, §2.4): answer
+ * `403 account_locked` with no session; nothing was written and the token is kept.
+ */
+export const ACCOUNT_LOCKED = "LRS02";
 
 /**
  * The one sign-in step (ADR-005 §2.1–§2.3, ADR-005a): consumes the magic-link token, creates the
@@ -91,8 +96,8 @@ export const SIGNUP_THROTTLED = "LRS01";
  * answer `400 invalid_token` for all of them.
  *
  * Call it as its own statement on the auth pool (`levyrail_auth`, READ COMMITTED), never the
- * tenant pool. An error with SQLSTATE `SIGNUP_THROTTLED` means nothing was written and the
- * token is still valid. The session secret itself never reaches the database.
+ * tenant pool. An error with SQLSTATE `SIGNUP_THROTTLED` or `ACCOUNT_LOCKED` means nothing was written
+ * and the token is still valid. The session secret itself never reaches the database.
  * Never log a database error's `detail` from this call: a failed insert names its row there
  * (the local part of the address, the IP HMAC, the hash of the session secret).
  * `budgetCurrency` is `USD` in the beta (ADR-005 §2.2); it is a parameter so that the currency

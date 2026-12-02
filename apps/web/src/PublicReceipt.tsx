@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApiProblem, type ApiClient } from "./api.js";
+import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
 
 /**
@@ -73,7 +73,7 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
         },
         (err: unknown) => {
           if (!current) return;
-          const missing = err instanceof ApiProblem && err.problem.status === 404;
+          const missing = isDefiniteRefusal(err) && err.problem.status === 404;
           setState({ kind: missing ? "missing" : "failed" });
         },
       );
