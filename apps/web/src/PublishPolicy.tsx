@@ -12,8 +12,7 @@ type Phase =
     }
   | { readonly kind: "unknown" };
 
-const label = (version: number | null | undefined) =>
-  version === null || version === undefined ? "no policy" : `version ${version}`;
+const label = (version: number | null) => (version === null ? "no policy" : `version ${version}`);
 
 const isObject = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
@@ -49,7 +48,7 @@ export function PublishPolicy({
   const [phase, setPhase] = useState<Phase>({ kind: "edit" });
   const [notice, setNotice] = useState<string | null>(null);
   // After an unknown outcome: the version shown when the send started, to compare with the read.
-  const [sentFrom, setSentFrom] = useState<number | null | undefined>(undefined);
+  const [sentFrom, setSentFrom] = useState<number | null>(null);
   const [afterUnknown, setAfterUnknown] = useState(false);
   const alive = useRef(true);
   /** Counts sessions: an answer that belongs to an earlier api (tenant switch) is dropped. */
@@ -82,6 +81,7 @@ export function PublishPolicy({
 
   async function send(document: unknown) {
     if (phase.kind !== "confirm") return; // one request per confirmation
+    if (current === undefined) return; // never send blind: what was there is unknown
     const mine = epoch.current;
     setPhase({ ...phase, kind: "sending" });
     setSentFrom(current);
@@ -152,7 +152,10 @@ export function PublishPolicy({
         />
       </label>
       {notice !== null && <p role="alert">{notice}</p>}
-      {afterUnknown && phase.kind === "edit" && (
+      {current === undefined && (
+        <p role="status">The policy has not been read, so a version cannot be published yet.</p>
+      )}
+      {afterUnknown && phase.kind === "edit" && current !== undefined && (
         <p role="status">
           {current === sentFrom
             ? `The policy read back is still ${label(current)}: the publish may still land, so read again before sending the same document.`
@@ -160,7 +163,11 @@ export function PublishPolicy({
         </p>
       )}
       {phase.kind === "edit" ? (
-        <button type="button" disabled={text.trim() === ""} onClick={review}>
+        <button
+          type="button"
+          disabled={text.trim() === "" || current === undefined}
+          onClick={review}
+        >
           Review before publishing
         </button>
       ) : (
@@ -173,7 +180,7 @@ export function PublishPolicy({
           </p>
           <button
             type="button"
-            disabled={phase.kind === "sending"}
+            disabled={phase.kind === "sending" || current === undefined}
             onClick={() => void send(phase.document)}
           >
             Publish this version

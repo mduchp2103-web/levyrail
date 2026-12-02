@@ -247,4 +247,28 @@ describe("what the page says about the answer it got", () => {
     });
     expect(s.sent).toHaveLength(1);
   });
+
+  it("publishing before the policy could be read is not offered, so no sentence guesses what was there", async () => {
+    let reads = 0;
+    const s = side(
+      () => Promise.reject(new TypeError("x")),
+      () => (++reads === 1 ? Promise.reject(new TypeError("down")) : Promise.resolve(held(5))),
+    );
+    render(el(s));
+    await screen.findByText("Could not read the policy.");
+    type(TEXT);
+    const review = screen.getByRole("button", { name: "Review before publishing" });
+    expect((review as HTMLButtonElement).disabled).toBe(true);
+    expect(body()).toContain("The policy has not been read, so a version cannot be published yet.");
+    fireEvent.click(review);
+    expect(screen.queryByRole("button", { name: "Publish this version" })).toBeNull();
+    expect(s.sent).toEqual([]);
+    click("Try again");
+    await screen.findByText(/^Version 5/);
+    expect(
+      (screen.getByRole("button", { name: "Review before publishing" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(body()).not.toContain("cannot be published yet");
+  });
 });
