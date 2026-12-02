@@ -112,6 +112,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "find_api_key(text)",
   "finish_job(uuid, text, uuid)",
   "kill_switch_covers(uuid, uuid)",
+  "kill_switch_state(uuid)",
   "latest_worker_heartbeat()",
   "levyrail_schema_has(text)",
   "levyrail_schema_version()",

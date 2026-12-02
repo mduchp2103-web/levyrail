@@ -1,6 +1,5 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { killSwitches } from "../schema.js";
 import { withOrg } from "../tenancy.js";
 import { ActionError } from "./errors.js";
 
@@ -148,17 +147,14 @@ export interface KillSwitchStatusRead {
  * `withOrg(orgId)`.
  */
 export async function readKillSwitchStatus(tx: Db, orgId: string): Promise<KillSwitchStatusRead> {
-  // The latest row of each switch of the org: one row per scope and key, not the whole history.
-  const rows = await tx
-    .selectDistinctOn([killSwitches.scope, killSwitches.apiKeyId], {
-      scope: killSwitches.scope,
-      apiKeyId: killSwitches.apiKeyId,
-      state: killSwitches.state,
-      at: killSwitches.occurredAt,
-    })
-    .from(killSwitches)
-    .where(eq(killSwitches.orgId, orgId))
-    .orderBy(killSwitches.scope, killSwitches.apiKeyId, desc(killSwitches.occurredAt));
+  // The latest row of each switch of the org, from the database's function: the latest row can
+  // be the operator's (an account lock, 0042), which the tenant cannot read from the table.
+  const rows = (
+    await rowsOf<{ scope: string; api_key_id: string | null; state: string; since: Date | string }>(
+      tx,
+      sql`select scope, api_key_id, state, since from kill_switch_state(${orgId}::uuid)`,
+    )
+  ).map((r) => ({ scope: r.scope, apiKeyId: r.api_key_id, state: r.state, at: new Date(r.since) }));
   const latestOrg = rows.find((r) => r.scope === "org");
   const apiKeys = rows.flatMap((r) =>
     r.scope === "api_key" && r.apiKeyId !== null

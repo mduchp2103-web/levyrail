@@ -467,6 +467,18 @@ actor_label, reason)`: (both through the internal `set_account_lock`) executable
   no other org. Each written row comes with one `auth_events` row (`account_locked` /
   `account_unlocked`, no user). Both return the rows they wrote. Label and reason follow the note
   rule of §5.1. Every other ADR-008 effect follows from the row being an `on` org switch.
+- **Scope in time (C4 review of #627, N1).** A lock covers the org named and the orgs directly
+  under it **at the time of the call**. An org created under the account afterwards, and an org
+  two levels down, is not locked. No route creates a workspace under an existing account today
+  (only the first sign-in creates the pair); a later route that does must refuse while
+  `org_locked` of the parent is true.
+- **Waiting (N2).** `lock_account` and `unlock_account` keep the gate of every org already
+  handled until commit and set no `lock_timeout` themselves: the operator sets one before the
+  call (`SET lock_timeout = '20s'`), so an idle transaction of a tenant cannot hold the command,
+  and the orgs behind it, for long. The operator runbook says so when it gains the lock command.
+- **The restrictive read policy leaves `global` rows alone** (CI of #627): it is `scope = 'global'
+OR actor_kind = 'user'`, so `global` rows stay under the permissive policy of 0037 only, and a
+  permissive policy opened by mistake still shows the operator's global row to `rls-smoke`.
 - **A user cannot change the org switch of a locked org.** `set_kill_switch` with scope `org`,
   `on` or `off`, raises SQLSTATE `LRW02` (`account_locked`) while the org is locked; nothing is
   written. The check is made under the switch's locks (inside `apply_kill_switch`), so it cannot
