@@ -55,6 +55,8 @@ BEGIN
     RETURN NEXT r;
     -- 0045: the customer's own switch was on before the lock: it is on again, with their user and
     -- their reason, in this transaction (nobody else ever sees it off).
+    -- The actor_kind test is defence in depth: today the row before a lock row is never an operator's
+    -- "on" (a locked org is not locked again), and an operator's switch must never come back as a user's.
     IF p_state = 'off' AND prev.state = 'on' AND prev.actor_kind = 'user' THEN
       r := public.apply_kill_switch('org', o, NULL, 'on', 'user', prev.actor_user_id, NULL, prev.reason);
       RETURN NEXT r;
