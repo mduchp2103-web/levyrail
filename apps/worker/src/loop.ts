@@ -1,5 +1,5 @@
 import { type Db, claimJobs, workerHeartbeat } from "@levyrail/db";
-import { errorLabel } from "./error-label.js";
+import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
 /** The longest the loop waits for one heartbeat write before going on to its jobs. */
@@ -48,7 +48,10 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
 function report(what: "claim" | "job", e: unknown): void {
-  console.error(`worker ${what} failed: ${errorLabel(e)}`);
+  // The frames locate a programming error (a TypeError that repeats once per lease) without
+  // printing any message.
+  const frames = errorFrames(e);
+  console.error(`worker ${what} failed: ${errorLabel(e)}${frames === "" ? "" : `\n${frames}`}`);
 }
 
 /**
@@ -130,10 +133,11 @@ export async function runLoop(
         // The job stopped part-way (its transaction lost the connection, say). It is NOT run
         // again here: its claim stands until the lease ends, then the same job is handed out
         // again and a recorded attempt sends it to read-only reconciliation, never to a second
-        // call (hard rule 5, ADR-001a §3) — the path a crashed worker takes. The rest of this
-        // batch is left to its leases too: the cause is most likely the database.
+        // call (hard rule 5, ADR-001a §3) — the path a crashed worker takes, kept by claim_jobs
+        // in the database. The rest of the batch still runs: a job that fails every time must
+        // not starve the jobs ordered after it; if the database is away, each of them fails in
+        // its first transaction, before any attempt.
         report("job", e);
-        break;
       }
     }
     if (claimed.length === 0) await wait(settings.pollMs, signal);
