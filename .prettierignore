@@ -16,3 +16,4 @@ docs/LEVYRAIL_FINAL_VI.md
 docs/WORKING_AGREEMENT.md
 # Written by `pnpm --filter @levyrail/web generate` from apps/api/openapi.json.
 apps/web/src/generated
+packages/sdk-ts/src/generated
