@@ -2373,7 +2373,7 @@
             }
           },
           "403": {
-            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "description": "forbidden_scope or account_locked",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2625,6 +2625,26 @@
                 }
               },
               "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable (the failure counter or a transaction conflict: the token may still be good, send it again; after a failure that follows the commit the token is spent: ask for a new link; always with `Retry-After`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
                 "schema": {
                   "type": "integer",
                   "minimum": 1
