@@ -3,7 +3,7 @@
 // `retryable: true`; it never resends a request that changes state and has no key; and it never
 // retries sooner than Retry-After says.
 import { describe, expect, it } from "vitest";
-import { decideRetry, type Failure, type RetryInput } from "../src/retry.js";
+import { decideRetry, parseRetryAfter, type Failure, type RetryInput } from "../src/retry.js";
 
 const base = {
   method: "GET",
@@ -44,8 +44,9 @@ describe("what may be sent again", () => {
         retry: false,
         reason: "not_safe_to_resend",
       });
+    // a key lets a POST go again (spec §1.8), no other method
     expect(decide({ method: "DELETE", hasIdempotencyKey: true, failure: network }).retry).toBe(
-      true,
+      false,
     );
   });
 
@@ -146,5 +147,61 @@ describe("how long to wait", () => {
       expect(d.waitMs).toBeGreaterThanOrEqual(125);
       expect(d.waitMs).toBeLessThanOrEqual(250);
     }
+  });
+});
+
+describe("numbers that are not valid never make a request go again", () => {
+  const net: Failure = { kind: "network" };
+  const invalid = { retry: false, reason: "invalid_input" };
+
+  it("stops when the number of retries is not a whole number of 0 or more", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5]) {
+      expect(decide({ maxRetries: bad, retriesDone: 99, failure: net })).toEqual(invalid);
+      expect(decide({ retriesDone: bad, failure: net })).toEqual(invalid);
+    }
+    expect(decide({ maxRetries: undefined as unknown as number, failure: net })).toEqual(invalid);
+  });
+
+  it("stops when the longest wait is not a finite number from 0 to the largest timer", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1, 2_147_483_648]) {
+      expect(decide({ maxWaitMs: bad, failure: net })).toEqual(invalid);
+      expect(decide({ maxWaitMs: bad, failure: problem(true, 3) })).toEqual(invalid);
+    }
+  });
+
+  it("does not read a Retry-After that is not a number of 0 or more as no wait", () => {
+    for (const bad of [-5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(decide({ failure: problem(true, bad) })).toEqual({
+        retry: false,
+        reason: "retry_after_unreadable",
+      });
+      expect(decide({ failure: { kind: "http", status: 503, retryAfterSeconds: bad } })).toEqual({
+        retry: false,
+        reason: "retry_after_unreadable",
+      });
+    }
+  });
+
+  it("keeps the jitter in [0, 1): a source outside it, or NaN, does not give a wait out of range", () => {
+    const at = (random: () => number) => decide({ random, failure: net });
+    expect(at(() => -1)).toEqual({ retry: true, waitMs: 125 });
+    expect(at(() => 5)).toEqual({ retry: true, waitMs: 250 });
+    expect(at(() => Number.NaN)).toEqual({ retry: true, waitMs: 188 });
+  });
+
+  it("sends a request that changes state again only for a POST, never a PUT, PATCH or DELETE", () => {
+    for (const method of ["PUT", "PATCH", "DELETE"])
+      expect(decide({ method, hasIdempotencyKey: true, failure: net })).toEqual({
+        retry: false,
+        reason: "not_safe_to_resend",
+      });
+  });
+});
+
+describe("Retry-After read against a clock that is not a number", () => {
+  it("is unreadable when the current time is not finite", () => {
+    for (const now of [Number.NaN, Number.POSITIVE_INFINITY])
+      expect(parseRetryAfter("Sun, 06 Nov 1994 08:49:37 GMT", now)).toEqual({ unreadable: true });
+    expect(parseRetryAfter("3", Number.NaN)).toEqual({ seconds: 3 });
   });
 });

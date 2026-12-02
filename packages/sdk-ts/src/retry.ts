@@ -3,6 +3,12 @@
  * nothing more: a client may resend any `GET`, and a `POST` that carries an `Idempotency-Key`,
  * after a network error, a timeout or a problem with `retryable: true`. It never resends a request
  * that changes state and has no key, and it never retries sooner than `Retry-After` says.
+ *
+ * It does a little less than the spec allows: `POST /v1/kill-switch` (idempotent by state, §1.6)
+ * is not resent without a key. That is the safe side; the route table of the client that follows
+ * in a later PR is where a route like it is said. A key lets a request go again only for a `POST`
+ * (§1.8), and `hasIdempotencyKey` is true only on a route that honours the key (§1.6): the client
+ * sets it from its table of creating routes, never for a route that takes no key.
  */
 
 export type Failure =
@@ -26,7 +32,7 @@ export type Failure =
 
 export interface RetryInput {
   readonly method: string;
-  /** The request carries an `Idempotency-Key`. */
+  /** The request carries an `Idempotency-Key` and its route honours it (spec §1.6). */
   readonly hasIdempotencyKey: boolean;
   /** Retries done so far: 0 before the first one. */
   readonly retriesDone: number;
@@ -47,19 +53,35 @@ export type RetryDecision =
         | "not_safe_to_resend"
         | "not_retryable"
         | "retry_after_too_long"
-        | "retry_after_unreadable";
+        | "retry_after_unreadable"
+        /** A number is not valid (not a whole number of retries, a timer that cannot be set): nothing is sent again. */
+        | "invalid_input";
     };
 
 const SAFE_TO_REPEAT = new Set(["GET", "HEAD"]);
 /** Gateway answers that carry no problem body but say "try again". */
 const TRANSIENT_HTTP = new Set([429, 502, 503, 504]);
 const BASE_BACKOFF_MS = 250;
+/** The largest delay a timer takes: above it Node waits 1 ms, which is sooner than any server asked. */
+const MAX_TIMER_MS = 2_147_483_647;
+const isCount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 
 export function decideRetry(input: RetryInput): RetryDecision {
   const { failure, method } = input;
+  // A number that is not valid must never let a request go again, or sooner than asked: NaN
+  // compares false with everything, so a check such as `done >= max` would pass it.
+  if (
+    !isCount(input.maxRetries) ||
+    !isCount(input.retriesDone) ||
+    !Number.isFinite(input.maxWaitMs) ||
+    input.maxWaitMs < 0 ||
+    input.maxWaitMs > MAX_TIMER_MS
+  )
+    return { retry: false, reason: "invalid_input" };
   if (input.retriesDone >= input.maxRetries) return { retry: false, reason: "no_retries_left" };
   // The one rule that protects against doing something twice (hard rule 5).
-  if (!SAFE_TO_REPEAT.has(method.toUpperCase()) && !input.hasIdempotencyKey)
+  const verb = method.toUpperCase();
+  if (!SAFE_TO_REPEAT.has(verb) && !(verb === "POST" && input.hasIdempotencyKey))
     return { retry: false, reason: "not_safe_to_resend" };
 
   if (failure.kind === "problem" && !failure.retryable)
@@ -73,6 +95,9 @@ export function decideRetry(input: RetryInput): RetryDecision {
     return { retry: false, reason: "retry_after_unreadable" };
 
   const asked = failure.kind === "network" ? undefined : failure.retryAfterSeconds;
+  // A wait that is negative, NaN or infinite is no wait the SDK can honour: the caller decides.
+  if (asked !== undefined && !(Number.isFinite(asked) && asked >= 0))
+    return { retry: false, reason: "retry_after_unreadable" };
   if (asked !== undefined) {
     // Never sooner than the server asked; and not for hours (a daily quota), which is for the caller.
     if (asked * 1000 > input.maxWaitMs) return { retry: false, reason: "retry_after_too_long" };
@@ -80,7 +105,10 @@ export function decideRetry(input: RetryInput): RetryDecision {
   }
   const random = input.random ?? Math.random;
   const exponential = BASE_BACKOFF_MS * 2 ** input.retriesDone;
-  const jittered = exponential * (0.5 + random() / 2);
+  const drawn = random();
+  // In [0, 1): a source outside it, or NaN, must not make the wait longer or shorter than meant.
+  const r = Number.isNaN(drawn) ? 0.5 : Math.min(Math.max(drawn, 0), 1 - Number.EPSILON);
+  const jittered = exponential * (0.5 + r / 2);
   return { retry: true, waitMs: Math.min(input.maxWaitMs, Math.round(jittered)) };
 }
 
@@ -105,6 +133,8 @@ const HTTP_DATE =
  */
 export function parseRetryAfter(header: string | null, nowMs: number): RetryAfter {
   if (header === null) return undefined;
+  // Without a clock a date is worth nothing; a number of seconds does not need one.
+  const clockOk = Number.isFinite(nowMs);
   // white space in a header value is a space or a tab (RFC 9110 OWS), as in Python, nothing else
   const value = header.replace(/^[ \t]+|[ \t]+$/g, "");
   if (/^[0-9]{1,9}$/.test(value)) return { seconds: Number(value) };
@@ -121,7 +151,7 @@ export function parseRetryAfter(header: string | null, nowMs: number): RetryAfte
     const at = new Date(Date.UTC(year, month, day, hour, minute, second));
     // Date.UTC carries over: 31 February is 3 March, and hour 24 or more is a later day, so the day
     // must come back as it was; a minute or a second of 60 or more carries into the next one.
-    if (year >= 1970 && minute <= 59 && second <= 59 && at.getUTCDate() === day)
+    if (clockOk && year >= 1970 && minute <= 59 && second <= 59 && at.getUTCDate() === day)
       return { seconds: Math.max(0, Math.ceil((at.getTime() - nowMs) / 1000)) };
   }
   return { unreadable: true };

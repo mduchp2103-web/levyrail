@@ -203,7 +203,7 @@
       }
     },
     {
-      "name": "a DELETE with a key is resent",
+      "name": "a DELETE with a key is not resent: only a POST with a key may be",
       "input": {
         "method": "DELETE",
         "has_idempotency_key": true,
@@ -216,8 +216,8 @@
         }
       },
       "expected": {
-        "retry": true,
-        "wait_ms": 188
+        "retry": false,
+        "reason": "not_safe_to_resend"
       }
     },
     {
@@ -1134,6 +1134,353 @@
       "expected": {
         "retry": true,
         "wait_ms": 188
+      }
+    },
+    {
+      "name": "a PUT with a key is not resent: only a POST with a key may be",
+      "input": {
+        "method": "PUT",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_safe_to_resend"
+      }
+    },
+    {
+      "name": "a PATCH with a key is not resent: only a POST with a key may be",
+      "input": {
+        "method": "PATCH",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_safe_to_resend"
+      }
+    },
+    {
+      "name": "a POST with a key after a gateway 500 with no problem body",
+      "input": {
+        "method": "POST",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "http",
+          "status": 500
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_retryable"
+      }
+    },
+    {
+      "name": "a POST with a key after a gateway 501 with no problem body",
+      "input": {
+        "method": "POST",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "http",
+          "status": 501
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_retryable"
+      }
+    },
+    {
+      "name": "a POST with a key after a gateway 505 with no problem body",
+      "input": {
+        "method": "POST",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "http",
+          "status": 505
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_retryable"
+      }
+    },
+    {
+      "name": "a POST with a key after a gateway 429 with no problem body",
+      "input": {
+        "method": "POST",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "http",
+          "status": 429
+        }
+      },
+      "expected": {
+        "retry": true,
+        "wait_ms": 188
+      }
+    },
+    {
+      "name": "a POST with a key after a gateway 503 with no problem body",
+      "input": {
+        "method": "POST",
+        "has_idempotency_key": true,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "http",
+          "status": 503
+        }
+      },
+      "expected": {
+        "retry": true,
+        "wait_ms": 188
+      }
+    },
+    {
+      "name": "a lower case post without a key is never resent",
+      "input": {
+        "method": "post",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_safe_to_resend"
+      }
+    },
+    {
+      "name": "a lower case head is resent",
+      "input": {
+        "method": "head",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": true,
+        "wait_ms": 188
+      }
+    },
+    {
+      "name": "a method with a space around it is not a GET",
+      "input": {
+        "method": "  GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "not_safe_to_resend"
+      }
+    },
+    {
+      "name": "a longest wait of 0 gives a back-off of 0",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 0,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": true,
+        "wait_ms": 0
+      }
+    },
+    {
+      "name": "a negative number of retries allowed is not valid",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": -1,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "invalid_input"
+      }
+    },
+    {
+      "name": "a number of retries allowed that is not whole is not valid",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 1.5,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "invalid_input"
+      }
+    },
+    {
+      "name": "a negative number of retries done is not valid",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": -1,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "invalid_input"
+      }
+    },
+    {
+      "name": "a negative longest wait is not valid",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": -1,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "invalid_input"
+      }
+    },
+    {
+      "name": "a longest wait above the largest timer is not valid",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 2147483648,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": false,
+        "reason": "invalid_input"
+      }
+    },
+    {
+      "name": "the largest timer is a valid longest wait",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 2147483647,
+        "random": 0.5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": true,
+        "wait_ms": 188
+      }
+    },
+    {
+      "name": "a jitter below 0 is read as 0",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": -1,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": true,
+        "wait_ms": 125
+      }
+    },
+    {
+      "name": "a jitter of 1 or more is read as just below 1",
+      "input": {
+        "method": "GET",
+        "has_idempotency_key": false,
+        "retries_done": 0,
+        "max_retries": 2,
+        "max_wait_ms": 10000,
+        "random": 5,
+        "failure": {
+          "kind": "network"
+        }
+      },
+      "expected": {
+        "retry": true,
+        "wait_ms": 250
       }
     }
   ]

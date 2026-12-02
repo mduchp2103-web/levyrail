@@ -510,6 +510,66 @@
       "expected": {
         "seconds": 251606181599
       }
+    },
+    {
+      "name": "a trailing new line is not read",
+      "input": {
+        "header": "3\n",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "an underscore in the number is not read",
+      "input": {
+        "header": "1_000",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "an Arabic-Indic digit is not read",
+      "input": {
+        "header": "٣",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "GMT in lower case is not read",
+      "input": {
+        "header": "Sun, 06 Nov 1994 08:49:37 gmt",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "two spaces after the comma are not read",
+      "input": {
+        "header": "Sun,  06 Nov 1994 08:49:37 GMT",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "unreadable": true
+      }
+    },
+    {
+      "name": "leading zeros are read as the number",
+      "input": {
+        "header": "007",
+        "now_ms": 1796119200000
+      },
+      "expected": {
+        "seconds": 7
+      }
     }
   ]
 }
