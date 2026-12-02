@@ -337,6 +337,42 @@ describe("secrets: none in the file, each one on the service that needs it", () 
       expect(valueOf(name, "LEVYRAIL_ENV")).toBe("production");
   });
 
+  // ADR-005 §8 items 1 and 2 (issue #330): the end-to-end helpers belong to a staging stack that
+  // sets them by hand. In the blueprint, whose services all run as production, the outbox sender
+  // or its secret would stop the API at start-up (and an outbox in production would hand sign-in
+  // links to whoever holds the secret).
+  it("no end-to-end helper is in the blueprint: no outbox sender, no LEVYRAIL_E2E_SECRET, no staging environment", () => {
+    for (const s of blueprint.services) {
+      expect([s.name, names(s.name)]).toEqual([
+        s.name,
+        expect.not.arrayContaining(["LEVYRAIL_E2E_SECRET"]),
+      ]);
+      expect([s.name, valueOf(s.name, "LEVYRAIL_EMAIL_PROVIDER")]).not.toEqual([s.name, "outbox"]);
+      expect([s.name, valueOf(s.name, "LEVYRAIL_ENV")]).not.toEqual([s.name, "staging"]);
+    }
+    expect(text).not.toMatch(/LEVYRAIL_E2E_SECRET|outbox/);
+    // and the API's own loader refuses them in production, whatever the sign-ups switch says
+    const env = (extra: Record<string, string>): Record<string, string> => ({
+      DATABASE_URL:
+        "postgres://levyrail_runtime:Runtime-password-0123456789ab@levyrail-db:5432/levyrail",
+      LEVYRAIL_SESSION_SECRET: randomBytes(32).toString("base64"),
+      LEVYRAIL_IP_HASH_KEY: randomBytes(32).toString("base64"),
+      LEVYRAIL_TRUSTED_PROXY_HOPS: "0",
+      LEVYRAIL_SIGNUPS_ENABLED: "false",
+      ...extra,
+    });
+    const load = (extra: Record<string, string>) => {
+      const e = env(extra);
+      return loadAuthConfig(e, "production", e.DATABASE_URL ?? "");
+    };
+    expect(load({}).signIn).toBeNull(); // the base is accepted: the refusals below are the extras'
+    expect(() => load({ LEVYRAIL_E2E_SECRET: randomBytes(32).toString("base64") })).toThrow(
+      /LEVYRAIL_E2E_SECRET/,
+    );
+    expect(() => load({ LEVYRAIL_E2E_SECRET: "" })).toThrow(/LEVYRAIL_E2E_SECRET/);
+    expect(() => load({ LEVYRAIL_EMAIL_PROVIDER: "outbox" })).toThrow(/outbox|LEVYRAIL_E/);
+  });
+
   it("the file holds no connection string, key or credential-looking text", () => {
     const code = text
       .split("\n")
