@@ -29,6 +29,7 @@ import {
   decideApprovalOutcome,
   openWorkflow,
   proposeAction,
+  secondsToQuotaReset,
   withOrg,
 } from "@levyrail/db";
 import { and, eq } from "drizzle-orm";
@@ -40,6 +41,8 @@ import { problemResponse } from "../problems.js";
 
 const MAX_BODY = 512 * 1024;
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
+/** ADR-005 §2.10: the default of `LEVYRAIL_FREE_DAILY_ACTIONS`. */
+export const DEFAULT_DAILY_ACTIONS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
@@ -150,6 +153,10 @@ const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
 
 export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const now = () => (deps.now ?? (() => new Date()))();
+  const dailyActionLimit = deps.dailyActionLimit ?? DEFAULT_DAILY_ACTIONS;
+  if (!Number.isInteger(dailyActionLimit) || dailyActionLimit < 0 || dailyActionLimit > 1_000_000) {
+    throw new RangeError("dailyActionLimit must be an integer from 0 to 1 000 000");
+  }
 
   // 2.1 Open a workflow (agent key, workflows:write, Idempotency-Key required).
   app.post("/v1/workflows", requireScope(deps, "workflows:write"), async (c) => {
@@ -207,6 +214,7 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
             content: body.content,
             expiresAt: new Date(body.expires_at),
             maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+            dailyActionLimit,
             // A switch on the org, the key or the system refuses it at once (ADR-008 §2.5).
             refuseUnderKillSwitch: true,
             // The key of the credential, never the body. Defensive: an empty id (a session, which
@@ -247,6 +255,25 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (e.code === "expired") return fail(c, "invalid_expiry");
       if (e.code === "draft_not_editable") return fail(c, "draft_not_editable");
       if (e.code === "policy_changed") return fail(c, "policy_changed");
+      if (e.code === "quota_exceeded") {
+        // Nothing was written (the transaction rolled back). Retry-After is asked from the
+        // database, whose clock decides the quota's day: an API clock that runs ahead across
+        // midnight would otherwise tell a client to wait a whole day for a quota that resets now.
+        // If that read fails the answer is a retryable 503, not a 500: the quota is still full.
+        let seconds: number;
+        try {
+          seconds = await secondsToQuotaReset(deps.db);
+        } catch (cause) {
+          deps.logger?.error("quota reset time unreadable", cause);
+          return problemResponse(c, "service_unavailable", { detail: "try again later" });
+        }
+        return problemResponse(
+          c,
+          "quota_exceeded",
+          { detail: "The daily action quota of this organization is used up." },
+          { "Retry-After": String(seconds) },
+        );
+      }
       throw e;
     }
   });

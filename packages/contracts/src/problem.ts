@@ -44,6 +44,8 @@ export const PROBLEMS = {
   unauthorized: { status: 401, title: "Authentication required", retryable: false },
   forbidden_scope: { status: 403, title: "Credentials lack the required scope", retryable: false },
   rate_limited: { status: 429, title: "Too many requests", retryable: true },
+  // ADR-005 §2.10: the org's daily action quota is used; `Retry-After` says when it resets.
+  quota_exceeded: { status: 429, title: "Daily action quota used up", retryable: true },
   // Neutral and retryable: the request ran out of its time budget (docs/api-spec-v1.md §5.1).
   service_unavailable: { status: 503, title: "Service temporarily unavailable", retryable: true },
   not_found: { status: 404, title: "Not found", retryable: false },

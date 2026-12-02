@@ -13,6 +13,7 @@ import {
   evaluatePolicy,
 } from "@levyrail/actions-core";
 import { and, eq, sql } from "drizzle-orm";
+import { takeActionQuota } from "../api/limits.js";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, cmsDrafts, cmsSites, jobs, workflows } from "../schema.js";
 import { ActionError } from "./errors.js";
@@ -41,6 +42,13 @@ export interface ProposeInput {
    * attempt insert and `claim_jobs` (spec §5.1), not this early refusal.
    */
   readonly refuseUnderKillSwitch?: boolean;
+  /**
+   * The org's daily action quota (ADR-005 §2.10): at most this many actions created per UTC day.
+   * One unit is taken with the action row, in the same nested transaction, so a replay, a raced
+   * replay and a refused proposal cost nothing. Omitted: no quota is applied (callers that are
+   * not the API's propose route, e.g. fixtures).
+   */
+  readonly dailyActionLimit?: number;
   /**
    * The API key that proposed (from the credential, never the body): stored on the action so a
    * kill switch of that key can stop its work (ADR-008 §2.5). A key of another org is refused
@@ -209,6 +217,14 @@ export async function proposeAction(
         target: siteTarget(w.baseUrl),
         now: dbNow,
       });
+      // The first write of the savepoint, immediately before the insert (ADR-005 §2.10; packages/db/
+      // src/api/limits.ts): the unit and the action row commit or roll back together, whatever the
+      // decision (a DENY is created, so it counts).
+      if (
+        input.dailyActionLimit !== undefined &&
+        !(await takeActionQuota(tx, input.dailyActionLimit))
+      )
+        throw new ActionError("quota_exceeded", "the daily action quota of this org is used up");
       try {
         await tx.insert(actions).values({
           id,
