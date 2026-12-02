@@ -1,6 +1,7 @@
 import { MIGRATIONS_FOLDER } from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
 import {
   APP_ROLE,
@@ -17,6 +18,7 @@ import {
   roleProblems,
   scramVerifier,
 } from "./config.js";
+import { checkHistory } from "./history.js";
 import { checkPrivileges } from "./privileges.js";
 
 /**
@@ -196,7 +198,13 @@ export async function runMigrations(config: MigrateConfig): Promise<MigrateResul
   try {
     // One job at a time: a second one waits here, then finds everything applied.
     await client.query("select pg_advisory_lock(hashtext('levyrail.migrate'))");
+    // Issue #285: drizzle skips a file older than the newest recorded row, silently. Another
+    // history is refused before anything is applied on top of it; afterwards every file of the
+    // build must be recorded.
+    const local = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+    await checkHistory(client, local, "before");
     await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    await checkHistory(client, local, "after");
     // Issue #212: the privilege is a database setting, not a migration (the tests of 0025/0026
     // create temporary objects as the runtime role on purpose). A no-op when already revoked; a
     // non-owner gets a warning only, and the check below then fails the job.
