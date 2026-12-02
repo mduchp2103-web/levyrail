@@ -2,11 +2,15 @@
   "name": "@levyrail/sdk",
   "version": "0.0.0",
   "private": true,
-  "description": "Levyrail TypeScript SDK: the retry rule of docs/api-spec-v1.md \u00a71.8 (calls of the public v1 API follow in later PRs).",
+  "description": "Levyrail TypeScript SDK: typed calls of the public v1 API with the retry rule of docs/api-spec-v1.md §1.8.",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
+    "generate": "openapi-typescript ../../apps/api/openapi.json -o src/generated/openapi.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0"
   }
 }
