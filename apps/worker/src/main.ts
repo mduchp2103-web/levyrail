@@ -1,11 +1,12 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { type Db, createPinnedPool } from "@levyrail/db";
+import { type Db, RoleGuardError, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
 import { type CmsFactory, CredentialError, envCredentialResolver, siteCms } from "./credentials.js";
 import { runLoop } from "./loop.js";
+import { awaitRuntimeLogin } from "./role-guard.js";
 import { wordPressFactory } from "./wordpress.js";
 
 /**
@@ -14,7 +15,12 @@ import { wordPressFactory } from "./wordpress.js";
  * line (Codex review of #106).
  */
 export function startupDiagnostic(e: unknown): string {
-  if (e instanceof ConfigError || e instanceof RuntimeEnvError || e instanceof CredentialError)
+  if (
+    e instanceof ConfigError ||
+    e instanceof RuntimeEnvError ||
+    e instanceof CredentialError ||
+    e instanceof RoleGuardError
+  )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
 }
@@ -32,7 +38,8 @@ export function createWorkerPool(url: string): pg.Pool {
  * Process entry. Refuses to start on a bad environment (ADR-001c §4) before touching the
  * database. The CMS client of a site is the WordPress adapter with the credential its
  * `credential_ref` resolves to (LEV-003d); `cmsFactory` replaces it only in tests. The worker
- * runs dispatch, reconcile and verify jobs.
+ * runs dispatch, reconcile and verify jobs. Outside development it first tests its database
+ * login (spec LEV-005 §1.3): a privileged login ends the process before any job is claimed.
  */
 export async function main(
   env: Record<string, string | undefined> = process.env,
@@ -45,13 +52,14 @@ export async function main(
   const db = drizzle(pool, { schema }) as unknown as Db;
   const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
   const stop = new AbortController();
-  process.once("SIGTERM", () => {
+  const onSignal = () => {
     stop.abort();
-  });
-  process.once("SIGINT", () => {
-    stop.abort();
-  });
+  };
+  process.once("SIGTERM", onSignal);
+  process.once("SIGINT", onSignal);
   try {
+    // Before the first claim and the first heartbeat; stopped while waiting → nothing ran.
+    if (!(await awaitRuntimeLogin(pool, config.env, stop.signal))) return;
     await runLoop(
       {
         db,
@@ -66,6 +74,8 @@ export async function main(
       stop.signal,
     );
   } finally {
+    process.off("SIGTERM", onSignal);
+    process.off("SIGINT", onSignal);
     await pool.end();
   }
 }
