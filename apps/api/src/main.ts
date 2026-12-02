@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
-import type { Db } from "@levyrail/db";
+import { type Db, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -83,25 +83,8 @@ export function startupDiagnostic(e: unknown): string {
 }
 
 /**
- * Session settings every pool pins (issue #374). node-postgres reads a `timestamptz` correctly
- * only from ISO text, and `TimeZone` changes the text of every `::text` of a time. A database or
- * role that sets something else (`ALTER DATABASE … SET`, another provider's default) must not
- * make the API answer 500, so each new connection sets these itself. Done with a query queued
- * before the connection is handed out, not with a start-up option: a connection pooler in front
- * of the database may refuse unknown start-up parameters, and a URL's own `options` would win
- * over ours.
- */
-function pinSession(pool: pg.Pool): void {
-  pool.on("connect", (client) => {
-    client
-      .query("set DateStyle = 'ISO, MDY'; set TimeZone = 'UTC'")
-      // A failure surfaces at the first real query of the connection; never an unhandled rejection.
-      .catch(() => undefined);
-  });
-}
-
-/**
- * The bounded pool. An idle connection that fails (database restart, failover) emits `error` on
+ * The bounded pool; every connection pins the session settings before it is handed out
+ * (`createPinnedPool`, issues #374 and #572). An idle connection that fails (database restart, failover) emits `error` on
  * the pool; without a listener Node treats that as an uncaught exception, prints the client
  * object and exits. Here it is one fixed line and the pool replaces the connection.
  */
@@ -111,7 +94,7 @@ export function createPool(
     console.error(line);
   },
 ): pg.Pool {
-  const pool = new pg.Pool({
+  const pool = createPinnedPool({
     connectionString: config.databaseUrl,
     max: config.poolMax,
     // The request budget only answers the client. These end the work in the database too, so a
@@ -120,7 +103,6 @@ export function createPool(
     lock_timeout: config.requestTimeoutMs,
     idle_in_transaction_session_timeout: 2 * config.requestTimeoutMs,
   });
-  pinSession(pool);
   pool.on("error", (e: unknown) => {
     log(`database pool error: ${e instanceof Error ? e.name : "error"}`);
   });
@@ -141,7 +123,7 @@ export function createAuthPool(
     console.error(line);
   },
 ): pg.Pool {
-  const pool = new pg.Pool({
+  const pool = createPinnedPool({
     connectionString: auth.authDatabaseUrl ?? config.databaseUrl,
     // Tells the sign-in connections from the tenant pool's in pg_stat_activity.
     application_name: "levyrail-api-auth",
@@ -152,7 +134,6 @@ export function createAuthPool(
     // Development only: one URL, the role is taken per connection before any query runs.
     ...(auth.authDatabaseUrl === null ? { options: "-c role=levyrail_auth" } : {}),
   });
-  pinSession(pool);
   pool.on("error", (e: unknown) => {
     log(`auth database pool error: ${e instanceof Error ? e.name : "error"}`);
   });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { freeText } from "./api/common.js";
 import { normalizeText } from "./cms-snapshot.js";
 
 /**
@@ -60,7 +61,9 @@ export const ProposeActionResponse = z
 export type ProposeActionResponse = z.infer<typeof ProposeActionResponse>;
 
 export const CancelActionRequest = z
-  .object({ reason: z.string().max(500).nullable().optional() })
+  // Readable text or none (issue #404): the reason ends in an append-only event and in the public
+  // receipt, which shows readable text only, so a blank or control-character reason is refused here.
+  .object({ reason: freeText(500).nullable().optional() })
   .strict();
 export type CancelActionRequest = z.infer<typeof CancelActionRequest>;
 

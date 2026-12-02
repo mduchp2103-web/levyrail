@@ -334,7 +334,7 @@ const idempotencyKey = {
   in: "header",
   required: true,
   description:
-    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch.',
+    'An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2).',
   schema: { type: "string", pattern: IDEMPOTENCY_KEY_PATTERN, maxLength: 512 },
 };
 const csrfToken = (required: boolean) => ({
@@ -385,6 +385,8 @@ interface Def {
   readonly retryAfterOptional?: boolean;
   /** A kill switch stops this operation (`403 kill_switch_active`, spec §4.6). */
   readonly killSwitch?: boolean;
+  /** The 403 codes of a route that answers fewer than its credential kind implies. */
+  readonly forbiddenCodes?: string;
   /** Success answers: status, description, response component or variants (none: no body). */
   readonly ok: readonly (readonly [string, string, (string | readonly string[])?, Json?])[];
   /** Problem answers that are not the common ones: status → the codes. */
@@ -454,11 +456,13 @@ const operation = (d: Def): Json => {
     // `account_locked` is on every route; a kill switch stops propose and token requests only
     // (spec §4.6); a CSRF token is asked for a write made with the cookie (spec §6.1).
     responses["403"] = problem(
-      d.credential === "session"
-        ? `${write || d.csrfOnRead === true ? "csrf_failed, " : ""}session_required or account_locked`
-        : `forbidden_scope, wrong_principal_kind, account_locked${
-            d.killSwitch === true ? " or kill_switch_active" : ""
-          }${cookie && write ? " (also csrf_failed, with a cookie)" : ""}`,
+      d.forbiddenCodes !== undefined
+        ? d.forbiddenCodes
+        : d.credential === "session"
+          ? `${write || d.csrfOnRead === true ? "csrf_failed, " : ""}session_required or account_locked`
+          : `forbidden_scope, ${d.credential === "any" ? "" : "wrong_principal_kind, "}account_locked${
+              d.killSwitch === true ? " or kill_switch_active" : ""
+            }${cookie && write ? " (also csrf_failed, with a cookie)" : ""}`,
     );
   }
   if ((d.params ?? []).some((p) => p.in === "path"))
@@ -626,8 +630,7 @@ const DEFS: readonly Def[] = [
       ["200", "Replay: the same token", "ExecutionTokenResponse"],
     ],
     errors: {
-      "409":
-        "token_already_issued, idempotency_key_mismatch, action_not_executable or hold_not_startable",
+      "409": "token_already_issued, action_not_executable, hold_expired or budget_blocked",
     },
   },
   {
@@ -739,6 +742,7 @@ const DEFS: readonly Def[] = [
     summary: "Actions counted today against the daily quota (spec §6.5)",
     credential: "any",
     scope: "actions:read",
+    forbiddenCodes: "forbidden_scope or account_locked",
     ok: [["200", "Counts", "UsageResponse"]],
   },
   {
@@ -779,7 +783,10 @@ const DEFS: readonly Def[] = [
         },
       ],
     ],
-    errors: { "400": "invalid_token or validation_failed", "403": "account_locked" },
+    errors: {
+      "400": "invalid_token or validation_failed",
+      "403": "account_locked",
+    },
   },
   {
     method: "get",
