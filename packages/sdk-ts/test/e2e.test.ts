@@ -97,11 +97,20 @@ describe("the retry rule against injected faults", () => {
     const p = await client(AGENT).actions.propose(proposal("answer lost"));
     expect(p.action_id).toBeTruthy();
     expect(mock.actions.size).toBe(before + 1); // done once, not twice
+    // the fault fired: the call was sent twice, with the same key
+    const sent = mock.requests
+      .filter((r) => r.method === "POST" && r.path === "/v1/actions")
+      .slice(-2);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.headers["idempotency-key"]).toBeDefined();
+    expect(sent[1]?.headers["idempotency-key"]).toBe(sent[0]?.headers["idempotency-key"]);
   });
 
   it("retries a read after a 503, and waits what a 429 asks", async () => {
+    mock.requests.length = 0;
     mock.inject({ match: /^GET \/v1\/usage$/, fault: "503" });
     expect(await client(AGENT).usage.get()).toBeTruthy();
+    expect(mock.requests.filter((r) => r.path === "/v1/usage")).toHaveLength(2); // the 503, then the answer
     slept.length = 0;
     mock.inject({ match: /^GET \/v1\/usage$/, fault: "429" });
     expect(await client(AGENT).usage.get()).toBeTruthy();

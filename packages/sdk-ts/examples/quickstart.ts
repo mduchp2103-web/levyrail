@@ -22,6 +22,10 @@ try {
     expires_at: new Date(Date.now() + 86_400_000).toISOString(),
   });
   console.log("policy says", action.policy.decision);
+  if (action.policy.decision === "DENY") {
+    console.log("denied: nothing to run");
+    process.exit(0);
+  }
   if (action.policy.decision === "REQUIRE_APPROVAL")
     await human.actions.decide(action.action_id, {
       decision: "approve",
@@ -37,7 +41,15 @@ try {
   const receipt = await agent.actions.receipt(action.action_id);
   console.log("receipt", receipt.evidence_level, receipt.verification.status);
 } catch (e) {
-  if (e instanceof LevyrailError) console.error("problem", e.code, e.retryable, e.remediation);
+  if (e instanceof LevyrailError)
+    console.error(
+      "problem",
+      e.code,
+      e.retryable,
+      "outcome unknown:",
+      e.outcomeUnknown,
+      e.remediation,
+    );
   else if (e instanceof LevyrailNetworkError)
     console.error(
       "no answer; outcome unknown:",

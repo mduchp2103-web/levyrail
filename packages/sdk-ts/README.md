@@ -1,7 +1,7 @@
 # Levyrail TypeScript SDK (`@levyrail/sdk`)
 
 Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
-rule of §1.8. No runtime dependency (Node 18+ `fetch`); the types are generated from
+rule of §1.8. No runtime dependency (Node 20+: global `fetch` and `crypto`); the types are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) (`pnpm --filter @levyrail/sdk generate`).
 Private workspace package for now: it is not published to npm.
 
@@ -33,15 +33,17 @@ try {
   });
   console.log(action.policy.decision); // ALLOW, REQUIRE_APPROVAL or DENY
 } catch (e) {
+  // either error can say the call may have been done: check `outcomeUnknown` on both
   if (e instanceof LevyrailError)
-    console.log(e.code, e.retryable, e.remediation); // a problem
+    console.log(e.code, e.retryable, e.outcomeUnknown, e.remediation); // an answer
   else if (e instanceof LevyrailNetworkError) console.log(e.timedOut, e.outcomeUnknown); // no answer
 }
 ```
 
 ## What it resends, and what it never does
 
-- Any `GET` is resent after a network error, a timeout or a problem with `retryable: true`.
+- Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
+  429/502/503/504 with no problem body.
 - A call that creates (`actions.propose`, `actions.issueExecutionToken`, `actions.reportResult`)
   carries an `Idempotency-Key` (made for you, or `{ idempotencyKey }`), the **same** on every
   attempt, so a resend is safe.
@@ -52,7 +54,8 @@ try {
   that is not the API's own (a gateway's 5xx), a 5xx of the API that does not say "nothing was
   written", and a success the SDK cannot read. If the call carried a key, the error hands it back as
   `idempotencyKey`: resend **with that key** (`actions.propose(body, { idempotencyKey: e.idempotencyKey })`)
-  and the server answers with what it already did. A call with no key is settled by reading, not by
+  and the same body, and the server answers with what it already did (another body under the same key is
+  `409 idempotency_key_mismatch`). A call with no key is settled by reading, not by
   repeating it. If any attempt of a call got no answer, a later answered attempt does not make the
   outcome known.
 - A 2xx answer (a 202, an `UNKNOWN` execution) is returned as it is, never turned into an error.
@@ -60,11 +63,11 @@ try {
   quota asks for hours) is left to you (`error.retryAfterSeconds`). A `Retry-After` it cannot read ends
   the retrying.
 - It never follows a redirect (`LevyrailError`, code `unexpected_redirect`), refuses an id that is not
-  a UUID before sending, stops `listAll` at a repeated or empty cursor, and does not read an answer over
+  a UUID before sending, makes `listAll` throw `invalid_response` at a repeated or empty cursor, and does not read an answer over
   1 MiB.
 
 `tests/contract/vectors/retry.json` lists every case of the retry rule and `retry-after.json` how
-the header is read; the Python SDK passes the same vectors.
+the header is read; the Python SDK must pass the same ones (it is not on `main` yet).
 
 ## Options
 
