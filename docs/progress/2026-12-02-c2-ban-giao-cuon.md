@@ -31,7 +31,7 @@ Docs: #546, #552, #557, #584, #603 (các bản bàn giao). Chi tiết từng PR 
    - **C7 #4, luật probe "transaction idle quá 30 s":** CHỜ #274 (`ops_snapshot()`, role `levyrail_ops`, migration của C1); thêm vào `infra/alerts/rules.json` khi có.
    - **C7 #5, `DEFINER_CALLABLE_REVIEWED`** (`infra/checks/rls-smoke.ts`, 24 chữ ký): phản ứng, khi PR migration của C1 thêm hàm SECURITY DEFINER mà `levyrail_app` gọi được thì test `infra` đỏ đến khi chữ ký được thêm (có chủ ý); đọc sau merge nếu C1 đã sửa file đó.
    - **C7 #6, staging 10–12/12:** founder làm runbook §0 và §1 (tài khoản Render, URL database, `LEVYRAIL_RUNTIME_ROLE_PASSWORD`…); bước 6 của §1 bắt buộc trước khi bật đăng ký; sau release đầu: `rls-smoke` (§5 dòng 2, một lần, trước khi có tổ chức khác), `outbound.ts`, `log-scan.sh` với demo đầy đủ. C2 giúp khi founder bí; kết quả chạy thật ghi vào runbook §9.
-   - **C7 #7:** `3d` (`infra/checks/privileges.ts` import `AUTH_ROLE_FUNCTIONS` từ `@levyrail/db`; thứ tự #368 → 3d → #310); `DATABASE_URL_AUTH`, Turnstile, email vào `render.yaml` **khi bật đăng ký** (cần B7 ở mục 6); #547 phần còn lại nếu C6 thấy thiếu.
+   - **C7 #7:** `3d` ĐÃ XONG (`apps/migrate/src/privileges.ts` import `AUTH_ROLE_FUNCTIONS` từ `@levyrail/db`, test `privileges-list.pg.test.ts`; ghi chú cũ của C7 trỏ nhầm tới `infra/checks/`); `DATABASE_URL_AUTH`, Turnstile, email vào `render.yaml` **khi bật đăng ký** (cần B7 ở mục 6); #547 phần còn lại nếu C6 thấy thiếu.
      Cổng `core` cho mọi PR vùng này: C6 (Opus). Subagent độc lập: opus.
 4. **Gỡ `expectedMigrationHash` khỏi `ReadyDeps`** khi test đã merge không còn dùng (đụng test đã merge → PR riêng, review trước).
 5. Khi `@levyrail/contracts/api` có export dùng được: bỏ bản `normalizeEmail` cục bộ ở `auth/identity.ts` (C3).
@@ -58,4 +58,4 @@ Không có câu hỏi mở của C2 (luật 9: các phép đã dùng đúng ph�
 ## 7. Nhánh và trạng thái lúc dừng
 
 Mọi nhánh của C2 đã đẩy; không còn commit chưa đẩy ngoài `scratch/usage-quota-test` (cục bộ, bỏ). Không còn script nền. Lịch hẹn: không đặt mới khi dừng (chỉ đạo của founder); các lịch cũ còn lại tự hết.
-**Cập nhật tại lúc dừng:** (điền khi dừng: không còn PR mở nếu #516 chưa có gì; #278 comment dừng).
+**Cập nhật tại lúc dừng (2/12 ~12:00 UTC, trước hạn 12:15 vì C1, C4, C6 đã dừng và không còn ai để review PR mới):** không còn PR mở của C2 (#568 đã merge `26f682f`); `main` xanh; mọi nhánh C2 đã đẩy (`scratch/usage-quota-test` là cục bộ, bỏ); không còn script nền; lịch `send_later` của C2 đã xoá (không đặt mới). **Chờ phiên C1 mới (14:00):** #516 (khoá tài khoản ở `sign_in_with_magic_link`, chưa có phản hồi), phần worker của #514. #607 (đóng băng API v1, C3) đang chờ founder đặt tag; không liên quan trực tiếp tới C2 (đã xác nhận hình dashboard §6 ở #278 comment 7332756765, C3 xử lý ở #583).
