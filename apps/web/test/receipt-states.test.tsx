@@ -27,13 +27,18 @@ describe("receipt page: states and the parts that are easy to leave out", () => 
     );
   });
 
-  it("any other failure is not 'not found': it offers a retry, and the retry asks again", async () => {
+  it.each([
+    ["a network error", () => new TypeError("x")],
+    ["a 500", () => new ApiProblem({ status: 500, code: "internal" })],
+    ["a 503", () => new ApiProblem({ status: 503, code: "service_unavailable" })],
+    ["a 403", () => new ApiProblem({ status: 403, code: "forbidden_scope" })],
+  ])("%s is not 'not found': it offers a retry, and the retry asks again", async (_, failure) => {
     let calls = 0;
     const real = fakeWith((r) => r);
     show({
       getActionReceipt: (id) => {
         calls += 1;
-        return calls === 1 ? Promise.reject(new TypeError("x")) : real.getActionReceipt(id);
+        return calls === 1 ? Promise.reject(failure()) : real.getActionReceipt(id);
       },
     });
     await screen.findByText(/Could not load the receipt/);
@@ -43,14 +48,21 @@ describe("receipt page: states and the parts that are easy to leave out", () => 
     expect(calls).toBe(2);
   });
 
-  it("an outcome that is unknown says a manual check or a read-only check is needed", async () => {
+  it("an outcome that is unknown says a manual check or a read-only check is needed, and nothing is verified", async () => {
     show(
       fakeWith((r) => ({
         ...r,
-        execution: { ...r.execution, manual_check_required: true, reconciliation_pending: true },
+        evidence_level: null,
+        execution: {
+          ...r.execution,
+          status: "UNKNOWN",
+          manual_check_required: true,
+          reconciliation_pending: true,
+        },
       })),
     );
     await screen.findByRole("heading", { name: "Receipt" });
+    expect(document.body.textContent).not.toMatch(/Verified/);
     const execution = region("Execution");
     execution.getByText("The outcome is unknown: a manual check is required.");
     execution.getByText("The outcome is unknown: a read-only check is pending.");

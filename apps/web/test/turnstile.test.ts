@@ -32,7 +32,6 @@ beforeEach(() => {
 afterEach(() => {
   delete w.turnstile;
   for (const s of scripts()) s.remove();
-  vi.restoreAllMocks();
 });
 
 describe("Turnstile in the browser (ADR-005 §2.6)", () => {
@@ -72,7 +71,7 @@ describe("Turnstile in the browser (ADR-005 §2.6)", () => {
     expect(rendered).toHaveLength(0);
   });
 
-  it("loads Cloudflare's script once from the Turnstile address, then renders", async () => {
+  it("loads Cloudflare's script from the Turnstile address, then renders", async () => {
     const { api, rendered } = fakeTurnstile();
     const pending = turnstileCheck(() => document.createElement("div"), "k")();
     await vi.waitFor(() => {

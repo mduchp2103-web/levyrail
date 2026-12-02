@@ -33,8 +33,11 @@ describe("sign-in form: what a person is told when the link was not sent (ADR-00
     );
   });
 
-  it("never says whether the address has an account, whatever the failure", async () => {
-    const text = await submitWith(failing(new ApiProblem({ status: 404, code: "not_found" })));
-    expect(text).not.toMatch(/no account|not registered|unknown address|exists/i);
-  });
+  it.each([403, 404, 409, 422])(
+    "a %s from the API gets the same words as any other failure: nothing says whether the address has an account",
+    async (status) => {
+      const text = await submitWith(failing(new ApiProblem({ status, code: "account_state" })));
+      expect(text).toBe("Could not send the link. Please try again.");
+    },
+  );
 });
