@@ -21,6 +21,11 @@ export interface ResolvedSession {
   readonly revokedAt: Date | null;
   /** Not revoked, not expired, person not deleted: decided on the database clock. */
   readonly active: boolean;
+  /**
+   * Present (and true) only when the session's org is locked by the operator (ADR-005 §2.4):
+   * the caller answers `403 account_locked`. Read with the session, on every request.
+   */
+  readonly locked?: true;
 }
 
 /**
@@ -48,9 +53,10 @@ export async function resolveSession(
     expires_at: Date | string;
     revoked_at: Date | string | null;
     active: boolean;
+    locked: unknown;
   }>(
     db,
-    sql`select org_id, user_id, person_id, created_at, expires_at, revoked_at, active from resolve_session(${id}::uuid, ${secretHash})`,
+    sql`select org_id, user_id, person_id, created_at, expires_at, revoked_at, active, locked from resolve_session(${id}::uuid, ${secretHash})`,
   );
   if (r === undefined) return null;
   return {
@@ -61,6 +67,7 @@ export async function resolveSession(
     expiresAt: date(r.expires_at),
     revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
     active: r.active,
+    ...(r.locked === false ? {} : { locked: true as const }),
   };
 }
 
