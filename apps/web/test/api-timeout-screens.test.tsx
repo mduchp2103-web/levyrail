@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionDetail } from "../src/ActionDetail.js";
 import { ApiKeys } from "../src/ApiKeys.js";
+import { Callback } from "../src/Callback.js";
+import { SignIn } from "../src/SignIn.js";
 import { createApiClient } from "../src/api.js";
 import { createFakeApi } from "../src/fake-api.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
@@ -83,5 +85,38 @@ describe("a write that never answers", () => {
     expect(screen.getByRole("alert").textContent).toContain("a key may have been created");
     expect(sent).toEqual(["POST /v1/api-keys"]);
     expect(screen.queryByTestId("new-key")).toBeNull();
+  });
+
+  it("the sign-in link request: not 'could not send', a slow server may have sent it", async () => {
+    const { client, sent } = hanging();
+    render(<SignIn api={client} humanCheck={() => Promise.resolve("human")} />);
+    fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "anna@a.example" } });
+    fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    await tick(30_000);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "We could not confirm that the link was sent. Check your e-mail before asking for another one.",
+    );
+    expect(sent).toEqual(["POST /v1/auth/magic-link"]);
+  });
+
+  it("the sign-in callback: not 'invalid or used', the token may have been used", async () => {
+    window.history.replaceState(null, "", "/auth/callback#token=tok-1");
+    const { client, sent } = hanging();
+    let signedIn = 0;
+    render(
+      <Callback
+        api={client}
+        onSignedIn={() => {
+          signedIn += 1;
+        }}
+      />,
+    );
+    await tick(30_000);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "We could not confirm that you are signed in. Open Levyrail again: if you are signed in you will see your workspace, otherwise request a new link.",
+    );
+    expect(sent).toEqual(["POST /v1/auth/magic-link/verify"]);
+    expect(signedIn).toBe(0);
+    expect(document.body.textContent).not.toMatch(/invalid|already used|not been used/i);
   });
 });

@@ -14,7 +14,12 @@ stuck from the server being slow.
   (a new `Error` subclass of `api.ts`, `name = "RequestTimeout"`, message = the path). The browser's
   request is aborted through an `AbortSignal` when `fetch` honours it.
 - `RequestTimeout` is **not** an `ApiProblem`, so `isDefiniteRefusal` is false for it: every screen
-  already treats "no answer" as an unknown outcome and says so (hard rule 5: never "not applied").
+  treats "no answer" as an unknown outcome and says so (hard rule 5: never "not applied"): decision,
+  publish, keys, switches and cancel already did; this PR adds the two sign-in screens. A timed-out
+  link request says "We could not confirm that the link was sent. Check your e-mail before asking for
+  another one."; a timed-out verify says "We could not confirm that you are signed in. Open Levyrail
+  again: if you are signed in you will see your workspace, otherwise request a new link." (the token
+  may have been used: it is never called invalid or used).
   A timed-out write may have been applied or not; the page never sends it again by itself, and
   every screen that wrote reloads the state it has now (already so for decisions, publish, keys,
   switches, cancel).
@@ -34,4 +39,4 @@ stuck from the server being slow.
    `RequestTimeout`).
 5. `isDefiniteRefusal(new RequestTimeout(...))` is false; the write screens say "could not be
    confirmed": a decision (`ActionDetail`) and an API key create (`ApiKeys`) over a client whose
-   `fetch` hangs end in their "unknown outcome" texts after the limit, with one request sent each.
+   `fetch` hangs end in their "unknown outcome" texts after the limit ("could not be confirmed" for a decision, "a key may have been created" for a key), with one request sent each.

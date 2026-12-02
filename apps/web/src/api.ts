@@ -95,8 +95,8 @@ export function createApiClient(
       let timer: ReturnType<typeof setTimeout> | undefined;
       const expired = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          controller.abort();
           reject(new RequestTimeout(path));
+          controller.abort();
         }, timeoutMs);
       });
       let res: Response;
