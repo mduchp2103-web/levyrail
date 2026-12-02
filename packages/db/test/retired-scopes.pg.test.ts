@@ -78,16 +78,23 @@ describePg("retired tax-era API key scopes (0047, real Postgres)", () => {
         await expectDbError(
           pgx.admin.execute(
             sql`insert into api_keys (id, org_id, prefix, secret_hash, scopes)
-                values (gen_random_uuid(), ${ten[k]}, ${`lr_test_${s.replace(/\W/g, "")}${k}`.slice(0, 16)},
-                        'h', ${`{${s}}`}::text[])`,
+                values (gen_random_uuid(), ${ten[k]}, ${`lr_test_${k.toLowerCase()}${String(RETIRED_API_KEY_SCOPES.indexOf(s)).padStart(7, "0")}`},
+                        ${"a".repeat(64)}, ${`{${s}}`}::text[])`,
           ),
           RETIRED,
         );
       }
-      expect(await keys(k)).toBe(before);
+      // The same owner insert with a current scope is accepted: the refusals above are the
+      // trigger's, not a malformed row's.
+      await pgx.admin.execute(
+        sql`insert into api_keys (id, org_id, prefix, secret_hash, scopes)
+            values (gen_random_uuid(), ${ten[k]}, ${`lr_test_${k.toLowerCase()}9999999`},
+                    ${"a".repeat(64)}, '{actions:read}'::text[])`,
+      );
+      expect(await keys(k)).toBe((before ?? 0) + 1);
       // Current scopes are created as before.
       await make(k, ["actions:write", "receipts:read"]);
-      expect(await keys(k)).toBe((before ?? 0) + 1);
+      expect(await keys(k)).toBe((before ?? 0) + 2);
     }
   });
 
