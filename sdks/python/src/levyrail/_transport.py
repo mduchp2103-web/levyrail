@@ -12,11 +12,14 @@ problem whose code does not say "nothing was written" (only ``cms_unavailable`` 
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import math
 import re
+import socket
 import ssl
+import threading
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -59,6 +62,7 @@ def check_base_url(value: str) -> str:
         or "@" in url.netloc
         or "?" in value
         or "#" in value
+        or "\\" in value  # WHATWG reads a backslash as a slash: another host
         or not value.isascii()
         or any(c <= " " or c == "\x7f" for c in value)
     ):
@@ -127,6 +131,30 @@ def _query_value(v: object) -> str | None:
     return str(int(v)) if isinstance(v, int) or v.is_integer() else repr(v)
 
 
+def _dumps(value: object) -> str:
+    """JSON as JavaScript writes it. A ``Decimal`` (a number read from an answer) is written as its
+    exact number text, never through a float; one that is not finite is refused."""
+    nonce = uuid.uuid4().hex
+    numbers: list[str] = []
+
+    def exact(v: object) -> object:
+        if isinstance(v, Decimal):
+            if not v.is_finite():
+                raise ValueError("a number that is not finite is not JSON")
+            numbers.append(str(v))
+            return f"{nonce}:{len(numbers) - 1}"
+        if isinstance(v, dict):
+            return {k: exact(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [exact(x) for x in v]
+        return v
+
+    text = json.dumps(exact(value), separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    for i, number in enumerate(numbers):
+        text = text.replace(f'"{nonce}:{i}"', number, 1)
+    return text
+
+
 def _no_constant(name: str) -> object:
     raise ValueError(name)  # NaN and Infinity are not JSON
 
@@ -181,8 +209,7 @@ class Transport:
             headers["Idempotency-Key"] = '"' + re.sub(r'([\\"])', r"\\\1", key) + '"'
         body = None
         if call.body is not None:
-            text = json.dumps(call.body, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-            body = text.encode()
+            body = _dumps(call.body).encode()
         url = f"{self._base_url}{path}{'?' + query if query else ''}"
         return Prepared(call.method, url, headers, body, key)
 
@@ -199,36 +226,62 @@ class Transport:
             if url.scheme == "https"
             else http.client.HTTPConnection(host, port, timeout=self._timeout_s)
         )
+        # The time limit is for the whole attempt, as the TypeScript SDK's abort: a watchdog shuts
+        # the socket down at the deadline, whatever phase the answer is in (a server that drips
+        # its head or its body a line at a time never holds an attempt longer).
+        expired = threading.Event()
+        watchdog: threading.Timer | None = None
         try:
-            target = url.path + (f"?{url.query}" if url.query else "")
-            headers = {**req.headers, "Authorization": f"Bearer {self._api_key}"}
-            conn.request(req.method, target, body=req.body, headers=headers)
-            # Each read of the answer waits at most what was left of the attempt's time when the
-            # answer began; the time is checked again between two pieces of the body.
-            if conn.sock is not None:
-                conn.sock.settimeout(max(deadline - time.monotonic(), 0.001))
-            res = conn.getresponse()
-            if 300 <= res.status < 400:
-                return res.status, res, b""  # never read, never followed
-            try:
-                declared = int(res.getheader("Content-Length") or "0")
-            except ValueError:
-                declared = 0
-            if declared > MAX_ANSWER_BYTES:
-                return res.status, res, None
-            # Read in pieces, never past the limit: a gateway may stream without end.
-            data = bytearray()
-            while True:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError
-                chunk = res.read1(_CHUNK)
-                if not chunk:
-                    return res.status, res, bytes(data)
-                data += chunk
-                if len(data) > MAX_ANSWER_BYTES:
-                    return res.status, res, None
+            conn.connect()  # bounded by the socket's own timeout
+            sock = conn.sock
+            left = deadline - time.monotonic()
+            if sock is None or left <= 0:
+                raise TimeoutError
+
+            def expire() -> None:
+                expired.set()
+                with contextlib.suppress(OSError):  # the plain socket's, under any TLS layer
+                    socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
+            watchdog = threading.Timer(left, expire)
+            watchdog.daemon = True
+            watchdog.start()
+            answer = self._talk(conn, req, url.path + (f"?{url.query}" if url.query else ""))
+            if expired.is_set():  # what was read before the shutdown is not the whole answer
+                raise TimeoutError
+            return answer
+        except (OSError, http.client.HTTPException):
+            if expired.is_set():
+                raise TimeoutError from None
+            raise
         finally:
+            if watchdog is not None:
+                watchdog.cancel()
             conn.close()
+
+    def _talk(
+        self, conn: http.client.HTTPConnection, req: Prepared, target: str
+    ) -> tuple[int, http.client.HTTPResponse, bytes | None]:
+        headers = {**req.headers, "Authorization": f"Bearer {self._api_key}"}
+        conn.request(req.method, target, body=req.body, headers=headers)
+        res = conn.getresponse()
+        if 300 <= res.status < 400:
+            return res.status, res, b""  # never read, never followed
+        try:
+            declared = int(res.getheader("Content-Length") or "0")
+        except ValueError:
+            declared = 0
+        if declared > MAX_ANSWER_BYTES:
+            return res.status, res, None
+        # Read in pieces, never past the limit: a gateway may stream without end.
+        data = bytearray()
+        while True:
+            chunk = res.read1(_CHUNK)
+            if not chunk:
+                return res.status, res, bytes(data)
+            data += chunk
+            if len(data) > MAX_ANSWER_BYTES:
+                return res.status, res, None
 
     def attempt(
         self, req: Prepared, attempts: int = 1, earlier_unanswered: bool = False
@@ -285,7 +338,7 @@ class Transport:
                 else json.loads(text, parse_float=Decimal, parse_constant=_no_constant)
             )
             parsed = True
-        except ValueError:
+        except (ValueError, RecursionError):  # not JSON, or nested past what Python reads
             value, parsed = None, False
         # A 2xx is the answer, whatever it says (a 202, an UNKNOWN outcome): a value, never an error
         # to retry. One that is not JSON is not an answer to rely on; an empty one is only a 204.
