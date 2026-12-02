@@ -1,108 +1,114 @@
-# Bàn giao cuộn – C1 Lõi (Fable) – 2/12/2026, ~14:45 UTC (15:45 Warsaw)
+# Bàn giao cuộn – C1 Lõi (Fable) – 2/12/2026, ~18:35 UTC (19:35 Warsaw) — **phiên này DỪNG HẲN** theo #278 7350912115
 
-Viết cho phiên C1 kế tiếp, không có lịch sử chat. Đọc kèm `2026-12-01-c1-ban-giao-cuon.md` (mục 3
-"Việc kế tiếp" và mục 4 "Ghi chú vận hành" vẫn đúng, không chép lại ở đây) và WORKING_AGREEMENT
-§4d. Cổng `core` của C1 là **C4** (Opus). Subagent độc lập của C1 (Fable) chạy **opus** (hoặc
-sonnet), không bao giờ fable.
+## 0. CẬP NHẬT 18:35 UTC — đọc trước; **thắng** mọi điểm trái ngược ở các mục dưới (viết lúc 16:15)
 
-Founder xác nhận trực tiếp 2/12 14:00: PR **không** core tự merge khi CI xanh + self-review
-(checklist + subagent khác model), comment `[C1] merge trước-review`; PR core / contracts / openapi /
-workflows / sửa test đã merge / việc không đảo ngược vẫn chờ review; không chắc → coi là core.
-Nhịp 40 phút khi có việc, 90 khi không, đêm 00–08 Warsaw **vẫn thức** (nhịp 120, cùng C4).
-**Luật cứng: chỉ dùng `send_later` để hẹn giờ (không CronCreate); trước khi kết thúc MỌI lượt phải
-có một `send_later` đang chờ.**
+- **#627 ĐÃ MERGE** (`f6cc0ca`): migration **0042** khoá tài khoản đã ở `main`. C4 "No blocking
+  findings at `8a6e2b7`", carry sang `02bdea3` (chỉ merge `main`), CI xanh. Trong nhánh có hai
+  commit của phiên khác theo phép luật 9 của Đức: `8235642` (C4: `kill_switch_state` vào hai danh
+  sách của `tests/critical/kill-switch-privileges.test.ts`, C6 đối chiếu) và `c835d0a` (C2: một ca
+  mới trong `infra/test/rls-smoke.pg.test.ts`, C4 đối chiếu). Escapes: #638 (C4).
+- **Lỗi đã gặp và sửa trong #627 (B1 của C4):** policy RESTRICTIVE ban đầu `actor_kind = 'user'`
+  che cả hàng `global` của operator, làm ca "visibility sweep" của rls-smoke đỏ (policy che đúng
+  lỗi mà rls-smoke phải bắt). Nay là `scope = 'global' OR actor_kind = 'user'`. Bài học: policy
+  RESTRICTIVE mới phải được thử với ca `zz_open` của `infra/test/rls-smoke.pg.test.ts` (PG 17,
+  chỉ CI chạy được).
+- Việc treo của 0042: **#626** (S2: `LRW02` → 500, cần C3 thêm mã `account_locked`; phần C1 là
+  ánh xạ trong `setKillSwitch`), **#640 / #639** (C2: ghim policy RESTRICTIVE trong rls-smoke —
+  C4 ghi #640, C2 ghi #639; kiểm số nào là issue thật). Spec §5.3 đã có N1, N2 (#634).
+- **#628 (0043, #516) vẫn NHÁP**, base đã đổi sang `main`; nhánh `claude/c1-lev-006-lock-sign-in`
+  (head `3e0e90d`) **chưa có** các commit sau `c82f291` của 0042 → trước tiên
+  `git merge origin/main`. Việc còn lại như mục 2 dưới (ca ghim cột của `resolve_session`).
+- **Số migration kế tiếp: 0043 là của #628; sau đó 0044.**
+- GitHub Actions hôm nay có lúc **không tạo run trong ~1 giờ** (17:13–18:11 UTC): thấy
+  `total_count 0` thì chờ, không merge khi chưa có CI trên đúng head.
+- Bẫy (17): sau khi người duyệt đã ghi "No blocking", **đừng đẩy thêm commit nit** vào PR core:
+  mỗi commit là một vòng CI + một lượt đọc phần chênh (phiên này mất ~1 giờ vì 4 dòng N4). Gom
+  nit vào PR sau, hoặc đẩy trước khi người duyệt kết luận.
+- Không còn PR `core` nào của C1 chờ review. PR mở của C1: chỉ #628 (nháp).
 
-## 1. Trạng thái
+## 1. Đã xong trong phiên (14:00 → 16:15 UTC)
 
-- `main` xanh ở `cc3c219` lúc nhận phiên. **Số migration kế tiếp vẫn là 0042** (chưa dùng).
-- **PR mở của C1: #620** (`claude/c1-lev-005-worker-role-guard`, head `73c1015`, nhãn `core`,
-  **CHỜ REVIEW C4**): nửa worker của #514. Worker ngoài `development` kiểm login database trước
-  lần claim và heartbeat đầu tiên; login đặc quyền → thoát với thông báo cố định; database chưa trả
-  lời → không claim, hỏi lại mỗi 5 s. Hàm `assertRuntimeLogin` nay ở `packages/db`. Subagent opus:
-  7 finding, đã xử lý (bảng trong mô tả PR). Khi C4 ghi `No blocking findings at 73c1015` và CI
-  xanh: kiểm carry §4 rồi merge (merge commit), ghi 1 dòng vào #278, comment vào #514 rồi **đóng
-  #514** (nửa API đã xong ở #551). CI của #620 chưa kiểm lúc viết file này: kiểm trước tiên.
-- **#619** (C1→C2): API chuyển sang dùng `assertRuntimeLogin` của `packages/db` (bỏ bản sao).
+- **#620** merge (`3814b26`): nửa worker của #514 (worker từ chối login database đặc quyền). **#514
+  đóng.** Còn #622 (C4: phép kiểm không bắt login là chủ database) và #619 (C2: API dùng chung
+  `assertRuntimeLogin` của `packages/db`).
+- Docs merge: #621 (bàn giao), #623 (spec lev-005 §1.3, nit của C4), **#624 (spec khoá tài khoản,
+  `docs/lev-012/spec.md` §5.3)**.
+- Đọc sau merge: #615 (C4), #616 (C6): No blocking, nit đã ghi trên PR. Chưa đọc PR nào của C4/C6
+  merge sau 14:30 UTC.
+- Quyết định của Đức: **#403 → (b), `post-beta`**; **#369 → hoãn sau beta, `post-beta`, không sửa
+  `apps/worker/test/registry.test.ts`** (#278 7350912115); luật 9 cho khoá tài khoản: đồng ý.
 
-## 2. Đang chờ Đức (đã hỏi ở #278)
+## 2. PR đang mở của C1
 
-1. **Khoá tài khoản / #516 — luật 9, comment 7348165295.** Phát hiện: khoá tài khoản của ADR-005
-   §2.4 (#191 mục 9) **chưa có trong database**: không có `lock_account` / `unlock_account` /
-   `org_locked`; CHECK `kill_switches_scope_shape` (0037) cấm hàng `scope = org` do `operator`
-   ghi. Nới CHECK làm đỏ một dòng của ca đã merge: `packages/db/test/kill-switches.pg.test.ts` ›
-   "2. shape…", dòng 227 `["org by the operator", …]`. Đức trả lời "đồng ý" (sửa đúng dòng đó,
-   commit riêng, `docs/escapes.md`, C4 đối chiếu) hoặc "hoãn khoá sau beta".
-2. **#403** (CHECK `actions_cms_post_plan`): vẫn chờ chọn (a)/(b) từ phiên trước.
+### #627 — migration **0042** khoá tài khoản (`core`, CHỜ REVIEW C4)
 
-Nếu cả hai được làm: khoá lấy **0042** (+ **0043** cho #516), #403 lấy số kế tiếp.
+Nhánh `claude/c1-lev-008-account-lock`, head **`c82f291`** (3 commit: `mã`, `60b9006` = chỉ sửa
+một dòng test theo luật 9, `c82f291` = test bổ sung sau review). Ở máy: lint + typecheck xanh ở
+`60b9006`; `packages/db` 66 file / 528 test xanh ở head. **Chưa chạy ở head:** `apps/api`,
+`apps/worker`, `tests/contract`, `infra` — xem CI.
 
-## 3. Thiết kế đã nghĩ cho khoá tài khoản (chưa viết dòng mã nào; spec trước, luật 8)
+- **F1 CHẶN (CI sẽ đỏ):** `tests/critical/kill-switch-privileges.test.ts` (C4, đã merge) ghim danh
+  sách hàm `%kill_switch%` và hàm tenant được chạy. Hàm mới `kill_switch_state(uuid)` (tenant gọi
+  được) làm nó đỏ. Cần **C4** thêm vào `FUNCTIONS` và `APP_MAY_RUN`; đó là sửa test đã merge →
+  **cần Đức cho phép (luật 9)**, tiền lệ #602. Đã ghi trong mô tả PR và #278. Nếu Đức không cho:
+  phương án không cần hàm mới là để operator ghi lý do công khai cố định vào `kill_switches` và
+  giữ ghi chú riêng ở một bảng chỉ owner đọc (bỏ policy RESTRICTIVE và `kill_switch_state`) —
+  nhưng thêm bảng thì đụng danh sách bảng của `rls-smoke` (vùng Deploy).
+- F3 → issue **#626** (`POST /v1/kill-switch` trả 500 cho org bị khoá: `LRW02` chưa ánh xạ, hợp
+  đồng thiếu mã `account_locked` → cần C3). Xin C4 ghi "defer to issue #626".
+- F4: dòng thêm vào `infra/checks/rls-smoke.ts` (`DEFINER_CALLABLE_REVIEWED`) theo lời dặn của C7
+  (#278 7330365979); nhờ C2 xác nhận. Đề xuất chưa mở issue: rls-smoke ghim thêm policy
+  RESTRICTIVE `kill_switches_read_user_rows` (nó chỉ kiểm PERMISSIVE).
+- `docs/escapes.md` cho dòng test đã sửa: file của C4, đã nhờ trong mô tả PR.
+- Hệ quả đã biết (spec §5.3): khách tự bật công tắc → bị khoá → mở khoá thì công tắc đó **tắt**.
+  Đã báo Đức; chưa có ý kiến đổi.
+- Sau khi C4 "No blocking" + CI xanh: kiểm carry §4, merge, 1 dòng ở #278. **Số migration kế tiếp
+  sau khi #627 và #628 vào: 0044.**
 
-Viết vài dòng vào `docs/lev-012/spec.md` §5 (PR docs) rồi hai PR `core`:
+### #628 — migration **0043** (#516), **NHÁP**, base = nhánh của #627
 
-**0042 — khoá.**
+Nhánh `claude/c1-lev-006-lock-sign-in`, head `3e0e90d`. Có: `LRS02` ở `sign_in_with_magic_link`
+(không tiêu token), cột `locked` ở `find_api_key` và `resolve_session`, `ACCOUNT_LOCKED`,
+`VerifiedApiKey.locked?` / `ResolvedSession.locked?` (chỉ có mặt khi `true`, để không đổi object
+mà test cũ so sánh), `packages/db/test/lock-sign-in.pg.test.ts` 4/4 xanh.
 
-- CHECK: `org` nhận `actor_kind` `user` hoặc `operator`; `api_key` vẫn chỉ `user`.
-- `org_locked(p_org) returns boolean`: hàng `org` mới nhất là `on` và `actor_kind = operator`.
-  Nội bộ (REVOKE khỏi PUBLIC), `SECURITY DEFINER`, `search_path = pg_catalog, public, pg_temp`.
-- `lock_account(p_account, p_actor_label, p_reason)` / `unlock_account(...)`: chỉ owner chạy được
-  (chưa có role operator; như `set_global_kill_switch`). Một hàng cho **mỗi org con** của tài khoản
-  (`organizations.parent_org_id = p_account`), theo thứ tự id (tránh deadlock), cộng `auth_events`
-  (`account_locked` / `account_unlocked` đã có trong CHECK của 0030), một transaction.
-- **Bẫy 1:** `apply_kill_switch` trả về sớm khi trạng thái đã đúng (`coalesce(cur.state,'off') =
-p_state`). Nếu khách đã tự bật công tắc org, `lock_account` sẽ **không ghi gì** và org không bị
-  khoá. Phải ghi hàng operator `on` cả khi hàng mới nhất là `on` của `user` (thêm điều kiện vào
-  nhánh trả về sớm, không đổi chữ ký hàm).
-- **Bẫy 2 (lộ thông tin):** tenant đọc được `reason` và `actor_label` của hàng org của mình (grant
-  cột + policy `kill_switches_read`), và `set_kill_switch` trả `reason` của hàng hiện tại. Với
-  hàng operator, đó là ghi chú nội bộ của nhà vận hành (ADR-008 §2.5: "never the operator's reason
-  or label"). Không thu hồi grant cột được: `kill-switches.pg.test.ts` (đã merge) đọc hai cột đó và
-  khẳng định danh sách cột. Hướng: policy chỉ cho tenant thấy hàng `actor_kind = 'user'`; khi đó
-  `readKillSwitchStatus` (`packages/db/src/actions/kill-switch.ts`, đọc hàng mới nhất trực tiếp)
-  sẽ sai sau khi mở khoá → chuyển nó sang một hàm `SECURITY DEFINER` chỉ trả `state` và `since`.
-  `set_kill_switch` khi hàng hiện tại là của operator: không trả `reason`/`actor_label` thật (hợp
-  đồng API đã đóng băng có `reason: string` → trả một chuỗi cố định).
-- `set_kill_switch` phạm vi `org` khi `org_locked`: từ chối cả `on` lẫn `off` với SQLSTATE cố định
-  (ADR-005 §2.4: người dùng không gỡ được khoá).
-- **Câu hỏi mở cho C4/Đức (ghi vào spec):** khách đã tự bật công tắc → bị khoá → mở khoá. Theo
-  chữ của ADR, `unlock_account` ghi `off`, tức công tắc của chính khách cũng tắt và dispatch chạy
-  lại. Phương án an toàn hơn: mở khoá thì trả về trạng thái trước khi khoá.
-- Test hai tenant: khoá A không đụng B; tenant không đọc được lý do/nhãn; user không gỡ được khoá
-  nhưng vẫn tắt được công tắc của chính mình; runtime role không chạy được `lock_account`.
+- **Đỏ một ca đã merge:** `packages/db/test/sessions.pg.test.ts:115` ghim tập cột của
+  `resolve_session`. **Hướng nên làm (không cần luật 9):** trả `resolve_session` về nguyên bản
+  0030 và thêm hàm riêng cho `locked` (tiền lệ 0032 `session_email`); hàm mới tenant gọi được →
+  thêm vào `DEFINER_CALLABLE_REVIEWED` của rls-smoke. Với `find_api_key`: chạy hết bộ test rồi
+  mới quyết (chưa thấy ca nào ghim cột).
+- Chưa làm: chạy `apps/api`, `apps/worker`, `tests/*`, `infra`; review độc lập opus; checklist;
+  bỏ nháp. Sau khi #627 merge: `gh api -X PATCH …/pulls/628 -f base=main`.
+- Phần route (`403 account_locked`, `GET /v1/session` `locked`) là của **C2**; mã `account_locked`
+  cần **C3** (#626).
 
-**0043 — người dùng khoá (#516).** `sign_in_with_magic_link` (0035, `CREATE OR REPLACE` nguyên
-hàm): nếu người đã có và org của họ `org_locked` → `RAISE … USING ERRCODE = 'LRS02'` **trước khi
-tạo gì**; exception cuộn lại cả statement nên token **không** bị tiêu (cùng cách `LRS01`). Hằng
-`ACCOUNT_LOCKED = "LRS02"` cạnh `SIGNUP_THROTTLED` ở `packages/db/src/auth/magic-links.ts`. Thêm
-cột `locked` cho `find_api_key` và `resolve_session` (#191 mục 9). Phần route (`403
-account_locked`, `GET /v1/session` `locked`) là của **C2**; `account_locked` đã có trong OpenAPI.
+## 3. Việc kế tiếp cho phiên C1 mới
 
-## 4. #369 (worker: job của loại action không có adapter) — đã đọc mã, chưa viết
+1. Đặt `send_later`; `main` xanh?; #278 từ comment `[C1] dừng` của phiên này.
+2. #627: CI, F1 (C4 + Đức), review của C4 → sửa/merge.
+3. #628: làm nốt theo mục 2, bỏ nháp, chờ C4.
+4. #626 phần C1 (ánh xạ `LRW02`) sau khi C3 thêm mã.
+5. Đọc sau merge PR của C4/C6 từ 14:30 UTC 2/12 (kiểm nhãn `core` trước).
+6. Hoãn sau beta (`post-beta`): #403, #369. Thiết kế #369 đã nghĩ, để khi mở lại: reconcile thiếu
+   adapter → `recordReconcile(tx, job, null, now)` (giữ `UNKNOWN`, lịch đọc lại có giới hạn);
+   dispatch thiếu adapter → hàm mới gọi `stopBeforeDispatch(…, "INVALIDATED", …, "no_adapter",
+job)`; lý do là `freeText` trong receipt nên không đổi hợp đồng; hai ca của
+   `registry.test.ts` (dòng 211–219, 228–231) phải đổi → luật 9.
 
-`apps/worker/src/run.ts`: `runDispatch` (dòng ~227) và `runReconcile` (~282) trả `"skipped"` mà
-không kết thúc job → lặp sau mỗi lease. Hướng (cần vài dòng spec lev-013 trước):
+## 4. Bẫy mới của phiên này
 
-- reconcile: gọi `recordReconcile(tx, job, null, now)` như khi không đọc được (giữ `UNKNOWN`, lịch
-  đọc lại có giới hạn rồi "manual check"). Kiểm trước rằng `read = null` thật sự đi hết lịch.
-- dispatch: hàm mới ở `packages/db/src/actions/dispatch.ts` — `assert_job_claim`, `lockAction`,
-  rồi `stopBeforeDispatch(tx, org, id, "INVALIDATED", system, "dispatch_check", now, "no_adapter",
-job)`: không attempt, không lệnh ghi, job kết thúc. **Kiểm trước:** lý do `no_adapter` có đi ra
-  receipt/hợp đồng công khai không (nếu có danh sách lý do cố định trong `packages/contracts` thì
-  cần C3, và API đã đóng băng). Không chặn beta.
-
-## 5. Khác
-
-- Việc đọc sau merge (PR của C4/C6, kiểm nhãn `core` trước): **chưa đọc gì trong phiên này**; lần
-  cuối phiên trước đọc tới #610. Kiểm PR đã merge của C4/C6 từ đó.
-- PR mở của phiên khác lúc viết: #617 (C2), #618 (C5 — theo Brief 34f C5 đã dừng; không phải việc
-  của C1, C6/C3 xử lý).
-- Tag `api-v1-freeze` chờ Đức nói "đặt tag" (C3).
-- Nhánh: phiên này được hệ thống giao nhánh `claude/friendly-edison-ffikxy`; C1 vẫn đẩy lên
-  `claude/c1-…` theo luật 15 (đã báo founder trong chat).
-- Máy chỉ có PG 16: `infra` (3 file) và `tests/critical/migrate-job.test.ts` đỏ vì
-  `transaction_timeout` (#459) — dựa CI. PostgreSQL tự tắt giữa các lượt: lệnh khởi động ở bàn giao
-  1/12 mục 4.
-- Bẫy mới: (11) `git checkout <file>` để hoàn tác một đột biến sẽ xoá luôn sửa đổi **chưa commit**
-  của file đó — `git add` trước khi thử đột biến; (12) server TCP giả trong test phải `s.resume()`,
-  socket không ai đọc thì không bao giờ thấy bên kia đóng; (13) `pg.Client.end()` chờ server:
-  với kết nối có thể treo, huỷ socket (`client.connection.stream.destroy()`).
+- (11) `git checkout <file>` để hoàn tác một đột biến xoá luôn sửa đổi **chưa commit** của file đó:
+  `git add` trước khi thử đột biến.
+- (12) Server TCP giả trong test phải `s.resume()`: socket không ai đọc không thấy bên kia đóng.
+- (13) `pg.Client.end()` chờ server; kết nối có thể treo thì huỷ socket.
+- (14) Lệnh nền có giới hạn 10 phút: **không** chạy `pnpm lint && typecheck && test` cả repo cùng
+  lúc với subagent review (máy tải nặng, bị dừng giữa chừng). Chạy từng gói, hoặc mỗi nhánh một
+  worktree (`pnpm install --frozen-lockfile --prefer-offline` ~3 s) và không chạy song song.
+- (15) Test ghim danh sách: `tests/critical/kill-switch-privileges.test.ts` (mọi hàm
+  `%kill_switch%`), `packages/db/test/sessions.pg.test.ts:115` (cột của `resolve_session`),
+  `packages/db/test/kill-switches.pg.test.ts` ~dòng 300 (grant cột), `infra/checks/rls-smoke.ts`
+  (`DEFINER_CALLABLE_REVIEWED`, policy PERMISSIVE của từng bảng). Hàm/cột/policy mới: grep các
+  file này **trước** khi thiết kế.
+- (16) Policy `AS RESTRICTIVE` không bị rls-smoke kiểm hình dạng (nó chỉ đọc PERMISSIVE).
+- Phiên này được hệ thống giao nhánh `claude/friendly-edison-ffikxy`; C1 vẫn đẩy `claude/c1-…`
+  theo luật 15.

@@ -8,6 +8,7 @@ import { ApiProblem, type ApiClient } from "../api.js";
 import { createFakeAccountApi } from "../fake-account.js";
 import { createFakeApi, type FakeAction } from "../fake-api.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
+import type { PolicyDocument, PolicyVersion } from "../policy.js";
 
 const ORG = "00000000-0000-4000-8000-00000000000a";
 const USER = { id: "00000000-0000-4000-8000-0000000000aa", display_name: "dev" };
@@ -80,6 +81,17 @@ export function createFakeClient(): ApiClient {
   actions.signInAs(ORG);
   account.signInAs(ORG);
 
+  let policy: PolicyVersion = {
+    version: 1,
+    document_hash: "0".repeat(64),
+    created_at: "2026-12-01T10:00:00.000Z",
+    document: {
+      schema: "levyrail.policy.v1",
+      default: "REQUIRE_APPROVAL",
+      rules: [{ id: "no-payments", effect: "DENY", when: { action_type: ["payment.*"] } }],
+    },
+  };
+
   const routes: Route[] = [
     ["GET", /^\/v1\/session$/, () => actions.getSession()],
     [
@@ -109,6 +121,31 @@ export function createFakeClient(): ApiClient {
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
+    ["GET", /^\/v1\/policy$/, () => Promise.resolve(policy)],
+    [
+      "POST",
+      /^\/v1\/policy\/versions$/,
+      (_, body) => {
+        const document = (body as { document?: PolicyDocument } | undefined)?.document;
+        // The real server validates (ADR-008 §2.3); the fake only refuses what it cannot store.
+        if (document === undefined || !Array.isArray(document.rules))
+          return Promise.reject(
+            new ApiProblem({ status: 422, code: "invalid_policy", detail: "rules must be a list" }),
+          );
+        const version = (policy.version ?? 0) + 1;
+        policy = {
+          version,
+          document_hash: String(version).repeat(64).slice(0, 64),
+          created_at: new Date().toISOString(),
+          document,
+        };
+        return Promise.resolve({
+          version,
+          document_hash: policy.document_hash,
+          created_at: policy.created_at,
+        });
+      },
+    ],
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
   ];

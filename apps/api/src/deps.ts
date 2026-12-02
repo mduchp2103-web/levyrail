@@ -4,6 +4,7 @@ import type { CmsReader } from "@levyrail/contracts";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
+import type { ErrorCounter } from "./error-counter.js";
 
 export interface ApiDeps {
   readonly db: Db;
@@ -45,7 +46,9 @@ export interface ApiDeps {
   readonly readyCacheMs?: number;
   /** Budget per request, ms (default 10 000). */
   readonly timeoutMs?: number;
-  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up: not yet wired, C2; when absent the route waits request budget − 2 s, 8 s at the 10 s default; docs/lev-012/spec.md §5.1). */
+  /** The count of server errors shown on `/ready` (issue #302). Default: one per app; tests give a clock. */
+  readonly errorCounter?: ErrorCounter;
+  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up by `loadApiConfig`, default 20 000; the route holds it at request budget − 2 s (8 s at the 10 s default), and at 0.5 s or more; docs/lev-012/spec.md §5.1). */
   readonly killSwitchWaitMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
   /**

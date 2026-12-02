@@ -227,6 +227,56 @@ describePg("account lock (0042, real Postgres)", () => {
       );
   });
 
+  // CI of #627: rls-smoke's sweep (infra) opens a permissive policy on purpose and must still see
+  // the operator's GLOBAL row; the restrictive policy may hide the operator's org rows only.
+  it("the restrictive policy leaves global rows to the permissive one: an open policy shows the global row, never an operator's org row", async () => {
+    await admin().execute(
+      sql`select * from set_global_kill_switch('off', 'ops:global', 'global note')`,
+    );
+    await admin().execute(
+      sql`select * from set_global_kill_switch('on', 'ops:global', 'global note')`,
+    );
+    try {
+      const seen = (role: "open" | "normal") =>
+        admin()
+          .transaction(async (tx) => {
+            if (role === "open")
+              await tx.execute(
+                sql`create policy zz_open on kill_switches for select to levyrail_app using (true)`,
+              );
+            await tx.execute(sql`set local role levyrail_app`);
+            await tx.execute(sql`select set_config('app.org_id', ${ten.A.org}, true)`);
+            const rows = await queryRows<{
+              scope: string;
+              actor_kind: string;
+              org_id: string | null;
+            }>(tx, sql`select scope, actor_kind, org_id from kill_switches`);
+            throw Object.assign(new Error("rollback"), { rows });
+          })
+          .catch((e: unknown) => {
+            const rows = (
+              e as { rows?: { scope: string; actor_kind: string; org_id: string | null }[] }
+            ).rows;
+            if (rows === undefined) throw e;
+            return rows;
+          });
+      // Precondition (C4, N4): operator org rows exist, or "none is shown" below proves nothing.
+      expect(
+        await count(sql`kill_switches where scope = 'org' and actor_kind = 'operator'`),
+      ).toBeGreaterThan(0);
+      // As migrated: tenant A sees no global row and no operator row at all.
+      const normal = await seen("normal");
+      expect(normal.filter((r) => r.scope === "global" || r.actor_kind === "operator")).toEqual([]);
+      // With a permissive policy opened by mistake: the global row shows (the fault is visible
+      // to the sweep), and the operator's org rows of other tenants still do not.
+      const open = await seen("open");
+      expect(open.some((r) => r.scope === "global")).toBe(true);
+      expect(open.filter((r) => r.scope !== "global" && r.actor_kind === "operator")).toEqual([]);
+    } finally {
+      await admin().execute(sql`select * from set_global_kill_switch('off', 'ops:global', 'done')`);
+    }
+  });
+
   // Independent review (opus), F2: "was a row written by this call" is decided under the gate.
   it("race: concurrent locks, then concurrent unlocks, of one account write each row once, with one event per row", async () => {
     const acct = await createOrg(admin(), "Y", "platform");

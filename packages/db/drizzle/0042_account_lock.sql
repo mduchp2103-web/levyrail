@@ -16,9 +16,12 @@ ALTER TABLE "kill_switches" ADD CONSTRAINT "kill_switches_scope_shape" CHECK (CA
         WHEN 'api_key' THEN num_nulls("kill_switches"."org_id", "kill_switches"."api_key_id") = 0 AND "kill_switches"."actor_kind" = 'user'
         ELSE false END);
 --> statement-breakpoint
--- AND-ed with kill_switches_read (0037): of the rows that policy shows, only those a user wrote.
+-- AND-ed with kill_switches_read (0037): of the org and key rows that policy shows, only those a
+-- user wrote. Global rows are left to the permissive policy alone (which shows none), so a
+-- permissive policy opened by mistake still shows the operator's global row to rls-smoke's
+-- visibility sweep (infra/test/rls-smoke.pg.test.ts): this policy must not mask that fault.
 CREATE POLICY kill_switches_read_user_rows ON "kill_switches" AS RESTRICTIVE FOR SELECT TO levyrail_app
-  USING (actor_kind = 'user');
+  USING (scope = 'global' OR actor_kind = 'user');
 --> statement-breakpoint
 -- Internal: is the org locked? VOLATILE, so under READ COMMITTED each call reads a fresh snapshot.
 CREATE FUNCTION org_locked(p_org uuid) RETURNS boolean

@@ -30,7 +30,7 @@ const giveReason = (text: string) => {
   fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: text } });
 };
 const STOP = "Switch on: refuse new proposals and tokens";
-const OFF = "Workspace switch OFF: proposals and execution tokens are accepted.";
+const OFF = "Workspace switch OFF.";
 
 describe("usage (ADR-005 §2.10)", () => {
   it("shows the signed-in org's count for the day", async () => {
