@@ -659,6 +659,7 @@ export interface components {
                 [key: string]: unknown;
             };
             estimate: {
+                /** @description Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer). */
                 amount_micros: string;
                 currency: string;
             };
@@ -682,6 +683,7 @@ export interface components {
                 items: {
                     provider_id: string;
                     provider_request_id: string;
+                    /** @description Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer). */
                     amount_micros: string;
                     usage?: {
                         [key: string]: string | number | boolean;
@@ -761,8 +763,7 @@ export interface components {
             type: string;
             /** @enum {string} */
             execution_mode: "managed" | "delegated";
-            /** @constant */
-            snapshot_schema: "levyrail.action.v1";
+            snapshot_schema: string;
             snapshot_hash: string;
             /** Format: date-time */
             expires_at: string;
@@ -911,16 +912,14 @@ export interface components {
                 matched_rules: [
                 ];
                 document_hash: null;
-                /** @constant */
-                reason: "no_policy";
+                reason: string;
             } | {
                 version: number;
                 /** @enum {string} */
                 decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
                 matched_rules: string[];
                 document_hash: string;
-                /** @constant */
-                reason?: "policy_unreadable";
+                reason?: string;
             };
             authorization: {
                 /** @enum {string} */
@@ -1380,7 +1379,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1463,7 +1462,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1510,7 +1509,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1649,7 +1648,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1687,7 +1686,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -1845,7 +1844,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie) */
+            /** @description forbidden_scope, account_locked (also csrf_failed, with a cookie) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2009,7 +2008,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). */
                 "Idempotency-Key": string;
             };
             path: {
@@ -2079,7 +2078,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description token_already_issued, idempotency_key_mismatch, action_not_executable or hold_not_startable */
+            /** @description token_already_issued, action_not_executable, hold_expired or budget_blocked */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2117,7 +2116,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch. */
+                /** @description An RFC 9651 string, quotes included: `"8e03978e-40d5-43e8-bc93-6894a57f9324"`; 1 to 255 printable ASCII characters once unquoted. Same key and same input → the original answer; other input → 409 idempotency_key_mismatch (a route that keeps no fingerprint of its body, the execution token, answers the same token whatever the body: spec §4.2). */
                 "Idempotency-Key": string;
             };
             path: {
@@ -2360,7 +2359,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2441,7 +2440,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2601,7 +2600,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope, account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2781,7 +2780,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description forbidden_scope, wrong_principal_kind, account_locked */
+            /** @description forbidden_scope or account_locked */
             403: {
                 headers: {
                     [name: string]: unknown;

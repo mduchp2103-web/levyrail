@@ -13,12 +13,14 @@ import {
   type ProblemCode,
   ProposeActionRequest,
   type ProposeActionResponse,
+  normalizeText,
   parseIdempotencyKey,
   problem,
   validationProblem,
 } from "@levyrail/contracts";
 import {
   ActionError,
+  KillSwitchActive,
   type RoutePrincipal,
   type VerifiedApiKey,
   actions,
@@ -205,6 +207,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
             content: body.content,
             expiresAt: new Date(body.expires_at),
             maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
+            // A switch on the org, the key or the system refuses it at once (ADR-008 §2.5).
+            refuseUnderKillSwitch: true,
             // The key of the credential, never the body. Defensive: an empty id (a session, which
             // cannot reach this route as it has no agent) is null (issue #453).
             apiKeyId: key.keyId === "" ? null : key.keyId,
@@ -233,6 +237,9 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return c.json(out.res, out.created ? 201 : 200);
     } catch (e) {
       if (e instanceof CmsUnavailable) return fail(c, "cms_unavailable");
+      // The scope only, never the reason (ADR-008 §2.5); nothing was written.
+      if (e instanceof KillSwitchActive)
+        return problemResponse(c, "kill_switch_active", { scope: e.scope });
       if (hasConstraint(e, "actions_one_open_per_post")) return fail(c, "action_already_open");
       if (!(e instanceof ActionError)) throw e;
       if (e.code === "not_found" || e.code === "forbidden") return notFound();
@@ -261,7 +268,14 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       if (body instanceof Response) return body;
       if (!UUID.test(id)) return notFound();
       const r = await withOrg(deps.db, key.orgId, (tx) =>
-        cancelActionOutcome(tx, principalOf(key), id, now(), body.reason ?? null),
+        cancelActionOutcome(
+          tx,
+          principalOf(key),
+          id,
+          now(),
+          // After NFC, as the contract counts it (spec §4.7).
+          body.reason == null ? null : normalizeText(body.reason),
+        ),
       );
       if (r.outcome === "not_found") return notFound();
       if (r.outcome === "too_late") return fail(c, "too_late", `the action is ${r.state}`);

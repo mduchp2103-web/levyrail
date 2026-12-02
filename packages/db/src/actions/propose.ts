@@ -16,6 +16,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, cmsDrafts, cmsSites, jobs, workflows } from "../schema.js";
 import { ActionError } from "./errors.js";
+import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
 import type { AgentPrincipal } from "./principals.js";
 import { transition } from "./transitions.js";
@@ -32,6 +33,14 @@ export interface ProposeInput {
    * after the replay lookup, so a replay answers with the original action whatever it sends.
    */
   readonly maxExpiresAt?: Date;
+  /**
+   * Refuse a NEW proposal with `KillSwitchActive` when a kill switch covers the org, the key or
+   * the system (ADR-008 §2.5, api-spec §4.6). The route sets it. It is off by default only
+   * because the dispatch tests (`apps/worker/test/kill-switch.pg.test.ts`) make actions under a
+   * switch on purpose, to show that dispatch stops; what stops an action either way is the
+   * attempt insert and `claim_jobs` (spec §5.1), not this early refusal.
+   */
+  readonly refuseUnderKillSwitch?: boolean;
   /**
    * The API key that proposed (from the credential, never the body): stored on the action so a
    * kill switch of that key can stop its work (ADR-008 §2.5). A key of another org is refused
@@ -131,6 +140,13 @@ export async function proposeAction(
   };
   const before = await replay();
   if (before !== undefined) return before;
+  // A kill switch on this org, key or the system refuses a new proposal at once, with its scope
+  // only (ADR-008 §2.5); a replay above is the stored answer and is not refused. Before the
+  // input is looked at: the caller is told what stops it, not what is wrong with its request.
+  if (input.refuseUnderKillSwitch === true) {
+    const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId ?? null);
+    if (covering !== null) throw new KillSwitchActive(covering);
+  }
   if (input.expiresAt.getTime() <= now.getTime())
     throw new ActionError("expired", "expires_at must be in the future");
   if (input.maxExpiresAt !== undefined && input.expiresAt.getTime() > input.maxExpiresAt.getTime())

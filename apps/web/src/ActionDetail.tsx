@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { ApiProblem } from "./api.js";
+import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
   evidenceLabel,
@@ -91,14 +91,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       await api.decideApproval(id, { decision, snapshot_hash: shownHash });
       setNotice(decision === "approve" ? "Approved." : "Rejected.");
     } catch (err) {
-      const problem = err instanceof ApiProblem ? err.problem : null;
       setNotice(
-        problem === null || problem.status >= 500 || problem.code === "invalid_response"
-          ? // No answer, or one that says nothing about the decision: the outcome is unknown.
+        !isDefiniteRefusal(err)
+          ? // No answer, or one that says nothing about the decision (a 5xx, a proxy's page, a 4xx
+            // without a problem code of the API's own): the outcome is unknown (hard rule 5).
             "Your decision could not be confirmed. The current state of the action is shown below."
-          : CHANGED.has(problem.code)
+          : CHANGED.has(err.problem.code)
             ? "This action changed since you opened it, so your decision was not recorded. Its current state is shown below."
-            : `Your decision was refused (${problem.code}) and was not recorded.`,
+            : `Your decision was refused (${err.problem.code}) and was not recorded.`,
       );
     }
     load();
