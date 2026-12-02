@@ -14,6 +14,21 @@ export class KillSwitchInvalid extends Error {
   override readonly name = "KillSwitchInvalid";
 }
 
+/** The scopes a switch can have (ADR-008 §2.5); a tenant is told the scope, never a reason. */
+export type KillSwitchScope = "global" | "org" | "api_key";
+
+/**
+ * A kill switch applies to this proposal or request: the answer is `403 kill_switch_active` with
+ * the scope only (ADR-008 §2.5, api-spec §4.6). Nothing was written.
+ */
+export class KillSwitchActive extends Error {
+  override readonly name = "KillSwitchActive";
+  constructor(readonly scope: KillSwitchScope) {
+    // The scope is all the message says: it is logged and may be shown (never a reason).
+    super(`kill switch active: ${scope}`);
+  }
+}
+
 /** The default wait of a setter for the locks of its scope (`LEVYRAIL_KILL_SWITCH_WAIT_MS`). */
 export const KILL_SWITCH_WAIT_MS = 20_000;
 
@@ -164,4 +179,29 @@ export async function readKillSwitchStatus(tx: Db, orgId: string): Promise<KillS
     apiKeys,
     global: { state: covering[0]?.c === "global" ? "on" : "off" },
   };
+}
+
+/**
+ * The widest kill switch that is on for this org and key (`global`, then `org`, then `api_key`),
+ * or `null` (ADR-008 §2.5). Reads the switches with a fresh snapshot under READ COMMITTED and
+ * returns the scope only, never a reason, an actor or a time. A key of another org covers
+ * nothing. `orgId` is the credential's; the database refuses an org the session cannot see.
+ *
+ * A refusal made from this answer is the early, informative one: the hard stop of managed
+ * dispatch is at the attempt insert and in `claim_jobs` (spec §5.1), which a proposal that read
+ * "off" just before a switch came on still meets.
+ */
+export async function killSwitchCovers(
+  tx: Db,
+  orgId: string,
+  apiKeyId: string | null,
+): Promise<KillSwitchScope | null> {
+  const rows: unknown = await tx.execute(
+    sql`select kill_switch_covers(${orgId}::uuid, ${apiKeyId}::uuid) as scope`,
+  );
+  const list = Array.isArray(rows) ? rows : (rows as { rows: unknown[] }).rows;
+  const scope = (list[0] as { scope: string | null } | undefined)?.scope ?? null;
+  if (scope === null) return null;
+  if (scope === "global" || scope === "org" || scope === "api_key") return scope;
+  throw new Error("kill switch: unknown covering scope");
 }

@@ -92,6 +92,12 @@ export const PROBLEMS = {
     title: "The policy document breaks the rules of a policy (ADR-008 §2.3)",
     retryable: false,
   },
+  // A kill switch applies (ADR-008 §2.5): the problem carries `scope` and never a reason.
+  kill_switch_active: {
+    status: 403,
+    title: "A kill switch applies: no new action or token can be requested",
+    retryable: false,
+  },
   kill_switch_busy: {
     status: 503,
     title: "The kill switch was not changed: its lock did not come in time; send the request again",
@@ -116,9 +122,17 @@ export const Problem = z
     retryable: z.boolean(),
     errors: z.array(z.object({ path: z.string(), message: z.string() }).strict()).optional(),
     remediation: z.string().optional(),
+    /** Of a `kill_switch_active` only: which switch applies (api-spec §4.6). */
+    scope: z.enum(["global", "org", "api_key"]).optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
+    if (p.scope !== undefined && p.code !== "kill_switch_active")
+      ctx.addIssue({
+        code: "custom",
+        path: ["scope"],
+        message: "scope is a member of a kill_switch_active only",
+      });
     const def = PROBLEMS[p.code];
     if (p.type !== PROBLEM_BASE + p.code)
       ctx.addIssue({ code: "custom", path: ["type"], message: "type must match code" });
@@ -140,6 +154,7 @@ export function problem(
     instance?: string;
     errors?: { path: string; message: string }[];
     remediation?: string;
+    scope?: "global" | "org" | "api_key";
   } = {},
 ): Problem {
   const def = PROBLEMS[code];

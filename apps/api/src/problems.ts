@@ -5,6 +5,8 @@ export interface ProblemExtra {
   detail?: string;
   errors?: { path: string; message: string }[];
   remediation?: string;
+  /** Of a `kill_switch_active` only (api-spec §4.6). */
+  scope?: "global" | "org" | "api_key";
 }
 
 /** RFC 9457 response. Never carries a stack trace or an internal message. */
