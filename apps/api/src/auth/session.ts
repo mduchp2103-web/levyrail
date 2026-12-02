@@ -19,6 +19,7 @@ import {
   openSession,
   readCookie,
 } from "./session-cookie.js";
+import { nameOrNull } from "./identity.js";
 
 /** What the session routes need (ADR-005 §2.3). */
 export interface SessionDeps {
@@ -174,7 +175,7 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
     if (email === null) return unauthorized({ kind: "invalid" });
     return new Response(
       JSON.stringify({
-        user: { id: who.user.id, display_name: who.user.displayName, email },
+        user: { id: who.user.id, display_name: nameOrNull(who.user.displayName), email },
         org: { id: who.org.id, name: who.org.name },
         expires_at: session.expiresAt.toISOString(),
         // The account lock arrives with the kill switch (LEV-012 S3); until then never locked.
