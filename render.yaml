@@ -7,7 +7,7 @@
 # Render's own JSON schema (a dated copy in infra/test/fixtures).
 #
 # FILL IN (marked FOUNDER in the runbook): domains (`domains:` lines are left out until they exist),
-# the runtime role password and the database URLs, the WordPress Application Password, the backup
+# the two role passwords and the database URLs, the WordPress Application Password, the backup
 # key and bucket, the Turnstile and Resend keys, the sender address and the dashboard origin.
 
 databases:

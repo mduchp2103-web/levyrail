@@ -92,9 +92,8 @@ Chưa cần tạo bản ghi DNS nào ở bước này. Các bản ghi sẽ đư�
 
 Địa chỉ gửi: `Levyrail <login@mail.TENMIEN>`.
 
-> Ba tên biến của Resend ở bảng trên là tên **dự kiến**: phần mã gửi email qua Resend đang được
-> viết (hạn 6/12). C2 sẽ sửa bảng này nếu tên đổi và báo ở #278 trước tối 7/12. Việc tạo tài
-> khoản, xác minh tên miền và tạo khoá thì không phụ thuộc vào điều đó.
+> Ba tên biến của Resend ở bảng trên là tên **chính thức**: `render.yaml` khai báo sẵn hai tên
+> đầu (Render sẽ hỏi ở E5); `LEVYRAIL_EMAIL_PROVIDER` anh thêm tay ở E7, khi C2 báo bật.
 
 ## D. Hai thứ tự tạo trên máy (5 phút)
 
@@ -122,7 +121,7 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
 - [ ] **E4. Nối repo.** _New → Blueprint_. Render xin quyền vào GitHub: chọn **Only select
       repositories** → chỉ `levyrail`. Chọn repo, nhánh `main`.
 - [ ] **E5. Render đọc `render.yaml` và hỏi giá trị cho một số biến.** Điền theo bảng dưới. Ô
-      nào chưa có giá trị thì gõ đúng chữ `unset` (đừng để trống). Kiểm vùng là **Frankfurt**.
+      nào chưa có giá trị thì gõ đúng chữ `unset` (đừng để trống), **trừ hai ô mật khẩu của D1**: hai ô đó phải là mật khẩu thật, nếu không job release sẽ từ chối. Kiểm vùng là **Frankfurt**.
       Rồi bấm _Apply_ / _Deploy Blueprint_.
 
   | Render hỏi biến (dịch vụ)                                                                                     | Điền gì tối nay                                                                                                                |
@@ -130,7 +129,7 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
   | `LEVYRAIL_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                           | mật khẩu `runtime role password` của D1                                                                                        |
   | `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                      | mật khẩu `auth runtime role password` của D1 (**không** gõ `unset` ở ô này: job release sẽ từ chối)                            |
   | `DATABASE_URL` (levyrail-api **và** levyrail-worker)                                                          | tạm: `postgres://levyrail_runtime:MATKHAU@HOST:5432/DBNAME` (thay `MATKHAU`; sửa lại ở E6)                                     |
-  | `DATABASE_URL_AUTH` (levyrail-api)                                                                            | tạm: `postgres://levyrail_auth_runtime:MATKHAU2@HOST:5432/DBNAME` (thay `MATKHAU2` bằng mật khẩu thứ hai của D1; sửa lại ở E6) |
+  | `DATABASE_URL_AUTH` (levyrail-api)                                                                            | tạm: `postgres://levyrail_auth_runtime:MATKHAU2@HOST:5432/DBNAME` (thay `MATKHAU2` bằng mật khẩu thứ hai của D1; sửa lại ở E7) |
   | `LEVYRAIL_APP_ORIGIN` (levyrail-api)                                                                          | `https://app.TENMIEN` (không có dấu `/` ở cuối)                                                                                |
   | `LEVYRAIL_TURNSTILE_SECRET` (levyrail-api)                                                                    | Secret key của B3                                                                                                              |
   | `LEVYRAIL_RESEND_API_KEY` (levyrail-api)                                                                      | khoá `re_…` của C5                                                                                                             |
@@ -202,7 +201,7 @@ Viết một comment ở #278 với **đúng các mục sau, không kèm khoá n
 | Thấy gì                                               | Làm gì                                                                                        |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Resend không _Verified_ sau một giờ                   | so lại từng bản ghi ở C3 (tên lặp, thiếu _Priority_ của `MX`, đám mây cam thay vì xám)        |
-| Render báo thiếu giá trị cho một biến                 | gõ `unset` (bảng E5), không để trống                                                          |
+| Render báo thiếu giá trị cho một biến                 | gõ `unset` (bảng E5), không để trống; riêng hai mật khẩu D1 phải là mật khẩu thật             |
 | `levyrail-api` thoát với `database role check failed` | `DATABASE_URL` đang là URL của chủ database: làm lại E6                                       |
 | Lỡ dán khoá vào chat, issue hay ảnh                   | huỷ khoá ở nơi tạo (Resend → API Keys, Turnstile → Rotate secret, Render → sửa biến), tạo mới |
 | Tổng tiền Render khác xa dự tính                      | đừng bấm xác nhận; chụp màn hình bảng giá (không có khoá trong đó) và hỏi ở #278              |

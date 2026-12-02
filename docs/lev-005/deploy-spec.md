@@ -112,12 +112,11 @@ restarts the service):
 | Staging that runs the end-to-end test | `staging`      | `LEVYRAIL_SIGNUPS_ENABLED=true`, `LEVYRAIL_EMAIL_PROVIDER=outbox`, `LEVYRAIL_E2E_SECRET` (32 bytes or more, its own value), `LEVYRAIL_HUMAN_CHECK=fake`, `LEVYRAIL_APP_ORIGIN` (https origin), `DATABASE_URL_AUTH` | `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` on `levyrail-migrate`, then one release run; **one** api instance (the outbox is in memory) |
 | Production                            | `production`   | `LEVYRAIL_SIGNUPS_ENABLED=true`, `LEVYRAIL_EMAIL_PROVIDER=resend`, `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM`, `LEVYRAIL_TURNSTILE_SECRET`, `LEVYRAIL_APP_ORIGIN`, `DATABASE_URL_AUTH`                       | the same password on `levyrail-migrate`; the public Turnstile key at the **build** of `levyrail-web` (`VITE_TURNSTILE_SITE_KEY`)  |
 
-**Not possible today:** the code knows the senders `fake`, `console` and `outbox` only, and
-production refuses all three, so production cannot switch sign-up on until a real sender exists
-(a `core` PR: an external call) and the founder has chosen the provider (§11, B7). The API refuses
-to start in production when `LEVYRAIL_E2E_SECRET` is present at all, also empty. When the
-production variables are known they are added to `render.yaml` as `sync: false`, with the
-blueprint test, in the PR that adds the sender. Static-site headers: CSP allowing scripts and frames only
+**The real sender is `resend`** (ADR-005 §8 item 6): the code also knows `fake`, `console` and
+`outbox`, and production refuses all three. The API refuses to start in production when
+`LEVYRAIL_E2E_SECRET` is present at all, also empty. The production variables are declared in
+`render.yaml` as `sync: false`, with a blueprint test (`infra/test/render-signin.test.ts`); the
+provider's name and the switch are the founder's two hand edits. Static-site headers: CSP allowing scripts and frames only
 from `'self'` and `https://challenges.cloudflare.com`, `frame-ancestors 'none'`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (the sign-in token is in a
 fragment, ADR-005 §2.1).

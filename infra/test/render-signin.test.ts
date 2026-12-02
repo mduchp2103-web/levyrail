@@ -80,6 +80,15 @@ describe("render.yaml and sign-up (ADR-005 §8 item 6)", () => {
       expect(api.map((v) => v.key)).not.toContain(key);
   });
 
+  it("as the file is (sign-up off), the API starts whatever was typed for the five, also `unset`", () => {
+    const unset = Object.fromEntries(SIGN_IN.map((key) => [key, "unset"]));
+    const env = apiEnv({ ...unset, LEVYRAIL_EMAIL_PROVIDER: undefined });
+    env.LEVYRAIL_SIGNUPS_ENABLED = "false";
+    expect(load(env).signIn).toBeNull();
+    // And once the switch is on, `unset` is refused by name: never a silent start.
+    for (const key of SIGN_IN) expect(() => load(apiEnv({ [key]: "unset" }))).toThrow(key);
+  });
+
   it("with resend and the switch on, production accepts the blueprint's variables", () => {
     const signIn = load(apiEnv()).signIn;
     expect(signIn).toMatchObject({
