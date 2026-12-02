@@ -29,7 +29,8 @@ async function refused(code: string, status: number, kind: "agent" | "human") {
   else fireEvent.change(screen.getByLabelText("Agent name"), { target: { value: "my-agent" } });
   fireEvent.click(screen.getByRole("button", { name: "Create key" }));
   const alert = await screen.findByText(/./, { selector: "p[role='alert']" });
-  expect(created).toHaveLength(1);
+  expect(created).toEqual([kind === "human" ? { kind } : { kind, agent_name: "my-agent" }]);
+  expect(screen.queryByTestId("new-key")).toBeNull(); // a refusal never shows a one-time key
   return alert.textContent;
 }
 
@@ -44,6 +45,12 @@ describe("API keys: what a definite refusal of a create says", () => {
     const text = await refused("validation_failed", 400, "agent");
     expect(text).toMatch(/^The agent name may hold letters, digits/);
     expect(text).not.toMatch(/human/i);
+  });
+
+  it("validation of a human key says the human key was not created, never the agent-name rule", async () => {
+    const text = await refused("validation_failed", 400, "human");
+    expect(text).toMatch(/^The human key was not created/);
+    expect(text).not.toMatch(/agent name/i);
   });
 
   it("any other code is shown as the server's own code, and the page does not say a key was created", async () => {

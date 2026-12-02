@@ -45,6 +45,8 @@ describe("router: the one Link and navigate of the dashboard", () => {
     );
     const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
     screen.getByText("Usage").dispatchEvent(click);
+    // The browser needs a real address to open in a new tab.
+    expect(screen.getByText("Usage").closest("a")?.getAttribute("href")).toBe("/usage");
     expect(click.defaultPrevented).toBe(false);
     expect(path()).toBe("/start");
   });
