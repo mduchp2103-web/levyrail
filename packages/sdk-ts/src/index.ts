@@ -10,4 +10,5 @@ export type {
   LevyrailClient,
   ListActionsQuery,
   ProposeBody,
+  ProposeReply,
 } from "./client.js";

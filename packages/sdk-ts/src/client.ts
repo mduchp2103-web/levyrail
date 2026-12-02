@@ -3,9 +3,11 @@
  * table below: the method and path, whether the route takes an `Idempotency-Key` (§1.6: only a
  * create does, so only a create is ever sent again, §1.8), and the types come from the OpenAPI
  * document by operation id (`pnpm --filter @levyrail/sdk generate`), so a route that changes there
- * stops compiling here. Only the public projection is here (no dashboard or internal operation).
+ * stops compiling here (the test walks openapi.json for the paths and methods). The public
+ * projection is here, except what the dashboard uses (spec §6) and `GET /public/receipts/{public_id}`
+ * (no credential, and an id that is not a UUID: a later PR).
  */
-import type { operations } from "./generated/openapi.js";
+import type { components, operations } from "./generated/openapi.js";
 import { LevyrailError } from "./errors.js";
 import { createSender, type SenderOptions } from "./send.js";
 import type { CallOptions } from "./transport.js";
@@ -24,7 +26,9 @@ type Query<K extends Op> = operations[K]["parameters"]["query"] & object;
 
 export type ClientOptions = SenderOptions;
 export type { CallOptions };
-export type ProposeBody = Body<"proposeAction">;
+/** The delegated body of the public API (spec §4.1); the managed demo body is internal and not here. */
+export type ProposeBody = components["schemas"]["ProposeGenericActionRequest"];
+export type ProposeReply = components["schemas"]["ProposeGenericActionResponse"];
 export type ListActionsQuery = Query<"listActions">;
 export type ActionsPage = Reply<"listActions">;
 
@@ -52,7 +56,7 @@ export function createClient(options: ClientOptions) {
     actions: {
       /** Propose an action (spec §4.1). The SDK makes the `Idempotency-Key`; give your own to resend by hand. */
       propose: (body: ProposeBody, options: CallOptions = {}) =>
-        post<Reply<"proposeAction">>("/v1/actions", body, undefined, options),
+        post<ProposeReply>("/v1/actions", body, undefined, options),
       get: (actionId: string) => get<Reply<"getAction">>("/v1/actions/{id}", undefined, actionId),
       list: (query: ListActionsQuery = {}) => get<ActionsPage>("/v1/actions", query),
       /** Every page of `list`, following `next_cursor`; stops with an error at a cursor the server repeats. */
