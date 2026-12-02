@@ -32,6 +32,8 @@ describe("LEVYRAIL_FREE_DAILY_ACTIONS (ADR-005 §2.10, #515)", () => {
       ["0", 0],
       ["100000", 100000],
       ["999999", 999999],
+      ["007", 7], // leading zeros are digits: read as the number, as for every other variable
+      ["00", 0],
     ] as const)
       expect(load({ LEVYRAIL_FREE_DAILY_ACTIONS: raw }).limits.freeDailyActions).toBe(n);
   });
@@ -46,6 +48,7 @@ describe("LEVYRAIL_FREE_DAILY_ACTIONS (ADR-005 §2.10, #515)", () => {
       " 20",
       "20 ",
       "0x10",
+      "+5",
       "1000000",
       "99999999",
     ]) {
