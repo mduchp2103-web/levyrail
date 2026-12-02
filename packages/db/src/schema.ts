@@ -1756,7 +1756,7 @@ export const killSwitches = pgTable(
       "kill_switches_scope_shape",
       sql`CASE ${t.scope}
         WHEN 'global' THEN num_nonnulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'operator'
-        WHEN 'org' THEN ${t.orgId} IS NOT NULL AND ${t.apiKeyId} IS NULL AND ${t.actorKind} = 'user'
+        WHEN 'org' THEN ${t.orgId} IS NOT NULL AND ${t.apiKeyId} IS NULL AND ${t.actorKind} IN ('user', 'operator')
         WHEN 'api_key' THEN num_nulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'user'
         ELSE false END`,
     ),
