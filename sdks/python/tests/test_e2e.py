@@ -5,12 +5,14 @@ when node or pnpm is missing, never in CI."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import urllib.request
 from collections.abc import Iterator
@@ -36,15 +38,15 @@ def unavailable(reason: str) -> None:
     pytest.skip(reason)
 
 
-@pytest.fixture(scope="module")
-def mock() -> Iterator[str]:
-    if shutil.which("pnpm") is None or shutil.which("node") is None:
-        unavailable("node and pnpm are needed to start the mock API")
-    proc = subprocess.Popen(
-        ["pnpm", "exec", "tsx", "tests/contract/mock/cli.ts"],  # noqa: S607 (pnpm from PATH)
+def start_mock(command: list[str]) -> tuple[subprocess.Popen[str], str]:
+    """Starts the mock and reads its URL; when it does not start, says why (its stderr)."""
+    # stderr to a file, not a pipe: a pipe nobody reads would stop a talkative mock
+    log = tempfile.TemporaryFile("w+")  # noqa: SIM115 (open as long as the mock runs)
+    proc = subprocess.Popen(  # noqa: S603 (a fixed command)
+        command,
         cwd=ROOT,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=log,
         text=True,
         start_new_session=True,
     )
@@ -54,10 +56,26 @@ def mock() -> Iterator[str]:
     reader = threading.Thread(target=lambda: first.append(out.readline()), daemon=True)
     reader.start()
     reader.join(60)
+    if first and first[0].startswith("listening "):
+        return proc, first[0].split()[1]
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGTERM)
+    proc.wait(10)
+    log.seek(0)
+    err = log.read().strip()[-2000:]
+    raise RuntimeError(f"the mock API did not start (run pnpm install): {err}")
+
+
+@pytest.fixture(scope="module")
+def mock() -> Iterator[str]:
+    if shutil.which("pnpm") is None or shutil.which("node") is None:
+        unavailable("node and pnpm are needed to start the mock API")
     try:
-        if not first or not first[0].startswith("listening "):
-            unavailable("the mock API did not start (run pnpm install)")
-        yield first[0].split()[1]
+        proc, url = start_mock(["pnpm", "exec", "tsx", "tests/contract/mock/cli.ts"])
+    except RuntimeError as e:
+        unavailable(str(e))
+    try:
+        yield url
     finally:
         os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(10)

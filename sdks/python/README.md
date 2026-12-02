@@ -26,7 +26,7 @@ import os
 from levyrail import Client, LevyrailError, LevyrailNetworkError
 
 # the key decides the tenant
-client = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=base_url)
+client = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=os.environ["LEVYRAIL_BASE_URL"])
 try:
     action = client.actions.propose(
         {
