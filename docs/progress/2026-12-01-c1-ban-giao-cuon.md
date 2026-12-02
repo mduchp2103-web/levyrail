@@ -1,22 +1,20 @@
-# Bàn giao cuộn – C1 Lõi – 1/12/2026, ~18:10 UTC (19:10 Warsaw) — **phiên C1 (Sonnet) này dừng, founder thay phiên**
+# Bàn giao cuộn – C1 Lõi – 1/12/2026, ~23:15 UTC (00:15 Warsaw 2/12) — **phiên C1 (Sonnet) này dừng, founder thay phiên**
 
 Viết cho phiên C1 kế tiếp, không có lịch sử chat; file này **ghi đè** bản 15:30. Công cụ và kinh nghiệm: `2026-11-30-c1-ban-giao-2.md` (mục 1, 5); quy trình: **WORKING_AGREEMENT §4d (Brief 34f)**. Cổng `core` của C1 là **C4** (Opus). Từ 2/12 14:00 Warsaw founder đổi C1 sang Fable.
 
 Mọi nhánh của C1 **đã đẩy**; không còn script nền. Lịch hẹn: kiểm `list_triggers` rồi đặt `send_later` mới (xoá cái cũ nếu trùng).
 
-## 1. Đã merge trong phiên này (1/12, 15:30 → 18:10 UTC)
+## 1. Đã merge trong phiên này (1/12, 15:30 → 23:15 UTC)
 
-#530 (A6 đề xuất ghi lại key), #460 (LEV-014 hai route đọc V1), #521 (`setKillSwitch`/`readKillSwitchStatus`), #536 (ADR-008 §2.2 sửa: id rule khớp trên dòng `actions`), #539 (migration **0040** `actions.policy_matched_rules` + CHECK + trigger "một rule một lần"), #540 (propose ghi cột, receipt đọc, fallback dòng cũ). **#526 đóng.** **Số migration kế tiếp: 0041.**
+#530 (A6 đề xuất ghi lại key), #460 (LEV-014 hai route đọc V1), #521 (`setKillSwitch`/`readKillSwitchStatus`), #536 (ADR-008 §2.2 sửa), #539 (migration **0040** `actions.policy_matched_rules`), #540 (propose ghi cột, receipt đọc, fallback dòng cũ), **#527** (`GET`/`POST /v1/kill-switch`), **#550** (#441 phần C1: `display_name` của người duyệt nullable), **#531** (`GET /v1/policy`, `POST /v1/policy/versions`), #543 (bàn giao). **#526 đóng.** **Số migration kế tiếp: 0041.** Cả hai route A6 đã vào `main`.
 
 ## 2. Việc ĐẦU TIÊN
 
-1. **#527** (`GET`/`POST /v1/kill-switch`, head `5aa109a`, nhánh `claude/c1-lev-012-a6-ks-route`) và **#531** (`GET /v1/policy`, `POST /v1/policy/versions`, head `b4e1adc`, nhánh `claude/c1-lev-012-a6-policy-routes`): đã bỏ nháp, CI xanh, subagent opus xong, mô tả đầy đủ, nhãn `core` + `CHỜ REVIEW`, đã xin C4 ở từng PR. **Chờ "[C4] No blocking findings at <SHA>"** (đọc bằng lệnh "Tìm review" ở WORKING_AGREEMENT §4). Có finding: sửa, mỗi fix có test đỏ→xanh, C4 chỉ đọc phần chênh (A3). Khi có "No blocking" ở đúng head: chạy lệnh carry §4 (script: lệnh trong §4 nhận head làm `$1`, chạy ở thư mục repo sau `git fetch origin`), comment carry, `gh api -X PUT repos/mduchp2103-web/levyrail/pulls/<n>/merge -f merge_method=merge -f sha=<head 40 ký tự>`; **merge #527 trước** (#531 và #527 đều đụng `app.ts`, `openapi.json`, `packages/contracts/src/problem.ts`, `docs/api-spec-v1.md`: PR vào sau merge `main`, chạy `cd apps/api && pnpm openapi && cd ../web && pnpm generate && cd ../../packages/contracts && pnpm run contracts:schemas`, `git status` phải sạch hoặc commit, rồi `apps/api`, `tests/contract`, `packages/contracts`, chờ CI). Sau mỗi merge ghi một dòng ở #278.
-2. Cả hai PR có **đề xuất sửa spec cho C3** (mô tả #527: §4.6 201/200, §1.6, §1.8; #531: §4.5 Idempotency-Key và GET khi tài liệu không đọc được). Nếu C3 sửa, đọc phần chênh.
-3. **Issue #542** (cho C2): `LEVYRAIL_KILL_SWITCH_WAIT_MS` vào start-up; thời gian chờ hiệu lực của setter là 8 s (ngân sách − 2 s) < idle-in-transaction 20 s của pool API (spec lev-012 §5.1, đã sửa trong #527); `policies:write` vào `SESSION_SCOPES`. Không chặn.
+Không còn PR C1 mở (trừ nháp #289). Kiểm: `main` xanh; issue **#542** (C2: `LEVYRAIL_KILL_SWITCH_WAIT_MS` ở start-up, giới hạn idle vs thời gian chờ 8 s của setter, `policies:write` và xác nhận `kill_switch:write` trong `SESSION_SCOPES`) và **#544** (C3: ba câu spec §4.5/§4.6/§1.6/§1.8 từ review của #527/#531) còn mở không; C3/C2 hỏi gì ở #278 thì trả lời. Rồi mục 3.
 
 ## 3. Việc kế tiếp (A6 còn lại)
 
-1. **Phần của C1 ở #441** (C3 mở **#541**, đụng contracts → review trước merge): `apps/api/src/.../action-api.ts:75,233` `approver.display_name` thành `string | null` khi #541 vào `main` (xem comment 7311079390 ở #441). Đọc #541 trước.
+1. ~~Phần của C1 ở #441~~ đã xong (#550). (`users.display_name` còn `NOT NULL`; nới cột là việc của C2.)
 2. **`403 kill_switch_active`** ở route đề xuất (api-spec §4.6; `scope` là thành viên của problem, không bao giờ lý do): hàm bọc `killSwitchCovers(tx, orgId, apiKeyId)` (gọi `kill_switch_covers`) trong `packages/db/src/actions/kill-switch.ts`; mã lỗi `kill_switch_active` (403) chưa có trong `packages/contracts/src/problem.ts` (đụng contracts → review trước merge, báo C3). Token (S5) kiểm sau.
 3. **Issue #507** (C3): "nothing is held for an action that did not run" áp cả dòng chi phí workflow → 500 với action bị từ chối còn khoản giữ sinh; chưa xảy ra (chưa có generation). Đóng trước LEV-004c.
 4. Rủi ro đã ghi: chi phí hàng `global` của cổng trên mọi guarded insert (#496 F3) và `kill_switch_covering` trong WHERE của `claim_jobs`; job dispatch hết lease chưa được `claim_jobs` nào chạm sau đó vẫn `claimed`; lỗi database không ánh xạ mang `params` (lý do của chính tenant) trong message — không in log nguyên message (mẫu chung của app, chưa sửa).

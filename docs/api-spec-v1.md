@@ -252,8 +252,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.5 (§4.3)            |
 | `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `planned`     | C1 · ADR-007 §2.4 (§4.7, proposal)  |
 | `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4, proposal)  |
-| `GET /v1/policy`                                | any     | `actions:read`      | `planned`     | C1 · ADR-008 (§4.5, proposal)       |
-| `POST /v1/policy/versions`                      | human   | `policies:write`    | `planned`     | C1 · ADR-008 §2.1 (§4.5, proposal)  |
+| `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5, proposal)       |
+| `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5, proposal)  |
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6, proposal)  |
 | `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6, proposal)  |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `planned`     | C2 · ADR-005 §2.10 (§6.5)           |

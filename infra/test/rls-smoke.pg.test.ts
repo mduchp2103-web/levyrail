@@ -12,7 +12,12 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMigrateConfig } from "../../apps/migrate/src/config.js";
 import { runMigrations } from "../../apps/migrate/src/main.js";
-import { APPEND_ONLY_REVIEWED, main as rlsMain, rlsSmoke } from "../checks/rls-smoke.js";
+import {
+  APPEND_ONLY_REVIEWED,
+  DEFINER_CALLABLE_REVIEWED,
+  main as rlsMain,
+  rlsSmoke,
+} from "../checks/rls-smoke.js";
 import { parseManifest, seed } from "../seed/seed.js";
 
 const adminUrl = process.env.DATABASE_URL;
@@ -461,6 +466,159 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     const line = (await smoke()).find((f) => f.check === "login role privileges");
     expect(line?.ok).toBe(true);
     expect(line?.detail).toMatch(/no privilege beyond levyrail_app/);
+  });
+
+  it("a new SECURITY DEFINER function the tenant role can execute is a finding until it is reviewed (the PUBLIC default EXECUTE, issue #208)", async () => {
+    await breaks(
+      "create function zz_definer() returns int language sql security definer set search_path = pg_catalog, pg_temp as 'select 1'",
+      "drop function zz_definer()",
+      /definer function zz_definer\(\): .*not on the reviewed list/,
+    );
+  });
+
+  it("a SECURITY DEFINER PROCEDURE with the PUBLIC default EXECUTE is a finding (CALL runs it with the owner's rights)", async () => {
+    await breaks(
+      "create procedure zz_proc() language sql security definer set search_path = pg_catalog, pg_temp as 'select 1'",
+      "drop procedure zz_proc()",
+      /definer function zz_proc\(\): .*not on the reviewed list/,
+    );
+  });
+
+  it("a new OVERLOAD of a reviewed name is not reviewed: the list is keyed by signature", async () => {
+    await breaks(
+      "create function find_api_key(int) returns int language sql security definer set search_path = pg_catalog, pg_temp as 'select 1'",
+      "drop function find_api_key(int)",
+      /definer function find_api_key\(integer\): .*not on the reviewed list/,
+    );
+  });
+
+  it("a callable SECURITY DEFINER function without a pinned search_path (pg_temp last) is a finding (checklist, escape #208)", async () => {
+    await breaks(
+      "create function zz_path() returns int language sql security definer as 'select 1'",
+      "drop function zz_path()",
+      /definer function zz_path\(\): zz_path\(\): no search_path with pg_temp last/,
+    );
+    await breaks(
+      "create function zz_path2() returns int language sql security definer set search_path = pg_temp, pg_catalog as 'select 1'",
+      "drop function zz_path2()",
+      /definer function zz_path2\(\): zz_path2\(\): no search_path with pg_temp last/,
+    );
+  });
+
+  it("a REVIEWED SECURITY DEFINER function that loses its search_path pin is a finding", async () => {
+    const was = await superuser((c) =>
+      c.query<{ cfg: string }>(
+        "select proconfig[1] as cfg from pg_proc where proname = 'take_action_quota'",
+      ),
+    );
+    const cfg = was.rows[0]?.cfg ?? "";
+    expect(cfg).toMatch(/^search_path=/);
+    const value = cfg.slice("search_path=".length);
+    await breaks(
+      "alter function take_action_quota(integer) reset search_path",
+      `alter function take_action_quota(integer) set search_path = ${value}`,
+      /definer function take_action_quota\(integer\): take_action_quota\(integer\): no search_path/,
+    );
+  });
+
+  it("every tenant-callable SECURITY DEFINER function the catalog finds is on the reviewed list, and the other way round", async () => {
+    const r = await asRuntime(async (c) => {
+      const q = await c.query<{ sig: string }>(
+        `select p.proname || '(' || oidvectortypes(p.proargtypes) || ')' as sig
+           from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prosecdef
+            and p.prokind in ('f', 'p') and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)
+            and has_function_privilege(current_user, p.oid, 'EXECUTE') order by 1`,
+      );
+      return q.rows.map((x) => x.sig);
+    });
+    expect(r).toEqual([...DEFINER_CALLABLE_REVIEWED].sort());
+  });
+
+  it("an event_trigger function cannot be called, so it is not a finding", async () => {
+    await superuser((c) =>
+      c.query(
+        "create function zz_evt() returns event_trigger language plpgsql security definer set search_path = pg_catalog, pg_temp as 'begin null; end'",
+      ),
+    );
+    try {
+      expect(failures(await smoke())).toEqual([]);
+    } finally {
+      await superuser((c) => c.query("drop function zz_evt()"));
+    }
+  });
+
+  it("CREATE or TEMP on the database for the tenant role or its login is a finding (a schema named after the role would shadow public)", async () => {
+    const db = dbName;
+    await breaks(
+      `grant create on database ${db} to levyrail_app`,
+      `revoke create on database ${db} from levyrail_app`,
+      /database: .*tenant role has CREATE/,
+    );
+    await breaks(
+      `grant temporary on database ${db} to ${runtimeRole}`,
+      `revoke temporary on database ${db} from ${runtimeRole}`,
+      /database: .*login role has TEMPORARY/,
+    );
+  });
+
+  it("a trigger function with the PUBLIC default EXECUTE is not callable, so it is not a finding", async () => {
+    await superuser((c) =>
+      c.query(
+        "create function zz_trig() returns trigger language plpgsql security definer set search_path = pg_catalog, pg_temp as 'begin return new; end'",
+      ),
+    );
+    try {
+      expect(failures(await smoke())).toEqual([]);
+    } finally {
+      await superuser((c) => c.query("drop function zz_trig()"));
+    }
+  });
+
+  it("EXECUTE on a SECURITY DEFINER function granted straight to the LOGIN role (org_of bypasses row-level security) is a finding", async () => {
+    await breaks(
+      `grant execute on function org_of(regclass, uuid) to ${runtimeRole}`,
+      `revoke execute on function org_of(regclass, uuid) from ${runtimeRole}`,
+      /definer function org_of\(regclass, uuid\): .*login role/,
+    );
+  });
+
+  it("a sequence the tenant role or its login can use is a finding (setval on a shared sequence reaches every tenant)", async () => {
+    await breaks(
+      "grant usage, update on sequence kill_switches_seq_seq to levyrail_app",
+      "revoke all on sequence kill_switches_seq_seq from levyrail_app",
+      /sequence kill_switches_seq_seq: .*UPDATE/,
+    );
+    await breaks(
+      `grant select on sequence kill_switches_seq_seq to ${runtimeRole}`,
+      `revoke all on sequence kill_switches_seq_seq from ${runtimeRole}`,
+      /sequence kill_switches_seq_seq: .*login role.*SELECT/,
+    );
+  });
+
+  it("CREATE on schema public, or USAGE on the migration schema, for the tenant role or its login is a finding", async () => {
+    await breaks(
+      "grant create on schema public to levyrail_app",
+      "revoke create on schema public from levyrail_app",
+      /schema public: .*CREATE/,
+    );
+    await breaks(
+      `grant create on schema public to ${runtimeRole}`,
+      `revoke create on schema public from ${runtimeRole}`,
+      /schema public: .*login role.*CREATE/,
+    );
+    await breaks(
+      "grant usage on schema drizzle to levyrail_app",
+      "revoke usage on schema drizzle from levyrail_app",
+      /schema drizzle: .*USAGE/,
+    );
+  });
+
+  it("the new checks say what they examined on a clean database", async () => {
+    const r = await smoke();
+    for (const name of ["definer functions", "sequences", "schemas"]) {
+      const line = r.find((f) => f.check === name);
+      expect(line?.ok).toBe(true);
+    }
   });
 
   it("a view the role can read is a finding (it would run with its owner's rights), unless it is security_invoker", async () => {

@@ -510,3 +510,8 @@ service_unavailable` (`Retry-After: 3600`), no e-mail provider, human check, ori
 5. **Human keys (§2.9; founder answer 1 to C1).** `policies:write` and `kill_switch:write` are
    added to the database's scope list by C1; until that migration is on `main`,
    `POST /v1/api-keys` with `kind: "human"` answers `400 validation_failed`.
+   **Done (LEV-006, #465):** migration 0036 is on `main`; `POST /v1/api-keys` with
+   `{ kind: "human" }` answers `201` with a key of the session's own user (scopes `actions:read`,
+   `receipts:read`, `approvals:decide`, `policies:write`, `kill_switch:write`), shown once, counted
+   in `LEVYRAIL_FREE_MAX_KEYS`; a body with anything else is `400`. A session has the same five
+   scopes (`SESSION_SCOPES` equals `HUMAN_KEY_SCOPES`, tested).

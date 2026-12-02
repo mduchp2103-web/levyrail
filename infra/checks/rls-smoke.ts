@@ -105,6 +105,41 @@ const GLOBAL_WRITE_KNOWN: ReadonlyMap<string, readonly string[]> = new Map([
   ["rule_packs", ["INSERT"]],
 ]);
 
+/**
+ * SECURITY DEFINER functions and procedures of schema public (not trigger functions, which cannot
+ * be called from SQL), by name and argument types, that the tenant role may execute: the ones
+ * migration 0040 and earlier grant to `levyrail_app` with an explicit `GRANT EXECUTE` (1/12/2026).
+ * A function runs with its owner's rights and ignores row-level security, so a new one the role
+ * can call (a migration that forgot `REVOKE ... FROM PUBLIC`, issue #208; a new overload counts)
+ * is a finding until review adds it here. The test compares this list with the catalog both ways.
+ */
+export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
+  "app_org_visible(uuid)",
+  "assert_job_claim(uuid, uuid, text, uuid, uuid, timestamp with time zone)",
+  "assign_cms_draft(uuid, uuid, timestamp with time zone)",
+  "claim_due_deliveries(integer, timestamp with time zone, integer)",
+  "claim_jobs(integer, timestamp with time zone, integer)",
+  "claim_jobs(integer, timestamp with time zone, integer, text[])",
+  "find_api_key(text)",
+  "finish_job(uuid, text, uuid)",
+  "kill_switch_covers(uuid, uuid)",
+  "latest_worker_heartbeat()",
+  "levyrail_schema_has(text)",
+  "levyrail_schema_version()",
+  "purge_expired_idempotency(timestamp with time zone)",
+  "rate_limit_hit(text, integer, integer)",
+  "resolve_session(uuid, text)",
+  "revoke_api_key(uuid, timestamp with time zone)",
+  "revoke_api_key(uuid, timestamp with time zone, uuid)",
+  "revoke_session(uuid)",
+  "session_email(uuid, text)",
+  "set_kill_switch(text, uuid, text, uuid, text)",
+  "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
+  "shred_pii_subject(uuid, text, text, timestamp with time zone)",
+  "take_action_quota(integer)",
+  "worker_heartbeat(text, text)",
+];
+
 /** The shapes of row-level-security policy text that were reviewed (as PostgreSQL prints them). */
 const POLICY_BY_ORG = "app_org_visible(org_id)";
 /** An INSERT policy (`WITH CHECK` only): the new row belongs to the org of the session (0031, policies). */
@@ -340,6 +375,145 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
       ? "the login role has no privilege beyond levyrail_app on any table or view of schema public, and no other membership"
       : `the login role has ${problems.join(" and ")}`,
   );
+
+  // SECURITY DEFINER functions and procedures that are not trigger functions: callable from SQL
+  // (SELECT or CALL), run with their owner's rights. The tenant role may call only the reviewed
+  // ones, keyed by signature (a new overload of a reviewed name is another function); each must
+  // pin its search_path with pg_temp last; the login role (reachable with SET ROLE NONE) may call
+  // nothing the tenant role cannot.
+  const definers = await c.query<{ sig: string; app: boolean; login: boolean; pinned: boolean }>(
+    `select p.proname::text || '(' || oidvectortypes(p.proargtypes) || ')' as sig,
+            has_function_privilege(current_user, p.oid, 'EXECUTE') as app,
+            has_function_privilege(session_user, p.oid, 'EXECUTE') as login,
+            exists (select 1 from unnest(coalesce(p.proconfig, '{}'::text[])) cfg
+                     where cfg ~ '^search_path=.*pg_temp\\s*$') as pinned
+       from pg_proc p
+      where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.prokind in ('f', 'p')
+        and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype) order by 1`,
+  );
+  let definerCallable = 0;
+  let definerBad = 0;
+  for (const f of definers.rows) {
+    if (f.app) {
+      definerCallable += 1;
+      if (!DEFINER_CALLABLE_REVIEWED.includes(f.sig)) {
+        definerBad += 1;
+        add(
+          false,
+          `definer function ${f.sig}`,
+          `${f.sig}: the tenant role can execute a SECURITY DEFINER function that is not on the reviewed list (it ignores row-level security; REVOKE ... FROM PUBLIC and grant it deliberately)`,
+        );
+      }
+      if (!f.pinned) {
+        definerBad += 1;
+        add(
+          false,
+          `definer function ${f.sig}`,
+          `${f.sig}: no search_path with pg_temp last is pinned on a SECURITY DEFINER function the tenant role can execute`,
+        );
+      }
+    } else if (f.login) {
+      definerBad += 1;
+      add(
+        false,
+        `definer function ${f.sig}`,
+        `${f.sig}: the login role (not levyrail_app) can execute a SECURITY DEFINER function (reachable with SET ROLE NONE)`,
+      );
+    }
+  }
+  if (definerBad === 0)
+    add(
+      true,
+      "definer functions",
+      `${String(definerCallable)} SECURITY DEFINER functions are callable by the tenant role, all reviewed with a pinned search_path; none more for the login role`,
+    );
+
+  // The database itself: CREATE would let the role make a schema (one named after it shadows
+  // public through "$user" in the search_path); TEMPORARY a pg_temp table (issue #212, revoked from
+  // PUBLIC by the release job and looked up again here, on the deployed database).
+  const database = await c.query<{ app: string[]; login: string[] }>(
+    `select array(select p from unnest(array['CREATE','TEMPORARY']) p
+                   where has_database_privilege(current_user, current_database(), p)) as app,
+            array(select p from unnest(array['CREATE','TEMPORARY']) p
+                   where has_database_privilege(session_user, current_database(), p)) as login`,
+  );
+  const dbRow = database.rows[0];
+  const dbProblems = [
+    ...((dbRow?.app.length ?? 0) > 0 ? [`the tenant role has ${dbRow?.app.join(", ")}`] : []),
+    ...((dbRow?.login.length ?? 0) > 0 ? [`the login role has ${dbRow?.login.join(", ")}`] : []),
+  ];
+  add(
+    dbProblems.length === 0 && dbRow !== undefined,
+    "database",
+    dbProblems.length === 0 && dbRow !== undefined
+      ? "no CREATE or TEMPORARY on the database for the tenant role or its login"
+      : dbProblems.join("; ") || "the database privileges could not be read",
+  );
+
+  // Sequences of schema public: the tenant role needs none (identity values are drawn by the
+  // owner's functions); USAGE or UPDATE would let it call nextval or setval on a shared counter.
+  const sequences = await c.query<{ name: string; app: string[]; login: string[] }>(
+    `select c.relname::text as name,
+            array(select p from unnest(array['USAGE','SELECT','UPDATE']) p
+                   where has_sequence_privilege(current_user, c.oid, p)) as app,
+            array(select p from unnest(array['USAGE','SELECT','UPDATE']) p
+                   where has_sequence_privilege(session_user, c.oid, p)) as login
+       from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'S' order by 1`,
+  );
+  let sequenceBad = 0;
+  for (const q of sequences.rows) {
+    if (q.app.length > 0 || q.login.length > 0) {
+      sequenceBad += 1;
+      add(
+        false,
+        `sequence ${q.name}`,
+        `${q.name}: ${[
+          ...(q.app.length > 0 ? [`the tenant role has ${q.app.join(", ")}`] : []),
+          ...(q.login.length > 0 ? [`the login role has ${q.login.join(", ")}`] : []),
+        ].join("; ")}`,
+      );
+    }
+  }
+  if (sequenceBad === 0)
+    add(
+      true,
+      "sequences",
+      `${String(sequences.rows.length)} sequences of schema public: no USAGE, SELECT or UPDATE for the tenant role or its login`,
+    );
+
+  // Schemas: nobody but the owner creates objects in them, and the tenant role (and its login)
+  // sees no schema but public (not `drizzle`, the migration history).
+  const schemas = await c.query<{ name: string; app: string[]; login: string[] }>(
+    `select n.nspname::text as name,
+            array(select p from unnest(array['CREATE','USAGE']) p
+                   where has_schema_privilege(current_user, n.oid, p)
+                     and (p = 'CREATE' or n.nspname <> 'public')) as app,
+            array(select p from unnest(array['CREATE','USAGE']) p
+                   where has_schema_privilege(session_user, n.oid, p)
+                     and (p = 'CREATE' or n.nspname <> 'public')) as login
+       from pg_namespace n
+      where n.nspname !~ '^pg_' and n.nspname <> 'information_schema' order by 1`,
+  );
+  let schemaBad = 0;
+  for (const n of schemas.rows) {
+    if (n.app.length > 0 || n.login.length > 0) {
+      schemaBad += 1;
+      add(
+        false,
+        `schema ${n.name}`,
+        `${n.name}: ${[
+          ...(n.app.length > 0 ? [`the tenant role has ${n.app.join(", ")}`] : []),
+          ...(n.login.length > 0 ? [`the login role has ${n.login.join(", ")}`] : []),
+        ].join("; ")}`,
+      );
+    }
+  }
+  if (schemaBad === 0)
+    add(
+      true,
+      "schemas",
+      `${String(schemas.rows.length)} schemas: no CREATE for the tenant role or its login, no USAGE beyond public`,
+    );
 
   const views = await c.query<{ name: string }>(
     `select c.relname::text as name from pg_class c

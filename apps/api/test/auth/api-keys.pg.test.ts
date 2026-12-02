@@ -115,6 +115,47 @@ describePg("API key routes as the runtime role (real Postgres)", () => {
     expect(await live(a.org)).toBe(0);
   });
 
+  it("a human key is made under row-level security for the session's user only, and no other tenant sees it", async () => {
+    const res = await req(a, "POST", "/v1/api-keys", { kind: "human" });
+    expect(res.status).toBe(201);
+    const key = (await res.json()) as { id: string; kind: string; user: { id: string } };
+    expect(key.kind).toBe("human");
+    expect(key.user.id).toBe(a.user);
+    const [row] = await pg.admin.select().from(apiKeys).where(eq(apiKeys.id, key.id));
+    expect(row).toMatchObject({
+      orgId: a.org,
+      userId: a.user,
+      agentId: null,
+      createdByUserId: a.user,
+    });
+    expect([...(row?.scopes ?? [])].sort()).toEqual([
+      "actions:read",
+      "approvals:decide",
+      "kill_switch:write",
+      "policies:write",
+      "receipts:read",
+    ]);
+    // Two tenants: B, the agency P and a revoke from either find nothing (the same 404).
+    expect(await ids(b)).toEqual([]);
+    expect(await ids(p)).toEqual([]);
+    for (const s of [b, p])
+      expect((await req(s, "POST", `/v1/api-keys/${key.id}/revoke`)).status).toBe(404);
+    // B's session makes its own human key for its own user, never A's.
+    const other = (await (await req(b, "POST", "/v1/api-keys", { kind: "human" })).json()) as {
+      id: string;
+      user: { id: string };
+    };
+    expect(other.user.id).toBe(b.user);
+    const [orow] = await pg.admin.select().from(apiKeys).where(eq(apiKeys.id, other.id));
+    expect(orow).toMatchObject({ orgId: b.org, userId: b.user });
+    // A's list holds A's keys only (the revoked key of the case before stays listed).
+    expect(await ids(a)).toContain(key.id);
+    expect(await ids(a)).not.toContain(other.id);
+    // Leave the counts as they were for the next cases.
+    expect((await req(a, "POST", `/v1/api-keys/${key.id}/revoke`)).status).toBe(200);
+    expect((await req(b, "POST", `/v1/api-keys/${other.id}/revoke`)).status).toBe(200);
+  });
+
   it("simultaneous creates never pass the limit, and another tenant is not counted", async () => {
     expect((await create(a, "other-tenant")).status).toBe(201);
     const answers = await Promise.all(
