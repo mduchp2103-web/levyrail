@@ -96,7 +96,7 @@ it("a job that throws is not run again by the loop, is not counted, and does not
     "4",
   ]);
   expect(out).toEqual({ jobs: 3 }); // the failed one is not counted
-  expect(heads()).toEqual(["worker job failed: Error 08006"]);
+  expect(heads()).toEqual(["worker job failed (dispatch): Error 08006"]);
   expect(printed.join("\n")).not.toMatch(/secret|postgres:/);
 });
 
