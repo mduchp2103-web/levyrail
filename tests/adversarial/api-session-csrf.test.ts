@@ -106,6 +106,13 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
     expect(ann.org).not.toBe(bob.org);
     expect(ann.csrf).not.toBe(bob.csrf);
     const keys = await count("api_keys");
+    const switches = await count("kill_switches");
+    const switchOrg = (headers: Record<string, string>) =>
+      a.request("/v1/kill-switch", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "org", state: "on", reason: "csrf probe" }),
+      });
 
     // Missing token, B's token, and a token of the right shape that nobody was given.
     for (const csrf of [null, bob.csrf, "x".repeat(ann.csrf.length)]) {
@@ -121,8 +128,23 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
       });
       expect(out.status).toBe(403);
       expect(await code(out)).toBe("csrf_failed");
+      // A route of the shared credential check (not a session-only route).
+      const sw = await switchOrg(asSession(ann, csrf));
+      expect(sw.status).toBe(403);
+      expect(await code(sw)).toBe("csrf_failed");
     }
+    // B's CSRF cookie and B's header with A's session cookie: the token is bound to the session,
+    // not to the cookie it travels with.
+    const swapped = ann.cookie.replace(
+      /__Host-levyrail_csrf=[^;]*/,
+      (bob.cookie.match(/__Host-levyrail_csrf=[^;]*/) ?? [""])[0],
+    );
+    expect(swapped).not.toBe(ann.cookie);
+    const swap = await mintKey(a, { Cookie: swapped, "X-CSRF-Token": bob.csrf }, { kind: "human" });
+    expect(swap.status).toBe(403);
+    expect(await code(swap)).toBe("csrf_failed");
     expect(await count("api_keys")).toBe(keys);
+    expect(await count("kill_switches")).toBe(switches);
     // The refused sign-outs ended nothing.
     expect((await a.request("/v1/session", { headers: asSession(ann) })).status).toBe(200);
 
@@ -131,6 +153,9 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
     expect(ok.status).toBe(201);
     const annKey = ((await ok.json()) as { key: string }).key;
     expect(await count("api_keys")).toBe(keys + 1);
+    const swOk = await switchOrg(asSession(ann));
+    expect(swOk.status).toBe(201);
+    expect(await count("kill_switches")).toBe(switches + 1);
 
     // A cookie and an Authorization header together: 400, whoever they belong to, nothing written.
     for (const p of [ann, bob]) {
@@ -143,6 +168,18 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
       expect(usage.status).toBe(400);
       expect(await code(usage)).toBe("ambiguous_credentials");
     }
+    // A worthless header counts too: the request is ambiguous before any key is looked up.
+    const junk = { ...asSession(ann), Authorization: "Bearer nope" };
+    const junkMint = await mintKey(a, junk, { kind: "human" });
+    expect(junkMint.status).toBe(400);
+    expect(await code(junkMint)).toBe("ambiguous_credentials");
+    const junkUsage = await a.request("/v1/usage", { headers: junk });
+    expect(junkUsage.status).toBe(400);
+    expect(await code(junkUsage)).toBe("ambiguous_credentials");
+    const junkOut = await a.request("/v1/session", { method: "DELETE", headers: junk });
+    expect(junkOut.status).toBe(400);
+    expect(await code(junkOut)).toBe("ambiguous_credentials");
+    expect((await a.request("/v1/session", { headers: asSession(ann) })).status).toBe(200);
     expect(await count("api_keys")).toBe(keys + 1);
   });
 
@@ -175,6 +212,7 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
     for (const [path, init] of dead) {
       const res = await a.request(path, init);
       expect(res.status, `${init.method ?? "GET"} ${path}`).toBe(401);
+      expect(await code(res)).toBe("unauthorized");
     }
     expect(await count("api_keys")).toBe(keys);
     // Signing out again is still 204 (an ended session, §6.3) and changes nothing for B.
@@ -204,9 +242,11 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
 
     // An agent key reads usage (actions:read) but is never a session.
     expect((await a.request("/v1/usage", { headers: bearer(annAgent.key) })).status).toBe(200);
+    const keys = await count("api_keys");
     const minted = await mintKey(a, bearer(annAgent.key), { kind: "agent", agent_name: "x" });
     expect(minted.status).toBe(403);
     expect(await code(minted)).toBe("session_required");
+    expect(await count("api_keys")).toBe(keys);
 
     // A against B's key: the generic 404, B's key not named back, still live and still working.
     const attack = await revoke(ann, bobAgent.id);
@@ -214,9 +254,18 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
     const refusal = await attack.text();
     expect((JSON.parse(refusal) as { code: string }).code).toBe("not_found");
     expect(refusal).not.toContain(bobAgent.id);
+    const unknown = await revoke(ann, randomUUID());
+    expect(unknown.status).toBe(404);
+    expect(unknown.headers.get("content-type")).toBe(attack.headers.get("content-type"));
+    expect(await unknown.text()).toBe(refusal);
     const listedByA = await a.request("/v1/api-keys", { headers: asSession(ann) });
     expect(listedByA.status).toBe(200);
-    expect(await listedByA.text()).not.toContain(bobAgent.id);
+    const listA = await listedByA.text();
+    expect(listA).toContain(annAgent.id);
+    expect(listA).not.toContain(bobAgent.id);
+    const listedByB = await a.request("/v1/api-keys", { headers: asSession(bob) });
+    expect(listedByB.status).toBe(200);
+    expect(await listedByB.text()).toContain(bobAgent.id);
     expect((await a.request("/v1/usage", { headers: bearer(bobAgent.key) })).status).toBe(200);
     const live = await pgx.adminPool.query<{ revoked: boolean }>(
       "select revoked_at is not null as revoked from api_keys where id = $1",
@@ -230,6 +279,7 @@ describePg("sessions, CSRF and key revocation across two accounts (real PostgreS
     expect(((await own.json()) as { revoked_at: string | null }).revoked_at).not.toBeNull();
     const after = await a.request("/v1/usage", { headers: bearer(annAgent.key) });
     expect(after.status).toBe(401);
+    expect(await code(after)).toBe("unauthorized");
     // Revoking again: 200, same key, still refused.
     expect((await revoke(ann, annAgent.id)).status).toBe(200);
     expect((await a.request("/v1/usage", { headers: bearer(annAgent.key) })).status).toBe(401);
