@@ -135,19 +135,24 @@ describePg("cost_entries.level is the receipt contract's token (0044, real Postg
       const op = await metered(k);
       for (const level of ["project_period", "org.month", "P1", "day", "a", `a${"-".repeat(63)}`])
         await reconciled(k, op, level, n++);
+      // The new constraint alone refuses these; the older text check lets them through.
       for (const level of [
         "a b",
         "-x",
         ".x",
         "_x",
-        "",
-        " ",
         "a\nb",
         "a\n",
+        "a\t",
         "é",
+        "١", // an Arabic-Indic digit is not 0-9
+        "ａ", // a fullwidth letter is not a-z
         "a/b",
         `a${"b".repeat(64)}`, // 65 characters
       ])
+        await expectDbError(reconciled(k, op, level, n++), /cost_entries_level_shape/);
+      // Empty and blank were already refused by the older text check.
+      for (const level of ["", " "])
         await expectDbError(
           reconciled(k, op, level, n++),
           /cost_entries_level_shape|cost_entries_text/,
@@ -162,7 +167,7 @@ describePg("cost_entries.level is the receipt contract's token (0044, real Postg
 
   it("a level is still for reconciled entries only, and a metered entry needs none", async () => {
     const op = await pending("A");
-    await expectDbError(entry("A", op, { level: "day" }), /cost_entries_level/);
+    await expectDbError(entry("A", op, { level: "day" }), /"cost_entries_level"/);
     await entry("A", op);
     // The tenant role reads its own entry's level and never the other tenant's.
     const b = await metered("B");
