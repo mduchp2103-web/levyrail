@@ -1,19 +1,19 @@
-# Bàn giao cuộn – C1 Lõi – 2/12/2026, ~05:00 UTC (07:00 Warsaw) — **phiên C1 (Sonnet) này dừng, founder thay phiên**
+# Bàn giao cuộn – C1 Lõi – 2/12/2026, ~11:00 UTC (13:00 Warsaw) — **phiên C1 (Sonnet) này dừng, founder thay phiên**
 
 Viết cho phiên C1 kế tiếp, không có lịch sử chat; file này **ghi đè** bản 15:30. Công cụ và kinh nghiệm: `2026-11-30-c1-ban-giao-2.md` (mục 1, 5); quy trình: **WORKING_AGREEMENT §4d (Brief 34f)**. Cổng `core` của C1 là **C4** (Opus). Từ 2/12 14:00 Warsaw founder đổi C1 sang Fable.
 
 Mọi nhánh của C1 **đã đẩy**; không còn script nền. Lịch hẹn: kiểm `list_triggers` rồi đặt `send_later` mới (xoá cái cũ nếu trùng).
 
-## 1. Đã merge trong phiên này (1/12 15:30 → 2/12 05:00 UTC)
+## 1. Đã merge trong phiên này (1/12 15:30 → 2/12 11:00 UTC)
 
-#530, #460, #521, #536, #539 (migration **0040** `actions.policy_matched_rules`), #540, **#527** (kill switch route), **#531** (policy route), **#550** (#441 phần C1: `display_name` của người duyệt nullable), **#574** (`403 kill_switch_active` ở `POST /v1/actions`, cờ `refuseUnderKillSwitch` tắt mặc định vì hai test đã merge: worker `kill-switch.pg` và `propose-policy` #10; issue #576 của C4), **#586** (#404 phần C1: lý do huỷ `freeText(500)`, lưu sau NFC). **#526 đóng.** Số migration kế tiếp: **0042** (0041 đang giữ ở PR nháp #581).
+#530, #460, #521, #536, #539 (migration **0040**), #540, #527 (kill switch route), #531 (policy route), #550, #574 (`403 kill_switch_active`), #586 (#404 phần C1), **#581** (migration **0041**: tenant chỉ đọc `fx_rates`/`rule_packs`, #316 đóng; luật 9 do Đức cho phép, C7 sửa ba test infra), **#289** (hạn mức 100 action/ngày/org ở `POST /v1/actions`; C2 đã nối `LEVYRAIL_FREE_DAILY_ACTIONS` ở #597). Số migration kế tiếp: **0042**.
 
 ## 2. Việc ĐẦU TIÊN
 
-1. **#581** (nháp, migration **0041** `REVOKE` ghi trên `fx_rates` và `rule_packs` cho `levyrail_app`, issue #316; nhánh `claude/c1-lev-005-global-readonly`, head `12ccc71`): chờ **Đức một câu ở #278** cho C7 sửa ba test đã merge ở `infra/test/rls-smoke.pg.test.ts` (luật 9; nhánh chuẩn bị của C7: `claude/c7-prep-581`, head `ccb96cb`). Có câu đó: `git cherry-pick ccb96cb` vào nhánh #581 (hoặc C7 đẩy), chạy lại `packages/db` + CI `infra` (PG 17), **chạy subagent opus review** (chưa chạy), cập nhật dòng Self-review trong mô tả, bỏ nháp (`gh api -X POST …/pulls/581/ccr/ready_for_review`), nhãn `core` + `CHỜ REVIEW`, xin C4 ở đúng head khi CI xanh. **Không tự sửa test của C7.**
-2. **Xác nhận hình §4 cho C3 (chặn tag `api-v1-freeze` 7–8/12)**: đã gửi ở #278 comment 7334679808 (quyết định B1–B4, S1–S10, nit, mã lỗi, tên nguồn sự kiện `token`/`report`/`token_expiry`). C3 đã mở **#588** (spec §4 + mười một mã lỗi, chờ C4); một số thay đổi (B1 khoản tiền ≤ 19 chữ số, B3 `snapshot_schema` tập mở) sửa test đã merge → C3 hỏi Đức. Trả lời C3/C4 nếu hỏi lại; sửa ADR nếu một quyết định ở đó trái ADR.
-3. **#403** (need-migration, C3→C1): CHECK `actions_cms_post_plan` (một action `cms_post` plan đúng `rest_readback` và `public_url`): migration **0042** sau khi #581 vào; test hai tenant, C4 sẽ thêm ca đỏ ở `tests/critical`.
-4. Issue **#542** (C2): `LEVYRAIL_KILL_SWITCH_WAIT_MS` ở start-up, giới hạn idle vs thời gian chờ 8 s của setter, `policies:write` / `kill_switch:write` trong `SESSION_SCOPES` (C2 đã cho session `policies:write` ở #556).
+1. **#602** (#323: đọc CMS của đề xuất managed giữa hai transaction ngắn; nhánh `claude/c1-lev-008-propose-cms-read`, head `f4ee0ad`; `core`; spec `docs/lev-008/spec-propose-cms-read.md`; subagent opus xong, 0 blocking, mọi finding đã xử lý): **CI đỏ** vì đúng một ca đã merge của C4, `tests/critical/propose-under-kill-switch.test.ts` ca "finds the calls" (guard #576 quét `proposeAction(`; route mới gọi `prepareProposal`/`commitProposal`). Đã hỏi Đức (luật 9) ở #278 cho **C4 sửa guard** (thêm tên `prepareProposal` vào danh sách quét, giữ mọi khẳng định; route truyền `refuseUnderKillSwitch: true` ở từng lời gọi). Có câu đồng ý + commit của C4 → pull nhánh, chờ CI xanh ở đúng head, comment CHỜ REVIEW xin C4 (spec #591 chưa có comment của C4: nhắc), carry §4, merge. Không tự sửa guard.
+2. **#403** (CHECK `actions_cms_post_plan`, migration 0042): **dừng** vì làm đỏ 6 test đã merge của 0034 (`packages/db/test/planned-checks.pg.test.ts`: fixture tạo action `cms_post` với kế hoạch tuỳ ý). Đã hỏi Đức ở #403 và #278: (a) sửa fixture sáu ca rồi viết 0042, hoặc (b) hoãn sau beta (C1 nghiêng về b: receipt đã từ chối kế hoạch sai và không có mã nào ghi nó). Chờ câu trả lời.
+3. **Xác nhận hình §4 cho C3** đã gửi ở #278 (7334679808); C3 đã merge #588/#594 và dừng (bàn giao `docs/progress/2026-12-02-c3-ban-giao-cuon.md`); chặn tag còn lại là việc của Đức/C3. Vùng web, contracts, OpenAPI nay do C3 (đã dừng) → việc mới ở đó C1 làm cẩn thận hoặc báo C4.
+4. Issue **#542** (C2): `LEVYRAIL_KILL_SWITCH_WAIT_MS` ở start-up, giới hạn idle vs thời gian chờ 8 s của setter; `SESSION_SCOPES` (C2 đã cho `policies:write` ở #556).
 
 ## 3. Việc kế tiếp (A6 còn lại)
 
