@@ -11,11 +11,13 @@ After the callback signs a person in, the page opens `/` (the approvals queue), 
 API does not say whether the account is new (`VerifyResponse` has no such field), so the page does
 not guess it and does not redirect.
 
-When the queue has loaded, holds no action, has no state filter and no further page, it shows,
-besides the existing "No actions.", one more paragraph with a link to `/start`: "New here? Get
-started: create an agent key and propose a first action." It is not shown while a filter is on
-(an empty filtered list says nothing about the workspace), while loading, or after a failed load.
-The header's "Get started" link stays.
+When the queue has loaded, holds no action and has no further page, under the state filter it
+opens on (`PENDING`) or `All`, it shows, besides the existing "No actions.", one more paragraph with
+a link to `/start`: "New here? Get started: create an agent key and propose a first action." It
+asks and points; it does not say that the workspace is new (the queue opens on `PENDING`, so an
+empty list may only mean nothing is waiting). It is not shown under any other state filter (an
+empty filtered list says nothing about the workspace), while loading, or after a failed load. The
+header's "Get started" link stays.
 
 ## 2. The path, as one test (`apps/web/test/first-run.test.tsx`)
 
