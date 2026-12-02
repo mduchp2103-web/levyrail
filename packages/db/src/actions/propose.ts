@@ -217,8 +217,9 @@ export async function proposeAction(
         target: siteTarget(w.baseUrl),
         now: dbNow,
       });
-      // Immediately before the insert, inside its savepoint (packages/db/src/api/limits.ts): the
-      // unit and the action row commit or roll back together.
+      // The first write of the savepoint, immediately before the insert (ADR-005 §2.10; packages/db/
+      // src/api/limits.ts): the unit and the action row commit or roll back together, whatever the
+      // decision (a DENY is created, so it counts).
       if (
         input.dailyActionLimit !== undefined &&
         !(await takeActionQuota(tx, input.dailyActionLimit))

@@ -3,8 +3,17 @@
 import type { CmsPost, CmsReader } from "@levyrail/contracts";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { ActionError, type Db, actions, proposeAction, withOrg } from "../src/index.js";
-import { T0, type Tenant, tenant, workflow } from "./action-fixtures.js";
+import {
+  ActionError,
+  type Db,
+  KillSwitchActive,
+  actions,
+  insertPolicyVersion,
+  proposeAction,
+  setKillSwitch,
+  withOrg,
+} from "../src/index.js";
+import { T0, type Tenant, hex, tenant, workflow } from "./action-fixtures.js";
 import { createOrg } from "./fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres, queryRows } from "./pg.js";
 
@@ -201,5 +210,114 @@ describePg("daily action quota in proposeAction (real Postgres)", () => {
       "created",
     );
     expect(await used("B")).toBe(before);
+  });
+
+  // Review of #289 (finding 1): the units of the decisions that come with the policy and the
+  // kill switch. Tenant D; each case counts the difference.
+  const publish = (rules: unknown[], dflt: string, db: Db = app) =>
+    withOrg(db, ten.D.org, (tx) =>
+      insertPolicyVersion(tx, {
+        orgId: ten.D.org,
+        document: { schema: "levyrail.policy.v1", default: dflt, rules },
+        documentHash: hex(`quota-${String(++n)}`),
+        createdByUserId: ten.D.user,
+      }),
+    );
+  const proposeD = (key: string, o: { wrap?: (tx: Db) => Db; refuse?: boolean } = {}) =>
+    newWorkflow("D").then((w) =>
+      withOrg(app, ten.D.org, (tx) =>
+        proposeAction(
+          (o.wrap ?? ((x) => x))(tx),
+          cms,
+          { orgId: ten.D.org, agentId: ten.D.agent },
+          {
+            idempotencyKey: key,
+            workflowId: w.id,
+            title: "Title",
+            content: key,
+            expiresAt: new Date(T0.getTime() + 3_600_000),
+            dailyActionLimit: 1000,
+            ...(o.refuse === true ? { refuseUnderKillSwitch: true } : {}),
+          },
+          T0,
+        ),
+      ),
+    );
+
+  it("an action decided DENY is created, so it counts (ADR-005 §2.10)", async () => {
+    await publish([], "DENY");
+    const before = await used("D");
+    const r = await proposeD("denied");
+    expect([r.created, r.decision]).toEqual([true, "DENY"]);
+    expect(await used("D")).toBe(before + 1);
+    await publish([], "REQUIRE_APPROVAL");
+    expect((await proposeD("pending")).decision).toBe("REQUIRE_APPROVAL");
+    expect(await used("D")).toBe(before + 2);
+  });
+
+  it("a policy published during the proposal: one unit for the second attempt, none when both lose", async () => {
+    // A new version is published on another connection each time the propose code, having read
+    // the policy, asks the database for something (its clock first): the insert then names a
+    // stale version and the savepoint, with its unit, rolls back.
+    let publishes = 0;
+    const racing =
+      (times: number) =>
+      (db: Db): Db => {
+        const wrap = (tx: Db): Db =>
+          new Proxy(tx, {
+            get(target, prop, receiver) {
+              if (prop === "transaction")
+                return (fn: (inner: Db) => Promise<unknown>, ...rest: unknown[]) =>
+                  (target.transaction as (...a: unknown[]) => Promise<unknown>)(
+                    (inner: Db) => fn(wrap(inner)),
+                    ...rest,
+                  );
+              if (prop === "execute")
+                return async (...args: unknown[]) => {
+                  if (publishes < times) {
+                    publishes++;
+                    await publish([], "REQUIRE_APPROVAL", pgx.admin);
+                  }
+                  return (target.execute as (...a: unknown[]) => Promise<unknown>)(...args);
+                };
+              const v: unknown = Reflect.get(target, prop, receiver);
+              return typeof v === "function" ? (v.bind(target) as unknown) : v;
+            },
+          });
+        return wrap(db);
+      };
+    const before = await used("D");
+    expect((await proposeD("raced-once", { wrap: racing(1) })).created).toBe(true);
+    expect(publishes).toBe(1);
+    expect(await used("D")).toBe(before + 1);
+    publishes = 0;
+    const lost = await proposeD("raced-always", { wrap: racing(99) }).catch((e: unknown) => e);
+    expect(lost).toBeInstanceOf(ActionError);
+    expect((lost as ActionError).code).toBe("policy_changed");
+    expect(await used("D")).toBe(before + 1);
+  });
+
+  it("a proposal refused by a kill switch costs nothing", async () => {
+    await setKillSwitch(app, ten.D.org, {
+      userId: ten.D.user,
+      scope: "org",
+      apiKeyId: null,
+      state: "on",
+      reason: "quota test",
+    });
+    try {
+      const before = [await used("D"), await rows("D")];
+      const refused = await proposeD("switched", { refuse: true }).catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(KillSwitchActive);
+      expect([await used("D"), await rows("D")]).toEqual(before);
+    } finally {
+      await setKillSwitch(app, ten.D.org, {
+        userId: ten.D.user,
+        scope: "org",
+        apiKeyId: null,
+        state: "off",
+        reason: "quota test over",
+      });
+    }
   });
 });
