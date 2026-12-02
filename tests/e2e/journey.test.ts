@@ -64,6 +64,15 @@ const address: Record<Tenant, string> = {
 };
 /** The sign-in token each tenant's link carries (step 1), for the verify step. */
 const signInToken: Partial<Record<Tenant, string>> = {};
+/** Each tenant's dashboard session after the verify step (step 1). */
+const signedIn: Partial<Record<Tenant, { cookie: string; csrf: string; org: string }>> = {};
+/** Each tenant's agent key (step 2), shown once, and its id. */
+const agentKey: Partial<Record<Tenant, { id: string; key: string }>> = {};
+/** A value an earlier step must have set; a missing one fails this step by name. */
+function need<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`an earlier step did not set ${what}`);
+  return value;
+}
 const LINK = /\/auth\/callback#token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
 
 /** The newest message for an address; the API sends after it answers, so wait for it briefly. */
@@ -129,21 +138,101 @@ describeStack("1. sign-up and sample workspace (ADR-005 §2.1, §2.2), tenants A
     },
   );
 
-  it.todo(
+  itOutbox(
     "POST /v1/auth/magic-link/verify → 200 with session and csrf_token; verifying the same " +
       "token again → 400 invalid_token (ADR-005 §2.1)",
+    async () => {
+      for (const t of tenants) {
+        const token = need(signInToken[t], `the sign-in token of ${t}`);
+        const reply = await stack().request("/v1/auth/magic-link/verify", { body: { token } });
+        expect(reply.status).toBe(200);
+        const body = json(reply) as {
+          user: { id: string; email: string };
+          org: { id: string };
+          csrf_token: string;
+        };
+        expect(body.user.email).toBe(address[t]);
+        const cookie = reply.headers
+          .getSetCookie()
+          .map((c) => c.split(";")[0] ?? "")
+          .join("; ");
+        expect(cookie.includes("__Host-levyrail_session=")).toBe(true);
+        signedIn[t] = { cookie, csrf: body.csrf_token, org: body.org.id };
+      }
+      expect(signedIn.A?.org).not.toBe(signedIn.B?.org);
+      for (const t of tenants) {
+        const again = await stack().request("/v1/auth/magic-link/verify", {
+          body: { token: signInToken[t] },
+        });
+        expect(again.status).toBe(400);
+        expect((json(again) as { code: string }).code).toBe("invalid_token");
+        expect(again.headers.getSetCookie().length).toBe(0);
+      }
+    },
   );
-  it.todo(
+  itOutbox(
     "GET /v1/session → the user's own Sample workspace only; A never sees B's org (ADR-005 §2.3)",
+    async () => {
+      for (const [t, other] of [
+        ["A", "B"],
+        ["B", "A"],
+      ] as const) {
+        const me = need(signedIn[t], `the session of ${t}`);
+        const them = need(signedIn[other], `the session of ${other}`);
+        const reply = await stack().request("/v1/session", { session: me });
+        expect(reply.status).toBe(200);
+        const body = json(reply) as { org: { id: string }; user: { email: string } };
+        expect(body.org.id).toBe(me.org);
+        expect(body.user.email).toBe(address[t]);
+        expect(reply.text.includes(them.org)).toBe(false);
+        expect(reply.text.includes(address[other])).toBe(false);
+      }
+    },
   );
 });
 
 describeStack("2. self-service API keys (ADR-005 §2.9)", () => {
-  it.todo(
+  itOutbox(
     "POST /v1/api-keys {kind: agent, agent_name: sample-agent} with the session → 201, key " +
       "shown once; GET /v1/api-keys never returns a secret or hash",
+    async () => {
+      for (const t of tenants) {
+        const me = need(signedIn[t], `the session of ${t}`);
+        const created = await stack().request("/v1/api-keys", {
+          session: me,
+          body: { kind: "agent", agent_name: "sample-agent" },
+        });
+        expect(created.status).toBe(201);
+        const key = json(created) as { id: string; key: string; prefix: string };
+        expect(key.key.startsWith(key.prefix)).toBe(true);
+        agentKey[t] = { id: key.id, key: key.key };
+        // Booleans, so a failure never prints the key.
+        const listed = await stack().request("/v1/api-keys", { session: me });
+        expect(listed.status).toBe(200);
+        expect(listed.text.includes(key.key.slice(key.prefix.length))).toBe(false);
+        expect(/"(key|secret_hash|hash)"\s*:/.test(listed.text)).toBe(false);
+      }
+      // Each tenant lists its own key and never the other's.
+      for (const [t, other] of [
+        ["A", "B"],
+        ["B", "A"],
+      ] as const) {
+        const listed = await stack().request("/v1/api-keys", {
+          session: need(signedIn[t], `the session of ${t}`),
+        });
+        const ids = (json(listed) as { data: { id: string }[] }).data.map((k) => k.id);
+        expect(ids).toContain(need(agentKey[t], `the key of ${t}`).id);
+        expect(ids).not.toContain(need(agentKey[other], `the key of ${other}`).id);
+      }
+    },
   );
-  it.todo("the agent key on /v1/api-keys → 403 session_required (ADR-005 §2.12)");
+  itOutbox("the agent key on /v1/api-keys → 403 session_required (ADR-005 §2.12)", async () => {
+    const reply = await stack().request("/v1/api-keys", {
+      bearer: need(agentKey.A, "the key of A").key,
+    });
+    expect(reply.status).toBe(403);
+    expect((json(reply) as { code: string }).code).toBe("session_required");
+  });
 });
 
 describeStack("3. sample workflow: propose a delegated action (ADR-007 §2.2 step 1)", () => {
