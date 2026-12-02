@@ -617,7 +617,7 @@
       }
     },
     {
-      "name": "no retries left is said before the method rule",
+      "name": "the method rule is said before no retries left",
       "input": {
         "method": "POST",
         "has_idempotency_key": false,
@@ -631,7 +631,7 @@
       },
       "expected": {
         "retry": false,
-        "reason": "no_retries_left"
+        "reason": "not_safe_to_resend"
       }
     },
     {

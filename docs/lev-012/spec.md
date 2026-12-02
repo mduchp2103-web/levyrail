@@ -483,10 +483,26 @@ OR actor_kind = 'user'`, so `global` rows stay under the permissive policy of 00
   `on` or `off`, raises SQLSTATE `LRW02` (`account_locked`) while the org is locked; nothing is
   written. The check is made under the switch's locks (inside `apply_kill_switch`), so it cannot
   race with `lock_account`. The `api_key` scope is not refused here (authentication is, 0043).
-- **Known consequence, accepted with the ADR's wording** ("only `unlock_account` writes the `off`
-  row"): a customer who had their own org switch on before the lock finds it **off** after the
-  unlock. The operator tells the customer when unlocking. (Restoring the earlier state would need
-  a row the customer did not write.)
+- **Unlock restores the customer's own org switch (founder, 2/12/2026, #278 comment of 19:48
+  Warsaw and #657 §4; migration 0044; replaces the "known consequence" of 0042).** An unlock must
+  not silently let actions run that the customer had stopped. For each org it unlocks,
+  `unlock_account` looks at the org-switch row written just before the lock row (the row with
+  the next lower `seq` for that org): when that row is `on` (it is then a row of a user), the
+  unlock writes, in the same transaction and under the same gate, first the operator's `off` row
+  and then an `on` row that repeats that earlier row (`actor_kind = 'user'`, the same
+  `actor_user_id` and the same `reason`). Nobody outside the transaction ever sees the switch
+  off. When the earlier row is `off`, or there is none, only the operator's `off` row is written,
+  as before. The repeated row is told from one the customer wrote by the operator's `off` row
+  directly before it, in the same transaction. `unlock_account` returns every row it wrote; one
+  `auth_events` row (`account_unlocked`) per org unlocked, as before. Locks and unlocks made
+  before 0044 are not rewritten.
+  Tests (two tenants, an account with two workspaces): (a) the customer's switch on before the
+  lock → on after the unlock, with the customer's user and reason, `kill_switch_covers` still
+  says `org`, the org is not locked and the user can switch it off; (b) off (or never set)
+  before the lock → off after the unlock; (c) lock, unlock, lock, unlock keeps (a) and (b);
+  (d) one workspace on and the other off under one account → each gets its own state back;
+  (e) the other tenant's switch is untouched throughout; (f) the tenant still reads no reason or
+  label of the operator.
 - **The operator's reason and label never reach a tenant** (ADR-008 §2.5). The read policy of
   `kill_switches` shows the runtime role only rows with `actor_kind = 'user'` of a visible org.
   Because the latest row of a switch may now be one the tenant cannot see, the state is read
