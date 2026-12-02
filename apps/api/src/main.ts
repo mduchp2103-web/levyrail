@@ -245,6 +245,7 @@ export async function main(
     session: { sessionSecret: auth.sessionSecret },
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
     maxLiveKeys: auth.limits.maxLiveKeys,
+    dailyActionLimit: auth.limits.freeDailyActions,
     auth:
       signIn === null || authPool === null
         ? { disabled: true }

@@ -4,6 +4,7 @@ import {
   Currency,
   Hash,
   NonNegativeMicros,
+  RequestMicros,
   OutRfc3339,
   ProviderId,
   Rfc3339,
@@ -55,7 +56,7 @@ const Payload = z
 export const ActionTypeName = z.string().regex(/^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,63}$/);
 
 // §4.1 Propose (generic).
-export const Estimate = z.object({ amount_micros: NonNegativeMicros, currency: Currency }).strict();
+export const Estimate = z.object({ amount_micros: RequestMicros, currency: Currency }).strict();
 export type Estimate = z.infer<typeof Estimate>;
 
 export const ProposeGenericActionRequest = z
@@ -76,7 +77,8 @@ export const ProposeGenericActionResponse = z
     action_id: Uuid,
     type: ActionTypeName,
     execution_mode: ExecutionMode,
-    snapshot_schema: z.literal("levyrail.action.v1"),
+    /** An open set (spec §1.9): a changed field of the snapshot is a new schema id, ADR-006 §2.8. */
+    snapshot_schema: z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/),
     snapshot_hash: Hash,
     expires_at: OutRfc3339,
     policy: z
@@ -137,7 +139,7 @@ const Usage = z
           USAGE_KEY.test(k) &&
           !PRINCIPAL_KEYS.has(k) &&
           UsageValue.safeParse(val).success &&
-          (!k.endsWith("_micros") || NonNegativeMicros.safeParse(val).success),
+          (!k.endsWith("_micros") || RequestMicros.safeParse(val).success),
       ),
     "usage: at most 32 entries; keys a-z, 0-9 and _; no tenant or user key; a *_micros value is a canonical string",
   )
@@ -152,7 +154,7 @@ export const ReportedCostItem = z
   .object({
     provider_id: ProviderId,
     provider_request_id: AsciiId,
-    amount_micros: NonNegativeMicros,
+    amount_micros: RequestMicros,
     usage: Usage.optional(),
   })
   .strict();

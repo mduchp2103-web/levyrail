@@ -659,6 +659,7 @@ export interface components {
                 [key: string]: unknown;
             };
             estimate: {
+                /** @description Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer). */
                 amount_micros: string;
                 currency: string;
             };
@@ -682,6 +683,7 @@ export interface components {
                 items: {
                     provider_id: string;
                     provider_request_id: string;
+                    /** @description Whole micro-units as a canonical decimal string, at most 9223372036854775807 (a signed 64-bit integer). */
                     amount_micros: string;
                     usage?: {
                         [key: string]: string | number | boolean;
@@ -761,8 +763,7 @@ export interface components {
             type: string;
             /** @enum {string} */
             execution_mode: "managed" | "delegated";
-            /** @constant */
-            snapshot_schema: "levyrail.action.v1";
+            snapshot_schema: string;
             snapshot_hash: string;
             /** Format: date-time */
             expires_at: string;
@@ -911,16 +912,14 @@ export interface components {
                 matched_rules: [
                 ];
                 document_hash: null;
-                /** @constant */
-                reason: "no_policy";
+                reason: string;
             } | {
                 version: number;
                 /** @enum {string} */
                 decision: "ALLOW" | "DENY" | "REQUIRE_APPROVAL";
                 matched_rules: string[];
                 document_hash: string;
-                /** @constant */
-                reason?: "policy_unreadable";
+                reason?: string;
             };
             authorization: {
                 /** @enum {string} */
