@@ -1,8 +1,10 @@
 // C4 adversarial cases for LEV-005a part 1 (PR #196): the tax routes are gone from the API.
 // Nothing may still answer under their paths, old tax scopes open nothing, and removing the
 // app-level body limit left no action route unbounded. Real Postgres, two tenants, two sites.
-import { actions, workflows } from "@levyrail/db";
+import { type ApiKeyScope, actions, createApiKey, workflows } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
+import { queryRows } from "../../packages/db/test/pg.js";
 import { describePg } from "../adversarial/fixture.js";
 import { missingId, useApiFixture } from "./api-fixture.js";
 
@@ -46,8 +48,26 @@ describePg("archived tax routes (LEV-005a)", () => {
       (await f.pg.admin.select().from(actions)).length,
       (await f.pg.admin.select().from(workflows)).length,
     ];
-    const taxKey = await f.key(f.A.org, ["quotes:write", "quotes:bind", "connectors:write"], {
-      agentId: f.A.agent,
+    // A tax-era key row, as one written before #207 retired these scopes: the check of the scopes
+    // is lifted for this one insert and put back with its own definition (NOT VALID after #207),
+    // in one transaction of the owner. Setup only (founder, rule 9, 2/12/2026).
+    const taxKey = await f.pg.admin.transaction(async (tx) => {
+      const [check] = await queryRows<{ def: string }>(
+        tx,
+        sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'api_keys_scopes_known'`,
+      );
+      if (check === undefined) throw new Error("api_keys_scopes_known missing");
+      await tx.execute(sql`alter table api_keys drop constraint api_keys_scopes_known`);
+      const created = await createApiKey(
+        tx,
+        f.A.org,
+        ["quotes:write", "quotes:bind", "connectors:write"] as unknown as ApiKeyScope[],
+        { pepper: "fixture-pepper".repeat(3), agentId: f.A.agent },
+      );
+      await tx.execute(
+        sql.raw(`alter table api_keys add constraint api_keys_scopes_known ${check.def}`),
+      );
+      return created.key;
     });
     const get = (path: string) =>
       f.app.request(path, { headers: { Authorization: `Bearer ${taxKey}` } });
