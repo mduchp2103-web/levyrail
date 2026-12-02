@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
-import type { PolicyApi, PolicyRule, PolicyVersion } from "./policy.js";
+import { PublishPolicy } from "./PublishPolicy.js";
+import type {
+  PolicyApi,
+  PolicyPublishApi,
+  PolicyRule,
+  PolicyVersion,
+  PublishedPolicy,
+} from "./policy.js";
 
 type Loaded =
   | { readonly kind: "loading" | "failed" }
@@ -13,26 +21,39 @@ type Loaded =
  */
 const clock = () => new Date();
 
-export function PolicyScreen({ api, now = clock }: { api: PolicyApi; now?: () => Date }) {
+export function PolicyScreen({
+  api,
+  publish,
+  now = clock,
+}: {
+  api: PolicyApi;
+  /** Absent: the screen is read-only. */
+  publish?: PolicyPublishApi;
+  now?: () => Date;
+}) {
   const [state, setState] = useState<Loaded>({ kind: "loading" });
   const [readAt, setReadAt] = useState<string | null>(null);
+  const [published, setPublished] = useState<PublishedPolicy | null>(null);
   const latest = useRef(0);
-  const read = useCallback(() => {
+  /** Resolves true when this read's answer is the one now shown. */
+  const read = useCallback((): Promise<boolean> => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
-    api.getPolicy().then(
+    return api.getPolicy().then(
       (value) => {
-        if (mine !== latest.current) return;
+        if (mine !== latest.current) return false;
         setReadAt(now().toISOString());
         setState({ kind: "ready", value });
+        return true;
       },
       () => {
         if (mine === latest.current) setState({ kind: "failed" });
+        return false;
       },
     );
   }, [api, now]);
   useEffect(() => {
-    read();
+    void read();
     return () => {
       latest.current++; // an answer that arrives after unmount is dropped
     };
@@ -45,12 +66,18 @@ export function PolicyScreen({ api, now = clock }: { api: PolicyApi; now?: () =>
       {state.kind === "failed" && (
         <p role="alert">
           Could not read the policy.{" "}
-          <button type="button" onClick={read}>
+          <button type="button" onClick={() => void read()}>
             Try again
           </button>
         </p>
       )}
+      {state.kind === "ready" && published !== null && (
+        <Published published={published} held={state.value} />
+      )}
       {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
+      {publish !== undefined && (
+        <PublishPolicy api={publish} read={read} onPublished={setPublished} />
+      )}
     </section>
   );
 }
@@ -152,5 +179,18 @@ function Rule({ rule }: { rule: PolicyRule }) {
         </ul>
       )}
     </>
+  );
+}
+
+/** What the publish answered next to what a read then returned: a difference is never hidden. */
+function Published({ published, held }: { published: PublishedPolicy; held: PolicyVersion }) {
+  const same = held.version === published.version && held.document_hash === published.document_hash;
+  return (
+    <p role="status">
+      Published: the server answered version {published.version} (hash{" "}
+      <code>{published.document_hash}</code>).
+      {!same &&
+        ` The policy read back (${held.version === null ? "no policy" : `version ${held.version}`}) differs from the answer to the publish (version ${published.version}); what is shown below is what the server holds.`}
+    </p>
   );
 }
