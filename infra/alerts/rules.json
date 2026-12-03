@@ -41,12 +41,11 @@
     {
       "id": "api_5xx_rate",
       "severity": "critical",
-      "enabled": false,
+      "enabled": true,
       "source": "api.counters.http_5xx_5m",
       "op": "at_most",
       "threshold": 5,
-      "needs": "C2: a 5xx counter on /ready, or Render log streams to a provider the founder owns",
-      "message": "more than 5 server errors in 5 minutes"
+      "message": "more than 5 unexpected server errors in 5 minutes (500 or above except 503, and requests out of time), or /ready did not carry the count (header Levyrail-Errors-5m)"
     },
     {
       "id": "verifier_queue_age",

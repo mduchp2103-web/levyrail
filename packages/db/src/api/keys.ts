@@ -118,7 +118,11 @@ export async function createApiKey(
 
 export interface VerifiedApiKey {
   readonly orgId: string;
-  readonly keyId: string;
+  /**
+   * The API key's id; `null` when the principal is a dashboard session, which has no key (issue
+   * #453). A column that references `api_keys` takes it as is: null, never an empty string.
+   */
+  readonly keyId: string | null;
   readonly scopes: readonly ApiKeyScope[];
   /** Agent keys only (ADR-001 §2); absent on human and tax-era keys. */
   readonly agentId?: string;
@@ -172,7 +176,11 @@ export async function verifyApiKey(
   return {
     orgId: row.org_id,
     keyId: row.id,
-    scopes: row.scopes as ApiKeyScope[],
+    // A key written before 0047 may still hold a retired scope: it is not handed on, so no
+    // later route can come to mean something for it by accident (issue #207).
+    scopes: row.scopes.filter((x): x is ApiKeyScope =>
+      (API_KEY_SCOPES as readonly string[]).includes(x),
+    ),
     ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
     ...(row.user_id === null ? {} : { userId: row.user_id }),
     // Anything but a plain `false` counts as locked: an unreadable answer must not unlock.

@@ -316,6 +316,34 @@
       "when": 1796239211123,
       "tag": "0044_cost_entries_level_shape",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796240932059,
+      "tag": "0045_unlock_restore",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796242329512,
+      "tag": "0046_ops_snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796246673934,
+      "tag": "0047_retire_tax_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796267122441,
+      "tag": "0048_evidence_after_execution",
+      "breakpoints": true
     }
   ]
 }

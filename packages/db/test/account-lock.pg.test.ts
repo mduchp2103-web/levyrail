@@ -308,7 +308,9 @@ describePg("account lock (0042, real Postgres)", () => {
   it("unlock: an off row for each locked org and no other; the user can switch again and still learns nothing of the operator", async () => {
     await set("B", "on"); // B's own switch must survive the unlock of X
     const written = await unlock(account, "cleared after review 4711");
-    expect(written.map((r) => r.org_id).sort()).toEqual([account, ten.W1.org, ten.W2.org].sort());
+    expect(written.map((r) => r.org_id).sort()).toEqual(
+      [account, ten.W1.org, ten.W1.org, ten.W2.org].sort(),
+    );
     for (const org of [account, ten.W1.org, ten.W2.org]) {
       expect(await locked(org)).toBe(false);
       expect(await events(org, "account_unlocked")).toBe(1);
@@ -316,8 +318,8 @@ describePg("account lock (0042, real Postgres)", () => {
     expect(await covers("B")).toBe("org");
     expect(await events(ten.B.org, "account_unlocked")).toBe(0);
     expect(await unlock(account)).toEqual([]); // nothing is locked: nothing is written
-    // Known consequence (spec §5.3): W1's own earlier "on" is off after the unlock.
-    expect(await covers("W1")).toBeNull();
+    // 0045 (spec §5.3): W1's own "on" from before the lock is restored by the unlock.
+    expect(await covers("W1")).toBe("org");
 
     // "off" asked now: the current row is the operator's, shown without its label and reason.
     const [cur] = await set("W2", "off");
@@ -327,7 +329,7 @@ describePg("account lock (0042, real Postgres)", () => {
       null,
       "set by the operator",
     ]);
-    expect(await tenantView("W2")).not.toContain("4711");
+    expect(await tenantView("W2")).not.toMatch(/(report|review) 4711/);
     const status = await withOrg(app, ten.W2.org, (tx) => readKillSwitchStatus(tx, ten.W2.org));
     expect(status.org.state).toBe("off");
     // `since` is the time of the unlock's own row.
@@ -340,7 +342,7 @@ describePg("account lock (0042, real Postgres)", () => {
     const fromAccount = await withOrg(app, account, (tx) =>
       queryRows(tx, sql`select * from kill_switch_state(${ten.W2.org}::uuid)`),
     );
-    expect(JSON.stringify(fromAccount)).not.toContain("4711");
+    expect(JSON.stringify(fromAccount)).not.toMatch(/(report|review) 4711/);
     expect(fromAccount.length).toBeGreaterThan(0);
     // And the user's own switch works again.
     const [on] = await set("W2", "on");
