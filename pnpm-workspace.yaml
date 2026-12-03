@@ -2,6 +2,7 @@ packages:
   - "packages/*"
   - "apps/*"
   - "infra"
+  - "integrations/*"
   - "tests/adversarial"
   - "tests/contract"
   - "tests/critical"

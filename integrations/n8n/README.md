@@ -1,0 +1,99 @@
+# Levyrail node for n8n
+
+Not tested inside n8n. These operations are replayed against a mock of the API; check them in your own n8n.
+
+A node for the public v1 API of Levyrail (`docs/api-spec-v1.md`, `apps/api/openapi.json`; where
+this page differs, they win). It calls the API through the TypeScript SDK (`packages/sdk-ts`), so
+the SDK's retry rule applies unchanged.
+
+## Status
+
+- Not published to npm, and `private` in this repository. There is no build yet: the package and
+  the SDK are TypeScript sources, and n8n loads a community node from built JavaScript. Installing
+  it into an n8n instance needs a build step that this package does not have yet.
+- Its tests run the node's code with a stand-in for n8n's execute context against the mock API of
+  `tests/contract/mock`. They do not run n8n.
+
+## Credentials: "Levyrail API"
+
+| Field    | Value                                                                      |
+| -------- | -------------------------------------------------------------------------- |
+| Base URL | The API root without `/v1`: https, or http to `localhost` (a mock).        |
+| API Key  | An **agent** key, `lr_test_…` or `lr_live_…`. Stored as a password in n8n. |
+
+The key decides whose actions these are. The node has no field for an org, a client or an agent.
+A wrong key shape or an address that is not https (or that holds a user name) stops the node with a
+message that does not repeat the value.
+
+## Operations
+
+| Operation             | Call                                                              |
+| --------------------- | ----------------------------------------------------------------- |
+| Propose Action        | `POST /v1/actions` with an `Idempotency-Key`                      |
+| Get Action            | `GET /v1/actions/{id}`                                            |
+| List Actions          | `GET /v1/actions` (filters, `limit`, `cursor`)                    |
+| Get Budget            | `GET /v1/budget` (optional `currency`)                            |
+| Get Receipt           | `GET /v1/actions/{id}/receipt`                                    |
+| Issue Execution Token | `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key` |
+| Report Result         | `POST /v1/actions/{id}/result` with an `Idempotency-Key`          |
+
+It does not approve, deny or touch the kill switch. **The approval step is a person's**: they
+decide in the dashboard with their own key, never with the agent's key, and never from a workflow.
+
+Amounts (`amount_micros`) are decimal strings of micro-units (`"250000"` is 0.25). The node refuses
+an amount that is a number (an expression such as `{{ 250000 }}` gives one): write it as text.
+
+Each output item is the API's reply as JSON, untouched. One exception: if a reply contains the API
+key (for example because it was typed into a payload), that text is replaced with `[redacted]`.
+
+## Retry, and when the outcome is unknown
+
+- A read is safe to repeat. The three keyed calls (propose, execution token, result) are resent by
+  the SDK with the **same** `Idempotency-Key` and body, after a network error, a timeout or an
+  answer with `retryable: true` (spec §1.6–§1.8). The API answers a resend with the stored reply.
+- Without an Idempotency Key parameter, the node **derives the key** from n8n's execution ID, the
+  node, its run index, the item's position and the request itself (for a proposal without its
+  expiry, for a token without its TTL: the API compares neither on a replay). So n8n's **Retry On Fail**
+  (which runs the node again in the same run, items already done included) sends the same key and
+  body, and the API answers with the stored reply: no second action. A different request, item, loop
+  turn or execution is a different key. **Re-running a failed execution** in n8n is a new execution:
+  set the Idempotency Key to an expression built from a stable ID (for example
+  `{{ $json.order_id }}-propose`) if that must not make a second proposal.
+- A key you write yourself is sent as it is for **every item**: a constant is shared by all of them
+  (the API then answers the first item's stored reply, or a 409, for the others). Build it from
+  something that differs per item, such as `{{ $json.order_id }}`.
+- When one item fails and **Continue On Fail** is off, the node stops and n8n shows only the
+  error: the outputs of the items before it are not passed on, though their actions were created.
+  With a derived key, a retry finds them again; with Continue On Fail on, each item carries its own
+  result or error.
+- On an error the item fails with a message holding `code` and `outcome_unknown`. With **Continue
+  On Fail**, the item's output is instead
+  `{"error": {"code", "status", "retryable", "outcome_unknown", "attempts", "idempotency_key", …}}`.
+- `outcome_unknown: true` means the call may have been done. Repeat the same call with the
+  `idempotency_key` of the error, never with a new key. If the work itself (step 4 below) may
+  have happened, do not repeat it: report the outcome `unknown`.
+
+## The sample workflow
+
+The six calls of `templates/sample-workflow.json`. No importable workflow file is shipped (it is
+not checked against n8n here); build it from these nodes:
+
+1. Levyrail, **Propose Action**: Type `http.request`, Payload `{"method", "url", "summary"}`,
+   Estimate, Currency, Expires At, Idempotency Key from your stable ID.
+2. Levyrail, **Get Action** in a loop with a Wait node: go on once `status.authorization` is
+   `AUTHORIZED` and `status.execution` is `NOT_STARTED`; stop on any final state. A person
+   approves in the dashboard meanwhile.
+3. Levyrail, **Issue Execution Token**. The token is a secret for one report: n8n saves execution
+   data by default, so this node's output (the token) is stored with the execution. In the
+   workflow's **Settings**, turn **Save successful production executions** (and manual executions)
+   **off**, or delete the execution after the report; the token cannot be used after it is
+   reported or expires.
+4. Your own nodes do the work.
+5. Levyrail, **Report Result**: the token, the outcome and the cost items (or Cost `unknown`;
+   never an invented provider request ID).
+6. Levyrail, **Get Receipt**.
+
+## Tests
+
+`pnpm --filter @levyrail/n8n-nodes-levyrail test`. To try a workflow by hand against the mock:
+`pnpm exec tsx tests/contract/mock/cli.ts` prints its address and an agent key and a human key.
