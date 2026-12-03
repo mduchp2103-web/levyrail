@@ -85,13 +85,11 @@ said; tenants A and B (two sites each) with rows of the same ages in both.
    TRUNCATE refused.
 5. The batch limit: 10 001 old buckets → 10 000 go, the second call takes the last one.
 6. Two concurrent calls delete each row once (sum of counts = rows gone), neither waits.
-7. Behaviour kept: after housekeeping the 10-per-24-hours limit of `create_magic_link` answers as
-   before for an address with 10 tokens in the last day; a live session still resolves; the
-   current rate-limit window keeps its count.
-8. Nothing else moves: row counts of `events`, `kill_switches`, `api_keys`, `users`, `people`
-   are the same before and after.
-9. `infra/checks/rls-smoke.ts` (C2 confirms the line): the runtime role cannot delete from the
-   four tables.
+7. Behaviour kept, shown on the rows the readers use: ten tokens of one address made in the last
+   24 hours (what `create_magic_link` counts) are all still there; a live session is still
+   there; the current rate-limit window keeps its count.
+8. Nothing else moves: row counts of `organizations`, `users`, `people`, `api_keys`,
+   `kill_switches` and `agents` are the same before and after.
 
 Worker PR: a fake clock drives the tick — called at start, not again within the hour, again
 after it; a throwing call is logged and the job loop goes on (two tenants' jobs still run).
