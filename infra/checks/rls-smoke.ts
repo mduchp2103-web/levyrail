@@ -119,6 +119,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "levyrail_schema_version()",
   "purge_expired_idempotency(timestamp with time zone)",
   "rate_limit_hit(text, integer, integer)",
+  "release_hold(uuid, text)",
   "resolve_session(uuid, text)",
   "revoke_api_key(uuid, timestamp with time zone)",
   "revoke_api_key(uuid, timestamp with time zone, uuid)",
@@ -128,6 +129,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "set_kill_switch(text, uuid, text, uuid, text)",
   "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",
+  "start_call(uuid)",
   "take_action_quota(integer)",
   "worker_heartbeat(text, text)",
 ];

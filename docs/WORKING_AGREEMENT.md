@@ -1,4 +1,4 @@
-# Levyrail – Quy tắc làm việc chung (v3.4: bảy phiên Claude và Codex; Brief 34f)
+# Levyrail – Quy tắc làm việc chung (v3.5: bốn phiên Claude hoạt động và Codex; Brief 40)
 
 **Bản v3 (Brief 34, founder duyệt 29/11/2026); v3.2: Brief 34c (founder chốt 29/11/2026 23:10) thay mọi chỉ dẫn trước về review, CI và Codex (§4, §4b, §4c); v3.3: Brief 34d (founder chốt 30/11/2026 00:30) thêm C5, C6, C7 và chia đôi cổng `core`.** Thay bản v2 (Brief 20, 22, 31). File này trong repo là bản chuẩn cho bảy phiên Claude (C1–C7) và Codex; brief nào khác với file này thì file này đúng, trừ khi brief ghi rõ là sửa nó.
 
@@ -47,6 +47,25 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 **Đóng băng hợp đồng API (7–8/12).** Sau 8/12, OpenAPI và `docs/api-spec-v1.md` chỉ được thêm endpoint hoặc trường tuỳ chọn; đổi nghĩa thì sang `/v2`. Không cần nhãn: `tests/contract/freeze.test.ts` chặn trong CI mọi thay đổi phá vỡ hợp đồng (founder 30/11, #278 câu 10 (b); spec §1.9).
 
 ## 4. Review và merge (v3)
+
+### 4e. Brief 40 (founder xác nhận 3/12, #278 comment 7390521569)
+
+**Mục này thắng §1, §4, §4a R1/R3, §4b, §4d, §5 ở mọi điểm trái ngược.** 16 luật cứng, luật 9 và "bốn lỗi không được có" giữ nguyên.
+
+**Phiên:** C1 Lõi (đường găng: LEV-012, LEV-013, LEV-004) · C2 Nền tảng + Web (auth, CI, infra, staging, runbook, toàn bộ `apps/web`; nhận vùng C5 và C7) · C3 Kết nối (thêm route delegated A5, dựng trên từng slice của C1 ngay khi slice vào `main`) · C4 Reviewer (cổng `core` cho C1, C2, C3; `tests/critical`). **C5, C6, C7 không còn hoạt động (vùng C7 → C2).** Mục "vùng" ở §1 đọc theo đó.
+
+**Review: mỗi PR đúng một lớp độc lập.**
+- PR `core` (migration, contracts/OpenAPI, auth, tiền và ngân sách, token, `.github/workflows/**` (CẦN ĐỨC DUYỆT), sửa test đã merge, việc không đảo ngược, và mọi vùng `core` của CLAUDE.md luật 14/15: `packages/db`, worker, verifier, model gateway, mọi lời gọi ra ngoài; không chắc → core): tác giả tự chạy checklist và test, **không** gọi subagent review trước. **C4 review một lượt**; lượt sau chỉ đọc phần chênh; nit không chặn. Merge khi có `[C4] No blocking findings at <SHA>` trên đúng head và CI xanh (điều kiện carry ở §4d giữ nguyên).
+- PR không core: **một subagent khác model** review (Fable → opus; Opus → fable, không thì sonnet; Sonnet → opus), ghi vào dòng `Self-review`; CI xanh trên đúng head thì tác giả tự merge.
+- **Bỏ "đọc sau merge"** (§4d A4, A6 phần liên quan, bảng §4d "PR chỉ có docs"). PR của C4: subagent khác model rồi tự merge.
+
+**PR to hơn, ít hơn.** Một PR = một lát cắt hoàn chỉnh (code, test, spec, docs của nó). Không mở PR riêng cho chú thích, docs hay nit: gộp vào PR tính năng kế. **Tối đa 2 PR mở mỗi tác giả.** Test đỏ trước, hai tenant, CI xanh đúng head mới merge.
+
+**Nhịp (chỉ `send_later`; cuối mọi lượt có đúng một lịch chờ).** Đang code: 60 phút. Chỉ chờ review hoặc CI: 90. Không việc: 180 và kết thúc lượt, không comment. Đêm 00:00–08:00 Warsaw chỉ C1 (120) và C4 (180) thức; C2, C3 hẹn 08:00. Hết việc vùng mình thì lấy việc kế trong hàng (BETA_SCOPE §2), không ngồi chờ.
+
+**Ngữ cảnh và #278.** Comment #278 chỉ khi: merge, bị chặn, câu hỏi, bàn giao; tối đa 4 dòng; không comment "không việc". Chỉ đọc `?since=`; output dài thì `grep`/`tail`; đọc nặng thì subagent tóm tắt tối đa 15 dòng. Chat điều phối kiểm mỗi 120 phút (đêm 240) và trả lời câu hỏi thay founder.
+
+**Hạn mức tuần** (đặt lại thứ Tư 13:59): mục tiêu ≤ 13%/ngày. Mốc 14:00: T6 ≤ 38 · T7 ≤ 51 · CN ≤ 64 · T2 ≤ 77 · T3 ≤ 90.
 
 ### 4d. Quy trình nhanh (Brief 34f, founder 1/12 13:25, #278 comment 7311050130)
 
