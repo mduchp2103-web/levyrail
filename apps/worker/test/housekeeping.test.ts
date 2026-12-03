@@ -143,6 +143,35 @@ it("a sweep that never returns delays the claim by the bounded wait only, and no
   expect(errors).toEqual([]);
 });
 
+it("a clock that stepped backwards sweeps again at once", async () => {
+  const { sweptAt } = await drive([-5_000, 1_000, 0], () => Promise.resolve(counts));
+  expect(sweptAt).toEqual([0, -5_000]);
+});
+
+it("a stop signal during the sweep ends the loop without a claim", async () => {
+  const stop = new AbortController();
+  claimJobs.mockResolvedValue([]);
+  setTimeout(() => {
+    stop.abort();
+  }, 20);
+  const before = Date.now();
+  const out = await runLoop(
+    { db: {}, now: () => new Date(START) } as unknown as Deps,
+    {
+      leaseSeconds: 60,
+      pollMs: 60_000,
+      batch: 10,
+      housekeeping: { run: () => new Promise<typeof counts>(() => undefined) },
+    },
+    stop.signal,
+    () => Promise.resolve(),
+  );
+  // Not the bounded wait of 2 s: the signal ends the wait.
+  expect(Date.now() - before).toBeLessThan(1_000);
+  expect(claimJobs).not.toHaveBeenCalled();
+  expect(out.jobs).toBe(0);
+});
+
 it("without the setting the loop never sweeps", async () => {
   const stop = new AbortController();
   claimJobs.mockImplementation(() => {

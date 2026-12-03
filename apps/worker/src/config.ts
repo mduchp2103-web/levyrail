@@ -83,7 +83,9 @@ function int(env: Record<string, string | undefined>, name: string, fallback: nu
 /**
  * The same variable the API reads (deploy spec §10: the database's connection budget is the sum
  * of the declared maxima). At least 2: a heartbeat may be in flight while a job's transaction
- * holds a connection, and with one connection it would wait behind the job.
+ * holds a connection, and with one connection it would wait behind the job. The hourly sweep
+ * of the sign-in tables can hold one more for up to 30 s; at 2 the heartbeat then waits behind
+ * the job (its own bound still ends the wait), the claim and the jobs are unaffected.
  */
 function poolMax(env: Record<string, string | undefined>): number {
   const n = int(env, "LEVYRAIL_DB_POOL_MAX", 10);
