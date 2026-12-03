@@ -1,0 +1,12 @@
+# Sửa test đã có, được phép (luật 9)
+
+Mục 20 của bảng cũ trong `docs/escapes.md` (chuyển nguyên văn, 03/12/2026).
+
+| Cột                | Nội dung                                                                                                                                                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ngày               | 2/12/2026                                                                                                                                                                                                                                                                  |
+| PR, commit         | #556, `e929643`                                                                                                                                                                                                                                                            |
+| Cho phép           | C6 ở #556                                                                                                                                                                                                                                                                  |
+| Test               | `apps/api/test/auth/api-keys.test.ts` › "a human key cannot be created yet: 400, nothing created" và `it.todo("a human key belongs to the session's user…")`                                                                                                               |
+| Thay đổi           | Ca cũ khẳng định hành vi tạm của ADR-005 §8 mục 5 ("until that migration is on `main`"; 0036 đã vào) → thay bằng test thật của hành vi cuối (key human của user phiên, năm scope, hạn mức, hai tenant); ý "body bị từ chối thì không tạo gì" giữ và mở rộng thành bốn body |
+| Đối chiếu của cổng | C6: chỉ bỏ ca tạm và `it.todo` đã nêu; không assertion nào khác đổi; mutation key human gắn agent → 3 test đỏ ✅                                                                                                                                                           |
