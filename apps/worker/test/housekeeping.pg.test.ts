@@ -34,8 +34,9 @@ describePg("worker housekeeping sweep (real Postgres)", () => {
       "select bucket from rate_limit_buckets order by bucket",
     );
     expect(left.rows.map((r) => r.bucket)).toEqual([`key:${NEW}`]);
-    const after = await pgx.app.execute<{ statement_timeout: string }>(sql`show statement_timeout`);
-    expect(after.rows[0]?.statement_timeout).not.toBe("30s");
+    const after: unknown = await pgx.app.execute(sql`show statement_timeout`);
+    const { rows } = after as { rows: { statement_timeout: string }[] };
+    expect(rows[0]?.statement_timeout).not.toBe("30s");
   });
 
   it("the database ends a sweep that outlasts its bound, and the next one works", async () => {
