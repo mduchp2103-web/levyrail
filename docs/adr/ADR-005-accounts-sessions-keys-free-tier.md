@@ -572,8 +572,9 @@ answered so in #340).
 3. **Reads (dashboard, C5).** The dashboard remembers the tag of the session it is showing (from
    `GET /v1/session` or from verify). An answer with another tag, or with none where one is
    expected on a `2xx`, is dropped and the session is asked again.
-4. **Writes.** A request **may** send `Levyrail-Expected-Session: <tag>`. When the header is
-   present on a request authenticated by a session and it is not that session's tag (compared in
+4. **Writes.** A write (any method but `GET` and `HEAD`: a read is guarded by item 3, and the
+   contract declares the header on writes only) **may** send `Levyrail-Expected-Session: <tag>`.
+   When the header is present on a write authenticated by a session and it is not that session's tag (compared in
    constant time; a malformed value is a mismatch), the answer is `409 session_changed`
    (`retryable: false`), nothing is written, and the answer carries the tag of the session that
    was found. The check runs after the session is resolved and the lock answered, and before
