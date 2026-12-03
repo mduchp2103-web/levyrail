@@ -47,11 +47,15 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
-function report(what: "claim" | "job", e: unknown): void {
+function report(what: "claim" | "job", e: unknown, kind?: string): void {
   // The frames locate a programming error (a TypeError that repeats once per lease) without
   // printing any message.
   const frames = errorFrames(e);
-  console.error(`worker ${what} failed: ${errorLabel(e)}${frames === "" ? "" : `\n${frames}`}`);
+  // The kind is one of the job kinds of the schema (never text a tenant wrote).
+  const of = kind === undefined ? "" : ` (${kind})`;
+  console.error(
+    `worker ${what} failed${of}: ${errorLabel(e)}${frames === "" ? "" : `\n${frames}`}`,
+  );
 }
 
 /**
@@ -137,7 +141,7 @@ export async function runLoop(
         // in the database. The rest of the batch still runs: a job that fails every time must
         // not starve the jobs ordered after it; if the database is away, each of them fails in
         // its first transaction, before any attempt.
-        report("job", e);
+        report("job", e, job.kind);
       }
     }
     if (claimed.length === 0) await wait(settings.pollMs, signal);

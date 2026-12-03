@@ -198,10 +198,12 @@ describePg("worker loop: the connection ends while an outcome is recorded (real 
     expect(killed).toBe(1);
     // Said once, by class (and SQLSTATE) only; nothing printed carries a message or a URL.
     expect(jobLines()).toHaveLength(1);
-    expect(jobLines()[0]?.split("\n")[0]).toMatch(/^worker job failed: \w+( [0-9A-Z]{5})?$/);
+    expect(jobLines()[0]?.split("\n")[0]).toMatch(
+      /^worker job failed \(dispatch\): \w+( [0-9A-Z]{5})?$/,
+    );
     for (const p of printed) {
       expect(p.split("\n")[0]).toMatch(
-        /^(worker job failed: \w+( [0-9A-Z]{5})?|database pool error: \w+)$/,
+        /^(worker job failed \((dispatch|reconcile|verify)\): \w+( [0-9A-Z]{5})?|database pool error: \w+)$/,
       );
       for (const line of p.split("\n").slice(1)) expect(line).toMatch(/^\s+at /);
     }

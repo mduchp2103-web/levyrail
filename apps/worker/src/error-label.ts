@@ -17,11 +17,27 @@ export function errorLabel(e: unknown): string {
 
 /**
  * Where an error was thrown: the `at …` lines of its stack only (file, line, function), at most
- * `max`. The stack's leading lines repeat the message, so they are dropped.
+ * `max`. The stack opens with `<Name>: <message>`, and a message of several lines may hold a
+ * line that itself starts with "at". So the frames are taken only when the stack opens with a
+ * plain class name and exactly this error's message, from what follows the message. A stack of
+ * any other shape (the message was changed after the throw, a hand-made stack) gives nothing:
+ * no frames is better than a line of a message.
  */
 export function errorFrames(e: unknown, max = 6): string {
-  const stack = e instanceof Error && typeof e.stack === "string" ? e.stack : "";
-  return stack
+  if (!(e instanceof Error) || typeof e.stack !== "string") return "";
+  const stack = e.stack;
+  let rest: string | undefined;
+  if (e.message === "") {
+    const end = stack.indexOf("\n");
+    if (end >= 0 && /^[\w$.]+:?\s*$/.test(stack.slice(0, end))) rest = stack.slice(end);
+  } else {
+    const at = stack.indexOf(e.message);
+    const after = at + e.message.length;
+    const opens = at === 0 || (at > 0 && /^[\w$.]+: $/.test(stack.slice(0, at)));
+    if (opens && (after === stack.length || stack[after] === "\n")) rest = stack.slice(after);
+  }
+  if (rest === undefined) return "";
+  return rest
     .split("\n")
     .filter((line) => /^\s+at /.test(line))
     .slice(0, max)
