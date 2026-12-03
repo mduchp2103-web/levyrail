@@ -22,6 +22,7 @@ real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at i
 
 ```python
 import os
+from datetime import datetime, timedelta, timezone
 
 from levyrail import Client, LevyrailError, LevyrailNetworkError
 
@@ -37,7 +38,10 @@ try:
                 "summary": "Create order",
             },
             "estimate": {"amount_micros": "250000", "currency": "USD"},  # a string, never a float
-            "expires_at": "2026-12-03T10:00:00.000Z",
+            # now < expires_at <= now + 7 days (spec 4.1)
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).strftime(
+                "%Y-%m-%dT%H:%M:%S.000Z"
+            ),
         }
     )
     print(action["policy"]["decision"])  # ALLOW, REQUIRE_APPROVAL or DENY

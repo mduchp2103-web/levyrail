@@ -57,28 +57,38 @@ def start_mock(command: list[str]) -> tuple[subprocess.Popen[str], str]:
     reader.start()
     reader.join(60)
     if first and first[0].startswith("listening "):
+        log.close()  # the mock keeps its own copy of the descriptor
         return proc, first[0].split()[1]
     with contextlib.suppress(ProcessLookupError):
         os.killpg(proc.pid, signal.SIGTERM)
     proc.wait(10)
+    out.close()
     log.seek(0)
     err = log.read().strip()[-2000:]
+    log.close()
     raise RuntimeError(f"the mock API did not start (run pnpm install): {err}")
+
+
+def mock_or_fail(command: list[str]) -> tuple[subprocess.Popen[str], str]:
+    """A mock that does not start is a failure, not a skip: only a missing node or pnpm skips."""
+    try:
+        return start_mock(command)
+    except RuntimeError as e:
+        pytest.fail(str(e))
 
 
 @pytest.fixture(scope="module")
 def mock() -> Iterator[str]:
     if shutil.which("pnpm") is None or shutil.which("node") is None:
         unavailable("node and pnpm are needed to start the mock API")
-    try:
-        proc, url = start_mock(["pnpm", "exec", "tsx", "tests/contract/mock/cli.ts"])
-    except RuntimeError as e:
-        unavailable(str(e))
+    proc, url = mock_or_fail(["pnpm", "exec", "tsx", "tests/contract/mock/cli.ts"])
     try:
         yield url
     finally:
         os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(10)
+        if proc.stdout is not None:
+            proc.stdout.close()
 
 
 def mock_control(url: str, path: str, body: object = None) -> Any:

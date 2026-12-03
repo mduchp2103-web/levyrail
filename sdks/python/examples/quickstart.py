@@ -22,6 +22,14 @@ def env(name: str) -> str:
     return value
 
 
+def no_answer_line(e: LevyrailNetworkError) -> str:
+    """Says what to do with a call that got no answer: resend only a call that has a key."""
+    head = f"no answer; outcome unknown: {e.outcome_unknown}"
+    if e.idempotency_key is None:
+        return f"{head}; this call has no key: settle it by reading, never by repeating it"
+    return f"{head}; resend with key {e.idempotency_key} and the same body"
+
+
 def main() -> int:
     base_url = env("LEVYRAIL_BASE_URL")
     agent = Client(api_key=env("LEVYRAIL_API_KEY"), base_url=base_url)  # the key decides the tenant
@@ -67,9 +75,7 @@ def main() -> int:
         print("problem", e.code, e.retryable, "outcome unknown:", e.outcome_unknown, e.remediation)
         return 1
     except LevyrailNetworkError as e:  # no answer
-        print(
-            "no answer; outcome unknown:", e.outcome_unknown, "resend with key", e.idempotency_key
-        )
+        print(no_answer_line(e))
         return 1
     return 0
 
