@@ -39,16 +39,16 @@ const rejection = async (p: Promise<unknown>): Promise<string> => {
 
 describe("API keys", () => {
   it("creates a key once, stores only its HMAC, and verifies it", async () => {
-    const k = await createApiKey(db, A, ["quotes:write", "receipts:read"], { pepper });
+    const k = await createApiKey(db, A, ["actions:write", "receipts:read"], { pepper });
     expect(k.key).toMatch(/^lr_test_[0-9a-z]{8}_[A-Za-z0-9_-]{43}$/);
     const [row] = await db.select().from(apiKeys);
     expect(JSON.stringify(row)).not.toContain(k.key.slice(k.prefix.length + 1));
     const v = await verifyApiKey(db, k.key, { pepper });
-    expect(v).toEqual({ orgId: A, keyId: k.id, scopes: ["quotes:write", "receipts:read"] });
+    expect(v).toEqual({ orgId: A, keyId: k.id, scopes: ["actions:write", "receipts:read"] });
   });
 
   it("one wrong character, a wrong pepper, junk and unknown prefixes are all rejected", async () => {
-    const k = await createApiKey(db, A, ["events:write"], { pepper, mode: "live" });
+    const k = await createApiKey(db, A, ["actions:write"], { pepper, mode: "live" });
     expect(k.prefix).toMatch(/^lr_live_/);
     const last = k.key.at(-1) === "A" ? "B" : "A";
     expect(await rejection(verifyApiKey(db, k.key.slice(0, -1) + last, { pepper }))).toBe(
@@ -62,7 +62,7 @@ describe("API keys", () => {
   });
 
   it("a revoked key is rejected and the revocation is logged once", async () => {
-    const k = await createApiKey(db, B, ["quotes:bind"], { pepper });
+    const k = await createApiKey(db, B, ["actions:read"], { pepper });
     expect(await revokeApiKey(db, k.id, new Date("2026-11-19T10:00:00Z"))).toBe("revoked");
     expect(await revokeApiKey(db, k.id)).toBe("already_revoked");
     expect(await rejection(verifyApiKey(db, k.key, { pepper }))).toBe("revoked");
@@ -71,23 +71,23 @@ describe("API keys", () => {
   });
 
   it("a key authenticates its own org only", async () => {
-    const a = await createApiKey(db, A, ["quotes:write"], { pepper });
-    const b = await createApiKey(db, B, ["quotes:write"], { pepper });
+    const a = await createApiKey(db, A, ["actions:write"], { pepper });
+    const b = await createApiKey(db, B, ["actions:write"], { pepper });
     expect((await verifyApiKey(db, a.key, { pepper })).orgId).toBe(A);
     expect((await verifyApiKey(db, b.key, { pepper })).orgId).toBe(B);
   });
 
   it("refuses empty scopes, unknown scopes and a missing or short pepper", async () => {
     await expect(createApiKey(db, A, [], { pepper })).rejects.toThrow(/scope/);
-    await expect(createApiKey(db, A, ["admin" as "quotes:write"], { pepper })).rejects.toThrow();
-    await expect(createApiKey(db, A, ["quotes:write"], { pepper: "short" })).rejects.toThrow(
+    await expect(createApiKey(db, A, ["admin" as "actions:write"], { pepper })).rejects.toThrow();
+    await expect(createApiKey(db, A, ["actions:write"], { pepper: "short" })).rejects.toThrow(
       /PEPPER/,
     );
   });
 
   it("the table allows nothing but the revocation", async () => {
     await expect(client.query("delete from api_keys")).rejects.toThrow(/append-only/);
-    await expect(client.query("update api_keys set scopes = '{quotes:write}'")).rejects.toThrow(
+    await expect(client.query("update api_keys set scopes = '{actions:write}'")).rejects.toThrow(
       /revocation/,
     );
     await expect(client.query("update api_keys set revoked_at = now()")).rejects.toThrow(
