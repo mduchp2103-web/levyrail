@@ -118,7 +118,11 @@ export async function createApiKey(
 
 export interface VerifiedApiKey {
   readonly orgId: string;
-  readonly keyId: string;
+  /**
+   * The API key's id; `null` when the principal is a dashboard session, which has no key (issue
+   * #453). A column that references `api_keys` takes it as is: null, never an empty string.
+   */
+  readonly keyId: string | null;
   readonly scopes: readonly ApiKeyScope[];
   /** Agent keys only (ADR-001 §2); absent on human and tax-era keys. */
   readonly agentId?: string;
