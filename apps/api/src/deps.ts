@@ -48,7 +48,7 @@ export interface ApiDeps {
   readonly timeoutMs?: number;
   /** The count of server errors shown on `/ready` (issue #302). Default: one per app; tests give a clock. */
   readonly errorCounter?: ErrorCounter;
-  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up by `loadApiConfig`, default 20 000; the route holds it at request budget − 2 s (8 s at the 10 s default), and at 0.5 s or more; docs/lev-012/spec.md §5.1). When it is set, `POST /v1/kill-switch` gets its own request budget: `killSwitchBudgetMs`; until the route itself waits by that budget (#542 item 2, step 2, C1) the wait stays at 8 s. */
+  /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up by `loadApiConfig`, default 20 000; the route holds it at that setter's request budget − 2 s (`killSwitchBudgetMs`, 20 s at the defaults) and at 0.5 s or more; docs/lev-012/spec.md §5.1). When it is set, `POST /v1/kill-switch` gets its own request budget: `killSwitchBudgetMs`. */
   readonly killSwitchWaitMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
   /**
@@ -79,9 +79,9 @@ export const KILL_SWITCH_MARGIN_MS = 2_000;
  * The setter may wait for its locks longer than an ordinary request lives: the budget is
  * `max(timeoutMs, killSwitchWaitMs + 2 s)`, 22 s at the defaults of `loadApiConfig`, so that the
  * route's own `kill_switch_busy` ("nothing was switched") comes before the anonymous time-out.
- * The middleware uses it now; the route is to use the same formula (`killSwitchBudgetMs(deps) -
- * KILL_SWITCH_MARGIN_MS`, #542 item 2 step 2, C1's file). Without `killSwitchWaitMs` (an app built
- * without the start-up configuration) it is the ordinary budget.
+ * The request-budget middleware and the route both use it: the route waits for its locks up to
+ * `killSwitchBudgetMs(deps) - KILL_SWITCH_MARGIN_MS` (#542 item 2, `routes/kill-switch.ts`). Without
+ * `killSwitchWaitMs` (an app built without the start-up configuration) it is the ordinary budget.
  */
 export function killSwitchBudgetMs(deps: Pick<ApiDeps, "timeoutMs" | "killSwitchWaitMs">): number {
   const timeoutMs = deps.timeoutMs ?? 10_000;
