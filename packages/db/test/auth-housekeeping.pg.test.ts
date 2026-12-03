@@ -198,6 +198,58 @@ describePg("auth_housekeeping() (0049, real Postgres)", () => {
     expect(await present("auth_events", old)).toBe(true);
   });
 
+  it("the caller's time zone does not move a limit: a day is 24 hours, 90 days are 2160 hours", async () => {
+    // Interval days are calendar days of the session's zone; this zone's rules put a 26-hour
+    // jump inside the last 90 days. Neither the function nor the trigger may follow it.
+    const ZONE = "AAA+12BBB-14,M11.1.0,M3.1.0";
+    const young = {} as Record<Table, string>;
+    const hours = {
+      magic_link_tokens: 23,
+      rate_limit_buckets: 23,
+      sessions: 2158,
+      auth_events: 2158,
+    };
+    for (const t of TABLES)
+      young[t] = await row(t, t === "sessions" ? "A" : "B", `${String(hours[t])} hours`);
+    const counts = await as("levyrail_app", async (tx) => {
+      await tx.execute(sql.raw(`set local timezone = '${ZONE}'`));
+      return queryRows<Record<Table, string>>(tx, sql`select * from auth_housekeeping()`);
+    });
+    expect(counts.map((c) => TABLES.map((t) => Number(c[t])))).toEqual([[0, 0, 0, 0]]);
+    for (const t of TABLES) expect([t, await present(t, young[t])]).toEqual([t, true]);
+    // The owner's own DELETE of the young event, in that zone: still refused.
+    expect(
+      await sqlstate(
+        admin.transaction(async (tx) => {
+          await tx.execute(sql.raw(`set local timezone = '${ZONE}'`));
+          await tx.execute(sql`delete from auth_events where id = ${young.auth_events}::uuid`);
+        }),
+      ),
+    ).toBe("42501");
+    expect(await present("auth_events", young.auth_events)).toBe(true);
+  });
+
+  it("a call never waits for a row another transaction holds: it skips it", async () => {
+    const held = await row("magic_link_tokens", "A", "3 days");
+    const free = await row("magic_link_tokens", "B", "3 days");
+    const holder = await pgx.adminPool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select 1 from magic_link_tokens where id = $1 for update", [held]);
+      const counts = await as("levyrail_app", async (tx) => {
+        await tx.execute(sql`set local lock_timeout = '500ms'`);
+        return queryRows<Record<Table, string>>(tx, sql`select * from auth_housekeeping()`);
+      });
+      expect(Number(counts[0]?.magic_link_tokens)).toBe(1);
+      expect(await present("magic_link_tokens", free)).toBe(false);
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+    expect(await present("magic_link_tokens", held)).toBe(true);
+    expect((await authHousekeeping(app)).magicLinkTokens).toBe(1);
+  });
+
   it("one call takes at most 10 000 rows of a table, oldest first; the next call takes the rest", async () => {
     await admin.execute(sql`
       insert into rate_limit_buckets (bucket, window_seconds, window_start, count)

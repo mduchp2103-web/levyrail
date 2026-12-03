@@ -6,10 +6,13 @@
 -- auth_events stays append-only. Its row trigger now lets one thing through: the DELETE of an
 -- event older than 90 days. The rule is in the row, not in a setting a session could switch, so
 -- a younger event cannot be deleted by anyone, the owner and the function below included.
+--
+-- Every limit is written in hours: "90 days" and "1 day" are calendar days of the session's time
+-- zone, which a caller can set; 2160 hours and 24 hours are the same in every zone.
 CREATE FUNCTION auth_events_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
-  IF TG_OP = 'DELETE' AND OLD.occurred_at < pg_catalog.clock_timestamp() - interval '90 days' THEN
+  IF TG_OP = 'DELETE' AND OLD.occurred_at < pg_catalog.clock_timestamp() - interval '2160 hours' THEN
     RETURN OLD;
   END IF;
   RAISE EXCEPTION 'table % is append-only: % is not allowed', TG_TABLE_NAME, TG_OP
@@ -19,9 +22,7 @@ $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION auth_events_guard() FROM PUBLIC;
 --> statement-breakpoint
-DROP TRIGGER auth_events_append_only ON "auth_events";
---> statement-breakpoint
-CREATE TRIGGER auth_events_append_only BEFORE UPDATE OR DELETE ON "auth_events"
+CREATE OR REPLACE TRIGGER auth_events_append_only BEFORE UPDATE OR DELETE ON "auth_events"
   FOR EACH ROW EXECUTE FUNCTION auth_events_guard();
 --> statement-breakpoint
 -- One call deletes at most 10 000 rows of each table, oldest first, and skips rows another call
@@ -55,8 +56,8 @@ BEGIN
   -- second is the rule.
   WITH old AS (
     SELECT b.bucket, b.window_seconds, b.window_start FROM public.rate_limit_buckets b
-    WHERE b.window_start < t - interval '1 day'
-      AND b.window_start + make_interval(secs => b.window_seconds) < t - interval '1 day'
+    WHERE b.window_start < t - interval '24 hours'
+      AND b.window_start + pg_catalog.make_interval(secs => b.window_seconds) < t - interval '24 hours'
     ORDER BY b.window_start LIMIT 10000 FOR UPDATE SKIP LOCKED
   ), gone AS (
     DELETE FROM public.rate_limit_buckets b USING old
@@ -67,7 +68,7 @@ BEGIN
 
   WITH old AS (
     SELECT s.id FROM public.sessions s
-    WHERE least(s.expires_at, coalesce(s.revoked_at, s.expires_at)) < t - interval '90 days'
+    WHERE least(s.expires_at, coalesce(s.revoked_at, s.expires_at)) < t - interval '2160 hours'
     ORDER BY s.expires_at LIMIT 10000 FOR UPDATE SKIP LOCKED
   ), gone AS (
     DELETE FROM public.sessions s USING old WHERE s.id = old.id RETURNING 1
@@ -75,7 +76,7 @@ BEGIN
 
   WITH old AS (
     SELECT e.id FROM public.auth_events e
-    WHERE e.occurred_at < t - interval '90 days'
+    WHERE e.occurred_at < t - interval '2160 hours'
     ORDER BY e.occurred_at LIMIT 10000 FOR UPDATE SKIP LOCKED
   ), gone AS (
     DELETE FROM public.auth_events e USING old WHERE e.id = old.id RETURNING 1

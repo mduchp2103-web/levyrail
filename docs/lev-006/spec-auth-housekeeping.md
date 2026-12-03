@@ -27,6 +27,10 @@ Why no current behaviour changes (checked on `main` at `48c5b8f`):
 - `resolve_session` looks up one id: a deleted session answers like an ended one (401).
 - `rate_limit_hit` reads only the current window, and no window is longer than a day.
 
+A day here is 24 hours and 90 days are 2160 hours, in every session: the SQL writes the limits
+in hours, because an interval in days follows the time zone of the session, which the caller
+sets.
+
 ## 2. The function
 
 - `auth_housekeeping() RETURNS TABLE (magic_link_tokens bigint, rate_limit_buckets bigint,
@@ -84,7 +88,10 @@ said; tenants A and B (two sites each) with rows of the same ages in both.
 4. `auth_events` as the owner: UPDATE refused; DELETE of an event younger than 90 days refused;
    TRUNCATE refused.
 5. The batch limit: 10 001 old buckets → 10 000 go, the second call takes the last one.
-6. Two concurrent calls delete each row once (sum of counts = rows gone), neither waits.
+6. Concurrent calls delete each row once (sum of counts = rows gone); a call does not wait
+   for a row another transaction holds (checked under a lock timeout), it skips it.
+   A session in a time zone whose rules shift the calendar day deletes nothing younger than the
+   limits, by the function or by the owner's own DELETE.
 7. Behaviour kept, shown on the rows the readers use: ten tokens of one address made in the last
    24 hours (what `create_magic_link` counts) are all still there; a live session is still
    there; the current rate-limit window keeps its count.
