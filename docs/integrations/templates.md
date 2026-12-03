@@ -28,7 +28,7 @@ the reply). The READMEs are written from it and a test fails if one of them name
 field the file does not have.
 
 1. `POST /v1/actions` with an `Idempotency-Key`: propose.
-2. `GET /v1/actions/{id}`: wait for `authorization = APPROVED` (a person decides in the dashboard,
+2. `GET /v1/actions/{id}`: wait for `authorization = AUTHORIZED` (a person decides in the dashboard,
    with the key of a human, never with the agent's key).
 3. `POST /v1/actions/{id}/execution-token` with an `Idempotency-Key`.
 4. The tool does the work itself (a placeholder step; the template does not do it for you).
