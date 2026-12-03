@@ -1,3 +1,5 @@
+> **Superseded (Brief 40, 3/12/2026).** Thiết kế đề xuất này (`/v1/customers/{id}/quota`) không còn khớp với bản đã giao: hạn mức theo ngày đọc qua `GET /v1/usage`, màn hình ở `apps/web` (`/usage`). Giữ để tham khảo; không làm theo.
+
 # LEV-008 quota and usage screens
 
 Follow the [LEV-005 screen conventions](../lev-005/dashboard-screens.md) and
