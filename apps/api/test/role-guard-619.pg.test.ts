@@ -67,6 +67,13 @@ describePg("#619: the API refuses what the shared login test refuses (real Postg
     expect(guard.ROLE_UNCHECKED).toBe(db.ROLE_UNCHECKED);
   });
 
+  it("a login shaped like the one apps/migrate creates (NOINHERIT, SET role) still starts", async () => {
+    const role = await makeRole("runtime", "noinherit nocreaterole in role levyrail_app");
+    await pgdb.admin.execute(sql.raw(`alter role ${role} set role = levyrail_app`));
+    const api = await main({ ...base, DATABASE_URL: urlFor(role) });
+    await api.close();
+  });
+
   it("a CREATEROLE login is refused (#674)", async () => {
     await refused(await makeRole("createrole", "createrole in role levyrail_app"));
   });
