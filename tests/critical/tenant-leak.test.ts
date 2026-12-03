@@ -54,6 +54,7 @@ describePg("tenant leak — every route with a path parameter", () => {
 
   it("the sweep table names only routes that exist in the OpenAPI document", () => {
     expect(withParameter).toEqual(expect.arrayContaining(Object.keys(swept)));
+    expect(withParameter).toEqual(expect.arrayContaining([...sweptBySession]));
   });
 
   for (const route of withParameter.filter(
@@ -477,6 +478,9 @@ describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.
             "select id from api_keys where revoked_at is not null order by id",
           )
         ).rows.map((r) => r.id);
+      const events = async () =>
+        (await pg.adminPool.query<{ n: number }>("select count(*)::int as n from auth_events"))
+          .rows[0]?.n;
       const sameAnswer = async (foreign: Response, absent: Response) => {
         expect(absent.status).toBe(404);
         expect(foreign.status).toBe(404);
@@ -487,6 +491,7 @@ describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.
       const keyA = await mint(a, "agent-a");
       const keyB = await mint(b, "agent-b");
       const before = await revoked();
+      const eventsBefore = await events();
       for (const [key, others] of [
         [keyA, [p, a2, b]],
         [keyB, [p, a, a2]],
@@ -494,6 +499,7 @@ describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.
         for (const who of others)
           await sameAnswer(await revoke(who, key), await revoke(who, missingId));
       expect(await revoked()).toEqual(before);
+      expect(await events()).toBe(eventsBefore);
 
       // Control: each owner revokes its own key.
       expect((await revoke(a, keyA)).status).toBe(200);
