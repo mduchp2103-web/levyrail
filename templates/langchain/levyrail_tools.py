@@ -140,11 +140,17 @@ def _invalid(error: ValidationError) -> str:
     )
 
 
+MAX_UNKNOWN = 64
+
+
+def _same(body: ProposeGenericActionRequest) -> str:
+    """What the API compares for a replay (spec 4.1): everything but `expires_at`."""
+    return json.dumps({k: v for k, v in body.items() if k != "expires_at"}, sort_keys=True)
+
+
 def _answer(call: Any) -> str:
     try:
         return json.dumps(call())
-    except (LevyrailError, LevyrailNetworkError) as error:
-        return json.dumps(_failure(error))
     except Exception as error:
         return json.dumps(_failure(error))
 
@@ -156,11 +162,28 @@ def levyrail_tools(client: Client | None = None) -> list[BaseTool]:
         key = os.environ["LEVYRAIL_API_KEY"]
         client = Client(api_key=key) if base_url is None else Client(api_key=key, base_url=base_url)
     api = client
+    #: The proposals whose outcome is unknown, by the key handed to the model: the body that was
+    #: sent. A repeat sends this body again under this key, whatever the model rewrote (it often
+    #: recomputes `expires_at`), so it is never a second proposal and never a 409.
+    unknown: dict[str, ProposeGenericActionRequest] = {}
 
     def propose_action(**fields: Any) -> str:
         proposal = ProposeInput(**fields)
         body = cast("ProposeGenericActionRequest", proposal.model_dump(exclude={"idempotency_key"}))
-        return _answer(lambda: api.actions.propose(body, idempotency_key=proposal.idempotency_key))
+        key = proposal.idempotency_key
+        if key is None:  # the same proposal again, the key forgotten: the unknown one's key
+            key = next((k for k, b in unknown.items() if _same(b) == _same(body)), None)
+        if key is not None and key in unknown:
+            body = unknown[key]
+        answer = _answer(lambda: api.actions.propose(body, idempotency_key=key))
+        error = json.loads(answer).get("error")
+        if error is not None and error.get("outcome_unknown") and "idempotency_key" in error:
+            unknown[error["idempotency_key"]] = body
+            while len(unknown) > MAX_UNKNOWN:
+                del unknown[next(iter(unknown))]
+        elif key is not None:
+            unknown.pop(key, None)  # an answer settles it
+        return answer
 
     def check_budget(currency: str | None = None) -> str:
         query: GetBudgetQuery = {} if currency is None else {"currency": currency}
@@ -180,7 +203,8 @@ def levyrail_tools(client: Client | None = None) -> list[BaseTool]:
                 "on DENY do not act. A person approves, never you: no tool here can approve, "
                 "cancel or decide. If the answer is an error with outcome_unknown, the proposal "
                 "may exist: repeat the call with the same arguments and the idempotency_key it "
-                "gave, never a new key."
+                "gave, never a new key. On idempotency_key_mismatch do not propose again: "
+                "ask a person."
             ),
             args_schema=ProposeInput,
             handle_validation_error=_invalid,

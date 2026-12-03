@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from levyrail import Client, LevyrailNetworkError
+
 from levyrail_tools import _failure, levyrail_tools
 
 KEY = "lr_test_agent_aaaaaaaaaaaa"
@@ -252,7 +253,7 @@ def test_a_gateway_error_on_a_proposal_is_an_unknown_outcome_too(api: Api) -> No
     bad: Reply = (504, b"gateway")
     error = json.loads(api.tools(bad, bad, bad)["propose_action"].invoke(PROPOSE))["error"]
     assert (error["status"], error["outcome_unknown"]) == (504, True)
-    assert isinstance(error["idempotency_key"], str)
+    assert error["idempotency_key"] == api.seen[-1]["headers"]["idempotency-key"].strip('"')
     # a problem the API itself answered is a refusal: no unknown outcome, and no key to give
     refusal = json.loads(
         api.tools(problem(400, "validation_failed"))["propose_action"].invoke(PROPOSE)
@@ -268,3 +269,48 @@ def test_the_readme_says_it_is_not_tested_inside_langchain_and_holds_no_key() ->
     assert not re.search(r"lr_(test|live)_[A-Za-z0-9_-]{8,}", md)
     for claim in ("official LangChain integration", "certified", "supports every"):
         assert all("not" in s for s in re.split(r"(?<=[.!?])\s+", md) if claim in s), claim
+
+
+def unknown_then(api: Api, *then: Reply) -> tuple[Any, str]:
+    """A proposal that got no answer (three attempts), and the key the model was handed."""
+    tools = api.tools(None, None, None, *then)
+    error = json.loads(tools["propose_action"].invoke(PROPOSE))["error"]
+    return tools["propose_action"], error["idempotency_key"]
+
+
+def test_a_repeat_with_the_key_sends_the_stored_body_even_if_the_model_changed_expires_at(
+    api: Api,
+) -> None:
+    propose, key = unknown_then(api, (201, {"action_id": ID}))
+    later = {**PROPOSE, "expires_at": "2026-12-12T10:00:00Z", "idempotency_key": key}
+    assert json.loads(propose.invoke(later)) == {"action_id": ID}
+    assert api.seen[3]["body"] == PROPOSE  # not a 409 idempotency_key_mismatch
+    assert api.seen[3]["headers"]["idempotency-key"] == f'"{key}"'
+
+
+def test_a_repeat_without_the_key_reuses_it_so_it_is_not_a_second_proposal(api: Api) -> None:
+    propose, key = unknown_then(api, (201, {"action_id": ID}))
+    again = {**PROPOSE, "expires_at": "2026-12-12T10:00:00Z"}  # the model forgot the key
+    propose.invoke(again)
+    assert api.seen[3]["headers"]["idempotency-key"] == f'"{key}"'
+    assert api.seen[3]["body"] == PROPOSE
+
+
+def test_a_different_proposal_is_not_tied_to_the_unknown_one_and_an_answer_clears_it(
+    api: Api,
+) -> None:
+    propose, key = unknown_then(api, (201, {"action_id": ID}), (201, {"action_id": ID}))
+    other = {**PROPOSE, "payload": {**PROPOSE["payload"], "summary": "another"}}
+    propose.invoke(other)
+    assert api.seen[3]["headers"]["idempotency-key"] != f'"{key}"'
+    api.replies.append((201, {"action_id": ID}))
+    propose.invoke(PROPOSE)  # still the unknown one: the key comes back
+    assert api.seen[4]["headers"]["idempotency-key"] == f'"{key}"'
+    api.replies.append((201, {"action_id": ID}))
+    propose.invoke(PROPOSE)  # it was answered: this is a new proposal now
+    assert api.seen[5]["headers"]["idempotency-key"] != f'"{key}"'
+
+
+def test_the_description_says_what_to_do_on_a_key_mismatch(api: Api) -> None:
+    description = api.tools()["propose_action"].description
+    assert "idempotency_key_mismatch" in description and "ask a person" in description

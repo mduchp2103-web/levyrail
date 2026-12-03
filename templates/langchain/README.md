@@ -57,4 +57,4 @@ PYTHONPATH=sdks/python/src python -m pytest templates/langchain
 ```
 
 The end-to-end test starts the mock API (`node` and `pnpm` needed) and is skipped without them
-outside CI.
+The repository's CI does not run this template yet: run the checks yourself.
