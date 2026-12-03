@@ -489,9 +489,12 @@ const operation = (d: Def): Json => {
     responses["404"] = problem("not_found (generic body: other tenant, other agent or no such id)");
   responses["429"] = problem("rate_limited", RETRY_HEADERS);
   // (a route that names its own 429 codes, `quota_exceeded`, still says how long to wait)
+  const sessionChanged =
+    ", or session_changed (Levyrail-Expected-Session is not the session's tag)";
   for (const [code, codes] of Object.entries(d.errors ?? {}))
     responses[code] = problem(
-      codes,
+      // `default` does not apply to a status a route declares, so its own 409 says it
+      code === "409" && cookie && write ? codes + sessionChanged : codes,
       code === "429"
         ? RETRY_HEADERS
         : code === "503"
@@ -505,9 +508,7 @@ const operation = (d: Def): Json => {
     );
   responses.default = problem(
     `Any other problem, for example 500 internal or 503 service_unavailable${
-      cookie && write
-        ? ", or 409 session_changed (Levyrail-Expected-Session is not the session's tag)"
-        : ""
+      cookie && write && d.errors?.["409"] === undefined ? ", or 409" + sessionChanged.slice(4) : ""
     }: always application/problem+json, with the \`code\` and \`retryable\` that say what to do`,
   );
   // The tag names the session of a cookie: on every answer to a request that can carry one (a key's

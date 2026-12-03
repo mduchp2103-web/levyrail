@@ -61,6 +61,24 @@ describe("the session tag (ADR-005 §9)", () => {
     }
   });
 
+  it("a write with the cookie names session_changed where a client looks: its own 409 if it has one, else the default", () => {
+    const writes = cookieOps.filter((o) => o.method !== "GET" && o.method !== "HEAD");
+    expect(writes.length).toBeGreaterThan(5);
+    for (const { method, path, op } of writes) {
+      const text = (r: unknown): string => String((r as Obj | undefined)?.description);
+      const own = op.responses?.["409"];
+      if (own !== undefined) {
+        expect(text(own), `${method} ${path} 409`).toContain("session_changed");
+        // `default` does not apply to a status that is declared, so it must not claim a 409
+        expect(text(op.responses?.default), `${method} ${path} default`).not.toContain("409");
+      } else {
+        expect(text(op.responses?.default), `${method} ${path} default`).toContain(
+          "session_changed",
+        );
+      }
+    }
+  });
+
   it("the spec names both headers and the code where it speaks of the session", () => {
     const spec = loadSpec();
     const s = spec.slice(spec.indexOf("### 6.3 "), spec.indexOf("### 6.4 "));
