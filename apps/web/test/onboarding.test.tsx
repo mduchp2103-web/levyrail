@@ -161,7 +161,7 @@ describe("onboarding: the sample script (api-spec §1.6, §4.1–§4.3)", () => 
     expect(script).toContain("/v1/actions/$ACTION_ID/execution-token");
     expect(script).toContain("/v1/actions/$ACTION_ID/result");
     expect(script).toContain('\\"execution_token\\":\\"$EXECUTION_TOKEN\\"');
-    expect(script).toContain('\\"cost\\":{\\"state\\":\\"reported\\",\\"items\\":[]}');
+    expect(script).toContain('\\"cost\\":{\\"state\\":\\"unknown\\"}');
     expect(script.match(/Idempotency-Key: "(token|result)-[0-9a-f-]{36}"/g)).toHaveLength(2);
   });
 });
