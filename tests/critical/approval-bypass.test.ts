@@ -108,6 +108,10 @@ describePg("approval bypass — a DENY of the policy (ADR-008 §5.3, managed mod
   const policy = (rules: unknown[]) => ({
     document: { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules },
   });
+  const v = (r: { policy: unknown }) => {
+    const p = r.policy as { version: unknown; decision: unknown };
+    return { version: p.version, decision: p.decision };
+  };
   const DENY_CMS_PUBLISH = {
     id: "deny-cms",
     effect: "DENY",
@@ -175,6 +179,79 @@ describePg("approval bypass — a DENY of the policy (ADR-008 §5.3, managed mod
     const decided = (await f.pg.admin.select().from(approvals)).map((x) => x.actionId).sort();
     expect(decided).toEqual([earlier.action_id, b.action_id].sort());
   });
+
+  it("after a DENY, a second proposal of the same content is a new action decided anew under the active version", async () => {
+    const f = get();
+    const publisher = await f.key(f.A.org, ["policies:write"], { userId: f.A.user });
+    const w = await f.open(f.keys.agentA, f.A.site, "same-content");
+    expect(w.status).toBe(201);
+    const { workflow_id } = (await json(w)) as { workflow_id: string };
+    type Proposed = { action_id: string; snapshot_hash: string; policy: unknown };
+    const propose = async (idem: string) => {
+      const r = await f.post("/v1/actions", f.keys.agentA, f.proposalBody(workflow_id), idem);
+      expect(r.status, idem).toBe(201);
+      return (await json(r)) as Proposed;
+    };
+
+    expect(
+      (await f.post("/v1/policy/versions", publisher, policy([DENY_CMS_PUBLISH]))).status,
+    ).toBe(201);
+    const first = await propose("first");
+    const second = await propose("second"); // same content, same version: denied again, by its own decision
+    expect(v(first)).toEqual({ version: 1, decision: "DENY" });
+    expect(v(second)).toEqual({ version: 1, decision: "DENY" });
+    expect(second.action_id).not.toBe(first.action_id);
+
+    expect((await f.post("/v1/policy/versions", publisher, policy([]))).status).toBe(201);
+    const third = await propose("third"); // same content under v2: not bound by the earlier DENY
+    expect(v(third)).toEqual({ version: 2, decision: "REQUIRE_APPROVAL" });
+    expect(third.snapshot_hash).toBe(first.snapshot_hash);
+    expect((await f.decide(f.keys.humanA, third.action_id, third.snapshot_hash)).status).toBe(201);
+    const claimed = await claimJobs(f.pg.app, new Date("2030-01-01T00:00:00Z"), 60, 10);
+    expect(claimed.map((j) => j.actionId)).toEqual([third.action_id]);
+
+    const rows = (await f.pg.admin.select().from(actions)).filter(
+      (x) => x.workflowId === workflow_id,
+    );
+    expect(
+      rows
+        .map((x) => [x.id, x.policyVersion, x.policyDecision, x.authorizationStatus])
+        .sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
+    ).toEqual(
+      [
+        [first.action_id, 1, "DENY", "DENIED"],
+        [second.action_id, 1, "DENY", "DENIED"],
+        [third.action_id, 2, "REQUIRE_APPROVAL", "AUTHORIZED"],
+      ].sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
+    );
+  });
+
+  it("a new version never re-decides an existing action: a v1 action waiting for approval stays approvable after a v2 DENY (ADR-008 §2.4)", async () => {
+    const f = get();
+    const publisher = await f.key(f.A.org, ["policies:write"], { userId: f.A.user });
+    expect((await f.post("/v1/policy/versions", publisher, policy([]))).status).toBe(201);
+    const waiting = await f.prepare("A");
+    expect(v(waiting)).toEqual({ version: 1, decision: "REQUIRE_APPROVAL" });
+
+    expect(
+      (await f.post("/v1/policy/versions", publisher, policy([DENY_CMS_PUBLISH]))).status,
+    ).toBe(201);
+    const w = await f.open(f.keys.agentA, f.A.site, "after-v2");
+    const { workflow_id } = (await json(w)) as { workflow_id: string };
+    const later = await f.post("/v1/actions", f.keys.agentA, f.proposalBody(workflow_id), "later");
+    expect(later.status).toBe(201);
+    expect(v((await json(later)) as { policy: unknown })).toEqual({ version: 2, decision: "DENY" });
+
+    expect((await f.decide(f.keys.humanA, waiting.action_id, waiting.snapshot_hash)).status).toBe(
+      201,
+    );
+    const claimed = await claimJobs(f.pg.app, new Date("2030-01-01T00:00:00Z"), 60, 10);
+    expect(claimed.map((j) => j.actionId)).toEqual([waiting.action_id]);
+    const [row] = (await f.pg.admin.select().from(actions)).filter(
+      (x) => x.id === waiting.action_id,
+    );
+    expect(row).toMatchObject({ policyVersion: 1, policyDecision: "REQUIRE_APPROVAL" });
+  });
 });
 
 describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR-008)", () => {
@@ -235,7 +312,6 @@ describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR
   it.todo(
     "ADR-008 §5.3 DENY is final (delegated mode): a denied action gets no budget hold and no token",
   );
-  it.todo("ADR-008 §5.3 after a DENY, a second proposal of the same content is decided anew");
   it.todo(
     "ADR-008 §5.5 publishing a new policy version never changes the decision of an existing action",
   );
