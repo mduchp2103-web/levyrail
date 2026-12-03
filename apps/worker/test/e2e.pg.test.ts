@@ -11,7 +11,6 @@ import { envCredentialResolver, runLoop, siteCms, wordPressFactory } from "../sr
 import { first } from "../../../packages/db/test/pglite.js";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../../packages/db/test/pg.js";
-import { deps as quoteDeps } from "../../../packages/quote-service/test/harness.js";
 import { startHttpsFront } from "./e2e-front.js";
 
 const PEPPER = "e".repeat(40);
@@ -111,9 +110,7 @@ describePg("LEV-003 end to end (API → approval → worker → WordPress → ve
     }
     api = createApp({
       db: app,
-      quote: await quoteDeps(app),
       apiKey: { pepper: PEPPER },
-      webhookSecrets: { secretsFor: () => Promise.resolve([]) },
       logger: { error: () => undefined },
       cmsReader: cms,
     });

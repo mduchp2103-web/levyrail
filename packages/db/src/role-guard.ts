@@ -11,7 +11,7 @@ import type pg from "pg";
 
 /** A catalog test said the login is too powerful. */
 export const ROLE_REFUSED =
-  "database role check failed: DATABASE_URL must be the runtime login (not a superuser, not BYPASSRLS, not the table owner or a member of it or of a privileged role)";
+  "database role check failed: DATABASE_URL must be the runtime login (not a superuser, not BYPASSRLS, not an owner of schema public, its tables or functions, or of the database, not with CREATE on schema public or the database, not a member of such a role, of a privileged role or of both runtime roles)";
 /** The test itself could not run: fail closed (nothing is known about the login). */
 export const ROLE_UNCHECKED = "database role check could not run";
 
@@ -54,7 +54,8 @@ select r.rolsuper as super, r.rolbypassrls as bypass,
                        -- reads every row from the WAL. A role is a member of itself, so this
                        -- also refuses the login's own attribute.
                        or p.rolcreaterole or p.rolreplication
-                       -- COPY ... PROGRAM and server files: the operating system user of the server;
+                       -- COPY ... PROGRAM and server files: the operating system user of the
+                       -- server;
                        -- pg_read/write_all_data: every table (#674)
                        or p.rolname in ('pg_execute_server_program', 'pg_write_server_files',
                                         'pg_read_server_files', 'pg_read_all_data',

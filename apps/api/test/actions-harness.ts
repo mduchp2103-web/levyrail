@@ -11,7 +11,6 @@ import {
   users,
 } from "@levyrail/db";
 import { createApp } from "../src/index.js";
-import { deps as quoteDeps } from "../../../packages/quote-service/test/harness.js";
 import { freshPglite, first } from "../../../packages/db/test/pglite.js";
 import { createOrg } from "../../../packages/db/test/fixtures.js";
 
@@ -91,9 +90,7 @@ export async function setupActions() {
   let now = T0;
   const app = createApp({
     db,
-    quote: await quoteDeps(db),
     apiKey: { pepper: PEPPER },
-    webhookSecrets: { secretsFor: () => Promise.resolve([]) },
     logger: { error: () => undefined },
     cmsReader: cms,
     now: () => now,

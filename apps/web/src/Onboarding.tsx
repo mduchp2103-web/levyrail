@@ -54,7 +54,7 @@ function scripts(origin: string, expiresAt: string, run: string) {
       `curl -sS -X POST "${origin}/v1/actions/$ACTION_ID/result" \\`,
       auth,
       `  -H 'Idempotency-Key: "result-${run}"' \\`,
-      `  -d "{\\"execution_token\\":\\"$EXECUTION_TOKEN\\",\\"outcome\\":\\"succeeded\\",\\"cost\\":{\\"state\\":\\"reported\\",\\"items\\":[]}}"`,
+      `  -d "{\\"execution_token\\":\\"$EXECUTION_TOKEN\\",\\"outcome\\":\\"succeeded\\",\\"cost\\":{\\"state\\":\\"unknown\\"}}"`,
     ].join("\n"),
   };
 }
