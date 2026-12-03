@@ -377,6 +377,22 @@ describePg("tenant leak — policy (LEV-012, ADR-008 §5.7)", () => {
     // The parent agency publishes a DENY for itself: its client A is not decided by it either.
     expect((await f.post("/v1/policy/versions", writerParent, doc([DENY]))).status).toBe(201);
     expect(await read(readA)).toEqual({ version: null });
+    // … and a proposal A makes after the parent published is still decided without a policy
+    // (C1, post-merge read of #687: the first proposal came before the parent's DENY).
+    const later = await f.open(f.keys.agentA, f.A.site, "after-parent");
+    expect(later.status).toBe(201);
+    const { workflow_id: laterWorkflow } = (await later.json()) as { workflow_id: string };
+    const afterParent = await f.post(
+      "/v1/actions",
+      f.keys.agentA,
+      f.proposalBody(laterWorkflow),
+      "after-parent",
+    );
+    expect(afterParent.status).toBe(201);
+    expect(((await afterParent.json()) as { policy: unknown }).policy).toMatchObject({
+      decision: "REQUIRE_APPROVAL",
+      version: null,
+    });
 
     // A publishes its own: version 1 of A, independent of B's version 1; B still reads its own.
     const a1 = await f.post("/v1/policy/versions", writerA, doc([]));
@@ -387,6 +403,7 @@ describePg("tenant leak — policy (LEV-012, ADR-008 §5.7)", () => {
     expect((await read(readA)).document_hash).toBe(a1Body.document_hash);
     expect((await read(readB)).document_hash).toBe(b1Body.document_hash);
     expect((await read(readParent)).version).toBe(1);
+    expect((await read(readParent)).document_hash).not.toBe(a1Body.document_hash);
     const b = await f.prepare("B");
     expect(b.policy).toMatchObject({ decision: "DENY", version: 1 });
 
