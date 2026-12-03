@@ -26,7 +26,7 @@ export class HoldError extends Error {
 /** The code a database error starts with, if it is one of ours; anything else is rethrown as is. */
 function asHoldError(e: unknown): unknown {
   for (let x: unknown = e, depth = 0; x instanceof Error && depth < 8; x = x.cause, depth++) {
-    const code = HOLD_ERROR_CODES.find((c) => (x).message.startsWith(`${c}:`));
+    const code = HOLD_ERROR_CODES.find((c) => x.message.startsWith(`${c}:`));
     if (code !== undefined) return new HoldError(code, { cause: e });
   }
   return e;
