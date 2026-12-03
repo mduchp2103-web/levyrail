@@ -344,6 +344,13 @@
       "when": 1796267122441,
       "tag": "0048_evidence_after_execution",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796298723006,
+      "tag": "0049_auth_housekeeping",
+      "breakpoints": true
     }
   ]
 }
