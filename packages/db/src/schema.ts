@@ -1132,7 +1132,21 @@ export const legalHolds = pgTable(
 
 // ---------- Round 2 (brief 15): API keys and idempotency ----------
 
-export const API_KEY_SCOPES = [
+/**
+ * Tax-era scopes (LEV-005a, issue #207): no route accepts them and no new key may carry them
+ * (insert trigger of migration 0047). Rows written before keep them: the check constraint below
+ * still lists them, so such a key can still be read and revoked.
+ */
+export const RETIRED_API_KEY_SCOPES = [
+  "quotes:write",
+  "quotes:bind",
+  "events:write",
+  "connectors:write",
+  "settings:write",
+] as const;
+
+/** Every scope a stored row may hold, in the order of the check constraint. */
+const API_KEY_SCOPES_STORED = [
   "quotes:write",
   "quotes:bind",
   "events:write",
@@ -1148,6 +1162,13 @@ export const API_KEY_SCOPES = [
   "policies:write",
   "kill_switch:write",
 ] as const;
+
+type RetiredApiKeyScope = (typeof RETIRED_API_KEY_SCOPES)[number];
+/** The scopes a key can be created with. */
+export const API_KEY_SCOPES = API_KEY_SCOPES_STORED.filter(
+  (s): s is Exclude<(typeof API_KEY_SCOPES_STORED)[number], RetiredApiKeyScope> =>
+    !(RETIRED_API_KEY_SCOPES as readonly string[]).includes(s),
+);
 /**
  * Scopes only a person's key may hold (`user_id` set): deciding an approval (ADR-001 §10),
  * writing a policy and setting a kill switch (ADR-008). An agent must not approve its own
@@ -1209,7 +1230,7 @@ export const apiKeys = pgTable(
     hexSha256Check("api_keys", t.secretHash, "secret_hash"),
     check(
       "api_keys_scopes_known",
-      sql`cardinality(${t.scopes}) > 0 AND ${t.scopes} <@ ARRAY[${sql.raw(API_KEY_SCOPES.map((s) => `'${s}'`).join(", "))}]::text[]`,
+      sql`cardinality(${t.scopes}) > 0 AND ${t.scopes} <@ ARRAY[${sql.raw(API_KEY_SCOPES_STORED.map((s) => `'${s}'`).join(", "))}]::text[]`,
     ),
     index("api_keys_org_idx").on(t.orgId),
   ],

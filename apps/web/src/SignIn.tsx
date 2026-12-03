@@ -1,5 +1,5 @@
 import { type SyntheticEvent, useState } from "react";
-import { ApiProblem, type ApiClient } from "./api.js";
+import { ApiProblem, RequestTimeout, type ApiClient } from "./api.js";
 import type { HumanCheck } from "./turnstile.js";
 
 type State = "idle" | "sending" | "sent" | "error";
@@ -24,11 +24,14 @@ export function SignIn({ api, humanCheck }: { api: ApiClient; humanCheck: HumanC
       setState("error");
       const code = err instanceof ApiProblem ? err.problem.code : "network";
       setMessage(
-        code === "rate_limited"
-          ? "Too many attempts. Please wait a few minutes."
-          : code === "validation_failed"
-            ? "Please enter a valid e-mail address."
-            : "Could not send the link. Please try again.",
+        err instanceof RequestTimeout
+          ? // No answer in time: a slow server may have sent the e-mail (hard rule 5).
+            "We could not confirm that the link was sent. Check your e-mail before asking for another one."
+          : code === "rate_limited"
+            ? "Too many attempts. Please wait a few minutes."
+            : code === "validation_failed"
+              ? "Please enter a valid e-mail address."
+              : "Could not send the link. Please try again.",
       );
     }
   }
