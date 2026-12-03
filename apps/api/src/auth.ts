@@ -19,6 +19,7 @@ import {
   accountLocked,
   csrfFailed,
   csrfOk,
+  expectedSessionMismatch,
   readSession,
   sessionCookiePresent,
   unauthorized as sessionUnauthorized,
@@ -75,7 +76,8 @@ function credentialCounter(deps: ApiDeps): ((bucket: string) => Promise<Counted>
  * - a session cookie **and** an `Authorization` header → `400 ambiguous_credentials`;
  * - a session cookie: it must be a live session (else `401`, cookies cleared; never a fall
  *   through to "no credential"), and every method except GET and HEAD needs this session's CSRF
- *   token (`403 csrf_failed`). The principal is the session's user in the session's org;
+ *   token (`403 csrf_failed`), after `Levyrail-Expected-Session`, when sent, names this session
+ *   (`409 session_changed`, ADR-005 §9). The principal is the session's user in the session's org;
  * - otherwise a Bearer key, as before.
  * Then the per-credential rate limit (`key:<id>` or `session:<id>`), then the scope.
  * Tenant scope always comes from the credential (hard rule 2).
@@ -98,6 +100,10 @@ export function requireScopeFor(
     if (hasCookie) {
       const state = await readSession(sessions, c);
       if (state.kind !== "active") return sessionUnauthorized(state);
+      // The tab's session is not the cookie's: before CSRF, the limit, the scope and the route
+      // (ADR-005 §9 item 4).
+      const changed = expectedSessionMismatch(sessions, c, state.sessionId);
+      if (changed !== null) return changed;
       const method = c.req.method;
       if (method !== "GET" && method !== "HEAD" && !csrfOk(sessions, c, state.sessionId))
         return csrfFailed();

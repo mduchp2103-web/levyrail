@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
-import { registerSessionRoutes } from "./auth/session.js";
+import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
 import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
@@ -32,6 +32,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     if (c.req.path === "/ready") c.res.headers.set(ERRORS_HEADER, String(errorCounter.count()));
     else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
   });
+
+  // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its
+  // status: outside the time budget below, so the 503 of a request that ran out of time carries
+  // it too.
+  if (deps.session !== undefined) app.use("/v1/*", sessionTagOnAnswers());
 
   // Time budget per request. The kill switch setter alone has a longer one (#542 item 2): it
   // may wait for its locks beyond an ordinary request's life and says so itself.

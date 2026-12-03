@@ -86,6 +86,17 @@ export function csrfToken(key: string, sessionId: string): string {
   return mac(key, `csrf:${sessionId}`);
 }
 
+/**
+ * The session tag of ADR-005 §9: `base64url(HMAC-SHA256(secret, "tag:" + session id))`, 43
+ * characters. Stable for one session, different between sessions, not the CSRF token (its input
+ * starts with "csrf:"), not reversible, and it names no org or user. Sent on answers
+ * (`Levyrail-Session`) and compared with `Levyrail-Expected-Session`; it is not a credential.
+ */
+export function sessionTag(key: string, sessionId: string): string {
+  assertKey(key);
+  return mac(key, `tag:${sessionId}`);
+}
+
 /** True only when the presented header value is this session's token. */
 export function csrfMatches(
   key: string,
