@@ -20,8 +20,9 @@ On `/start`, under the `curl` scripts, a section **"TypeScript"** (a `<details>`
 so the ten-minute path of `curl` keeps its place) with one `<pre>` that runs the same three steps
 as the `curl` scripts:
 
-1. propose an action (`actions.propose`) with the `http.request` payload and the estimate as a
-   **string of micro-units** (hard rule 1: never a JS number);
+1. propose an action (`actions.propose`) with the same `custom.hello` payload as the `curl`
+   script (it names no target, so the sample touches nothing) and the estimate as a **string of
+   micro-units** (hard rule 1: never a JS number);
 2. after the person approved it in the dashboard: `actions.issueExecutionToken`;
 3. report the result (`actions.reportResult`, `cost: { state: "unknown" }`: the page does not
    invent a cost, hard rule 7).
