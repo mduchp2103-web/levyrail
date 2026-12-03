@@ -10,6 +10,8 @@ export interface WorkerConfig {
   readonly leaseSeconds: number;
   readonly pollMs: number;
   readonly batch: number;
+  /** The most connections the worker's pool opens (`LEVYRAIL_DB_POOL_MAX`, 2–100, default 10). */
+  readonly poolMax: number;
   readonly cmsTimeoutMs: number;
   /** The longest single CMS or public-page request the worker can make: max(timeout, adapter). */
   readonly cmsDeadlineMs: number;
@@ -78,6 +80,17 @@ function int(env: Record<string, string | undefined>, name: string, fallback: nu
   return Number(raw);
 }
 
+/**
+ * The same variable the API reads (deploy spec §10: the database's connection budget is the sum
+ * of the declared maxima). At least 2: a heartbeat may be in flight while a job's transaction
+ * holds a connection, and with one connection it would wait behind the job.
+ */
+function poolMax(env: Record<string, string | undefined>): number {
+  const n = int(env, "LEVYRAIL_DB_POOL_MAX", 10);
+  if (n < 2 || n > 100) throw new ConfigError("LEVYRAIL_DB_POOL_MAX must be between 2 and 100");
+  return n;
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): WorkerConfig {
   let runtime;
   try {
@@ -90,6 +103,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     leaseSeconds: int(env, "LEVYRAIL_WORKER_LEASE_SECONDS", 60),
     pollMs: int(env, "LEVYRAIL_WORKER_POLL_MS", 1000),
     batch: int(env, "LEVYRAIL_WORKER_BATCH", 10),
+    poolMax: poolMax(env),
     cmsTimeoutMs: int(env, "LEVYRAIL_CMS_TIMEOUT_MS", 15_000),
     cmsDeadlineMs: 0,
     devPrivateHosts: runtime.devPrivateHosts,
