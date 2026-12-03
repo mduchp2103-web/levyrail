@@ -102,7 +102,8 @@ export async function main(
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },
-      config,
+      // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
+      { ...config, housekeeping: {} },
       stop.signal,
     );
   } finally {
