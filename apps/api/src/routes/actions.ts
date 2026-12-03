@@ -65,11 +65,18 @@ export function notFound(): Response {
 
 /** Thrown by the wrapped reader so a CMS failure is told apart from a database error. */
 class CmsUnavailable extends Error {}
+/**
+ * This API has no CMS reader, so it cannot make a managed proposal at all (#237 item 2). Not an
+ * outage: trying again cannot help, the delegated mode can.
+ */
+class ManagedNotAvailable extends Error {}
+export const MANAGED_NOT_AVAILABLE_DETAIL =
+  'Managed CMS proposals are not available yet; send execution_mode "delegated".';
 
 function guardedReader(reader: CmsReader | undefined): CmsReader {
   return {
     async readPost(site: CmsSiteRef, postId: string): Promise<CmsPost> {
-      if (reader === undefined) throw new CmsUnavailable("no CMS reader configured");
+      if (reader === undefined) throw new ManagedNotAvailable("no CMS reader configured");
       try {
         return await reader.readPost(site, postId);
       } catch {
@@ -278,6 +285,8 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return c.json(out.res, out.created ? 201 : 200);
     } catch (e) {
       if (e instanceof CmsUnavailable) return fail(c, "cms_unavailable");
+      if (e instanceof ManagedNotAvailable)
+        return fail(c, "execution_mode_not_allowed", MANAGED_NOT_AVAILABLE_DETAIL);
       // The scope only, never the reason (ADR-008 §2.5); nothing was written.
       if (e instanceof KillSwitchActive)
         return problemResponse(c, "kill_switch_active", { scope: e.scope });
