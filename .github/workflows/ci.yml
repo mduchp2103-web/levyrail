@@ -55,6 +55,10 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          # v5 turns the package-manager cache on by itself (it reads `packageManager` in
+          # package.json), so the "no `cache:`" above was not enough: a docs-only run on a
+          # lockfile with no saved store still ended in "Path Validation Error" (#710, 3/12).
+          package-manager-cache: false
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}

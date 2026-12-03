@@ -69,6 +69,14 @@ describe(".github/workflows/ci.yml", () => {
     }
   });
 
+  // 3/12 (#710): actions/setup-node@v5 caches the package manager on its own (it reads
+  // `packageManager` in package.json) unless told not to, so leaving out `cache:` is not enough.
+  it("setup-node does not cache the package manager by itself (a docs-only run has no store to save)", () => {
+    const setupNode = steps.find((s) => s.uses?.startsWith("actions/setup-node@"));
+    expect(setupNode).toBeDefined();
+    expect(setupNode?.with?.["package-manager-cache"]).toBe(false);
+  });
+
   it("ESLint of the filtered mode gets its heap from the shell, not from pnpm (C1 on #469)", () => {
     // `pnpm exec` sets NODE_OPTIONS from `.npmrc` (node-options) over the step's env, so the heap
     // size of the step must be written on the command line, on the binary itself
