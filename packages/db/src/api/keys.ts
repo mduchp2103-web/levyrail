@@ -172,7 +172,11 @@ export async function verifyApiKey(
   return {
     orgId: row.org_id,
     keyId: row.id,
-    scopes: row.scopes as ApiKeyScope[],
+    // A key written before 0047 may still hold a retired scope: it is not handed on, so no
+    // later route can come to mean something for it by accident (issue #207).
+    scopes: row.scopes.filter((x): x is ApiKeyScope =>
+      (API_KEY_SCOPES as readonly string[]).includes(x),
+    ),
     ...(row.agent_id === null ? {} : { agentId: row.agent_id }),
     ...(row.user_id === null ? {} : { userId: row.user_id }),
     // Anything but a plain `false` counts as locked: an unreadable answer must not unlock.
