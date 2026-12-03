@@ -33,6 +33,11 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
   });
 
+  // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its
+  // status: outside the time budget below, so the 503 of a request that ran out of time carries
+  // it too.
+  if (deps.session !== undefined) app.use("/v1/*", sessionTagOnAnswers());
+
   // Time budget per request. The kill switch setter alone has a longer one (#542 item 2): it
   // may wait for its locks beyond an ordinary request's life and says so itself.
   const setterBudgetMs = killSwitchBudgetMs(deps);
@@ -80,9 +85,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   app.get("/health", (c) => c.json({ status: "ok" }));
   registerReadyRoute(app, deps);
 
-  // Dashboard session routes exist only when the session secret is wired (ADR-005 §2.3). With
-  // it, an answer to a live session names that session (`Levyrail-Session`, ADR-005 §9).
-  if (deps.session !== undefined) app.use("/v1/*", sessionTagOnAnswers());
+  // Dashboard session routes exist only when the session secret is wired (ADR-005 §2.3).
   if (deps.session !== undefined)
     registerSessionRoutes(app as unknown as Hono, {
       db: deps.db,
