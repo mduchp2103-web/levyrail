@@ -321,6 +321,47 @@ row → `VERIFIED`; with a passing `public_url` row instead → refused; an empt
 `FAILED` only; the column is immutable (also for the owner with the session flag); a malformed
 or duplicate check name is refused; rows of another job or another tenant's action do not count.
 
+## 5b. Evidence is not older than its execution (issue #236, added 3/12)
+
+Found by Codex (#236): `levyrail_app` may insert `verification_results` rows at any time, also
+before the action ran, and 0028 and 0034 look only at the action's state when the verification
+event is inserted. Rows stored early could therefore be cited later, once the execution was
+`SUCCEEDED`, and the action became `VERIFIED` on "evidence" that no read after the execution
+produced (rule 6). Founder decision of 3/12 (#278): close this now with the small rule below
+(A); writing evidence only through a function and a separate worker role (B) is post-beta.
+
+Migration 0048:
+
+- `verification_results.recorded_at` is the database's transaction time for every insert
+  (`BEFORE INSERT` trigger `verification_results_stamp`), whatever the insert says and whoever
+  inserts. A row cannot be dated forward.
+- `check_verification_event` refuses a verification event (`VERIFIED`, `FAILED` and `UNKNOWN`
+  alike) when a cited row's `recorded_at` is earlier than the `recorded_at` of the action's
+  latest execution event to `SUCCEEDED`: `action <id>: verification evidence is older than the
+execution it speaks of` (`check_violation`). Rows written in the transaction that records
+  `SUCCEEDED`, or any later one, are accepted. Everything else of §5a is unchanged, and so are
+  its error texts.
+- No privilege, contract, receipt field or `evidence_level` rule changes. The worker's path
+  (`recordVerification`: rows and event in one transaction, after the claim) already satisfies
+  the rule; no application code changes.
+
+Not asked for, and why (measured on the branch before writing this): requiring the cited rows
+to be written in the same transaction as the event, or the verify job to have been handed out
+by `claim_jobs`, is stricter but the evidence check runs at commit, when the honest path has
+already finished its job, and both variants need the set-up of 13 merged database tests to be
+rewritten. They belong to (B).
+
+What this does not close (B, post-beta): a caller with the runtime role can still, after the
+execution, insert rows and the event itself. The rule here only guarantees that nothing stored
+before the action ran can ever count as its verification.
+
+Tests (`packages/db/test/evidence-after-execution.pg.test.ts`, real PostgreSQL, two tenants,
+as the runtime role and as the owner): rows stored while the action was `DISPATCHING` are
+refused after `SUCCEEDED` for `VERIFIED` and `UNKNOWN`; one old row among new ones is refused;
+rows of a run after the execution are accepted for the same job; an insert that names a
+`recorded_at` in the future is stamped with the database's time and refused later; one tenant's
+rows and execution do nothing for the other's action. The existing suites pass unchanged.
+
 ## 6. `cms.publish_post` wrapper (A4.4)
 
 As ADR-006 §2.4: `prepare` → the existing normalisation and `levyrail.cms_publish.v1`;
