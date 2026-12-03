@@ -10,7 +10,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { eq } from "drizzle-orm";
-import type { Context, Hono } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
   CSRF_HEADER,
   SESSION_COOKIE,
@@ -18,8 +18,34 @@ import {
   csrfMatches,
   openSession,
   readCookie,
+  safeEqual,
+  sessionTag,
 } from "./session-cookie.js";
 import { nameOrNull } from "./identity.js";
+
+/** The session tag on answers, and the optional tag a write expects (ADR-005 §9). */
+export const SESSION_TAG_HEADER = "Levyrail-Session";
+export const EXPECTED_SESSION_HEADER = "Levyrail-Expected-Session";
+
+/**
+ * The tag of the live session each request named (ADR-005 §9 item 2), noted by `readSession`
+ * and written onto the answer by `sessionTagOnAnswers`. Keyed by the request, so it lives for
+ * that request only and no route can forget it or set it for a session it did not read.
+ */
+const tagOfRequest = new WeakMap<Request, string>();
+
+/**
+ * Middleware for `/v1/*`: whatever the status, an answer to a request whose session cookie named
+ * a live session (active or locked) carries `Levyrail-Session: <tag>`. A request with no cookie,
+ * an invalid one, or an API key has no tag to carry (ADR-005 §9 item 2).
+ */
+export function sessionTagOnAnswers(): MiddlewareHandler {
+  return async (c, next) => {
+    await next();
+    const tag = tagOfRequest.get(c.req.raw);
+    if (tag !== undefined) c.res.headers.set(SESSION_TAG_HEADER, tag);
+  };
+}
 
 /** What the session routes need (ADR-005 §2.3). */
 export interface SessionDeps {
@@ -82,6 +108,7 @@ export async function readSession(deps: SessionDeps, c: Context): Promise<Sessio
   if (session === null || !session.active) return { kind: "invalid" };
   // Read with the session on every request (no cache): the lock holds from the next request.
   // Anything but an absent flag is a lock (the database layer sets it unless the answer is a plain false).
+  tagOfRequest.set(c.req.raw, sessionTag(deps.sessionSecret, opened.sessionId));
   if (session.locked !== undefined)
     return { kind: "locked", sessionId: opened.sessionId, orgId: session.orgId };
   return { kind: "active", sessionId: opened.sessionId, secretHash: opened.secretHash, session };
@@ -90,6 +117,36 @@ export async function readSession(deps: SessionDeps, c: Context): Promise<Sessio
 /** True when a write carries this session's CSRF token (signed double submit). */
 export function csrfOk(deps: SessionDeps, c: Context, sessionId: string): boolean {
   return csrfMatches(deps.sessionSecret, sessionId, c.req.header(CSRF_HEADER));
+}
+
+/**
+ * `409 session_changed` (ADR-005 §9 item 4): a write named another session's tag than the one its
+ * cookie holds, so it is not done. Not retryable: the page must ask `GET /v1/session` again. The
+ * answer carries the tag of the session that was found (`sessionTagOnAnswers`).
+ */
+export const sessionChanged = (): Response => {
+  const p = problem("session_changed");
+  return new Response(JSON.stringify(p), {
+    status: p.status,
+    headers: { "Content-Type": PROBLEM_CONTENT_TYPE, "Cache-Control": "no-store" },
+  });
+};
+
+/**
+ * A write that sends `Levyrail-Expected-Session` must send this session's tag (compared in
+ * constant time; an empty or malformed value is a mismatch). Without the header, or on GET and
+ * HEAD (the dashboard drops a read whose answer names another tag), nothing is checked. Run it
+ * after the session is read and the lock answered, before CSRF, the limit, the scope and the
+ * route. The header only ever makes a request fail; the tenant stays the cookie's (hard rule 2).
+ */
+export function expectedSessionMismatch(
+  deps: SessionDeps,
+  c: Context,
+  sessionId: string,
+): Response | null {
+  const expected = c.req.header(EXPECTED_SESSION_HEADER);
+  if (expected === undefined || c.req.method === "GET" || c.req.method === "HEAD") return null;
+  return safeEqual(expected, sessionTag(deps.sessionSecret, sessionId)) ? null : sessionChanged();
 }
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -217,6 +274,9 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
     // would tell a live session from a dead one.
     if (state.kind !== "active" && state.kind !== "locked")
       return withCleared(new Response(null, { status: 204, headers: NO_STORE }));
+    // Another tab's sign-out must not end this one's session (ADR-005 §9 item 4).
+    const changed = expectedSessionMismatch(deps, c, state.sessionId);
+    if (changed !== null) return changed;
     // A write with a session needs the CSRF token: another site cannot sign the user out.
     if (!csrfOk(deps, c, state.sessionId)) return csrfFailed();
     // A locked org's person may still sign out: ending a session opens nothing.
