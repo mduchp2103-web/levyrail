@@ -198,8 +198,8 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
       (Trang giới thiệu `levyrail-landing` → `levyrail.com` và `www`: làm y như vậy, lúc nào cũng được.)
 
 Lúc này vài dịch vụ còn báo đỏ là **bình thường**: database chưa có bảng. Bước chạy migration và
-deploy theo đúng thứ tự (`docs/lev-005/runbook-staging.md` §2) C2 sẽ hướng dẫn từng nút bấm ở
-#278 sau khi anh báo xong file này.
+deploy theo đúng thứ tự (`docs/lev-005/runbook-staging.md` §2) nằm ở
+`docs/runbook/founder-migrate-steps.md` (đợt T2, 7/12, từng nút bấm).
 
 ## F. npm và PyPI — chỗ đăng gói SDK (khoảng 20 phút, làm riêng, tối 7/12)
 
