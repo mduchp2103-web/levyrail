@@ -26,6 +26,7 @@ const FUNCTIONS = [
   "kill_switch_pass_scope",
   "kill_switch_passed",
   "kill_switch_state",
+  "revoke_tokens_on_kill_switch",
   "set_global_kill_switch",
   "set_kill_switch",
   "stamp_kill_switch",
