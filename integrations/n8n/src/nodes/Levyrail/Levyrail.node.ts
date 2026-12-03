@@ -217,7 +217,7 @@ const properties: INodeProperties[] = [
     type: "string",
     default: "",
     description:
-      'Empty: a new key for each item of each run. With "Retry On Fail", set one from a stable ID, or a re-run makes a second one.',
+      'Empty: a key derived from the execution, run, item and request, so "Retry On Fail" sends the same one. Re-running a failed execution is a new execution: set one from a stable ID. A fixed text is shared by every item.',
     displayOptions: on(...KEYED),
   },
 ];

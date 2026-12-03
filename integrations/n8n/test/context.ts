@@ -9,7 +9,14 @@ export interface RunOptions {
   /** One map of parameters per input item. */
   readonly items: readonly Record<string, unknown>[];
   readonly continueOnFail?: boolean;
+  /** n8n's id of the execution; a run of the same node again in it (Retry On Fail) has the same. */
+  readonly executionId?: string;
+  /** n8n's run index of the node in the execution: a loop runs it again with the next one. */
+  readonly runIndex?: number;
+  /** The json of each input item (default: empty). Nothing in it may reach a request. */
+  readonly inputs?: readonly Record<string, unknown>[];
 }
+let executions = 0;
 
 /** Every line any logger or console call wrote while the node ran. */
 export const logs: string[] = [];
@@ -19,9 +26,12 @@ const byName = new Map<string, INodeProperties>();
 for (const p of node.description.properties) if (!byName.has(p.name)) byName.set(p.name, p);
 
 export async function runNode(o: RunOptions): Promise<Record<string, unknown>[]> {
+  const executionId = o.executionId ?? `exec-${String(++executions)}`;
   const log = (...a: unknown[]) => logs.push(a.map((x) => JSON.stringify(x)).join(" "));
   const ctx = {
-    getInputData: () => o.items.map(() => ({ json: {} })),
+    getInputData: () => o.items.map((_, i) => ({ json: o.inputs?.[i] ?? {} })),
+    getExecutionId: () => executionId,
+    evaluateExpression: () => o.runIndex ?? 0, // only `{{ $runIndex }}` is asked
     getNodeParameter: (name: string, i: number, fallback?: unknown) => {
       const item = o.items[i] ?? {};
       if (Object.hasOwn(item, name)) return item[name];

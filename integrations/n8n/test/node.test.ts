@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createClient } from "@levyrail/sdk";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
 import { Levyrail, LevyrailApi } from "../src/index.js";
+import { failure } from "../src/nodes/Levyrail/call.js";
 import { logs, runNode } from "./context.js";
 
 const AGENT = mockKey("agent", 1);
@@ -482,5 +483,96 @@ describe("(d) the API key is in no error, no output and no log", () => {
     expect(seen.length).toBeGreaterThan(20);
     const keys = [AGENT, OTHER, "s3cr3tpw", "lr_test_has space", "sk_live_abcdef", "nobody_qqq"];
     for (const key of keys) for (const text of [...seen, ...logs]) expect(text).not.toContain(key);
+  });
+});
+
+describe("(f) review of the node by an independent reader", () => {
+  const items = (n: number, summary: string) => Array.from({ length: n }, () => propose(summary));
+
+  it("Retry On Fail runs the node again in the same execution: the same keys, so no second action", async () => {
+    const before = mock.actions.size;
+    const from = mock.requests.length;
+    const args = { baseUrl, apiKey: AGENT, items: items(3, "retried"), executionId: "exec-retry" };
+    const first = await runNode(args);
+    const again = await runNode(args); // what n8n does after an error, items already done included
+    expect(again).toEqual(first);
+    expect(mock.actions.size - before).toBe(3);
+    const keys = sent(from).flatMap((r) => r.headers["idempotency-key"] ?? []);
+    expect(new Set(keys).size).toBe(3); // one per item, the same on the second run
+    const other = await runNode({ ...args, executionId: "exec-other" });
+    expect(mock.actions.size - before).toBe(6); // a new execution is a new proposal
+    expect(other).toHaveLength(3);
+  });
+
+  it("a loop runs the node again with the next run index: the same request is a new proposal", async () => {
+    const before = mock.actions.size;
+    const same = { baseUrl, apiKey: AGENT, items: [propose("looped")], executionId: "exec-loop" };
+    await runNode({ ...same, runIndex: 0 });
+    await runNode({ ...same, runIndex: 0 }); // Retry On Fail: the same run
+    expect(mock.actions.size - before).toBe(1);
+    await runNode({ ...same, runIndex: 1 }); // the next turn of the loop
+    expect(mock.actions.size - before).toBe(2);
+  });
+
+  it("a different body in the same execution is a different key, not a replay of the old one", async () => {
+    const from = mock.requests.length;
+    const same = { baseUrl, apiKey: AGENT, executionId: "exec-body" };
+    await runNode({ ...same, items: [propose("one")] });
+    await runNode({ ...same, items: [propose("two")] });
+    const keys = sent(from).flatMap((r) => r.headers["idempotency-key"] ?? []);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("nothing of an input item reaches the request body (the tenant is the key's)", async () => {
+    const from = mock.requests.length;
+    await runNode({
+      baseUrl,
+      apiKey: AGENT,
+      items: [propose("with input")],
+      inputs: [{ org_id: "o1", client_id: "c1", agent_id: "a1", amount_micros: "9" }],
+    });
+    const [req] = sent(from).filter((r) => r.path === "/v1/actions" && r.method === "POST");
+    expect(Object.keys(req?.body as object).sort()).toEqual([
+      "estimate",
+      "expires_at",
+      "payload",
+      "type",
+    ]);
+  });
+
+  it("an id that is not a UUID is refused here as a parameter, before anything is sent", async () => {
+    const from = mock.requests.length;
+    const out = await one({ operation: "get", actionId: "not-a-uuid" }, { cof: true });
+    expect(out).toMatchObject({ error: { code: "invalid_parameter", attempts: 0 } });
+    expect(sent(from)).toHaveLength(0);
+    const bad = await one(propose("bad key", { idempotencyKey: "has\nnewline" }), { cof: true });
+    expect(bad).toMatchObject({ error: { code: "invalid_parameter", outcome_unknown: false } });
+    expect(sent(from)).toHaveLength(0);
+  });
+
+  it("an error that is not the API's: a keyed call may have been done, a read has nothing to settle", () => {
+    expect(failure(new Error("boom"), "k1")).toMatchObject({
+      code: "unknown_error",
+      outcome_unknown: true,
+      idempotency_key: "k1",
+      message: "boom",
+    });
+    expect(failure(new Error("boom"), null)).toMatchObject({ outcome_unknown: false });
+  });
+
+  it("bad credentials say which part, and nothing is sent", async () => {
+    const from = mock.requests.length;
+    const k = await fails([{ operation: "getBudget" }], "sk_live_abcdef");
+    expect(k.message).toContain("API key");
+    const u = await fails([{ operation: "getBudget" }], AGENT, "http://example.com");
+    expect(u.message).toContain("base URL");
+    expect(sent(from)).toHaveLength(0);
+  });
+
+  it("the thrown error of an unknown outcome names the key to run again with", async () => {
+    mock.inject({ match: /^POST \/v1\/actions$/, fault: "drop", times: 3 });
+    const err = await fails([propose("unknown, thrown", { idempotencyKey: "my-stable-key-1" })]);
+    expect(String(err.description)).toContain("with the idempotency key my-stable-key-1");
+    expect(String(err.description)).toContain("never with a new key");
   });
 });

@@ -5,7 +5,7 @@
  * A 2xx is the reply, untouched; anything else is an error with `code` and `outcome_unknown`. The
  * key is in no output and no error: the SDK never writes it, and every text is redacted again here.
  */
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import {
   NodeApiError,
   NodeOperationError,
@@ -53,6 +53,9 @@ export function connect(node: INode, credentials: Record<string, unknown>): Conn
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KEY_TEXT = /^[\x20-\x7e]{1,255}$/;
+
 /** A parameter refused before anything is sent. */
 class ParameterError extends Error {}
 
@@ -90,11 +93,39 @@ interface Call {
 /** Reads the parameters of one item and makes its call; it sends nothing. */
 function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call {
   const p = (name: string) => ctx.getNodeParameter(name, i);
-  const id = () => text(p("actionId"), "actionId");
+  const id = () => {
+    const value = text(p("actionId"), "actionId");
+    if (!UUID.test(value)) throw new ParameterError("actionId must be a UUID");
+    return value;
+  };
   const read = (run: () => Promise<unknown>): Call => ({ run, key: null });
-  // one key per item per run, made here so an error can name it; or the user's own
-  const newKey = () => text(p("idempotencyKey"), "idempotencyKey") || randomUUID();
   const operation = text(p("operation"), "operation");
+  // The user's own key, or one made from what the call IS: n8n's execution, this node, its run (a
+  // loop makes a new one), the item and the request. "Retry On Fail" runs the node again in the
+  // same run of the same execution, so the same item gets the same key and the API answers with
+  // the stored reply instead of making a second action (hard rule 5). A different request, item,
+  // run or execution is a different key. Made here so an error can name it.
+  const newKey = (request: unknown): string => {
+    const given = text(p("idempotencyKey"), "idempotencyKey");
+    let key = given;
+    if (given === "") {
+      const execution = ctx.getExecutionId();
+      if (typeof execution !== "string" || execution === "")
+        throw new ParameterError("n8n gave no execution id: set the Idempotency Key");
+      const seed = JSON.stringify([
+        execution,
+        ctx.getNode().id,
+        ctx.evaluateExpression("{{ $runIndex }}", i),
+        i,
+        operation,
+        request,
+      ]);
+      key = `n8n-${createHash("sha256").update(seed).digest("hex").slice(0, 48)}`;
+    }
+    if (!KEY_TEXT.test(key))
+      throw new ParameterError("idempotencyKey must be 1 to 255 printable ASCII characters");
+    return key;
+  };
   switch (operation) {
     case "propose": {
       const body = {
@@ -106,7 +137,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         },
         expires_at: text(p("expiresAt"), "expiresAt"),
       } as ProposeBody;
-      const key = newKey();
+      const key = newKey(body);
       return { key, run: () => client.actions.propose(body, { idempotencyKey: key }) };
     }
     case "get": {
@@ -134,8 +165,8 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       const actionId = id();
       const ttl = p("ttlSeconds");
       if (typeof ttl !== "number") throw new ParameterError("ttlSeconds must be a number");
-      const key = newKey();
       const body = ttl === 0 ? undefined : { ttl_seconds: ttl };
+      const key = newKey([actionId, body]);
       return {
         key,
         run: () => client.actions.issueExecutionToken(actionId, body, { idempotencyKey: key }),
@@ -162,7 +193,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         ...(external === "" ? {} : { external_action_id: external }),
         cost,
       } as ResultBody;
-      const key = newKey();
+      const key = newKey([actionId, body]);
       return {
         key,
         run: () => client.actions.reportResult(actionId, body, { idempotencyKey: key }),
@@ -191,7 +222,7 @@ export function redact(value: string, apiKey: string): string {
 }
 
 /** The error of a failed call: never the key, the body or the address. */
-function failure(e: unknown, idempotencyKey: string | null): Record<string, unknown> {
+export function failure(e: unknown, idempotencyKey: string | null): Record<string, unknown> {
   if (e instanceof LevyrailError)
     return {
       code: e.code,
@@ -212,10 +243,10 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
       attempts: e.attempts,
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
     };
-  // refused here, or by the SDK before it sends anything (a TypeError: an id that is not a UUID)
-  if (e instanceof ParameterError || e instanceof TypeError)
+  // refused here, before anything is sent (the ids and the key are checked in `build`)
+  if (e instanceof ParameterError)
     return {
-      code: e instanceof ParameterError ? "invalid_parameter" : "invalid_request",
+      code: "invalid_parameter",
       status: null,
       retryable: false,
       outcome_unknown: false,
@@ -231,6 +262,7 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
     outcome_unknown: idempotencyKey !== null,
     attempts: null,
     idempotency_key: idempotencyKey,
+    ...(e instanceof Error ? { message: e.message } : {}),
   };
 }
 

@@ -51,10 +51,20 @@ key (for example because it was typed into a payload), that text is replaced wit
 - A read is safe to repeat. The three keyed calls (propose, execution token, result) are resent by
   the SDK with the **same** `Idempotency-Key` and body, after a network error, a timeout or an
   answer with `retryable: true` (spec §1.6–§1.8). The API answers a resend with the stored reply.
-- Without an Idempotency Key parameter, the node makes **one new key per item per run**. If you
-  turn on n8n's **Retry On Fail** for this node, or re-run a failed execution, set the Idempotency
-  Key to an expression built from a stable ID (for example `{{ $json.order_id }}-propose`).
-  Otherwise the re-run carries a new key and makes a second proposal.
+- Without an Idempotency Key parameter, the node **derives the key** from n8n's execution ID, the
+  node, its run index, the item's position and the request itself. So n8n's **Retry On Fail**
+  (which runs the node again in the same run, items already done included) sends the same key and
+  body, and the API answers with the stored reply: no second action. A different request, item, loop
+  turn or execution is a different key. **Re-running a failed execution** in n8n is a new execution:
+  set the Idempotency Key to an expression built from a stable ID (for example
+  `{{ $json.order_id }}-propose`) if that must not make a second proposal.
+- A key you write yourself is sent as it is for **every item**: a constant is shared by all of them
+  (the API then answers the first item's stored reply, or a 409, for the others). Build it from
+  something that differs per item, such as `{{ $json.order_id }}`.
+- When one item fails and **Continue On Fail** is off, the node stops and n8n shows only the
+  error: the outputs of the items before it are not passed on, though their actions were created.
+  With a derived key, a retry finds them again; with Continue On Fail on, each item carries its own
+  result or error.
 - On an error the item fails with a message holding `code` and `outcome_unknown`. With **Continue
   On Fail**, the item's output is instead
   `{"error": {"code", "status", "retryable", "outcome_unknown", "attempts", "idempotency_key", …}}`.
@@ -72,7 +82,11 @@ not checked against n8n here); build it from these nodes:
 2. Levyrail, **Get Action** in a loop with a Wait node: go on once `status.authorization` is
    `AUTHORIZED` and `status.execution` is `NOT_STARTED`; stop on any final state. A person
    approves in the dashboard meanwhile.
-3. Levyrail, **Issue Execution Token**. The token is a secret for one report: do not store it.
+3. Levyrail, **Issue Execution Token**. The token is a secret for one report: n8n saves execution
+   data by default, so this node's output (the token) is stored with the execution. In the
+   workflow's **Settings**, turn **Save successful production executions** (and manual executions)
+   **off**, or delete the execution after the report; the token cannot be used after it is
+   reported or expires.
 4. Your own nodes do the work.
 5. Levyrail, **Report Result**: the token, the outcome and the cost items (or Cost `unknown`;
    never an invented provider request ID).
