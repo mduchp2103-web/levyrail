@@ -16,7 +16,8 @@ import {
 } from "@levyrail/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { HOUR, T0, call, setupActions } from "./actions-harness.js";
+import { createApp } from "../src/index.js";
+import { HOUR, PEPPER, T0, call, setupActions } from "./actions-harness.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
 beforeEach(async () => {
@@ -121,7 +122,10 @@ describe("a delegated proposal", () => {
     expect(ok.status).toBe(201);
     expect((await json(ok)).policy).toEqual({ version: 1, decision: "ALLOW" });
     const [allowed] = await rows(t.A);
-    expect(allowed).toMatchObject({ authorizationStatus: "AUTHORIZED", executionStatus: "NOT_STARTED" });
+    expect(allowed).toMatchObject({
+      authorizationStatus: "AUTHORIZED",
+      executionStatus: "NOT_STARTED",
+    });
     expect(await holds(t.A)).toHaveLength(1);
 
     // B has no budget at all and a DENY: still a 201, and nothing is held.
@@ -133,7 +137,7 @@ describe("a delegated proposal", () => {
     expect(d).toMatchObject({ authorizationStatus: "DENIED" });
     expect(await holds(t.B)).toHaveLength(0);
     const ev = await t.db.select().from(actionEvents).where(eq(actionEvents.orgId, t.B.org));
-    expect(ev.map((e) => e.toState)).toContain("DENIED");
+    expect(ev.map((e) => e.toStatus)).toContain("DENIED");
   });
 
   it("a replay answers 200 with the same body, whatever expires_at it sends; another body is 409; one hold in all", async () => {
@@ -236,5 +240,78 @@ describe("a delegated proposal", () => {
     // B is not covered by A's switch.
     await budget(t.B, "1000000");
     expect((await propose(t.B, "k1")).status).toBe(201);
+  });
+
+  it("a duplicate key in the raw body is 422 invalid_payload; an own __proto__ key is kept in the snapshot", async () => {
+    await budget(t.A, "1000000");
+    const key = await t.agentKey(t.A);
+    const send = (text: string, idem: string) =>
+      t.app.request("/v1/actions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `"${idem}"`,
+        },
+        body: text,
+      });
+    const tail = `"estimate":{"amount_micros":"1","currency":"USD"},"expires_at":"${new Date(T0.getTime() + HOUR).toISOString()}"`;
+    const dup = await send(`{"type":"custom.note","payload":{"a":1,"a":2},${tail}}`, "k-dup");
+    expect([dup.status, (await json(dup)).code]).toEqual([422, "invalid_payload"]);
+    const nfc = await send(
+      `{"type":"custom.note","payload":{"\u00e9":1,"e\u0301":2},${tail}}`,
+      "k-nfc",
+    );
+    expect([nfc.status, (await json(nfc)).code]).toEqual([422, "invalid_payload"]);
+    expect(await rows(t.A)).toHaveLength(0);
+    const proto = await send(
+      `{"type":"custom.note","payload":{"__proto__":{"admin":true},"x":1},${tail}}`,
+      "k-proto",
+    );
+    expect(proto.status).toBe(201);
+    const [s] = await t.db.select().from(actionSnapshots).where(eq(actionSnapshots.orgId, t.A.org));
+    const stored = (s?.content as { payload: object }).payload;
+    expect(Object.keys(stored).sort()).toEqual(["__proto__", "x"]);
+  });
+
+  it("a replay is the stored answer even under a kill switch; a new proposal is refused", async () => {
+    await budget(t.A, "1000000");
+    const first = await json(await propose(t.A, "k1"));
+    await setKillSwitch(t.db, t.A.org, {
+      userId: t.A.user,
+      scope: "org",
+      apiKeyId: null,
+      state: "on",
+      reason: "maintenance window for the migration of acme",
+    });
+    const again = await propose(t.A, "k1");
+    expect(again.status).toBe(200);
+    expect(await json(again)).toEqual(first);
+    expect((await propose(t.A, "k2")).status).toBe(403);
+  });
+
+  it("the daily quota counts a delegated proposal; a refusal and a replay cost nothing", async () => {
+    await budget(t.A, "1000000");
+    await budget(t.B, "1000000");
+    const app = createApp({
+      db: t.db,
+      apiKey: { pepper: PEPPER },
+      logger: { error: () => undefined },
+      now: () => T0,
+      dailyActionLimit: 1,
+    });
+    const a = await t.agentKey(t.A);
+    const b = await t.agentKey(t.B);
+    const post = (k: string, idem: string, n: number) =>
+      call(app, "POST", "/v1/actions", k, body({ payload: { n } }), idem);
+    expect((await post(a, "q1", 1)).status).toBe(201);
+    expect((await post(a, "q1", 1)).status).toBe(200); // a replay takes no unit
+    const over = await post(a, "q2", 2);
+    expect(over.status).toBe(429);
+    expect(over.headers.get("Retry-After")).toMatch(/^[1-9][0-9]*$/);
+    expect((await json(over)).code).toBe("quota_exceeded");
+    expect(await holds(t.A)).toHaveLength(1);
+    // B's quota is its own.
+    expect((await post(b, "q1", 1)).status).toBe(201);
   });
 });

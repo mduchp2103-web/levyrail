@@ -1,4 +1,5 @@
 // Action control routes, write side (docs/lev-002/api-spec.md §2.1, §2.2, §2.5, §2.6).
+import { ProposeGenericActionRequest } from "@levyrail/contracts/api";
 import {
   CancelActionRequest,
   type CancelActionResponse,
@@ -41,6 +42,7 @@ import type { Context, Hono } from "hono";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
+import { isGenericProposal, proposeDelegated } from "./delegated.js";
 
 const MAX_BODY = 512 * 1024;
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
@@ -128,12 +130,11 @@ export async function readBounded(req: Request, limit: number): Promise<string |
   return new TextDecoder().decode(all);
 }
 
-/** JSON body under the size limit, parsed with a strict schema; a Response on failure. */
-export async function parseBody<T>(
+/** The JSON body under the size limit, with its text; a Response on failure. */
+export async function readJson(
   c: Context<Env>,
-  schema: z.ZodType<T>,
   emptyAs?: unknown,
-): Promise<T | Response> {
+): Promise<{ readonly text: string; readonly json: unknown } | Response> {
   const declared = Number(c.req.header("Content-Length") ?? "0");
   if (declared > MAX_BODY)
     return problemResponse(c, "validation_failed", { detail: "body too large" });
@@ -147,6 +148,11 @@ export async function parseBody<T>(
       return problemResponse(c, "validation_failed", { detail: "body is not JSON" });
     }
   }
+  return { text, json };
+}
+
+/** A parsed body checked against a strict schema; a Response on failure. */
+export function checkBody<T>(schema: z.ZodType<T>, json: unknown): T | Response {
   const r = schema.safeParse(json);
   if (!r.success) {
     const p = validationProblem(r.error);
@@ -156,6 +162,16 @@ export async function parseBody<T>(
     });
   }
   return r.data;
+}
+
+/** JSON body under the size limit, parsed with a strict schema; a Response on failure. */
+export async function parseBody<T>(
+  c: Context<Env>,
+  schema: z.ZodType<T>,
+  emptyAs?: unknown,
+): Promise<T | Response> {
+  const raw = await readJson(c, emptyAs);
+  return raw instanceof Response ? raw : checkBody(schema, raw.json);
 }
 
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
@@ -205,7 +221,15 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.post("/v1/actions", requireScope(deps, "actions:write"), async (c) => {
     const key = c.get("auth");
     if (key.agentId === undefined) return fail(c, "wrong_principal_kind", "needs an agent key");
-    const body = await parseBody(c, ProposeActionRequest);
+    const raw = await readJson(c);
+    if (raw instanceof Response) return raw;
+    // A delegated, generic proposal has no `workflow_id` (it has no draft, ADR-006 §2.7).
+    if (isGenericProposal(raw.json)) {
+      const generic = checkBody(ProposeGenericActionRequest, raw.json);
+      if (generic instanceof Response) return generic;
+      return proposeDelegated(c, deps, generic, raw.text, { now: now(), dailyActionLimit });
+    }
+    const body = checkBody(ProposeActionRequest, raw.json);
     if (body instanceof Response) return body;
     const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
     if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);

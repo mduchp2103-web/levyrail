@@ -65,7 +65,7 @@ export interface paths {
         /** List the actions the key may see, newest first (spec §4.8) */
         get: operations["listActions"];
         put?: never;
-        /** Propose an action (agent key). Delegated, generic: the public contract, planned (spec §4.1). The managed cms.publish_post body is the internal demo and runs today. */
+        /** Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo. */
         post: operations["proposeAction"];
         delete?: never;
         options?: never;

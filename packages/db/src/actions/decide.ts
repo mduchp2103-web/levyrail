@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actions, approvals, jobs } from "../schema.js";
 import { ActionError } from "./errors.js";
+import { releaseActionHold } from "./hold-release.js";
 import type { UserPrincipal } from "./principals.js";
 import { stopBeforeDispatch, transition } from "./transitions.js";
 
@@ -71,6 +72,7 @@ export async function decideApproval(
         "approval",
         now,
       );
+      if (a.executionMode === "delegated") await releaseActionHold(tx, a.id, "rejected");
       return;
     }
     await transition(
@@ -84,6 +86,8 @@ export async function decideApproval(
       "approval",
       now,
     );
+    // The agent executes a delegated action itself: approval queues nothing (ADR-007 §2.2).
+    if (a.executionMode === "delegated") return;
     await transition(
       tx,
       a.orgId,

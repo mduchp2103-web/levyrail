@@ -1,0 +1,141 @@
+// Delegated mode, API layer (docs/api-spec-v1.md §4; ADR-006 to ADR-008; docs/lev-012/spec.md).
+// A5a: `POST /v1/actions` with a generic body. The database work is `proposeGenericAction`; this
+// file reads the credential, checks the shape and maps each refusal to its problem code.
+import { type ProblemCode, parseIdempotencyKey } from "@levyrail/contracts";
+import type {
+  ProposeGenericActionRequest,
+  ProposeGenericActionResponse,
+} from "@levyrail/contracts/api";
+import {
+  customAdapter,
+  cmsPublishAdapter,
+  createRegistry,
+  httpRequestAdapter,
+} from "@levyrail/actions-core";
+import {
+  ActionError,
+  KillSwitchActive,
+  actions,
+  proposeGenericAction,
+  secondsToQuotaReset,
+  withOrg,
+} from "@levyrail/db";
+import { and, eq } from "drizzle-orm";
+import type { Context } from "hono";
+import type { Env } from "../auth.js";
+import type { ApiDeps } from "../deps.js";
+import { hasDuplicateKeys } from "../duplicate-keys.js";
+import { problemResponse } from "../problems.js";
+
+/** ADR-006 §2.1: the same built-in adapters as the worker's `DEFAULT_REGISTRY`. */
+const DEFAULT_REGISTRY = createRegistry([cmsPublishAdapter, httpRequestAdapter, customAdapter]);
+const MAX_OFFER_MS = 7 * 24 * 3_600_000;
+
+/** A body without `workflow_id` that names an action `type`: the generic proposal (spec §4.1). */
+export function isGenericProposal(json: unknown): boolean {
+  return (
+    typeof json === "object" &&
+    json !== null &&
+    !Array.isArray(json) &&
+    !("workflow_id" in json) &&
+    "type" in json
+  );
+}
+
+const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
+  problemResponse(c, code, detail === undefined ? {} : { detail });
+
+/**
+ * `POST /v1/actions`, delegated body. Agent key with `actions:write` (checked by the caller's
+ * route); the tenant and the agent come from the key, never the body.
+ */
+export async function proposeDelegated(
+  c: Context<Env>,
+  deps: ApiDeps,
+  body: ProposeGenericActionRequest,
+  rawText: string,
+  opts: { readonly now: Date; readonly dailyActionLimit: number },
+): Promise<Response> {
+  const key = c.get("auth");
+  const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+  if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
+  // `JSON.parse` keeps the last of two equal keys: only the raw text still shows the first.
+  if (hasDuplicateKeys(rawText)) return fail(c, "invalid_payload", "duplicate key in the body");
+  const agentId = key.agentId;
+  if (agentId === undefined) return fail(c, "wrong_principal_kind", "needs an agent key");
+  try {
+    const out = await withOrg(deps.db, key.orgId, async (tx) => {
+      const p = await proposeGenericAction(
+        tx,
+        { orgId: key.orgId, agentId },
+        {
+          idempotencyKey: idem.key,
+          type: body.type,
+          ...(body.execution_mode === undefined ? {} : { executionMode: body.execution_mode }),
+          payload: body.payload,
+          estimate: body.estimate,
+          expiresAt: new Date(body.expires_at),
+          maxExpiresAt: new Date(opts.now.getTime() + MAX_OFFER_MS),
+          registry: deps.registry ?? DEFAULT_REGISTRY,
+          // ADR-008 §2.5: a switch on the org, the key or the system refuses a new proposal.
+          refuseUnderKillSwitch: true,
+          dailyActionLimit: opts.dailyActionLimit,
+          apiKeyId: key.keyId,
+        },
+        opts.now,
+      );
+      const [a] = await tx
+        .select()
+        .from(actions)
+        .where(and(eq(actions.orgId, key.orgId), eq(actions.id, p.actionId)));
+      if (a === undefined) throw new Error("proposed action not found");
+      const res: ProposeGenericActionResponse = {
+        action_id: a.id,
+        type: a.type,
+        execution_mode: a.executionMode as "managed" | "delegated",
+        snapshot_schema: a.snapshotSchema,
+        snapshot_hash: a.snapshotHash,
+        expires_at: a.expiresAt.toISOString(),
+        policy: { version: a.policyVersion, decision: p.decision },
+      };
+      return { res, created: p.created };
+    });
+    return c.json(out.res, out.created ? 201 : 200);
+  } catch (e) {
+    if (e instanceof KillSwitchActive)
+      return problemResponse(c, "kill_switch_active", { scope: e.scope });
+    if (!(e instanceof ActionError)) throw e;
+    switch (e.code) {
+      case "idempotency_conflict":
+        return fail(c, "idempotency_key_mismatch");
+      case "expired":
+        return fail(c, "invalid_expiry");
+      case "unknown_action_type":
+      case "execution_mode_not_allowed":
+      case "invalid_payload":
+      case "budget_unavailable":
+      case "budget_exceeded":
+      case "budget_blocked":
+      case "policy_changed":
+        return fail(c, e.code);
+      case "quota_exceeded": {
+        // Retry-After is asked from the database, whose clock decides the quota's day.
+        let seconds: number;
+        try {
+          seconds = await secondsToQuotaReset(deps.db);
+        } catch (cause) {
+          deps.logger?.error("quota reset time unreadable", cause);
+          return problemResponse(c, "service_unavailable", { detail: "try again later" });
+        }
+        return problemResponse(
+          c,
+          "quota_exceeded",
+          { detail: "The daily action quota of this organization is used up." },
+          { "Retry-After": String(seconds) },
+        );
+      }
+      default:
+        throw e;
+    }
+  }
+}

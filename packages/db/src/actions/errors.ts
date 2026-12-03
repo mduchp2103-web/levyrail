@@ -12,7 +12,14 @@ export type ActionErrorCode =
   /** A policy version was published during the proposal, twice in a row (retryable). */
   | "policy_changed"
   /** The org's daily action quota is used up (ADR-005 §2.10). */
-  | "quota_exceeded";
+  | "quota_exceeded"
+  /** The delegated proposal (docs/api-spec-v1.md §4.1); nothing was written. */
+  | "unknown_action_type"
+  | "execution_mode_not_allowed"
+  | "invalid_payload"
+  | "budget_unavailable"
+  | "budget_exceeded"
+  | "budget_blocked";
 
 export class ActionError extends Error {
   override readonly name = "ActionError";
