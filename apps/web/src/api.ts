@@ -43,6 +43,28 @@ export class RequestTimeout extends Error {
 /** One limit for every request, from the call to the end of the body. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * Thrown instead of an answer whose session tag is not the one of the session this tab shows
+ * (ADR-005 §9, #340): the shared cookie became another session's. The body is never read.
+ */
+export class SessionTagMismatch extends Error {
+  override readonly name = "SessionTagMismatch";
+}
+
+/** The requests that ask or set the session; their tag is adopted, never compared. */
+const SESSION_ASK = (method: string, path: string) =>
+  (method === "GET" && /^\/v1\/session(\?|$)/.test(path)) ||
+  (method === "POST" && path === "/v1/auth/magic-link/verify");
+
+/** A problem body that says `session_changed`: safe to surface, it holds no tenant data. */
+function isSessionChanged(text: string): boolean {
+  try {
+    return (JSON.parse(text) as { code?: unknown } | null)?.code === "session_changed";
+  } catch {
+    return false;
+  }
+}
+
 /** Thrown instead of a response that arrived after the tenant (session) changed. */
 export class StaleResponse extends Error {
   override readonly name = "StaleResponse";
@@ -78,17 +100,23 @@ export function createApiClient(
   { timeoutMs = REQUEST_TIMEOUT_MS }: { timeoutMs?: number } = {},
 ): ApiClient {
   let scope = 0;
+  // The tag of the session this tab shows; null until the API has sent one (it may not yet).
+  let tag: string | null = null;
+  let asked = 0; // how many session questions have been issued
   return {
     resetScope() {
       scope += 1;
     },
     async request<T>(method: string, path: string, body?: unknown): Promise<T> {
       const issuedIn = scope;
+      const mine = SESSION_ASK(method, path) ? ++asked : 0;
       const headers: Record<string, string> = { Accept: "application/json" };
       if (body !== undefined) headers["Content-Type"] = "application/json";
       if (!READS.has(method)) {
         const csrf = readCsrfCookie(cookie());
         if (csrf !== null) headers["X-CSRF-Token"] = csrf;
+        // Optional for the API; it refuses with 409 session_changed when the cookie is another's.
+        if (tag !== null) headers["Levyrail-Expected-Session"] = tag;
       }
       // The limit covers the answer and its body. It abandons the request, never repeats it.
       const controller = new AbortController();
@@ -119,6 +147,22 @@ export function createApiClient(
         clearTimeout(timer);
       }
       if (issuedIn !== scope) throw new StaleResponse(path);
+      const answerTag = res.headers.get("Levyrail-Session");
+      if (SESSION_ASK(method, path)) {
+        // Only the question asked last may set the tag; a tagless answer to a check keeps the
+        // known tag (a rollback of the API is not a new session), a tagless verify forgets it.
+        if (res.ok && asked === mine) {
+          if (answerTag !== null) tag = answerTag;
+          else if (method === "POST") tag = null;
+        } else if (res.status === 401) tag = null;
+      } else if (res.status === 401 || (method === "DELETE" && path === "/v1/session" && res.ok)) {
+        tag = null; // the session ended: nothing to compare until the next sign-in
+      } else if (tag !== null && !path.startsWith("/v1/auth/")) {
+        const foreign = answerTag === null ? res.ok : answerTag !== tag;
+        // `409 session_changed` carries the tag of the session found: it is the refusal itself.
+        if (foreign && !(res.status === 409 && isSessionChanged(text)))
+          throw new SessionTagMismatch(path);
+      }
       let json: unknown = null;
       let parsed = true;
       try {
