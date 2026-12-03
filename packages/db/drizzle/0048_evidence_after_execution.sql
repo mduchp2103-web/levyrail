@@ -2,9 +2,10 @@
 -- was written after the execution it speaks of. Before this, a row written at any earlier time
 -- (also before the action ran) could be cited once the execution was SUCCEEDED.
 --
--- recorded_at is the database's transaction time, whatever the insert says: a row cannot be
--- dated forward.
-CREATE FUNCTION stamp_verification_result() RETURNS trigger
+-- recorded_at of an evidence row AND of an action event is the database's transaction time,
+-- whatever the insert says: a row cannot be dated forward, and an execution's SUCCEEDED cannot
+-- be dated back behind rows that were already there.
+CREATE FUNCTION stamp_recorded_at() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   NEW.recorded_at := now();
@@ -12,10 +13,13 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION stamp_verification_result() FROM PUBLIC;
+REVOKE ALL ON FUNCTION stamp_recorded_at() FROM PUBLIC;
 --> statement-breakpoint
 CREATE TRIGGER verification_results_stamp BEFORE INSERT ON "verification_results"
-  FOR EACH ROW EXECUTE FUNCTION stamp_verification_result();
+  FOR EACH ROW EXECUTE FUNCTION stamp_recorded_at();
+--> statement-breakpoint
+CREATE TRIGGER action_events_stamp BEFORE INSERT ON "action_events"
+  FOR EACH ROW EXECUTE FUNCTION stamp_recorded_at();
 --> statement-breakpoint
 -- check_verification_event() of 0034 with one more refusal (marked 0048); the rest is unchanged.
 CREATE OR REPLACE FUNCTION check_verification_event() RETURNS trigger
@@ -63,7 +67,7 @@ BEGIN
       WHERE r.id = ANY(ids) AND r.action_id = NEW.action_id AND r.org_id = NEW.org_id
         AND r.job_id IS NOT NULL AND r.check = ANY(plan) AND r.result IS DISTINCT FROM 'pass');
   -- 0048: no cited row is older than the execution's SUCCEEDED. Both times are the database's
-  -- own transaction times: stamp_verification_result() keeps an insert from choosing its own.
+  -- own transaction times: stamp_recorded_at() keeps an insert from choosing either.
   IF EXISTS (
     SELECT 1 FROM public.verification_results r
     WHERE r.id = ANY(ids) AND r.action_id = NEW.action_id AND r.org_id = NEW.org_id

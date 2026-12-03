@@ -332,15 +332,17 @@ produced (rule 6). Founder decision of 3/12 (#278): close this now with the smal
 
 Migration 0048:
 
-- `verification_results.recorded_at` is the database's transaction time for every insert
-  (`BEFORE INSERT` trigger `verification_results_stamp`), whatever the insert says and whoever
-  inserts. A row cannot be dated forward.
+- `recorded_at` of every `verification_results` row **and of every `action_events` row** is the
+  database's transaction time (`BEFORE INSERT` triggers `verification_results_stamp` and
+  `action_events_stamp`), whatever the insert says and whoever inserts. An evidence row cannot
+  be dated forward, and an execution's `SUCCEEDED` cannot be dated back behind rows that were
+  already stored. (`occurred_at` stays the caller's business time.)
 - `check_verification_event` refuses a verification event (`VERIFIED`, `FAILED` and `UNKNOWN`
   alike) when a cited row's `recorded_at` is earlier than the `recorded_at` of the action's
-  latest execution event to `SUCCEEDED`: `action <id>: verification evidence is older than the
-execution it speaks of` (`check_violation`). Rows written in the transaction that records
-  `SUCCEEDED`, or any later one, are accepted. Everything else of §5a is unchanged, and so are
-  its error texts.
+  latest execution event to `SUCCEEDED`. The error is a `check_violation` with the text
+  `action <id>: verification evidence is older than the execution it speaks of`. Rows written
+  in the transaction that records `SUCCEEDED`, or any later one, are accepted. Everything else
+  of §5a is unchanged, and so are its error texts.
 - No privilege, contract, receipt field or `evidence_level` rule changes. The worker's path
   (`recordVerification`: rows and event in one transaction, after the claim) already satisfies
   the rule; no application code changes.
@@ -359,7 +361,9 @@ Tests (`packages/db/test/evidence-after-execution.pg.test.ts`, real PostgreSQL, 
 as the runtime role and as the owner): rows stored while the action was `DISPATCHING` are
 refused after `SUCCEEDED` for `VERIFIED` and `UNKNOWN`; one old row among new ones is refused;
 rows of a run after the execution are accepted for the same job; an insert that names a
-`recorded_at` in the future is stamped with the database's time and refused later; one tenant's
+`recorded_at` in the future is stamped with the database's time and refused later; a `SUCCEEDED`
+event inserted with a `recorded_at` in the past (directly, and after `UNKNOWN` by
+reconciliation) is stamped as well, and the early rows stay refused; one tenant's
 rows and execution do nothing for the other's action. The existing suites pass unchanged.
 
 ## 6. `cms.publish_post` wrapper (A4.4)

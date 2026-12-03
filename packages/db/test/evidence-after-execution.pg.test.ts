@@ -37,7 +37,7 @@ describePg("verification evidence is not older than its execution (0048, real Po
   });
 
   type K = "A" | "B";
-  const exec = (k: K, id: string, from: string, to: string) =>
+  const exec = (k: K, id: string, from: string, to: string, over: object = {}) =>
     withOrg(app, ten[k].org, (tx) =>
       tx.insert(actionEvents).values({
         orgId: ten[k].org,
@@ -48,6 +48,7 @@ describePg("verification evidence is not older than its execution (0048, real Po
         actorKind: "system",
         source: "dispatch",
         occurredAt: T0,
+        ...over,
       }),
     );
   /** A cms_post action of tenant `k`, approved, queued and being dispatched. */
@@ -191,5 +192,36 @@ describePg("verification evidence is not older than its execution (0048, real Po
       );
       expect(await status(id)).toEqual(["SUCCEEDED", "NOT_CHECKED", "observed"]);
     }
+  });
+
+  it("an execution's SUCCEEDED cannot be dated back behind rows that were already stored: directly, and after UNKNOWN by reconciliation", async () => {
+    const past = new Date("2000-01-01T00:00:00Z");
+    for (const k of ["A", "B"] as const)
+      for (const viaUnknown of [false, true]) {
+        const id = await dispatching(k);
+        const job = await verifyJob(app, k, id);
+        const rows = await inOrg(app, k, (tx) => passRows(tx, k, id, job));
+        if (viaUnknown) {
+          await exec(k, id, "DISPATCHING", "UNKNOWN", { recordedAt: past });
+          await exec(k, id, "UNKNOWN", "SUCCEEDED", { source: "reconcile", recordedAt: past });
+        } else await exec(k, id, "DISPATCHING", "SUCCEEDED", { recordedAt: past });
+        const [e] = await queryRows<{ old: boolean }>(
+          pgx.admin,
+          sql`select bool_or(recorded_at < now() - interval '1 day') as old from action_events where action_id = ${id}`,
+        );
+        expect(e?.old).toBe(false);
+        await expectDbError(
+          inOrg(app, k, (tx) =>
+            cite(
+              tx,
+              k,
+              id,
+              rows.map((r) => r.id),
+            ),
+          ),
+          OLDER,
+        );
+        expect(await status(id)).toEqual(["SUCCEEDED", "NOT_CHECKED", "observed"]);
+      }
   });
 });
