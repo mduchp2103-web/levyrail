@@ -33,7 +33,16 @@ export const OBSERVABLE = [
   "api.ready.status",
   "api.ready.latency_ms",
   "api.ready.worker_heartbeat_age_ms",
+  "api.counters.http_5xx_5m",
 ] as const;
+
+/** The header of `GET /ready` with the API's count of unexpected server errors (issue #302). */
+export const ERRORS_HEADER = "levyrail-errors-5m";
+
+/** A whole number of at most 15 digits, written in digits only; anything else is unusable. */
+function wholeNumber(raw: string | null): number | null {
+  return raw !== null && /^\d{1,15}$/.test(raw) ? Number(raw) : null;
+}
 
 export class ProbeError extends Error {
   override readonly name = "ProbeError";
@@ -96,7 +105,7 @@ async function get(
   base: URL,
   path: string,
   o: Required<ObserveOptions>,
-): Promise<{ status: number; ms: number; json: unknown }> {
+): Promise<{ status: number; ms: number; json: unknown; errors: number | null }> {
   const started = o.clock();
   try {
     const res = await o.fetch(new URL(path, base), {
@@ -112,10 +121,11 @@ async function get(
     } catch {
       json = null; // not JSON: nothing is read from it
     }
-    return { status: res.status, ms: o.clock() - started, json };
+    const errors = wholeNumber(res.headers.get(ERRORS_HEADER));
+    return { status: res.status, ms: o.clock() - started, json, errors };
   } catch {
     // Network failure, timeout or refused redirect: status 0, the reason is withheld on purpose.
-    return { status: 0, ms: o.clock() - started, json: null };
+    return { status: 0, ms: o.clock() - started, json: null, errors: null };
   }
 }
 
@@ -138,6 +148,9 @@ export async function observe(base: URL, options: ObserveOptions = {}): Promise<
     "api.ready.latency_ms": ready.status === 0 ? null : Math.round(ready.ms),
     "api.ready.worker_heartbeat_age_ms":
       typeof beat === "number" && Number.isFinite(beat) && beat >= 0 ? beat : null,
+    // The API's own count, on every answer of /ready (200 and 503). Missing or not a whole
+    // number (an old API, a proxy page, no answer): unusable, so the rule fails closed.
+    "api.counters.http_5xx_5m": ready.errors,
   };
 }
 

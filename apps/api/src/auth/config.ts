@@ -21,7 +21,9 @@ export interface SignInConfig {
    */
   readonly email:
     | { readonly provider: "fake" | "console" }
-    | { readonly provider: "outbox"; readonly e2eSecret: string };
+    | { readonly provider: "outbox"; readonly e2eSecret: string }
+    /** The real provider (ADR-005 §8 item 6). `apiKey` is a secret: never logged or printed. */
+    | { readonly provider: "resend"; readonly apiKey: string; readonly from: string };
   readonly humanCheck:
     | { readonly kind: "fake" }
     | { readonly kind: "turnstile"; readonly secret: string; readonly hostname: string };
@@ -205,6 +207,51 @@ function e2eSecret(env: Env): string {
 }
 
 /**
+ * `LEVYRAIL_RESEND_API_KEY` (ADR-005 §8 item 6). It travels in an `Authorization` header, so it is
+ * visible ASCII only: a pasted space, line break or quote is refused here, at start-up, instead of
+ * as a failed send after the first sign-in. The message never repeats the value.
+ */
+function resendApiKey(env: Env): string {
+  const value = env.LEVYRAIL_RESEND_API_KEY;
+  if (value === undefined || !/^[\x21-\x7e]{16,256}$/.test(value))
+    throw new AuthConfigError(
+      "LEVYRAIL_RESEND_API_KEY must be set with LEVYRAIL_EMAIL_PROVIDER=resend: 16 to 256 visible ASCII characters, no spaces",
+    );
+  // One leak must not open two things: the key is its own value.
+  if (
+    value === env.LEVYRAIL_SESSION_SECRET ||
+    value === env.LEVYRAIL_IP_HASH_KEY ||
+    value === env.LEVYRAIL_TURNSTILE_SECRET ||
+    value === env.LEVYRAIL_E2E_SECRET
+  )
+    throw new AuthConfigError(
+      "LEVYRAIL_RESEND_API_KEY must differ from the session, IP hash, Turnstile and end-to-end secrets",
+    );
+  return value;
+}
+
+// Dot-separated runs before the `@`; labels that neither start nor end with a hyphen; a last
+// label of letters. Every input is at most 200 characters (checked first), so no repeat runs long.
+const LOCAL_PART = "[A-Za-z0-9_+-]+(?:\\.[A-Za-z0-9_+-]+)*";
+const LABEL = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?";
+const ADDRESS = `${LOCAL_PART}@${LABEL}(?:\\.${LABEL}){0,7}\\.[A-Za-z]{2,63}`;
+/** `login@mail.example.com` or `Name <login@mail.example.com>`; one line, one address. */
+const EMAIL_FROM = new RegExp(`^(?:${ADDRESS}|[A-Za-z0-9][A-Za-z0-9 ._-]{0,62} <${ADDRESS}>)$`);
+
+/**
+ * `LEVYRAIL_EMAIL_FROM` (ADR-005 §8 item 6): the sender of every sign-in message. One address,
+ * with or without a display name; nothing that could add a second address or a header line.
+ */
+function emailFrom(env: Env): string {
+  const value = env.LEVYRAIL_EMAIL_FROM;
+  if (value === undefined || value.length > 200 || !EMAIL_FROM.test(value))
+    throw new AuthConfigError(
+      "LEVYRAIL_EMAIL_FROM must be set with LEVYRAIL_EMAIL_PROVIDER=resend: login@mail.example.com or Name <login@mail.example.com>",
+    );
+  return value;
+}
+
+/**
  * Where the `fake` e-mail sender and the `fake` human check may run (ADR-005 §8 item 2). Named,
  * not "everything but production": an environment added later gets no fake until it is listed.
  */
@@ -227,12 +274,18 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   if (enabled === "false") return null;
 
   const provider = env.LEVYRAIL_EMAIL_PROVIDER;
-  if (provider !== "fake" && provider !== "console" && provider !== "outbox")
+  if (
+    provider !== "fake" &&
+    provider !== "console" &&
+    provider !== "outbox" &&
+    provider !== "resend"
+  )
     throw new AuthConfigError("LEVYRAIL_EMAIL_PROVIDER must be set to a known provider");
   // ADR-005 §2.13, §8 item 2 and deploy-spec §4: `console` prints sign-in links into the log and
-  // is a development tool; `fake` sends nothing and may also run on staging. Until a real
-  // provider exists, production sets LEVYRAIL_SIGNUPS_ENABLED=false. (`outbox` in production was
-  // refused in loadAuthConfig, whatever the sign-ups switch says.)
+  // is a development tool; `fake` sends nothing and may also run on staging. `resend`, the real
+  // provider (§8 item 6), may run anywhere; production without it sets
+  // LEVYRAIL_SIGNUPS_ENABLED=false. (`outbox` in production was refused in loadAuthConfig,
+  // whatever the sign-ups switch says.)
   if (provider === "console" && mode !== "development")
     throw new AuthConfigError(
       "LEVYRAIL_EMAIL_PROVIDER=console is allowed only in development (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
@@ -241,6 +294,13 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
     throw new AuthConfigError(
       "LEVYRAIL_EMAIL_PROVIDER=fake is allowed only in development and staging (or set LEVYRAIL_SIGNUPS_ENABLED=false)",
     );
+
+  const email: SignInConfig["email"] =
+    provider === "outbox"
+      ? { provider, e2eSecret: e2eSecret(env) }
+      : provider === "resend"
+        ? { provider, apiKey: resendApiKey(env), from: emailFrom(env) }
+        : { provider };
 
   const origin = appOrigin(env, mode);
   const humanCheck: SignInConfig["humanCheck"] =
@@ -255,7 +315,7 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
   return {
     authDatabaseUrl: authDatabaseUrl(env, mode, databaseUrl),
     appOrigin: origin,
-    email: provider === "outbox" ? { provider, e2eSecret: e2eSecret(env) } : { provider },
+    email,
     humanCheck,
     signupsPerIpDay: int(env, "LEVYRAIL_SIGNUPS_PER_IP_DAY", 5, 1, 10_000),
     freeBudgetMicros: micros(
@@ -278,7 +338,8 @@ function signIn(env: Env, mode: RuntimeEnv, databaseUrl: string): SignInConfig |
  * - with sign-in enabled (the default): a bad origin; a missing or short Turnstile secret; and
  *   outside development the `console` e-mail sender and a `DATABASE_URL_AUTH` that is missing or
  *   names the role of `DATABASE_URL` (ADR-005a); in production the `fake` e-mail sender and the
- *   `fake` human check (ADR-005 §8 item 2: both may run on staging);
+ *   `fake` human check (ADR-005 §8 item 2: both may run on staging); with the `resend` sender
+ *   (§8 item 6) a missing or malformed `LEVYRAIL_RESEND_API_KEY` or `LEVYRAIL_EMAIL_FROM`;
  * - also with sign-ups off (ADR-005 §8 item 1): the `outbox` sender in production, or anywhere
  *   without a `LEVYRAIL_E2E_SECRET` of 32 bytes that differs from the two secrets above; and in
  *   production `LEVYRAIL_E2E_SECRET` present at all, also empty.

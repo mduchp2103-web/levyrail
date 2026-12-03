@@ -2,6 +2,7 @@ import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts
 import { VerifyRequest } from "@levyrail/contracts/api";
 import {
   type Db,
+  ACCOUNT_LOCKED,
   SIGNUP_THROTTLED,
   organizations,
   revokeSession,
@@ -22,6 +23,7 @@ import {
   refusal,
   tooMany,
 } from "./rate-limit.js";
+import { accountLocked } from "./session.js";
 import { csrfToken, newSessionSecret, sessionCookies } from "./session-cookie.js";
 
 /** What the verify route needs (ADR-005 §2.1–§2.3, §2.5, ADR-005a). */
@@ -113,9 +115,9 @@ const untilUtcMidnight = (now: Date): number =>
  * Unknown, expired, used and malformed tokens are one `400 invalid_token`. No credential. The
  * route counts its own per-IP hourly limit before it touches the auth pool (§2.5).
  *
- * Not here yet: a locked account's `403 account_locked` (§2.1, §2.4). `sign_in_with_magic_link`
- * has no lock check until the account lock of LEV-012 S3 exists; the route then maps it, with no
- * cookie. Until then an account is never locked (as `GET /v1/session` already says).
+ * A person whose account is locked by the operator (§2.1, §2.4) gets `403 account_locked` and no
+ * cookie: `sign_in_with_magic_link` raises `ACCOUNT_LOCKED` before it writes anything, so the
+ * token is kept and works again after an unlock.
  */
 export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
   if (Buffer.byteLength(deps.sessionSecret, "utf8") < 32)
@@ -200,6 +202,8 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
           "RateLimit-Reset": reset,
         });
       }
+      // Locked by the operator: no session, no cookie; nothing was written, the token is kept.
+      if (state === ACCOUNT_LOCKED) return accountLocked();
       // A serialization failure or deadlock rolled everything back: the token is still valid.
       // Say "try again", not "invalid": the person must not give up on a working link.
       // Never the error itself: its detail can hold the address and the hashes.
