@@ -125,3 +125,86 @@ def test_an_integer_too_large_for_a_float_is_invalid_input_not_an_overflow() -> 
     assert decide(ProblemFailure(True, huge)) == RetryDecision(
         False, reason="retry_after_unreadable"
     )
+
+
+# --- independent review of py-1 (each test was red before its fix) ---
+
+
+def test_a_huge_retry_count_gives_the_capped_wait_not_an_overflow() -> None:
+    # TS: 2 ** 1100 is Infinity, min(max_wait, Infinity) is max_wait. An exact int power raised.
+    d = decide_retry(
+        method="GET",
+        has_idempotency_key=False,
+        retries_done=1100,
+        max_retries=2000,
+        max_wait_ms=10_000,
+        failure=NET,
+        random=lambda: 0.5,
+    )
+    assert d == RetryDecision(True, wait_ms=10_000)
+
+
+def test_a_huge_clock_is_no_clock_not_an_overflow() -> None:
+    date = "Tue, 01 Dec 2026 10:00:03 GMT"
+    assert parse_retry_after(date, 10**400) == RetryAfter(unreadable=True)  # type: ignore[arg-type]
+
+
+def test_errors_survive_pickle_and_copy_with_every_field() -> None:
+    import copy
+    import pickle
+
+    e = LevyrailError(
+        status=409,
+        code="approval_invalidated",
+        retryable=False,
+        title="t",
+        detail="d",
+        remediation="r",
+        errors=(FieldError("/a", "m"),),
+        retry_after_seconds=3,
+        attempts=2,
+        outcome_unknown=True,
+        idempotency_key="k-1",
+    )
+    n = LevyrailNetworkError(
+        timed_out=True, outcome_unknown=True, attempts=3, idempotency_key="k-2"
+    )
+    for original in (e, n):
+        for clone in (pickle.loads(pickle.dumps(original)), copy.copy(original)):  # noqa: S301 (our own bytes)
+            assert type(clone) is type(original)
+            assert clone.__dict__ == original.__dict__
+            assert clone.args == original.args
+
+
+def test_the_message_never_carries_detail() -> None:
+    e = LevyrailError(
+        status=409,
+        code="approval_invalidated",
+        retryable=False,
+        detail="secret lr_test_x",
+        attempts=1,
+    )
+    assert repr(e) == "LevyrailError('approval_invalidated (409)')"
+    assert e.args == ("approval_invalidated (409)",)
+
+
+def test_a_wait_is_compared_to_the_cap_after_rounding_up() -> None:
+    # 1.0995 s is 1099.5 ms, which is sent as 1100 ms: above a cap of 1099.5 ms.
+    d = decide_retry(
+        method="GET",
+        has_idempotency_key=False,
+        retries_done=0,
+        max_retries=3,
+        max_wait_ms=1099.5,
+        failure=ProblemFailure(True, 1.0995),
+    )
+    assert d == RetryDecision(False, reason="retry_after_too_long")
+
+
+@pytest.mark.parametrize("bad", [None, "0.9"])
+def test_a_random_source_that_is_not_a_float_counts_as_a_half(bad: Any) -> None:
+    kwargs: dict[str, Any] = dict(
+        method="GET", has_idempotency_key=False, retries_done=1, max_retries=3, max_wait_ms=10_000
+    )
+    half = decide_retry(**kwargs, failure=NET, random=lambda: 0.5)
+    assert decide_retry(**kwargs, failure=NET, random=lambda: bad) == half

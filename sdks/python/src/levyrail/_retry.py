@@ -122,14 +122,27 @@ def decide_retry(
             return RetryDecision(False, reason="retry_after_unreadable")
     if asked is not None:
         # Never sooner than the server asked; and not for hours (a daily quota): the caller's.
-        if asked * 1000 > max_wait_ms:
+        # Compared after rounding up: that is the wait that would be sent.
+        wait = math.ceil(asked * 1000)
+        if wait > max_wait_ms:
             return RetryDecision(False, reason="retry_after_too_long")
-        return RetryDecision(True, wait_ms=math.ceil(asked * 1000))
+        return RetryDecision(True, wait_ms=wait)
     drawn = (random or _random.random)()
     # In [0, 1): a source outside it, or NaN, must not make the wait longer or shorter than meant.
-    r = 0.5 if math.isnan(drawn) else min(max(drawn, 0.0), 1 - sys.float_info.epsilon)
-    jittered = _BASE_BACKOFF_MS * 2**retries_done * (0.5 + r / 2)
+    # A source that does not return a number at all counts as a half too.
+    unusable = (
+        isinstance(drawn, bool)
+        or not isinstance(drawn, (int, float))
+        or (isinstance(drawn, float) and math.isnan(drawn))
+    )
+    r = 0.5 if unusable else min(max(drawn, 0.0), 1 - sys.float_info.epsilon)
+    # A float power, as in JavaScript: 2 ** 1100 is infinity there (and then the cap), where an
+    # exact int would raise OverflowError.
+    exponential = math.inf if retries_done >= 1024 else _BASE_BACKOFF_MS * 2.0**retries_done
+    jittered = exponential * (0.5 + r / 2)
     # a half rounds upward, as Math.round (``round`` would round it to the even number)
+    if math.isinf(jittered):
+        return RetryDecision(True, wait_ms=math.floor(max_wait_ms))
     return RetryDecision(True, wait_ms=math.floor(min(max_wait_ms, math.floor(jittered + 0.5))))
 
 
@@ -161,7 +174,7 @@ def parse_retry_after(header: str | None, now_ms: float) -> RetryAfter | None:
         return RetryAfter(seconds=int(value))
     m = _HTTP_DATE.fullmatch(value)
     # Without a clock a date is worth nothing; a number of seconds does not need one.
-    if m is not None and m.group(2) in _MONTHS and math.isfinite(now_ms):
+    if m is not None and m.group(2) in _MONTHS and _is_number(now_ms):
         day, year, hour, minute, second = (int(m.group(i)) for i in (1, 3, 4, 5, 6))
         month = _MONTHS.index(m.group(2)) + 1
         # 31 February, hour 24, a minute or a second of 60: no such moment
