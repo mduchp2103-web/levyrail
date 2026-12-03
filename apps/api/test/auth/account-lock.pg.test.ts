@@ -420,4 +420,34 @@ describePg("account lock at the API's edge: sessions, keys, sign-in (real Postgr
       );
     }
   });
+  // Independent review of #516 (S1-S3): the lock is told only to the holder of a live credential.
+  it("a locked account's ended session, revoked key and forged cookie are still 401; a cookie with a key is still 400", async () => {
+    const ended = await extraSession(x);
+    const minted = await withSession(x, "POST", "/v1/api-keys", true, { kind: "human" });
+    const spare = (await minted.json()) as { id: string; key: string };
+    expect((await withSession(x, "POST", `/v1/api-keys/${spare.id}/revoke`)).status).toBe(200);
+    await lockX();
+    await pgx.admin.execute(
+      sql`update sessions set revoked_at = clock_timestamp()
+           where id = (select id from sessions where user_id = ${x.user}::uuid order by created_at desc limit 1)`,
+    );
+
+    // An ended session of the locked org: 401 and cleared cookies, as for any ended session.
+    const dead = await withSession(ended, "GET", "/v1/session");
+    expect(await codeOf(dead)).toEqual([401, "unauthorized"]);
+    expect(dead.headers.getSetCookie().length).toBeGreaterThan(0);
+    // The revoked key: 401.
+    expect((await withKey(spare.key, "GET", "/v1/usage")).status).toBe(401);
+    // A cookie whose signature is wrong: 401, whatever org it names.
+    const forged = { ...x, cookie: x.cookie.replace(/.(?=;)/, (ch) => (ch === "A" ? "B" : "A")) };
+    expect((await withSession(forged, "GET", "/v1/session")).status).toBe(401);
+    // Both credentials at once: 400 before either is looked up.
+    const both = await app.request("/v1/usage", {
+      headers: { Cookie: x.cookie, Authorization: `Bearer ${keys.xHuman}` },
+    });
+    expect(await codeOf(both)).toEqual([400, "ambiguous_credentials"]);
+    // The live session and key of the same org are told about the lock.
+    await expectLocked(await withSession(x, "GET", "/v1/session"));
+    await expectLocked(await withKey(keys.xHuman, "GET", "/v1/usage"));
+  });
 });
