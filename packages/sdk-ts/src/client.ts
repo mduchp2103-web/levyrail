@@ -1,0 +1,136 @@
+/**
+ * The public v1 API as typed calls (docs/api-spec-v1.md). Each method is one row of the route
+ * table below: the method and path, whether the route takes an `Idempotency-Key` (§1.6: only a
+ * create does, so only a create is ever sent again, §1.8), and the types come from the OpenAPI
+ * document by operation id (`pnpm --filter @levyrail/sdk generate`), so a route that changes there
+ * stops compiling here (the test walks openapi.json for the paths and methods). The public
+ * projection is here, except what the dashboard uses (spec §6) and `GET /public/receipts/{public_id}`
+ * (no credential, and an id that is not a UUID: a later PR).
+ */
+import type { components, operations } from "./generated/openapi.js";
+import { LevyrailError } from "./errors.js";
+import { createSender, type SenderOptions } from "./send.js";
+import type { CallOptions } from "./transport.js";
+
+type Op = keyof operations;
+type Json<T> = T extends { content: { "application/json": infer J } } ? J : never;
+type Success = 200 | 201 | 202;
+/** The body of the success answer of an operation (a 200 and a 201 have the same one). */
+type Reply<K extends Op> = {
+  [S in keyof operations[K]["responses"] & Success]: Json<operations[K]["responses"][S]>;
+}[keyof operations[K]["responses"] & Success];
+type Body<K extends Op> = operations[K] extends { requestBody?: infer R }
+  ? Json<NonNullable<R>>
+  : never;
+type Query<K extends Op> = operations[K]["parameters"]["query"] & object;
+
+export type ClientOptions = SenderOptions;
+export type { CallOptions };
+/** The delegated body of the public API (spec §4.1); the managed demo body is internal and not here. */
+export type ProposeBody = components["schemas"]["ProposeGenericActionRequest"];
+export type ProposeReply = components["schemas"]["ProposeGenericActionResponse"];
+export type ListActionsQuery = Query<"listActions">;
+export type ActionsPage = Reply<"listActions">;
+
+export function createClient(options: ClientOptions) {
+  const { send } = createSender(options);
+  /** A route: `creates` marks the three that take an `Idempotency-Key`. */
+  const get = <T>(path: string, query?: object, id?: string) =>
+    send<T>({
+      method: "GET",
+      path,
+      ...(query === undefined ? {} : { query }),
+      ...(id === undefined ? {} : { id }),
+    });
+  const post = <T>(path: string, body?: unknown, id?: string, creates?: CallOptions | true) =>
+    send<T>({
+      method: "POST",
+      path,
+      ...(body === undefined ? {} : { body }),
+      ...(id === undefined ? {} : { id }),
+      ...(creates === undefined ? {} : { creates: true }),
+      ...(creates === undefined || creates === true ? {} : { options: creates }),
+    });
+
+  return {
+    actions: {
+      /** Propose an action (spec §4.1). The SDK makes the `Idempotency-Key`; give your own to resend by hand. */
+      propose: (body: ProposeBody, options: CallOptions = {}) =>
+        post<ProposeReply>("/v1/actions", body, undefined, options),
+      get: (actionId: string) => get<Reply<"getAction">>("/v1/actions/{id}", undefined, actionId),
+      list: (query: ListActionsQuery = {}) => get<ActionsPage>("/v1/actions", query),
+      /** Every page of `list`, following `next_cursor`; stops with an error at a cursor the server repeats. */
+      async *listAll(query: Omit<ListActionsQuery, "cursor"> = {}) {
+        const followed = new Set<string>();
+        let cursor: string | undefined;
+        do {
+          const page: ActionsPage = await get("/v1/actions", {
+            ...query,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          yield* page.data;
+          cursor = page.next_cursor ?? undefined;
+          // An empty cursor, or one already followed, would loop for ever: the server is wrong.
+          if (cursor !== undefined) {
+            if (cursor === "" || followed.has(cursor))
+              throw new LevyrailError({
+                status: 200,
+                code: "invalid_response",
+                retryable: false,
+                attempts: 1,
+              });
+            followed.add(cursor);
+          }
+        } while (cursor !== undefined);
+      },
+      receipt: (actionId: string) =>
+        get<Reply<"getActionReceipt">>("/v1/actions/{id}/receipt", undefined, actionId),
+      /** No key (cancel is idempotent by its action): so no automatic resend. */
+      cancel: (actionId: string, body?: Body<"cancelAction">) =>
+        post<Reply<"cancelAction">>("/v1/actions/{id}/cancel", body, actionId),
+      /** A human key. Approve or reject the snapshot hash the approver was shown. */
+      decide: (actionId: string, body: Body<"decideApproval">) =>
+        post<Reply<"decideApproval">>("/v1/approvals/{id}/decision", body, actionId),
+      /** Permission to execute: one token per action, ever (spec §4.2). */
+      issueExecutionToken: (
+        actionId: string,
+        body?: Body<"issueExecutionToken">,
+        options: CallOptions = {},
+      ) =>
+        post<Reply<"issueExecutionToken">>(
+          "/v1/actions/{id}/execution-token",
+          body,
+          actionId,
+          options,
+        ),
+      /** What happened, by the execution token (spec §4.3). A timeout is settled by reading, not by repeating the work. */
+      reportResult: (
+        actionId: string,
+        body: Body<"reportActionResult">,
+        options: CallOptions = {},
+      ) => post<Reply<"reportActionResult">>("/v1/actions/{id}/result", body, actionId, options),
+      /** A human key settles an `UNKNOWN` outcome (spec §4.7). */
+      resolveUnknown: (actionId: string, body: Body<"resolveUnknownAction">) =>
+        post<Reply<"resolveUnknownAction">>("/v1/actions/{id}/resolution", body, actionId),
+    },
+    budget: {
+      get: (query: Query<"getBudget"> = {}) => get<Reply<"getBudget">>("/v1/budget", query),
+    },
+    policy: {
+      get: () => get<Reply<"getPolicy">>("/v1/policy"),
+      /** A human key with `policies:write`. No key: a second publish would be a second version. */
+      publish: (body: Body<"publishPolicy">) =>
+        post<Reply<"publishPolicy">>("/v1/policy/versions", body),
+    },
+    killSwitch: {
+      get: () => get<Reply<"getKillSwitch">>("/v1/kill-switch"),
+      /** A human key with `kill_switch:write`. Not sent again without a key (spec §1.8, the safe side). */
+      set: (body: Body<"setKillSwitch">) => post<Reply<"setKillSwitch">>("/v1/kill-switch", body),
+    },
+    usage: {
+      get: () => get<Reply<"getUsage">>("/v1/usage"),
+    },
+  };
+}
+
+export type LevyrailClient = ReturnType<typeof createClient>;
