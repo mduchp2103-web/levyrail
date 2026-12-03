@@ -208,3 +208,16 @@ def test_a_random_source_that_is_not_a_float_counts_as_a_half(bad: Any) -> None:
     )
     half = decide_retry(**kwargs, failure=NET, random=lambda: 0.5)
     assert decide_retry(**kwargs, failure=NET, random=lambda: bad) == half
+
+
+def test_a_retry_after_so_large_that_the_product_overflows_is_too_long() -> None:
+    # 1e306 * 1000 is infinity: TS answers retry_after_too_long; ceil(inf) raised OverflowError.
+    d = decide_retry(
+        method="GET",
+        has_idempotency_key=False,
+        retries_done=0,
+        max_retries=3,
+        max_wait_ms=1000,
+        failure=ProblemFailure(True, 1e306),
+    )
+    assert d == RetryDecision(False, reason="retry_after_too_long")

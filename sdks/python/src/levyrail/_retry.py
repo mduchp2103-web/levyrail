@@ -122,8 +122,12 @@ def decide_retry(
             return RetryDecision(False, reason="retry_after_unreadable")
     if asked is not None:
         # Never sooner than the server asked; and not for hours (a daily quota): the caller's.
-        # Compared after rounding up: that is the wait that would be sent.
-        wait = math.ceil(asked * 1000)
+        # Compared as TypeScript does first (a product that overflows to infinity is too long,
+        # and ``math.ceil`` of infinity raises), then after rounding up: that is the wait sent.
+        raw = asked * 1000
+        if raw > max_wait_ms:
+            return RetryDecision(False, reason="retry_after_too_long")
+        wait = math.ceil(raw)
         if wait > max_wait_ms:
             return RetryDecision(False, reason="retry_after_too_long")
         return RetryDecision(True, wait_ms=wait)
