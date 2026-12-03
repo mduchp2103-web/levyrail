@@ -439,3 +439,103 @@ def test_a_decimal_read_from_an_answer_is_sent_as_its_exact_number(fake: Fake) -
     for bad in [Decimal("NaN"), Decimal("Infinity")]:
         with pytest.raises(ValueError):
             t.prepare(Call("POST", "/v1/x", body={"n": bad}))
+
+
+# Findings of the independent review of py-2 (opus) at 661547c.
+
+
+@pytest.mark.parametrize(
+    ("base", "host", "port"),
+    [
+        ("http://[::1]", "::1", 80),
+        ("http://[::1]:8080", "::1", 8080),
+        ("https://[2001:db8::1]", "2001:db8::1", 443),
+        ("https://api.example.com", "api.example.com", 443),
+    ],
+)
+def test_an_ipv6_address_without_a_port_is_not_read_as_host_and_port(
+    monkeypatch: pytest.MonkeyPatch, base: str, host: str, port: int
+) -> None:
+    import http.client
+
+    seen: list[tuple[str, int | None]] = []
+
+    def connect(self: http.client.HTTPConnection) -> None:
+        seen.append((self.host, self.port))
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(http.client.HTTPConnection, "connect", connect)
+    t = Transport(api_key=KEY, base_url=base)
+    assert isinstance(err(t, GET), LevyrailNetworkError)
+    assert seen == [(host, port)]
+
+
+def test_the_time_limit_covers_the_name_lookup_and_the_connect(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    real = socket.getaddrinfo
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(1.5)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    t = setup(fake, reply(200, {"ok": 1}), timeout_ms=300)
+    started = time.monotonic()
+    e = err(t, CREATE)
+    assert time.monotonic() - started < 1.0
+    assert isinstance(e, LevyrailNetworkError)
+    assert (e.timed_out, e.outcome_unknown) == (True, True)
+    time.sleep(1.5)  # the abandoned connect ends; it must not leave a socket or a request behind
+    assert fake.seen == []
+
+
+@pytest.mark.parametrize(
+    "path", ["/v1/é", "/v1/a b", "/v1/a\r\nX: y", "/v1/\x00", "/v1/a#b", "/v1/a?b"]
+)
+def test_a_path_with_a_character_that_cannot_be_in_one_is_refused_before_anything_is_sent(
+    fake: Fake, path: str
+) -> None:
+    t = setup(fake)
+    with pytest.raises(ValueError, match="path"):
+        t.prepare(Call("POST", path, creates=True))
+    assert fake.seen == []
+
+
+def test_a_number_in_the_query_is_written_as_javascript_writes_it(fake: Fake) -> None:
+    t = setup(fake)
+    q = {
+        "a": 1e21,
+        "b": 1e-7,
+        "c": 1.5e300,
+        "d": 123456789012345678901.0,
+        "e": 0.000001,
+        "f": 10**30,
+    }
+    assert t.prepare(Call("GET", "/v1/usage", query=q)).url.endswith(
+        "?a=1e%2B21&b=1e-7&c=1.5e%2B300&d=123456789012345680000&e=0.000001&f=1e%2B30"
+    )
+    # a number that has no JavaScript twin is left out; the rest are plain
+    q2 = {"a": 10**400, "b": 1.5, "c": -2.25, "d": 0.0, "e": -0.0}
+    assert t.prepare(Call("GET", "/v1/usage", query=q2)).url.endswith("?b=1.5&c=-2.25&d=0&e=0")
+
+
+def test_the_tls_context_is_built_once_not_for_every_attempt(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ssl
+
+    calls: list[int] = []
+    real = ssl.create_default_context
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ssl, "create_default_context", counting)
+    t = Transport(api_key=KEY, base_url=fake.url.replace("http://", "https://"))
+    for _ in range(3):  # the fake speaks http: the handshake fails, which is all this needs
+        assert isinstance(err(t, GET), LevyrailNetworkError)
+    assert len(calls) == 1
