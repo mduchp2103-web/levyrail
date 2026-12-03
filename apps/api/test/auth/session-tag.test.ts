@@ -120,6 +120,29 @@ const keyRows = async (org: string) =>
   (await t.db.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.orgId, org))).length;
 const humanKey = { kind: "human" };
 
+/** Tenant A's agent proposes one action; returns its id and snapshot hash. */
+async function proposed(): Promise<{ id: string; hash: string }> {
+  const agent = await t.agentKey(t.A);
+  const w = (await (
+    await call(app, "POST", "/v1/workflows", agent, { site_id: t.A.sites[0] }, "w-1")
+  ).json()) as { workflow_id: string };
+  const res = await call(
+    app,
+    "POST",
+    "/v1/actions",
+    agent,
+    {
+      workflow_id: w.workflow_id,
+      title: "Title",
+      content: "Body",
+      expires_at: new Date(T0.getTime() + 3_600_000).toISOString(),
+    },
+    "a-1",
+  );
+  const body = (await res.json()) as { action_id: string; snapshot_hash: string };
+  return { id: body.action_id, hash: body.snapshot_hash };
+}
+
 describe("sessionTag (ADR-005 §9 item 1)", () => {
   it("is 43 base64url characters, the same for one session, different between sessions", async () => {
     const second = await signIn(a.org, "ann", a); // the same user, a second session
@@ -164,19 +187,48 @@ describe("the tag on answers (item 2, test a)", () => {
       }
   });
 
-  it("also on a 403 csrf_failed and on a 429", async () => {
+  it("the other tenant's action is a 404 that names the reader's session; HEAD names it too", async () => {
+    const act = await proposed();
+    const mine = await withSession(a, "GET", `/v1/actions/${act.id}`);
+    expect([mine.status, mine.headers.get(TAG)]).toEqual([200, a.tag]);
+    const foreign = await withSession(b, "GET", `/v1/actions/${act.id}`);
+    expect([foreign.status, foreign.headers.get(TAG)]).toEqual([404, b.tag]);
+    const head = await withSession(a, "HEAD", `/v1/actions/${act.id}`);
+    expect(head.headers.get(TAG)).toBe(a.tag);
+  });
+
+  it("a request that runs out of time still names its session (the 503 of the time budget)", async () => {
+    // The session is read with a plain statement; the route's own work is a transaction, which
+    // here never ends: the request is past its budget after the session was named.
+    const hung = new Proxy(t.db, {
+      get(target, prop) {
+        if (prop === "transaction") return () => new Promise(() => undefined);
+        const v: unknown = Reflect.get(target, prop, target);
+        return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const slow = createApp({
+      db: hung,
+      apiKey: { pepper: PEPPER },
+      now: () => T0,
+      timeoutMs: 300,
+      session: { sessionSecret: SECRET },
+    });
+    const r = await withSession(a, "GET", "/v1/usage", undefined, {}, slow);
+    expect([r.status, await code(r), r.headers.get(TAG)]).toEqual([
+      503,
+      "service_unavailable",
+      a.tag,
+    ]);
+  });
+
+  it("also on a 403 csrf_failed", async () => {
     const bad = await withSession(a, "POST", "/v1/api-keys", humanKey, { "X-CSRF-Token": "no" });
     expect([bad.status, await code(bad), bad.headers.get(TAG)]).toEqual([
       403,
       "csrf_failed",
       a.tag,
     ]);
-
-    await awaitSafeWindow(); // the limit counts in fixed minutes
-    const limited = build({ keyPerMinute: 1 });
-    expect((await withSession(b, "GET", "/v1/usage", undefined, {}, limited)).status).toBe(200);
-    const second = await withSession(b, "GET", "/v1/usage", undefined, {}, limited);
-    expect([second.status, second.headers.get(TAG)]).toEqual([429, b.tag]);
   });
 
   it("DELETE /v1/session names the session it ended", async () => {
@@ -189,7 +241,17 @@ describe("the tag on answers (item 2, test a)", () => {
 
   it("a key's answer has none, nor one with no cookie or an invalid cookie", async () => {
     const key = await t.agentKey(t.A);
-    expect((await call(app, "GET", "/v1/usage", key)).headers.get(TAG)).toBeNull();
+    const keyed = await call(app, "GET", "/v1/usage", key);
+    expect([keyed.status, keyed.headers.get(TAG)]).toEqual([200, null]);
+    // a cookie together with a key is two credentials: 400, and no session was read, so no tag
+    const both = await app.request("/v1/usage", {
+      headers: { Cookie: a.cookie, Authorization: `Bearer ${key}` },
+    });
+    expect([both.status, await code(both), both.headers.get(TAG)]).toEqual([
+      400,
+      "ambiguous_credentials",
+      null,
+    ]);
     const none = await app.request("/v1/session");
     expect([none.status, none.headers.get(TAG)]).toEqual([401, null]);
     for (const cookie of [`${SESSION_COOKIE}=nonsense`, `${a.cookie}x`]) {
@@ -273,44 +335,10 @@ describe("Levyrail-Expected-Session on writes (item 4, tests c and d)", () => {
     expect(await code(body)).toBe("session_changed");
   });
 
-  it("is checked before the per-credential limit: a refused write does not count against it", async () => {
-    await awaitSafeWindow();
-    const limited = build({ keyPerMinute: 1 });
-    const refused = await withSession(
-      b,
-      "POST",
-      "/v1/api-keys",
-      humanKey,
-      { [EXPECTED]: a.tag },
-      limited,
-    );
-    expect(refused.status).toBe(409);
-    // the one request of the minute is still there
-    const ok = await withSession(b, "GET", "/v1/usage", undefined, {}, limited);
-    expect(ok.status).toBe(200);
-  });
-
   it("covers the writes of the action routes: a decision with the other tenant's tag decides nothing", async () => {
-    const agent = await t.agentKey(t.A);
-    const w = (await (
-      await call(app, "POST", "/v1/workflows", agent, { site_id: t.A.sites[0] }, "w-1")
-    ).json()) as { workflow_id: string };
-    const res = await call(
-      app,
-      "POST",
-      "/v1/actions",
-      agent,
-      {
-        workflow_id: w.workflow_id,
-        title: "Title",
-        content: "Body",
-        expires_at: new Date(T0.getTime() + 3_600_000).toISOString(),
-      },
-      "a-1",
-    );
-    const act = (await res.json()) as { action_id: string; snapshot_hash: string };
-    const path = `/v1/approvals/${act.action_id}/decision`;
-    const body = { decision: "approve", snapshot_hash: act.snapshot_hash };
+    const act = await proposed();
+    const path = `/v1/approvals/${act.id}/decision`;
+    const body = { decision: "approve", snapshot_hash: act.hash };
     const rows = async () => (await t.db.select({ id: approvals.id }).from(approvals)).length;
     const before = await rows();
 
@@ -367,5 +395,34 @@ describe("Levyrail-Expected-Session on writes (item 4, tests c and d)", () => {
     const created = (await ok.json()) as { id: string };
     expect(created.id).toBeDefined();
     expect([await keyRows(a.org), await keyRows(b.org)]).toEqual([0, 1]);
+  });
+});
+
+describe("with the per-credential limit (fixed minutes: start away from a minute's end)", () => {
+  beforeEach(async () => {
+    await awaitSafeWindow();
+  }, 30_000);
+
+  it("a 429 names the session that was refused (item 2: whatever the status)", async () => {
+    const limited = build({ keyPerMinute: 1 });
+    expect((await withSession(b, "GET", "/v1/usage", undefined, {}, limited)).status).toBe(200);
+    const second = await withSession(b, "GET", "/v1/usage", undefined, {}, limited);
+    expect([second.status, second.headers.get(TAG)]).toEqual([429, b.tag]);
+  });
+
+  it("the expected-session check comes before the limit: a refused write does not count against it", async () => {
+    const limited = build({ keyPerMinute: 1 });
+    const refused = await withSession(
+      b,
+      "POST",
+      "/v1/api-keys",
+      humanKey,
+      { [EXPECTED]: a.tag },
+      limited,
+    );
+    expect(refused.status).toBe(409);
+    // the one request of the minute is still there
+    const ok = await withSession(b, "GET", "/v1/usage", undefined, {}, limited);
+    expect(ok.status).toBe(200);
   });
 });

@@ -105,6 +105,18 @@ describe("the verify answer names the new session (ADR-005 §9)", () => {
     }
   });
 
+  it("tab 2 signs in while the jar still holds tab 1's cookie: the answer names the NEW session", async () => {
+    const first = await verify(appFrom("203.0.113.7"), { token: await issue("ann@example.com") });
+    const second = await verify(
+      appFrom("198.51.100.9"),
+      { token: await issue("bob@example.com") },
+      { Cookie: cookieHeader(first) },
+    );
+    expect(second.status).toBe(200);
+    expect(second.headers.get(TAG)).toBe(sessionTag(SECRET, sessionIdOf(second)));
+    expect(second.headers.get(TAG)).not.toBe(first.headers.get(TAG));
+  });
+
   it("a verify that fails has no session to name: no tag", async () => {
     const a = appFrom("203.0.113.7");
     const bad = await verify(a, { token: "not-a-token" });
