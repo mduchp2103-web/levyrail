@@ -52,10 +52,10 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 **Mục này thắng §1, §4, §4a R1/R3, §4b, §4d, §5 ở mọi điểm trái ngược.** 16 luật cứng, luật 9 và "bốn lỗi không được có" giữ nguyên.
 
-**Phiên:** C1 Lõi (đường găng: LEV-012, LEV-013, LEV-004) · C2 Nền tảng + Web (auth, CI, infra, staging, runbook, toàn bộ `apps/web`; nhận vùng C5 và C7) · C3 Kết nối (thêm route delegated A5, dựng trên từng slice của C1 ngay khi slice vào `main`) · C4 Reviewer (cổng `core` cho C1, C2, C3; `tests/critical`). **C5, C6 đã dừng.** Mục "vùng" ở §1 đọc theo đó.
+**Phiên:** C1 Lõi (đường găng: LEV-012, LEV-013, LEV-004) · C2 Nền tảng + Web (auth, CI, infra, staging, runbook, toàn bộ `apps/web`; nhận vùng C5 và C7) · C3 Kết nối (thêm route delegated A5, dựng trên từng slice của C1 ngay khi slice vào `main`) · C4 Reviewer (cổng `core` cho C1, C2, C3; `tests/critical`). **C5, C6, C7 không còn hoạt động (vùng C7 → C2).** Mục "vùng" ở §1 đọc theo đó.
 
 **Review: mỗi PR đúng một lớp độc lập.**
-- PR `core` (migration, contracts/OpenAPI, auth, tiền và ngân sách, token, workflows, sửa test đã merge, việc không đảo ngược; không chắc → core): tác giả tự chạy checklist và test, **không** gọi subagent review trước. **C4 review một lượt**; lượt sau chỉ đọc phần chênh; nit không chặn. Merge khi có `[C4] No blocking findings at <SHA>` trên đúng head và CI xanh (điều kiện carry ở §4d giữ nguyên).
+- PR `core` (migration, contracts/OpenAPI, auth, tiền và ngân sách, token, `.github/workflows/**` (CẦN ĐỨC DUYỆT), sửa test đã merge, việc không đảo ngược, và mọi vùng `core` của CLAUDE.md luật 14/15: `packages/db`, worker, verifier, model gateway, mọi lời gọi ra ngoài; không chắc → core): tác giả tự chạy checklist và test, **không** gọi subagent review trước. **C4 review một lượt**; lượt sau chỉ đọc phần chênh; nit không chặn. Merge khi có `[C4] No blocking findings at <SHA>` trên đúng head và CI xanh (điều kiện carry ở §4d giữ nguyên).
 - PR không core: **một subagent khác model** review (Fable → opus; Opus → fable, không thì sonnet; Sonnet → opus), ghi vào dòng `Self-review`; CI xanh trên đúng head thì tác giả tự merge.
 - **Bỏ "đọc sau merge"** (§4d A4, A6 phần liên quan, bảng §4d "PR chỉ có docs"). PR của C4: subagent khác model rồi tự merge.
 
@@ -65,7 +65,7 @@ Các phiên **không chung trí nhớ**. Trạng thái chung chỉ nằm trên G
 
 **Ngữ cảnh và #278.** Comment #278 chỉ khi: merge, bị chặn, câu hỏi, bàn giao; tối đa 4 dòng; không comment "không việc". Chỉ đọc `?since=`; output dài thì `grep`/`tail`; đọc nặng thì subagent tóm tắt tối đa 15 dòng. Chat điều phối kiểm mỗi 120 phút (đêm 240) và trả lời câu hỏi thay founder.
 
-**Hạn mức tuần** (đặt lại thứ Tư 13:59): mục tiêu ≤ 13%/ngày. Mốc 14:00 Warsaw: T6 ≤ 38 · T7 ≤ 51 · CN ≤ 64 · T2 ≤ 77 · T3 ≤ 90.
+**Hạn mức tuần** (đặt lại thứ Tư 13:59): mục tiêu ≤ 13%/ngày. Mốc 14:00: T6 ≤ 38 · T7 ≤ 51 · CN ≤ 64 · T2 ≤ 77 · T3 ≤ 90.
 
 ### 4d. Quy trình nhanh (Brief 34f, founder 1/12 13:25, #278 comment 7311050130)
 

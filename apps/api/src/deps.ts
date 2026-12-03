@@ -53,7 +53,9 @@ export interface ApiDeps {
   readonly logger?: { error(message: string, error?: unknown): void };
   /**
    * Reads CMS posts for the action routes (draft check at proposal). Resolves each site's
-   * credential on the server from its `credentialRef`. Absent → a proposal answers 403 `execution_mode_not_allowed` (managed mode is not available here, #738).
+   * credential on the server from its `credentialRef`. Absent → a new managed proposal
+   * (`POST /v1/actions`) answers 403 `execution_mode_not_allowed` (#738); replays and delegated
+   * proposals never read the CMS.
    */
   readonly cmsReader?: CmsReader;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
