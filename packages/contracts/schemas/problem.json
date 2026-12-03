@@ -63,6 +63,7 @@
         "csrf_failed",
         "session_required",
         "account_locked",
+        "session_changed",
         "key_limit_reached",
         "not_publishable",
         "unknown_action_type",

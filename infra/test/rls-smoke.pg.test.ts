@@ -238,6 +238,97 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     expect(seen).toEqual([...APPEND_ONLY_REVIEWED].sort());
   });
 
+  describe("auth_events_guard() (migration 0049, ADR-005 §2.8)", () => {
+    // The guard may not exist yet (it arrives with 0049) or may be the real one: the test saves what
+    // is there, installs a stand-in with the same name, and puts the original back afterwards.
+    const stub = `create or replace function auth_events_guard() returns trigger language plpgsql as
+      $$ begin raise exception 'append-only' using errcode = 'insufficient_privilege'; end $$`;
+    async function withGuard(table: string, body: () => Promise<void>): Promise<void> {
+      const saved = await superuser(async (c) => {
+        const fn = await c.query<{ def: string }>(
+          `select pg_get_functiondef(p.oid) as def from pg_proc p
+            where p.proname = 'auth_events_guard' and p.pronamespace = 'public'::regnamespace`,
+        );
+        const trg = await c.query<{ def: string }>(
+          `select pg_get_triggerdef(t.oid) as def from pg_trigger t
+            where t.tgrelid = $1::regclass and t.tgname = $2`,
+          [table, `${table}_append_only`],
+        );
+        return { fn: fn.rows[0]?.def, trg: trg.rows[0]?.def };
+      });
+      try {
+        await superuser((c) => c.query(stub));
+        await superuser((c) =>
+          c.query(
+            `drop trigger ${table}_append_only on ${table};
+             create trigger ${table}_append_only before update or delete on ${table}
+               for each row execute function auth_events_guard()`,
+          ),
+        );
+        await body();
+      } finally {
+        await superuser(async (c) => {
+          await c.query(`drop trigger ${table}_append_only on ${table}`);
+          if (saved.trg !== undefined) await c.query(saved.trg);
+          if (saved.fn !== undefined) await c.query(saved.fn);
+          else await c.query("drop function auth_events_guard()");
+        });
+      }
+    }
+
+    it("auth_events carrying auth_events_guard() is still append-only and checked", async () => {
+      await withGuard("auth_events", async () => {
+        const r = await smoke();
+        expect(failures(r)).toEqual([]);
+        const row = r.find((f) => f.check === "append-only auth_events");
+        expect(row?.ok).toBe(true);
+      });
+      expect(failures(await smoke())).toEqual([]);
+    });
+
+    it("the same guard on another append-only table is a finding (action_events)", async () => {
+      await withGuard("action_events", async () => {
+        expect(failures(await smoke()).join("\n")).toMatch(
+          /append-only action_events: no append-only trigger is installed/,
+        );
+      });
+      expect(failures(await smoke())).toEqual([]);
+    });
+
+    it("auth_events with the guard trigger disabled is still a finding", async () => {
+      await withGuard("auth_events", async () => {
+        await superuser((c) =>
+          c.query("alter table auth_events disable trigger auth_events_append_only"),
+        );
+        expect(failures(await smoke()).join("\n")).toMatch(
+          /append-only auth_events: .*UPDATE\/DELETE trigger/,
+        );
+      });
+      expect(failures(await smoke())).toEqual([]);
+    });
+
+    it("auth_events with the guard but its TRUNCATE trigger gone is still a finding", async () => {
+      await withGuard("auth_events", async () => {
+        await superuser((c) =>
+          c.query("drop trigger auth_events_append_only_truncate on auth_events"),
+        );
+        try {
+          expect(failures(await smoke()).join("\n")).toMatch(
+            /append-only auth_events: .*TRUNCATE trigger is missing or disabled/,
+          );
+        } finally {
+          await superuser((c) =>
+            c.query(
+              `create trigger auth_events_append_only_truncate before truncate on auth_events
+                 for each statement execute function reject_append_only_change()`,
+            ),
+          );
+        }
+      });
+      expect(failures(await smoke())).toEqual([]);
+    });
+  });
+
   it("a parent-following policy whose parent has no row-level security is not reviewed", async () => {
     await breaks(
       "alter table parties disable row level security",

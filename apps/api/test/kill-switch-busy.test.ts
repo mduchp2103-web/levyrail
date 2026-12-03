@@ -60,10 +60,10 @@ describe("a busy setter", () => {
     vi.mocked(setKillSwitch).mockResolvedValue(null);
     await post(app({ timeoutMs: 10_000 })); // no configuration: below the budget
     await post(app({ timeoutMs: 10_000, killSwitchWaitMs: 3_000 })); // configured, below the budget
-    await post(app({ timeoutMs: 10_000, killSwitchWaitMs: 20_000 })); // configured above: held down
-    await post(app({ timeoutMs: 1_500, killSwitchWaitMs: 20_000 })); // a tiny budget: still positive
+    await post(app({ timeoutMs: 10_000, killSwitchWaitMs: 20_000 })); // configured above the ordinary budget: the setter's own budget carries it
+    await post(app({ timeoutMs: 1_500, killSwitchWaitMs: 20_000 })); // a tiny ordinary budget: the setter's own budget still carries it
     const waits = vi.mocked(setKillSwitch).mock.calls.map((c) => c[2].waitMs);
-    expect(waits).toEqual([8_000, 3_000, 8_000, 500]);
+    expect(waits).toEqual([8_000, 3_000, 20_000, 20_000]);
   });
 });
 

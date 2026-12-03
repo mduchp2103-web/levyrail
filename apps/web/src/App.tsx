@@ -58,16 +58,21 @@ export function App({ client, humanCheck }: AppProps) {
     base.resetScope();
     setState({ kind: "signed-out" });
   }, [base]);
+  const lock = useCallback(() => {
+    base.resetScope();
+    setState({ kind: "locked" });
+  }, [base]);
   const loadLatest = useRef<(quiet?: boolean) => void>(() => undefined);
   const guard = useMemo(
     () =>
       createSessionGuard(base, {
         ended: end,
+        locked: lock,
         check: () => {
           loadLatest.current(true);
         },
       }),
-    [base, end],
+    [base, end, lock],
   );
   const api = guard.client;
   const planned = useMemo(() => createPlannedApi(api), [api]);
