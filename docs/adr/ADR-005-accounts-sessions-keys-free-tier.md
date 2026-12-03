@@ -302,7 +302,8 @@ actions:
 
 `LEVYRAIL_APP_ORIGIN` (api; the dashboard origin), `LEVYRAIL_SESSION_SECRET` (api, secret,
 already listed), `LEVYRAIL_IP_HASH_KEY` (api, secret, 32 bytes), `LEVYRAIL_TURNSTILE_SECRET`
-(api, secret), `LEVYRAIL_TURNSTILE_SITE_KEY` (web, public), `LEVYRAIL_EMAIL_PROVIDER` and its
+(api, secret), `VITE_TURNSTILE_SITE_KEY` (web, public, read at build time; first written here as
+`LEVYRAIL_TURNSTILE_SITE_KEY`, corrected 3/12 to the name the code reads), `LEVYRAIL_EMAIL_PROVIDER` and its
 key (api, secret), `LEVYRAIL_TRUSTED_PROXY_HOPS`, the limits of §2.5, `LEVYRAIL_FREE_*` (§2.2,
 §2.9, §2.10). In production the API refuses to start when a secret is missing or shorter than
 32 bytes, or when `LEVYRAIL_EMAIL_PROVIDER=console|fake` or `LEVYRAIL_HUMAN_CHECK=fake`.

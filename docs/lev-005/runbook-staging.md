@@ -1,8 +1,14 @@
 # Runbook deploy — staging và production trên Render (LEV-005, C7)
 
 Dành cho người vận hành (founder). Cấu hình nằm ở `render.yaml`; lý do mọi lựa chọn ở
-`docs/lev-005/deploy-spec.md` (ADR-003, ADR-005a). Staging và production là **cùng một cấu hình**
-(`LEVYRAIL_ENV=production`): staging chỉ là một workspace/Blueprint thứ hai trỏ tới cùng repo.
+`docs/lev-005/deploy-spec.md` (ADR-003, ADR-005a). Staging và production dùng **cùng một `render.yaml`**
+(file ghi `LEVYRAIL_ENV=production`): staging chỉ là một workspace/Blueprint thứ hai trỏ tới cùng
+repo. Khác biệt duy nhất đặt **bằng tay ở Dashboard của staging** khi bật đăng ký (quyết định
+2/12, #278 7360619995): trên `levyrail-api` đổi `LEVYRAIL_ENV` thành `staging` và dùng
+`LEVYRAIL_EMAIL_PROVIDER=outbox` (không thư nào ra ngoài); các dịch vụ khác giữ `production`
+(mã không đòi các dịch vụ cùng giá trị; ngoài phần đăng nhập, `staging` nghiêm như `production`).
+Production (khách thật) giữ `production` + `resend`. Các bước từng nút bấm: `docs/runbook/founder-staging-checklist.md` E7; hai chế độ của staging
+(thường ngày `outbox`, một cửa sổ ngắn Resend thật): `docs/runbook/staging-verification.md` §2.
 Việc nào cần tài khoản hay khoá của anh được đánh dấu **FOUNDER**; mọi thứ khác làm được ngay.
 
 ## 0. Anh cần chuẩn bị (FOUNDER, không cần hết một lúc)
@@ -131,5 +137,5 @@ Mục tiêu của C4 là 50 request/giây trong 10 phút, vượt hạn mức Fr
 - `levyrail-landing` chỉ là trang giữ chỗ; nội dung và tên miền đến sau.
 - **Đăng ký tắt (`LEVYRAIL_SIGNUPS_ENABLED=false`) trong `render.yaml`; founder bật bằng tay.** Khi tắt, bộ đọc cấu hình đăng nhập của API (`loadAuthConfig` trong `apps/api/src/auth/config.ts`) không đọc biến đăng nhập nào; test của `render.yaml` nạp đúng bộ đọc đó. Để bật trên production: năm biến của api (`DATABASE_URL_AUTH`: URL của role đăng nhập `levyrail_auth_runtime`, ghép như `DATABASE_URL`, khác role, ADR-005a §2.3; `LEVYRAIL_APP_ORIGIN` dạng `https://…`; `LEVYRAIL_TURNSTILE_SECRET` từ 32 byte; `LEVYRAIL_RESEND_API_KEY`; `LEVYRAIL_EMAIL_FROM`) và `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` ở service migrate (để job release tạo role đó; mật khẩu khác mật khẩu runtime) đã có giá trị thật, job release đã chạy lại, rồi thêm tay `LEVYRAIL_EMAIL_PROVIDER=resend` và đổi công tắc thành `true`. Thiếu hay sai một biến thì API không khởi động và log nêu tên biến. Render chỉ hỏi biến `sync: false` **lúc tạo Blueprint**: Blueprint đã tạo trước khi `render.yaml` có sáu biến này thì phải thêm tay sáu biến ở Dashboard.
 - **Biến cần để bật đăng ký, cho từng stack** (staging chạy e2e với `LEVYRAIL_ENV=staging` + `outbox` + `fake`; production dùng bộ gửi email thật `LEVYRAIL_EMAIL_PROVIDER=resend` với `LEVYRAIL_RESEND_API_KEY` và `LEVYRAIL_EMAIL_FROM`, ADR-005 §8 mục 6; `render.yaml` khai báo sẵn `sync: false` cho năm biến đăng nhập của api và cho `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` của `levyrail-migrate`, còn `LEVYRAIL_EMAIL_PROVIDER` và công tắc do founder đặt tay): xem bảng "Sign-up, as the code is on `main`" ở `docs/lev-005/deploy-spec.md` §4 (issue #330). Staging chạy e2e cần thêm `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` trên `levyrail-migrate` rồi chạy lại job release để có role `levyrail_auth_runtime` cho `DATABASE_URL_AUTH`.
-- `levyrail-web` build với khoá Turnstile công khai ở thời điểm **build** (`VITE_TURNSTILE_SITE_KEY`, ADR-005 gọi là `LEVYRAIL_TURNSTILE_SITE_KEY`): đặt biến trên `levyrail-web` rồi build lại; chưa đặt thì bản build có khoá rỗng.
+- `levyrail-web` build với khoá Turnstile công khai ở thời điểm **build** (`VITE_TURNSTILE_SITE_KEY`, ADR-005 §2.13): đặt biến trên `levyrail-web` rồi build lại; chưa đặt thì bản build có khoá rỗng.
 - Phụ thuộc thứ tự merge: runbook này mô tả cả những thứ nằm ở PR chưa merge khi viết (điểm vào API #238, role đăng nhập auth #299, kiểm quyền 3c, seed, backup, probe, kiểm release). Mỗi PR của C7 ghi rõ PR nào phải vào trước.
