@@ -84,9 +84,11 @@ const result = (actionId: string, executionToken: string) => ({
 const fill = (v: unknown, vars: Record<string, string>): unknown =>
   typeof v === "string"
     ? v.replace(/\{\{([a-z_]+)\}\}/g, (_, n: string) => vars[n] ?? `missing ${n}`)
-    : v !== null && typeof v === "object"
-      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, vars)]))
-      : v;
+    : Array.isArray(v)
+      ? v.map((x) => fill(x, vars))
+      : v !== null && typeof v === "object"
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, vars)]))
+        : v;
 
 /** The request matches the file's step: method, path, which of the two headers, the body. */
 function matchesStep(
@@ -140,7 +142,7 @@ describe("(e) the description", () => {
       ...(p.type === "fixedCollection"
         ? (p.options ?? []).flatMap((g) => [
             { name: g.name, type: "group" },
-            ...fields(((g as { values?: INodeProperties[] }).values ?? []) as INodeProperties[]),
+            ...fields((g as { values?: INodeProperties[] }).values ?? []),
           ])
         : []),
     ]);
@@ -314,7 +316,7 @@ describe("(b) a keyed call is resent with the same key and body", () => {
       expect(reqs).toHaveLength(2);
       expect(reqs[1]?.headers["idempotency-key"]).toBe(reqs[0]?.headers["idempotency-key"]);
       expect(reqs[1]?.body).toEqual(reqs[0]?.body);
-      if (reply.action_id !== undefined) {
+      if (reply.snapshot_hash !== undefined) {
         state.id = reply.action_id as string;
         await human().actions.decide(state.id, {
           decision: "approve",
@@ -421,7 +423,10 @@ describe("(c) what is resent and what is not", () => {
     expect(err.message).toContain("not_found");
     expect(err.message).toContain("outcome_unknown: false");
     const bad = await one(propose("x", { amountMicros: "01" }), { cof: true });
-    expect(bad.error).toMatchObject({ code: "validation_failed", errors: expect.any(Array) });
+    expect(bad.error).toMatchObject({
+      code: "validation_failed",
+      errors: expect.any(Array) as unknown,
+    });
   });
 
   it("an amount that is a number is refused before anything is sent", async () => {
