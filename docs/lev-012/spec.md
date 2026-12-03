@@ -670,6 +670,25 @@ p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.o
   `confirmed_executed` (`UNKNOWN → SUCCEEDED`, source `operator`, user of the action's own org,
   non-blank note), delegated only.
 
+- Delivery and detail (amendment of 3/12): S5 ships as S5a `0052_execution_tokens` (the table,
+  `issue_execution_token`, the transitions, the job kinds and the `token_expiry` constraint, the
+  kill switch; tests 1–7 and 11) and S5b (`expire_execution_token`, `expire_action`,
+  `confirmed_executed`, the worker; tests 8–10). In S5a:
+  - `issue_execution_token` returns the stored row without its hash (`token_id`, `action_id`,
+    `org_id`, `snapshot_hash`, `reservation_id`, `kid`, `issued_at`, `expires_at`, `redeemed_at`,
+    `revoked_at`, `replayed`). Its errors start with their code (`packages/db` maps them to
+    `ExecutionTokenError`): `action_not_found` (unknown, another tenant's, or a key that is not
+    a live agent key of the action's own agent), `token_already_issued`, `action_not_executable`
+    (the message names the state), `kill_switch_active` (`LRW01`), `token_lifetime`, and the
+    codes of `start_call`. A replay is answered before the kill switch is read.
+  - A `dispatch` job of a delegated action is refused at commit (its transaction is refused
+    earlier by the `QUEUED` event, with the message of S1); a `token_expiry` job of a managed
+    action is refused at insert.
+  - "Switch on" revokes the live (not redeemed, not yet revoked) tokens of its scope through a
+    trigger on `kill_switches`, in the setter's transaction; an `api_key` switch covers the
+    tokens that key asked for and those of actions it proposed. "Off" restores nothing.
+  - A token row only ever gains `redeemed_at` or `revoked_at`, once each, also for the owner.
+
 ### 7.2 Tests (new file `packages/db/test/execution-tokens.pg.test.ts`; worker tests in `apps/worker`)
 
 1. Issue: one call writes the four things together; each missing precondition refuses and
