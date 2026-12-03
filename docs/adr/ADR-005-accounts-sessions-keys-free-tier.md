@@ -596,6 +596,16 @@ answered so in #340).
    the answer carries B's tag; (d) the same write with B's tag, or with no header, succeeds;
    (e) a locked org's session answers `403 account_locked` with its tag; (f) the tag is not the
    CSRF token and does not contain the session id.
+8. **Same origin (C3's note, #705).** The API has no CORS configuration, and the dashboard is
+   served from the same origin as the API (§6, `LEVYRAIL_APP_ORIGIN`), so the browser lets the
+   page read `Levyrail-Session` and send `Levyrail-Expected-Session` as they are. If the
+   dashboard ever moves to another origin, the API must then answer with
+   `Access-Control-Expose-Headers: Levyrail-Session` and
+   `Access-Control-Allow-Headers: Levyrail-Expected-Session`; that is a new ADR, not a patch.
+9. **Rotating `LEVYRAIL_SESSION_SECRET`.** It changes every tag at once (and, as before, signs
+   out every session whose cookie it signed). A dashboard that holds an old tag drops the
+   answer (item 3) and asks `GET /v1/session` again; this is the intended behaviour, not a
+   fault.
 
 **Rejected.** Org and user ids in headers (#340's first form): tenant ids repeated in every
 answer for no gain. An `Expected-Org` request header: two sessions of the same org (two people
