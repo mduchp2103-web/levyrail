@@ -1,12 +1,22 @@
 // FAILURE 2: data leaking between tenants. Real Postgres, two tenants, two sites.
 // Every answer to a caller outside the resource's scope must be byte-identical to the answer for
 // an id that does not exist (generic 404), and must change nothing.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { actions, approvals, jobs, policies } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { missingId, useApiFixture } from "./api-fixture.js";
 import { describePg } from "../adversarial/fixture.js";
+import { createOrg } from "../../packages/db/test/fixtures.js";
 import { freshPostgres } from "../../packages/db/test/pg.js";
+import {
+  SESSION_COOKIE,
+  csrfToken,
+  newSessionSecret,
+  sealSession,
+} from "../../apps/api/src/auth/session-cookie.js";
+import { createApp } from "../../apps/api/src/index.js";
 
 type Fixture = ReturnType<ReturnType<typeof useApiFixture>>;
 type Call = (f: Fixture, bearer: string, id: string, hash: string) => Promise<Response>;
@@ -25,6 +35,8 @@ const swept: Record<string, Call> = {
 };
 /** Tax-era routes, removed from the running API by LEV-005a (C2); they carry no action data. */
 const archived = new Set(["GET /v1/receipts/{id}", "POST /v1/quotes/{id}/bind"]);
+/** Session-only routes (a key is refused), swept in their own block below. */
+const sweptBySession = new Set(["POST /v1/api-keys/{id}/revoke"]);
 
 const spec = JSON.parse(
   readFileSync(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
@@ -42,9 +54,12 @@ describePg("tenant leak — every route with a path parameter", () => {
 
   it("the sweep table names only routes that exist in the OpenAPI document", () => {
     expect(withParameter).toEqual(expect.arrayContaining(Object.keys(swept)));
+    expect(withParameter).toEqual(expect.arrayContaining([...sweptBySession]));
   });
 
-  for (const route of withParameter.filter((r) => !(r in swept) && !archived.has(r)))
+  for (const route of withParameter.filter(
+    (r) => !(r in swept) && !archived.has(r) && !sweptBySession.has(r),
+  ))
     it.todo(`${route}: another tenant gets the same 404 as for a missing id (not swept yet)`);
 
   it.each(Object.keys(swept))(
@@ -422,5 +437,93 @@ describePg("tenant leak — policy (LEV-012, ADR-008 §5.7)", () => {
         [f.parentOrg, 1],
       ].sort(),
     );
+  });
+});
+
+describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.9)", () => {
+  const SECRET = "s".repeat(40);
+
+  it("the agency, a sibling client and another tenant get the 404 of a missing id and revoke nothing", async () => {
+    const pg = await freshPostgres();
+    try {
+      const app = createApp({
+        db: pg.app,
+        apiKey: { pepper: "p".repeat(40) },
+        session: { sessionSecret: SECRET },
+      });
+      const signIn = async (org: string, name: string) => {
+        const person = randomUUID();
+        const user = randomUUID();
+        const id = randomUUID();
+        const { secret, secretHash } = newSessionSecret();
+        await pg.admin.execute(
+          sql`insert into people (id, email) values (${person}::uuid, ${`${name}-${id.slice(0, 8)}@example.com`})`,
+        );
+        await pg.admin.execute(
+          sql`insert into users (id, org_id, display_name, person_id) values (${user}::uuid, ${org}::uuid, ${name}, ${person}::uuid)`,
+        );
+        await pg.admin.execute(sql`
+          insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+          select ${id}::uuid, ${org}::uuid, ${user}::uuid, ${person}::uuid, ${secretHash}, ${"0".repeat(64)},
+                 t.c, t.c + interval '8 hours'
+          from (select clock_timestamp() as c) t`);
+        return {
+          Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
+          "X-CSRF-Token": csrfToken(SECRET, id),
+        };
+      };
+      const parent = await createOrg(pg.admin, "P", "platform");
+      const p = await signIn(parent, "pat");
+      const a = await signIn(await createOrg(pg.admin, "A", "seller", parent), "ann");
+      const a2 = await signIn(await createOrg(pg.admin, "A2", "seller", parent), "amy");
+      const b = await signIn(await createOrg(pg.admin, "B", "seller"), "bob");
+
+      const mint = async (who: Record<string, string>, name: string) => {
+        const res = await app.request("/v1/api-keys", {
+          method: "POST",
+          headers: { ...who, "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "agent", agent_name: name }),
+        });
+        expect(res.status).toBe(201);
+        return ((await res.json()) as { id: string }).id;
+      };
+      const revoke = (who: Record<string, string>, id: string) =>
+        app.request(`/v1/api-keys/${id}/revoke`, { method: "POST", headers: who });
+      const revoked = async () =>
+        (
+          await pg.adminPool.query<{ id: string }>(
+            "select id from api_keys where revoked_at is not null order by id",
+          )
+        ).rows.map((r) => r.id);
+      const events = async () =>
+        (await pg.adminPool.query<{ n: number }>("select count(*)::int as n from auth_events"))
+          .rows[0]?.n;
+      const sameAnswer = async (foreign: Response, absent: Response) => {
+        expect(absent.status).toBe(404);
+        expect(foreign.status).toBe(404);
+        expect(foreign.headers.get("content-type")).toBe(absent.headers.get("content-type"));
+        expect(await foreign.text()).toBe(await absent.text());
+      };
+
+      const keyA = await mint(a, "agent-a");
+      const keyB = await mint(b, "agent-b");
+      const before = await revoked();
+      const eventsBefore = await events();
+      for (const [key, others] of [
+        [keyA, [p, a2, b]],
+        [keyB, [p, a, a2]],
+      ] as const)
+        for (const who of others)
+          await sameAnswer(await revoke(who, key), await revoke(who, missingId));
+      expect(await revoked()).toEqual(before);
+      expect(await events()).toBe(eventsBefore);
+
+      // Control: each owner revokes its own key.
+      expect((await revoke(a, keyA)).status).toBe(200);
+      expect((await revoke(b, keyB)).status).toBe(200);
+      expect(await revoked()).toEqual([...before, keyA, keyB].sort());
+    } finally {
+      await pg.close();
+    }
   });
 });
