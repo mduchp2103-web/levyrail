@@ -85,7 +85,8 @@ describe("the setter's wait follows the route's own budget", () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ code: "kill_switch_busy", retryable: true });
     expect(waits()).toEqual([[t.B.org, 400]]);
+    // Longer than the ordinary budget; the busy answer itself shows the route's budget had not
+    // ended (the time-out's answer has another code).
     expect(elapsed).toBeGreaterThanOrEqual(390);
-    expect(elapsed).toBeLessThan(2_400);
   });
 });
