@@ -106,6 +106,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "app_org_visible(uuid)",
   "assert_job_claim(uuid, uuid, text, uuid, uuid, timestamp with time zone)",
   "assign_cms_draft(uuid, uuid, timestamp with time zone)",
+  "auth_housekeeping()",
   "claim_due_deliveries(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer, text[])",
