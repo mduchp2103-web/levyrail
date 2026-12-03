@@ -28,7 +28,7 @@ Cái gì **không** bí mật (gửi qua chat được): tên miền, _site key_
 - [ ] Đăng nhập GitHub bằng tài khoản giữ repo `levyrail`.
 - [ ] Một địa chỉ email anh đọc hằng ngày (Render gửi cảnh báo về đó).
 
-Trong file này `TENMIEN` là tên miền anh mua, ví dụ `levyrail.com`.
+Trong file này `TENMIEN` là tên miền anh đã mua: **`levyrail.com`** (3/12). Mọi chỗ ghi `TENMIEN` bên dưới đọc là `levyrail.com`.
 
 ## A. Tên miền và Cloudflare (khoảng 15 phút, rồi chờ DNS)
 
@@ -37,19 +37,19 @@ Trong file này `TENMIEN` là tên miền anh mua, ví dụ `levyrail.com`.
 - [ ] **A2.** Mua tên miền. Dễ nhất: mua ngay trong Cloudflare (mục _Domain Registration →
       Register Domains_): khi đó tên miền tự nằm trong Cloudflare và **bỏ qua A3**.
 - [ ] **A3.** (Chỉ khi mua ở nơi khác, ví dụ Namecheap.) Trong Cloudflare bấm _Add a domain_
-      (hoặc _Add a site_), nhập `TENMIEN`, chọn gói Free. Cloudflare hiện **hai nameserver**
+      (hoặc _Add a site_), nhập `levyrail.com`, chọn gói Free. Cloudflare hiện **hai nameserver**
       (dạng `xxx.ns.cloudflare.com`). Sang trang của nơi bán tên miền, tìm mục _Nameservers_,
       chọn _Custom_ và thay bằng hai tên đó. Chờ Cloudflare báo _Active_ (vài phút tới vài giờ;
       có email báo). Trong lúc chờ cứ làm B và C.
-- [ ] **A4.** Ghi `TENMIEN` vào #278 (không bí mật).
+- [ ] **A4.** Ghi `levyrail.com` vào #278 (không bí mật).
 
 Chưa cần tạo bản ghi DNS nào ở bước này. Các bản ghi sẽ được thêm ở C (email) và E (trang web).
 
 ## B. Cloudflare Turnstile — chống bot ở trang đăng ký (5 phút)
 
 - [ ] **B1.** Trong Cloudflare, vào mục _Turnstile_ → _Add widget_ (hoặc _Add site_).
-- [ ] **B2.** Tên: `levyrail staging`. Hostname: thêm `TENMIEN` (một dòng là đủ cho mọi tên miền
-      con như `app.TENMIEN`). Kiểu widget: _Managed_. Bấm tạo.
+- [ ] **B2.** Tên: `levyrail staging`. Hostname: thêm `levyrail.com` (một dòng là đủ cho mọi tên miền
+      con như `app.levyrail.com`). Kiểu widget: _Managed_. Bấm tạo.
 - [ ] **B3.** Trang hiện hai giá trị:
   - **Site key** — công khai. Ghi vào #278 cũng được.
   - **Secret key** — **bí mật**. Cất vào trình quản lý mật khẩu, tên `Turnstile secret`.
@@ -62,15 +62,15 @@ Chưa cần tạo bản ghi DNS nào ở bước này. Các bản ghi sẽ đư�
 ## C. Resend — gửi email đăng nhập (15 phút, rồi chờ xác minh)
 
 - [ ] **C1.** Tạo tài khoản tại `resend.com` (gói miễn phí đủ cho beta). Bật xác thực hai bước.
-- [ ] **C2.** _Domains → Add Domain_. Nhập **tên miền con** `mail.TENMIEN` (không nhập tên miền
+- [ ] **C2.** _Domains → Add Domain_. Nhập **tên miền con** `mail.levyrail.com` (không nhập tên miền
       gốc: tách riêng để thư của Levyrail không ảnh hưởng tới email thường của anh sau này).
       Vùng: chọn vùng ở **châu Âu** nếu có (Ireland).
 - [ ] **C3.** Resend hiện một bảng bản ghi DNS (thường 3–4 dòng: một `MX`, hai hoặc ba `TXT`
-      cho SPF, DKIM, và có thể DMARC). Mở Cloudflare ở tab khác → `TENMIEN` → _DNS → Records →
+      cho SPF, DKIM, và có thể DMARC). Mở Cloudflare ở tab khác → `levyrail.com` → _DNS → Records →
       Add record_, và chép **từng dòng đúng nguyên văn**:
   - _Type_ đúng như Resend ghi (`MX` hoặc `TXT`);
   - _Name_ đúng như Resend ghi (ví dụ `send.mail` hoặc `resend._domainkey.mail`). Cloudflare tự
-    thêm `.TENMIEN` vào cuối, nên **đừng gõ lặp tên miền**;
+    thêm `.levyrail.com` vào cuối, nên **đừng gõ lặp tên miền**;
   - _Content_ / _Value_: bấm nút chép của Resend rồi dán, không gõ tay;
   - dòng `MX` có thêm ô _Priority_: điền số Resend ghi;
   - nếu Cloudflare hỏi _Proxy status_: để **DNS only** (đám mây xám).
@@ -79,9 +79,9 @@ Chưa cần tạo bản ghi DNS nào ở bước này. Các bản ghi sẽ đư�
 
 - [ ] **C4.** Quay lại Resend bấm _Verify_ (hoặc _Verify DNS Records_). Trạng thái thành
       _Verified_ sau vài phút tới một giờ. Chưa xanh sau một giờ: so lại từng dòng ở C3, lỗi
-      thường gặp là tên bị lặp (`send.mail.TENMIEN.TENMIEN`).
+      thường gặp là tên bị lặp (`send.mail.levyrail.com.levyrail.com`).
 - [ ] **C5.** _API Keys → Create API Key_. Tên: `levyrail-staging`. Quyền: **Sending access**
-      (không chọn Full access). Domain: `mail.TENMIEN`. Khoá hiện **một lần**, bắt đầu bằng
+      (không chọn Full access). Domain: `mail.levyrail.com`. Khoá hiện **một lần**, bắt đầu bằng
       `re_`: cất vào trình quản lý mật khẩu, tên `Resend API key staging`.
 
 | Giá trị                     | Dán vào đâu ở Render (bước E)        | Tên biến chính xác        |
@@ -90,7 +90,7 @@ Chưa cần tạo bản ghi DNS nào ở bước này. Các bản ghi sẽ đư�
 | Địa chỉ gửi (không bí mật)  | dịch vụ `levyrail-api` → Environment | `LEVYRAIL_EMAIL_FROM`     |
 | Chữ `resend` (không bí mật) | dịch vụ `levyrail-api` → Environment | `LEVYRAIL_EMAIL_PROVIDER` |
 
-Địa chỉ gửi: `Levyrail <login@mail.TENMIEN>`.
+Địa chỉ gửi: `Levyrail <login@mail.levyrail.com>`.
 
 > Ba tên biến của Resend ở bảng trên là tên **chính thức**: `render.yaml` khai báo sẵn hai tên
 > đầu (Render sẽ hỏi ở E5); `LEVYRAIL_EMAIL_PROVIDER` anh thêm tay ở E7, khi C2 báo bật.
@@ -130,10 +130,10 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
   | `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` (levyrail-migrate)                                                      | mật khẩu `auth runtime role password` của D1 (**không** gõ `unset` ở ô này: job release sẽ từ chối)                            |
   | `DATABASE_URL` (levyrail-api **và** levyrail-worker)                                                          | tạm: `postgres://levyrail_runtime:MATKHAU@HOST:5432/DBNAME` (thay `MATKHAU`; sửa lại ở E6)                                     |
   | `DATABASE_URL_AUTH` (levyrail-api)                                                                            | tạm: `postgres://levyrail_auth_runtime:MATKHAU2@HOST:5432/DBNAME` (thay `MATKHAU2` bằng mật khẩu thứ hai của D1; sửa lại ở E7) |
-  | `LEVYRAIL_APP_ORIGIN` (levyrail-api)                                                                          | `https://app.TENMIEN` (không có dấu `/` ở cuối)                                                                                |
+  | `LEVYRAIL_APP_ORIGIN` (levyrail-api)                                                                          | `https://app.levyrail.com` (không có dấu `/` ở cuối)                                                                           |
   | `LEVYRAIL_TURNSTILE_SECRET` (levyrail-api)                                                                    | Secret key của B3                                                                                                              |
   | `LEVYRAIL_RESEND_API_KEY` (levyrail-api)                                                                      | khoá `re_…` của C5                                                                                                             |
-  | `LEVYRAIL_EMAIL_FROM` (levyrail-api)                                                                          | `Levyrail <login@mail.TENMIEN>`                                                                                                |
+  | `LEVYRAIL_EMAIL_FROM` (levyrail-api)                                                                          | `Levyrail <login@mail.levyrail.com>`                                                                                           |
   | `LEVYRAIL_PROBE_API_URL` (levyrail-probe)                                                                     | `https://levyrail-api.onrender.com`                                                                                            |
   | `LEVYRAIL_CRED_WP_EUROVN_BLOG` (levyrail-worker)                                                              | `unset` (blog demo làm sau)                                                                                                    |
   | `LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS` (levyrail-migrate)                                      | `unset`                                                                                                                        |
@@ -154,8 +154,9 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
   - `levyrail-api`: ô nào ở E5 anh đã gõ `unset` trong bốn biến `LEVYRAIL_APP_ORIGIN`,
     `LEVYRAIL_TURNSTILE_SECRET`, `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM` thì điền giá
     trị thật trước khi bật đăng ký (khi đăng ký còn tắt, API không đọc bốn biến này).
-  - `levyrail-web` → _Add Environment Variable_: `VITE_TURNSTILE_SITE_KEY` = Site key của B3
-    (không bí mật; dùng lúc build).
+  - `levyrail-web` → _Add Environment Variable_: `VITE_TURNSTILE_SITE_KEY` = Site key của B3 (`0x4AAAAAAGd5dFC78dETB4yK`, công khai, founder đã lấy 3/12)
+    (không bí mật; dùng lúc build). Vì tự deploy đang tắt, sau khi thêm biến bấm _Manual Deploy →
+    Deploy latest commit_ trên `levyrail-web`; không build lại thì trang đăng ký vẫn mang khoá rỗng.
 
   **Chưa đổi** `LEVYRAIL_SIGNUPS_ENABLED` (đang là `false`) và **chưa thêm**
   `LEVYRAIL_EMAIL_PROVIDER`: C2 sẽ báo ở #278 khi nào bật, sau khi bản release đầu chạy ổn.
@@ -191,14 +192,14 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
       **Suspend** ở dịch vụ `levyrail-web` ngay, và ghi địa chỉ thật vào #278. (Trang web chuyển
       tiếp đăng nhập tới địa chỉ đó; sai tên là gửi cho dịch vụ của người khác.)
 - [ ] **E11. Tên miền riêng cho trang web.** `levyrail-web` → _Settings → Custom Domains → Add_
-      → `app.TENMIEN`. Render hiện một bản ghi `CNAME` cần tạo. Sang Cloudflare → _DNS → Add
+      → `app.levyrail.com`. Render hiện một bản ghi `CNAME` cần tạo. Sang Cloudflare → _DNS → Add
       record_: Type `CNAME`, Name `app`, Target là giá trị Render ghi, _Proxy status_ **DNS
       only** (đám mây xám). Quay lại Render bấm _Verify_; chứng chỉ HTTPS tự cấp sau vài phút.
-      (Trang giới thiệu `levyrail-landing` → `TENMIEN` và `www`: làm y như vậy, lúc nào cũng được.)
+      (Trang giới thiệu `levyrail-landing` → `levyrail.com` và `www`: làm y như vậy, lúc nào cũng được.)
 
 Lúc này vài dịch vụ còn báo đỏ là **bình thường**: database chưa có bảng. Bước chạy migration và
-deploy theo đúng thứ tự (`docs/lev-005/runbook-staging.md` §2) C2 sẽ hướng dẫn từng nút bấm ở
-#278 sau khi anh báo xong file này.
+deploy theo đúng thứ tự (`docs/lev-005/runbook-staging.md` §2) nằm ở
+`docs/runbook/founder-migrate-steps.md` (đợt T2, 7/12, từng nút bấm).
 
 ## F. npm và PyPI — chỗ đăng gói SDK (khoảng 20 phút, làm riêng, tối 7/12)
 
@@ -232,7 +233,7 @@ Viết một comment ở #278 với **đúng các mục sau, không kèm khoá n
 - Tên miền: …
 - Cloudflare Active: có / đang chờ
 - Turnstile site key: … (công khai)
-- Resend mail.TENMIEN: Verified / đang chờ
+- Resend mail.levyrail.com: Verified / đang chờ
 - Render: Blueprint đã tạo; địa chỉ API: https://…onrender.com; tổng tiền/tháng Render báo: …
 - npm org `levyrail` / PyPI (mục F, tối 7/12): đã tạo / chưa
 - Bước chưa làm được: …
