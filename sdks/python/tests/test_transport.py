@@ -539,3 +539,45 @@ def test_the_tls_context_is_built_once_not_for_every_attempt(
     for _ in range(3):  # the fake speaks http: the handshake fails, which is all this needs
         assert isinstance(err(t, GET), LevyrailNetworkError)
     assert len(calls) == 1
+
+
+# Findings of C4's review of py-2 at df0f46f.
+
+
+@pytest.mark.parametrize("call", [GET, CREATE], ids=["read", "create"])
+def test_an_answer_shorter_than_its_content_length_is_no_answer(fake: Fake, call: Call) -> None:
+    def short(w: BinaryIO) -> None:  # Content-Length 5, two bytes, then the connection closes
+        w.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5\r\n\r\n12")
+        w.flush()
+
+    t = setup(fake, short)
+    e = err(t, call)
+    assert isinstance(e, LevyrailNetworkError)
+    assert e.outcome_unknown is (call is CREATE)  # the write may have been done (hard rule 5)
+
+
+def test_a_host_that_cannot_be_a_name_is_refused_when_the_transport_is_made() -> None:
+    for bad in [
+        "https://a..b",
+        "https://" + "a" * 64 + ".test",
+        "https://.test",
+        "https://a.test:0",
+    ]:
+        with pytest.raises(ValueError, match="base_url"):
+            check_base_url(bad)
+    check_base_url("https://" + "a" * 63 + ".test")
+
+
+def test_an_idempotency_key_that_is_not_a_string_is_a_value_error(fake: Fake) -> None:
+    t = setup(fake)
+    bad: list[Any] = [123, b"k", object()]
+    for key in bad:
+        with pytest.raises(ValueError, match="idempotency_key"):
+            t.prepare(Call("POST", "/v1/actions", creates=True, idempotency_key=key))
+
+
+@pytest.mark.parametrize("path", ["/v1/../x", "/v1/./x", "/v1/%2e%2E/x", "/.."])
+def test_a_path_with_a_dot_segment_is_refused(fake: Fake, path: str) -> None:
+    t = setup(fake)
+    with pytest.raises(ValueError, match="path"):
+        t.prepare(Call("GET", path))

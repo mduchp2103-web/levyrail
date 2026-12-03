@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from levyrail._retry import Failure, HttpFailure, NetworkFailure, ProblemFailure, parse_retry_after
 from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
@@ -56,10 +56,15 @@ def check_base_url(value: str) -> str:
     except ValueError:
         raise ValueError(_BASE_URL_ERROR) from None
     host = url.hostname or ""
+    try:
+        host.encode("idna")  # an empty label, or one over 63 characters, is no name
+    except UnicodeError:
+        raise ValueError(_BASE_URL_ERROR) from None
     safe = url.scheme == "https" or (url.scheme == "http" and host in _LOCAL_HOSTS)
     if (
         not safe
         or not host
+        or url.port == 0  # not "the default port"
         or "@" in url.netloc
         or "?" in value
         or "#" in value
@@ -252,10 +257,12 @@ class Transport:
         if not _PATH.fullmatch(call.path):
             raise ValueError("a path has only the characters of a URL path")
         path = call.path if call.id is None else call.path.replace("{id}", check_id(call.id), 1)
+        if any(unquote(part) in (".", "..") for part in path.split("/")):
+            raise ValueError("a path has no . or .. segment")
         key = None
         if call.creates:
             key = self._new_key() if call.idempotency_key is None else call.idempotency_key
-        if key is not None and not _IDEMPOTENCY_KEY.fullmatch(key):
+        if key is not None and not (isinstance(key, str) and _IDEMPOTENCY_KEY.fullmatch(key)):
             raise ValueError("idempotency_key must be 1 to 255 printable ASCII characters")
         pairs = [(k, _query_value(v)) for k, v in (call.query or {}).items()]
         safe = "-_.!~*'()"  # what encodeURIComponent leaves
@@ -337,6 +344,8 @@ class Transport:
         while True:
             chunk = res.read1(_CHUNK)
             if not chunk:
+                if len(data) < declared:  # the connection closed early: not the whole answer
+                    raise http.client.IncompleteRead(bytes(data), declared - len(data))
                 return res.status, res, bytes(data)
             data += chunk
             if len(data) > MAX_ANSWER_BYTES:
