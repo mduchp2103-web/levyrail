@@ -20,6 +20,7 @@ import {
   csrfFailed,
   csrfOk,
   keyLimitReached,
+  expectedSessionMismatch,
   readSession,
   refuseKey,
   unauthorized,
@@ -176,6 +177,9 @@ export function registerApiKeyRoutes(app: Hono, deps: ApiKeyRouteDeps): void {
     if (key !== null) return key;
     const state = await readSession(deps, c);
     if (state.kind !== "active") return unauthorized(state);
+    // Before the CSRF token (ADR-005 §9 item 4): the tab's session is not the cookie's.
+    const changed = expectedSessionMismatch(deps, c, state.sessionId);
+    if (changed !== null) return changed;
     return csrfOk(deps, c, state.sessionId) ? state : csrfFailed();
   };
 

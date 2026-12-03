@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
-import { registerSessionRoutes } from "./auth/session.js";
+import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
 import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
@@ -80,7 +80,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   app.get("/health", (c) => c.json({ status: "ok" }));
   registerReadyRoute(app, deps);
 
-  // Dashboard session routes exist only when the session secret is wired (ADR-005 §2.3).
+  // Dashboard session routes exist only when the session secret is wired (ADR-005 §2.3). With
+  // it, an answer to a live session names that session (`Levyrail-Session`, ADR-005 §9).
+  if (deps.session !== undefined) app.use("/v1/*", sessionTagOnAnswers());
   if (deps.session !== undefined)
     registerSessionRoutes(app as unknown as Hono, {
       db: deps.db,
