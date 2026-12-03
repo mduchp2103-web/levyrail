@@ -37,14 +37,34 @@ select r.rolsuper as super, r.rolbypassrls as bypass,
                    where n.nspname = 'public' and pg_has_role(r.oid, n.nspowner, 'MEMBER'))
        or exists (select 1 from pg_database d
                    where d.datname = current_database() and pg_has_role(r.oid, d.datdba, 'MEMBER'))
+       -- CREATE on schema public or on this database (#674): it can add a table or a function
+       -- that a SECURITY DEFINER function's search_path, or an operator, then finds; the runtime
+       -- login creates nothing
+       -- asked of every role it is a member of: a NOINHERIT member can SET ROLE into the group
+       or exists (select 1 from pg_roles p
+                   where pg_has_role(r.oid, p.oid, 'MEMBER')
+                     and (has_schema_privilege(p.oid, 'public', 'CREATE')
+                          or has_database_privilege(p.oid, current_database(), 'CREATE')))
          as owner_member,
        -- a member can SET ROLE into a role it does not inherit from (INHERIT or not)
        exists (select 1 from pg_roles p
                 where pg_has_role(r.oid, p.oid, 'MEMBER')
                   and (p.rolsuper or p.rolbypassrls
-                       -- COPY ... PROGRAM and server files: the operating system user of the server
+                       -- #674: CREATEROLE can make a role and grant itself others; REPLICATION
+                       -- reads every row from the WAL. A role is a member of itself, so this
+                       -- also refuses the login's own attribute.
+                       or p.rolcreaterole or p.rolreplication
+                       -- COPY ... PROGRAM and server files: the operating system user of the server;
+                       -- pg_read/write_all_data: every table (#674)
                        or p.rolname in ('pg_execute_server_program', 'pg_write_server_files',
-                                        'pg_read_server_files')))
+                                        'pg_read_server_files', 'pg_read_all_data',
+                                        'pg_write_all_data')))
+       -- one login for both pools (ADR-005a §2.4): the sign-in functions and the tenant tables
+       -- must never be reachable from the same connection (#674)
+       or (exists (select 1 from pg_roles a
+                    where a.rolname = 'levyrail_auth' and pg_has_role(r.oid, a.oid, 'MEMBER'))
+           and exists (select 1 from pg_roles a
+                        where a.rolname = 'levyrail_app' and pg_has_role(r.oid, a.oid, 'MEMBER')))
          as privileged_member
   from pg_roles r
  where r.rolname in (session_user::text, current_user::text)`;
@@ -58,11 +78,16 @@ interface Row {
 }
 
 /**
- * Throws `RoleGuardError` with `ROLE_REFUSED` when the pool's login (or the role in effect) is a
- * superuser, has BYPASSRLS, owns or is a member of the owner of a table of schema `public`, of a
- * function of it, of schema `public` itself or of the database (one column, `owner_member`), or
- * is a member of a superuser or BYPASSRLS role or of a server-program or server-file role; with `ROLE_UNCHECKED` when the question cannot
- * be answered within `timeoutMs`. Opens (and keeps) at most the pool's first connection.
+ * Throws `RoleGuardError` with `ROLE_REFUSED` when the pool's login (or the role in effect):
+ * - is a superuser or has BYPASSRLS;
+ * - owns, or is a member of the owner of, a table or a function of schema `public`, the schema
+ *   itself or the database, or has CREATE on the schema or the database (`owner_member`);
+ * - has, or is a member of a role that has, SUPERUSER, BYPASSRLS, CREATEROLE or REPLICATION; is
+ *   a member of a server-program, server-file or read/write-all-data role; or is a member of
+ *   both `levyrail_auth` and `levyrail_app` (`privileged_member`).
+ *
+ * Throws with `ROLE_UNCHECKED` when the question cannot be answered within `timeoutMs`. Opens
+ * (and keeps) at most the pool's first connection.
  */
 export async function assertRuntimeLogin(
   pool: Pick<pg.Pool, "query">,
