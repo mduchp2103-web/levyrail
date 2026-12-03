@@ -82,6 +82,15 @@ sample workflow against the mock (skipped without node and pnpm, never in CI).
 request, so it must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no user
 name, query or fragment. The key is never in an error or a `repr`.
 
+Two things you might not expect:
+
+- `LevyrailError` (the API answered) and `LevyrailNetworkError` (no usable answer) have **no common
+  base class**, as in the TypeScript SDK: a handler for "the API said no" must not also swallow "we do
+  not know whether it happened". Catch both when you mean both.
+- It uses the standard library's `http.client`, which **ignores** `HTTPS_PROXY`/`HTTP_PROXY`. Behind a
+  proxy, set up the route at network level (or tell us in an issue); the key is never sent anywhere but
+  `base_url`.
+
 Not here yet: `GET /public/receipts/{public_id}` (issue #666).
 
 ## Checks

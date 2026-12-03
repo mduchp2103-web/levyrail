@@ -26,3 +26,12 @@ def test_a_mock_that_does_not_start_says_why() -> None:
     script = "import sys; sys.stderr.write('Cannot find module tsx'); sys.exit(1)"
     with pytest.raises(RuntimeError, match="Cannot find module tsx"):
         start_mock([sys.executable, "-c", script])
+
+
+def test_the_two_error_classes_share_no_base_class_but_exception() -> None:
+    from levyrail import LevyrailError, LevyrailNetworkError
+
+    assert LevyrailError.__mro__[1:] == (Exception, BaseException, object)
+    assert LevyrailNetworkError.__mro__[1:] == (Exception, BaseException, object)
+    assert not issubclass(LevyrailError, LevyrailNetworkError)
+    assert not issubclass(LevyrailNetworkError, LevyrailError)
