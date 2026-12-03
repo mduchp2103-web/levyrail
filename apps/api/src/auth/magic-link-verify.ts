@@ -23,8 +23,8 @@ import {
   refusal,
   tooMany,
 } from "./rate-limit.js";
-import { accountLocked } from "./session.js";
-import { csrfToken, newSessionSecret, sessionCookies } from "./session-cookie.js";
+import { SESSION_TAG_HEADER, accountLocked } from "./session.js";
+import { csrfToken, newSessionSecret, sessionCookies, sessionTag } from "./session-cookie.js";
 
 /** What the verify route needs (ADR-005 §2.1–§2.3, §2.5, ADR-005a). */
 export interface VerifyDeps {
@@ -231,7 +231,12 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
       // Never longer than the session's life, whatever the two clocks say.
       const left = Math.floor((signedIn.expiresAt.getTime() - Date.now()) / 1000);
       const maxAge = Math.min(SESSION_TTL_SECONDS, Math.max(1, left));
-      const headers = new Headers({ "Content-Type": "application/json", ...NO_STORE });
+      // The tag of the new session, so the page knows which session it holds (ADR-005 §9 item 2).
+      const headers = new Headers({
+        "Content-Type": "application/json",
+        ...NO_STORE,
+        [SESSION_TAG_HEADER]: sessionTag(deps.sessionSecret, signedIn.sessionId),
+      });
       for (const cookie of sessionCookies(deps.sessionSecret, signedIn.sessionId, secret, maxAge))
         headers.append("Set-Cookie", cookie);
       return new Response(
