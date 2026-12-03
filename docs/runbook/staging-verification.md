@@ -19,7 +19,8 @@ ghi "có/không", mã trạng thái, mã lỗi.
 | Lúc                                                                                 | Chạy       |
 | ----------------------------------------------------------------------------------- | ---------- |
 | Mọi release (kể cả chỉ đổi web)                                                     | §1         |
-| Release đầu tiên; release đổi `apps/api/src/auth/**`, email, Turnstile, giới hạn IP | §1, §2     |
+| Release đầu tiên; release đổi `apps/api/src/auth/**`, email, Turnstile, giới hạn IP | §1, §2 (A) |
+| Một lần trước beta kín, rồi khi đổi miền gửi hoặc khoá Resend                       | §2 (B)     |
 | Release đầu tiên; release có migration mới                                          | §1, §3, §4 |
 | Một lần trước khách đầu tiên (18–21/12), và sau khi đổi quy trình release           | §1–§6      |
 
@@ -45,46 +46,61 @@ ghi "có/không", mã trạng thái, mã lỗi.
 
 ## 2. Magic link thật (Resend) và chống lạm dụng free tier (~15 phút)
 
-**Điều kiện:** mã bộ gửi Resend của C2 đã merge và staging chạy với nó (không `fake`, `console`,
-`outbox`); khoá Turnstile thật (site key trên `levyrail-web` lúc build, secret key trên api);
-`LEVYRAIL_SIGNUPS_ENABLED=true`; miền gửi đã xác minh ở Resend. Thiếu một điều kiện → ghi "chưa
-chạy được, thiếu X", không đánh xanh. Tên biến chính xác: `docs/lev-005/deploy-spec.md` §4 khi
-C2 cập nhật.
+Staging chạy hai chế độ (điều phối trả lời thay founder, #278 7360619995):
 
-Dùng hai hộp thư thật của founder (gọi là **A** và **B**), một trình duyệt thường và một cửa
-sổ ẩn danh.
+- **(A) Thường ngày:** `LEVYRAIL_ENV=staging`, `LEVYRAIL_EMAIL_PROVIDER=outbox`, không thư nào
+  gửi ra ngoài. Mọi lượt kiểm tự động, test tải và thử lạm dụng chạy ở chế độ này. "Có email
+  hay không" thì đọc `GET /internal/e2e/outbox` (`Authorization: Bearer <LEVYRAIL_E2E_SECRET>`; xem
+  `tests/e2e/README.md`), thay cho hộp thư. Cấu hình theo `docs/lev-005/deploy-spec.md` §4,
+  hàng "Staging that runs the end-to-end test" (một instance api: outbox nằm trong bộ nhớ).
+- **(B) Cửa sổ thư thật, ngắn:** một lần trước beta kín. Trên staging đặt
+  `LEVYRAIL_EMAIL_PROVIDER=resend` cùng `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM` và
+  Turnstile thật (bỏ `LEVYRAIL_HUMAN_CHECK=fake`); miền gửi phải đã xác minh ở Resend. Thư chỉ
+  gửi tới hộp thư của founder. Chạy xong các bước có nhãn (B) thì **trả về (A)** ngay: đặt lại
+  `outbox` và human check `fake`, deploy, rồi chạy lại §1. Ghi giờ mở và giờ đóng cửa sổ vào
+  §7. Mã cho phép `resend` trên `staging` (`apps/api/src/auth/config.ts`).
+- Môi trường beta có khách thật chạy `production` với Resend. Ở đó chỉ chạy bước 1–3 và 10,
+  dùng hộp thư của founder.
 
-1. **Gửi.** Trên web, nhập email A, qua Turnstile, gửi. Trang nói "đã gửi" (không nói email có
-   tài khoản hay chưa). Email tới trong 2 phút, không vào spam.
-2. **Email đúng.** Người gửi là miền của Levyrail (không `resend.dev`); header
+Mỗi bước dưới đây ghi chế độ của nó. Thiếu điều kiện của chế độ đó thì ghi "chưa chạy được,
+thiếu X", không đánh xanh.
+
+Ở (B) dùng hai hộp thư thật của founder (gọi là **A** và **B**); ở (A) dùng hai địa chỉ bất
+kỳ rồi đọc outbox. Cần một trình duyệt thường và một cửa sổ ẩn danh.
+
+1. **Gửi.** (A, B) Trên web, nhập email A, qua Turnstile, gửi. Trang nói "đã gửi" (không nói email có
+   tài khoản hay chưa). Ở (B): email tới trong 2 phút, không vào spam.
+   Ở (A): outbox có đúng một thư cho địa chỉ đó.
+2. **Email đúng.** (B) Người gửi là miền của Levyrail (không `resend.dev`); header
    `Authentication-Results` có `spf=pass` và `dkim=pass`; link trỏ tới **miền web của staging**,
    `https`; email không chứa gì khác ngoài link và câu hướng dẫn (không mã khoá API, không tên org
    của người khác). **Link không bị Resend viết lại**: href phải là đúng địa chỉ web của
    staging, không phải một địa chỉ chuyển hướng của Resend. Bị viết lại → tắt _click tracking_ và
    _open tracking_ của miền gửi ở Resend (Domains → miền → Configuration), xin link mới, kiểm lại:
    bật thì token đăng nhập đi qua máy chủ của bên thứ ba và nằm trong log của họ (review #648, N1).
-3. **Đăng nhập.** Bấm link → vào được workspace của A. Cookie phiên có `Secure`, `HttpOnly`,
+3. **Đăng nhập.** (A, B) Bấm link → vào được workspace của A. Cookie phiên có `Secure`, `HttpOnly`,
    `SameSite=Strict`, `Path=/`, không `Domain`; cookie CSRF không `HttpOnly` (đúng thiết kế) — xem
    trong DevTools.
-4. **Một lần.** Bấm lại đúng link đó (cửa sổ ẩn danh) → bị từ chối, không đăng nhập.
-5. **Hết hạn.** Xin link mới, chờ quá thời hạn của link (15 phút: `magicLinkTtlSeconds`, mặc
+4. **Một lần.** (A) Bấm lại đúng link đó (cửa sổ ẩn danh) → bị từ chối, không đăng nhập.
+5. **Hết hạn.** (A) Xin link mới, chờ quá thời hạn của link (15 phút: `magicLinkTtlSeconds`, mặc
    định 900 trong `apps/api/src/auth/magic-link.ts`), bấm → bị từ chối.
-6. **Không dò email.** Gửi cho một địa chỉ chưa từng đăng ký và cho A: cùng mã trạng thái, cùng
+6. **Không dò email.** (A) Gửi cho một địa chỉ chưa từng đăng ký và cho A: cùng mã trạng thái, cùng
    body, thời gian trả lời không khác rõ rệt.
-7. **Turnstile.** `POST /v1/auth/magic-link` bằng `curl` không token Turnstile, hoặc token bịa →
+7. **Turnstile.** (B: cần Turnstile thật) `POST /v1/auth/magic-link` bằng `curl` không token Turnstile, hoặc token bịa →
    bị từ chối (4xx), **không** có email nào được gửi (kiểm hộp thư và trang Logs của Resend).
-8. **Giới hạn theo IP.** Từ cùng một IP, đăng ký số tài khoản mới vượt
+   Ở (A) human check là `fake`, nên bước này không chạy ở chế độ đó.
+8. **Giới hạn theo IP.** (A) Từ cùng một IP, đăng ký số tài khoản mới vượt
    `LEVYRAIL_SIGNUPS_PER_IP_DAY` (tuần đầu: 3) bằng các alias `a+1@…`, `a+2@…` → lần vượt bị
-   `429`, không email. **Trước bước này phải xong kiểm tra W** (`LEVYRAIL_TRUSTED_PROXY_HOPS`):
+   `429`, outbox không có thư mới. **Trước bước này phải xong kiểm tra W** (`LEVYRAIL_TRUSTED_PROXY_HOPS`):
    nếu API thấy địa chỉ proxy của Render, mọi người dùng chung hạn mức — ghi rõ giá trị
    `LEVYRAIL_TRUSTED_PROXY_HOPS` đang dùng. Kiểm thêm từ một IP khác (mạng điện thoại): vẫn đăng
    ký được.
-9. **Giới hạn tốc độ.** Gửi liên tục `POST /v1/auth/magic-link` cho cùng một email → tới ngưỡng
-   thì `429` có `Retry-After`; hộp thư không nhận quá số email mà giới hạn cho phép.
-10. **Log sạch.** Xuất log api trong khoảng của §2, chạy
+9. **Giới hạn tốc độ.** (A) Gửi liên tục `POST /v1/auth/magic-link` cho cùng một email → tới ngưỡng
+   thì `429` có `Retry-After`; outbox không có nhiều thư hơn số giới hạn cho phép.
+10. **Log sạch.** (A, B) Xuất log api trong khoảng của §2 (mỗi chế độ một lần), chạy
     `infra/checks/log-scan.sh <file> <phần trước @ của email A>`: phải thoát 0 (log không chứa
     email, link hay token).
-11. **Account lock** (khi LEV-006/#628 đã vào staging): khoá tài khoản B theo spec
+11. **Account lock** (A; khi LEV-006/#628 đã vào staging): khoá tài khoản B theo spec
     `docs/lev-012/spec.md` §5.3 → B xin link mới không đăng nhập được, key của B bị từ chối; mở
     khoá → lại được.
 
@@ -174,10 +190,12 @@ Release <SHA> · <ngày> · người chạy <Cn/founder>
 
 ## 8. Câu hỏi mở và phụ thuộc
 
-- **e2e trên staging:** stack staging chạy `LEVYRAIL_ENV=production` (runbook-staging đầu file)
-  hay `staging` với `outbox` (tests/e2e/README, deploy-spec §4)? Cần founder/C2 chốt trước 18/12.
-- **Resend:** bộ gửi là #648 (1/3, chưa nối dây); cấu hình khởi động và nối dây (2/3),
-  `render.yaml` (3/3) theo sau. §2 chạy được khi cả ba đã merge và deploy (ADR-005 §8 mục 6:
+- **Chế độ staging (đã chốt 2/12, #278 7360619995):** `staging` + `outbox` thường ngày; một cửa
+  sổ Resend thật trước beta kín (§2 (B)); beta có khách thật mới dùng `production` + Resend.
+  `docs/lev-005/runbook-staging.md` (vùng C2/C7) nói staging chạy `production`: lệch với quyết
+  định này, C6 báo C2 ở #278, không sửa chéo.
+- **Resend:** bộ gửi #648 (1/3) và cấu hình khởi động #673 (2/3) đã merge; `render.yaml` #681
+  (3/3) theo sau. §2 (B) chạy được khi cả ba đã deploy (ADR-005 §8 mục 6:
   `LEVYRAIL_EMAIL_PROVIDER=resend`, `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM`).
 - **Turnstile:** `levyrail-web` lấy site key lúc build; đổi khoá phải build lại web.
 - **5xx trên `/ready`:** header `Levyrail-Errors-5m` từ #641 (`0057c99`); probe đọc nó và bật
