@@ -51,8 +51,9 @@ first-party and no CORS is needed.
   whether it is a member of any role that is a superuser or has BYPASSRLS (it could `SET ROLE`
   into it). Any `true` stops the process with
   a fixed message: `database role check failed: DATABASE_URL must be the runtime login (not a
-superuser, not BYPASSRLS, not an owner of, or with CREATE on, schema public, its tables or functions or the
-database, not a member of such a role or of a privileged role)`;
+superuser, not BYPASSRLS, not an owner of schema public, its tables or functions, or of the database,
+not with CREATE on schema public or the database, not a member of such a role, of a privileged role
+or of both runtime roles)`;
   no message holds a host, a
   user name, a password or the URL, the pools are closed and no port is opened. If the check
   **cannot run** (the database is away or does not answer within 3 s), the process still starts,

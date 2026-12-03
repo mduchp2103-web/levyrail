@@ -11,7 +11,7 @@ import type pg from "pg";
 
 /** A catalog test said the login is too powerful. */
 export const ROLE_REFUSED =
-  "database role check failed: DATABASE_URL must be the runtime login (not a superuser, not BYPASSRLS, not an owner of, or with CREATE on, schema public, its tables or functions or the database, not a member of such a role or of a privileged role)";
+  "database role check failed: DATABASE_URL must be the runtime login (not a superuser, not BYPASSRLS, not an owner of schema public, its tables or functions, or of the database, not with CREATE on schema public or the database, not a member of such a role, of a privileged role or of both runtime roles)";
 /** The test itself could not run: fail closed (nothing is known about the login). */
 export const ROLE_UNCHECKED = "database role check could not run";
 
