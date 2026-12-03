@@ -67,6 +67,7 @@ Một release là **một SHA của `main` có CI xanh**. Không dịch vụ nà
 
 Đưa **cả sáu dịch vụ** (migrate, api, worker, web, probe, backup) về SHA tốt trước đó bằng cùng các bước §2 (bước 2–3 cho migrate là tuỳ chọn nếu bản cũ không cần migration khác). Render cũng có nút _Rollback_ ở trang _Deploys_ (dùng lại build cũ, nhanh hơn).
 
+- **API và probe đi cùng nhau:** probe từ bản có luật `api_5xx_rate` (#302) cần API từ `0057c99` trở đi (header `Levyrail-Errors-5m` trên `/ready`). Rollback riêng `levyrail-api` về bản cũ hơn mà để probe mới thì probe báo `api_5xx_rate` mỗi 5 phút: rollback cả probe.
 - Migration chỉ đi **tiến**; mỗi migration phải tương thích với bản release ngay trước (thêm trước, bỏ sau ở release sau nữa).
 - **Chặn cũ đã gỡ (issue #273, PR #279 đã merge 1/12):** `/ready` nay chấp nhận database **đi trước** bản build khi migration cuối của bản build nằm trong lịch sử của database (header `Levyrail-Schema: ahead`; spec LEV-005 §1.6). Vì vậy rollback về SHA cũ sau khi migration mới đã áp là khả thi, miễn migration đó tương thích với bản cũ (dòng trên). Database có lịch sử khác, hoặc **đi sau** bản build, vẫn không khoẻ. **Chưa thử trên Render thật**: lần rollback đầu ở staging là lần kiểm; nếu `/ready` vẫn 503, đọc body (nó nêu `current`, `ahead` hay lý do khác) và mở issue cho C2.
 
@@ -89,9 +90,9 @@ Mỗi kiểm tra ghi (SHA, ngày, kết quả) vào bằng chứng release; mộ
 
 ## 6. Cảnh báo
 
-Render gửi email khi: deploy hỏng, **một lần chạy cron thất bại**, dịch vụ không khoẻ. `levyrail-probe` (5 phút một lần) gọi `GET /health` và `/ready` của API từ ngoài và thất bại (→ email) khi: API không trả 200, `/ready` chậm hơn 2 s, worker không có heartbeat trong 2 phút. Dòng email/log nêu **mã quy tắc** (`api_ready`, `worker_heartbeat_stale`, …), không có dữ liệu khách.
+Render gửi email khi: deploy hỏng, **một lần chạy cron thất bại**, dịch vụ không khoẻ. `levyrail-probe` (5 phút một lần) gọi `GET /health` và `/ready` của API từ ngoài và thất bại (→ email) khi: API không trả 200, `/ready` chậm hơn 2 s, worker không có heartbeat trong 2 phút, hoặc API trả hơn 5 lỗi máy chủ không mong đợi trong 5 phút (`api_5xx_rate`: mã 500 trở lên trừ 503, và request hết giờ; số do API tự đếm, đọc từ header `Levyrail-Errors-5m` của `/ready`; thiếu header cũng tính là hỏng). Dòng email/log nêu **mã quy tắc** (`api_ready`, `worker_heartbeat_stale`, …), không có dữ liệu khách.
 
-Chưa có (đã có issue, quy tắc nằm sẵn trong `infra/alerts/rules.json` ở trạng thái tắt): tỉ lệ 5xx (#302, C2), hàng đợi verifier, kết quả `UNKNOWN` quá một giờ, ngân sách vượt 80% (#274, C1). Cho tới lúc đó chi phí được chặn bởi hạn mức chi tiêu đặt ở console Anthropic (§0).
+Chưa có (đã có issue, quy tắc nằm sẵn trong `infra/alerts/rules.json` ở trạng thái tắt): hàng đợi verifier, kết quả `UNKNOWN` quá một giờ, ngân sách vượt 80% (#274, C1). Cho tới lúc đó chi phí được chặn bởi hạn mức chi tiêu đặt ở console Anthropic (§0).
 
 Mỗi lần chạy hỏng gửi một email; trong một sự cố dài sẽ có nhiều email (mỗi 5 phút).
 
