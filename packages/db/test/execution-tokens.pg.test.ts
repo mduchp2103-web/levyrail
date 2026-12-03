@@ -1,17 +1,19 @@
-// REAL POSTGRES: migration 0052 (LEV-012 S5a, docs/lev-012/spec.md §7.1 and §7.2 items 1–7, 11;
+// REAL POSTGRES: migrations 0052 and 0053 (LEV-012 S5, docs/lev-012/spec.md §7.1 and §7.2;
 // ADR-007 §2.3–§2.4, ADR-008 §2.5) under role levyrail_app. Two tenants without a parent, each
 // with its own site, two agents, a user, a USD budget and its own API keys.
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
   ExecutionTokenError,
+  type HeldJob,
   type IssuedExecutionToken,
   actionAgents,
   actionEvents,
   actions,
   apiKeys,
   budgets,
+  claimJobs,
   costEvents,
   costReservations,
   executionTokens,
@@ -20,6 +22,8 @@ import {
   modelOperations,
   publishAttempts,
   readExecutionTokenBinding,
+  runActionExpiry,
+  runTokenExpiry,
   setKillSwitch,
   withOrg,
 } from "../src/index.js";
@@ -29,6 +33,7 @@ import {
   action,
   authorize,
   hex,
+  move,
   queue,
   tenant,
   workflow,
@@ -693,6 +698,271 @@ describePg("execution tokens (0052, real Postgres)", () => {
       expect(await errorOf(issue("A", next, "A2"))).toMatch(/^kill_switch_active:/);
     } finally {
       await setSwitch("A", "off");
+    }
+  });
+
+  // ── S5b (migration 0053): §7.2 items 8–10 ──────────────────────────────────────────────────
+  const AHEAD = Date.now() + 24 * HOUR; // a worker clock far ahead of the database's
+  /** Claims the due expiry jobs as a worker whose clock reads `at`; returns the one of `h`. */
+  const claim = async (h: Ready, at: Date): Promise<HeldJob> => {
+    const got = await claimJobs(app, at, 60, 1_000, ["token_expiry", "expire"]);
+    const j = got.find((x) => x.actionId === h.action);
+    if (j === undefined) throw new Error("the job was not handed out");
+    return j;
+  };
+  const call = (k: K, fn: "expire_execution_token" | "expire_action", actionId: string) =>
+    withOrg(app, ten[k].org, async (tx) => {
+      const r = await tx.execute(sql`select ${sql.raw(fn)}(${actionId}::uuid) as r`);
+      return (r as { rows: { r: string }[] }).rows[0]?.r;
+    });
+  const event = (k: K, h: Ready, to: string, over: Record<string, unknown> = {}) =>
+    withOrg(app, ten[k].org, (tx) =>
+      tx.insert(actionEvents).values({
+        orgId: ten[k].org,
+        actionId: h.action,
+        axis: "execution",
+        fromStatus: "DISPATCHING",
+        toStatus: to,
+        actorKind: "system",
+        source: "token_expiry",
+        reason: "token_expired",
+        occurredAt: new Date(),
+        ...over,
+      }),
+    );
+  const lastEvent = async (h: Ready) =>
+    (
+      await pgx.admin
+        .select()
+        .from(actionEvents)
+        .where(eq(actionEvents.actionId, h.action))
+        .orderBy(desc(actionEvents.seq))
+    )[0];
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it("token expiry: the job ends an unreported token UNKNOWN once; a live token is left alone; the hold stays PENDING", async () => {
+    const h = await ready("A");
+    await issue("A", h, "A1", { expiresAt: inSeconds(2) });
+    const live = await ready("B");
+    await issue("B", live, "B1");
+    // The worker's clock is ahead: the job is handed out, but the database clock decides.
+    const early = await claim(h, new Date(AHEAD));
+    expect(await withOrg(app, ten.A.org, (tx) => runTokenExpiry(tx, early, new Date(AHEAD)))).toBe(
+      "not_due",
+    );
+    expect(await written(h)).toEqual(ISSUED);
+    // Nobody ends a live token by hand: not UNKNOWN, not with a false reason, not as an outcome.
+    for (const [to, over] of [
+      ["UNKNOWN", {}],
+      ["UNKNOWN", { reason: "token_revoked" }],
+      ["UNKNOWN", { reason: null }],
+      ["SUCCEEDED", { source: "report", reason: null }],
+      ["FAILED", { source: "dispatch", reason: null }],
+    ] as const)
+      await expectDbError(event("B", live, to, over), /execution DISPATCHING → \w+ is not allowed/);
+    // Another tenant's token and job: unknown.
+    await expectDbError(call("A", "expire_execution_token", live.action), /^action_not_found:/);
+    const foreign = await claim(live, new Date(AHEAD + 10 * 60_000));
+    expect(
+      await withOrg(app, ten.A.org, (tx) => runTokenExpiry(tx, foreign, new Date(AHEAD))),
+    ).toBe("claim_lost");
+    expect(await written(live)).toEqual(ISSUED);
+
+    await wait(3_100);
+    // An expired token is not ended under a false reason, or by anyone but the system.
+    await expectDbError(event("A", h, "UNKNOWN", { reason: "token_revoked" }), /is not allowed/);
+    await expectDbError(
+      event("A", h, "UNKNOWN", { actorKind: "user", actorId: ten.A.user }),
+      /is not allowed/,
+    );
+    await expectDbError(event("A", h, "FAILED"), /is not allowed/);
+    // Two workers hold the same job (the second claimed it after the first's lease ran out).
+    const stale = early;
+    const job = await claim(h, new Date(AHEAD + 20 * 60_000));
+    const at = new Date(AHEAD + 20 * 60_000);
+    const runs = await Promise.all([
+      withOrg(app, ten.A.org, (tx) => runTokenExpiry(tx, job, at)),
+      withOrg(app, ten.A.org, (tx) => runTokenExpiry(tx, job, at)),
+      withOrg(app, ten.A.org, (tx) => runTokenExpiry(tx, stale, at)),
+    ]);
+    expect([...runs].sort()).toEqual(["claim_lost", "claim_lost", "expired"]);
+    expect(await call("A", "expire_execution_token", h.action)).toBe("noop");
+    expect(await written(h)).toEqual({ ...ISSUED, execution: "UNKNOWN", events: 2 });
+    expect(await lastEvent(h)).toMatchObject({
+      toStatus: "UNKNOWN",
+      source: "token_expiry",
+      reason: "token_expired",
+      actorKind: "system",
+    });
+    const [done] = await pgx.admin.select().from(jobs).where(eq(jobs.actionId, h.action));
+    expect(done?.status).toBe("done");
+    const [a] = await pgx.admin.select().from(actions).where(eq(actions.id, h.action));
+    expect(a).toMatchObject({ closedAt: null, evidenceLevel: null });
+
+    // A revoked token ends the same way, with its own reason; without a claim two calls → one event.
+    await setSwitch("B", "on");
+    await setSwitch("B", "off");
+    const both = await Promise.all([
+      call("B", "expire_execution_token", live.action),
+      call("B", "expire_execution_token", live.action),
+    ]);
+    expect([...both].sort()).toEqual(["noop", "revoked"]);
+    expect(await written(live)).toEqual({ ...ISSUED, execution: "UNKNOWN", events: 2 });
+    expect(await lastEvent(live)).toMatchObject({
+      reason: "token_revoked",
+      source: "token_expiry",
+    });
+    // The job of an execution that has already ended is closed without a second event.
+    const late = await claim(live, new Date(AHEAD + 30 * 60_000));
+    expect(
+      await withOrg(app, ten.B.org, (tx) =>
+        runTokenExpiry(tx, late, new Date(AHEAD + 30 * 60_000)),
+      ),
+    ).toBe("noop");
+    expect(await written(live)).toEqual({ ...ISSUED, execution: "UNKNOWN", events: 2 });
+    // A managed action has no token to expire.
+    const managed = await withOrg(app, ten.A.org, async (tx) =>
+      action(tx, ten.A, await workflow(tx, ten.A, "managed-3"), "managed-3"),
+    );
+    await expectDbError(call("A", "expire_execution_token", managed.id), /^action_not_found:/);
+  });
+
+  it("expire_action: an unexecuted action ends EXPIRED and its hold is released once; not after a token", async () => {
+    const soon = () => new Date(Date.now() + 1_500);
+    const approved = await ready("A", { expiresAt: soon() });
+    const pending = await ready("B", { expiresAt: soon(), approve: false });
+    const tokened = await ready("A", { expiresAt: soon() });
+    await issue("A", tokened, "A1");
+    const later = await ready("B");
+    for (const [k, h] of [
+      ["A", approved],
+      ["B", pending],
+      ["A", tokened],
+      ["B", later],
+    ] as const)
+      await withOrg(app, ten[k].org, (tx) =>
+        tx
+          .insert(jobs)
+          .values({ orgId: ten[k].org, kind: "expire", actionId: h.action, runAfter: new Date() }),
+      );
+    expect(await call("A", "expire_action", approved.action)).toBe("not_due");
+    expect(await written(approved)).toEqual({ ...NOTHING, jobs: 1 });
+    await wait(2_000);
+    await expectDbError(call("A", "expire_action", pending.action), /^action_not_found:/);
+    const at = new Date(AHEAD + 40 * 60_000);
+    // Two workers without a common claim: one event, one release.
+    const both = await Promise.all([
+      call("A", "expire_action", approved.action),
+      call("A", "expire_action", approved.action),
+    ]);
+    expect([...both].sort()).toEqual(["expired", "noop"]);
+    const jobOfPending = await claim(pending, at);
+    expect(await withOrg(app, ten.B.org, (tx) => runActionExpiry(tx, jobOfPending, at))).toBe(
+      "expired",
+    );
+    expect(await withOrg(app, ten.B.org, (tx) => runActionExpiry(tx, jobOfPending, at))).toBe(
+      "claim_lost",
+    );
+    for (const h of [approved, pending]) {
+      expect(await written(h)).toEqual({ ...NOTHING, hold: "RELEASED", jobs: 1, costEvents: 1 });
+      const [a] = await pgx.admin.select().from(actions).where(eq(actions.id, h.action));
+      expect(a?.authorizationStatus).toBe("EXPIRED");
+      expect(a?.closedAt).not.toBeNull();
+      expect(await lastEvent(h)).toMatchObject({
+        axis: "authorization",
+        toStatus: "EXPIRED",
+        source: "expire",
+        actorKind: "system",
+      });
+    }
+    // A token was issued: the action is not expired; its token's own expiry ends it.
+    // (Its job was handed out above with the others; this claim follows the end of that lease.)
+    const jobOfTokened = await claim(tokened, new Date(at.getTime() + 2 * 60_000));
+    expect(
+      await withOrg(app, ten.A.org, (tx) =>
+        runActionExpiry(tx, jobOfTokened, new Date(at.getTime() + 2 * 60_000)),
+      ),
+    ).toBe("noop");
+    expect(await written(tokened)).toEqual({ ...ISSUED, jobs: 2 });
+    // Not yet due on the database clock: nothing, and the job stays open.
+    const jobOfLater = await claim(later, new Date(AHEAD + 50 * 60_000));
+    expect(
+      await withOrg(app, ten.B.org, (tx) =>
+        runActionExpiry(tx, jobOfLater, new Date(AHEAD + 50 * 60_000)),
+      ),
+    ).toBe("not_due");
+    expect(await written(later)).toEqual({ ...NOTHING, jobs: 1 });
+    const [open] = await pgx.admin.select().from(jobs).where(eq(jobs.actionId, later.action));
+    expect(open?.status).toBe("claimed");
+  });
+
+  it("operator: confirmed_executed only for a delegated UNKNOWN action, by a user of its org, with a note", async () => {
+    const unknown = async (k: K) => {
+      const h = await ready(k);
+      await issue(k, h, k === "A" ? "A1" : "B1", { expiresAt: inSeconds(2) });
+      return h;
+    };
+    const a = await unknown("A");
+    const b = await unknown("B");
+    const decide = (k: K, h: { action: string }, over: Record<string, unknown> = {}) =>
+      withOrg(app, ten[k].org, (tx) =>
+        tx.insert(actionEvents).values({
+          orgId: ten[k].org,
+          actionId: h.action,
+          axis: "execution",
+          fromStatus: "UNKNOWN",
+          toStatus: "SUCCEEDED",
+          actorKind: "user",
+          actorId: ten[k].user,
+          source: "operator",
+          reason: "confirmed_executed",
+          data: { note: "seen in the customer's own system" },
+          occurredAt: new Date(),
+          ...over,
+        }),
+      );
+    // Still DISPATCHING: there is nothing to decide yet.
+    await expectDbError(decide("A", a, { fromStatus: "DISPATCHING" }), /is not allowed/);
+    await wait(3_100);
+    expect(await call("A", "expire_execution_token", a.action)).toBe("expired");
+    expect(await call("B", "expire_execution_token", b.action)).toBe("expired");
+    for (const over of [
+      { actorId: ten.B.user }, // a user of another org
+      { actorKind: "system", actorId: null },
+      { actorKind: "agent", actorId: ten.A.agent },
+      { data: {} },
+      { data: { note: " \n\t " } },
+      { data: { note: 7 } },
+      { reason: "confirmed_not_written" },
+      { reason: null },
+      { source: "report" },
+      { source: "token_expiry", reason: "token_expired" },
+    ])
+      await expectDbError(decide("A", a, over), /execution UNKNOWN → SUCCEEDED is not allowed/);
+    expect((await written(a)).execution).toBe("UNKNOWN");
+    // A managed action leaves UNKNOWN as before (ADR-001c): never by confirmed_executed.
+    const managed = await withOrg(app, ten.A.org, async (tx) => {
+      const m = await action(tx, ten.A, await workflow(tx, ten.A, "managed-4"), "managed-4");
+      await authorize(tx, ten.A, m);
+      await queue(tx, ten.A, m);
+      await move(tx, ten.A.org, m.id, "execution", "QUEUED", "DISPATCHING");
+      await move(tx, ten.A.org, m.id, "execution", "DISPATCHING", "UNKNOWN");
+      return m;
+    });
+    await expectDbError(
+      decide("A", { action: managed.id }),
+      /execution UNKNOWN → SUCCEEDED is not allowed/,
+    );
+    for (const [k, h] of [
+      ["A", a],
+      ["B", b],
+    ] as const) {
+      await decide(k, h);
+      const [row] = await pgx.admin.select().from(actions).where(eq(actions.id, h.action));
+      expect(row).toMatchObject({ executionStatus: "SUCCEEDED", evidenceLevel: "self_reported" });
+      expect(row?.closedAt).not.toBeNull();
+      expect((await written(h)).hold).toBe("PENDING"); // settled by cost, not by the decision (S6)
+      await expectDbError(decide(k, h), /UNKNOWN/); // once
     }
   });
 });

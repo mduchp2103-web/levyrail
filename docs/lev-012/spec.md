@@ -688,6 +688,25 @@ p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.o
     trigger on `kill_switches`, in the setter's transaction; an `api_key` switch covers the
     tokens that key asked for and those of actions it proposed. "Off" restores nothing.
   - A token row only ever gains `redeemed_at` or `revoked_at`, once each, also for the owner.
+- S5b, `0053_token_expiry` (amendment of 3/12; no table change):
+  - `expire_execution_token(p_action)` returns `expired`, `revoked`, `not_due` (the token is live
+    on the database clock: nothing written, the job stays open and is handed out again after
+    its lease) or `noop` (the execution is no longer `DISPATCHING`, or the token was redeemed).
+    `expire_action(p_action)` returns `expired`, `not_due` or `noop` (decided otherwise,
+    execution started, a token exists, or queued for a managed dispatch). Both: `SECURITY
+DEFINER`, `levyrail_app` only, org from `app.org_id`, `action_not_found` for anything else.
+    The worker calls them under its claim and closes the job in the same transaction
+    (`runTokenExpiry`, `runActionExpiry` in `packages/db`); a worker claims both kinds by default.
+  - `apply_action_event`, delegated: `DISPATCHING → UNKNOWN` only with source `token_expiry`,
+    actor `system`, and an unredeemed token that is revoked (reason `token_revoked`) or expired
+    on the database clock (reason `token_expired`); `DISPATCHING → SUCCEEDED | FAILED` is
+    refused until the result report of S7. The expiry event has no evidence level and does not
+    close the action.
+  - `confirmed_executed`: reason `confirmed_executed`, `data.note` a string with at least one
+    non-space character; the action closes at `self_reported`. Its hold is not touched: cost is
+    settled by S6.
+  - A revoked token is ended by its `token_expiry` job, which still runs at the token's
+    `expires_at` (at most 600 s later).
 
 ### 7.2 Tests (new file `packages/db/test/execution-tokens.pg.test.ts`; worker tests in `apps/worker`)
 

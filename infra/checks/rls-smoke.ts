@@ -110,6 +110,8 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "claim_due_deliveries(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer)",
   "claim_jobs(integer, timestamp with time zone, integer, text[])",
+  "expire_action(uuid)",
+  "expire_execution_token(uuid)",
   "find_api_key(text)",
   "finish_job(uuid, text, uuid)",
   "issue_execution_token(uuid, uuid, uuid, text, text, timestamp with time zone, text)",
