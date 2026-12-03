@@ -86,6 +86,12 @@ a settlement.
   `not_applicable` once released or metered), `metered` (`pending` until METERED), `reconciled`
   (`pending` until RECONCILED; `level` from the billing source). `amount` keeps its meaning (best
   known: reconciled, else metered; `pending` while neither). Pending is never `"0"`.
+- A `RELEASED` line (the hold was released, nothing was metered) is never `pending` (issue #283):
+  `metered`, `reconciled` and `reserved` are `not_applicable`, and `amount` is `not_applicable`
+  (reason `hold_released`), or `known` when a charge was billed after the release (§3; basis
+  `provider_billing`, the sum of its adjustments). A `known` amount on an estimate basis is `"0"`
+  there: a cap or an estimate never stands as money spent (the cost schema of
+  `packages/contracts/src/api/cost.ts` holds both rules).
 - `basis` gains `server_cap`. The receipt is read in one REPEATABLE READ snapshot
   (`withOrgSnapshot`).
 
