@@ -4,6 +4,7 @@
 // tenant has its own site, workflows and budget. States are reached through the real write paths
 // (events, claim_jobs, the reserve step); only the database's own timestamps are moved back, by
 // the owner with triggers off, where the function measures an age.
+import { readFile } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -494,6 +495,38 @@ describePg("ops_snapshot() and the levyrail_ops role (0046, real Postgres)", () 
     const path = fn?.config.find((c) => c.startsWith("search_path="));
     expect(path?.split(",").at(-1)?.trim()).toBe("pg_temp");
     expect(path).not.toMatch(/\$user/);
+  });
+
+  it("the migration refuses a levyrail_ops that is not the plain group (0P000): an attribute, a membership", async () => {
+    const file = await readFile(
+      new URL("../drizzle/0046_ops_snapshot.sql", import.meta.url),
+      "utf8",
+    );
+    const guard = file.split("--> statement-breakpoint").find((s) => s.includes("must not have"));
+    if (guard === undefined) throw new Error("the role guard of 0046 is missing");
+    const rolledBack = new Error("rolled back");
+    // Each change to the role lives in a transaction of the owner that is rolled back.
+    const guardAfter = async (change: string | undefined): Promise<string> => {
+      let code = "not run";
+      await pgx.admin
+        .transaction(async (tx) => {
+          if (change !== undefined) await tx.execute(sql.raw(change));
+          await tx.execute(sql`savepoint g`);
+          code = await sqlstate(tx.execute(sql.raw(guard)));
+          await tx.execute(sql`rollback to savepoint g`);
+          throw rolledBack;
+        })
+        .catch((e: unknown) => {
+          if (e !== rolledBack) throw e;
+        });
+      return code;
+    };
+    expect(await guardAfter(undefined)).toBe("succeeded");
+    expect(await guardAfter("alter role levyrail_ops login")).toBe("0P000");
+    expect(await guardAfter("alter role levyrail_ops createdb")).toBe("0P000");
+    expect(await guardAfter("alter role levyrail_ops createrole")).toBe("0P000");
+    expect(await guardAfter("grant levyrail_app to levyrail_ops")).toBe("0P000");
+    expect(await guardAfter("grant levyrail_auth to levyrail_ops")).toBe("0P000");
   });
 
   it("as levyrail_ops: one row for both tenants, the same counts the owner sees, in a read-only transaction", async () => {

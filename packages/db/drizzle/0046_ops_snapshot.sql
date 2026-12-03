@@ -10,6 +10,23 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
 END $$;
 --> statement-breakpoint
+-- A role of that name that was already there is kept only if it is the plain group above: the
+-- grants below must not land on a role that can log in, bypass RLS or reach another role's rights.
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_roles r
+    WHERE r.rolname = 'levyrail_ops'
+      AND (r.rolcanlogin OR r.rolsuper OR r.rolbypassrls OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication)
+  ) OR EXISTS (
+    SELECT 1 FROM pg_catalog.pg_auth_members m
+    JOIN pg_catalog.pg_roles r ON r.oid = m.member
+    WHERE r.rolname = 'levyrail_ops'
+  ) THEN
+    RAISE EXCEPTION 'levyrail_ops exists with an attribute or a membership a group role must not have'
+      USING ERRCODE = 'invalid_role_specification';
+  END IF;
+END $$;
+--> statement-breakpoint
 GRANT USAGE ON SCHEMA public TO levyrail_ops;
 --> statement-breakpoint
 CREATE FUNCTION ops_snapshot() RETURNS TABLE (
