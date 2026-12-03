@@ -354,37 +354,33 @@ describePg("execution tokens (0052, real Postgres)", () => {
     expect(await written(h)).toEqual(ISSUED);
   });
 
-  it("one token ever: concurrent issues with different keys → one row; none after UNKNOWN, FAILED or expiry", async () => {
+  it("one token ever: concurrent issues with different keys → one row; none after expiry or UNKNOWN", async () => {
     const h = await ready("A");
-    const both = await Promise.allSettled([issue("A", h, "A1"), issue("A", h, "A2")]);
+    const soon = { expiresAt: inSeconds(2) };
+    const both = await Promise.allSettled([issue("A", h, "A1", soon), issue("A", h, "A2", soon)]);
     expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const lost = both.find((r) => r.status === "rejected");
     expect(await errorOf(Promise.reject(lost?.reason as Error))).toMatch(/^token_already_issued:/);
     expect(await written(h)).toEqual(ISSUED);
-    const end = (x: Ready, to: string) =>
-      withOrg(app, ten.A.org, (tx) =>
-        tx.insert(actionEvents).values({
-          orgId: ten.A.org,
-          actionId: x.action,
-          axis: "execution",
-          fromStatus: "DISPATCHING",
-          toStatus: to,
-          actorKind: "system",
-          source: "token_expiry",
-          occurredAt: new Date(),
-        }),
-      );
-    await end(h, "UNKNOWN");
+    await new Promise((r) => setTimeout(r, 3_100));
     expect(await errorOf(issue("A", h, "A1"))).toMatch(/^token_already_issued:/);
-    const failed = await ready("A");
-    await issue("A", failed, "A1");
-    await end(failed, "FAILED");
-    expect(await errorOf(issue("A", failed, "A1"))).toMatch(/^token_already_issued:/);
-    const short = await ready("A");
-    await issue("A", short, "A1", { expiresAt: inSeconds(1) });
-    await new Promise((r) => setTimeout(r, 2_100));
-    expect(await errorOf(issue("A", short, "A1"))).toMatch(/^token_already_issued:/);
-    expect((await written(short)).tokens).toBe(1);
+    expect((await written(h)).tokens).toBe(1);
+    // The end of an expired token (S5b writes it from the token_expiry job). After FAILED: S7.
+    await withOrg(app, ten.A.org, (tx) =>
+      tx.insert(actionEvents).values({
+        orgId: ten.A.org,
+        actionId: h.action,
+        axis: "execution",
+        fromStatus: "DISPATCHING",
+        toStatus: "UNKNOWN",
+        actorKind: "system",
+        source: "token_expiry",
+        reason: "token_expired",
+        occurredAt: new Date(),
+      }),
+    );
+    expect(await errorOf(issue("A", h, "A1"))).toMatch(/^token_already_issued:/);
+    expect((await written(h)).tokens).toBe(1);
   });
 
   it("replay: the same idempotency key returns the stored row and writes nothing", async () => {
@@ -579,7 +575,7 @@ describePg("execution tokens (0052, real Postgres)", () => {
 
   it("a delegated DISPATCHING action without an open token_expiry job fails at commit", async () => {
     const h = await ready("B");
-    await issue("B", h, "B1");
+    await issue("B", h, "B1", { expiresAt: inSeconds(2) });
     const [job] = await pgx.admin.select().from(jobs).where(eq(jobs.actionId, h.action));
     for (const status of ["cancelled", "done"])
       await expectDbError(
@@ -589,7 +585,8 @@ describePg("execution tokens (0052, real Postgres)", () => {
         /DISPATCHING without an open token_expiry job/,
       );
     expect(await written(h)).toEqual(ISSUED);
-    // Closing the job together with the end of the execution is accepted.
+    // Closing the job together with the end of the execution (the token has expired) is accepted.
+    await new Promise((r) => setTimeout(r, 3_100));
     await withOrg(app, ten.B.org, async (tx) => {
       await tx.insert(actionEvents).values({
         orgId: ten.B.org,
@@ -599,6 +596,7 @@ describePg("execution tokens (0052, real Postgres)", () => {
         toStatus: "UNKNOWN",
         actorKind: "system",
         source: "token_expiry",
+        reason: "token_expired",
         occurredAt: new Date(),
       });
       await tx.execute(sql`select finish_job(${job?.id ?? ""}::uuid, 'done', null)`);

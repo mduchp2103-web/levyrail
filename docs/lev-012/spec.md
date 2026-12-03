@@ -696,7 +696,8 @@ p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.o
    blocked budget, expired hold, human key, another agent's key).
 2. One token ever: two concurrent issues with different idempotency keys → one row, the other
    `token_already_issued`; after `FAILED`, after `UNKNOWN` and after token expiry a new issue is
-   still refused.
+   still refused (after `FAILED`: tested in S7, the only path that ends a delegated execution
+   `FAILED`).
 3. Replay: the same idempotency key returns the same row and writes nothing (one event, one
    job, one cost event).
 4. Lifetime: `expires_at` in the past, or more than 600 s ahead on the database clock, is
