@@ -13,11 +13,16 @@ import { MockLevyrail, mockKey } from "./mock/server.js";
 const text = (p: string) =>
   readFileSync(fileURLToPath(new URL(`../../${p}`, import.meta.url)), "utf8");
 
+/** A poll: go on when every `go_when` field holds one of its values, stop when any `stop_when` does. */
 interface Until {
-  readonly field: string;
-  readonly equals: string;
+  readonly go_when: Record<string, readonly string[]>;
+  readonly stop_when: Record<string, readonly string[]>;
   readonly max_polls: number;
   readonly seconds_between: number;
+}
+interface Alternative {
+  readonly when: string;
+  readonly body: unknown;
 }
 interface Step {
   readonly id: string;
@@ -33,6 +38,7 @@ interface Step {
   readonly body?: unknown;
   readonly keep?: Record<string, string>;
   readonly until?: Until;
+  readonly alternatives?: readonly Alternative[];
 }
 interface Workflow {
   readonly inputs: Record<string, { readonly description: string; readonly example?: string }>;
@@ -114,6 +120,11 @@ const STAND_INS: Record<string, string> = {
   snapshot_hash: "a".repeat(64),
   execution_token: "t".repeat(43),
 };
+const step = (id: string) => {
+  const s = wf.steps.find((x) => x.id === id);
+  if (s === undefined) throw new Error(`no step ${id}`);
+  return s;
+};
 const examples = (): Record<string, string> => ({
   ...Object.fromEntries(
     Object.entries(wf.inputs).flatMap(([k, i]) =>
@@ -193,9 +204,51 @@ describe("(a) templates/sample-workflow.json is valid and matches the OpenAPI do
         });
         const body = fill(s.body, examples());
         expect(validate(body), JSON.stringify(validate.errors)).toBe(true);
-      }
+        // an alternative body (e.g. a cost that is not known) is one the operation takes too
+        for (const alt of s.alternatives ?? []) {
+          const other = fill(alt.body, examples());
+          expect(validate(other), `${alt.when}: ${JSON.stringify(validate.errors)}`).toBe(true);
+          expect(JSON.stringify(alt.body)).not.toMatch(/org_id|client_id|agent_id|tenant/);
+        }
+      } else expect(s.alternatives, "an alternative body needs a body").toBeUndefined();
     },
   );
+
+  it("goes on from the wait only once: AUTHORIZED and execution NOT_STARTED (hard rule 5)", () => {
+    const polls = wf.steps.filter((s) => s.until !== undefined);
+    expect(polls.map((s) => s.id)).toEqual(["wait_for_approval"]);
+    // after the token is issued the execution is no longer NOT_STARTED, so a second pass of a loop
+    // stops instead of taking a second token or doing the work again
+    expect(polls[0]?.until?.go_when).toEqual({
+      "status.authorization": ["AUTHORIZED"],
+      "status.execution": ["NOT_STARTED"],
+    });
+  });
+
+  it("stops the wait on every final authorization state and on any started execution", () => {
+    const status = doc.components.schemas.ActionStatusV1 as {
+      properties: { status: { properties: Record<string, { enum: string[] }> } };
+    };
+    const enums = status.properties.status.properties;
+    const stop = wf.steps.find((s) => s.until !== undefined)?.until?.stop_when;
+    expect(enums.authorization?.enum).toContain("INVALIDATED");
+    expect([...(stop?.["status.authorization"] ?? [])].sort()).toEqual(
+      (enums.authorization?.enum ?? [])
+        .filter((v) => !["PENDING", "AUTHORIZED"].includes(v))
+        .sort(),
+    );
+    expect([...(stop?.["status.execution"] ?? [])].sort()).toEqual(
+      (enums.execution?.enum ?? []).filter((v) => v !== "NOT_STARTED").sort(),
+    );
+  });
+
+  it("offers a cost that is not known as {state: unknown}, never empty items (spec §4.3)", () => {
+    const alts = step("report_result").alternatives ?? [];
+    const unknown = alts.find((a) => JSON.stringify(a.body).includes('"state":"unknown"'));
+    expect(unknown, "the unknown-cost body").toBeDefined();
+    expect((unknown?.body as { cost: unknown }).cost).toEqual({ state: "unknown" });
+    expect(JSON.stringify(alts)).not.toContain('"items":[]');
+  });
 
   it("names only values it has: inputs, or what an earlier step keeps", () => {
     const known = new Set(Object.keys(wf.inputs));
@@ -236,8 +289,23 @@ async function send(base: string, s: Step, vars: Record<string, unknown>): Promi
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
 }
 
+type Verdict = "go" | "stop" | "wait";
+const verdict = (u: Until, body: unknown): Verdict =>
+  Object.entries(u.go_when).every(([f, vs]) => vs.includes(String(pick(body, f))))
+    ? "go"
+    : Object.entries(u.stop_when).some(([f, vs]) => vs.includes(String(pick(body, f))))
+      ? "stop"
+      : "wait";
+
+interface ReplayOptions {
+  /** Bodies sent instead of the file's, by step id (e.g. a person who rejects). */
+  readonly bodies?: Record<string, unknown>;
+  /** The wait may end in a stop: the steps after it are then not run. */
+  readonly mayStop?: boolean;
+}
+
 /** Runs the file's steps in order; the person's steps run while the step they wait on polls. */
-async function replay(base: string, inputs: Record<string, string>) {
+async function replay(base: string, inputs: Record<string, string>, opts: ReplayOptions = {}) {
   const vars: Record<string, unknown> = { ...inputs };
   const seen: { id: string; status: number }[] = [];
   const keep = (s: Step, a: Answer) => {
@@ -248,13 +316,15 @@ async function replay(base: string, inputs: Record<string, string>) {
     }
   };
   const run = async (s: Step) => {
-    const a = await send(base, s, vars);
+    const body = opts.bodies?.[s.id];
+    const a = await send(base, body === undefined ? s : { ...s, body }, vars);
     seen.push({ id: s.id, status: a.status });
     expect(a.status, `${s.id}: ${JSON.stringify(a.body)}`).toBeGreaterThanOrEqual(200);
     expect(a.status, `${s.id}: ${JSON.stringify(a.body)}`).toBeLessThan(300);
     keep(s, a);
     return a;
   };
+  let ended: Verdict = "go";
   for (const s of wf.steps) {
     if (s.actor === "human" || s.method === undefined) continue;
     if (s.until === undefined) {
@@ -262,16 +332,18 @@ async function replay(base: string, inputs: Record<string, string>) {
       continue;
     }
     let reached = false;
-    for (let poll = 1; poll <= s.until.max_polls && !reached; poll += 1) {
+    for (let poll = 1; poll <= s.until.max_polls && ended !== "stop" && !reached; poll += 1) {
       const a = await run(s);
-      reached = pick(a.body, s.until.field) === s.until.equals;
+      ended = verdict(s.until, a.body);
+      reached = ended === "go";
       // the person decides while the agent waits (with a human key, never the agent's)
-      if (!reached && poll === 1)
+      if (ended === "wait" && poll === 1)
         for (const h of wf.steps.filter((x) => x.during === s.id)) await run(h);
     }
-    expect(reached, `${s.id}: ${s.until.field} = ${s.until.equals}`).toBe(true);
+    if (opts.mayStop === true && ended === "stop") break;
+    expect(reached, `${s.id}: ${JSON.stringify(s.until.go_when)}`).toBe(true);
   }
-  return { vars, seen };
+  return { vars, seen, ended };
 }
 
 let mock: MockLevyrail;
@@ -296,11 +368,6 @@ const inputsFor = (agent: number): Record<string, string> => ({
   provider_request_id: `req_${randomUUID()}`,
   expires_at: new Date(Date.now() + 86_400_000).toISOString(),
 });
-const step = (id: string) => {
-  const s = wf.steps.find((x) => x.id === id);
-  if (s === undefined) throw new Error(`no step ${id}`);
-  return s;
-};
 
 describe("(b) the steps of the file, replayed against the mock", () => {
   it("runs the six steps with an agent key, the decision with a human key, and ends with a receipt", async () => {
@@ -359,6 +426,62 @@ describe("(b) the steps of the file, replayed against the mock", () => {
     expect(other.status).toBe(409);
     expect(other.body.code).toBe("idempotency_key_mismatch");
   });
+
+  it("a second pass of the wait after the token stops: steps 3 to 6 cannot run twice", async () => {
+    const wait = step("wait_for_approval");
+    const until = wait.until as Until;
+    const inputs = inputsFor(1);
+    const vars: Record<string, unknown> = { ...inputs };
+    const p = await send(url, step("propose"), vars);
+    vars.action_id = p.body.action_id;
+    vars.snapshot_hash = p.body.snapshot_hash;
+    expect(verdict(until, (await send(url, wait, vars)).body)).toBe("wait");
+    await send(url, step("approve"), vars);
+    expect(verdict(until, (await send(url, wait, vars)).body)).toBe("go");
+    const t = await send(url, step("execution_token"), vars);
+    expect(t.status).toBe(201);
+    // a loop's next pass reads AUTHORIZED still, but the execution has started: stop
+    const again = await send(url, wait, vars);
+    expect((again.body.status as Record<string, string>).authorization).toBe("AUTHORIZED");
+    expect(verdict(until, again.body)).toBe("stop");
+    vars.execution_token = t.body.execution_token;
+    expect((await send(url, step("report_result"), vars)).status).toBe(201);
+    expect(verdict(until, (await send(url, wait, vars)).body)).toBe("stop");
+  });
+
+  it("a person who rejects stops the wait, and no token is asked for", async () => {
+    const { vars, seen, ended } = await replay(url, inputsFor(1), {
+      bodies: { approve: { decision: "reject", snapshot_hash: "{{snapshot_hash}}" } },
+      mayStop: true,
+    });
+    expect(ended).toBe("stop");
+    expect(seen.map((s) => s.id)).toEqual([
+      "propose",
+      "wait_for_approval",
+      "approve",
+      "wait_for_approval",
+    ]);
+    expect(vars.authorization).toBe("REJECTED");
+  });
+
+  it("takes the unknown-cost body of step 5 and leaves the cost pending, never 0", async () => {
+    const alt = (step("report_result").alternatives ?? []).find((a) =>
+      JSON.stringify(a.body).includes('"state":"unknown"'),
+    );
+    const { vars } = await replay(
+      url,
+      { ...inputsFor(1), outcome: "unknown" },
+      {
+        bodies: { report_result: alt?.body },
+      },
+    );
+    const receipt = vars.receipt as {
+      execution: { status: string };
+      cost: { total: { state: string } };
+    };
+    expect(receipt.execution.status).toBe("UNKNOWN");
+    expect(receipt.cost.total.state).toBe("pending");
+  });
 });
 
 // ------------------------------------------------------------------------------------ READMEs
@@ -391,6 +514,75 @@ describe.each(Object.entries(READMES))("(c) the %s README", (tool, file) => {
     for (const s of sentences)
       if (/official|certified|supports every/i.test(s))
         expect(s, s).toMatch(/\b(not|no|never|nor)\b/i);
+  });
+
+  /** The README's text under "## Step n", up to the next heading of that level. */
+  const section = (n: number) =>
+    md.split(/^## /m).find((part) => part.startsWith(`Step ${String(n)}:`)) ?? "";
+  const sentences = md.split(/(?<=[.!?])\s+|\n\s*\n/);
+
+  it("shows each step's body exactly as the file has it, and only those (header, field, money)", () => {
+    const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)].map(
+      (m) => JSON.parse(m[1] ?? "") as unknown,
+    );
+    const bodies = agentCalls.flatMap((s) =>
+      s.body === undefined ? [] : [s.body, ...(s.alternatives ?? []).map((a) => a.body)],
+    );
+    for (const b of blocks) expect(bodies, JSON.stringify(b)).toContainEqual(b);
+    for (const b of bodies) expect(blocks, JSON.stringify(b)).toContainEqual(b);
+    // no `amount_micros: 250000`, quoted or not, outside a body either
+    expect(md).not.toMatch(/"?[a-z_]*micros"?\s*:\s*[0-9]/);
+  });
+
+  it("sends the file's Idempotency-Key in each keyed step and nowhere else", () => {
+    const keys = new Set(calls.flatMap((s) => s.headers?.["Idempotency-Key"] ?? []));
+    for (const m of md.matchAll(/Idempotency-Key: ([^`\n,]+)/g)) expect(keys, m[0]).toContain(m[1]);
+    for (const s of agentCalls) {
+      const part = section(s.step ?? 0);
+      expect(part, `a section for step ${String(s.step)}`).not.toBe("");
+      expect(part, s.id).toContain(`Authorization: ${s.headers?.Authorization ?? ""}`);
+      const key = s.headers?.["Idempotency-Key"];
+      if (key === undefined) expect(part, s.id).not.toContain("Idempotency-Key");
+      else expect(part, s.id).toContain(`Idempotency-Key: ${key}`);
+    }
+  });
+
+  it("sets nothing about the tenant, and never approves with the agent's key", () => {
+    expect(md).not.toMatch(/org_id|client_id|agent_id|tenant_id/);
+    for (const s of sentences)
+      if (/approv|decision|decide/i.test(s) && s.includes("{{agent_key}}"))
+        expect(s, s).toMatch(/\b(not|no|never)\b/i);
+  });
+
+  it("goes on from the wait only on AUTHORIZED and NOT_STARTED, once, and names every stop", () => {
+    const until = step("wait_for_approval").until as Until;
+    for (const [field, values] of Object.entries({ ...until.go_when, ...until.stop_when })) {
+      expect(md, field).toContain(`\`${field}\``);
+      for (const v of values) expect(md, `${field} ${v}`).toContain(`\`${v}\``);
+    }
+    expect(md).toMatch(/never put\s+step\s+4\s+inside\s+a\s+loop/i);
+    // the go condition is one statement with both fields, not two facts far apart
+    const go = Object.entries(until.go_when)
+      .map(([field, values]) => `\`${field}\` is ${values.map((v) => `\`${v}\``).join(" or ")}`)
+      .join(" **and** ");
+    expect(md.replace(/\s+/g, " ")).toContain(`only when ${go}`);
+    expect(md).toMatch(/at most 20/i);
+  });
+
+  it("says what to send when the cost is not known", () => {
+    expect(md).toMatch(/never[^.]*`"items": \[\]`/i);
+  });
+
+  it("keeps run_id per business event: a new run_id is a second proposal", () => {
+    expect(md).not.toMatch(/`uuid`/);
+    expect(md).toMatch(/run_id[^.]*trigger/i);
+    expect(md).toMatch(/second proposal/i);
+    expect(md).toMatch(/same `run_id`/i);
+  });
+
+  it("retries a keyed call only after a timeout, a 5xx or a 429, never another 4xx", () => {
+    expect(md).toMatch(/timeout[^.]*5xx[^.]*429/i);
+    expect(md).toMatch(/other 4xx/i);
   });
 
   it("holds no key: only the {{agent_key}} placeholder", () => {

@@ -96,12 +96,18 @@
       "headers": { "Authorization": "Bearer {{agent_key}}" },
       "keep": { "authorization": "status.authorization" },
       "until": {
-        "field": "status.authorization",
-        "equals": "AUTHORIZED",
+        "go_when": {
+          "status.authorization": ["AUTHORIZED"],
+          "status.execution": ["NOT_STARTED"]
+        },
+        "stop_when": {
+          "status.authorization": ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"],
+          "status.execution": ["QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]
+        },
         "max_polls": 20,
         "seconds_between": 60
       },
-      "note": "A read: it may be repeated. Stop when status.authorization is AUTHORIZED; stop for good on REJECTED, EXPIRED, CANCELLED or DENIED, or when the polls run out."
+      "note": "A read: it may be repeated. Go on once, when authorization is AUTHORIZED and execution is NOT_STARTED. After the token is issued the execution is no longer NOT_STARTED, so a second pass stops: steps 3 to 6 (and the work of step 4) must never run twice. Stop for good on a final authorization state, a started execution, or when the polls run out."
     },
     {
       "id": "approve",
@@ -168,7 +174,17 @@
           ]
         }
       },
-      "keep": { "execution_status": "execution_status" }
+      "keep": { "execution_status": "execution_status" },
+      "alternatives": [
+        {
+          "when": "The cost is not known (no provider request id, or no amount): send cost state unknown. Never an empty items list and never an invented provider_request_id.",
+          "body": {
+            "execution_token": "{{execution_token}}",
+            "outcome": "{{outcome}}",
+            "cost": { "state": "unknown" }
+          }
+        }
+      ]
     },
     {
       "id": "receipt",
