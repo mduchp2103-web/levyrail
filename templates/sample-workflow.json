@@ -1,0 +1,202 @@
+{
+  "$schema": "./sample-workflow.schema.json",
+  "name": "levyrail-sample-workflow",
+  "description": "The six calls of docs/integrations/quickstart.md, for the Make and Zapier templates. Replayed against the mock of tests/contract/mock; not tested inside any tool. The contract is docs/api-spec-v1.md and apps/api/openapi.json.",
+  "inputs": {
+    "base_url": {
+      "description": "The API root without /v1, e.g. https://api.levyrail.com.",
+      "example": "https://api.levyrail.com"
+    },
+    "agent_key": {
+      "description": "The agent's API key. Kept in the tool's connection or secret store, never in the template or a run's saved data.",
+      "secret": true
+    },
+    "human_key": {
+      "description": "The approver's key. Used by a person in the dashboard, never by the template.",
+      "secret": true
+    },
+    "run_id": {
+      "description": "One UUID made once at the start of a run and kept for the whole run; each keyed call adds its own suffix, so a resend of the same call sends the same Idempotency-Key."
+    },
+    "summary": {
+      "description": "What the action does, in words a person can approve.",
+      "example": "Create order 1234 for ACME"
+    },
+    "target_method": { "description": "The HTTP method of the work.", "example": "POST" },
+    "target_url": {
+      "description": "Where the work goes.",
+      "example": "https://api.example.com/v1/orders"
+    },
+    "amount_micros": {
+      "description": "The estimate in micro-units, as text (\"250000\" is 0.25). Never a number.",
+      "example": "250000"
+    },
+    "currency": { "description": "ISO 4217 code of the estimate.", "example": "USD" },
+    "expires_at": {
+      "description": "End of the approval offer: an RFC 3339 UTC time after now and at most 7 days away.",
+      "example": "2026-12-04T12:00:00Z"
+    },
+    "outcome": {
+      "description": "succeeded, failed (it was not applied) or unknown (you do not know: never redo the work).",
+      "example": "succeeded"
+    },
+    "provider_id": {
+      "description": "Who charged for the work, lower case.",
+      "example": "stripe"
+    },
+    "provider_request_id": {
+      "description": "The provider's own request id; a cost is counted once per id.",
+      "example": "req_8Zk2"
+    },
+    "cost_amount_micros": {
+      "description": "What the work cost, in micro-units, as text. Never a number.",
+      "example": "8341"
+    }
+  },
+  "steps": [
+    {
+      "id": "propose",
+      "step": 1,
+      "actor": "agent",
+      "automate": true,
+      "title": "Propose the action",
+      "method": "POST",
+      "path": "/v1/actions",
+      "headers": {
+        "Authorization": "Bearer {{agent_key}}",
+        "Idempotency-Key": "\"{{run_id}}-propose\"",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "type": "http.request",
+        "payload": {
+          "method": "{{target_method}}",
+          "url": "{{target_url}}",
+          "summary": "{{summary}}"
+        },
+        "estimate": { "amount_micros": "{{amount_micros}}", "currency": "{{currency}}" },
+        "expires_at": "{{expires_at}}"
+      },
+      "keep": {
+        "action_id": "action_id",
+        "snapshot_hash": "snapshot_hash",
+        "decision": "policy.decision"
+      },
+      "note": "201 is a new action, 200 the same one again (same key, same body). decision ALLOW: go on; REQUIRE_APPROVAL: wait (step 2); DENY: stop, read the receipt."
+    },
+    {
+      "id": "wait_for_approval",
+      "step": 2,
+      "actor": "agent",
+      "automate": true,
+      "title": "Wait for a person's approval",
+      "method": "GET",
+      "path": "/v1/actions/{id}",
+      "path_params": { "id": "action_id" },
+      "headers": { "Authorization": "Bearer {{agent_key}}" },
+      "keep": { "authorization": "status.authorization" },
+      "until": {
+        "go_when": {
+          "status.authorization": ["AUTHORIZED"],
+          "status.execution": ["NOT_STARTED"]
+        },
+        "stop_when": {
+          "status.authorization": ["DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"],
+          "status.execution": ["QUEUED", "DISPATCHING", "SUCCEEDED", "FAILED", "UNKNOWN"]
+        },
+        "max_polls": 20,
+        "seconds_between": 60
+      },
+      "note": "A read: it may be repeated. Go on once, when authorization is AUTHORIZED and execution is NOT_STARTED. After the token is issued the execution is no longer NOT_STARTED, so a second pass stops: steps 3 to 6 (and the work of step 4) must never run twice. Stop for good on a final authorization state, a started execution, or when the polls run out."
+    },
+    {
+      "id": "approve",
+      "actor": "human",
+      "automate": false,
+      "during": "wait_for_approval",
+      "title": "A person approves the exact snapshot (dashboard)",
+      "method": "POST",
+      "path": "/v1/approvals/{action_id}/decision",
+      "path_params": { "action_id": "action_id" },
+      "headers": { "Authorization": "Bearer {{human_key}}", "Content-Type": "application/json" },
+      "body": { "decision": "approve", "snapshot_hash": "{{snapshot_hash}}" },
+      "note": "Not a template step: a person decides, with their own key or session, never the agent's key. Listed so the replay can run end to end."
+    },
+    {
+      "id": "execution_token",
+      "step": 3,
+      "actor": "agent",
+      "automate": true,
+      "title": "Ask for the one-time execution token",
+      "method": "POST",
+      "path": "/v1/actions/{id}/execution-token",
+      "path_params": { "id": "action_id" },
+      "headers": {
+        "Authorization": "Bearer {{agent_key}}",
+        "Idempotency-Key": "\"{{run_id}}-token\""
+      },
+      "keep": { "execution_token": "execution_token", "token_expires_at": "expires_at" },
+      "note": "The token is a secret for one report: do not log or store it in a run's history."
+    },
+    {
+      "id": "work",
+      "step": 4,
+      "actor": "agent",
+      "automate": true,
+      "title": "Do the work yourself",
+      "note": "A placeholder: the template does not do the work for you. If you do not know whether it worked, do not repeat it; report outcome unknown."
+    },
+    {
+      "id": "report_result",
+      "step": 5,
+      "actor": "agent",
+      "automate": true,
+      "title": "Report the result",
+      "method": "POST",
+      "path": "/v1/actions/{id}/result",
+      "path_params": { "id": "action_id" },
+      "headers": {
+        "Authorization": "Bearer {{agent_key}}",
+        "Idempotency-Key": "\"{{run_id}}-result\"",
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "execution_token": "{{execution_token}}",
+        "outcome": "{{outcome}}",
+        "cost": {
+          "state": "reported",
+          "items": [
+            {
+              "provider_id": "{{provider_id}}",
+              "provider_request_id": "{{provider_request_id}}",
+              "amount_micros": "{{cost_amount_micros}}"
+            }
+          ]
+        }
+      },
+      "keep": { "execution_status": "execution_status" },
+      "alternatives": [
+        {
+          "when": "The cost is not known (no provider request id, or no amount): send cost state unknown. Never an empty items list and never an invented provider_request_id.",
+          "body": {
+            "execution_token": "{{execution_token}}",
+            "outcome": "{{outcome}}",
+            "cost": { "state": "unknown" }
+          }
+        }
+      ]
+    },
+    {
+      "id": "receipt",
+      "step": 6,
+      "actor": "agent",
+      "automate": true,
+      "title": "Read the receipt",
+      "method": "GET",
+      "path": "/v1/actions/{id}/receipt",
+      "path_params": { "id": "action_id" },
+      "headers": { "Authorization": "Bearer {{agent_key}}" },
+      "keep": { "receipt": "$" }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import { createFakeAccountApi } from "../src/fake-account.js";
 import type { ActionStatus } from "../src/levyrail-api.js";
@@ -50,6 +50,11 @@ type Setup = ReturnType<typeof setup>;
 const page = (s: Setup, api: Setup["api"] = s.api, userId = USER_A) => (
   <Onboarding api={api} userId={userId} workspace="Sample workspace" now={s.now} pollMs={5} />
 );
+/** Moves the fake clock inside `act`, so React applies the updates the timers cause. */
+const tick = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 const clock = () => screen.getByTestId("clock").textContent;
 const waitingShown = () => screen.findByText("Waiting for your first action…");
 const createKey = () => {
@@ -156,7 +161,7 @@ describe("onboarding: the sample script (api-spec §1.6, §4.1–§4.3)", () => 
     expect(script).toContain("/v1/actions/$ACTION_ID/execution-token");
     expect(script).toContain("/v1/actions/$ACTION_ID/result");
     expect(script).toContain('\\"execution_token\\":\\"$EXECUTION_TOKEN\\"');
-    expect(script).toContain('\\"cost\\":{\\"state\\":\\"reported\\",\\"items\\":[]}');
+    expect(script).toContain('\\"cost\\":{\\"state\\":\\"unknown\\"}');
     expect(script.match(/Idempotency-Key: "(token|result)-[0-9a-f-]{36}"/g)).toHaveLength(2);
   });
 });
@@ -257,20 +262,28 @@ describe("onboarding: the clock and the first action (BETA_SCOPE §1.4)", () => 
   });
 
   it("a tab that is not shown asks nothing, and looks again when it is shown", async () => {
-    const s = setup();
-    render(page(s));
-    await waitingShown();
-    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    // Fake timers: the waits are the clock's, not real sleeps (same durations as before).
+    vi.useFakeTimers();
     try {
-      await new Promise((r) => setTimeout(r, 30)); // a request already sent may still land
-      const asked = s.polls.length;
-      s.state.actions = [OWN];
-      await new Promise((r) => setTimeout(r, 60));
-      expect(s.polls).toHaveLength(asked);
-      expect(screen.queryByRole("link", { name: "Review and approve it" })).toBeNull();
+      const s = setup();
+      render(page(s));
+      await tick(20);
+      expect(screen.getByText("Waiting for your first action…")).toBeTruthy();
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      try {
+        await tick(30); // a request already sent may still land
+        const asked = s.polls.length;
+        s.state.actions = [OWN];
+        await tick(60);
+        expect(s.polls).toHaveLength(asked);
+        expect(screen.queryByRole("link", { name: "Review and approve it" })).toBeNull();
+      } finally {
+        Reflect.deleteProperty(document, "visibilityState");
+      }
+      await tick(20);
+      expect(screen.getByRole("link", { name: "Review and approve it" })).toBeTruthy();
     } finally {
-      Reflect.deleteProperty(document, "visibilityState");
+      vi.useRealTimers();
     }
-    await screen.findByRole("link", { name: "Review and approve it" });
   });
 });

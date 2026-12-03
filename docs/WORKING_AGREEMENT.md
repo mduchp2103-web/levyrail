@@ -186,7 +186,7 @@ Mục tiêu: không để một lỗi nào lọt vào `main`.
 
 **R4. Không mất finding nào.** Mọi finding, kể cả should-fix, sửa trong PR trước khi merge. Chỉ hoãn khi reviewer ghi rõ `defer to issue #N`; issue đó gắn ID ticket và phải đóng trước khi ticket xong. Finding đụng một trong 16 luật cứng luôn là blocking.
 
-**R5. Sổ lỗi lọt** (`docs/escapes.md`, C4 giữ). Mọi lỗi phát hiện **sau** khi merge (smoke, review sau, test sau, e2e, load, founder báo) được ghi: ngày, PR gốc, nguyên nhân, test mới, mục mới thêm vào checklist. Phiên tìm ra lỗi mở issue; C4 ghi sổ và thêm mục checklist.
+**R5. Sổ lỗi lọt** (`docs/escapes.md` + một file mỗi mục trong `docs/escapes/`, C4 giữ). Mọi lỗi phát hiện **sau** khi merge (smoke, review sau, test sau, e2e, load, founder báo) được ghi: ngày, PR gốc, nguyên nhân, test mới, mục mới thêm vào checklist. Phiên tìm ra lỗi mở issue; C4 ghi sổ và thêm mục checklist.
 
 **R6. Giữ độc lập của test.** Khi review PR lõi, C4 ghi mục **"Adversarial cases"** (kịch bản + kết quả mong đợi, bằng chữ) và tự biến từng mục thành test trong `tests/critical` ở PR sau. Test cho tính năng chưa có là `it.todo` kèm tham chiếu ADR, chuyển thành test thật khi PR tương ứng merge.
 
