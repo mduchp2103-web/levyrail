@@ -16,6 +16,7 @@ import {
 } from "./auth/rate-limit.js";
 import {
   ambiguousCredentials,
+  accountLocked,
   csrfFailed,
   csrfOk,
   readSession,
@@ -118,6 +119,9 @@ export function requireScopeFor(
         if (e instanceof ApiKeyError) return bearerUnauthorized(c);
         throw e;
       }
+      // The org is locked by the operator (ADR-005 §2.4): authentication itself fails, for
+      // every key, on every route, before the per-credential limit, the scope and the route.
+      if (principal.locked !== undefined) return accountLocked();
       bucket = `key:${principal.keyId}`;
     }
 
