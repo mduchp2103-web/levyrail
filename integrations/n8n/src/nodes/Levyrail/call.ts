@@ -105,22 +105,23 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
   // same run of the same execution, so the same item gets the same key and the API answers with
   // the stored reply instead of making a second action (hard rule 5). A different request, item,
   // run or execution is a different key. Made here so an error can name it.
-  const newKey = (request: unknown): string => {
+  /** `seed` is what the API compares for a replay: no more (spec 4.1: not `expires_at`; 4.2: not the body). */
+  const newKey = (seed: unknown): string => {
     const given = text(p("idempotencyKey"), "idempotencyKey");
     let key = given;
     if (given === "") {
       const execution = ctx.getExecutionId();
       if (typeof execution !== "string" || execution === "")
         throw new ParameterError("n8n gave no execution id: set the Idempotency Key");
-      const seed = JSON.stringify([
+      const material = JSON.stringify([
         execution,
         ctx.getNode().id,
         ctx.evaluateExpression("{{ $runIndex }}", i),
         i,
         operation,
-        request,
+        seed,
       ]);
-      key = `n8n-${createHash("sha256").update(seed).digest("hex").slice(0, 48)}`;
+      key = `n8n-${createHash("sha256").update(material).digest("hex").slice(0, 48)}`;
     }
     if (!KEY_TEXT.test(key))
       throw new ParameterError("idempotencyKey must be 1 to 255 printable ASCII characters");
@@ -137,7 +138,8 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         },
         expires_at: text(p("expiresAt"), "expiresAt"),
       } as ProposeBody;
-      const key = newKey(body);
+      // expires_at is left out: an expression like now + 1 day changes on every retry
+      const key = newKey({ type: body.type, payload: body.payload, estimate: body.estimate });
       return { key, run: () => client.actions.propose(body, { idempotencyKey: key }) };
     }
     case "get": {
@@ -166,7 +168,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
       const ttl = p("ttlSeconds");
       if (typeof ttl !== "number") throw new ParameterError("ttlSeconds must be a number");
       const body = ttl === 0 ? undefined : { ttl_seconds: ttl };
-      const key = newKey([actionId, body]);
+      const key = newKey(actionId); // the server keeps no fingerprint of this body (spec 4.2)
       return {
         key,
         run: () => client.actions.issueExecutionToken(actionId, body, { idempotencyKey: key }),
@@ -193,7 +195,7 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         ...(external === "" ? {} : { external_action_id: external }),
         cost,
       } as ResultBody;
-      const key = newKey([actionId, body]);
+      const key = newKey(actionId); // the server keeps no fingerprint of this body (spec 4.2)
       return {
         key,
         run: () => client.actions.reportResult(actionId, body, { idempotencyKey: key }),

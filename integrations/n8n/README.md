@@ -52,7 +52,8 @@ key (for example because it was typed into a payload), that text is replaced wit
   the SDK with the **same** `Idempotency-Key` and body, after a network error, a timeout or an
   answer with `retryable: true` (spec §1.6–§1.8). The API answers a resend with the stored reply.
 - Without an Idempotency Key parameter, the node **derives the key** from n8n's execution ID, the
-  node, its run index, the item's position and the request itself. So n8n's **Retry On Fail**
+  node, its run index, the item's position and the request itself (for a proposal without its
+  expiry, for a token without its TTL: the API compares neither on a replay). So n8n's **Retry On Fail**
   (which runs the node again in the same run, items already done included) sends the same key and
   body, and the API answers with the stored reply: no second action. A different request, item, loop
   turn or execution is a different key. **Re-running a failed execution** in n8n is a new execution:

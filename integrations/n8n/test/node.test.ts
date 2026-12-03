@@ -514,6 +514,38 @@ describe("(f) review of the node by an independent reader", () => {
     expect(mock.actions.size - before).toBe(2);
   });
 
+  it("Retry On Fail re-evaluates expiresAt (an expression like now + 1 day): the same key, one action", async () => {
+    const before = mock.actions.size;
+    const from = mock.requests.length;
+    const same = { baseUrl, apiKey: AGENT, executionId: "exec-expiry" };
+    const first = await runNode({
+      ...same,
+      items: [propose("expiry", { expiresAt: expiresAt() })],
+    });
+    const later = new Date(Date.now() + 2 * 86_400_000).toISOString().replace(/\.\d+Z$/, "Z");
+    const again = await runNode({ ...same, items: [propose("expiry", { expiresAt: later })] });
+    const keys = sent(from).flatMap((r) => r.headers["idempotency-key"] ?? []);
+    expect(new Set(keys).size).toBe(1); // spec 4.1: expires_at is not in the fingerprint
+    expect(mock.actions.size - before).toBe(1);
+    expect(again).toEqual(first); // the stored reply, the original expiry
+  });
+
+  it("Retry On Fail with another ttlSeconds: the same key, so the same token (spec 4.2)", async () => {
+    const id = await approved("ttl");
+    const from = mock.requests.length;
+    const same = { baseUrl, apiKey: AGENT, executionId: "exec-ttl" };
+    await runNode({
+      ...same,
+      items: [{ operation: "issueExecutionToken", actionId: id, ttlSeconds: 120 }],
+    });
+    await runNode({
+      ...same,
+      items: [{ operation: "issueExecutionToken", actionId: id, ttlSeconds: 90 }],
+    });
+    const keys = sent(from).flatMap((r) => r.headers["idempotency-key"] ?? []);
+    expect(new Set(keys).size).toBe(1);
+  });
+
   it("a different body in the same execution is a different key, not a replay of the old one", async () => {
     const from = mock.requests.length;
     const same = { baseUrl, apiKey: AGENT, executionId: "exec-body" };
