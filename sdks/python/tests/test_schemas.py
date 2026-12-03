@@ -84,3 +84,19 @@ def test_the_generator_refuses_a_type_it_does_not_know_so_no_float_hides_as_any(
         g.type_of(schema, ["X"])
     with pytest.raises(ValueError):
         g.type_of({"type": "object", "properties": {"amount": schema}}, ["Y"])
+
+
+def test_a_required_query_parameter_is_a_required_member() -> None:
+    op = {
+        "operationId": "listThings",
+        "parameters": [
+            {"name": "org", "in": "query", "required": True, "schema": {"type": "string"}},
+            {"name": "limit", "in": "query", "schema": {"type": "integer"}},
+        ],
+    }
+    out = load_generator().Generator({}).run({"paths": {"/things": {"get": op}}})
+    namespace: dict[str, object] = {}
+    exec(out, namespace)  # noqa: S102
+    query = namespace["ListThingsQuery"]
+    assert query.__required_keys__ == {"org"}  # type: ignore[attr-defined]
+    assert query.__optional_keys__ == {"limit"}  # type: ignore[attr-defined]
