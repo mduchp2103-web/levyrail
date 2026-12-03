@@ -1,6 +1,6 @@
-# Levyrail beta scope (v2)
+# Levyrail beta scope (v3)
 
-Decided by the founder on 2026-11-28/29 (Brief 34). Replaces v1 (Brief 20, 2026-11-24). This
+Decided by the founder on 2026-11-28/29 (Brief 34); schedule (§2) and ownership note (§3) replaced by Brief 40 (2026-12-03, issue #278 comment 7390521569). Replaces v1 (Brief 20, 2026-11-24). This
 file is the reference for scope and dates; where it differs from the blueprint
 (docs/LEVYRAIL_FINAL_VI.md) on scope, this file wins. The blueprint and the ADRs still define
 the action-control contracts, and the 16 hard rules of CLAUDE.md are unchanged.
@@ -9,7 +9,7 @@ the action-control contracts, and the 16 hard rules of CLAUDE.md are unchanged.
 
 1. **What Levyrail is.** The action and cost control layer for AI agents: policy → budget hold →
    approval → execution → verification → cost settlement → receipt, joined by one `action_id`.
-2. **Open beta on 22–24 December 2026, self sign-up, for everyone.**
+2. **Open beta, self sign-up, for everyone.** Dates: §2 (Brief 40). Whether a closed beta runs on 22 December is the founder's open decision.
 3. **Customers get delegated mode only.** The customer's agent executes the action itself.
    Levyrail holds no customer funds, holds no customer passwords or tokens, and makes no model
    calls on a customer's behalf. Managed mode (Levyrail executes, e.g. WordPress publishing) is
@@ -47,15 +47,20 @@ official Make and Zapier apps · an MCP proxy.
 
 `tests/critical/**` (C4) holds the tests for these four; it runs on every PR.
 
-## 2. Schedule
+## 2. Schedule (v3, Brief 40 §6)
 
-| Dates           | Milestone                                                                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 30 Nov – 5 Dec  | ADR-005, ADR-006, ADR-007, ADR-008 merged (docs)                                                                                                          |
-| 7 – 8 Dec       | **API contract frozen** (OpenAPI + `docs/api-spec-v1.md`). After 8 Dec only new endpoints or optional fields are added; a change of meaning goes to `/v2` |
-| 8 – 17 Dec      | Core and platform code complete; SDKs, MCP server, n8n node and templates run against the local stack. `tests/critical` has no `it.todo` left on 17 Dec   |
-| 18 – 21 Dec     | Integration, staging deploy on Render, abuse protection, load test, the EuroVN workflow run for real. End-to-end and load tests pass on staging by 21 Dec |
-| **22 – 24 Dec** | **Open beta**                                                                                                                                             |
+| Dates           | Milestone                                                                                                                                                                                                                                                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Until 17 Dec    | Core complete: LEV-012 slices S4–S7, route A5 (delegated actions, execution token, result, resolution, `GET /v1/budget`), LEV-013 verifiers, LEV-004 cost. API contract frozen 7–8 Dec (OpenAPI + `docs/api-spec-v1.md`; after that only new endpoints or optional fields, a change of meaning goes to `/v2`). `tests/critical` has no `it.todo` left on 17 Dec |
+| 18 – 21 Dec     | Staging e2e and load test (k6) on Render; feature work starts in parallel. End-to-end and load pass on staging by 21 Dec                                                                                                                                                                                                                                        |
+| 18 Dec – 18 Jan | **Seven debut features**: (1) connectors Shopify, Notion, Stripe refund, Gmail, Slack; (2) approval over Telegram and Slack; (3) white-label report; (4) anomaly alert and automatic kill switch; (5) sandbox / replay; (6) x402 wallet spending limit; (7) VAT receipt level 1                                                                                 |
+| 19 – 24 Jan     | One audit by Fable of everything merged before review                                                                                                                                                                                                                                                                                                           |
+| 25 – 28 Jan     | Fixes and landing page                                                                                                                                                                                                                                                                                                                                          |
+| **~29 Jan**     | **Debut**                                                                                                                                                                                                                                                                                                                                                       |
+
+Cut-off **10 Jan** (proposal, waiting for the founder): a debut feature that has not started by that date moves to after the debut.
+
+Schedule through Brief 34 (30 Nov – 24 Dec, open beta 22–24 Dec) is superseded by the table above.
 
 ## 3. Tickets
 
@@ -64,6 +69,8 @@ Connect, C4 Reviewer; from 30/11, Brief 34d: C5 Web, C6 Reviewer 2, C7 Deploy). 
 of that file. Owner column below as of 29/11; since 34d new work in `apps/web` goes to C5
 (LEV-005 dashboard, LEV-010 pages), render.yaml/deploy/infra to C7 (LEV-005 deploy), and the
 end-to-end part of LEV-018 to C6.
+
+**Since Brief 40 (3 Dec):** C1 Core (critical path only: LEV-012, LEV-013, LEV-004), C2 Platform + Web (auth, CI, infra, staging, runbook and all of `apps/web`, taking C5's and C7's areas), C3 Connect (also route A5 on each C1 slice), C4 Reviewer (the `core` gate for C1, C2 and C3; `tests/critical`). C5 and C6 have stopped. In the Owner column below read C5, C7 as C2 and C6 as C4.
 Old IDs are kept where they still fit. LEV-012 to LEV-018 are new in v2 (IDs confirmed by the founder on 29/11); the exact split of
 ADR-006 to ADR-008 belongs to C1.
 
