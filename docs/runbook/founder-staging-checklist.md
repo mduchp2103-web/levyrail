@@ -1,6 +1,6 @@
 # Việc của founder trước khi deploy staging (khoảng 1 giờ, trên máy tính)
 
-Viết cho anh Đức, không cần biết code. Làm theo thứ tự A → E. Mỗi bước có ô để đánh dấu.
+Viết cho anh Đức, không cần biết code. Làm theo thứ tự A → F (F làm riêng, tối 7/12). Mỗi bước có ô để đánh dấu.
 Tên nút trên các trang web có thể khác đôi chút so với mô tả ở đây (họ đổi giao diện thường
 xuyên); ý của từng bước thì không đổi. Tắc ở đâu: chụp màn hình (che phần khoá bí mật) và hỏi
 ở issue #278.
@@ -200,7 +200,30 @@ Lúc này vài dịch vụ còn báo đỏ là **bình thường**: database ch�
 deploy theo đúng thứ tự (`docs/lev-005/runbook-staging.md` §2) C2 sẽ hướng dẫn từng nút bấm ở
 #278 sau khi anh báo xong file này.
 
-## F. Báo xong
+## F. npm và PyPI — chỗ đăng gói SDK (khoảng 20 phút, làm riêng, tối 7/12)
+
+Hai SDK (`@levyrail/sdk` cho TypeScript, `levyrail` cho Python) sẽ được đăng **trước beta mở
+22/12**. Việc đăng gói do C3 chuẩn bị; anh chỉ tạo **tài khoản và tổ chức** để tên gói thuộc về
+anh. Không cần xong trước khi deploy staging; làm tối 7/12 cùng đợt tạo tài khoản. Cùng ba luật
+về khoá bí mật ở đầu file.
+
+- [ ] **F1. npm.** Tạo tài khoản tại `npmjs.com` bằng email anh đọc hằng ngày. Bật xác thực hai
+      bước (_Account → Two-Factor Authentication_, chọn **Authorization and publishing**).
+- [ ] **F2. Tổ chức npm tên `levyrail`.** _Add Organization_ → tên **`levyrail`** → chọn gói
+      **Free** (gói miễn phí chỉ đăng được gói công khai, đúng ý ta). Tên này quyết định tên gói
+      `@levyrail/sdk`. Nếu tên đã có người giữ: dừng, ghi ở #278, đừng chọn tên khác.
+- [ ] **F3. PyPI.** Tạo tài khoản tại `pypi.org` (cùng email). Bật xác thực hai bước (ứng dụng
+      xác thực hoặc khoá cứng) và **lưu mã khôi phục** vào trình quản lý mật khẩu: PyPI không
+      cho đăng gói nếu không có hai bước.
+- [ ] **F4. Kiểm tên `levyrail` trên PyPI.** Mở `pypi.org/project/levyrail/`. Hiện "404 Not
+      Found" nghĩa là tên còn trống (đúng ý). Đã có gói của người khác: dừng, ghi ở #278.
+- [ ] **F5. Chưa tạo khoá đăng gói.** Khoá đăng (npm _granular access token_, PyPI _API token_
+      hoặc _trusted publisher_) sẽ tạo sau, khi C3 gửi bước đăng và anh duyệt workflow
+      `.github`. Lúc đó C3 hoặc C2 hướng dẫn từng nút bấm. **Không tạo sớm, không dán vào chat.**
+
+Cất tên đăng nhập và mã khôi phục vào mục `Levyrail staging` của trình quản lý mật khẩu (như D1).
+
+## G. Báo xong
 
 Viết một comment ở #278 với **đúng các mục sau, không kèm khoá nào**:
 
@@ -211,6 +234,7 @@ Viết một comment ở #278 với **đúng các mục sau, không kèm khoá n
 - Turnstile site key: … (công khai)
 - Resend mail.TENMIEN: Verified / đang chờ
 - Render: Blueprint đã tạo; địa chỉ API: https://…onrender.com; tổng tiền/tháng Render báo: …
+- npm org `levyrail` / PyPI (mục F, tối 7/12): đã tạo / chưa
 - Bước chưa làm được: …
 ```
 

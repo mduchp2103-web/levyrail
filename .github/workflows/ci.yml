@@ -185,7 +185,7 @@ jobs:
       - if: steps.scope.outputs.python == 'true'
         run: |
           if [ ! -d sdks/python ]; then echo "No Python SDK on this branch: nothing to check."; exit 0; fi
-          python -m pip install --disable-pip-version-check pytest==9.2.0 coverage==7.18.0 mypy==2.4.1 ruff==0.17.6
+          python -m pip install --disable-pip-version-check pytest==9.2.0 coverage==7.16.2 mypy==2.4.1 ruff==0.17.6
           cd sdks/python
           ruff check .
           ruff format --check .
