@@ -1465,7 +1465,11 @@ export const KILL_SWITCH_STATES = ["on", "off"] as const;
 export const KILL_SWITCH_ACTOR_KINDS = ["user", "operator"] as const;
 export const ACTION_EVENT_AXES = ["authorization", "execution", "verification"] as const;
 export const ACTOR_KINDS = ["agent", "user", "system"] as const;
-export const JOB_KINDS = ["dispatch", "reconcile", "verify"] as const;
+/**
+ * `token_expiry` (a delegated action's token ran out or was revoked with no report) and `expire`
+ * (an action passed its `expires_at` before a token was issued) arrive with LEV-012 S5 (0052).
+ */
+export const JOB_KINDS = ["dispatch", "reconcile", "verify", "token_expiry", "expire"] as const;
 export const JOB_STATUSES = ["queued", "claimed", "done", "cancelled"] as const;
 export const ATTEMPT_OUTCOMES = ["succeeded", "failed", "unknown"] as const;
 
@@ -2615,5 +2619,73 @@ export const costEntries = pgTable(
       "cost_entries_text",
       sql`btrim(${t.sourceRef}) <> '' AND (${t.level} IS NULL OR btrim(${t.level}) <> '')`,
     ),
+  ],
+);
+
+// LEV-012 S5 (ADR-007 §2.3–§2.4, docs/lev-012/spec.md §7): migration 0052.
+/** The longest life of an execution token, in seconds (ADR-007 §2.3). */
+export const EXECUTION_TOKEN_MAX_TTL_SECONDS = 600;
+/**
+ * The attempt record of a delegated execution: one row per action, ever. Written only by
+ * `issue_execution_token`; the runtime role reads its org's rows without `token_hash` and never
+ * inserts, updates or deletes. The token itself is never stored.
+ */
+export const executionTokens = pgTable(
+  "execution_tokens",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .unique()
+      .references(() => actions.id),
+    /** The approved snapshot the token is bound to: the action's, copied by the database. */
+    snapshotHash: text("snapshot_hash").notNull(),
+    reservationId: uuid("reservation_id")
+      .notNull()
+      .references(() => costReservations.id),
+    /** The agent key that asked for the token. */
+    apiKeyId: uuid("api_key_id")
+      .notNull()
+      .references(() => apiKeys.id),
+    kid: text("kid").notNull(),
+    /** sha256 of the token, hex. Not readable by the runtime role. */
+    tokenHash: text("token_hash").notNull().unique(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    issuedAt: tstz("issued_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    /** Set once by the result report that consumes the token (S7). */
+    redeemedAt: tstz("redeemed_at"),
+    /** Set once when a kill switch covering the token is turned on. */
+    revokedAt: tstz("revoked_at"),
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
+  },
+  (t) => [
+    check(
+      "execution_tokens_hashes",
+      sql`${t.snapshotHash} ~ '^[0-9a-f]{64}$' AND ${t.tokenHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check("execution_tokens_kid", sql`${t.kid} ~ '^[A-Za-z0-9_-]{1,64}$'`),
+    check(
+      "execution_tokens_idempotency_key",
+      sql`length(${t.idempotencyKey}) BETWEEN 1 AND 255 AND btrim(${t.idempotencyKey}) <> ''`,
+    ),
+    check(
+      "execution_tokens_lifetime",
+      sql`${t.expiresAt} = date_trunc('second', ${t.expiresAt}) AND ${t.expiresAt} > ${t.issuedAt}
+        AND ${t.expiresAt} <= ${t.issuedAt} + interval '600 seconds'`,
+    ),
+    check(
+      "execution_tokens_ends",
+      sql`(${t.redeemedAt} IS NULL OR ${t.redeemedAt} >= ${t.issuedAt})
+        AND (${t.revokedAt} IS NULL OR ${t.revokedAt} >= ${t.issuedAt})`,
+    ),
+    index("execution_tokens_org_live_idx")
+      .on(t.orgId, t.expiresAt)
+      .where(sql`${t.redeemedAt} IS NULL AND ${t.revokedAt} IS NULL`),
   ],
 );
