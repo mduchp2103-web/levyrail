@@ -545,3 +545,60 @@ service_unavailable` (`Retry-After: 3600`), no e-mail provider, human check, ori
      space, `.`, `_`, `-`, starting with a letter or digit, up to 63 characters; no label of the
      domain starts or ends with a hyphen, the last one is letters). The diagnostic names the
      variable, never the value. With sign-ups off neither is read.
+
+## 9. Amendment of 3/12/2026: a session tag on answers (issue #340)
+
+**Problem (C5, #340).** The session cookie is shared by every tab. Tab 1 shows tenant A; in tab 2
+the person signs in as tenant B. Until tab 1 learns of it, its requests carry B's cookie: B's
+data can be drawn under the heading "Client A", and a write is done as B. Nothing leaks on the
+server (the browser holds B's cookie), and the CSRF token does not help: the dashboard reads the
+CSRF cookie when it sends, so the token always fits the new session. The dashboard already asks
+`GET /v1/session` again on focus and on a message from another tab (#319, #320); a window stays.
+
+**Decision.** An additive change of the contract (allowed after the freeze, spec §1.9; C3
+answered so in #340).
+
+1. **Session tag.** `tag = base64url(HMAC-SHA256(LEVYRAIL_SESSION_SECRET, "tag:" + session id))`,
+   43 characters. The same for the whole life of one session, different between two sessions,
+   not the CSRF token (`"csrf:"`) and not reversible to the session id, the org or the user. It
+   carries no tenant id, so a proxy log or a cache holds nothing a second time (C3's preference).
+2. **On answers.** Every answer to a request whose session cookie named a **live** session
+   (active, or locked: §2.4) carries `Levyrail-Session: <tag>`, whatever the status (`200`, `403`,
+   `404`, `409`, `429`, …), on every route that takes a session. The answer of
+   `POST /v1/auth/magic-link/verify` that sets the cookies carries the tag of the **new**
+   session. Not on an answer to a request without a cookie, with an invalid cookie (`401`), or
+   with an API key: a key is not shared between tabs. `DELETE /v1/session` carries the tag of the
+   session it ended.
+3. **Reads (dashboard, C5).** The dashboard remembers the tag of the session it is showing (from
+   `GET /v1/session` or from verify). An answer with another tag, or with none where one is
+   expected on a `2xx`, is dropped and the session is asked again.
+4. **Writes.** A request **may** send `Levyrail-Expected-Session: <tag>`. When the header is
+   present on a request authenticated by a session and it is not that session's tag (compared in
+   constant time; a malformed value is a mismatch), the answer is `409 session_changed`
+   (`retryable: false`), nothing is written, and the answer carries the tag of the session that
+   was found. The check runs after the session is resolved and the lock answered, and before
+   CSRF, the per-credential limit, the scope and the route. With an API key the header is
+   ignored. The dashboard sends it on every request that is not `GET` or `HEAD`.
+   - Hard rule 2 holds: the tenant still comes from the credential only. The header can make a
+     request fail; it can never widen or redirect one.
+   - It is optional so that the contract change is additive: a client that does not send it
+     behaves as today. The dashboard is the client that needs it.
+5. **Not a secret, not a credential.** The tag proves nothing; it is sent by the server to the
+   holder of the cookie and compared. Responses with it are already `Cache-Control: no-store`.
+6. **Order of work.** C3: spec §6.1, the response header on every operation with
+   `x-levyrail-kind: session` (and on verify), the request header, problem code `session_changed`
+   (`packages/contracts`). C2: the session layer (`apps/api/src/auth/**`), after the code exists
+   in the contract. C5: the check in `apps/web/src/api.ts` with a two-tenant test.
+7. **Acceptance tests (C2).** Two tenants, two sessions in one cookie jar: (a) every session
+   route answers with the tag of the session that was used, also on a `403` and a `404`; (b) two
+   sessions of the same user have different tags; a key-authenticated answer has none; (c) a
+   write with A's tag while the cookie is B's → `409 session_changed`, no row written in A or B,
+   the answer carries B's tag; (d) the same write with B's tag, or with no header, succeeds;
+   (e) a locked org's session answers `403 account_locked` with its tag; (f) the tag is not the
+   CSRF token and does not contain the session id.
+
+**Rejected.** Org and user ids in headers (#340's first form): tenant ids repeated in every
+answer for no gain. An `Expected-Org` request header: two sessions of the same org (two people
+on one machine, or the same person signing in again) would not be told apart. Binding the CSRF
+token harder: the dashboard has to read it from the cookie after a reload, which is exactly the
+value that changed.
