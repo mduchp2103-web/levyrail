@@ -87,7 +87,7 @@ lists each one). Non-secret values are plain `value:` entries.
 | `LEVYRAIL_CRED_<REF>`, `ANTHROPIC_API_KEY`                                                  | worker                      | yes                                      | `sync: false`; internal demo only                                                                                                                                   |
 | `LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_EMAIL_FROM`                                                | api                         | no                                       | `sync: false`: they differ per stack (the domain); not read while sign-up is off                                                                                    |
 | `LEVYRAIL_EMAIL_PROVIDER`                                                                   | api                         | no                                       | **not in `render.yaml`**: the founder adds `resend` by hand, then sets `LEVYRAIL_SIGNUPS_ENABLED=true` by hand (ADR-005 §8 item 6; founder checklist step E)        |
-| `VITE_TURNSTILE_SITE_KEY` (ADR-005: `LEVYRAIL_TURNSTILE_SITE_KEY`)                          | web build                   | no                                       | **not in `render.yaml`**: entered by hand on `levyrail-web`, read at build time                                                                                     |
+| `VITE_TURNSTILE_SITE_KEY` (ADR-005 §2.13)                                                   | web build                   | no                                       | **not in `render.yaml`**: entered by hand on `levyrail-web`, read at build time                                                                                     |
 | `LEVYRAIL_TRUSTED_PROXY_HOPS`                                                               | api                         | no                                       | measured on staging (§8 check W); `0` until measured (fail safe: socket address)                                                                                    |
 | `LEVYRAIL_DB_POOL_MAX`                                                                      | api, worker                 | no                                       | see §10                                                                                                                                                             |
 | `LEVYRAIL_FREE_DAILY_ACTIONS`, `LEVYRAIL_FREE_MAX_KEYS`, `LEVYRAIL_SIGNUPS_PER_IP_DAY`      | api                         | no                                       | first-week values `20`, `3`, `3` (ADR-005 defaults 100, 10, 5); one-line edit                                                                                       |
@@ -165,7 +165,7 @@ signal into a failed cron run:
   (`worker.heartbeat_age_ms`, LEV-005 §1.6) is no older than 2 minutes. The worker beats before each
   claim and a claimed batch may run for a whole 60 s lease, so a threshold of three polls (3 s)
   would alert on a healthy, busy worker. A healthy run prints which rules are **not watched**
-  (`probe ok (4 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
+  (`probe ok (5 rules checked; NOT watched, …)`), so that "ok" is never read as full coverage;
   `rules.json` is validated at every run (known operator, boolean `enabled`, an enabled rule only on
   what the probe can observe) and a bad file fails the run.
   `/health` counts only with the API's own body `{"status":"ok"}` (a 200 page of a proxy or of a
@@ -187,8 +187,15 @@ signal into a failed cron run:
     `/ready` itself): anyone could raise the number with those, and a database that is down is the
     rule `api_ready`'s. An in-process ring: no path, tenant or request is stored; per instance (one
     instance in the beta), and it starts at 0 after a restart. A header, not a body field: the
-    body of `/ready` stays what its tests pin. The rule `api_5xx_rate` stays disabled until the
-    probe reads the header (next PR: it changes a merged probe test, rule 9);
+    body of `/ready` stays what its tests pin. **The probe reads it** (source
+    `api.counters.http_5xx_5m`) and the rule `api_5xx_rate` is **enabled**: more than 5 in the
+    window fails the run. The value counts only when it is digits alone (a whole number, at most 15
+    digits); a missing header, any other text or no answer from `/ready` is unusable and the rule
+    fails closed, like every other rule. Limits: a restart sets the count to 0, so errors just
+    before a crash are seen only if a run fell in between (the crash itself is `api_ready`); with
+    more than one instance the probe sees the instance that answered; the second look of a
+    breach (10 s later) can fall in the next minute, where the oldest slot has left the window, so
+    a count just above the threshold whose errors sit in that slot may not be confirmed;
   - verifier queue age and number of `UNKNOWN` outcomes, and reserved/metered cost against budgets
     → C1 `need-migration`: `ops_snapshot()` returning aggregates only (no tenant data), executable
     by one new login role `levyrail_ops` (ADR-005a pattern);

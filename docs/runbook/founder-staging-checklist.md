@@ -158,10 +158,28 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
     (không bí mật; dùng lúc build).
 
   **Chưa đổi** `LEVYRAIL_SIGNUPS_ENABLED` (đang là `false`) và **chưa thêm**
-  `LEVYRAIL_EMAIL_PROVIDER`: C2 sẽ báo ở #278 khi nào bật, sau khi bản release đầu chạy ổn. Lúc
-  bật: thêm `LEVYRAIL_EMAIL_PROVIDER` = `resend`, rồi đổi `LEVYRAIL_SIGNUPS_ENABLED` thành
-  `true`. Nếu một biến thiếu hoặc sai dạng, API không khởi động và log nêu **tên biến** (không
-  in giá trị).
+  `LEVYRAIL_EMAIL_PROVIDER`: C2 sẽ báo ở #278 khi nào bật, sau khi bản release đầu chạy ổn.
+  Nếu một biến thiếu hoặc sai dạng, API không khởi động và log nêu **tên biến** (không in giá
+  trị).
+
+  **Lúc bật trên staging (quyết định 2/12): không gửi thư thật.** Trên `levyrail-api` →
+  _Environment_, làm một lượt rồi _Save_ một lần:
+  - đổi `LEVYRAIL_ENV` từ `production` thành `staging` (chỉ ở `levyrail-api`; các dịch vụ khác
+    giữ nguyên);
+  - thêm `LEVYRAIL_EMAIL_PROVIDER` = `outbox` (thư đăng nhập nằm lại trong máy chủ, không gửi đi);
+  - thêm `LEVYRAIL_E2E_SECRET`: chạy `openssl rand -base64 48` trên máy anh, dán kết quả **thẳng
+    vào Render** và cất vào trình quản lý mật khẩu (đây là khoá bí mật: ai có nó đọc được thư
+    đăng nhập trên staging; không dùng lại giá trị nào khác);
+  - thêm `LEVYRAIL_HUMAN_CHECK` = `fake` (để bài kiểm tự động chạy được; Turnstile thật kiểm ở
+    cửa sổ bên dưới);
+  - đổi `LEVYRAIL_SIGNUPS_ENABLED` thành `true`.
+
+  **Một cửa sổ ngắn gửi thư thật (một lần trước beta kín, C2/C6 báo giờ):** đổi
+  `LEVYRAIL_EMAIL_PROVIDER` thành `resend`, xoá `LEVYRAIL_HUMAN_CHECK`, _Save_; đăng nhập thử
+  bằng đúng hộp thư của anh; xong thì đặt lại `outbox` và `fake`, _Save_. Chi tiết:
+  `docs/runbook/staging-verification.md` §2. Môi trường có khách thật (sau này) mới chạy
+  `production` + `resend` thường xuyên, và ở đó **không bao giờ** có `LEVYRAIL_E2E_SECRET`,
+  `outbox` hay `fake`.
 
 - [ ] **E8. Cất ba khoá Render tự sinh.** `levyrail-api` → _Environment_: chép
       `LEVYRAIL_API_KEY_PEPPER`, `LEVYRAIL_SESSION_SECRET`, `LEVYRAIL_IP_HASH_KEY` vào trình quản
