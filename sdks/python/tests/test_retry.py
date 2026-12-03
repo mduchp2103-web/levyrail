@@ -146,7 +146,7 @@ def test_a_huge_retry_count_gives_the_capped_wait_not_an_overflow() -> None:
 
 def test_a_huge_clock_is_no_clock_not_an_overflow() -> None:
     date = "Tue, 01 Dec 2026 10:00:03 GMT"
-    assert parse_retry_after(date, 10**400) == RetryAfter(unreadable=True)  # type: ignore[arg-type]
+    assert parse_retry_after(date, 10**400) == RetryAfter(unreadable=True)
 
 
 def test_errors_survive_pickle_and_copy_with_every_field() -> None:
