@@ -19,7 +19,8 @@ _Suspended_; E7–E11 chưa làm. Mọi dịch vụ vẫn chạy bản lúc tạ
 ## 1. Điền các biến còn thiếu (E7) — chỉ lưu, chưa deploy
 
 Làm đúng theo E7 của checklist (Turnstile site key trên `levyrail-web`; khoá Turnstile, Resend,
-`LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_EMAIL_FROM` trên `levyrail-api`). Khi Render hỏi, chọn
+`LEVYRAIL_APP_ORIGIN`, `LEVYRAIL_EMAIL_FROM` trên `levyrail-api`) và sửa `DATABASE_URL_AUTH` của
+`levyrail-api` thành URL thật (E6). Khi Render hỏi, chọn
 **Save only** (chỉ lưu, không deploy) nếu có nút đó; nếu chỉ có "Save, rebuild and deploy" thì cứ
 bấm, rồi bước 4 deploy lại đúng SHA.
 
@@ -34,12 +35,17 @@ bấm, rồi bước 4 deploy lại đúng SHA.
 
 ## 3. Chạy migration
 
-- [ ] Cũng ở `levyrail-migrate` → mục _Jobs_ hoặc _Runs_ → **Trigger Run** (_Run Job_).
-- [ ] Chờ xong rồi mở log. Dòng cuối phải gồm `migrated: last migration …; runtime role
-levyrail_runtime ok` và `roles-report: ok`. Chép **ba dòng cuối** của log vào #278 (không
-      có khoá nào trong đó).
-- [ ] Lỗi (đỏ, `failed`, `database role check failed`, `history mismatch`): **dừng**, chép log
-      vào #278, không bấm gì thêm. Migration chưa áp nửa chừng khi lỗi ở bước kiểm lịch sử.
+- [ ] Cũng ở `levyrail-migrate` → mục _Jobs_ hoặc _Runs_ → **Trigger Run** (_Run Job_). Bấm
+      **đúng một lần**; đừng bấm lại khi nó đang chạy (Render huỷ lần đang chạy).
+- [ ] Chờ xong rồi mở log. Job làm ba việc nối nhau nên log dài; **tìm và chép ba dòng này** vào
+      #278 (không có khoá nào trong đó):
+  1. dòng bắt đầu bằng `migrated: last migration …; runtime role levyrail_runtime ok`;
+  2. dòng bắt đầu bằng `seed ok: created …` (hoặc `seed skipped: …` nếu blog demo còn `unset`);
+  3. dòng cuối cùng `roles-report: ok`.
+- [ ] Lỗi (đỏ, `failed`, một dòng bắt đầu bằng `MigrateError:` hoặc `roles-report: … finding(s)`
+      hoặc `FAIL …`): **dừng**, chép các dòng lỗi vào #278, **không chạy lại, không bấm gì
+      thêm**. Riêng lỗi `MigrateError: … another history` thì job từ chối _trước khi_ đổi gì;
+      các lỗi khác có thể đã đổi một phần database, nên chỉ C2 quyết bước kế.
 
 ## 4. Deploy lại các dịch vụ, đúng thứ tự
 
@@ -49,23 +55,23 @@ rồi mới sang dịch vụ kế:
 - [ ] 1. `levyrail-api` (chờ _Live_; nếu đỏ quá 5 phút: chép log ở #278)
 - [ ] 2. `levyrail-worker`
 - [ ] 3. `levyrail-web` (cần thiết để mang Turnstile site key, vì nó dùng lúc build)
-- [ ] 4. `levyrail-landing` (nếu có nút deploy; trang giới thiệu)
+- [ ] 4. `levyrail-landing` (trang giới thiệu)
 
-## 5. Bật lại probe và backup
+## 5. Kiểm API
 
-Hai dịch vụ này đang _Suspended_ để khỏi gửi email lỗi. **Chỉ làm sau khi API xanh (bước 6).**
+- [ ] Mở trình duyệt: `https://levyrail-api.onrender.com/health` → 200.
+- [ ] `https://levyrail-api.onrender.com/ready` → 200 và có `"status":"ready"`. Nếu 503: chép nội
+      dung (không có khoá) vào #278. Trường `reason` cho biết: `database` → kiểm `DATABASE_URL`
+      (E6); `schema` → migration chưa chạy xong hoặc API chưa ở đúng SHA (hỏi #278 trước khi chạy lại bước 3; bước 4 thì làm lại được).
 
-- [ ] `levyrail-probe` → _Resume_ (hoặc _Resume Service_). Rồi _Manual Deploy → Deploy a specific
-      commit_ → cùng SHA (nếu không deploy, nó chạy bản cũ).
+## 6. Bật lại probe (chỉ khi `/ready` = 200 ở bước 5)
+
+`levyrail-probe` và `levyrail-backup` đang _Suspended_ để khỏi gửi email lỗi.
+
+- [ ] `levyrail-probe` → _Resume_. Ngay sau đó _Manual Deploy → Deploy a specific commit_ → cùng
+      SHA (nếu không, nó chạy bản lúc tạo Blueprint, không phải bản của SHA này).
 - [ ] `levyrail-backup`: giữ _Suspended_ nếu các ô `BACKUP_*` còn `unset` (nó sẽ báo lỗi mỗi
-      đêm). Chỉ _Resume_ khi đã có giá trị thật.
-
-## 6. Kiểm API
-
-- [ ] Mở trình duyệt: `https://levyrail-api.onrender.com/health` → thấy `ok`/200.
-- [ ] `https://levyrail-api.onrender.com/ready` → 200 và có `"status":"ready"`. Nếu 503: chép
-      nội dung (không có khoá) vào #278. Thường là vì migration chưa xong hoặc `DATABASE_URL` sai
-      (làm lại E6).
+      đêm). Khi đã có giá trị thật: _Resume_ rồi _Manual Deploy_ cùng SHA ngay.
 
 ## 7. Báo xong
 
@@ -74,9 +80,9 @@ Comment ở #278, đúng khuôn này, không kèm khoá:
 ```
 [Founder] T2 xong
 - SHA đã deploy: …
-- migrate log (3 dòng cuối): …
-- /health: 200 · /ready: 200 / lỗi …
-- probe: Resumed / để Suspended · backup: Suspended
+- migrate log: dòng migrated: … · dòng seed … · dòng cuối roles-report: …
+- /health: 200 · /ready: 200 / lỗi … (reason …)
+- probe: Resumed + đã deploy / để Suspended · backup: Suspended
 - Bước chưa làm được: …
 ```
 
@@ -85,10 +91,11 @@ Sau đó C2 hướng dẫn bước kế (bật đăng ký trên staging theo E7 
 
 ## Nếu gặp trục trặc
 
-| Thấy gì                                         | Làm gì                                                                                         |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `/ready` trả 503 sau bước 4                     | `levyrail-api` → Logs, chép 20 dòng cuối vào #278; kiểm `DATABASE_URL` (E6)                    |
-| Log migrate: `database role check failed`       | `DATABASE_URL` đang là URL của chủ database: làm lại E6                                        |
-| Log migrate: lịch sử lệch (`history mismatch`)  | dừng; không chạy lại; hỏi #278 (job từ chối trước khi đổi gì)                                  |
-| Trang web hiện nhưng đăng ký không có ô Captcha | `levyrail-web` thiếu `VITE_TURNSTILE_SITE_KEY` lúc build: kiểm biến rồi deploy lại             |
-| Lỡ dán khoá vào chat, issue hay ảnh             | huỷ khoá ở nơi tạo (Resend, Turnstile, Render), tạo mới; mục "Nếu gặp trục trặc" của checklist |
+| Thấy gì                                                              | Làm gì                                                                                         |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `/ready` trả 503 sau bước 4                                          | `levyrail-api` → Logs, chép 20 dòng cuối vào #278; xem `reason` (bước 5)                       |
+| Log của `levyrail-api` (bước 4 hoặc 5): `database role check failed` | `DATABASE_URL` đang là URL của chủ database: làm lại E6                                        |
+| Log migrate: `MigrateError: … another history`                       | dừng; không chạy lại; hỏi #278 (job từ chối trước khi đổi gì)                                  |
+| Log migrate: `MigrateError: … does not record every migration`       | dừng; không chạy lại; hỏi #278 (có thể đã áp một phần)                                         |
+| Trang web hiện nhưng đăng ký không có ô Captcha                      | `levyrail-web` thiếu `VITE_TURNSTILE_SITE_KEY` lúc build: kiểm biến rồi deploy lại             |
+| Lỡ dán khoá vào chat, issue hay ảnh                                  | huỷ khoá ở nơi tạo (Resend, Turnstile, Render), tạo mới; mục "Nếu gặp trục trặc" của checklist |
