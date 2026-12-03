@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFakeAccountApi } from "../src/fake-account.js";
 import { Onboarding } from "../src/Onboarding.js";
-import { SDK_PUBLISHED } from "../src/QuickstartTs.js";
+import { QuickstartTs, SDK_PUBLISHED } from "../src/QuickstartTs.js";
 import { twoAccounts } from "./fixtures-account.js";
 import { ORG_A, ORG_B, USER_A, USER_B } from "./fixtures.js";
 
@@ -96,5 +96,49 @@ describe("quickstart in TypeScript (screen-quickstart-ts §2–§4)", () => {
     page(ORG_B, USER_B);
     expect(document.body.textContent).not.toContain(secret);
     expect(snippet()).toContain(window.location.origin);
+  });
+});
+
+describe("quickstart in TypeScript: review findings", () => {
+  const split = () => {
+    const [first = "", second = ""] = snippet().split("// --- report.ts");
+    return { first, second };
+  };
+
+  it("is two scripts: it proposes, and only later (after a person approved) asks for the token", () => {
+    page(ORG_A, USER_A);
+    const { first, second } = split();
+    expect(first).toContain("actions.propose");
+    expect(first).not.toContain("issueExecutionToken");
+    expect(second).toContain("process.env.ACTION_ID");
+    expect(second).toContain("actions.issueExecutionToken");
+    expect(second).toContain("actions.reportResult");
+    expect(second).not.toContain("actions.propose");
+  });
+
+  it("uses the same expires_at as the curl script of the same visit, so a second paste replays", () => {
+    page(ORG_A, USER_A);
+    const curl = screen.getByTestId("script").textContent;
+    const expires = /"expires_at":"([^"]+)"/.exec(curl)?.[1];
+    expect(expires).toBeDefined();
+    expect(split().first).toContain(`expires_at: "${expires}"`);
+  });
+
+  it("says the receipt stays self-reported until Levyrail has evidence from an independent read (rule 6)", () => {
+    page(ORG_A, USER_A);
+    expect(section()?.textContent).toMatch(
+      /self-reported until Levyrail has stored evidence from an independent read/,
+    );
+  });
+
+  it("takes the origin it is given (a constant equal to jsdom's origin would not pass)", () => {
+    render(<QuickstartTs origin="https://app.example.test" expiresAt="2026-12-03T10:00:00.000Z" />);
+    expect(snippet()).toContain('baseUrl: "https://app.example.test"');
+    expect(snippet()).not.toContain(window.location.origin);
+  });
+
+  it("says how to run it: an ES module with top-level await", () => {
+    page(ORG_A, USER_A);
+    expect(snippet()).toMatch(/ES module/);
   });
 });

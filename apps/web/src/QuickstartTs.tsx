@@ -13,32 +13,21 @@ export const SDK_PUBLISHED = false;
 /** The snippet. `origin` and `expiresAt` are fixed per visit, like the `curl` scripts. */
 export function tsScript(origin: string, expiresAt: string): string {
   return [
+    `// propose.ts: run as an ES module (top-level await), e.g. npx tsx propose.ts`,
     `import { createClient, LevyrailError, LevyrailNetworkError } from "@levyrail/sdk";`,
     ``,
     `// The key comes from the environment: never write it in the code.`,
     `const client = createClient({ apiKey: process.env.LEVYRAIL_API_KEY!, baseUrl: ${JSON.stringify(origin)} });`,
     ``,
     `try {`,
-    `  // 1. Propose. The estimate is a string of micro-units, never a number.`,
+    `  // The estimate is a string of micro-units, never a number.`,
     `  const action = await client.actions.propose({`,
     `    type: "custom.hello",`,
     `    payload: { message: "Hello from my agent" },`,
     `    estimate: { amount_micros: "0", currency: "USD" },`,
     `    expires_at: ${JSON.stringify(expiresAt)},`,
     `  });`,
-    `  console.log(action.action_id, action.policy.decision);`,
-    ``,
-    `  // 2. After a person approved it in the dashboard: ask for the execution token.`,
-    `  const token = await client.actions.issueExecutionToken(action.action_id);`,
-    ``,
-    `  // ... your agent does its own work here, exactly once ...`,
-    ``,
-    `  // 3. Report what happened. Levyrail does not invent a cost: say it is unknown.`,
-    `  await client.actions.reportResult(action.action_id, {`,
-    `    execution_token: token.execution_token,`,
-    `    outcome: "succeeded",`,
-    `    cost: { state: "unknown" },`,
-    `  });`,
+    `  console.log(action.action_id, action.policy.decision); // then approve it in the dashboard`,
     `} catch (e) {`,
     `  // Either error can mean the call was done: read e.outcomeUnknown, and do not resend`,
     `  // a mutating call by hand. Read the action first (client.actions.get).`,
@@ -46,6 +35,20 @@ export function tsScript(origin: string, expiresAt: string): string {
     `  else if (e instanceof LevyrailNetworkError) console.error("no answer", e.outcomeUnknown);`,
     `  else throw e;`,
     `}`,
+    ``,
+    `// --- report.ts: run it after the action is approved, with ACTION_ID set to its id`,
+    `// (same imports, client and catch block as above)`,
+    `const actionId = process.env.ACTION_ID!;`,
+    `const token = await client.actions.issueExecutionToken(actionId);`,
+    ``,
+    `// ... your agent does its own work here, exactly once ...`,
+    ``,
+    `// Levyrail does not invent a cost: say it is unknown.`,
+    `await client.actions.reportResult(actionId, {`,
+    `  execution_token: token.execution_token,`,
+    `  outcome: "succeeded",`,
+    `  cost: { state: "unknown" },`,
+    `});`,
   ].join("\n");
 }
 
@@ -67,8 +70,9 @@ export function QuickstartTs({
         <p>The TypeScript SDK is not on npm yet; in the closed beta you get the package from us.</p>
       )}
       <p>
-        The same three calls as above, in TypeScript. Levyrail records what your agent reports as
-        self-reported.
+        The same steps as the scripts above, in TypeScript: propose, then (after the approval) ask
+        for the token and report. A receipt stays self-reported until Levyrail has stored evidence
+        from an independent read.
       </p>
       <pre data-testid="quickstart-ts">{tsScript(origin, expiresAt)}</pre>
     </details>
