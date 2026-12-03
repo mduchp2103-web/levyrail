@@ -285,6 +285,10 @@ another tenant" and "random id" with `toEqual`.
 `idempotency_conflict` → `idempotency_key_mismatch`; `expired` → `invalid_expiry` in 2.2 and
 `action_expired` in 2.6; the others map to the code of the same name. A unique violation on
 `actions_one_open_per_post` → `action_already_open`. A `CmsReader` throw → `cms_unavailable`.
+An API process with **no** `CmsReader` configured (#237 item 2, decision of 3/12/2026) answers a
+new managed proposal `403 execution_mode_not_allowed` with the `detail`
+`Managed CMS proposals are not available yet; send execution_mode "delegated".` — not retryable,
+nothing written; a replay of a stored proposal still answers from the store.
 
 ## 4. Receipt JSON (`GET /v1/actions/{id}/receipt`)
 

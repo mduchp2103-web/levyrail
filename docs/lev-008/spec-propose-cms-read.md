@@ -27,7 +27,9 @@ Read the CMS **between two short transactions**, never inside one.
    read: `{ workflowId, siteId, baseUrl, credentialRef, postId }`. Nothing is written.
 2. **Read** (no transaction, no connection held): `cms.readPost(site, postId)` with the existing
    `guardedReader`. A failure is `cms_unavailable`, as today; the draft must still be a draft
-   (`draft_not_editable`).
+   (`draft_not_editable`). Amended 3/12/2026 (#237 item 2): when the process has no reader
+   configured at all, the answer is `403 execution_mode_not_allowed` naming the delegated mode
+   (docs/lev-002/api-spec.md §3), not a retryable 502.
 3. **Commit** (own `withOrg`): replay lookup **again** (another request with the same key may have
    committed meanwhile; that is the answer), load the workflow and site **again** and require the
    same `siteId`, `postId` and `credentialRef`/`baseUrl` as at prepare (else the proposal is
