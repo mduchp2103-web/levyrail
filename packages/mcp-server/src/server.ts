@@ -6,12 +6,7 @@
  * Approving, the execution token, the result report, the kill switch, policy and usage are not here.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import {
-  LevyrailError,
-  LevyrailNetworkError,
-  type LevyrailClient,
-  type ProposeReply,
-} from "@levyrail/sdk";
+import { LevyrailError, LevyrailNetworkError, type LevyrailClient } from "@levyrail/sdk";
 import { z } from "zod";
 
 export interface ServerOptions {
@@ -24,7 +19,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const proposeInput = z.strictObject({
   type: z.string().describe("The action type, e.g. http.request (spec §4.1)."),
   execution_mode: z.enum(["managed", "delegated"]).optional(),
-  payload: z.record(z.string(), z.unknown()).describe("The action's payload, as the type defines."),
+  // zod leaves an own `__proto__` key out of a record without a word: refused here, before that
+  payload: z
+    .preprocess(
+      (v, ctx) => {
+        if (typeof v === "object" && v !== null && Object.hasOwn(v, "__proto__"))
+          ctx.addIssue({ code: "custom", message: "__proto__ is not a payload field" });
+        return v;
+      },
+      z.record(z.string(), z.unknown()),
+    )
+    .describe("The action's payload, as the type defines."),
   estimate: z
     .strictObject({
       amount_micros: z
@@ -53,7 +58,7 @@ const receiptInput = z.strictObject({
   action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
 });
 
-const DECISION_NOTE: Record<ProposeReply["policy"]["decision"], string> = {
+const DECISION_NOTE: Readonly<Record<string, string>> = {
   ALLOW: "ALLOW: policy allows this action. Nothing has been executed.",
   REQUIRE_APPROVAL:
     "REQUIRE_APPROVAL: a person must still decide. Do not act on it until it is approved.",
@@ -62,6 +67,42 @@ const DECISION_NOTE: Record<ProposeReply["policy"]["decision"], string> = {
 const UNKNOWN_OUTCOME =
   "The outcome is unknown: the action may have been created. Repeat the same call with the same " +
   "idempotency_key (it is safe and returns the stored action). Do not make a new proposal with a new key.";
+
+const NO_DECISION =
+  "The reply is not the expected shape: no decision known: treat as not allowed. Nothing has been executed.";
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The note next to a proposal's reply: only one of the three decisions is ever named. */
+function decisionNote(reply: unknown): string {
+  const policy = isRecord(reply) ? reply.policy : undefined;
+  const decision = isRecord(policy) ? policy.decision : undefined;
+  const note =
+    typeof decision === "string" && Object.hasOwn(DECISION_NOTE, decision)
+      ? DECISION_NOTE[decision]
+      : undefined;
+  return `A proposal is not permission. ${note ?? NO_DECISION}`;
+}
+
+/**
+ * The text with the key taken out, in every form an answer may write it: as it is, as a JSON
+ * pointer token (`~0`, `~1`) and URL-encoded, each also JSON-escaped.
+ */
+export function redact(text: string, apiKey: string): string {
+  const pointer = apiKey.replaceAll("~", "~0").replaceAll("/", "~1");
+  const forms = new Set(
+    [apiKey, pointer, encodeURIComponent(apiKey)].flatMap((f) => [
+      f,
+      JSON.stringify(f).slice(1, -1),
+    ]),
+  );
+  forms.delete("");
+  // the longest first, so a form inside another is not left half-done
+  return [...forms]
+    .sort((a, b) => b.length - a.length)
+    .reduce((s, k) => s.split(k).join("[redacted]"), text);
+}
 
 type Text = { type: "text"; text: string };
 type ToolResult = { content: Text[]; isError?: true };
@@ -88,33 +129,38 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
       attempts: e.attempts,
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
     };
-  // the SDK refused the call before sending it (its inputs are checked here first)
+  // a TypeError is the SDK's refusal before it sends anything (its inputs are checked here first)
+  if (e instanceof TypeError)
+    return {
+      code: "invalid_request",
+      status: null,
+      retryable: false,
+      outcome_unknown: false,
+      attempts: 0,
+      idempotency_key: idempotencyKey,
+    };
+  // anything else may have come after the request left: a create may have been done (hard rule 5)
   return {
-    code: "invalid_request",
+    code: "unknown_error",
     status: null,
     retryable: false,
-    outcome_unknown: false,
-    attempts: 0,
+    outcome_unknown: idempotencyKey !== null,
+    attempts: null,
     idempotency_key: idempotencyKey,
   };
 }
 
 export function createServer(client: LevyrailClient, options: ServerOptions): McpServer {
-  // the key as it is, and as JSON writes it (a quote or a backslash in it is escaped)
-  const secrets = [options.apiKey, JSON.stringify(options.apiKey).slice(1, -1)];
-  const text = (t: string): Text => ({
-    type: "text",
-    text: secrets.reduce((s, k) => s.split(k).join("[redacted]"), t),
-  });
+  const text = (t: string): Text => ({ type: "text", text: redact(t, options.apiKey) });
   /** One call: the reply as JSON text, or the failure as JSON text with `isError`. */
   async function run<T>(
     call: () => Promise<T>,
-    note: (reply: T) => string[],
+    note: (reply: unknown) => string[],
     idempotencyKey: string | null = null,
   ): Promise<ToolResult> {
+    let reply: T;
     try {
-      const reply = await call();
-      return { content: [JSON.stringify(reply), ...note(reply)].map(text) };
+      reply = await call();
     } catch (e) {
       const f = failure(e, idempotencyKey);
       const unknown = f.outcome_unknown === true && idempotencyKey !== null;
@@ -123,6 +169,10 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
         content: [JSON.stringify(f), ...(unknown ? [UNKNOWN_OUTCOME] : [])].map(text),
       };
     }
+    // received: whatever its shape, it is the answer, never a failure (the action may exist)
+    return {
+      content: [(JSON.stringify(reply) as string | undefined) ?? "null", ...note(reply)].map(text),
+    };
   }
 
   const server = new McpServer({ name: "levyrail", version: "0.0.0" });
@@ -141,7 +191,7 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       const body = execution_mode === undefined ? rest : { ...rest, execution_mode };
       return run(
         () => client.actions.propose(body, { idempotencyKey: key }),
-        (reply) => [`A proposal is not permission. ${DECISION_NOTE[reply.policy.decision]}`],
+        (reply) => [decisionNote(reply)],
         key,
       );
     },

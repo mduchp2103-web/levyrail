@@ -13,10 +13,12 @@ Environment variables only, both required:
 
 - `LEVYRAIL_API_URL`: an https address (or http to `localhost` / `127.0.0.1` / `[::1]`), with no
   user name, query or fragment.
-- `LEVYRAIL_API_KEY`: an **agent** key. It decides the tenant; no tool takes an org, client, agent
-  or key.
+- `LEVYRAIL_API_KEY`: an **agent** key, of the documented shape (`lr_test_…` or `lr_live_…`). It
+  decides the tenant; no tool takes an org, client, agent or key.
 
-A missing or invalid value stops the process at start with exit code 2 and a message on stderr that
+One tool call takes at most 35 s (two attempts of 15 s, one wait of at most 5 s), under the 60 s an
+MCP client waits by default, so an unknown outcome always reaches the agent with its key. These
+limits are fixed. A missing or invalid value stops the process at start with exit code 2 and a message on stderr that
 never contains the key.
 
 ## Adding it to an MCP client
