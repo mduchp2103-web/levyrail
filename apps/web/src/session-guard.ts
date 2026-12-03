@@ -26,6 +26,8 @@ export function createSessionGuard(
   on: {
     /** A 401: the session ended (expired, revoked, signed out). */
     ended: () => void;
+    /** A 403 `account_locked` (ADR-005 §2.4) on any request: the org is locked mid-session. */
+    locked?: () => void;
     /** Start a session check; it must call `begin()` before it returns. */
     check: () => void;
   },
@@ -74,6 +76,12 @@ export function createSessionGuard(
         } catch (err) {
           if (!own && !(err instanceof StaleResponse)) await settled(path);
           if (err instanceof ApiProblem && err.problem.status === 401) on.ended();
+          else if (
+            err instanceof ApiProblem &&
+            err.problem.status === 403 &&
+            err.problem.code === "account_locked"
+          )
+            on.locked?.();
           throw err;
         }
       },
