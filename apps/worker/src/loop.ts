@@ -1,4 +1,11 @@
-import { type Db, claimJobs, workerHeartbeat } from "@levyrail/db";
+import {
+  type AuthHousekeepingCounts,
+  type Db,
+  authHousekeeping,
+  claimJobs,
+  workerHeartbeat,
+} from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { errorFrames, errorLabel } from "./error-label.js";
 import { type WorkerDeps, assertJobBudget, enoughLeaseLeft, kindsFor, runJob } from "./run.js";
 
@@ -18,6 +25,26 @@ export interface HeartbeatSettings {
   ) => Promise<void>;
 }
 
+/** The sign-in tables are swept at start-up and then at most once per this interval. */
+export const HOUSEKEEPING_EVERY_MS = 3_600_000;
+/** The database ends one sweep after this long, which gives its connection back. */
+export const HOUSEKEEPING_STATEMENT_MS = 30_000;
+
+/** The sweep of the sign-in tables (LEV-006 housekeeping spec §4, migration 0049). */
+export interface HousekeepingSettings {
+  /** The sweep itself; replaced only in tests. `timeoutMs` is the bound the database enforces. */
+  readonly run?: (db: Db, timeoutMs: number) => Promise<AuthHousekeepingCounts>;
+}
+
+/** One sweep in its own transaction, ended by the database after `timeoutMs`. */
+export async function sweepAuth(db: Db, timeoutMs: number): Promise<AuthHousekeepingCounts> {
+  const ms = String(Math.max(1, Math.floor(timeoutMs)));
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('statement_timeout', ${ms}, true)`);
+    return authHousekeeping(tx);
+  });
+}
+
 export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
@@ -27,6 +54,11 @@ export interface LoopSettings {
    * worker beats on every poll, a busy one about once per interval.
    */
   readonly heartbeat?: HeartbeatSettings;
+  /**
+   * When set, the loop sweeps the sign-in tables before its first claim and then at most once
+   * per `HOUSEKEEPING_EVERY_MS`: one attempt per interval, whether it worked or not.
+   */
+  readonly housekeeping?: HousekeepingSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -47,7 +79,7 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
-function report(what: "claim" | "job", e: unknown, kind?: string): void {
+function report(what: "claim" | "job" | "housekeeping", e: unknown, kind?: string): void {
   // The frames locate a programming error (a TypeError that repeats once per lease) without
   // printing any message.
   const frames = errorFrames(e);
@@ -81,7 +113,45 @@ export async function runLoop(
   // True while a heartbeat write has not settled. Single flight: no second write is started
   // meanwhile, so a stalled write costs one connection, never one per poll.
   let beating = false;
+  let lastSweep: number | undefined;
+  // True while a sweep has not settled: single flight, as for the heartbeat.
+  let sweeping = false;
   while (!stopped()) {
+    const hk = settings.housekeeping;
+    if (hk !== undefined && !sweeping) {
+      const at = deps.now().getTime();
+      // One attempt per interval; a clock that stepped backwards sweeps again at once.
+      if (lastSweep === undefined || at - lastSweep >= HOUSEKEEPING_EVERY_MS || at < lastSweep) {
+        lastSweep = at;
+        // Never a gate for the jobs: the loop waits for the sweep at most the heartbeat's bound
+        // and goes on; the sweep finishes by itself (the database ends it after
+        // HOUSEKEEPING_STATEMENT_MS). A failure is said once, by class, and the next interval
+        // tries again.
+        const settled = new AbortController();
+        sweeping = true;
+        const sweep = (hk.run ?? sweepAuth)(deps.db, HOUSEKEEPING_STATEMENT_MS)
+          .then((n) => {
+            console.log(
+              `worker housekeeping: magic_link_tokens=${n.magicLinkTokens} rate_limit_buckets=${n.rateLimitBuckets} sessions=${n.sessions} auth_events=${n.authEvents}`,
+            );
+          })
+          .catch((e: unknown) => {
+            report("housekeeping", e);
+          })
+          .finally(() => {
+            sweeping = false;
+            settled.abort();
+          });
+        await Promise.race([
+          sweep,
+          pause(
+            Math.min(settings.pollMs, HEARTBEAT_WAIT_MS),
+            AbortSignal.any([signal, settled.signal]),
+          ),
+        ]);
+        if (stopped()) break;
+      }
+    }
     const hb = settings.heartbeat;
     if (hb !== undefined && !beating) {
       const at = deps.now().getTime();
