@@ -256,15 +256,15 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         );
         return { fn: fn.rows[0]?.def, trg: trg.rows[0]?.def };
       });
-      await superuser((c) => c.query(stub));
-      await superuser((c) =>
-        c.query(
-          `drop trigger ${table}_append_only on ${table};
-           create trigger ${table}_append_only before update or delete on ${table}
-             for each row execute function auth_events_guard()`,
-        ),
-      );
       try {
+        await superuser((c) => c.query(stub));
+        await superuser((c) =>
+          c.query(
+            `drop trigger ${table}_append_only on ${table};
+             create trigger ${table}_append_only before update or delete on ${table}
+               for each row execute function auth_events_guard()`,
+          ),
+        );
         await body();
       } finally {
         await superuser(async (c) => {
@@ -295,7 +295,7 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
       expect(failures(await smoke())).toEqual([]);
     });
 
-    it("auth_events with the guard but its TRUNCATE trigger gone is still a finding", async () => {
+    it("auth_events with the guard trigger disabled is still a finding", async () => {
       await withGuard("auth_events", async () => {
         await superuser((c) =>
           c.query("alter table auth_events disable trigger auth_events_append_only"),
@@ -303,6 +303,27 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
         expect(failures(await smoke()).join("\n")).toMatch(
           /append-only auth_events: .*UPDATE\/DELETE trigger/,
         );
+      });
+      expect(failures(await smoke())).toEqual([]);
+    });
+
+    it("auth_events with the guard but its TRUNCATE trigger gone is still a finding", async () => {
+      await withGuard("auth_events", async () => {
+        await superuser((c) =>
+          c.query("drop trigger auth_events_append_only_truncate on auth_events"),
+        );
+        try {
+          expect(failures(await smoke()).join("\n")).toMatch(
+            /append-only auth_events: .*TRUNCATE trigger is missing or disabled/,
+          );
+        } finally {
+          await superuser((c) =>
+            c.query(
+              `create trigger auth_events_append_only_truncate before truncate on auth_events
+                 for each statement execute function reject_append_only_change()`,
+            ),
+          );
+        }
       });
       expect(failures(await smoke())).toEqual([]);
     });
