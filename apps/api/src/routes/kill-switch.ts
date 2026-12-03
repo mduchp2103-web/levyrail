@@ -9,6 +9,7 @@ import {
 } from "@levyrail/contracts/api";
 import {
   ActionError,
+  AccountLocked,
   KILL_SWITCH_WAIT_MS,
   KillSwitchBusy,
   KillSwitchInvalid,
@@ -18,20 +19,22 @@ import {
 } from "@levyrail/db";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
-import type { ApiDeps } from "../deps.js";
+import { type ApiDeps, KILL_SWITCH_MARGIN_MS, killSwitchBudgetMs } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
 
-/** The setter must answer `kill_switch_busy` before the request's own budget ends (503 either way, but this one says nothing was switched). */
-const MARGIN_MS = 2_000;
 const MIN_WAIT_MS = 500;
 
 export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const now = () => (deps.now ?? (() => new Date()))();
-  const budget = deps.timeoutMs ?? 10_000;
+  // The setter must answer `kill_switch_busy` before the request's budget ends (503 either way,
+  // but this one says nothing was switched). The budget of this route is its own (#542 item 2):
+  // with a configured wait it is `max(timeoutMs, wait + margin)`, so the wait is the configured
+  // one in full (20 s at the defaults, above the 15 s idle limit of the runtime roles, spec
+  // §5.1); without one it is the ordinary budget less the margin.
   const waitMs = Math.min(
     deps.killSwitchWaitMs ?? KILL_SWITCH_WAIT_MS,
-    Math.max(MIN_WAIT_MS, budget - MARGIN_MS),
+    Math.max(MIN_WAIT_MS, killSwitchBudgetMs(deps) - KILL_SWITCH_MARGIN_MS),
   );
 
   app.get("/v1/kill-switch", requireScope(deps, "actions:read"), async (c) => {
@@ -93,6 +96,8 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return c.json(record, row === null ? 200 : 201);
     } catch (e) {
       if (e instanceof KillSwitchBusy) return problemResponse(c, "kill_switch_busy");
+      // The operator's lock of the account (0042): a fixed 403, not retryable, no reason (#626).
+      if (e instanceof AccountLocked) return problemResponse(c, "account_locked");
       if (e instanceof KillSwitchInvalid)
         return problemResponse(c, "validation_failed", {
           detail: "the reason is refused: remove long tokens, keys or hidden characters",

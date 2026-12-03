@@ -1,8 +1,10 @@
 // C4 adversarial cases for LEV-005a part 1 (PR #196): the tax routes are gone from the API.
 // Nothing may still answer under their paths, old tax scopes open nothing, and removing the
 // app-level body limit left no action route unbounded. Real Postgres, two tenants, two sites.
-import { actions, workflows } from "@levyrail/db";
+import { type ApiKeyScope, actions, createApiKey, workflows } from "@levyrail/db";
+import { sql } from "drizzle-orm";
 import { expect, it } from "vitest";
+import { queryRows } from "../../packages/db/test/pg.js";
 import { describePg } from "../adversarial/fixture.js";
 import { missingId, useApiFixture } from "./api-fixture.js";
 
@@ -46,8 +48,32 @@ describePg("archived tax routes (LEV-005a)", () => {
       (await f.pg.admin.select().from(actions)).length,
       (await f.pg.admin.select().from(workflows)).length,
     ];
-    const taxKey = await f.key(f.A.org, ["quotes:write", "quotes:bind", "connectors:write"], {
-      agentId: f.A.agent,
+    // A tax-era key row, as one written before #207 retired these scopes: the insert gate of #207
+    // (trigger api_keys_scopes_current, 0047) is switched off for this one insert and back on, in
+    // one transaction of the owner; every other trigger and check still runs. Setup only (founder,
+    // rule 9, 2/12/2026).
+    const taxKey = await f.pg.admin.transaction(async (tx) => {
+      const gate = await queryRows<{ n: string }>(
+        tx,
+        sql`select tgname as n from pg_trigger where tgrelid = 'api_keys'::regclass and tgname = 'api_keys_scopes_current'`,
+      );
+      const toggle = (on: boolean) =>
+        gate.length === 0
+          ? Promise.resolve()
+          : tx.execute(
+              sql.raw(
+                `alter table api_keys ${on ? "enable" : "disable"} trigger api_keys_scopes_current`,
+              ),
+            );
+      await toggle(false);
+      const created = await createApiKey(
+        tx,
+        f.A.org,
+        ["quotes:write", "quotes:bind", "connectors:write"] as unknown as ApiKeyScope[],
+        { pepper: "fixture-pepper".repeat(3), agentId: f.A.agent },
+      );
+      await toggle(true);
+      return created.key;
     });
     const get = (path: string) =>
       f.app.request(path, { headers: { Authorization: `Bearer ${taxKey}` } });

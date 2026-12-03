@@ -124,6 +124,11 @@ export const PROBLEMS = {
     retryable: false,
   },
   account_locked: { status: 403, title: "This account is locked", retryable: false },
+  session_changed: {
+    status: 409,
+    title: "The session of this request is not the one the page shows",
+    retryable: false,
+  },
   key_limit_reached: {
     status: 409,
     title: "The organisation has reached its API key limit",

@@ -25,13 +25,29 @@ export function startupDiagnostic(e: unknown): string {
   return "worker stopped: unexpected error (details withheld)";
 }
 
+/** How long the pool waits for a new connection (and for a free one) before the query rejects. */
+export const CONNECT_TIMEOUT_MS = 10_000;
+
 /**
  * The worker's connection pool. Every connection pins DateStyle and TimeZone (issue #374): the
  * worker compares lease and expiry times it reads through node-postgres, which is right only
  * for ISO text, whatever the database or role was set to.
  */
-export function createWorkerPool(url: string): pg.Pool {
-  const pool = createPinnedPool({ connectionString: url });
+export function createWorkerPool(
+  url: string,
+  connectTimeoutMs = CONNECT_TIMEOUT_MS,
+  max = 10,
+): pg.Pool {
+  // Without a bound, a connect to a host that accepts and never answers (a failover half-way)
+  // waits for ever: no claim, no heartbeat, no line in the log. With it the query that needed
+  // the connection rejects, the loop says so and asks again one poll later (issue #237). The
+  // bound covers the connect and the start-up handshake (and the wait for a free client), not
+  // a server that answers the handshake and then stalls inside a query.
+  const pool = createPinnedPool({
+    connectionString: url,
+    connectionTimeoutMillis: connectTimeoutMs,
+    max,
+  });
   // An idle pooled connection that the server ends (restart, failover) emits 'error' on the
   // pool; with no listener Node ends the process and prints the client object (issue #237).
   // The next query opens a new connection. Only the error's class name is printed, never its
@@ -43,6 +59,7 @@ export function createWorkerPool(url: string): pg.Pool {
   // The pool's own listener covers idle clients only: it is taken off a client that is checked
   // out (a transaction of `withOrg`), and pg emits 'error' on that client when the socket ends,
   // also after the running query was rejected. The query's rejection is what the job sees.
+  // A client that fails while idle is reported by both listeners: two lines for one event.
   pool.on("connect", (client) => {
     client.on("error", report);
   });
@@ -63,7 +80,7 @@ export async function main(
   const config = loadConfig(env);
   const url = env.DATABASE_URL;
   if (url === undefined || url === "") throw new ConfigError("DATABASE_URL is required");
-  const pool = createWorkerPool(url);
+  const pool = createWorkerPool(url, CONNECT_TIMEOUT_MS, config.poolMax);
   const db = drizzle(pool, { schema }) as unknown as Db;
   const cms = siteCms(envCredentialResolver(env), cmsFactory ?? wordPressFactory(undefined, env));
   const stop = new AbortController();

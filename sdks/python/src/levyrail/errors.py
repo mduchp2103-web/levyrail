@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -12,6 +13,16 @@ class FieldError:
 
     path: str
     message: str
+
+
+def _rebuild(cls: type[BaseException], args: tuple[object, ...], state: dict[str, object]) -> Any:
+    """Rebuild an error for ``pickle`` and ``copy``. The constructors take keyword-only fields, so
+    the default reconstruction (``cls(*args)``) fails; every field comes back, ``idempotency_key``
+    and ``outcome_unknown`` included (recovering from an unknown outcome depends on them)."""
+    e = cls.__new__(cls)
+    e.args = args
+    e.__dict__.update(state)
+    return e
 
 
 class LevyrailError(Exception):
@@ -54,6 +65,9 @@ class LevyrailError(Exception):
         #: The ``Idempotency-Key`` the call carried: resend with this one, never with a new one.
         self.idempotency_key = idempotency_key
 
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (_rebuild, (type(self), self.args, dict(self.__dict__)))
+
 
 class LevyrailNetworkError(Exception):
     """No answer arrived: the connection failed or the request timed out.
@@ -81,3 +95,6 @@ class LevyrailNetworkError(Exception):
         self.attempts = attempts
         #: The ``Idempotency-Key`` the call carried, when it carried one.
         self.idempotency_key = idempotency_key
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (_rebuild, (type(self), self.args, dict(self.__dict__)))

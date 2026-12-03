@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
+import { QuickstartTs } from "./QuickstartTs.js";
 import { Link } from "./router.js";
 
 type Api = Pick<AccountApi, "createApiKey"> & Pick<PlannedApi, "listActions">;
@@ -53,7 +54,7 @@ function scripts(origin: string, expiresAt: string, run: string) {
       `curl -sS -X POST "${origin}/v1/actions/$ACTION_ID/result" \\`,
       auth,
       `  -H 'Idempotency-Key: "result-${run}"' \\`,
-      `  -d "{\\"execution_token\\":\\"$EXECUTION_TOKEN\\",\\"outcome\\":\\"succeeded\\",\\"cost\\":{\\"state\\":\\"reported\\",\\"items\\":[]}}"`,
+      `  -d "{\\"execution_token\\":\\"$EXECUTION_TOKEN\\",\\"outcome\\":\\"succeeded\\",\\"cost\\":{\\"state\\":\\"unknown\\"}}"`,
     ].join("\n"),
   };
 }
@@ -76,24 +77,24 @@ export function Onboarding({
   workspace,
   now = () => new Date(),
   pollMs = 3000,
+  sdkPublished,
 }: {
   api: Api;
   userId: string;
   workspace: string;
   now?: () => Date;
   pollMs?: number;
+  sdkPublished?: boolean;
 }) {
   const clockNow = useRef(now);
   clockNow.current = now;
   const [started] = useState(() => startedAt(userId, now()));
   // Fixed for this visit, so pasting the script twice replays the same proposal (api-spec §1.6).
-  const [script] = useState(() =>
-    scripts(
-      window.location.origin,
-      new Date(now().getTime() + 3600 * 1000).toISOString(),
-      crypto.randomUUID(),
-    ),
-  );
+  const [visit] = useState(() => ({
+    expiresAt: new Date(now().getTime() + 3600 * 1000).toISOString(),
+    run: crypto.randomUUID(),
+  }));
+  const script = scripts(window.location.origin, visit.expiresAt, visit.run);
   const [seconds, setSeconds] = useState(0);
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
   const [key, setKey] = useState<CreatedApiKey | null>(null);
@@ -258,6 +259,11 @@ export function Onboarding({
           <pre data-testid="script-execute">{script.execute}</pre>
         </li>
       </ol>
+      <QuickstartTs
+        origin={window.location.origin}
+        expiresAt={visit.expiresAt}
+        {...(sdkPublished === undefined ? {} : { sdkPublished })}
+      />
     </section>
   );
 }

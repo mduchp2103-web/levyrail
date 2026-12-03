@@ -172,7 +172,9 @@ class Generator:
             query = {p["name"]: p for p in op.get("parameters", []) if p.get("in") == "query"}
             if query:
                 props = {k: p["schema"] for k, p in query.items()}
-                self.emit_object(class_name([op["operationId"], "Query"]), {"properties": props})
+                needed = [k for k, p in query.items() if p.get("required")]
+                schema = {"properties": props, "required": needed}
+                self.emit_object(class_name([op["operationId"], "Query"]), schema)
         return HEADER + "\n\n".join(self.lines) + "\n"
 
 

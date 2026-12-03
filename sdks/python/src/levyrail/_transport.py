@@ -26,7 +26,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 from levyrail._retry import Failure, HttpFailure, NetworkFailure, ProblemFailure, parse_retry_after
 from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
@@ -42,6 +42,7 @@ _MAX_TIMEOUT_MS = 86_400_000
 _NOTHING_WRITTEN = frozenset({"cms_unavailable", "kill_switch_busy"})
 _PROBLEM_JSON = re.compile(r"application/problem\+json(?:\s*;|\Z)", re.IGNORECASE)
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_PATH = re.compile(r"[A-Za-z0-9._~/{}%:@!$&'()*+,;=-]+")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _BASE_URL_ERROR = "base_url must be an https address (or http to localhost)"
 
@@ -55,10 +56,15 @@ def check_base_url(value: str) -> str:
     except ValueError:
         raise ValueError(_BASE_URL_ERROR) from None
     host = url.hostname or ""
+    try:
+        host.encode("idna")  # an empty label, or one over 63 characters, is no name
+    except UnicodeError:
+        raise ValueError(_BASE_URL_ERROR) from None
     safe = url.scheme == "https" or (url.scheme == "http" and host in _LOCAL_HOSTS)
     if (
         not safe
         or not host
+        or url.port == 0  # not "the default port"
         or "@" in url.netloc
         or "?" in value
         or "#" in value
@@ -126,9 +132,63 @@ Attempt = Ok | Failed
 def _query_value(v: object) -> str | None:
     if isinstance(v, str):
         return v
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
-    return str(int(v)) if isinstance(v, int) or v.is_integer() else repr(v)
+    try:
+        number = float(v)
+    except OverflowError:  # an int no float holds: JavaScript has no such number
+        return None
+    return _js_number(number) if math.isfinite(number) else None
+
+
+def _js_number(v: float) -> str:
+    """``String(v)`` of JavaScript for a finite number: the shortest digits that read back, plain
+    from 1e-6 up to (not including) 1e21, otherwise ``1e+21`` / ``1e-7``."""
+    if v == 0:
+        return "0"
+    sign = "-" if v < 0 else ""
+    _, digits, exponent = Decimal(repr(abs(v))).as_tuple()
+    text = "".join(map(str, digits)).rstrip("0") or "0"
+    n = len(digits) + int(exponent)  # the decimal point sits after n digits
+    k = len(text)
+    if k <= n <= 21:
+        out = text + "0" * (n - k)
+    elif 0 < n <= 21:
+        out = text[:n] + "." + text[n:]
+    elif -6 < n <= 0:
+        out = "0." + "0" * -n + text
+    else:
+        e = n - 1
+        out = text[0] + ("." + text[1:] if k > 1 else "") + ("e+" if e >= 0 else "e-") + str(abs(e))
+    return sign + out
+
+
+def _connect(conn: http.client.HTTPConnection, deadline: float) -> None:
+    """``conn.connect()`` that never outlasts the attempt's deadline. The name lookup has no time
+    limit of its own and each address gets a full one, so it runs in a thread that is abandoned at
+    the deadline (it closes the connection itself if it ends later)."""
+    done = threading.Event()
+    abandoned = threading.Event()
+    failure: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            conn.connect()
+        except BaseException as e:
+            failure.append(e)
+        finally:
+            done.set()
+            if abandoned.is_set():
+                conn.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    if not done.wait(max(deadline - time.monotonic(), 0)):
+        abandoned.set()
+        if done.is_set():  # it ended in between: nobody else will close it
+            conn.close()
+        raise TimeoutError
+    if failure:
+        raise failure[0]
 
 
 def _dumps(value: object) -> str:
@@ -181,6 +241,7 @@ class Transport:
         ):
             raise ValueError("timeout_ms must be a number of milliseconds from 1 to one day")
         self._api_key = api_key
+        self._tls = ssl.create_default_context()  # reads the CA store: once, not on every attempt
         self._timeout_s = timeout_ms / 1000
         self._now = now or (lambda: time.time() * 1000)
         self._new_key = new_idempotency_key or (lambda: str(uuid.uuid4()))
@@ -193,11 +254,15 @@ class Transport:
         # A path starts with one /: `@host/x` after the base address would name another host.
         if not call.path.startswith("/") or call.path.startswith("//"):
             raise ValueError("a path starts with a single /")
+        if not _PATH.fullmatch(call.path):
+            raise ValueError("a path has only the characters of a URL path")
         path = call.path if call.id is None else call.path.replace("{id}", check_id(call.id), 1)
+        if any(unquote(part) in (".", "..") for part in path.split("/")):
+            raise ValueError("a path has no . or .. segment")
         key = None
         if call.creates:
             key = self._new_key() if call.idempotency_key is None else call.idempotency_key
-        if key is not None and not _IDEMPOTENCY_KEY.fullmatch(key):
+        if key is not None and not (isinstance(key, str) and _IDEMPOTENCY_KEY.fullmatch(key)):
             raise ValueError("idempotency_key must be 1 to 255 printable ASCII characters")
         pairs = [(k, _query_value(v)) for k, v in (call.query or {}).items()]
         safe = "-_.!~*'()"  # what encodeURIComponent leaves
@@ -218,13 +283,14 @@ class Transport:
     ) -> tuple[int, http.client.HTTPResponse, bytes | None]:
         """Sends the request; returns the status, the headers and the body (``None`` past 1 MiB)."""
         url = urlsplit(req.url)
-        host, port = url.hostname or "", url.port
+        # The port is always given: with none, ``http.client`` reads the end of ``::1`` as one.
+        host = url.hostname or ""
         conn: http.client.HTTPConnection = (
             http.client.HTTPSConnection(
-                host, port, timeout=self._timeout_s, context=ssl.create_default_context()
+                host, url.port or 443, timeout=self._timeout_s, context=self._tls
             )
             if url.scheme == "https"
-            else http.client.HTTPConnection(host, port, timeout=self._timeout_s)
+            else http.client.HTTPConnection(host, url.port or 80, timeout=self._timeout_s)
         )
         # The time limit is for the whole attempt, as the TypeScript SDK's abort: a watchdog shuts
         # the socket down at the deadline, whatever phase the answer is in (a server that drips
@@ -232,7 +298,7 @@ class Transport:
         expired = threading.Event()
         watchdog: threading.Timer | None = None
         try:
-            conn.connect()  # bounded by the socket's own timeout
+            _connect(conn, deadline)  # the name lookup, the connect and the handshake
             sock = conn.sock
             left = deadline - time.monotonic()
             if sock is None or left <= 0:
@@ -278,6 +344,8 @@ class Transport:
         while True:
             chunk = res.read1(_CHUNK)
             if not chunk:
+                if len(data) < declared:  # the connection closed early: not the whole answer
+                    raise http.client.IncompleteRead(bytes(data), declared - len(data))
                 return res.status, res, bytes(data)
             data += chunk
             if len(data) > MAX_ANSWER_BYTES:

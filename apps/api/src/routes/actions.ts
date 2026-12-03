@@ -216,9 +216,9 @@ export function registerActionWriteRoutes(app: Hono<Env>, deps: ApiDeps): void {
         expiresAt: new Date(body.expires_at),
         maxExpiresAt: new Date(t.getTime() + MAX_OFFER_MS),
         dailyActionLimit,
-        // The key of the credential, never the body. Defensive: an empty id (a session, which
-        // cannot reach this route as it has no agent) is null (issue #453).
-        apiKeyId: key.keyId === "" ? null : key.keyId,
+        // The key of the credential, never the body; null for a session, which has no key (and
+        // cannot reach this route today, as it has no agent) (issue #453).
+        apiKeyId: key.keyId,
       };
       /** The answer for an action of this org, built in the transaction that made or found it. */
       const answer = async (

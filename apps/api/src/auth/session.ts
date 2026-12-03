@@ -38,6 +38,12 @@ export type SessionState =
    * cookies cleared. It must never be treated as "none" and fall through to another credential.
    */
   | { readonly kind: "invalid" }
+  /**
+   * A live session of an org the operator has locked (ADR-005 §2.4): every route answers
+   * `403 account_locked`. Its own state, so that no caller can read it as "active"; the session
+   * may still be ended (`DELETE /v1/session`).
+   */
+  | { readonly kind: "locked"; readonly sessionId: string; readonly orgId: string }
   | {
       readonly kind: "active";
       readonly sessionId: string;
@@ -74,6 +80,10 @@ export async function readSession(deps: SessionDeps, c: Context): Promise<Sessio
   if (opened === null) return { kind: "invalid" };
   const session = await resolveSession(deps.db, opened.sessionId, opened.secretHash);
   if (session === null || !session.active) return { kind: "invalid" };
+  // Read with the session on every request (no cache): the lock holds from the next request.
+  // Anything but an absent flag is a lock (the database layer sets it unless the answer is a plain false).
+  if (session.locked !== undefined)
+    return { kind: "locked", sessionId: opened.sessionId, orgId: session.orgId };
   return { kind: "active", sessionId: opened.sessionId, secretHash: opened.secretHash, session };
 }
 
@@ -89,8 +99,21 @@ function withCleared(res: Response): Response {
   return res;
 }
 
-/** 401 for "no session" and "not a live session" alike; the latter also clears the cookies. */
+/** `403 account_locked` (ADR-005 §2.4): the org is locked by the operator. No cookie is set or cleared. */
+export function accountLocked(): Response {
+  const p = problem("account_locked");
+  return new Response(JSON.stringify(p), {
+    status: p.status,
+    headers: { "Content-Type": PROBLEM_CONTENT_TYPE, ...NO_STORE },
+  });
+}
+
+/**
+ * The refusal of a request whose session is not active: 401 for "no session" and "not a live
+ * session" alike (the latter also clears the cookies), `403 account_locked` for a locked org.
+ */
 export function unauthorized(state: SessionState): Response {
+  if (state.kind === "locked") return accountLocked();
   const p = problem("unauthorized");
   const res = new Response(JSON.stringify(p), {
     status: p.status,
@@ -178,7 +201,8 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
         user: { id: who.user.id, display_name: nameOrNull(who.user.displayName), email },
         org: { id: who.org.id, name: who.org.name },
         expires_at: session.expiresAt.toISOString(),
-        // The account lock arrives with the kill switch (LEV-012 S3); until then never locked.
+        // A locked org's session never gets here: it is answered `403 account_locked` above
+        // (spec §6.1: every key and session). The field stays in the contract.
         locked: false,
       }),
       { status: 200, headers: { "Content-Type": "application/json", ...NO_STORE } },
@@ -191,11 +215,13 @@ export function registerSessionRoutes(app: Hono, deps: SessionDeps): void {
     const state = await readSession(deps, c);
     // Signing out of nothing is done already: 204 and cleared cookies, never an error that
     // would tell a live session from a dead one.
-    if (state.kind !== "active")
+    if (state.kind !== "active" && state.kind !== "locked")
       return withCleared(new Response(null, { status: 204, headers: NO_STORE }));
     // A write with a session needs the CSRF token: another site cannot sign the user out.
     if (!csrfOk(deps, c, state.sessionId)) return csrfFailed();
-    await withOrg(deps.db, state.session.orgId, (tx) => revokeSession(tx, state.sessionId));
+    // A locked org's person may still sign out: ending a session opens nothing.
+    const orgId = state.kind === "active" ? state.session.orgId : state.orgId;
+    await withOrg(deps.db, orgId, (tx) => revokeSession(tx, state.sessionId));
     return withCleared(new Response(null, { status: 204, headers: NO_STORE }));
   });
 }
