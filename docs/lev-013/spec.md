@@ -343,6 +343,13 @@ Migration 0048:
   `action <id>: verification evidence is older than the execution it speaks of`. Rows written
   in the transaction that records `SUCCEEDED`, or any later one, are accepted. Everything else
   of §5a is unchanged, and so are its error texts.
+  - The moment compared is `now()`, the **start** of the transaction that records `SUCCEEDED`
+    (PostgreSQL's transaction time), not its commit. The worker opens that transaction after
+    the external call has returned (LEV-003 spec §1.1 D4: T1 records the attempt, then the
+    call, then T2 `recordDispatchOutcome` records the outcome),
+    so every row stored before the call returned is older and stays refused. A future path that
+    records `SUCCEEDED` in a transaction opened before the call would weaken the rule and needs
+    its own check.
 - No privilege, contract, receipt field or `evidence_level` rule changes. The worker's path
   (`recordVerification`: rows and event in one transaction, after the claim) already satisfies
   the rule; no application code changes.
