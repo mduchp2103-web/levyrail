@@ -5,6 +5,7 @@ export * from "./db.js";
 export * from "./rule-packs.js";
 export * from "./tenancy.js";
 export * from "./ledger.js";
+export * from "./cost/holds.js";
 export * from "./supply/index.js";
 export * from "./quotes/index.js";
 export * from "./settings.js";
