@@ -1,0 +1,192 @@
+"""The public v1 API as typed calls (docs/api-spec-v1.md), as packages/sdk-ts/src/client.ts.
+
+Each method is one row of the route table: the method and path, and whether the route takes an
+``Idempotency-Key`` (section 1.6: only a create does, so only a create is ever sent again, 1.8). The
+types are generated from the OpenAPI document (``levyrail.schemas``); ``tests/test_client.py``
+walks openapi.json for the paths and methods. The public projection is here, except what the
+dashboard uses (spec section 6) and ``GET /public/receipts/{public_id}`` (issue #666).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from typing import Any, cast
+
+from levyrail import schemas as s
+from levyrail._send import Sender
+from levyrail._transport import DEFAULT_BASE_URL, Call
+from levyrail.errors import LevyrailError
+
+
+class _Routes:
+    def __init__(self, sender: Sender) -> None:
+        self._send = sender.send
+
+    def _get(self, path: str, query: object = None, id: str | None = None) -> Any:
+        return self._send(Call("GET", path, query=cast("dict[str, object] | None", query), id=id))
+
+    def _post(
+        self,
+        path: str,
+        body: object = None,
+        id: str | None = None,
+        creates: bool = False,
+        idempotency_key: str | None = None,
+    ) -> Any:
+        call = Call(
+            "POST", path, body=body, id=id, creates=creates, idempotency_key=idempotency_key
+        )
+        return self._send(call)
+
+
+class Actions(_Routes):
+    def propose(
+        self, body: s.ProposeGenericActionRequest, *, idempotency_key: str | None = None
+    ) -> s.ProposeGenericActionResponse:
+        """Propose an action (spec 4.1). The SDK makes the ``Idempotency-Key``; give your own to
+        resend by hand (the one an error hands back)."""
+        return cast(
+            "s.ProposeGenericActionResponse",
+            self._post("/v1/actions", body, None, True, idempotency_key),
+        )
+
+    def get(self, action_id: str) -> s.ActionStatusV1:
+        return cast("s.ActionStatusV1", self._get("/v1/actions/{id}", None, action_id))
+
+    def list(self, query: s.ListActionsQuery | None = None) -> s.ListActionsResponse:
+        return cast("s.ListActionsResponse", self._get("/v1/actions", query))
+
+    def list_all(self, query: s.ListActionsQuery | None = None) -> Iterator[s.ActionStatusV1]:
+        """Every page of ``list``, following ``next_cursor``; raises ``invalid_response`` at a
+        cursor the server repeats or leaves empty, after handing over what the pages held."""
+        followed: set[str] = set()
+        cursor: str | None = None
+        while True:
+            q: dict[str, object] = {k: v for k, v in (query or {}).items() if k != "cursor"}
+            if cursor is not None:
+                q["cursor"] = cursor
+            page = cast("s.ListActionsResponse", self._get("/v1/actions", q))
+            yield from page["data"]
+            cursor = page.get("next_cursor")
+            if cursor is None:
+                return
+            # An empty cursor, or one already followed, would loop for ever: the server is wrong.
+            if cursor == "" or cursor in followed:
+                raise LevyrailError(
+                    status=200, code="invalid_response", retryable=False, attempts=1
+                )
+            followed.add(cursor)
+
+    def receipt(self, action_id: str) -> s.ActionReceiptV1:
+        return cast("s.ActionReceiptV1", self._get("/v1/actions/{id}/receipt", None, action_id))
+
+    def cancel(
+        self, action_id: str, body: s.CancelActionRequest | None = None
+    ) -> s.CancelActionResponse:
+        """No key (cancel is idempotent by its action): so no automatic resend."""
+        return cast(
+            "s.CancelActionResponse", self._post("/v1/actions/{id}/cancel", body, action_id)
+        )
+
+    def decide(self, action_id: str, body: s.DecisionRequest) -> s.DecisionResponse:
+        """A human key. Approve or reject the snapshot hash the approver was shown."""
+        path = "/v1/approvals/{id}/decision"
+        return cast("s.DecisionResponse", self._post(path, body, action_id))
+
+    def issue_execution_token(
+        self,
+        action_id: str,
+        body: s.ExecutionTokenRequest | None = None,
+        *,
+        idempotency_key: str | None = None,
+    ) -> s.ExecutionTokenResponse:
+        """Permission to execute: one token per action, ever (spec 4.2)."""
+        path = "/v1/actions/{id}/execution-token"
+        return cast(
+            "s.ExecutionTokenResponse", self._post(path, body, action_id, True, idempotency_key)
+        )
+
+    def report_result(
+        self, action_id: str, body: s.ReportResultRequest, *, idempotency_key: str | None = None
+    ) -> s.ReportResultResponse:
+        """What happened, by the execution token (spec 4.3). A timeout is settled by reading."""
+        path = "/v1/actions/{id}/result"
+        return cast(
+            "s.ReportResultResponse", self._post(path, body, action_id, True, idempotency_key)
+        )
+
+    def resolve_unknown(
+        self, action_id: str, body: s.ResolveUnknownRequest
+    ) -> s.ResolveUnknownResponse:
+        """A human key settles an ``UNKNOWN`` outcome (spec 4.7)."""
+        path = "/v1/actions/{id}/resolution"
+        return cast("s.ResolveUnknownResponse", self._post(path, body, action_id))
+
+
+class Budget(_Routes):
+    def get(self, query: s.GetBudgetQuery | None = None) -> s.BudgetStatus:
+        return cast("s.BudgetStatus", self._get("/v1/budget", query))
+
+
+class Policy(_Routes):
+    def get(self) -> s.PolicyVersion:
+        return cast("s.PolicyVersion", self._get("/v1/policy"))
+
+    def publish(self, body: s.PublishPolicyRequest) -> s.PublishPolicyResponse:
+        """A human key with ``policies:write``. No key: a second publish is a second version."""
+        return cast("s.PublishPolicyResponse", self._post("/v1/policy/versions", body))
+
+
+class KillSwitch(_Routes):
+    def get(self) -> s.KillSwitchStatus:
+        return cast("s.KillSwitchStatus", self._get("/v1/kill-switch"))
+
+    def set(self, body: s.SetKillSwitchRequest) -> s.KillSwitchRecord:
+        """A human key with ``kill_switch:write``. Not sent again without a key (the safe side)."""
+        return cast("s.KillSwitchRecord", self._post("/v1/kill-switch", body))
+
+
+class Usage(_Routes):
+    def get(self) -> s.UsageResponse:
+        return cast("s.UsageResponse", self._get("/v1/usage"))
+
+
+class Client:
+    """The public v1 API. The key decides the tenant (spec 1.4): nothing in a call does.
+
+    ``max_retries`` is a whole number from 0 to 10, the times are milliseconds up to one day
+    (``timeout_ms`` at least 1); ``base_url`` is ``https://`` (or ``http://`` to ``localhost``,
+    ``127.0.0.1`` or ``[::1]``) with no user name, query or fragment. Anything else is a
+    ``ValueError``.
+    """
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str = DEFAULT_BASE_URL,
+        timeout_ms: float = 30_000,
+        max_retries: int = 2,
+        max_wait_ms: float = 10_000,
+        now: Callable[[], float] | None = None,
+        new_idempotency_key: Callable[[], str] | None = None,
+        sleep: Callable[[float], None] | None = None,
+    ) -> None:
+        sender = Sender(
+            api_key=api_key,
+            base_url=base_url,
+            timeout_ms=timeout_ms,
+            max_retries=max_retries,
+            max_wait_ms=max_wait_ms,
+            now=now,
+            new_idempotency_key=new_idempotency_key,
+            sleep=sleep,
+        )
+        self.actions = Actions(sender)
+        self.budget = Budget(sender)
+        self.policy = Policy(sender)
+        self.kill_switch = KillSwitch(sender)
+        self.usage = Usage(sender)
+
+    def __repr__(self) -> str:  # never the key
+        return "Client(<api key hidden>)"

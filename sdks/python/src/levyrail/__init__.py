@@ -1,5 +1,7 @@
 """Levyrail Python SDK: the public v1 API (docs/api-spec-v1.md), with the retry rule of §1.8."""
 
+from levyrail import schemas
+from levyrail._client import Client
 from levyrail._retry import (
     Failure,
     HttpFailure,
@@ -13,6 +15,7 @@ from levyrail._retry import (
 from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
 
 __all__ = [
+    "Client",
     "Failure",
     "FieldError",
     "HttpFailure",
@@ -24,4 +27,5 @@ __all__ = [
     "RetryDecision",
     "decide_retry",
     "parse_retry_after",
+    "schemas",
 ]
