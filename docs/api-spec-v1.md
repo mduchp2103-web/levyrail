@@ -162,6 +162,7 @@ RFC 9457 `application/problem+json`. Members: `type` (`https://levyrail.com/prob
 | `not_pending`              | 409    | no        | The action is no longer waiting for a decision.                   |
 | `action_expired`           | 409    | no        | The approval offer has ended; the action is now `EXPIRED`.        |
 | `too_late`                 | 409    | no        | Cancel after dispatch started; `detail` names the state.          |
+| `session_changed`          | 409    | no        | The cookie's session is not the one the page shows (§6.3).        |
 | `invalid_expiry`           | 422    | no        | `expires_at` is not in the future or is more than 7 days ahead.   |
 | `rate_limited`             | 429    | yes       | Too many requests (`planned`, LEV-008; `Retry-After` in seconds). |
 | `internal`                 | 500    | yes       | Unexpected error; no detail is revealed.                          |
@@ -1021,6 +1022,25 @@ answer that names a user (session, API keys, the receipt's approver).
 `GET /v1/session` → `{ "user": { "id", "display_name", "email" }, "org": { "id", "name" },
 "expires_at", "locked" }`. `DELETE /v1/session` → `204`, also for an ended session (needs CSRF).
 No cookie, or a revoked or expired one, is `401 unauthorized`.
+
+**Session tag (ADR-005 §9, issue #340; additive, §1.9).** The cookie is shared by every tab of a
+browser, so a tab can send a request as a session it is not showing. Every answer to a request
+whose cookie named a **live** session (active or locked), whatever its status, carries
+`Levyrail-Session: <tag>`: 43 characters of base64url, the same for the life of one session,
+different between two sessions, with no org or user id in it. The answer of
+`POST /v1/auth/magic-link/verify` that sets the cookies carries the tag of the new session;
+`DELETE /v1/session` carries the tag of the session it ended. An answer to a request with no
+cookie, an invalid cookie or an API key has none. A client that shows one session remembers its tag
+and drops an answer with another one (or none, on a `2xx`) and asks `GET /v1/session` again.
+A write with the cookie **may** send `Levyrail-Expected-Session: <tag>`: when it is not the tag of
+the session the cookie names, the answer is `409 session_changed` (§1.7), nothing is written and the
+answer carries the tag of the session that was found. The check runs after the session is resolved
+and a lock answered, and before CSRF, the limit, the scope and the route. It is optional, ignored
+with an API key, and can only make a request fail: the tenant still comes from the credential
+(hard rule 2). The tag is not a secret and not a credential. SDKs, the MCP server and the
+templates use API keys and never see either header. OpenAPI: the response header on every answer of
+an operation that takes the cookie, the optional request header on its writes, and the code in the
+open set of problems (not a new response status).
 
 ### 6.4 API keys (session only, every call needs CSRF)
 

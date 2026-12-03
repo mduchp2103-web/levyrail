@@ -2,10 +2,10 @@ import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
-import { registerSessionRoutes } from "./auth/session.js";
+import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
-import type { ApiDeps } from "./deps.js";
+import { type ApiDeps, killSwitchBudgetMs } from "./deps.js";
 import { problemResponse } from "./problems.js";
 import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
 import { registerReadyRoute } from "./ready.js";
@@ -33,13 +33,22 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     else if (c.res.status >= 500 && c.res.status !== 503) errorCounter.record();
   });
 
-  // Time budget per request.
+  // An answer to a live session names that session (`Levyrail-Session`, ADR-005 §9), whatever its
+  // status: outside the time budget below, so the 503 of a request that ran out of time carries
+  // it too.
+  if (deps.session !== undefined) app.use("/v1/*", sessionTagOnAnswers());
+
+  // Time budget per request. The kill switch setter alone has a longer one (#542 item 2): it
+  // may wait for its locks beyond an ordinary request's life and says so itself.
+  const setterBudgetMs = killSwitchBudgetMs(deps);
   app.use("*", async (c: Context<Env>, next) => {
+    const budgetMs =
+      c.req.method === "POST" && c.req.path === "/v1/kill-switch" ? setterBudgetMs : timeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => {
         resolve("late");
-      }, timeoutMs);
+      }, budgetMs);
     });
     const won = await Promise.race([next().then(() => "done" as const), late]);
     clearTimeout(timer);

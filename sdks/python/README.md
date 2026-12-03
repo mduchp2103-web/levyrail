@@ -1,0 +1,104 @@
+# Levyrail Python SDK (`levyrail`)
+
+Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
+rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../packages/sdk-ts)). Python
+3.10 or later, standard library only; the types (`levyrail.schemas`, `TypedDict`s) are generated from
+[`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
+Private for now: it is not published to PyPI.
+
+## Quickstart (against the local mock)
+
+```sh
+pnpm install
+pnpm exec tsx tests/contract/mock/cli.ts      # prints the URL and an agent key and a human key
+LEVYRAIL_BASE_URL=<url> LEVYRAIL_API_KEY=<agent key> LEVYRAIL_HUMAN_KEY=<human key> \
+  PYTHONPATH=sdks/python/src python3 sdks/python/examples/quickstart.py
+```
+
+[`examples/quickstart.py`](examples/quickstart.py) proposes an action, has a person approve it,
+takes the execution token, reports the result and reads the receipt. The mock is a strict stand-in
+that only answers what the frozen contract allows; it is **not** the API (one org, in memory, no
+real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at it and use its keys.
+
+```python
+import os
+from datetime import datetime, timedelta, timezone
+
+from levyrail import Client, LevyrailError, LevyrailNetworkError
+
+# the key decides the tenant
+client = Client(api_key=os.environ["LEVYRAIL_API_KEY"], base_url=os.environ["LEVYRAIL_BASE_URL"])
+try:
+    action = client.actions.propose(
+        {
+            "type": "http.request",
+            "payload": {
+                "method": "POST",
+                "url": "https://api.example.com/v1/orders",
+                "summary": "Create order",
+            },
+            "estimate": {"amount_micros": "250000", "currency": "USD"},  # a string, never a float
+            # now < expires_at <= now + 7 days (spec 4.1)
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).strftime(
+                "%Y-%m-%dT%H:%M:%S.000Z"
+            ),
+        }
+    )
+    print(action["policy"]["decision"])  # ALLOW, REQUIRE_APPROVAL or DENY
+except LevyrailError as e:  # an answer: branch on e.code, never on the message
+    print(e.code, e.retryable, e.outcome_unknown, e.remediation)
+except LevyrailNetworkError as e:  # no answer
+    print(e.timed_out, e.outcome_unknown, e.idempotency_key)
+```
+
+Answers are plain `dict`s; amounts are strings of micro-units, and a number with a fraction (the
+contract has none) is read as a `Decimal`, never a `float`.
+
+## What it resends, and what it never does
+
+- Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
+  429/502/503/504 with no problem body.
+- A call that creates (`actions.propose`, `actions.issue_execution_token`, `actions.report_result`)
+  carries an `Idempotency-Key` (made for you, or `idempotency_key=`), the **same** on every attempt.
+- A call that changes state and has no key (`cancel`, `decide`, `resolve_unknown`, `policy.publish`,
+  `kill_switch.set`) is **never** resent.
+- **No answer is an unknown outcome**: after a network error or a timeout of a call that changes
+  state, `outcome_unknown` is `True`. The same holds for a gateway's 5xx, a 5xx of the API other than
+  `cms_unavailable` and `kill_switch_busy`, and a success the SDK cannot read. Resend a create **with
+  the key the error hands back** (`idempotency_key=e.idempotency_key`) and the same body; settle any
+  other call by reading, not by repeating it. Once an attempt got no answer, a later answered one does
+  not make the outcome known.
+- A 2xx answer (a 202, an `UNKNOWN` execution) is returned as it is; an empty one only for a 204.
+- It waits at least `Retry-After` (seconds or an HTTP date); a longer wait than `max_wait_ms` is left to
+  you (`e.retry_after_seconds`), and one it cannot read ends the retrying.
+- It never follows a redirect (code `unexpected_redirect`), refuses an id that is not a UUID before
+  sending, makes `list_all` raise `invalid_response` at a repeated or empty cursor, and does not read an
+  answer over 1 MiB. Only an `application/problem+json` answer is taken for the API's own.
+
+The tests run the shared cases of `tests/contract/vectors/retry.json` and `retry-after.json`, and the
+sample workflow against the mock (skipped without node and pnpm, never in CI).
+
+## Options
+
+`Client(api_key=, base_url="https://api.levyrail.com", max_retries=2, max_wait_ms=10_000, timeout_ms=30_000)`:
+`max_retries` is a whole number from 0 to 10, the two times are milliseconds up to one day
+(`timeout_ms` at least 1); anything else raises `ValueError`. The key goes to `base_url` with every
+request, so it must be `https://` (or `http://` to `localhost`, `127.0.0.1` or `[::1]`) with no user
+name, query or fragment. The key is never in an error or a `repr`.
+
+Two things you might not expect:
+
+- `LevyrailError` (the API answered) and `LevyrailNetworkError` (no usable answer) have **no common
+  base class**, as in the TypeScript SDK: a handler for "the API said no" must not also swallow "we do
+  not know whether it happened". Catch both when you mean both.
+- It uses the standard library's `http.client`, which **ignores** `HTTPS_PROXY`/`HTTP_PROXY`. Behind a
+  proxy, set up the route at network level (or tell us in an issue); the key is never sent anywhere but
+  `base_url`.
+
+Not here yet: `GET /public/receipts/{public_id}` (issue #666).
+
+## Checks
+
+```sh
+cd sdks/python && ruff check . && ruff format --check . && mypy && coverage run -m pytest -q && coverage report
+```

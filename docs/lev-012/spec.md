@@ -348,6 +348,12 @@ DEFINER`, granted) returns the covering scope (`global`, `org`, `api_key`) or nu
     wait (or the route has a longer budget). Until it does, a person may have to send the
     request again a few times while a holder sits idle; each answer is `kill_switch_busy` and
     switched nothing. Which of the two to change is C2's (pool and start-up), issue to follow.
+    _(Amended 3/12, #542 item 2.)_ The route now has its own request budget,
+    `max(budget, LEVYRAIL_KILL_SWITCH_WAIT_MS + 2 s)` (22 s at the defaults; `killSwitchBudgetMs`,
+    #713), and the setter waits by it: the configured wait in full, **20 s at the defaults**,
+    above the 15 s idle limit of the runtime roles, so the condition above holds at the
+    defaults. Only an app built without the start-up configuration keeps the ordinary budget
+    less 2 s (8 s), never below 0.5 s.
   - **Lock order of a guarded insert.** In its transaction: first the action's own lock
     (`lockAction`, which already serialises everything that moves one action), then the kill
     switch pass, and before the pass no row lock that another guarded insert could need.

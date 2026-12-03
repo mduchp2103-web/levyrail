@@ -348,6 +348,21 @@ const csrfToken = (required: boolean) => ({
     : "The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it.",
   schema: { type: "string" },
 });
+/** The tag of the session of an answer (ADR-005 §9): never required, a key's answer has none. */
+const SESSION_TAG = {
+  description:
+    "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+  required: false,
+  schema: { type: "string", minLength: 43, maxLength: 43, pattern: "^[A-Za-z0-9_-]{43}$" },
+};
+const expectedSession = {
+  name: "Levyrail-Expected-Session",
+  in: "header",
+  required: false,
+  description:
+    "The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one.",
+  schema: { type: "string" },
+};
 const pathParam = (name: string, schema: Json = { type: "string", format: "uuid" }) => ({
   name,
   in: "path",
@@ -381,6 +396,8 @@ interface Def {
   /** The body may be left out (every member of it is optional). */
   readonly optionalBody?: boolean;
   readonly idempotent?: boolean;
+  /** The success answer sets the session cookie, so it carries the tag of the new session (ADR-005 §9). */
+  readonly setsSession?: boolean;
   /** A read that asks for the CSRF token all the same (ADR-005 §2.9: every call on the API keys). */
   readonly csrfOnRead?: boolean;
   /** `Retry-After` of a 503 is named but not promised (no code sets it yet). */
@@ -431,6 +448,7 @@ const operation = (d: Def): Json => {
     ...(d.query === undefined ? [] : queryParams(d.query)),
     ...(d.idempotent === true ? [idempotencyKey] : []),
     ...(cookie && (write || d.csrfOnRead === true) ? [csrfToken(d.credential === "session")] : []),
+    ...(cookie && write ? [expectedSession] : []),
   ];
   const hasQuery = d.query !== undefined || (d.params ?? []).some((p) => p.in === "query");
   const responses: Record<string, unknown> = {};
@@ -471,9 +489,12 @@ const operation = (d: Def): Json => {
     responses["404"] = problem("not_found (generic body: other tenant, other agent or no such id)");
   responses["429"] = problem("rate_limited", RETRY_HEADERS);
   // (a route that names its own 429 codes, `quota_exceeded`, still says how long to wait)
+  const sessionChanged =
+    ", or session_changed (Levyrail-Expected-Session is not the session's tag)";
   for (const [code, codes] of Object.entries(d.errors ?? {}))
     responses[code] = problem(
-      codes,
+      // `default` does not apply to a status a route declares, so its own 409 says it
+      code === "409" && cookie && write ? codes + sessionChanged : codes,
       code === "429"
         ? RETRY_HEADERS
         : code === "503"
@@ -486,8 +507,17 @@ const operation = (d: Def): Json => {
           : undefined,
     );
   responses.default = problem(
-    "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+    `Any other problem, for example 500 internal or 503 service_unavailable${
+      cookie && write && d.errors?.["409"] === undefined ? ", or 409" + sessionChanged.slice(4) : ""
+    }: always application/problem+json, with the \`code\` and \`retryable\` that say what to do`,
   );
+  // The tag names the session of a cookie: on every answer to a request that can carry one (a key's
+  // answer has none), and on the answer of verify that sets the cookie (its 400 and 403 have no session).
+  for (const [code, r] of Object.entries(responses)) {
+    if (!cookie && !(d.setsSession === true && code === "200")) continue;
+    const answer = r as { headers?: Json };
+    answer.headers = { ...answer.headers, "Levyrail-Session": SESSION_TAG };
+  }
   return {
     operationId: d.id,
     summary: d.summary,
@@ -766,6 +796,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/auth/magic-link/verify",
     id: "verifyMagicLink",
+    setsSession: true,
     status: "planned",
     summary: "Exchange the token of the link for a session (spec §6.2)",
     credential: "none",

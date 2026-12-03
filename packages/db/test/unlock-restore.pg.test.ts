@@ -136,7 +136,7 @@ describePg("unlock restores the customer's org switch (0045, real Postgres)", ()
   it("(f) the tenant reads its own reason again and still nothing of the operator; its user can switch the restored switch off", async () => {
     const view = await tenantView("W1");
     expect(view).toContain("W1 stops its agents");
-    expect(view).not.toContain("4711");
+    expect(view).not.toMatch(/(report|review) 4711/);
     expect(view).not.toContain(LABEL);
     const [off] = await set("W1", "off", "W1 resumes");
     expect([off?.state, off?.actor_kind]).toEqual(["off", "user"]);

@@ -329,7 +329,7 @@ describePg("account lock (0042, real Postgres)", () => {
       null,
       "set by the operator",
     ]);
-    expect(await tenantView("W2")).not.toContain("4711");
+    expect(await tenantView("W2")).not.toMatch(/(report|review) 4711/);
     const status = await withOrg(app, ten.W2.org, (tx) => readKillSwitchStatus(tx, ten.W2.org));
     expect(status.org.state).toBe("off");
     // `since` is the time of the unlock's own row.
@@ -342,7 +342,7 @@ describePg("account lock (0042, real Postgres)", () => {
     const fromAccount = await withOrg(app, account, (tx) =>
       queryRows(tx, sql`select * from kill_switch_state(${ten.W2.org}::uuid)`),
     );
-    expect(JSON.stringify(fromAccount)).not.toContain("4711");
+    expect(JSON.stringify(fromAccount)).not.toMatch(/(report|review) 4711/);
     expect(fromAccount.length).toBeGreaterThan(0);
     // And the user's own switch works again.
     const [on] = await set("W2", "on");

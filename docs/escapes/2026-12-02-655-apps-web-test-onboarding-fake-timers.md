@@ -1,0 +1,10 @@
+# Sửa test đã có, được phép (luật 9)
+
+| Cột                | Nội dung                                                                                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ngày               | 02/12/2026                                                                                                                                                                                                                           |
+| PR, commit         | #655, `32acd9c`                                                                                                                                                                                                                      |
+| Cho phép           | #278 2/12 18:30, founder (luật 9, việc (b))                                                                                                                                                                                          |
+| Test               | `apps/web/test/onboarding.test.tsx` › "a tab that is not shown asks nothing, and looks again when it is shown"                                                                                                                       |
+| Thay đổi           | Hai chỗ chờ thật (`setTimeout` 30 ms và 60 ms) → fake timers (`vi.useFakeTimers` + `advanceTimersByTimeAsync` trong `act`), cùng khoảng thời gian; cuối ca `findByRole` → `getByRole` sau 20 ms đồng hồ giả; thêm import `vi`, `act` |
+| Đối chiếu của cổng | Cần C6 đối chiếu từng dòng: không khẳng định nào bỏ/nới (`polls` không đổi khi ẩn, link chưa có khi ẩn, link có sau khi hiện); đột biến bỏ nhánh `hidden` của `Onboarding.tsx` → ca đỏ                                               |
