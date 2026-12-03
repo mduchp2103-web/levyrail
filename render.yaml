@@ -7,8 +7,8 @@
 # Render's own JSON schema (a dated copy in infra/test/fixtures).
 #
 # FILL IN (marked FOUNDER in the runbook): domains (`domains:` lines are left out until they exist),
-# the runtime role password and the database URLs, the WordPress Application Password, the backup
-# key and bucket, the Turnstile and e-mail keys when the sign-in code that reads them is released.
+# the two role passwords and the database URLs, the WordPress Application Password, the backup
+# key and bucket, the Turnstile and Resend keys, the sender address and the dashboard origin.
 
 databases:
   - name: levyrail-db
@@ -63,13 +63,28 @@ services:
         value: "3"
       - key: LEVYRAIL_SIGNUPS_PER_IP_DAY
         value: "3"
-      # Sign-up needs a real e-mail provider and a human check (ADR-005 §2.13). None exists yet, and
-      # outside development the sign-in configuration (loadAuthConfig, apps/api/src/auth/config.ts)
-      # refuses sign-up on with only the "fake" or "console" sender. Off: the magic-link request
-      # answers 503; sessions and rate limits stay live. To turn it on, FOUNDER: a provider, LEVYRAIL_APP_ORIGIN, the Turnstile
-      # secret and DATABASE_URL_AUTH, then "true" here (runbook §9).
+      # Sign-up needs a real e-mail provider and a human check (ADR-005 §2.13, §8 item 6). Off: the
+      # magic-link request answers 503; sessions and rate limits stay live, and the API reads none of
+      # the five variables below. To turn it on, FOUNDER, after the first release runs well and C2
+      # says so: add LEVYRAIL_EMAIL_PROVIDER=resend by hand, then set this to "true" by hand
+      # (docs/runbook/founder-staging-checklist.md, step E). The API then refuses to start when one
+      # of the five is missing or malformed, and names the variable.
       - key: LEVYRAIL_SIGNUPS_ENABLED
         value: "false"
+      # The five that sign-up reads. Declared here so that Render asks for each by its exact name;
+      # the values never enter this file.
+      # The sign-in login role (member of levyrail_auth only, ADR-005a), created by levyrail-migrate:
+      # postgres://levyrail_auth_runtime:<LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD>@<internal host>:5432/levyrail
+      - key: DATABASE_URL_AUTH
+        sync: false
+      - key: LEVYRAIL_APP_ORIGIN # the dashboard's origin, https://app.<domain>, no trailing slash
+        sync: false
+      - key: LEVYRAIL_TURNSTILE_SECRET # Cloudflare Turnstile secret key (the site key is on levyrail-web)
+        sync: false
+      - key: LEVYRAIL_RESEND_API_KEY # a Resend key with sending access only, for the sending domain
+        sync: false
+      - key: LEVYRAIL_EMAIL_FROM # Levyrail <login@mail.<domain>>: an address of the domain verified at Resend
+        sync: false
       # How many proxies in front of the API add to X-Forwarded-For. 0 (use the socket address, ignore
       # the header) until it is measured on staging (spec §8, check W). On Render the socket address is
       # Render's proxy, so with 0 every client is ONE address for the per-IP limits (fails closed, too
@@ -123,6 +138,11 @@ services:
           name: levyrail-db
           property: connectionString
       - key: LEVYRAIL_RUNTIME_ROLE_PASSWORD # 24 to 256 printable characters; letters and digits only
+        sync: false
+      # The password of the sign-in login role levyrail_auth_runtime (ADR-005a): another value than
+      # the one above, same rule. The job creates the role with it; DATABASE_URL_AUTH on the API
+      # carries the same password.
+      - key: LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD
         sync: false
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
