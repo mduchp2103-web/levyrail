@@ -590,6 +590,14 @@ Source: ADR-004b §1–§2, ADR-007 §2.2 steps 1–2, §2.6 "Hold", §5 items 9
   - `release_hold(p_operation, p_reason)` — `RESERVED → RELEASED` with a non-blank reason;
     returns false and writes nothing when the hold is already released (two concurrent releases
     → one event, one `released_at`); refused for `PENDING`, `METERED`, `RECONCILED`.
+    Errors start with their code (`packages/db` maps them to `HoldError`): `operation_not_found`
+    (unknown, another tenant's, or no org in the session), `hold_not_reserved` (the hold already
+    left `RESERVED`), `hold_expired`, `budget_blocked`.
+- Delivery (amendment of 3/12): S4 ships as S4a `0050_cost_action_operations` (schema, currency,
+  exact spent; tests 1–5), S4b `0051_cost_hold_paths` (the two write paths and the mirror
+  constraint; tests 7–9 and the second half of 6, in `cost-hold-paths.pg.test.ts`) and S4c (the
+  constraint "a delegated action has its hold at commit" and the first half of test 6), which
+  waits for a rule-9 decision on the fixtures of merged tests (issue #278).
 - The runtime role still has no INSERT on `cost_events`. It keeps INSERT on `model_operations`
   and `cost_reservations` (the reserve step is a trigger, whoever inserts).
 - TypeScript: readers of `model_operations` narrow by `kind`; `packages/model-gateway` reads
