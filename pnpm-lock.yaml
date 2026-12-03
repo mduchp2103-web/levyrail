@@ -47,6 +47,9 @@ importers:
       '@hono/node-server':
         specifier: ^1.19.0
         version: 1.19.19(hono@4.13.19)
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../../packages/actions-core
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
