@@ -345,7 +345,8 @@ Migration 0048:
   of §5a is unchanged, and so are its error texts.
   - The moment compared is `now()`, the **start** of the transaction that records `SUCCEEDED`
     (PostgreSQL's transaction time), not its commit. The worker opens that transaction after
-    the external call has returned (ADR-001a: attempt, call, outcome are three transactions),
+    the external call has returned (LEV-003 spec §1.1 D4: T1 records the attempt, then the
+    call, then T2 `recordDispatchOutcome` records the outcome),
     so every row stored before the call returned is older and stays refused. A future path that
     records `SUCCEEDED` in a transaction opened before the call would weaken the rule and needs
     its own check.
