@@ -5,7 +5,7 @@
  * session answer says "same" (they go through) or "changed" (they are discarded as stale).
  * Review of C6 on #319: rows of tenant B must never appear under tenant A's name.
  */
-import { ApiProblem, StaleResponse, type ApiClient } from "./api.js";
+import { ApiProblem, SessionTagMismatch, StaleResponse, type ApiClient } from "./api.js";
 
 export type Outcome = "same" | "changed";
 
@@ -74,6 +74,14 @@ export function createSessionGuard(
           if (!own) await settled(path);
           return answer;
         } catch (err) {
+          // The cookie is another session's (ADR-005 §9): ask who is signed in before anything else.
+          if (
+            !own &&
+            (err instanceof SessionTagMismatch ||
+              (err instanceof ApiProblem && err.problem.code === "session_changed")) &&
+            pending === null
+          )
+            on.check();
           if (!own && !(err instanceof StaleResponse)) await settled(path);
           if (err instanceof ApiProblem && err.problem.status === 401) on.ended();
           else if (

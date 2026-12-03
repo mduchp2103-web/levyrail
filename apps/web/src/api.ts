@@ -43,6 +43,19 @@ export class RequestTimeout extends Error {
 /** One limit for every request, from the call to the end of the body. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+/**
+ * Thrown instead of an answer whose session tag is not the one of the session this tab shows
+ * (ADR-005 §9, #340): the shared cookie became another session's. The body is never read.
+ */
+export class SessionTagMismatch extends Error {
+  override readonly name = "SessionTagMismatch";
+}
+
+/** The requests that ask or set the session; their tag is adopted, never compared. */
+const SESSION_ASK = (method: string, path: string) =>
+  (method === "GET" && /^\/v1\/session(\?|$)/.test(path)) ||
+  (method === "POST" && path === "/v1/auth/magic-link/verify");
+
 /** Thrown instead of a response that arrived after the tenant (session) changed. */
 export class StaleResponse extends Error {
   override readonly name = "StaleResponse";
@@ -78,6 +91,8 @@ export function createApiClient(
   { timeoutMs = REQUEST_TIMEOUT_MS }: { timeoutMs?: number } = {},
 ): ApiClient {
   let scope = 0;
+  // The tag of the session this tab shows; null until the API has sent one (it may not yet).
+  let tag: string | null = null;
   return {
     resetScope() {
       scope += 1;
@@ -89,6 +104,8 @@ export function createApiClient(
       if (!READS.has(method)) {
         const csrf = readCsrfCookie(cookie());
         if (csrf !== null) headers["X-CSRF-Token"] = csrf;
+        // Optional for the API; it refuses with 409 session_changed when the cookie is another's.
+        if (tag !== null) headers["Levyrail-Expected-Session"] = tag;
       }
       // The limit covers the answer and its body. It abandons the request, never repeats it.
       const controller = new AbortController();
@@ -119,6 +136,15 @@ export function createApiClient(
         clearTimeout(timer);
       }
       if (issuedIn !== scope) throw new StaleResponse(path);
+      const answerTag = res.headers.get("Levyrail-Session");
+      if (SESSION_ASK(method, path)) {
+        if (res.ok) tag = answerTag;
+        else if (res.status === 401) tag = null;
+      } else if (res.status === 401 || (method === "DELETE" && path === "/v1/session" && res.ok)) {
+        tag = null; // the session ended: nothing to compare until the next sign-in
+      } else if (tag !== null && !path.startsWith("/v1/auth/")) {
+        if (answerTag === null ? res.ok : answerTag !== tag) throw new SessionTagMismatch(path);
+      }
       let json: unknown = null;
       let parsed = true;
       try {
