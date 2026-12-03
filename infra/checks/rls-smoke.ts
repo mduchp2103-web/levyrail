@@ -730,6 +730,9 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   // A table is append-only when it has a row trigger of reject_append_only_change() for every UPDATE
   // and DELETE (no WHEN, no column list). Other tables use the same function for one column, or only
   // for DELETE and TRUNCATE (rows that move through states), and are not in this set.
+  // One exception, by name and by table: `auth_events` may carry `auth_events_guard()` (migration
+  // 0049, ADR-005 §2.8), which refuses every UPDATE and DELETE except the DELETE of an event older
+  // than 90 days. The same function on any other table is not append-only and is not accepted.
   const appendOnly = await c.query<{
     tbl: string;
     rows_ok: boolean;
@@ -748,7 +751,10 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
                                   and t.tgattr::text = '' as full_row,
                                   (t.tgtype & 1) = 0 and (t.tgtype & 2) = 2
                                   and (t.tgtype & 32) = 32 as is_truncate) k(full_row, is_truncate)
-      where p.proname = 'reject_append_only_change' and not t.tgisinternal
+      where not t.tgisinternal
+        and (p.proname = 'reject_append_only_change'
+             or (p.proname = 'auth_events_guard' and c.relname = 'auth_events'
+                 and p.pronamespace = 'public'::regnamespace))
       group by c.oid, c.relname
      having bool_or(full_row) order by 1`,
   );
