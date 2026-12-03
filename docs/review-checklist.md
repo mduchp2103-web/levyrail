@@ -109,7 +109,7 @@ finding. Items grow from `docs/escapes.md`.
 
 ## 10. Known bug patterns
 
-- [ ] Has every pattern under "Mẫu lỗi đã bắt trong review" in `docs/escapes.md` been checked
+- [ ] Has every pattern in `docs/escapes/mau-*.md` ("Mẫu lỗi đã bắt trong review") been checked
       against this diff?
 - [ ] Before reporting a PR as "waiting", has every review comment on it been read — any comment
       containing `[blocking]`, `[should-fix]` or `No blocking findings at`, whatever its title —

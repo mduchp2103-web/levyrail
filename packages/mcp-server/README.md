@@ -1,0 +1,68 @@
+# Levyrail MCP server (`@levyrail/mcp-server`)
+
+A Model Context Protocol server over stdio that gives an MCP client three tools of the public v1
+API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`, `check_budget` and
+`get_receipt`. The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
+the API's is [`docs/api-spec-v1.md`](../../docs/api-spec-v1.md). Private workspace package: not
+published to npm. Tested with the MCP TypeScript SDK's own client over stdio; other MCP clients are
+expected to work through the same protocol, but have not been tested here.
+
+## Configuration
+
+Environment variables only, both required:
+
+- `LEVYRAIL_API_URL`: an https address (or http to `localhost` / `127.0.0.1` / `[::1]`), with no
+  user name, query or fragment.
+- `LEVYRAIL_API_KEY`: an **agent** key, of the documented shape (`lr_test_…` or `lr_live_…`). It
+  decides the tenant; no tool takes an org, client, agent or key.
+
+One tool call takes at most 35 s (two attempts of 15 s, one wait of at most 5 s), under the 60 s an
+MCP client waits by default, so an unknown outcome always reaches the agent with its key. These
+limits are fixed. A missing or invalid value stops the process at start with exit code 2 and a message on stderr that
+never contains the key.
+
+## Adding it to an MCP client
+
+Most MCP clients read a JSON file like this (the file's name and place depend on the client):
+
+```json
+{
+  "mcpServers": {
+    "levyrail": {
+      "command": "pnpm",
+      "args": ["--dir", "/path/to/levyrail/packages/mcp-server", "exec", "tsx", "src/main.ts"],
+      "env": { "LEVYRAIL_API_URL": "https://api.example.com", "LEVYRAIL_API_KEY": "lr_test_…" }
+    }
+  }
+}
+```
+
+Keep that file private: it holds the key.
+
+## What the tools give back
+
+The API's reply as JSON text, untouched: amounts stay decimal strings of micro-units, pending
+figures stay as the API states them. `propose_action` adds one line saying that a proposal is not
+permission (`ALLOW`: policy allows it, nothing has been executed; `REQUIRE_APPROVAL`: a person must
+still decide; `DENY`: do not do it). A failure is an `isError` result whose JSON has `code`,
+`status`, `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the API sent them,
+`retry_after_seconds` and `errors`. When the outcome of a proposal is unknown, repeat the same call
+with the reported `idempotency_key`: the API answers with the stored action.
+
+## What it does not do
+
+No approving or denying (a person does that), no execution token, no result report, no kill switch,
+no policy and no usage: they are in the SDK and the API. No HTTP transport, resources or prompts.
+It executes nothing.
+
+## Try it against the mock
+
+```sh
+pnpm install
+pnpm exec tsx tests/contract/mock/cli.ts   # prints the URL and an agent key
+LEVYRAIL_API_URL=<url> LEVYRAIL_API_KEY=<agent key> \
+  pnpm --dir packages/mcp-server exec tsx src/main.ts
+```
+
+The process then speaks MCP on stdin and stdout (try it with an MCP inspector, or see
+`test/stdio.test.ts`). The mock is a strict stand-in for the contract, not the API.
