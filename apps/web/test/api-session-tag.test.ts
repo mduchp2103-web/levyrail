@@ -64,13 +64,44 @@ describe("api client: session tag (#340)", () => {
     const { client } = script([
       { tag: TA },
       { status: 404, tag: TB, body: { code: "not_found" } },
-      { status: 409, tag: TA, body: { code: "session_changed" } },
+      { status: 409, tag: TB, body: { code: "session_changed" } }, // the tag of the session found
     ]);
     await client.request("GET", "/v1/session");
     await expect(client.request("GET", "/v1/actions/x")).rejects.toBeInstanceOf(SessionTagMismatch);
     const err = await client.request("POST", "/v1/api-keys", {}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiProblem);
     expect((err as ApiProblem).problem.code).toBe("session_changed");
+  });
+
+  it("a tagless GET /v1/session keeps the tag already known (a rollback is not a new session)", async () => {
+    const { client, sent } = script([{ tag: TA }, {}, { tag: TA }]);
+    await client.request("GET", "/v1/session");
+    await client.request("GET", "/v1/session"); // no header: the tag stays
+    await client.request("POST", "/v1/api-keys", {});
+    expect(sent[2]?.expected).toBe(TA);
+  });
+
+  it("the tag comes from the GET /v1/session issued last, not the one answered last", async () => {
+    const waiting: Array<(r: Response) => void> = [];
+    const sent: Array<string | null> = [];
+    const fetchImpl = (_url: RequestInfo | URL, init?: RequestInit) => {
+      sent.push(new Headers(init?.headers).get("Levyrail-Expected-Session"));
+      if (init?.method === "GET") return new Promise<Response>((resolve) => waiting.push(resolve));
+      return Promise.resolve(
+        new Response("{}", { status: 200, headers: { "Levyrail-Session": TB } }),
+      );
+    };
+    const client = createApiClient(fetchImpl, () => "__Host-levyrail_csrf=c");
+    const first = client.request("GET", "/v1/session");
+    const second = client.request("GET", "/v1/session");
+    const answer = (tag: string) =>
+      new Response("{}", { status: 200, headers: { "Levyrail-Session": tag } });
+    waiting[1]?.(answer(TB)); // the later question is answered first
+    await second;
+    waiting[0]?.(answer(TA)); // the earlier one lands last: it must not win
+    await first;
+    await client.request("POST", "/v1/api-keys", {});
+    expect(sent[2]).toBe(TB);
   });
 
   it("an API that sends no tag is not checked and no header is sent (before the change)", async () => {

@@ -76,7 +76,6 @@ export function createSessionGuard(
         } catch (err) {
           // The cookie is another session's (ADR-005 §9): ask who is signed in before anything else.
           if (
-            !own &&
             (err instanceof SessionTagMismatch ||
               (err instanceof ApiProblem && err.problem.code === "session_changed")) &&
             pending === null

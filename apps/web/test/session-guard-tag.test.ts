@@ -43,6 +43,15 @@ describe("session guard: a session tag that moved", () => {
     expect(events).toEqual(["check"]);
   });
 
+  it("a 409 session_changed on sign-out asks the session too (the cookie is another's)", async () => {
+    const { guard, events } = guardFor(
+      new ApiProblem({ status: 409, code: "session_changed" }),
+      "changed",
+    );
+    await expect(guard.client.request("DELETE", "/v1/session")).rejects.toBeInstanceOf(ApiProblem);
+    expect(events).toEqual(["check"]);
+  });
+
   it("other 409s and other errors do not ask the session", async () => {
     const { guard, events } = guardFor(
       new ApiProblem({ status: 409, code: "kill_switch_active" }),
