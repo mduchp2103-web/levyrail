@@ -155,7 +155,8 @@ Khoá GPG và nơi lưu backup (bucket S3) **chưa cần tối nay**: không có
     `LEVYRAIL_TURNSTILE_SECRET`, `LEVYRAIL_RESEND_API_KEY`, `LEVYRAIL_EMAIL_FROM` thì điền giá
     trị thật trước khi bật đăng ký (khi đăng ký còn tắt, API không đọc bốn biến này).
   - `levyrail-web` → _Add Environment Variable_: `VITE_TURNSTILE_SITE_KEY` = Site key của B3 (`0x4AAAAAAGd5dFC78dETB4yK`, công khai, founder đã lấy 3/12)
-    (không bí mật; dùng lúc build).
+    (không bí mật; dùng lúc build). Vì tự deploy đang tắt, sau khi thêm biến bấm _Manual Deploy →
+    Deploy latest commit_ trên `levyrail-web`; không build lại thì trang đăng ký vẫn mang khoá rỗng.
 
   **Chưa đổi** `LEVYRAIL_SIGNUPS_ENABLED` (đang là `false`) và **chưa thêm**
   `LEVYRAIL_EMAIL_PROVIDER`: C2 sẽ báo ở #278 khi nào bật, sau khi bản release đầu chạy ổn.
