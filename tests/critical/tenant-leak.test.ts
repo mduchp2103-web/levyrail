@@ -2,7 +2,7 @@
 // Every answer to a caller outside the resource's scope must be byte-identical to the answer for
 // an id that does not exist (generic 404), and must change nothing.
 import { readFileSync } from "node:fs";
-import { actions, approvals, jobs } from "@levyrail/db";
+import { actions, approvals, jobs, policies } from "@levyrail/db";
 import { describe, expect, it } from "vitest";
 import { missingId, useApiFixture } from "./api-fixture.js";
 import { describePg } from "../adversarial/fixture.js";
@@ -307,9 +307,6 @@ describe("tenant leak — new beta routes", () => {
     "LEV-012 (ADR-007 §5.15): an operator decision by a user of the parent agency or a sibling org is refused",
   );
   it.todo(
-    "LEV-012 (ADR-008 §5.7): A cannot read, write or be decided by B's policy; an agent key cannot write a policy",
-  );
-  it.todo(
     "LEV-006 (ADR-005): session, API key and workspace routes never return another org's keys or members",
   );
   it.todo(
@@ -344,5 +341,69 @@ describePg("tenant leak — usage (LEV-008)", () => {
     ).toBe(201);
 
     expect([await usage(readA), await usage(readB), await usage(readParent)]).toEqual([2, 1, 0]);
+  });
+});
+
+describePg("tenant leak — policy (LEV-012, ADR-008 §5.7)", () => {
+  const fixture = useApiFixture();
+  const doc = (rules: unknown[]) => ({
+    document: { schema: "levyrail.policy.v1", default: "REQUIRE_APPROVAL", rules },
+  });
+  const DENY = { id: "deny-cms", effect: "DENY", when: { action_type: ["cms.publish_post"] } };
+
+  it("A cannot read, write or be decided by B's policy; the parent agency writes only its own; an agent key cannot write a policy", async () => {
+    const f = fixture();
+    const read = async (bearer: string) => {
+      const r = await f.app.request("/v1/policy", {
+        headers: { Authorization: `Bearer ${bearer}` },
+      });
+      expect(r.status).toBe(200);
+      return (await r.json()) as { version: number | null; document_hash?: string };
+    };
+    const writerA = await f.key(f.A.org, ["policies:write"], { userId: f.A.user });
+    const writerB = await f.key(f.B.org, ["policies:write"], { userId: f.B.user });
+    const writerParent = await f.key(f.parentOrg, ["policies:write"], { userId: f.parentUser });
+    const readParent = await f.key(f.parentOrg, ["actions:read"], { userId: f.parentUser });
+    const readA = await f.key(f.A.org, ["actions:read"], { agentId: f.A.agent });
+    const readB = await f.key(f.B.org, ["actions:read"], { agentId: f.B.agent });
+
+    // B publishes a DENY: A neither sees it nor is decided by it.
+    const b1 = await f.post("/v1/policy/versions", writerB, doc([DENY]));
+    expect(b1.status).toBe(201);
+    expect(await read(readA)).toEqual({ version: null });
+    const a = await f.prepare("A");
+    expect(a.policy).toMatchObject({ decision: "REQUIRE_APPROVAL", version: null });
+
+    // The parent agency publishes a DENY for itself: its client A is not decided by it either.
+    expect((await f.post("/v1/policy/versions", writerParent, doc([DENY]))).status).toBe(201);
+    expect(await read(readA)).toEqual({ version: null });
+
+    // A publishes its own: version 1 of A, independent of B's version 1; B still reads its own.
+    const a1 = await f.post("/v1/policy/versions", writerA, doc([]));
+    expect(a1.status).toBe(201);
+    const a1Body = (await a1.json()) as { version: number; document_hash: string };
+    const b1Body = (await b1.json()) as { version: number; document_hash: string };
+    expect([a1Body.version, b1Body.version]).toEqual([1, 1]);
+    expect((await read(readA)).document_hash).toBe(a1Body.document_hash);
+    expect((await read(readB)).document_hash).toBe(b1Body.document_hash);
+    expect((await read(readParent)).version).toBe(1);
+    const b = await f.prepare("B");
+    expect(b.policy).toMatchObject({ decision: "DENY", version: 1 });
+
+    // An agent key cannot write a policy (an agent key with actions:read is the person check's case).
+    for (const agent of [readA, readB]) {
+      const r = await f.post("/v1/policy/versions", agent, doc([DENY]));
+      expect(r.status).toBe(403);
+      expect(await r.json()).toMatchObject({ code: "wrong_principal_kind" });
+    }
+
+    const rows = await f.pg.admin.select().from(policies);
+    expect(rows.map((r) => [r.orgId, r.version]).sort()).toEqual(
+      [
+        [f.A.org, 1],
+        [f.B.org, 1],
+        [f.parentOrg, 1],
+      ].sort(),
+    );
   });
 });
