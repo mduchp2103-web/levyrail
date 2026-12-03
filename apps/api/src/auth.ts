@@ -102,10 +102,10 @@ export function requireScopeFor(
       if (method !== "GET" && method !== "HEAD" && !csrfOk(sessions, c, state.sessionId))
         return csrfFailed();
       // A person, never an agent: the agent scopes are not in SESSION_SCOPES, so agent-only routes
-      // answer 403 forbidden_scope. `keyId` is empty: no API key is involved (routes read org, user and scopes only).
+      // answer 403 forbidden_scope. `keyId` is null: no API key is involved (issue #453).
       principal = {
         orgId: state.session.orgId,
-        keyId: "",
+        keyId: null,
         scopes: SESSION_SCOPES,
         userId: state.session.userId,
       };

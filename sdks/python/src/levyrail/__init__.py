@@ -1,0 +1,27 @@
+"""Levyrail Python SDK: the public v1 API (docs/api-spec-v1.md), with the retry rule of §1.8."""
+
+from levyrail._retry import (
+    Failure,
+    HttpFailure,
+    NetworkFailure,
+    ProblemFailure,
+    RetryAfter,
+    RetryDecision,
+    decide_retry,
+    parse_retry_after,
+)
+from levyrail.errors import FieldError, LevyrailError, LevyrailNetworkError
+
+__all__ = [
+    "Failure",
+    "FieldError",
+    "HttpFailure",
+    "LevyrailError",
+    "LevyrailNetworkError",
+    "NetworkFailure",
+    "ProblemFailure",
+    "RetryAfter",
+    "RetryDecision",
+    "decide_retry",
+    "parse_retry_after",
+]
