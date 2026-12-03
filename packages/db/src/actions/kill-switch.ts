@@ -13,6 +13,15 @@ export class KillSwitchInvalid extends Error {
   override readonly name = "KillSwitchInvalid";
 }
 
+/**
+ * The org's account is locked by the operator (0042): a person of a locked org cannot set a
+ * switch, so the lock cannot be lifted from inside. Nothing was switched and sending it again
+ * changes nothing (api-spec §4.6: `403 account_locked`). The message never holds a reason.
+ */
+export class AccountLocked extends Error {
+  override readonly name = "AccountLocked";
+}
+
 /** The scopes a switch can have (ADR-008 §2.5); a tenant is told the scope, never a reason. */
 export type KillSwitchScope = "global" | "org" | "api_key";
 
@@ -123,6 +132,8 @@ export async function setKillSwitch(
         throw new ActionError("not_found", "kill switch: api key not found");
       case "42501":
         throw new ActionError("forbidden", "kill switch: not a user of this organization");
+      case "LRW02":
+        throw new AccountLocked("kill switch: the account is locked");
       case "23514":
         throw new KillSwitchInvalid("kill switch: the reason or the scope is refused");
       default:

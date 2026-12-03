@@ -9,6 +9,7 @@ import {
 } from "@levyrail/contracts/api";
 import {
   ActionError,
+  AccountLocked,
   KILL_SWITCH_WAIT_MS,
   KillSwitchBusy,
   KillSwitchInvalid,
@@ -93,6 +94,8 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return c.json(record, row === null ? 200 : 201);
     } catch (e) {
       if (e instanceof KillSwitchBusy) return problemResponse(c, "kill_switch_busy");
+      // The operator's lock of the account (0042): a fixed 403, not retryable, no reason (#626).
+      if (e instanceof AccountLocked) return problemResponse(c, "account_locked");
       if (e instanceof KillSwitchInvalid)
         return problemResponse(c, "validation_failed", {
           detail: "the reason is refused: remove long tokens, keys or hidden characters",
