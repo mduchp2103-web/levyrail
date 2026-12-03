@@ -104,6 +104,7 @@ DECLARE
   held numeric;
   t timestamptz;
   m0 timestamptz;
+  m1 timestamptz;
 BEGIN
   NEW.created_at := now();
   IF NEW.status <> 'RESERVED' OR NEW.released_at IS NOT NULL THEN
@@ -134,14 +135,18 @@ BEGIN
     RAISE EXCEPTION 'budget_blocked: the budget is blocked'
       USING ERRCODE = 'check_violation';
   END IF;
+  -- The UTC month of t, as timestamp arithmetic: timestamptz + interval '1 month' would add the
+  -- month in the session's time zone (independent review at a7e8bda). An operation whose metered
+  -- and reconciled entries fall in different months counts each in its own month.
   m0 := date_trunc('month', t AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+  m1 := (date_trunc('month', t AT TIME ZONE 'UTC') + interval '1 month') AT TIME ZONE 'UTC';
   FOR e IN
     WITH month_entries AS (
       SELECT ce.operation_id, ce.kind, ce.amount_num, ce.amount_den
         FROM public.cost_entries ce
         JOIN public.cost_reservations cr ON cr.operation_id = ce.operation_id
         WHERE cr.budget_id = b.id AND ce.kind <> 'overage'
-          AND ce.occurred_at >= m0 AND ce.occurred_at < m0 + interval '1 month'
+          AND ce.occurred_at >= m0 AND ce.occurred_at < m1
     ), per_operation AS (
       SELECT operation_id, bool_or(kind = 'reconciled') AS has_reconciled
         FROM month_entries GROUP BY operation_id

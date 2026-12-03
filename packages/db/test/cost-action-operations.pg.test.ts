@@ -1,7 +1,7 @@
 // REAL POSTGRES: migration 0050 (LEV-012 S4a, docs/lev-012/spec.md §6; ADR-007 §2.6, ADR-004b §1)
 // under role levyrail_app. Five tenants without a parent, each with its own site, agent and USD
 // budget: A and B (shape, isolation, estimate 0; A also has a EUR budget), C and D (the limit
-// under concurrency), E (exact spent).
+// under concurrency), E (exact spent), F (the month of an entry).
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -20,7 +20,14 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows
 
 const PRICE = "anthropic/claude-haiku-5-5/2026-11-25";
 const HOUR = 3_600_000;
-const LIMITS = { A: 100_000_000n, B: 100_000_000n, C: 5_000_000n, D: 5_000_000n, E: 1_000_000n };
+const LIMITS = {
+  A: 100_000_000n,
+  B: 100_000_000n,
+  C: 5_000_000n,
+  D: 5_000_000n,
+  E: 1_000_000n,
+  F: 1_000n,
+};
 type K = keyof typeof LIMITS;
 const KS = Object.keys(LIMITS) as K[];
 
@@ -390,5 +397,28 @@ describePg("the cost operation of a delegated action (0050, real Postgres)", () 
               on r.operation_id = e.operation_id where r.budget_id = ${ten.A.budget}`,
       ),
     ).toBe(0);
+  });
+
+  it("the month is the UTC month of the hold, whatever the session's time zone", async () => {
+    // F: limit 1 000. Entries at the edges of this UTC month: only the two inside count (300).
+    const now = new Date();
+    const m0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const m1 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+    const p = await hold("F", 0n);
+    await event("F", p, "RESERVED", "PENDING");
+    await entry("F", p, 500n, 1n, { kind: "adjustment", occurredAt: new Date(m0 - 1) });
+    await entry("F", p, 100n, 1n, { kind: "adjustment", occurredAt: new Date(m0) });
+    await entry("F", p, 200n, 1n, { kind: "adjustment", occurredAt: new Date(m1 - 1) });
+    await entry("F", p, 500n, 1n, { kind: "adjustment", occurredAt: new Date(m1) });
+    const holdAt = (zone: string, cap: bigint) =>
+      withOrg(app, ten.F.org, async (tx) => {
+        await tx.execute(sql`select set_config('TimeZone', ${zone}, true)`);
+        return holdIn(tx, "F", await actionIn(tx, "F"), cap);
+      });
+    for (const zone of ["America/Los_Angeles", "Pacific/Kiritimati", "UTC"])
+      await expectDbError(holdAt(zone, 701n), /budget_exceeded/);
+    const h = await holdAt("America/Los_Angeles", 700n);
+    await event("F", h, "RESERVED", "RELEASED", { reason: "test" });
+    await holdAt("Pacific/Kiritimati", 700n);
   });
 });
