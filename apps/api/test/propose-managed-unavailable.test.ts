@@ -70,3 +70,37 @@ it("a configured reader that fails is still 502 cms_unavailable", async () => {
     "cms_unavailable",
   ]);
 });
+
+it("no reader configured: a stored proposal is still replayed, and another tenant's workflow is still 404", async () => {
+  const bare = createApp({
+    db: t.db,
+    apiKey: { pepper: PEPPER },
+    logger: { error: () => undefined },
+    now: () => T0,
+  });
+  const keyA = await t.agentKey(t.A);
+  const made = await call(t.app, "POST", "/v1/workflows", keyA, { site_id: t.A.sites[0] }, "w1");
+  const w = (await made.json()) as { workflow_id: string };
+  const first = await call(t.app, "POST", "/v1/actions", keyA, body(w.workflow_id), "p1");
+  expect(first.status).toBe(201);
+  const stored = (await first.json()) as { action_id: string };
+
+  // The same key and body, to the process without a reader: the stored answer, no CMS needed.
+  const again = await call(bare, "POST", "/v1/actions", keyA, body(w.workflow_id), "p1");
+  expect(again.status).toBe(200);
+  expect(((await again.json()) as { action_id: string }).action_id).toBe(stored.action_id);
+
+  // Tenant B naming tenant A's workflow learns nothing new: the 404 of a missing workflow.
+  const keyB = await t.agentKey(t.B);
+  const foreign = await call(bare, "POST", "/v1/actions", keyB, body(w.workflow_id), "p2");
+  const missing = await call(
+    bare,
+    "POST",
+    "/v1/actions",
+    keyB,
+    body("00000000-0000-4000-8000-000000000000"),
+    "p3",
+  );
+  expect(foreign.status).toBe(404);
+  expect(await foreign.text()).toBe(await missing.text());
+});
