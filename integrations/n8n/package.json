@@ -1,0 +1,22 @@
+{
+  "name": "@levyrail/n8n-nodes-levyrail",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Levyrail n8n node: propose, read and report actions over the public v1 API, through @levyrail/sdk. Not tested inside n8n.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@levyrail/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "n8n-workflow": "2.48.2",
+    "zod": "3.25.76"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "2.48.2"
+  }
+}
