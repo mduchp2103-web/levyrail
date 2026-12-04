@@ -36,9 +36,7 @@ the action-control contracts, and the 16 hard rules of CLAUDE.md are unchanged.
 
 Managed mode for customers · the credential store (LEV-007) · billing (LEV-011) · LEV-004c
 (content generation through the gateway) · Creator/Hub no-code · digitally signed receipts ·
-official Make and Zapier apps · an MCP proxy · public receipts (`GET /public/receipts/{public_id}`,
-ADR-005 §2.11, table `receipt_publications`, #191): after the debut (founder, #278 7413430256), no
-migration before 17 Dec; the web page `/r/…` stays on the fake until then.
+official Make and Zapier apps · an MCP proxy.
 
 ### Four failures that must never exist (every PR)
 
