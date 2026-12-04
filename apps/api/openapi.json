@@ -1932,7 +1932,7 @@
       "post": {
         "operationId": "resolveUnknownAction",
         "summary": "A person settles an UNKNOWN outcome (human key; spec §4.7)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "human",
         "security": [
           {
