@@ -55,11 +55,9 @@ describe("the routes of the app, every dependency wired", () => {
   });
 
   it("have no route for a planned operation, except those listed with their reason (review, finding 3)", () => {
-    // `POST /v1/actions` runs today for the managed demo's body; the delegated body is planned
-    // (spec §4.1), so the operation stays `planned` until LEV-012 takes it (planned → implemented
-    // is the one change of status the freeze allows).
+    // `POST /v1/actions` left this list with A5a (#755): its delegated body is served, so the
+    // operation is `implemented` (planned → implemented is the one change the freeze allows).
     const EXCEPTIONS = new Map([
-      ["POST /v1/actions", "the managed demo body runs, the delegated is planned"],
       // a route that exists only when its dependency is wired (ADR-005a): the app of the API's own
       // test, which holds the founder-approved rule "a documented path that is not planned is a
       // route", wires none; planned → implemented is free after the freeze

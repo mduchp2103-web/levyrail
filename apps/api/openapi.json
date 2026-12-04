@@ -592,8 +592,8 @@
     "/v1/actions": {
       "post": {
         "operationId": "proposeAction",
-        "summary": "Propose an action (agent key). Delegated, generic: the public contract, planned (spec §4.1). The managed cms.publish_post body is the internal demo and runs today.",
-        "x-levyrail-status": "planned",
+        "summary": "Propose an action (agent key). Delegated, generic: the public contract (spec §4.1). The managed cms.publish_post body is the internal demo.",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "agent",
         "security": [
           {
@@ -1590,7 +1590,7 @@
       "post": {
         "operationId": "issueExecutionToken",
         "summary": "Permission to execute: the one token of the action (spec §4.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "agent",
         "security": [
           {

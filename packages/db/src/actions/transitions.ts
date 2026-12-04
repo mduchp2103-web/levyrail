@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionEvents, actions, jobs } from "../schema.js";
+import { releaseActionHold } from "./hold-release.js";
 
 export type Actor =
   | { readonly kind: "agent"; readonly id: string }
@@ -149,6 +150,13 @@ async function stopBeforeDispatchTx(
       at,
       reason,
     );
+    // A delegated action holds budget from its proposal; it goes back with the action (S4).
+    if (a.executionMode === "delegated")
+      await releaseActionHold(
+        tx,
+        actionId,
+        to.toLowerCase() as "cancelled" | "expired" | "invalidated",
+      );
     return true;
   });
 }
