@@ -250,7 +250,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)            |
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)            |
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)            |
-| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `planned`     | C1 · ADR-007 §2.4 (§4.7)            |
+| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `implemented` | C1 · ADR-007 §2.4 (§4.7)            |
 | `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4)            |
 | `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                 |
 | `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)            |
@@ -787,6 +787,7 @@ is already settled the other way). `confirmed_executed` on a `managed` action is
 validation_failed` (`detail` "delegated only"). The same resolution again is a `200` with the same
 answer (idempotent by its natural key, like a decision and a cancel, §1.6). Nothing else leaves
 `UNKNOWN`: not a late report, not a timer, not a new token (ADR-007 §2.4).
+`confirmed_not_written` stores the note as its evidence, the person's word (migration 0014).
 
 **A resolution never changes the cost.** The hold of a delegated action that is `UNKNOWN` stays
 `PENDING` until an operator settles it with a separate act (`operator_settle_unknown`, ADR-004b §3:
