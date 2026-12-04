@@ -1,6 +1,7 @@
 // FAILURE 3: a budget exceeded. Real Postgres under role levyrail_app, two tenants, each with its
 // own site, workflows and budget.
 import {
+  actionEvents,
   actions,
   budgets,
   claimJobs,
@@ -11,6 +12,7 @@ import {
   executionTokens,
   jobs,
   modelOperations,
+  outboxEvents,
   recordUsage,
   releaseHold,
   runActionExpiry,
@@ -19,7 +21,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { json, useApiFixture } from "./api-fixture.js";
+import { json, missingId, useApiFixture } from "./api-fixture.js";
 import {
   type F,
   delegatedWorld,
@@ -358,9 +360,112 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
   it.todo(
     "LEV-012 (ADR-007 §5.8): report with cost unknown → hold stays PENDING, receipt cost pending, never 0 (needs the generic receipt, #769)",
   );
-  it.todo(
-    "LEV-016 (ADR-007 §2.7): check_budget never shows another tenant's budget and holds nothing (needs GET /v1/budget)",
-  );
+  it("LEV-016 (ADR-007 §2.7): GET /v1/budget never shows another tenant's budget and holds nothing", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    // B also has a EUR budget; A has USD only; the parent agency has none.
+    await f.pg.admin
+      .insert(budgets)
+      .values({ orgId: f.B.org, currency: "EUR", limitMicros: 3_000_000n });
+    await proposeDelegated(f, "A", "a1", { estimate: 400_000n });
+    await proposeDelegated(f, "B", "b1", { estimate: 900_000n });
+    await proposeDelegated(f, "B", "b2", { estimate: 700_000n });
+    const reader = (org: string, principal: { agentId?: string; userId?: string }) =>
+      f.key(org, ["actions:read"], principal);
+    const readA = await reader(f.A.org, { agentId: f.A.agent });
+    const readB = await reader(f.B.org, { userId: f.B.user });
+    const readParent = await reader(f.parentOrg, { userId: f.parentUser });
+    const ask = (bearer: string, currency?: string) =>
+      Promise.resolve(
+        f.app.request(`/v1/budget${currency === undefined ? "" : `?currency=${currency}`}`, {
+          headers: { Authorization: `Bearer ${bearer}` },
+        }),
+      );
+    const budgetsOf = async (org: string) =>
+      (await f.pg.admin.select().from(budgets)).filter((b) => b.orgId === org);
+    const heldBy = async (org: string) =>
+      (await f.pg.admin.select().from(costReservations))
+        .filter((r) => r.orgId === org && r.status === "RESERVED")
+        .reduce((sum, r) => sum + r.amountMicros, 0n);
+    const everything = async () =>
+      JSON.stringify(
+        [
+          await f.pg.admin.select().from(budgets),
+          await f.pg.admin.select().from(costReservations),
+          await f.pg.admin.select().from(costEvents),
+          await f.pg.admin.select().from(costEntries),
+          await f.pg.admin.select().from(costAlerts),
+          await f.pg.admin.select().from(jobs),
+          await f.pg.admin.select().from(outboxEvents),
+          await f.pg.admin.select().from(actions),
+          await f.pg.admin.select().from(actionEvents),
+          await f.pg.admin.select().from(executionTokens),
+        ],
+        (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v),
+      );
+    const before = await everything();
+
+    const [usdA] = await budgetsOf(f.A.org);
+    const bAll = await budgetsOf(f.B.org);
+    const usdB = bAll.find((b) => b.currency === "USD");
+    const eurB = bAll.find((b) => b.currency === "EUR");
+    if (usdA === undefined || usdB === undefined || eurB === undefined) throw new Error("budgets");
+
+    // A reads its own budget: its own hold only, none of B's ids or amounts.
+    const a = await ask(readA);
+    expect(a.status).toBe(200);
+    const aText = await a.text();
+    expect(JSON.parse(aText)).toMatchObject({
+      budget_id: usdA.id,
+      currency: "USD",
+      limit_micros: "10000000",
+      spent_micros: "0",
+      held_micros: String(await heldBy(f.A.org)),
+      available_micros: String(10_000_000n - (await heldBy(f.A.org))),
+    });
+    for (const foreign of [usdB.id, eurB.id, String(await heldBy(f.B.org))])
+      expect(aText).not.toContain(foreign);
+    // B has two budgets: it names the currency, and each is B's own.
+    const unnamed = await ask(readB);
+    expect(unnamed.status).toBe(400);
+    expect(await json(unnamed)).toMatchObject({ code: "validation_failed" });
+    expect(await json(await ask(readB, "USD"))).toMatchObject({
+      budget_id: usdB.id,
+      held_micros: String(await heldBy(f.B.org)),
+    });
+    // The EUR budget holds none of B's USD holds: one budget, one currency (hard rule 7).
+    expect(await json(await ask(readB, "EUR"))).toMatchObject({
+      budget_id: eurB.id,
+      currency: "EUR",
+      limit_micros: "3000000",
+      held_micros: "0",
+      available_micros: "3000000",
+    });
+    // A asking for B's currency, and the parent agency asking for any, get the 404 of a currency
+    // nobody has: the answer does not tell that another org has such a budget.
+    const nobody = await ask(readA, "JPY");
+    expect(nobody.status).toBe(404);
+    const nobodyText = await nobody.text();
+    // … which is the API's generic 404, the same as for an action that does not exist.
+    const generic = await f.app.request(`/v1/actions/${missingId}`, {
+      headers: { Authorization: `Bearer ${readA}` },
+    });
+    expect(generic.status).toBe(404);
+    expect(nobody.headers.get("content-type")).toBe(generic.headers.get("content-type"));
+    expect(nobodyText).toBe(await generic.text());
+    for (const [who, r] of [
+      ["A for EUR", await ask(readA, "EUR")],
+      ["parent", await ask(readParent)],
+      ["parent for USD", await ask(readParent, "USD")],
+      ["parent for EUR", await ask(readParent, "EUR")],
+    ] as const) {
+      expect(r.status, who).toBe(404);
+      expect(await r.text(), who).toBe(nobodyText);
+    }
+    // Reading holds nothing and writes nothing.
+    expect(await everything()).toBe(before);
+    expect(await heldBy(f.A.org)).toBeGreaterThan(0n);
+  });
 });
 
 describePg("budget — LEV-004 write paths of a generate operation (ADR-004b)", () => {
