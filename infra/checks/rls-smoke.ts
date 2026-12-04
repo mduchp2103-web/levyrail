@@ -32,6 +32,7 @@ export interface Finding {
 export const APPEND_ONLY_REVIEWED = [
   "action_agents",
   "action_events",
+  "action_observations",
   "action_snapshots",
   "allocations",
   "api_key_events",
