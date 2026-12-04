@@ -769,6 +769,30 @@ called; `record_usage` for a `generate` operation is tested with fixtures only.
   transaction (S7); until S7 exists the event is refused for `action` operations outside tests
   run as the owner.
 
+- Delivery and detail (amendment of 4/12): S6 ships as S6a `0054_cost_usage_paths` (the
+  `usage_records` columns, `record_usage`, `record_reported_usage`, overage, the alert; tests
+  1–4, 6, 7) and S6b (`record_provider_rejection`, `record_reconciliation`,
+  `operator_settle_unknown`, issue #745 item 2; test 5). In S6a:
+  - `record_usage` returns `metered`, `duplicate` (same id, same operation, same numbers) or
+    `mismatch` (the id or the operation already has other usage: nothing changes but the
+    alert). The price is exact: tokens × the tier of the **actual** input tokens, reduced to
+    lowest terms. `record_reported_usage` returns one row per item (`recorded` | `duplicate`).
+    Errors start with their code: `operation_not_found` (also the wrong kind of operation),
+    `usage_invalid`, `hold_not_pending`. `packages/db` exports `recordUsage` and `UsageError`.
+  - The `usage_mismatch` alert is a row of the new table `cost_alerts` (RLS, append-only, read
+    by the tenant, written only by the write paths). An alert about a request id recorded for
+    another operation does not say whose it is.
+  - `record_reported_usage` is granted to no runtime role: its caller is the result report of
+    S7, inside the database. `apply_cost_event` meters an `action` operation with reason
+    `self_reported` when every metered entry it has belongs to a usage record of the same
+    transaction (none for an empty report).
+  - An `overage` entry written with the metering makes `apply_cost_event` set `over_estimate`
+    (once, never cleared) and block the budget (`blocked_reason = 'overage'`). For reported
+    usage the overage is one entry: the sum of the new items minus the hold.
+  - Entries of both paths are stamped `occurred_at` on the database clock (issue #745 item 1).
+  - The existing unique constraints of `usage_records` become partial unique indexes of the
+    same names for `provider` rows.
+
 ### 8.2 Tests (new file `packages/db/test/cost-usage-paths.pg.test.ts`)
 
 1. Once per id: the same provider request id recorded once; a differing duplicate raises the

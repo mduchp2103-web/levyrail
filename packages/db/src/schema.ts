@@ -2540,7 +2540,16 @@ export const costEvents = pgTable(
 // LEV-004b-2 (ADR-004b §1): usage once per provider request id; exact cost entries.
 export const COST_ENTRY_KINDS = ["metered", "reconciled", "adjustment", "overage"] as const;
 
-/** The provider's usage of one request, recorded once (unique provider request id). */
+export const USAGE_SOURCES = ["provider", "self_reported"] as const;
+/** The most self-reported usage items one `action` operation takes (ADR-007 §2.6). */
+export const REPORTED_USAGE_MAX_ITEMS = 50;
+
+/**
+ * Usage of one request, recorded once. `provider`: what the provider returned for a `generate`
+ * operation (tokens; one row per operation; the request id is unique for the provider).
+ * `self_reported` (LEV-012 S6): what the customer's executor reported for an `action` operation
+ * (an amount in the operation's currency; the request id is unique for the org and provider).
+ */
 export const usageRecords = pgTable(
   "usage_records",
   {
@@ -2553,21 +2562,67 @@ export const usageRecords = pgTable(
       .references(() => modelOperations.id),
     provider: text("provider").notNull(),
     providerRequestId: text("provider_request_id").notNull(),
-    inputTokens: integer("input_tokens").notNull(),
-    outputTokens: integer("output_tokens").notNull(),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
     recordedAt: recordedAt(),
     /** The writing transaction (pg_current_xact_id), set by the database: same-transaction evidence. */
     createdXact: text("created_xact")
       .notNull()
       .default(sql`(pg_current_xact_id())::text`),
+    source: text("source", { enum: USAGE_SOURCES }).notNull().default("provider"),
+    amountMicros: bigNumeric("amount_micros"),
   },
   (t) => [
-    unique("usage_records_provider_request_key").on(t.provider, t.providerRequestId),
-    unique("usage_records_operation_key").on(t.operationId),
+    uniqueIndex("usage_records_provider_request_key")
+      .on(t.provider, t.providerRequestId)
+      .where(sql`${t.source} = 'provider'`),
+    uniqueIndex("usage_records_operation_key")
+      .on(t.operationId)
+      .where(sql`${t.source} = 'provider'`),
+    uniqueIndex("usage_records_org_reported_key")
+      .on(t.orgId, t.provider, t.providerRequestId)
+      .where(sql`${t.source} = 'self_reported'`),
+    index("usage_records_operation_idx").on(t.operationId),
     check(
       "usage_records_tokens",
       sql`${t.inputTokens} >= 0 AND ${t.outputTokens} >= 0 AND btrim(${t.providerRequestId}) <> ''`,
     ),
+    check("usage_records_source_known", sql`${t.source} IN ('provider', 'self_reported')`),
+    check(
+      "usage_records_source_shape",
+      sql`(${t.source} = 'provider' AND ${t.inputTokens} IS NOT NULL AND ${t.outputTokens} IS NOT NULL AND ${t.amountMicros} IS NULL) OR (${t.source} = 'self_reported' AND ${t.inputTokens} IS NULL AND ${t.outputTokens} IS NULL AND ${t.amountMicros} IS NOT NULL AND btrim(${t.provider}) <> '')`,
+    ),
+    check(
+      "usage_records_amount_micros_integer",
+      sql`${t.amountMicros} >= 0 AND ${t.amountMicros} = trunc(${t.amountMicros}) AND ${t.amountMicros} <= 9223372036854775807`,
+    ),
+  ],
+);
+
+export const COST_ALERT_KINDS = ["usage_mismatch"] as const;
+
+/**
+ * Something about cost that a person must look at (ADR-004b §2): today only `usage_mismatch`,
+ * usage that arrived again for a recorded request id with other numbers. Append-only; written
+ * by the write paths, read by the tenant.
+ */
+export const costAlerts = pgTable(
+  "cost_alerts",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    operationId: uuid("operation_id")
+      .notNull()
+      .references(() => modelOperations.id),
+    kind: text("kind", { enum: COST_ALERT_KINDS }).notNull(),
+    data: jsonb("data").notNull().default({}),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("cost_alerts_org_idx").on(t.orgId, t.recordedAt),
+    check("cost_alerts_kind_known", sql`${t.kind} IN ('usage_mismatch')`),
   ],
 );
 
