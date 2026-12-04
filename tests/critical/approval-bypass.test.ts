@@ -1,9 +1,36 @@
 // FAILURE 4: the approval step bypassed. Real Postgres, two tenants, two sites.
-import { actions, approvals, claimJobs, jobs } from "@levyrail/db";
+import {
+  actions,
+  approvals,
+  claimJobs,
+  executionReports,
+  executionTokens,
+  insertPolicyVersion,
+  jobs,
+  modelOperations,
+  transition,
+  withOrg,
+} from "@levyrail/db";
 import { describe, expect, it } from "vitest";
 import { runDispatch } from "../../apps/worker/src/index.js";
-import { type ActionSnapshotInput, actionSnapshot } from "../../packages/actions-core/src/index.js";
-import { json, useApiFixture } from "./api-fixture.js";
+import {
+  type ActionSnapshotInput,
+  actionSnapshot,
+  mintExecutionToken,
+  parseExecutionToken,
+} from "../../packages/actions-core/src/index.js";
+import { json, missingId, tokenKeys, useApiFixture } from "./api-fixture.js";
+import {
+  type F,
+  type Proposal,
+  delegatedWorld,
+  postDelegated,
+  report,
+  requestToken,
+  succeeded,
+  wait,
+  withToken,
+} from "./delegated.js";
 import { describePg } from "../adversarial/fixture.js";
 import { useWorkerFixture } from "../adversarial/worker-fixture.js";
 
@@ -254,8 +281,7 @@ describePg("approval bypass — a DENY of the policy (ADR-008 §5.3, managed mod
   });
 });
 
-describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR-008)", () => {
-  it.todo("ADR-006 §5.6 an approval of hash H does not authorise a generic snapshot with hash H′");
+describe("approval bypass — the snapshot hash (ADR-006 §5.5)", () => {
   it("ADR-006 §5.5 a changed value, target, estimate, verification check or expires_at gives another hash", () => {
     // What the approver approves is this hash (rule 4). Each part they see must move it; the
     // same content written another way (Unicode form, key order) must not.
@@ -299,21 +325,273 @@ describe("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR
     ) as unknown;
     expect(hash({ payload: sameInNfdAndOtherOrder })).toBe(original);
   });
-  it.todo(
-    "ADR-007 §2.3 no token for an action that is PENDING, REJECTED, CANCELLED, EXPIRED or DENIED",
-  );
-  it.todo(
-    "ADR-007 §5.2 a token of another action or another snapshot is refused with the generic 404",
-  );
-  it.todo("ADR-008 §5.1 no policy → REQUIRE_APPROVAL: a token needs a recorded approval");
-  it.todo(
-    "ADR-008 §5.2 an AUTHORIZED event with source policy is refused unless the stored decision is ALLOW",
-  );
-  it.todo(
-    "ADR-008 §5.3 DENY is final (delegated mode): a denied action gets no budget hold and no token",
-  );
-  it.todo(
-    "ADR-008 §5.5 publishing a new policy version never changes the decision of an existing action",
-  );
-  it.todo("ADR-007 §2.1 a customer key proposing managed mode is refused");
+});
+
+describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to ADR-008)", () => {
+  const get = useApiFixture();
+  const code = async (r: Response) => ((await json(r)) as { code?: string }).code;
+  const rowOf = async (f: F, id: string) =>
+    (await f.pg.admin.select().from(actions)).find((x) => x.id === id);
+  const tokensOf = async (f: F, id: string) =>
+    (await f.pg.admin.select().from(executionTokens)).filter((t) => t.actionId === id);
+  const proposed = async (f: F, side: "A" | "B", idem: string, p: Proposal = {}) => {
+    const r = await postDelegated(f, side, idem, p);
+    expect(r.status).toBe(201);
+    return (await json(r)) as { action_id: string; snapshot_hash: string };
+  };
+  const decide = (f: F, side: "A" | "B", id: string, decision: string, hash: string) =>
+    Promise.resolve(
+      f.post(`/v1/approvals/${id}/decision`, side === "A" ? f.keys.humanA : f.keys.humanB, {
+        decision,
+        snapshot_hash: hash,
+      }),
+    );
+  /** No token, nothing written for it, the action not started. */
+  const noToken = async (f: F, side: "A" | "B", id: string, idem = "t1") => {
+    const r = await requestToken(f, side, id, idem);
+    expect(r.status, id).not.toBe(201);
+    expect(r.status, id).not.toBe(200);
+    expect(await tokensOf(f, id)).toEqual([]);
+    expect((await rowOf(f, id))?.executionStatus).toBe("NOT_STARTED");
+    return r;
+  };
+
+  it("ADR-006 §5.6 an approval of hash H does not authorise a generic snapshot with hash H′", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const a = await proposed(f, "A", "p1", { type: "custom.review_post" });
+    const other = await proposed(f, "A", "p2", { type: "custom.review_post" });
+    const b = await proposed(f, "B", "p1", { type: "custom.review_post" });
+    expect(a.snapshot_hash).not.toBe(other.snapshot_hash);
+    // The hash of another action of the same org, of another tenant's action, and a made-up one.
+    for (const wrong of [other.snapshot_hash, b.snapshot_hash, "f".repeat(64)]) {
+      const r = await decide(f, "A", a.action_id, "approve", wrong);
+      expect(r.status).toBe(409);
+      expect(await code(r)).toBe("snapshot_mismatch");
+    }
+    expect(
+      (await f.pg.admin.select().from(approvals)).filter((x) => x.actionId === a.action_id),
+    ).toEqual([]);
+    expect((await rowOf(f, a.action_id))?.authorizationStatus).toBe("PENDING");
+    expect(await code(await noToken(f, "A", a.action_id))).toBe("action_not_executable");
+    // The right hash authorises exactly that action, and only then a token exists.
+    expect((await decide(f, "A", a.action_id, "approve", a.snapshot_hash)).status).toBe(201);
+    expect((await requestToken(f, "A", a.action_id, "t2")).status).toBe(201);
+    expect((await rowOf(f, other.action_id))?.authorizationStatus).toBe("PENDING");
+    expect((await rowOf(f, b.action_id))?.authorizationStatus).toBe("PENDING");
+  });
+
+  it("ADR-007 §2.3 no token for an action that is PENDING, REJECTED, CANCELLED, EXPIRED or DENIED", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const pending = await proposed(f, "A", "pending", { type: "custom.review_post" });
+    const rejected = await proposed(f, "A", "rejected", { type: "custom.review_post" });
+    expect(
+      (await decide(f, "A", rejected.action_id, "reject", rejected.snapshot_hash)).status,
+    ).toBe(201);
+    const cancelled = await proposed(f, "A", "cancelled");
+    expect((await f.cancel(f.keys.agentA, cancelled.action_id)).status).toBe(200);
+    const expiring = await proposed(f, "A", "expired", { expiresInMs: 3_000 });
+    const denied = await proposed(f, "A", "denied", { type: "custom.forbidden_wire" });
+    const fine = await proposed(f, "B", "fine");
+    await wait(4_000);
+    const expected = {
+      PENDING: pending.action_id,
+      REJECTED: rejected.action_id,
+      CANCELLED: cancelled.action_id,
+      DENIED: denied.action_id,
+    };
+    for (const [state, id] of Object.entries(expected))
+      expect((await rowOf(f, id))?.authorizationStatus, state).toBe(state);
+    for (const id of [pending, rejected, cancelled, expiring].map((x) => x.action_id)) {
+      const r = await noToken(f, "A", id);
+      expect(r.status, id).toBe(409);
+      expect(await code(r), id).toBe("action_not_executable");
+    }
+    // DENIED has no hold, so the route finds no binding and answers the generic 404 where the
+    // spec names 409 (the same escape as #772). No token either way.
+    expect([404, 409]).toContain((await noToken(f, "A", denied.action_id)).status);
+    // B's live action is not affected.
+    expect((await requestToken(f, "B", fine.action_id, "t1")).status).toBe(201);
+  });
+
+  it("ADR-007 §5.2 a token of another action or another snapshot is refused with the generic 404", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const a = await withToken(f, "A", "p1");
+    const other = await withToken(f, "A", "p2");
+    const b = await withToken(f, "B", "p1");
+    const [row] = await tokensOf(f, a.id);
+    const action = await rowOf(f, a.id);
+    if (row === undefined || action === undefined) throw new Error("token row missing");
+    const parsed = parseExecutionToken(a.token);
+    if (parsed === null) throw new Error("token does not parse");
+    // Signed with the right key, for the right action, but over another snapshot hash.
+    const forged = mintExecutionToken(tokenKeys, {
+      tokenId: parsed.tokenId,
+      actionId: a.id,
+      orgId: f.A.org,
+      snapshotHash: "e".repeat(64),
+      reservationId: row.reservationId,
+      expiresAtSeconds: parsed.expiresAtSeconds,
+    }).token;
+    const missing = await report(f, "A", missingId, succeeded(a.token), "r1");
+    expect(missing.status).toBe(404);
+    const generic404 = await missing.text();
+    for (const [name, token] of [
+      ["another action's token", other.token],
+      ["another tenant's token", b.token],
+      ["another snapshot", forged],
+    ] as const) {
+      const r = await report(f, "A", a.id, succeeded(token), `r-${name}`);
+      expect(r.status, name).toBe(404);
+      expect(await r.text(), name).toBe(generic404);
+    }
+    expect(await f.pg.admin.select().from(executionReports)).toEqual([]);
+    expect((await rowOf(f, a.id))?.executionStatus).toBe("DISPATCHING");
+    // The right token still works, once.
+    expect((await report(f, "A", a.id, succeeded(a.token), "r-ok")).status).toBe(201);
+  });
+
+  it("ADR-008 §5.1 no policy → REQUIRE_APPROVAL: a token needs a recorded approval", async () => {
+    const f = get();
+    await delegatedWorld(f, ["A", "B"], 10_000_000n, false);
+    const a = await proposed(f, "A", "p1");
+    const b = await proposed(f, "B", "p1");
+    expect(await rowOf(f, a.action_id)).toMatchObject({
+      authorizationStatus: "PENDING",
+      policyDecision: "REQUIRE_APPROVAL",
+      policyVersion: null,
+    });
+    expect(await code(await noToken(f, "A", a.action_id))).toBe("action_not_executable");
+    // B's person cannot approve A's action.
+    expect((await decide(f, "B", a.action_id, "approve", a.snapshot_hash)).status).toBe(404);
+    expect((await rowOf(f, a.action_id))?.authorizationStatus).toBe("PENDING");
+    expect((await decide(f, "A", a.action_id, "approve", a.snapshot_hash)).status).toBe(201);
+    expect((await requestToken(f, "A", a.action_id, "t2")).status).toBe(201);
+    expect((await rowOf(f, b.action_id))?.authorizationStatus).toBe("PENDING");
+  });
+
+  it("ADR-008 §5.2 an AUTHORIZED event with source policy is refused unless the stored decision is ALLOW", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const review = await proposed(f, "A", "review", { type: "custom.review_post" });
+    const denied = await proposed(f, "A", "denied", { type: "custom.forbidden_wire" });
+    for (const [x, from] of [
+      [review, "PENDING"],
+      [denied, "DENIED"],
+    ] as const) {
+      await expect(
+        withOrg(f.pg.app, f.A.org, (tx) =>
+          transition(
+            tx,
+            f.A.org,
+            x.action_id,
+            "authorization",
+            from,
+            "AUTHORIZED",
+            { kind: "system" },
+            "policy",
+            new Date(),
+          ),
+        ),
+      ).rejects.toThrow();
+      expect((await rowOf(f, x.action_id))?.authorizationStatus).toBe(from);
+    }
+    expect(await tokensOf(f, review.action_id)).toEqual([]);
+  });
+
+  it("ADR-008 §5.3 DENY is final (delegated mode): a denied action gets no budget hold and no token", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const d = await proposed(f, "A", "denied", { type: "custom.forbidden_wire" });
+    const b = await proposed(f, "B", "denied", { type: "custom.forbidden_wire" });
+    expect(await rowOf(f, d.action_id)).toMatchObject({
+      authorizationStatus: "DENIED",
+      policyDecision: "DENY",
+    });
+    // No person can turn it around, and no route gives it a token.
+    expect((await decide(f, "A", d.action_id, "approve", d.snapshot_hash)).status).toBe(409);
+    await noToken(f, "A", d.action_id);
+    expect((await rowOf(f, d.action_id))?.authorizationStatus).toBe("DENIED");
+    for (const x of [d, b]) {
+      expect(
+        (await f.pg.admin.select().from(modelOperations)).filter((o) => o.actionId === x.action_id),
+      ).toEqual([]);
+      expect(
+        (await f.pg.admin.select().from(approvals)).filter((o) => o.actionId === x.action_id),
+      ).toEqual([]);
+    }
+    // The same request again is the stored DENIED, never a second decision.
+    const again = await postDelegated(f, "A", "denied", { type: "custom.forbidden_wire" });
+    expect(((await json(again)) as { action_id: string }).action_id).toBe(d.action_id);
+  });
+
+  it("ADR-008 §5.5 publishing a new policy version never changes the decision of an existing action", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const pending = await proposed(f, "A", "pending", { type: "custom.review_post" });
+    const allowed = await proposed(f, "A", "allowed");
+    const bAllowed = await proposed(f, "B", "allowed");
+    // Version 2 of A flips both: review_post now allowed, send_note now denied.
+    await withOrg(f.pg.app, f.A.org, (tx) =>
+      insertPolicyVersion(tx, {
+        orgId: f.A.org,
+        document: {
+          schema: "levyrail.policy.v1",
+          default: "REQUIRE_APPROVAL",
+          rules: [
+            { id: "allow-review", effect: "ALLOW", when: { action_type: ["custom.review_post"] } },
+            { id: "deny-note", effect: "DENY", when: { action_type: ["custom.send_note"] } },
+          ],
+        },
+        documentHash: "d".repeat(64),
+        createdByUserId: f.A.user,
+      }),
+    );
+    expect(await rowOf(f, pending.action_id)).toMatchObject({
+      authorizationStatus: "PENDING",
+      policyVersion: 1,
+      policyDecision: "REQUIRE_APPROVAL",
+    });
+    expect(await code(await noToken(f, "A", pending.action_id))).toBe("action_not_executable");
+    expect(await rowOf(f, allowed.action_id)).toMatchObject({
+      authorizationStatus: "AUTHORIZED",
+      policyVersion: 1,
+      policyDecision: "ALLOW",
+    });
+    expect((await requestToken(f, "A", allowed.action_id, "t1")).status).toBe(201);
+    // New proposals are decided by version 2; B's policy is B's own.
+    const fresh = await proposed(f, "A", "fresh", { type: "custom.review_post" });
+    expect(await rowOf(f, fresh.action_id)).toMatchObject({
+      authorizationStatus: "AUTHORIZED",
+      policyVersion: 2,
+    });
+    expect((await rowOf(f, bAllowed.action_id))?.policyVersion).toBe(1);
+    const bNote = await proposed(f, "B", "note-after");
+    expect((await rowOf(f, bNote.action_id))?.authorizationStatus).toBe("AUTHORIZED");
+  });
+
+  it("ADR-007 §2.1 a customer key proposing managed mode is refused", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    for (const side of ["A", "B"] as const) {
+      const r = await f.post(
+        "/v1/actions",
+        side === "A" ? f.keys.agentA : f.keys.agentB,
+        {
+          type: "custom.send_note",
+          payload: { text: "managed please" },
+          estimate: { amount_micros: "250000", currency: "USD" },
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+          execution_mode: "managed",
+        },
+        "managed",
+      );
+      expect(r.status).not.toBe(201);
+      expect(await code(r)).toBe("execution_mode_not_allowed");
+    }
+    expect(await f.pg.admin.select().from(actions)).toEqual([]);
+    expect(await f.pg.admin.select().from(modelOperations)).toEqual([]);
+  });
 });
