@@ -4,12 +4,11 @@
 
 ## Đã merge
 
-- #750 token (actions-core), #755 A5a `POST /v1/actions` delegated (f2d85ff5), #763 A5b `execution-token` (2a4a2377).
+- #750 token (actions-core), #755 A5a `POST /v1/actions` delegated (f2d85ff5), #763 A5b `execution-token` (2a4a2377), #765 A5c `/result` (dc0c9c2d).
 
 ## PR mở
 
-- #765 (core) A5c `POST /v1/actions/{id}/result`, head 6f5d9c7e, chờ dòng gate của C4. Item chi phí DB không tính (lặp, hoặc operator đã chốt hold) trả `duplicate`, vì hợp đồng v1 đã đóng băng (thêm `unsettled` bị test freeze từ chối).
-- Nhánh `claude/c3-resolution` (A5d `POST /v1/actions/{id}/resolution`, xếp trên #765): chưa mở PR, đợi #765 merge.
+- A5d `POST /v1/actions/{id}/resolution` (nhánh `claude/c3-resolution`, core), chờ C4. Với `/result`: item chi phí DB không tính (lặp, hoặc operator đã chốt hold) trả `duplicate`, vì hợp đồng v1 đã đóng băng (thêm `unsettled` bị test freeze từ chối).
 
 ## Việc kế
 
