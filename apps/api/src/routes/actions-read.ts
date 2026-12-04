@@ -2,7 +2,6 @@
 // `ActionReceiptV1`, each checked against its contract schema before it is sent.
 import {
   type VerifiedApiKey,
-  cmsPostTarget,
   findOwnedAction,
   withOrg,
   withOrgSnapshot,
@@ -32,9 +31,8 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const principal = principalOf(key);
     if (principal === null || !UUID.test(id)) return notFound();
     const a = await withOrg(deps.db, key.orgId, (tx) => findOwnedAction(tx, principal, id));
-    // The status of a generic action comes with the delegated routes (ADR-007 §2.2); until
-    // then it gets the same generic 404.
-    if (a === undefined || cmsPostTarget(a) === null) return notFound();
+    // One shape for a CMS and a generic target (docs/lev-012/spec-generic-read.md).
+    if (a === undefined) return notFound();
     return c.json(statusOf(a), 200);
   });
 
@@ -46,9 +44,7 @@ export function registerActionReadRoutes(app: Hono<Env>, deps: ApiDeps): void {
     // One read-only REPEATABLE READ snapshot for the ownership check and every receipt read.
     const receipt = await withOrgSnapshot(deps.db, key.orgId, async (tx) => {
       const owned = await findOwnedAction(tx, principal, id);
-      return owned === undefined || cmsPostTarget(owned) === null
-        ? null
-        : buildReceipt(tx, key.orgId, id, currency);
+      return owned === undefined ? null : buildReceipt(tx, key.orgId, id, currency);
     });
     return receipt === null ? notFound() : c.json(receipt, 200);
   });
