@@ -769,6 +769,46 @@ called; `record_usage` for a `generate` operation is tested with fixtures only.
   transaction (S7); until S7 exists the event is refused for `action` operations outside tests
   run as the owner.
 
+- Delivery and detail (amendment of 4/12): S6 ships as S6a `0054_cost_usage_paths` (the
+  `usage_records` columns, `record_usage`, `record_reported_usage`, overage, the alert; tests
+  1–4, 6, 7) and S6b (`record_provider_rejection`, `record_reconciliation`,
+  `operator_settle_unknown`, issue #745 item 2; test 5). In S6a:
+  - `record_usage` returns `metered`, `duplicate` (same id, same operation, same numbers) or
+    `mismatch` (the id or the operation already has other usage: nothing changes but the
+    alert). The price is exact: tokens × the tier of the **actual** input tokens, reduced to
+    lowest terms. `record_reported_usage` returns one row per item (`recorded` | `duplicate`).
+    Errors start with their code: `operation_not_found` (also the wrong kind of operation),
+    `usage_invalid`, `hold_not_pending`. `packages/db` exports `recordUsage` and `UsageError`.
+  - The `usage_mismatch` alert is a row of the new table `cost_alerts` (RLS, append-only, read
+    by the tenant, written only by the write paths). An alert about a request id recorded for
+    another operation does not say whose it is.
+  - `record_reported_usage` is granted to no runtime role: its caller is the result report of
+    S7, inside the database. `apply_cost_event` meters an `action` operation with reason
+    `self_reported` when every metered entry it has belongs to a usage record of the same
+    transaction (none for an empty report).
+  - An `overage` entry written with the metering makes `apply_cost_event` set `over_estimate`
+    (once, never cleared) and block the budget (`blocked_reason = 'overage'`). For reported
+    usage the overage is one entry: the sum of the new items minus the hold.
+  - Entries of both paths are stamped `occurred_at` on the database clock (issue #745 item 1).
+  - The existing unique constraints of `usage_records` become partial unique indexes of the
+    same names for `provider` rows.
+
+- S6b, `0055_cost_settlement` (amendment of 4/12; no table change; tests in
+  `packages/db/test/cost-settlement.pg.test.ts`):
+  - `record_provider_rejection(p_operation, p_http_status, p_error_class)` — `generate` only;
+    returns false when the hold is already released; `rejection_invalid` for a status outside
+    400, 401, 403, 404, 413, 429 or a blank error class.
+  - `operator_settle_unknown(p_operation, p_user, p_decision, p_note)` — `not_charged` or
+    `charged_at_cap`, both kinds of operation; `p_user` is the signed-in user (from the
+    session, never from the request body) and must belong to the operation's own org, else
+    `operation_not_found`; `settle_invalid` for an unknown decision or a blank note.
+  - `record_reconciliation(p_operation, p_amount_num, p_amount_den, p_level, p_source_ref)` —
+    `generate` only, the amount reduced to lowest terms; granted to no runtime role (the only
+    source is a provider's billing data; LEV-004c is deferred).
+  - The reserve step floors the month's spent at 0: a credit (negative adjustment) never buys
+    room above the limit (issue #745 item 2).
+  - `packages/db` exports `recordProviderRejection`, `settleUnknown` and `SettlementError`.
+
 ### 8.2 Tests (new file `packages/db/test/cost-usage-paths.pg.test.ts`)
 
 1. Once per id: the same provider request id recorded once; a differing duplicate raises the
