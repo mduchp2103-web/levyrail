@@ -25,6 +25,8 @@ import {
   cmsSites,
   recordDispatchOutcome,
   recordReconcile,
+  runActionExpiry,
+  runTokenExpiry,
   withOrg,
 } from "@levyrail/db";
 import { and, eq, sql } from "drizzle-orm";
@@ -296,8 +298,11 @@ export async function runReconcile(
   return withOrg(deps.db, job.orgId, (tx) => recordReconcile(tx, job, read, deps.now()));
 }
 
-/** Job kinds a worker runs: `verify` too once it has the public-check settings (LEV-003d). */
-export const WORKER_KINDS = ["dispatch", "reconcile", "verify"] as const;
+/**
+ * Job kinds a worker runs: `verify` too once it has the public-check settings (LEV-003d).
+ * `token_expiry` and `expire` (ADR-007 §2.4) are database work only: no network, no adapter.
+ */
+export const WORKER_KINDS = ["dispatch", "reconcile", "verify", "token_expiry", "expire"] as const;
 
 export const kindsFor = (deps: WorkerDeps) =>
   deps.publicCheck === undefined ? WORKER_KINDS.filter((k) => k !== "verify") : [...WORKER_KINDS];
@@ -306,6 +311,10 @@ export const kindsFor = (deps: WorkerDeps) =>
 export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string> {
   if (job.kind === "dispatch") return runDispatch(deps, job);
   if (job.kind === "reconcile") return runReconcile(deps, job);
+  if (job.kind === "token_expiry")
+    return withOrg(deps.db, job.orgId, (tx) => runTokenExpiry(tx, job, deps.now()));
+  if (job.kind === "expire")
+    return withOrg(deps.db, job.orgId, (tx) => runActionExpiry(tx, job, deps.now()));
   if (deps.publicCheck === undefined) return "skipped"; // never claimed without the settings
   return runVerify({ ...deps, publicCheck: deps.publicCheck }, job);
 }

@@ -670,6 +670,44 @@ p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.o
   `confirmed_executed` (`UNKNOWN → SUCCEEDED`, source `operator`, user of the action's own org,
   non-blank note), delegated only.
 
+- Delivery and detail (amendment of 3/12): S5 ships as S5a `0052_execution_tokens` (the table,
+  `issue_execution_token`, the transitions, the job kinds and the `token_expiry` constraint, the
+  kill switch; tests 1–7 and 11) and S5b (`expire_execution_token`, `expire_action`,
+  `confirmed_executed`, the worker; tests 8–10). In S5a:
+  - `issue_execution_token` returns the stored row without its hash (`token_id`, `action_id`,
+    `org_id`, `snapshot_hash`, `reservation_id`, `kid`, `issued_at`, `expires_at`, `redeemed_at`,
+    `revoked_at`, `replayed`). Its errors start with their code (`packages/db` maps them to
+    `ExecutionTokenError`): `action_not_found` (unknown, another tenant's, or a key that is not
+    a live agent key of the action's own agent), `token_already_issued`, `action_not_executable`
+    (the message names the state), `kill_switch_active` (`LRW01`), `token_lifetime`, and the
+    codes of `start_call`. A replay is answered before the kill switch is read.
+  - A `dispatch` job of a delegated action is refused at commit (its transaction is refused
+    earlier by the `QUEUED` event, with the message of S1); a `token_expiry` job of a managed
+    action is refused at insert.
+  - "Switch on" revokes the live (not redeemed, not yet revoked) tokens of its scope through a
+    trigger on `kill_switches`, in the setter's transaction; an `api_key` switch covers the
+    tokens that key asked for and those of actions it proposed. "Off" restores nothing.
+  - A token row only ever gains `redeemed_at` or `revoked_at`, once each, also for the owner.
+- S5b, `0053_token_expiry` (amendment of 3/12; no table change):
+  - `expire_execution_token(p_action)` returns `expired`, `revoked`, `not_due` (the token is live
+    on the database clock: nothing written, the job stays open and is handed out again after
+    its lease) or `noop` (the execution is no longer `DISPATCHING`, or the token was redeemed).
+    `expire_action(p_action)` returns `expired`, `not_due` or `noop` (decided otherwise,
+    execution started, a token exists, or queued for a managed dispatch). Both: `SECURITY
+DEFINER`, `levyrail_app` only, org from `app.org_id`, `action_not_found` for anything else.
+    The worker calls them under its claim and closes the job in the same transaction
+    (`runTokenExpiry`, `runActionExpiry` in `packages/db`); a worker claims both kinds by default.
+  - `apply_action_event`, delegated: `DISPATCHING → UNKNOWN` only with source `token_expiry`,
+    actor `system`, and an unredeemed token that is revoked (reason `token_revoked`) or expired
+    on the database clock (reason `token_expired`); `DISPATCHING → SUCCEEDED | FAILED` is
+    refused until the result report of S7. The expiry event has no evidence level and does not
+    close the action.
+  - `confirmed_executed`: reason `confirmed_executed`, `data.note` a string with at least one
+    non-space character; the action closes at `self_reported`. Its hold is not touched: cost is
+    settled by S6.
+  - A revoked token is ended by its `token_expiry` job, which still runs at the token's
+    `expires_at` (at most 600 s later).
+
 ### 7.2 Tests (new file `packages/db/test/execution-tokens.pg.test.ts`; worker tests in `apps/worker`)
 
 1. Issue: one call writes the four things together; each missing precondition refuses and
@@ -677,7 +715,8 @@ p_idempotency_key)` — `SECURITY DEFINER`, `levyrail_app` only, org from `app.o
    blocked budget, expired hold, human key, another agent's key).
 2. One token ever: two concurrent issues with different idempotency keys → one row, the other
    `token_already_issued`; after `FAILED`, after `UNKNOWN` and after token expiry a new issue is
-   still refused.
+   still refused (after `FAILED`: tested in S7, the only path that ends a delegated execution
+   `FAILED`).
 3. Replay: the same idempotency key returns the same row and writes nothing (one event, one
    job, one cost event).
 4. Lifetime: `expires_at` in the past, or more than 600 s ahead on the database clock, is
@@ -729,6 +768,46 @@ called; `record_usage` for a `generate` operation is tested with fixtures only.
 - Evidence of `PENDING → METERED` for an `action` operation is the report row of the same
   transaction (S7); until S7 exists the event is refused for `action` operations outside tests
   run as the owner.
+
+- Delivery and detail (amendment of 4/12): S6 ships as S6a `0054_cost_usage_paths` (the
+  `usage_records` columns, `record_usage`, `record_reported_usage`, overage, the alert; tests
+  1–4, 6, 7) and S6b (`record_provider_rejection`, `record_reconciliation`,
+  `operator_settle_unknown`, issue #745 item 2; test 5). In S6a:
+  - `record_usage` returns `metered`, `duplicate` (same id, same operation, same numbers) or
+    `mismatch` (the id or the operation already has other usage: nothing changes but the
+    alert). The price is exact: tokens × the tier of the **actual** input tokens, reduced to
+    lowest terms. `record_reported_usage` returns one row per item (`recorded` | `duplicate`).
+    Errors start with their code: `operation_not_found` (also the wrong kind of operation),
+    `usage_invalid`, `hold_not_pending`. `packages/db` exports `recordUsage` and `UsageError`.
+  - The `usage_mismatch` alert is a row of the new table `cost_alerts` (RLS, append-only, read
+    by the tenant, written only by the write paths). An alert about a request id recorded for
+    another operation does not say whose it is.
+  - `record_reported_usage` is granted to no runtime role: its caller is the result report of
+    S7, inside the database. `apply_cost_event` meters an `action` operation with reason
+    `self_reported` when every metered entry it has belongs to a usage record of the same
+    transaction (none for an empty report).
+  - An `overage` entry written with the metering makes `apply_cost_event` set `over_estimate`
+    (once, never cleared) and block the budget (`blocked_reason = 'overage'`). For reported
+    usage the overage is one entry: the sum of the new items minus the hold.
+  - Entries of both paths are stamped `occurred_at` on the database clock (issue #745 item 1).
+  - The existing unique constraints of `usage_records` become partial unique indexes of the
+    same names for `provider` rows.
+
+- S6b, `0055_cost_settlement` (amendment of 4/12; no table change; tests in
+  `packages/db/test/cost-settlement.pg.test.ts`):
+  - `record_provider_rejection(p_operation, p_http_status, p_error_class)` — `generate` only;
+    returns false when the hold is already released; `rejection_invalid` for a status outside
+    400, 401, 403, 404, 413, 429 or a blank error class.
+  - `operator_settle_unknown(p_operation, p_user, p_decision, p_note)` — `not_charged` or
+    `charged_at_cap`, both kinds of operation; `p_user` is the signed-in user (from the
+    session, never from the request body) and must belong to the operation's own org, else
+    `operation_not_found`; `settle_invalid` for an unknown decision or a blank note.
+  - `record_reconciliation(p_operation, p_amount_num, p_amount_den, p_level, p_source_ref)` —
+    `generate` only, the amount reduced to lowest terms; granted to no runtime role (the only
+    source is a provider's billing data; LEV-004c is deferred).
+  - The reserve step floors the month's spent at 0: a credit (negative adjustment) never buys
+    room above the limit (issue #745 item 2).
+  - `packages/db` exports `recordProviderRejection`, `settleUnknown` and `SettlementError`.
 
 ### 8.2 Tests (new file `packages/db/test/cost-usage-paths.pg.test.ts`)
 

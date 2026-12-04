@@ -139,3 +139,20 @@ Mục tiêu của C4 là 50 request/giây trong 10 phút, vượt hạn mức Fr
 - **Biến cần để bật đăng ký, cho từng stack** (staging chạy e2e với `LEVYRAIL_ENV=staging` + `outbox` + `fake`; production dùng bộ gửi email thật `LEVYRAIL_EMAIL_PROVIDER=resend` với `LEVYRAIL_RESEND_API_KEY` và `LEVYRAIL_EMAIL_FROM`, ADR-005 §8 mục 6; `render.yaml` khai báo sẵn `sync: false` cho năm biến đăng nhập của api và cho `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` của `levyrail-migrate`, còn `LEVYRAIL_EMAIL_PROVIDER` và công tắc do founder đặt tay): xem bảng "Sign-up, as the code is on `main`" ở `docs/lev-005/deploy-spec.md` §4 (issue #330). Staging chạy e2e cần thêm `LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD` trên `levyrail-migrate` rồi chạy lại job release để có role `levyrail_auth_runtime` cho `DATABASE_URL_AUTH`.
 - `levyrail-web` build với khoá Turnstile công khai ở thời điểm **build** (`VITE_TURNSTILE_SITE_KEY`, ADR-005 §2.13): đặt biến trên `levyrail-web` rồi build lại; chưa đặt thì bản build có khoá rỗng.
 - Phụ thuộc thứ tự merge: runbook này mô tả cả những thứ nằm ở PR chưa merge khi viết (điểm vào API #238, role đăng nhập auth #299, kiểm quyền 3c, seed, backup, probe, kiểm release). Mỗi PR của C7 ghi rõ PR nào phải vào trước.
+
+## 10. Khoá và mở khoá một tài khoản (LEV-008; ADR-005 §2.4; `docs/lev-012/spec.md` §5.3)
+
+Dùng khi một tài khoản bị báo lạm dụng. Khoá = công tắc dừng của operator trên tài khoản và mọi workspace ngay dưới nó; mọi khoá API và phiên của tài khoản đó nhận `403 account_locked`. Khách không đọc được lý do hay nhãn bạn ghi. **Chỉ owner của database chạy được** (`lock_account` / `unlock_account` không cấp cho role runtime).
+
+```
+export MIGRATION_DATABASE_URL='<owner URL của levyrail-db>'   # không dán vào chat, không ghi vào file
+infra/ops/account-lock.sh lock   <ACCOUNT_ORG_ID> "ops:<tên-bạn>" "<lý do, 1–500 ký tự>"
+infra/ops/account-lock.sh unlock <ACCOUNT_ORG_ID> "ops:<tên-bạn>" "<đã xử lý>"
+```
+
+- `ACCOUNT_ORG_ID` là id org của tài khoản (org cha: nơi `parent_org_id` của workspace trỏ tới). Chạy từ máy có `psql`; owner URL lấy ở trang `levyrail-db` (External Database URL của user owner), IP của máy phải nằm trong Access Control của database.
+- Mỗi dòng in ra là một dòng công tắc vừa ghi (`org <id> on|off <giờ UTC>`); không dòng nào nghĩa là tài khoản đã ở trạng thái đó. Lệnh không in lý do hay nhãn.
+- Lệnh tự đặt `lock_timeout = 20s`: một giao dịch treo của khách không giữ được lệnh lâu; hết 20 giây thì báo lỗi, chạy lại sau.
+- Mở khoá trả công tắc riêng của khách về đúng trạng thái trước khi khoá (migration 0045): khách đã tự dừng thì vẫn dừng.
+- Khoá chỉ phủ org đã có tại lúc gọi (spec §5.3, N1). Chạy `lock` lại sau khi workspace mới được tạo dưới tài khoản đó.
+- Kiểm sau khi khoá: gọi một API với khoá của tài khoản đó, phải được `403 account_locked`; một tài khoản khác vẫn chạy bình thường.
