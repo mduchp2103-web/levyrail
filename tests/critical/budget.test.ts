@@ -214,6 +214,9 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
     const token = await requestToken(f, "A", waiting, "t1");
     expect(token.status).toBe(409);
     expect(await code(token)).toBe("budget_blocked");
+    const still = await holdOf(f, waiting);
+    expect(still.hold?.status).toBe("RESERVED");
+    expect(still.events.filter((e) => e.toStatus === "PENDING")).toEqual([]);
     expect(
       (await f.pg.admin.select().from(executionTokens)).filter((t) => t.actionId === waiting),
     ).toHaveLength(0);
@@ -229,17 +232,22 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
     // Through the routes a hold ends with its action (the hold of a delegated proposal takes the
     // action's expiry); a hold that ends first is refused as hold_expired by the database
     // (packages/db/test/execution-tokens.pg.test.ts). Either way: no token, no hold PENDING.
-    const a = await proposeDelegated(f, "A", "p1", { expiresInMs: 1_500 });
-    const b = await proposeDelegated(f, "B", "p1", { expiresInMs: 1_500 });
+    const a = await proposeDelegated(f, "A", "p1", { expiresInMs: 3_000 });
+    const b = await proposeDelegated(f, "B", "p1", { expiresInMs: 3_000 });
     const c = await proposeDelegated(f, "B", "p2");
-    await wait(2_200);
+    // The premise, asserted: the hold ends exactly when its action does.
+    for (const id of [a, b]) {
+      const action = (await f.pg.admin.select().from(actions)).find((x) => x.id === id);
+      expect((await holdOf(f, id)).hold?.expiresAt).toEqual(action?.expiresAt);
+    }
+    await wait(4_000);
     for (const [side, id] of [
       ["A", a],
       ["B", b],
     ] as const) {
       const r = await requestToken(f, side, id, "t1");
       expect(r.status).toBe(409);
-      expect(["action_not_executable", "hold_expired"]).toContain(await code(r));
+      expect(await code(r)).toBe("action_not_executable");
       expect(
         (await f.pg.admin.select().from(executionTokens)).filter((t) => t.actionId === id),
       ).toHaveLength(0);
@@ -257,6 +265,9 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
     const b1 = await withToken(f, "B", "p1");
     const first = await report(f, "A", a1.id, succeeded(a1.token, "shared"), "r1");
     expect(first.status).toBe(201);
+    expect(await json(first)).toMatchObject({
+      cost: { items: [{ provider_request_id: "req-shared", status: "recorded" }] },
+    });
     const second = await report(f, "A", a2.id, succeeded(a2.token, "shared"), "r1");
     expect(second.status).toBe(201);
     expect(await json(second)).toMatchObject({
@@ -264,6 +275,7 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
     });
     // The same id in another org is that org's own request.
     const other = await report(f, "B", b1.id, succeeded(b1.token, "shared"), "r1");
+    expect(other.status).toBe(201);
     expect(await json(other)).toMatchObject({
       cost: { items: [{ provider_request_id: "req-shared", status: "recorded" }] },
     });
@@ -321,9 +333,9 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
     expect((await f.cancel(f.keys.agentA, cancelled)).status).toBe(200);
     await released(cancelled);
     // Expiry: the action's expire job, run twice.
-    const expiring = await proposeDelegated(f, "A", "expire", { expiresInMs: 1_500 });
-    const kept = await proposeDelegated(f, "B", "kept", { expiresInMs: 1_500 });
-    await wait(2_200);
+    const expiring = await proposeDelegated(f, "A", "expire", { expiresInMs: 3_000 });
+    const kept = await proposeDelegated(f, "B", "kept", { expiresInMs: 3_000 });
+    await wait(4_000);
     const claimed = await claimJobs(f.pg.app, new Date(), 60, 10, ["expire"]);
     const job = claimed.find((j) => j.actionId === expiring);
     if (job === undefined) throw new Error("no due expire job");
@@ -429,14 +441,27 @@ describePg("budget — LEV-004 write paths of a generate operation (ADR-004b)", 
     // A provider request id is the provider's, unique across tenants (ADR-004b §2, 0054): tenant
     // B presenting A's id meters nothing, and its alert never shows A's numbers.
     expect(await use("B", b, 1_000, 200)).toBe("mismatch");
+    expect(await use("B", b, 7_000, 70)).toBe("mismatch");
     const later = await rowsOf(a);
     expect(later.entries).toEqual(after.entries);
     expect(later.events).toEqual(after.events);
     expect(later.usage).toHaveLength(1);
     expect(later.entries.filter((e) => e.kind === "metered")).toHaveLength(1);
     const alertsB = (await pg.admin.select().from(costAlerts)).filter((x) => x.orgId === ten.B.org);
-    expect(alertsB).toHaveLength(1);
-    expect((alertsB[0]?.data as { recorded?: unknown }).recorded).toBeNull();
+    expect(alertsB).toHaveLength(2);
+    // Each alert holds exactly what B sent; nothing of A's operation.
+    expect(alertsB.map((x) => x.data)).toEqual(
+      expect.arrayContaining([
+        {
+          provider_request_id: "msg_same",
+          input_tokens: 1_000,
+          output_tokens: 200,
+          recorded: null,
+        },
+        { provider_request_id: "msg_same", input_tokens: 7_000, output_tokens: 70, recorded: null },
+      ]),
+    );
+    expect(JSON.stringify(alertsB)).not.toContain(a);
     expect((await rowsOf(b)).usage).toHaveLength(0);
     expect((await rowsOf(b)).hold?.status).toBe("PENDING");
     // B's own request is metered once.
@@ -460,7 +485,8 @@ describePg("budget — LEV-004 write paths of a generate operation (ADR-004b)", 
     expect(await release(a)).toBe(false);
     expect((await rowsOf(a)).hold?.releasedAt).toEqual(releasedAt);
     // A's session cannot release B's hold: B's stays RESERVED.
-    await expect(release(b)).rejects.toThrow();
+    await expect(release(b)).rejects.toMatchObject({ code: "operation_not_found" });
     expect((await rowsOf(b)).hold?.status).toBe("RESERVED");
+    expect((await rowsOf(b)).events.filter((e) => e.toStatus === "RELEASED")).toEqual([]);
   });
 });
