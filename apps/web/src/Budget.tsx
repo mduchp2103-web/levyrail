@@ -8,7 +8,7 @@ type State =
   | { readonly kind: "ready"; readonly budget: BudgetStatus };
 
 /** An ISO 4217-style code as the API sends it; anything else is not sent as a currency. */
-const CURRENCY = /^[A-Z]{3,10}$/;
+const CURRENCY = /^[A-Z]{3}$/; // the contract's Currency (packages/contracts/src/api/common.ts)
 
 /**
  * What is left of the budget of this workspace (api-spec §4.4, ADR-007 §2.7). Amounts are exact
