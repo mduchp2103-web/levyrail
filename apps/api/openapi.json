@@ -1761,7 +1761,7 @@
       "post": {
         "operationId": "reportActionResult",
         "summary": "Report what happened: outcome and cost, by the execution token (spec §4.3)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "agent",
         "security": [
           {
