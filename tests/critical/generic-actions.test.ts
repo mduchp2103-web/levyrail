@@ -1,5 +1,5 @@
 // C4 adversarial cases for migration 0024 (LEV-012 S1, PR #183; ADR-006 §2.7, ADR-007 §2.1/§2.8).
-// A generic action exists only in the database until the delegated routes ship. None of the four
+// A generic action is never queued by the managed routes. None of the four
 // failures may open through it: the managed routes treat it as missing, it can never be queued or
 // written, and the states it can reach carry no evidence it did not earn. Real Postgres, two
 // tenants, two sites.
@@ -68,16 +68,27 @@ describePg("generic actions (0024) — the managed routes never serve one", () =
     }
   });
 
-  it("a human approval through the managed route queues nothing and writes nothing", async () => {
+  it("a human approval of a delegated action authorises it and queues nothing", async () => {
     const f = fixture();
     const g = await generic(f, "A");
     const r = await f.decide(f.keys.humanA, g.id, g.snapshotHash);
-    expect(r.status).not.toBe(201);
-    expect(r.status).not.toBe(200);
-    expect(await f.pg.admin.select().from(approvals)).toEqual([]);
+    expect(r.status).toBe(201);
+    const stored = await f.pg.admin.select().from(approvals);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({
+      actionId: g.id,
+      snapshotHash: g.snapshotHash,
+      approverUserId: f.A.user,
+      decision: "approve",
+    });
     expect(await f.pg.admin.select().from(jobs)).toEqual([]);
+    const events = await f.pg.admin.select().from(actionEvents);
+    expect(events.filter((e) => e.actionId === g.id && e.axis === "execution")).toEqual([]);
     const row = await rowOf(f, g.id);
-    expect(row).toMatchObject({ authorizationStatus: "PENDING", executionStatus: "NOT_STARTED" });
+    expect(row).toMatchObject({
+      authorizationStatus: "AUTHORIZED",
+      executionStatus: "NOT_STARTED",
+    });
   });
 
   it("tenant B's keys get the 404 of a missing id for A's generic action, on every route", async () => {

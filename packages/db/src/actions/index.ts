@@ -3,6 +3,8 @@ export * from "./principals.js";
 export * from "./transitions.js";
 export * from "./workflows.js";
 export * from "./propose.js";
+export * from "./propose-generic.js";
+export * from "./hold-release.js";
 export * from "./decide.js";
 export * from "./dispatch.js";
 export * from "./receipt.js";

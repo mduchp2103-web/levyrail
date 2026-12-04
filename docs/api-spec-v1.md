@@ -30,9 +30,8 @@ status of their life cycle (`implemented` once there is a route, `planned` befor
 and a dashboard route cannot become `internal` after the freeze (§1.9: a changed status is a
 breaking change), so it is marked a dashboard route from the start.
 
-`POST /v1/actions` is `planned` although a route exists: only the managed body of the demo runs
-(`internal`); the delegated body of §4.1 is the public operation, and it is not there yet. The six
-dashboard routes with a route on `main` (magic link, session, API keys) are `planned` too: the
+`POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
+body of the demo stays `internal`). The six dashboard routes with a route on `main` (magic link, session, API keys) are `planned` too: the
 route exists only when its dependency is wired (ADR-005a), and the app of the API's own test wires
 none. `planned` → `implemented` is the one change of status the freeze allows, so moving them is
 free once that test wires them.
@@ -247,7 +246,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/approvals/{action_id}/decision`       | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                   |
 | `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)    |
 | `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)    |
-| `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `planned`     | C1 · ADR-006, ADR-007 (§4.1)        |
+| `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)        |
 | `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)            |
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.3 (§4.2)            |
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.5 (§4.3)            |
@@ -564,6 +563,12 @@ Response `201` (replay `200`, same body) — fields fixed at creation only:
 `decision` is `ALLOW` (authorization `AUTHORIZED` at once), `REQUIRE_APPROVAL` (`PENDING`; a
 user approves the displayed hash) or `DENY` (`DENIED`, final, no hold). A `DENY` is a `201`: the
 action exists and its receipt says which rules decided. Read the current state with `GET`.
+
+After the proposal a person approves or rejects it (§3.4) and the agent may cancel it (§3.3), as
+for a managed action. **Approving queues nothing**: the action is `AUTHORIZED` and `NOT_STARTED`
+until the agent asks for its token (§4.2). Reject, cancel and an offer found expired at a decision
+give the hold back in the same transaction, once. An offer nobody touches is ended by the `expire`
+job the proposal queues for `expires_at` (a `DENY` has no hold and no job).
 
 The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
 `{type, execution_mode, payload, estimate}` (ADR-006 §2.8; an absent `execution_mode` counts as
