@@ -249,7 +249,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)        |
 | `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)            |
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)            |
-| `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `planned`     | C1 · ADR-007 §2.5 (§4.3)            |
+| `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)            |
 | `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `planned`     | C1 · ADR-007 §2.4 (§4.7)            |
 | `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4)            |
 | `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                 |
@@ -633,7 +633,9 @@ an integer or a boolean; a key naming a tenant or user (`org_id`, `client_id`, `
 empty `items` list states the action cost nothing. An item whose `provider_id` and
 `provider_request_id` the org already reported, **including an earlier item of the same report**,
 is **not counted again** and is returned with `status: "duplicate"` (a counted one is
-`"recorded"`; hard rule 7).
+`"recorded"`; hard rule 7). If an operator had already settled the hold, nothing is metered and every
+item is `"duplicate"` too (never `"recorded"`); what was reported is kept in a cost alert for a
+person to read.
 
 Response `201` (replay `200`): `{ "action_id", "execution_status", "evidence_level", "late",
 "cost": { "state", "items": [{ "provider_id", "provider_request_id", "amount_micros",
