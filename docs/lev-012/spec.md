@@ -793,6 +793,22 @@ called; `record_usage` for a `generate` operation is tested with fixtures only.
   - The existing unique constraints of `usage_records` become partial unique indexes of the
     same names for `provider` rows.
 
+- S6b, `0055_cost_settlement` (amendment of 4/12; no table change; tests in
+  `packages/db/test/cost-settlement.pg.test.ts`):
+  - `record_provider_rejection(p_operation, p_http_status, p_error_class)` — `generate` only;
+    returns false when the hold is already released; `rejection_invalid` for a status outside
+    400, 401, 403, 404, 413, 429 or a blank error class.
+  - `operator_settle_unknown(p_operation, p_user, p_decision, p_note)` — `not_charged` or
+    `charged_at_cap`, both kinds of operation; `p_user` is the signed-in user (from the
+    session, never from the request body) and must belong to the operation's own org, else
+    `operation_not_found`; `settle_invalid` for an unknown decision or a blank note.
+  - `record_reconciliation(p_operation, p_amount_num, p_amount_den, p_level, p_source_ref)` —
+    `generate` only, the amount reduced to lowest terms; granted to no runtime role (the only
+    source is a provider's billing data; LEV-004c is deferred).
+  - The reserve step floors the month's spent at 0: a credit (negative adjustment) never buys
+    room above the limit (issue #745 item 2).
+  - `packages/db` exports `recordProviderRejection`, `settleUnknown` and `SettlementError`.
+
 ### 8.2 Tests (new file `packages/db/test/cost-usage-paths.pg.test.ts`)
 
 1. Once per id: the same provider request id recorded once; a differing duplicate raises the
