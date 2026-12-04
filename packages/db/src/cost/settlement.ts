@@ -11,6 +11,8 @@ export const SETTLEMENT_ERROR_CODES = [
   "rejection_invalid",
   "settle_invalid",
   "hold_not_pending",
+  /** An `action` operation whose execution is still DISPATCHING: its report or token expiry comes first. */
+  "outcome_not_unknown",
 ] as const;
 export type SettlementErrorCode = (typeof SETTLEMENT_ERROR_CODES)[number];
 

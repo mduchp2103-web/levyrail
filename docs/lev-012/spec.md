@@ -853,6 +853,36 @@ p_external_action_id, p_cost jsonb, p_idempotency_key, p_fingerprint)` — `SECU
   the guarded trigger path of 0024; a late report never raises it above `self_reported` and
   never moves the execution axis.
 
+- As built, `0056_execution_reports` (amendment of 4/12):
+  - `report_execution_result` takes a tenth argument `p_verify boolean DEFAULT false` (the
+    route says whether the adapter has a verification plan; a `verify` job is queued only for a
+    live `succeeded` report) and returns one row: `report_id`, `action_id`, `outcome`,
+    `cost_state`, `usage_result` (per item: `provider`, `provider_request_id`, `status`),
+    `late`, `reported_at`, `execution_status`, `replayed`. Errors: `action_not_found` (also a
+    wrong agent, key, token id or hash), `result_already_reported`,
+    `idempotency_key_mismatch`, `report_invalid` (outcome, key of 1–255 characters,
+    fingerprint, external id, cost shape, more than 50 items), `usage_invalid` (an item).
+  - `p_cost` is `{"state":"unknown"}` or `{"state":"reported","items":[{provider,
+provider_request_id, amount_micros}]}`, the amount a decimal string of whole micro-units.
+  - The table also keeps `usage_result` (what each item became) and `created_xact`. `late`
+    and `reported_at` are computed by a trigger from the token and the database clock, whoever
+    inserts; the token must be the action's own.
+  - The execution event of a report is accepted by `apply_action_event` only with source
+    `report`, actor `system` and the report row written in the same transaction; a late one
+    moves `DISPATCHING` to `UNKNOWN` with reason `late_report`. When the expiry job already
+    ended the execution `UNKNOWN`, the report writes no event and only sets `evidence_level`
+    to `self_reported`.
+  - A report whose hold is no longer `PENDING` (an operator settled it, §8.1) is stored; its
+    items get status `unsettled`, nothing is metered, and a `cost_alerts` row of the new kind
+    `unsettled_report` keeps the report id, the hold's status and the items for a person.
+  - `operator_settle_unknown` now refuses, with `outcome_not_unknown`, an `action` operation
+    whose execution is `DISPATCHING` (C4 review of #757): the outcome is not unknown while the
+    token may still be used and reported.
+  - Not changed: `UNKNOWN → SUCCEEDED` with source `reconcile` stays open to delegated actions
+    (ADR-007 §2.4 item 1: an independent observation); LEV-013 binds it to the observation row.
+  - `packages/db` exports `reportExecutionResult`, `ExecutionReportError` and
+    `EXECUTION_REPORT_ERROR_CODES`.
+
 ### 9.2 Tests (new file `packages/db/test/execution-reports.pg.test.ts`)
 
 1. Each row of the table of ADR-007 §2.5, with the events, the cost axis and `evidence_level`
@@ -870,6 +900,11 @@ p_external_action_id, p_cost jsonb, p_idempotency_key, p_fingerprint)` — `SECU
 7. Verification after a report: `VERIFIED` only with stored evidence and execution
    `SUCCEEDED` (0028); a `failed` or `unknown` report never reaches `VERIFIED`.
 8. Tenant and grants as §6.2 items 7 and 9.
+9. Added with the amendment: after a `failed` report a new issue is still
+   `token_already_issued` (moved here from §7.2 item 2); an operator's settlement of a
+   `DISPATCHING` action is `outcome_not_unknown`; a report after an operator's settlement is
+   stored with an `unsettled_report` alert and meters nothing; `late` and `reported_at` cannot
+   be stated by the writer.
 
 ## 10. After the slices
 
