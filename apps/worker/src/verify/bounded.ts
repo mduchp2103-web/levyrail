@@ -1,0 +1,221 @@
+import { lookup as dnsLookup } from "node:dns/promises";
+import type { IncomingMessage } from "node:http";
+import { request } from "node:https";
+import { classifyAddress, isMetadataAddress } from "./address.js";
+
+export interface BoundedGetOptions {
+  /** Hosts the read may touch; every redirect is re-checked against them. */
+  readonly allowedHosts: ReadonlySet<string>;
+  /** ADR-001b/001c: exact hosts that may resolve to loopback/private, in development only. */
+  readonly devPrivateHosts: ReadonlySet<string>;
+  readonly timeoutMs?: number;
+  readonly maxBytes?: number;
+  readonly maxRedirects?: number;
+  /** Development CA (tests, local stack); refused outside LEVYRAIL_ENV=development. */
+  readonly ca?: string;
+  readonly lookup?: (host: string) => Promise<{ address: string; family: number }[]>;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
+export type FetchFailure =
+  | "invalid_url"
+  | "blocked_host"
+  | "blocked_address"
+  | "redirect_limit"
+  | "timeout"
+  | "too_large"
+  | "http_error"
+  | "transport";
+
+class Stop extends Error {
+  constructor(readonly code: Exclude<FetchFailure, "invalid_url" | "http_error">) {
+    super(code);
+  }
+}
+
+/** Origin and path only: no userinfo, query or fragment ever goes into evidence. */
+export const cleanUrl = (u: URL) => `${u.protocol}//${u.host}${u.pathname}`;
+
+/**
+ * One hop's resolved addresses (ADR-001c §3–§4): "refused" if any address is a metadata endpoint
+ * or is neither public nor an allowed development address; otherwise "dev_allowed" if any
+ * address used the development allowance, else "public". Decided over all addresses at once, so
+ * the result never depends on their order.
+ */
+export function classifyHop(
+  addresses: readonly { readonly address: string }[],
+  host: string,
+  development: boolean,
+  devPrivateHosts: ReadonlySet<string>,
+): "public" | "dev_allowed" | "refused" {
+  if (addresses.length === 0) return "refused";
+  let dev = false;
+  for (const { address } of addresses) {
+    // ADR-001c §4: metadata endpoints are refused first, whatever the host or environment.
+    if (isMetadataAddress(address)) return "refused";
+    const c = classifyAddress(address);
+    if (c === "public") continue;
+    if ((c === "private" || c === "loopback") && development && devPrivateHosts.has(host)) {
+      dev = true;
+      continue;
+    }
+    return "refused";
+  }
+  return dev ? "dev_allowed" : "public";
+}
+
+/** What every outcome of a bounded read carries; never an address, never a body. */
+interface Trace {
+  /** The link as asked, cleaned; null when it is not a URL. */
+  readonly url: string | null;
+  readonly redirects: readonly { readonly status: number; readonly location: string }[];
+  /** "dev_allowed" once any hop that passed used the development allowance. */
+  readonly addressClass: "public" | "dev_allowed";
+  /** True once a hop's addresses passed the checks: only then is `addressClass` a fact. */
+  readonly classified: boolean;
+}
+
+export type BoundedRead = Trace &
+  (
+    | { readonly kind: "error"; readonly error: Exclude<FetchFailure, "http_error"> }
+    /** A final response outside 200–299; its body is not read. */
+    | {
+        readonly kind: "error";
+        readonly error: "http_error";
+        readonly finalUrl: string;
+        readonly status: number;
+      }
+    /** A final 2xx response whose whole body was read within the cap. */
+    | {
+        readonly kind: "response";
+        readonly finalUrl: string;
+        readonly status: number;
+        readonly body: Buffer;
+      }
+  );
+
+/**
+ * The bounded anonymous read of ADR-001 §8 / ADR-001b / ADR-001c §3–§4, shared by `public_url`
+ * and `http_check`: HTTPS GET with no credentials and no cookies, at most 3 redirects each
+ * re-checked (https, no userinfo, allowlisted host, resolved addresses), 10 s for the whole
+ * read, body ≤ 2 MB, certificate always verified, the connection pinned to the checked address.
+ * Private and loopback addresses only for an exact development host in development; link-local
+ * and reserved never.
+ */
+export async function boundedGet(
+  link: string,
+  opts: BoundedGetOptions,
+  accept: string,
+): Promise<BoundedRead> {
+  const env = opts.env ?? process.env;
+  const development = env.LEVYRAIL_ENV === "development";
+  if (opts.ca !== undefined && !development) throw new Error("dev_ca_outside_development");
+  const signal = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
+  const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
+  const lookup = opts.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
+  const redirects: { status: number; location: string }[] = [];
+  let addressClass: "public" | "dev_allowed" = "public";
+  // True once a hop's addresses passed the checks: from then on every outcome, unknown included,
+  // records the address class in its column, so a dev exception is never lost (review of #128).
+  let classified = false;
+  const start: URL | null = URL.canParse(link) ? new URL(link) : null;
+  const trace = (): Trace => ({
+    url: start === null ? null : cleanUrl(start),
+    redirects,
+    addressClass,
+    classified,
+  });
+  if (start === null) return { ...trace(), kind: "error", error: "invalid_url" };
+  let url: URL = start;
+  try {
+    for (let hop = 0; ; hop++) {
+      const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+      if (url.protocol !== "https:" || url.username || url.password || !opts.allowedHosts.has(host))
+        throw new Stop("blocked_host");
+      // The lookup counts against the same deadline as the request and the body.
+      const addresses = await Promise.race([
+        lookup(host),
+        new Promise<never>((_, reject) => {
+          if (signal.aborted) reject(new Stop("timeout"));
+          signal.addEventListener(
+            "abort",
+            () => {
+              reject(new Stop("timeout"));
+            },
+            { once: true },
+          );
+        }),
+      ]);
+      const first = addresses[0];
+      const hopClass = classifyHop(addresses, host, development, opts.devPrivateHosts);
+      if (first === undefined || hopClass === "refused") throw new Stop("blocked_address");
+      // Only a hop whose addresses all passed may change the recorded class (review of #138).
+      if (hopClass === "dev_allowed") addressClass = "dev_allowed";
+      classified = true;
+      signal.throwIfAborted();
+      const target: URL = url;
+      const res = await new Promise<IncomingMessage>((resolve, reject) => {
+        const req = request(
+          target,
+          {
+            method: "GET",
+            signal,
+            agent: false,
+            headers: { accept },
+            ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
+            // Pinned to the checked address. Node asks with { all: true } when it races
+            // address families, and then expects a list.
+            lookup: ((_h: string, o: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+              if (o.all === true) cb(null, [{ address: first.address, family: first.family }]);
+              else cb(null, first.address, first.family);
+            }) as never,
+          },
+          resolve,
+        );
+        req.once("error", reject);
+        req.end();
+      });
+      const status = res.statusCode ?? 0;
+      const location = res.headers.location;
+      if ([301, 302, 303, 307, 308].includes(status) && location !== undefined) {
+        res.destroy();
+        if (!URL.canParse(location, target)) throw new Stop("blocked_host");
+        const next: URL = new URL(location, target);
+        redirects.push({ status, location: cleanUrl(next) });
+        if (hop + 1 > (opts.maxRedirects ?? 3)) throw new Stop("redirect_limit");
+        url = next;
+        continue;
+      }
+      if (status < 200 || status >= 300) {
+        res.destroy();
+        return {
+          ...trace(),
+          kind: "error",
+          error: "http_error",
+          finalUrl: cleanUrl(target),
+          status,
+        };
+      }
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of res as AsyncIterable<Buffer>) {
+        bytes += chunk.length;
+        if (bytes > maxBytes) {
+          res.destroy();
+          throw new Stop("too_large");
+        }
+        chunks.push(chunk);
+      }
+      return {
+        ...trace(),
+        kind: "response",
+        finalUrl: cleanUrl(target),
+        status,
+        body: Buffer.concat(chunks),
+      };
+    }
+  } catch (e) {
+    if (e instanceof Stop) return { ...trace(), kind: "error", error: e.code };
+    return { ...trace(), kind: "error", error: signal.aborted ? "timeout" : "transport" };
+  }
+}
