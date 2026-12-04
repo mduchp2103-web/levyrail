@@ -699,7 +699,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/budget",
     id: "getBudget",
-    status: "planned",
+    status: "implemented",
     summary: "What is left of the budget; holds nothing (spec §4.4)",
     credential: "any",
     scope: "actions:read",

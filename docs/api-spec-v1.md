@@ -251,7 +251,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)            |
 | `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)            |
 | `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `implemented` | C1 · ADR-007 §2.4 (§4.7)            |
-| `GET /v1/budget`                                | any     | `actions:read`      | `planned`     | C1 · ADR-007 §2.7 (§4.4)            |
+| `GET /v1/budget`                                | any     | `actions:read`      | `implemented` | C3 · ADR-007 §2.7 (§4.4)            |
 | `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                 |
 | `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)            |
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
@@ -666,7 +666,7 @@ What a report does to execution (ADR-007 §2.5), while the token is live:
 ### 4.4 `GET /v1/budget` — check the budget
 
 Scope `actions:read`, agent or human key. Query: `currency` (required when the org has more than
-one budget: without it, `400 validation_failed`). It holds nothing and promises nothing: only propose reserves. One snapshot read:
+one budget: without it, `400 validation_failed`; a malformed or repeated `currency` is also 400). It holds nothing and promises nothing: only propose reserves. One snapshot read:
 
 `{ "budget_id", "currency", "period": { "start", "end" }, "limit_micros", "spent_micros",
 "held_micros", "available_micros", "blocked", "blocked_reason" }`
