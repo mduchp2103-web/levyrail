@@ -9,9 +9,15 @@ import { createOrg } from "../../packages/db/test/fixtures.js";
 import { freshPostgres } from "../../packages/db/test/pg.js";
 import { deps as quoteDeps } from "../../packages/quote-service/test/harness.js";
 import { at } from "../adversarial/fixture.js";
+import { loadTokenKeys } from "../../packages/actions-core/src/index.js";
 
 const pepper = "fixture-pepper".repeat(3);
 const writeScopes = ["workflows:write", "actions:write"] as const;
+/** One signing key for execution tokens (ADR-007 §2.3), so the delegated routes are live. */
+export const tokenKeys = loadTokenKeys({
+  LEVYRAIL_TOKEN_KEYS: `k1=${Buffer.alloc(32, 7).toString("base64url")}`,
+  LEVYRAIL_TOKEN_ACTIVE_KID: "k1",
+});
 export const missingId = "0190f5d2-0000-7000-8000-000000000001";
 export const json = async (response: Response): Promise<unknown> => response.json();
 
@@ -46,6 +52,7 @@ async function setup() {
       apiKey: { pepper },
       webhookSecrets: { secretsFor: () => Promise.resolve([]) },
       cmsReader,
+      tokenKeys,
       now: () => now,
     };
     const app = createApp(deps);
