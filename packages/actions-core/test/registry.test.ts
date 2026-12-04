@@ -181,7 +181,7 @@ describe("effectiveCapabilities", () => {
     });
     expect(effectiveCapabilities(httpRequestAdapter, withCheck)).toEqual({
       execute: false,
-      observe: false,
+      observe: true,
       verify: true,
       report_cost: false,
     });

@@ -1,0 +1,100 @@
+import {
+  type AdapterRegistry,
+  type AnySnapshot,
+  HTTP_CHECK_PORT,
+  type HttpCheckPort,
+  type ObserveResult,
+} from "@levyrail/actions-core";
+import type { Json } from "@levyrail/contracts";
+import {
+  type CheckOutcome,
+  type ClaimedJob,
+  type Db,
+  type Observation,
+  actionSnapshots,
+  actions,
+  recordObservation,
+  withOrg,
+} from "@levyrail/db";
+import { and, eq } from "drizzle-orm";
+import { type HttpCheckOptions, checkHttp } from "./verify/http-check.js";
+
+export interface ObserveDeps {
+  readonly db: Db;
+  readonly now: () => Date;
+  readonly registry: AdapterRegistry;
+  /** The settings of the bounded read; without them nothing can be read and the job waits. */
+  readonly publicCheck?: HttpCheckOptions;
+}
+
+/**
+ * The reconcile job of a generic, delegated action whose execution is UNKNOWN (ADR-007 §2.4
+ * item 1, docs/lev-013/spec.md §5c): one read-only observation by the adapter, with no
+ * transaction open, then the stored row and its consequence in one transaction. Everything is
+ * read from the action's own row under its org — never from a request or a job payload — and
+ * only when the adapter's plan for the approved snapshot is exactly the plan stored at propose.
+ * An action that cannot be observed ends its job with nothing stored.
+ */
+export async function runObserve(deps: ObserveDeps, job: ClaimedJob) {
+  const [t] = await withOrg(deps.db, job.orgId, (tx) =>
+    tx
+      .select({
+        type: actions.type,
+        mode: actions.executionMode,
+        planned: actions.plannedChecks,
+        snapshot: actionSnapshots.content,
+      })
+      .from(actions)
+      .leftJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
+      .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
+  );
+  if (t === undefined) return "skipped" as const;
+  const record = (seen: Observation | null) =>
+    withOrg(deps.db, job.orgId, (tx) => recordObservation(tx, job, seen, deps.now()));
+  const adapter = deps.registry.resolve(t.type, t.mode === "managed" ? "managed" : "delegated");
+  if (t.mode !== "delegated" || t.snapshot === null) return record(null);
+  if ("refused" in adapter || adapter.observe_result === undefined) return record(null);
+  const snapshot = t.snapshot as AnySnapshot;
+  const names = adapter.verification_plan(snapshot).map((c) => c.check);
+  const [check] = names;
+  if (check === undefined || names.join(",") !== (t.planned ?? []).join(",")) return record(null);
+  const options = deps.publicCheck;
+  if (options === undefined) return "skipped" as const;
+  // The port keeps what was read: the stored evidence is the read's, whatever the adapter says.
+  let read: CheckOutcome | null = null;
+  const port: HttpCheckPort = async (params) => {
+    read = await checkHttp(params, options, deps.now);
+    return { result: read.result, evidence: read.evidence as Json };
+  };
+  let seen: ObserveResult;
+  try {
+    seen = await adapter.observe_result({
+      org_id: job.orgId,
+      action_id: job.actionId,
+      snapshot,
+      credential_ref: null,
+      ports: { [HTTP_CHECK_PORT]: port },
+    });
+  } catch {
+    seen = { kind: "inconclusive", code: "observe_failed" };
+  }
+  const done = read as CheckOutcome | null;
+  if (done === null)
+    return record({
+      check,
+      result: "inconclusive",
+      evidence: {
+        fetched_at: deps.now().toISOString(),
+        error: seen.kind === "inconclusive" ? seen.code : "not_read",
+      },
+      checkedAt: deps.now(),
+    });
+  return record({
+    check: done.check,
+    // `present` only when the stored read itself passed.
+    result: seen.kind === "present" && done.result !== "pass" ? "inconclusive" : seen.kind,
+    ...(done.addressClass === undefined ? {} : { addressClass: done.addressClass }),
+    evidence: done.evidence,
+    checkedAt: done.checkedAt,
+  });
+}

@@ -30,6 +30,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq, sql } from "drizzle-orm";
+import { runObserve } from "./observe.js";
 import { type VerifyDeps, runVerify } from "./verify/run.js";
 
 /**
@@ -275,11 +276,29 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
 
 /** R1 read (no transaction) → R2 conclusion. Has no writer. */
 export async function runReconcile(
-  deps: Pick<WorkerDeps, "db" | "reader" | "now" | "registry">,
+  deps: Pick<WorkerDeps, "db" | "reader" | "now" | "registry" | "publicCheck">,
   job: ClaimedJob,
 ) {
   const t = await target(deps, job);
-  if (t === null) return "skipped" as const;
+  if (t === null) {
+    // Not a cms_post action: a generic one is observed through its adapter (ADR-007 §2.4).
+    const [kind] = await withOrg(deps.db, job.orgId, (tx) =>
+      tx
+        .select({ targetKind: actions.targetKind })
+        .from(actions)
+        .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
+    );
+    if (kind?.targetKind !== "generic") return "skipped" as const;
+    return runObserve(
+      {
+        db: deps.db,
+        now: deps.now,
+        registry: deps.registry ?? DEFAULT_REGISTRY,
+        ...(deps.publicCheck === undefined ? {} : { publicCheck: deps.publicCheck }),
+      },
+      job,
+    );
+  }
   const adapter = managedAdapter(deps, t.type);
   if (adapter?.observe_result === undefined) return "skipped" as const;
   // The adapter's read-back; `detail` is the post as the CMS returned it. No writer is passed.

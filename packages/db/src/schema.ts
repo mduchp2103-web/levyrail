@@ -2800,3 +2800,55 @@ export const executionReports = pgTable(
     ),
   ],
 );
+
+export const OBSERVATION_RESULTS = ["present", "not_seen", "inconclusive"] as const;
+
+/**
+ * One row per read-only observation of a delegated action whose execution is UNKNOWN
+ * (ADR-007 §2.4 item 1, docs/lev-013/spec.md §5c). Written by the reconcile job; append-only.
+ * `UNKNOWN → SUCCEEDED` with source `reconcile` needs a `present` row of the same transaction.
+ * The evidence is the evidence of the check that was run: no secret, no body.
+ */
+export const actionObservations = pgTable(
+  "action_observations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    /** The reconcile job that made the read. */
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id),
+    check: text("check").notNull(),
+    result: text("result").notNull(),
+    addressClass: text("address_class"),
+    evidence: jsonb("evidence").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    recordedAt: recordedAt(),
+    /** The writing transaction, set by the database: same-transaction evidence of the event. */
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
+  },
+  (t) => [
+    index("action_observations_action_idx").on(t.actionId, t.recordedAt),
+    unique("action_observations_job_unique").on(t.jobId),
+    check(
+      "action_observations_check_format",
+      sql`${t.check} ~ ${sql.raw(`'${VERIFICATION_CHECK_PATTERN}'`)}`,
+    ),
+    oneOf("action_observations", t.result, "result", OBSERVATION_RESULTS),
+    check(
+      "action_observations_address_class_known",
+      sql`${t.addressClass} IS NULL OR ${t.addressClass} IN ('public', 'dev_allowed')`,
+    ),
+    check(
+      "action_observations_present_has_address",
+      sql`${t.result} <> 'present' OR ${t.addressClass} IS NOT NULL`,
+    ),
+  ],
+);
