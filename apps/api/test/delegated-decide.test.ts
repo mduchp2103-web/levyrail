@@ -59,7 +59,10 @@ describe("a delegated action leaves the approval stage", () => {
     expect(r.status).toBe(201);
     expect((await json(r)).decision).toBe("approve");
     expect(await stateOf(String(p.action_id))).toBe("AUTHORIZED/NOT_STARTED");
-    expect(await t.db.select().from(jobs).where(eq(jobs.orgId, t.A.org))).toHaveLength(0);
+    // Only the expiry job of the proposal: approval queues no dispatch.
+    expect(
+      (await t.db.select().from(jobs).where(eq(jobs.orgId, t.A.org))).map((j) => j.kind),
+    ).toEqual(["expire"]);
     expect((await holds(t.A))[0]?.status).toBe("RESERVED");
     // The same decision again is the stored one.
     expect((await decide(t.A, p, "approve")).status).toBe(200);

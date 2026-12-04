@@ -567,8 +567,8 @@ action exists and its receipt says which rules decided. Read the current state w
 After the proposal a person approves or rejects it (§3.4) and the agent may cancel it (§3.3), as
 for a managed action. **Approving queues nothing**: the action is `AUTHORIZED` and `NOT_STARTED`
 until the agent asks for its token (§4.2). Reject, cancel and an offer found expired at a decision
-give the hold back in the same transaction, once. The expiry job that does it for an offer nobody
-touches arrives with the token slice (LEV-012 S5b); until then the hold of such an offer stays.
+give the hold back in the same transaction, once. An offer nobody touches is ended by the `expire`
+job the proposal queues for `expires_at` (a `DENY` has no hold and no job).
 
 The fingerprint of a proposal, for the `Idempotency-Key`, is the hash of
 `{type, execution_mode, payload, estimate}` (ADR-006 §2.8; an absent `execution_mode` counts as

@@ -10,6 +10,7 @@ import {
   budgets,
   costReservations,
   insertPolicyVersion,
+  jobs,
   modelOperations,
   setKillSwitch,
   withOrg,
@@ -313,5 +314,19 @@ describe("a delegated proposal", () => {
     expect(await holds(t.A)).toHaveLength(1);
     // B's quota is its own.
     expect((await post(b, "q1", 1)).status).toBe(201);
+  });
+
+  it("queues one expire job at expires_at for a held action; none for a DENY; a replay adds none", async () => {
+    await budget(t.A, "1000000");
+    const first = await json(await propose(t.A, "k1"));
+    await propose(t.A, "k1");
+    await policy(t.B, [DENY], "b".repeat(64));
+    await propose(t.B, "k1");
+    const jobsOf = (o: Org) => t.db.select().from(jobs).where(eq(jobs.orgId, o.org));
+    const a = await jobsOf(t.A);
+    expect(a.map((j) => [j.kind, j.actionId, j.runAfter.toISOString()])).toEqual([
+      ["expire", first.action_id, first.expires_at],
+    ]);
+    expect(await jobsOf(t.B)).toHaveLength(0);
   });
 });

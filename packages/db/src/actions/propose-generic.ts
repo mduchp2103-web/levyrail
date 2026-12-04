@@ -19,7 +19,14 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { takeActionQuota } from "../api/limits.js";
 import type { Db } from "../db.js";
-import { actionSnapshots, actions, budgets, costReservations, modelOperations } from "../schema.js";
+import {
+  actionSnapshots,
+  actions,
+  budgets,
+  costReservations,
+  jobs,
+  modelOperations,
+} from "../schema.js";
 import { ActionError } from "./errors.js";
 import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
@@ -225,8 +232,16 @@ export async function proposeGenericAction(
         hash: snapshot.hash,
       });
       // A DENY never takes a hold (ADR-008 §2.2): it is created and closed whatever the budget.
-      if (result.decision !== "DENY")
+      if (result.decision !== "DENY") {
         await takeHold(tx, principal.orgId, id, known, input.expiresAt);
+        // The `expire` job (S5b) ends an offer nobody used and gives the hold back (ADR-007 §2.1).
+        await tx.insert(jobs).values({
+          orgId: principal.orgId,
+          kind: "expire",
+          actionId: id,
+          runAfter: input.expiresAt,
+        });
+      }
       if (result.decision === "REQUIRE_APPROVAL") return result;
       const data = {
         policy_version: version?.version ?? null,
