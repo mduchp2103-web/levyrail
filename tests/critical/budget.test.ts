@@ -1,7 +1,36 @@
 // FAILURE 3: a budget exceeded. Real Postgres under role levyrail_app, two tenants, each with its
 // own site, workflows and budget.
-import { budgets, costReservations, modelOperations, withOrg } from "@levyrail/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  actions,
+  budgets,
+  claimJobs,
+  costAlerts,
+  costEntries,
+  costEvents,
+  costReservations,
+  executionTokens,
+  jobs,
+  modelOperations,
+  recordUsage,
+  releaseHold,
+  runActionExpiry,
+  startCall,
+  usageRecords,
+  withOrg,
+} from "@levyrail/db";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { json, useApiFixture } from "./api-fixture.js";
+import {
+  type F,
+  delegatedWorld,
+  postDelegated,
+  proposeDelegated,
+  report,
+  requestToken,
+  succeeded,
+  wait,
+  withToken,
+} from "./delegated.js";
 import { type Tenant, tenant, workflow } from "../../packages/db/test/action-fixtures.js";
 import { createOrg } from "../../packages/db/test/fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "../../packages/db/test/pg.js";
@@ -111,28 +140,327 @@ describePg("budget — concurrent reservations at the limit", () => {
   });
 });
 
-describe("budget — delegated mode and the remaining LEV-004 write paths", () => {
+describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)", () => {
+  const get = useApiFixture();
+  const code = async (r: Response) => ((await json(r)) as { code?: string }).code;
+  const opOf = async (f: F, actionId: string) => {
+    const [op] = (await f.pg.admin.select().from(modelOperations)).filter(
+      (o) => o.actionId === actionId,
+    );
+    if (op === undefined) throw new Error("no operation for the action");
+    return op;
+  };
+  const holdOf = async (f: F, actionId: string) => {
+    const op = await opOf(f, actionId);
+    const [hold] = (await f.pg.admin.select().from(costReservations)).filter(
+      (r) => r.operationId === op.id,
+    );
+    const events = (await f.pg.admin.select().from(costEvents)).filter(
+      (e) => e.operationId === op.id,
+    );
+    const entries = (await f.pg.admin.select().from(costEntries)).filter(
+      (e) => e.operationId === op.id,
+    );
+    return { op, hold, events, entries };
+  };
+  const budgetOf = async (f: F, org: string) =>
+    (await f.pg.admin.select().from(budgets)).find((b) => b.orgId === org);
+
+  it("LEV-012 (ADR-007 §5.11): two concurrent proposals whose estimates fit only once → one hold", async () => {
+    const f = get();
+    // 400 000 fits one estimate of 250 000, never two.
+    await delegatedWorld(f, ["A", "B"], 400_000n);
+    const replies = await Promise.all(
+      Array.from({ length: 8 }, (_, i) => postDelegated(f, "A", `race-${String(i)}`)),
+    );
+    expect(replies.map((r) => r.status).sort()).toEqual([201, 409, 409, 409, 409, 409, 409, 409]);
+    for (const r of replies.filter((x) => x.status === 409))
+      expect(await code(r)).toBe("budget_exceeded");
+    const holdsA = (await f.pg.admin.select().from(costReservations)).filter(
+      (r) => r.orgId === f.A.org,
+    );
+    expect(holdsA.map((h) => h.amountMicros)).toEqual([250_000n]);
+    // A refused proposal leaves no action and no operation behind.
+    const actionsA = (await f.pg.admin.select().from(actions)).filter((a) => a.orgId === f.A.org);
+    expect(actionsA).toHaveLength(1);
+    expect(
+      (await f.pg.admin.select().from(modelOperations)).filter((o) => o.orgId === f.A.org),
+    ).toHaveLength(1);
+    // B's own budget is untouched by A's race.
+    expect((await postDelegated(f, "B", "race-0")).status).toBe(201);
+  });
+
+  it("LEV-012 (ADR-007 §5.9, §5.11): reported cost above the reservation → full metered entry, exact overage, budget blocked; next propose and token refused", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const a = await withToken(f, "A", "p1");
+    const waiting = await proposeDelegated(f, "A", "p2");
+    const b = await withToken(f, "B", "p1");
+    // 250 000 held, 312 345 reported.
+    const r = await report(f, "A", a.id, succeeded(a.token, 1, 312_345n), "r1");
+    expect(r.status).toBe(201);
+    const { hold, events, entries } = await holdOf(f, a.id);
+    expect(hold?.status).toBe("METERED");
+    expect(events.filter((e) => e.toStatus === "METERED")).toHaveLength(1);
+    expect(entries.map((e) => [e.kind, e.amountNum, e.amountDen]).sort()).toEqual([
+      ["metered", 312_345n, 1n],
+      ["overage", 62_345n, 1n],
+    ]);
+    expect(await budgetOf(f, f.A.org)).toMatchObject({ blockedReason: "overage" });
+    expect((await budgetOf(f, f.A.org))?.blockedAt).not.toBeNull();
+    const next = await postDelegated(f, "A", "p3");
+    expect(next.status).toBe(409);
+    expect(await code(next)).toBe("budget_blocked");
+    const token = await requestToken(f, "A", waiting, "t1");
+    expect(token.status).toBe(409);
+    expect(await code(token)).toBe("budget_blocked");
+    expect(
+      (await f.pg.admin.select().from(executionTokens)).filter((t) => t.actionId === waiting),
+    ).toHaveLength(0);
+    // B: not blocked, its report is ordinary.
+    expect((await budgetOf(f, f.B.org))?.blockedAt).toBeNull();
+    expect((await report(f, "B", b.id, succeeded(b.token, 1), "r1")).status).toBe(201);
+    expect((await postDelegated(f, "B", "p2")).status).toBe(201);
+  });
+
+  it("LEV-012 (ADR-007 §5.11): hold expired → no token", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    // Through the routes a hold ends with its action (the hold of a delegated proposal takes the
+    // action's expiry); a hold that ends first is refused as hold_expired by the database
+    // (packages/db/test/execution-tokens.pg.test.ts). Either way: no token, no hold PENDING.
+    const a = await proposeDelegated(f, "A", "p1", { expiresInMs: 1_500 });
+    const b = await proposeDelegated(f, "B", "p1", { expiresInMs: 1_500 });
+    const c = await proposeDelegated(f, "B", "p2");
+    await wait(2_200);
+    for (const [side, id] of [
+      ["A", a],
+      ["B", b],
+    ] as const) {
+      const r = await requestToken(f, side, id, "t1");
+      expect(r.status).toBe(409);
+      expect(["action_not_executable", "hold_expired"]).toContain(await code(r));
+      expect(
+        (await f.pg.admin.select().from(executionTokens)).filter((t) => t.actionId === id),
+      ).toHaveLength(0);
+      expect((await holdOf(f, id)).hold?.status).toBe("RESERVED");
+      expect((await holdOf(f, id)).events.filter((e) => e.toStatus === "PENDING")).toEqual([]);
+    }
+    expect((await requestToken(f, "B", c, "t1")).status).toBe(201);
+  });
+
+  it("LEV-012 (ADR-007 §5.10): one provider_request_id reported for two actions of one org is counted once", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const a1 = await withToken(f, "A", "p1");
+    const a2 = await withToken(f, "A", "p2");
+    const b1 = await withToken(f, "B", "p1");
+    const first = await report(f, "A", a1.id, succeeded(a1.token, "shared"), "r1");
+    expect(first.status).toBe(201);
+    const second = await report(f, "A", a2.id, succeeded(a2.token, "shared"), "r1");
+    expect(second.status).toBe(201);
+    expect(await json(second)).toMatchObject({
+      cost: { items: [{ provider_request_id: "req-shared", status: "duplicate" }] },
+    });
+    // The same id in another org is that org's own request.
+    const other = await report(f, "B", b1.id, succeeded(b1.token, "shared"), "r1");
+    expect(await json(other)).toMatchObject({
+      cost: { items: [{ provider_request_id: "req-shared", status: "recorded" }] },
+    });
+    const usage = await f.pg.admin.select().from(usageRecords);
+    expect(usage.filter((u) => u.orgId === f.A.org)).toHaveLength(1);
+    expect(usage.filter((u) => u.orgId === f.B.org)).toHaveLength(1);
+    const metered = async (id: string) =>
+      (await holdOf(f, id)).entries.filter((e) => e.kind === "metered");
+    expect((await metered(a1.id)).map((e) => e.amountNum)).toEqual([100_000n]);
+    expect(await metered(a2.id)).toEqual([]);
+  });
+
+  it("LEV-012 (ADR-007 §5.12): deny, reject, cancel and expiry before a token release the hold exactly once", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const released = async (id: string) => {
+      const { hold, events } = await holdOf(f, id);
+      expect(hold?.status, id).toBe("RELEASED");
+      expect(hold?.releasedAt, id).not.toBeNull();
+      expect(
+        events.filter((e) => e.toStatus === "RELEASED"),
+        id,
+      ).toHaveLength(1);
+    };
+    // Deny: a 201 with DENIED that never takes a hold (api-spec §4.1, ADR-008 §2.2): nothing to
+    // release, and no expire job.
+    const denied = await postDelegated(f, "A", "deny", { type: "custom.forbidden_wire" });
+    expect(denied.status).toBe(201);
+    const deniedId = ((await json(denied)) as { action_id: string }).action_id;
+    expect((await f.pg.admin.select().from(actions)).find((x) => x.id === deniedId)).toMatchObject({
+      authorizationStatus: "DENIED",
+    });
+    expect((await f.pg.admin.select().from(jobs)).filter((j) => j.actionId === deniedId)).toEqual(
+      [],
+    );
+    expect(
+      (await f.pg.admin.select().from(costReservations)).filter((r) => r.orgId === f.A.org),
+    ).toHaveLength(0);
+    expect(
+      (await f.pg.admin.select().from(modelOperations)).filter((o) => o.orgId === f.A.org),
+    ).toHaveLength(0);
+    // Reject: a person refuses an action that needs approval.
+    const reviewed = await postDelegated(f, "A", "review", { type: "custom.review_post" });
+    expect(reviewed.status).toBe(201);
+    const rv = (await json(reviewed)) as { action_id: string; snapshot_hash: string };
+    const rejected = await f.post(`/v1/approvals/${rv.action_id}/decision`, f.keys.humanA, {
+      decision: "reject",
+      snapshot_hash: rv.snapshot_hash,
+    });
+    expect(rejected.status).toBe(201);
+    await released(rv.action_id);
+    // Cancel, twice: the second is the stored answer, never a second release.
+    const cancelled = await proposeDelegated(f, "A", "cancel");
+    expect((await f.cancel(f.keys.agentA, cancelled)).status).toBe(200);
+    expect((await f.cancel(f.keys.agentA, cancelled)).status).toBe(200);
+    await released(cancelled);
+    // Expiry: the action's expire job, run twice.
+    const expiring = await proposeDelegated(f, "A", "expire", { expiresInMs: 1_500 });
+    const kept = await proposeDelegated(f, "B", "kept", { expiresInMs: 1_500 });
+    await wait(2_200);
+    const claimed = await claimJobs(f.pg.app, new Date(), 60, 10, ["expire"]);
+    const job = claimed.find((j) => j.actionId === expiring);
+    if (job === undefined) throw new Error("no due expire job");
+    expect(await withOrg(f.pg.app, job.orgId, (tx) => runActionExpiry(tx, job, new Date()))).toBe(
+      "expired",
+    );
+    expect(
+      await withOrg(f.pg.app, job.orgId, (tx) => runActionExpiry(tx, job, new Date())),
+    ).not.toBe("expired");
+    await released(expiring);
+    // B's hold is B's: A's expiry job never touched it.
+    expect((await holdOf(f, kept)).hold?.status).toBe("RESERVED");
+    // A's budget has all its room back.
+    const holdsA = (await f.pg.admin.select().from(costReservations)).filter(
+      (r) => r.orgId === f.A.org && r.status !== "RELEASED",
+    );
+    expect(holdsA).toEqual([]);
+  });
+
   it.todo(
-    "LEV-012 (ADR-007 §5.11): two concurrent proposals whose estimates fit only once → one hold",
-  );
-  it.todo("LEV-012 (ADR-007 §5.11): hold expired or budget blocked → no token");
-  it.todo(
-    "LEV-012 (ADR-007 §5.9): reported cost above the reservation → full metered entry, exact overage, budget blocked; next propose and token refused",
+    "LEV-012 (ADR-007 §5.8): report with cost unknown → hold stays PENDING, receipt cost pending, never 0 (needs the generic receipt, #769)",
   );
   it.todo(
-    "LEV-012 (ADR-007 §5.10): one provider_request_id reported for two actions of one org is counted once",
+    "LEV-016 (ADR-007 §2.7): check_budget never shows another tenant's budget and holds nothing (needs GET /v1/budget)",
   );
-  it.todo(
-    "LEV-012 (ADR-007 §5.12): deny, reject, cancel and expiry before a token release the hold exactly once",
-  );
-  it.todo(
-    "LEV-012 (ADR-007 §5.8): report with cost unknown → hold stays PENDING, receipt cost pending, never 0",
-  );
-  it.todo(
-    "LEV-004 (ADR-004b §2): usage with one provider request id is charged once; a differing duplicate changes nothing",
-  );
-  it.todo("LEV-004 (ADR-004b §3): two concurrent releases produce one event and one released_at");
-  it.todo(
-    "LEV-016 (ADR-007 §2.7): check_budget never shows another tenant's budget and holds nothing",
-  );
+});
+
+describePg("budget — LEV-004 write paths of a generate operation (ADR-004b)", () => {
+  let pg: FreshPostgres;
+  const ten = {} as Record<"A" | "B", Tenant & { budget: string; wf: string[] }>;
+  let used = 0;
+
+  beforeAll(async () => {
+    pg = await freshPostgres();
+    for (const k of ["A", "B"] as const) {
+      const org = await createOrg(pg.admin, k);
+      const t = await withOrg(pg.app, org, (tx) => tenant(tx, k, 6, org));
+      const wf: string[] = [];
+      for (let i = 0; i < 6; i++)
+        wf.push((await withOrg(pg.app, org, (tx) => workflow(tx, t, `g${String(i)}`))).id);
+      const [b] = await pg.admin
+        .insert(budgets)
+        .values({ orgId: org, currency: "USD", limitMicros: 100_000_000n })
+        .returning();
+      if (!b) throw new Error("budget missing");
+      ten[k] = { ...t, budget: b.id, wf };
+    }
+  });
+  afterAll(async () => {
+    await pg.close();
+  });
+
+  /** A `generate` operation of `k` with its hold; started (PENDING) unless `start` is false. */
+  const gen = (k: "A" | "B", start: boolean) =>
+    withOrg(pg.app, ten[k].org, async (tx) => {
+      const [op] = await tx
+        .insert(modelOperations)
+        .values({
+          orgId: ten[k].org,
+          workflowId: ten[k].wf[used++ % 6] ?? "",
+          provider: "anthropic",
+          model: "claude-haiku-5-5",
+          priceVersionId: PRICE,
+          maxInputTokens: 1_000_000,
+          maxOutputTokens: 4_000,
+          costCapMicros: HOLD,
+        })
+        .returning();
+      if (!op) throw new Error("operation missing");
+      await tx.insert(costReservations).values({
+        orgId: ten[k].org,
+        budgetId: ten[k].budget,
+        operationId: op.id,
+        amountMicros: HOLD,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+      if (start) await startCall(tx, op.id);
+      return op.id;
+    });
+  const rowsOf = async (op: string) => ({
+    events: (await pg.admin.select().from(costEvents)).filter((e) => e.operationId === op),
+    entries: (await pg.admin.select().from(costEntries)).filter((e) => e.operationId === op),
+    usage: (await pg.admin.select().from(usageRecords)).filter((u) => u.operationId === op),
+    hold: (await pg.admin.select().from(costReservations)).find((r) => r.operationId === op),
+  });
+
+  it("LEV-004 (ADR-004b §2): usage with one provider request id is charged once; a differing duplicate changes nothing", async () => {
+    const a = await gen("A", true);
+    const b = await gen("B", true);
+    const use = (k: "A" | "B", op: string, input: number, output: number, id = "msg_same") =>
+      withOrg(pg.app, ten[k].org, (tx) =>
+        recordUsage(tx, {
+          operationId: op,
+          providerRequestId: id,
+          inputTokens: input,
+          outputTokens: output,
+        }),
+      );
+    expect(await use("A", a, 1_000, 200)).toBe("metered");
+    const after = await rowsOf(a);
+    expect(await use("A", a, 1_000, 200)).toBe("duplicate");
+    expect(await use("A", a, 9_000, 900)).toBe("mismatch");
+    // A provider request id is the provider's, unique across tenants (ADR-004b §2, 0054): tenant
+    // B presenting A's id meters nothing, and its alert never shows A's numbers.
+    expect(await use("B", b, 1_000, 200)).toBe("mismatch");
+    const later = await rowsOf(a);
+    expect(later.entries).toEqual(after.entries);
+    expect(later.events).toEqual(after.events);
+    expect(later.usage).toHaveLength(1);
+    expect(later.entries.filter((e) => e.kind === "metered")).toHaveLength(1);
+    const alertsB = (await pg.admin.select().from(costAlerts)).filter((x) => x.orgId === ten.B.org);
+    expect(alertsB).toHaveLength(1);
+    expect((alertsB[0]?.data as { recorded?: unknown }).recorded).toBeNull();
+    expect((await rowsOf(b)).usage).toHaveLength(0);
+    expect((await rowsOf(b)).hold?.status).toBe("PENDING");
+    // B's own request is metered once.
+    expect(await use("B", b, 1_000, 200, "msg_b")).toBe("metered");
+    expect(await use("B", b, 1_000, 200, "msg_b")).toBe("duplicate");
+    expect((await rowsOf(b)).usage).toHaveLength(1);
+  });
+
+  it("LEV-004 (ADR-004b §3): two concurrent releases produce one event and one released_at", async () => {
+    const a = await gen("A", false);
+    const b = await gen("B", false);
+    const release = (op: string) =>
+      withOrg(pg.app, ten.A.org, (tx) => releaseHold(tx, op, "cancelled"));
+    const results = await Promise.all(Array.from({ length: 8 }, () => release(a)));
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const { events, hold } = await rowsOf(a);
+    expect(events.filter((e) => e.toStatus === "RELEASED")).toHaveLength(1);
+    expect(hold?.status).toBe("RELEASED");
+    expect(hold?.releasedAt).not.toBeNull();
+    const releasedAt = hold?.releasedAt;
+    expect(await release(a)).toBe(false);
+    expect((await rowsOf(a)).hold?.releasedAt).toEqual(releasedAt);
+    // A's session cannot release B's hold: B's stays RESERVED.
+    await expect(release(b)).rejects.toThrow();
+    expect((await rowsOf(b)).hold?.status).toBe("RESERVED");
+  });
 });
