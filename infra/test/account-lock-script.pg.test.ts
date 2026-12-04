@@ -4,7 +4,9 @@
 // else, says nothing the customer must not read, and a hostile reason is data, not SQL.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { resolve } from "node:path";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadMigrateConfig } from "../../apps/migrate/src/config.js";
@@ -177,5 +179,68 @@ describe.skipIf(adminUrl === undefined)("account-lock.sh (real PostgreSQL, two t
     expect(stored).toBe(hostile);
     expect(run(["unlock", ids.W1, LABEL, "cleared"]).code).toBe(0);
     expect(await lockedNow("W1")).toBe(false);
+  });
+});
+
+// No database needed: a stand-in psql records what the script hands it. The owner URL carries the
+// password, so it must reach psql through PG* variables and never on the command line, where any
+// user of the machine can read it with ps.
+describe("account-lock.sh does not put the owner password on the command line", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lock-stub-"));
+  const log = join(dir, "seen");
+  const psql = join(dir, "psql");
+  writeFileSync(
+    psql,
+    `#!/usr/bin/env bash
+{ printf 'argv=%s\\n' "$*"; printf 'user=%s\\npass=%s\\nhost=%s\\nport=%s\\ndb=%s\\nssl=%s\\nurl=%s\\n' \\
+  "$PGUSER" "$PGPASSWORD" "$PGHOST" "$PGPORT" "$PGDATABASE" "\${PGSSLMODE-unset}" "\${MIGRATION_DATABASE_URL-unset}"; } > ${JSON.stringify(log)}
+cat > /dev/null
+`,
+  );
+  chmodSync(psql, 0o755);
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const id = "11111111-1111-4111-8111-111111111111";
+  const call = (url: string) => {
+    const r = spawnSync("bash", [script, "lock", id, "ops:me", "why"], {
+      encoding: "utf8",
+      env: { PATH: `${dir}:${process.env.PATH ?? ""}`, MIGRATION_DATABASE_URL: url },
+    });
+    return { code: r.status, err: r.stderr };
+  };
+  const seen = () => readFileSync(log, "utf8");
+
+  it("splits the URL into PG* variables and keeps the password off argv", () => {
+    const r = call(
+      "postgresql://own%40er:p%2Fw%3Ard%25@db.example.com:6543/app%5Fdb?sslmode=require",
+    );
+    expect(r.code, r.err).toBe(0);
+    const out = seen();
+    expect(out).toContain("user=own@er\n");
+    expect(out).toContain("pass=p/w:rd%\n");
+    expect(out).toContain("host=db.example.com\nport=6543\ndb=app_db\nssl=require\n");
+    expect(out).toContain("url=unset");
+    const argv = out.split("\n")[0] ?? "";
+    for (const secret of ["p%2Fw", "p/w:rd", "own%40er", "db.example.com", "postgres"])
+      expect(argv, secret).not.toContain(secret);
+  });
+
+  it("defaults the port and leaves sslmode to libpq when the URL says nothing", () => {
+    expect(call("postgres://u:pw@10.0.0.5/main").code).toBe(0);
+    expect(seen()).toContain("host=10.0.0.5\nport=5432\ndb=main\nssl=unset\n");
+  });
+
+  it("refuses a URL it cannot split, without echoing it", () => {
+    for (const url of [
+      "mysql://u:pw@h/db",
+      "postgres://u:secret-pw@h",
+      "postgres://u:secret-pw@h/db?options=-c%20x",
+      "host=h user=u password=secret-pw",
+    ]) {
+      const r = call(url);
+      expect(r.code, url).toBe(2);
+      expect(r.err, url).not.toContain("secret-pw");
+    }
   });
 });

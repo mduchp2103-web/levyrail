@@ -6,10 +6,10 @@ import type { HeldJob } from "../jobs/outcome.js";
 
 /** One check of one verifier run (LEV-003 spec §1.3, §3). */
 export interface CheckOutcome {
-  readonly check: "rest_readback" | "public_url";
+  readonly check: "rest_readback" | "public_url" | "http_check";
   readonly result: "pass" | "fail" | "unknown";
   /**
-   * public_url only: "dev_allowed" if any hop whose addresses all passed used the development
+   * public_url and http_check: "dev_allowed" if any hop whose addresses all passed used the development
    * allowance, else "public"; absent when no hop passed the address checks.
    */
   readonly addressClass?: "public" | "dev_allowed";
@@ -20,15 +20,25 @@ export interface CheckOutcome {
 
 export type Verification = "VERIFIED" | "FAILED" | "UNKNOWN";
 
+/** The plan of a `cms_post` action that stores none (0034: null = the two WordPress checks). */
+export const WORDPRESS_PLAN = ["rest_readback", "public_url"] as const;
+
 /**
- * ADR-001 §8 / ADR-001c §3: VERIFIED only if both checks pass; FAILED if any check proves a wrong
- * result; otherwise UNKNOWN (missing marker, missing data, timeout, blocked host, network error).
+ * ADR-001 §8 / ADR-001c §3, with the plan of 0034: VERIFIED only if every planned check passed
+ * and none of its rows is anything else; FAILED if any check proves a wrong result; otherwise
+ * UNKNOWN (missing marker, missing data, timeout, blocked host, network error). The database
+ * rule (`check_verification_event`) decides again from the stored rows.
  */
-export function conclude(checks: readonly CheckOutcome[]): Verification {
+export function conclude(
+  checks: readonly CheckOutcome[],
+  plan: readonly string[] = WORDPRESS_PLAN,
+): Verification {
   if (checks.some((c) => c.result === "fail")) return "FAILED";
-  const passed = (name: CheckOutcome["check"]) =>
-    checks.some((c) => c.check === name && c.result === "pass");
-  return passed("rest_readback") && passed("public_url") ? "VERIFIED" : "UNKNOWN";
+  const passed = (name: string) => {
+    const rows = checks.filter((c) => c.check === name);
+    return rows.length > 0 && rows.every((c) => c.result === "pass");
+  };
+  return plan.length > 0 && plan.every(passed) ? "VERIFIED" : "UNKNOWN";
 }
 
 /**
@@ -49,7 +59,11 @@ export async function recordVerification(
       );
       await lockAction(tx, job.actionId);
       const [a] = await tx
-        .select({ status: actions.verificationStatus })
+        .select({
+          status: actions.verificationStatus,
+          plan: actions.plannedChecks,
+          targetKind: actions.targetKind,
+        })
         .from(actions)
         .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
       if (a === undefined) throw new Error("action not found for its verify job");
@@ -68,7 +82,7 @@ export async function recordVerification(
           })),
         )
         .returning({ id: verificationResults.id });
-      const to = conclude(checks);
+      const to = conclude(checks, a.plan ?? (a.targetKind === "cms_post" ? WORDPRESS_PLAN : []));
       await transition(
         tx,
         job.orgId,

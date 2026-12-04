@@ -316,7 +316,10 @@ export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string>
   if (job.kind === "expire")
     return withOrg(deps.db, job.orgId, (tx) => runActionExpiry(tx, job, deps.now()));
   if (deps.publicCheck === undefined) return "skipped"; // never claimed without the settings
-  return runVerify({ ...deps, publicCheck: deps.publicCheck }, job);
+  return runVerify(
+    { ...deps, publicCheck: deps.publicCheck, registry: deps.registry ?? DEFAULT_REGISTRY },
+    job,
+  );
 }
 
 /** One poll: claim due jobs of the kinds this worker runs, and run each that still has time. */

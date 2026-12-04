@@ -1,0 +1,10 @@
+# Sửa test đã có, được phép (luật 9)
+
+| Cột                | Nội dung                                                                                                                                                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ngày               | 4/12/2026                                                                                                                                                                                                                              |
+| PR, commit         | #755, commit riêng "[C3] A5a: critical generic-actions — approval of a delegated action"                                                                                                                                               |
+| Cho phép           | C4, chủ `tests/critical` (#755, comment 7405850117)                                                                                                                                                                                    |
+| Test               | `tests/critical/generic-actions.test.ts`, "a human approval … queues nothing and writes nothing"                                                                                                                                       |
+| Thay đổi           | Đổi tên; kỳ vọng từ "không 201/200, không ghi gì" sang 201, đúng 1 dòng approval, `jobs` rỗng, không event trục execution, hàng `AUTHORIZED/NOT_STARTED`; sửa câu đầu file. Ý định "queues nothing" giữ nguyên; mọi ca khác giữ nguyên |
+| Đối chiếu của cổng | C4 đối chiếu khi ghi gate #755                                                                                                                                                                                                         |
