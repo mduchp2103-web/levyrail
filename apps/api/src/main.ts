@@ -44,6 +44,11 @@ export interface ApiConfig {
    * execution tokens. Null when neither is set: the token route then answers 503.
    */
   readonly tokenKeys: TokenKeys | null;
+  /**
+   * `LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS` (ADR-007 §2.3): the most an execution token may live,
+   * 1 to 600, default 600. A deployment may only lower it.
+   */
+  readonly tokenTtlSeconds: number;
 }
 
 /**
@@ -113,6 +118,7 @@ export function loadApiConfig(env: Env): ApiConfig {
     databaseUrl,
     apiKeyPepper,
     tokenKeys: tokenKeysOf(env),
+    tokenTtlSeconds: integer(env, "LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS", 600, 1, 600),
     port: integer(env, "PORT", 8080, 0, 65535), // 0: the system picks a free port (tests)
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
@@ -298,6 +304,7 @@ export async function main(
     timeoutMs: config.requestTimeoutMs,
     killSwitchWaitMs: config.killSwitchWaitMs,
     ...(config.tokenKeys === null ? {} : { tokenKeys: config.tokenKeys }),
+    tokenTtlSeconds: config.tokenTtlSeconds,
     logger,
     rateLimit: {
       ipHashKey: auth.ipHashKey,

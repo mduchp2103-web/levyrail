@@ -69,6 +69,11 @@ export interface ApiDeps {
    * `LEVYRAIL_TOKEN_ACTIVE_KID`, read at start-up). Absent → the token route answers 503.
    */
   readonly tokenKeys?: TokenKeys;
+  /**
+   * The most seconds an execution token may live (ADR-007 §2.3; `LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`
+   * at wiring): a deployment may only lower the 600 s, a request may only ask for less still.
+   */
+  readonly tokenTtlSeconds?: number;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
   /**
