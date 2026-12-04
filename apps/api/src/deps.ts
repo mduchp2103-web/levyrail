@@ -1,6 +1,6 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
-import type { AdapterRegistry } from "@levyrail/actions-core";
+import type { AdapterRegistry, TokenKeys } from "@levyrail/actions-core";
 import type { CmsReader } from "@levyrail/contracts";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
@@ -64,6 +64,11 @@ export interface ApiDeps {
    * adapters, as the worker's `DEFAULT_REGISTRY`. Tests give their own.
    */
   readonly registry?: AdapterRegistry;
+  /**
+   * The signing keys of execution tokens (ADR-007 §2.3; `LEVYRAIL_TOKEN_KEYS` and
+   * `LEVYRAIL_TOKEN_ACTIVE_KID`, read at start-up). Absent → the token route answers 503.
+   */
+  readonly tokenKeys?: TokenKeys;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
   /**

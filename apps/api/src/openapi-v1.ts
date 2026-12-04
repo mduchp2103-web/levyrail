@@ -648,7 +648,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/execution-token",
     id: "issueExecutionToken",
-    status: "planned",
+    status: "implemented",
     summary: "Permission to execute: the one token of the action (spec §4.2)",
     credential: "agent",
     scope: "actions:write",

@@ -1,0 +1,128 @@
+// LEV-012 A5b (docs/api-spec-v1.md §4.2; ADR-007 §2.3): `POST /v1/actions/{id}/execution-token`.
+// The server builds the token (packages/actions-core/execution-token), the database stores only
+// its sha256 and enforces "one token per action, ever". The key never leaves the environment.
+import { type ProblemCode, parseIdempotencyKey, uuidv7 } from "@levyrail/contracts";
+import { ExecutionTokenRequest, type ExecutionTokenResponse } from "@levyrail/contracts/api";
+import { TokenKeyError, mintExecutionToken } from "@levyrail/actions-core";
+import {
+  ExecutionTokenError,
+  findOwnedAction,
+  issueExecutionToken,
+  readExecutionTokenBinding,
+  withOrg,
+} from "@levyrail/db";
+import { sql } from "drizzle-orm";
+import type { Context, Hono } from "hono";
+import { type Env, requireScope } from "../auth.js";
+import type { ApiDeps } from "../deps.js";
+import { problemResponse } from "../problems.js";
+import { notFound, parseBody } from "./actions.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DEFAULT_TTL_SECONDS = 600;
+
+const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
+  problemResponse(c, code, detail === undefined ? {} : { detail });
+
+export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void {
+  app.post("/v1/actions/:id/execution-token", requireScope(deps, "actions:write"), async (c) => {
+    const key = c.get("auth");
+    if (key.agentId === undefined || key.keyId === null)
+      return fail(c, "wrong_principal_kind", "needs an agent key");
+    const keyId = key.keyId;
+    const id = c.req.param("id");
+    const body = await parseBody(c, ExecutionTokenRequest, {});
+    if (body instanceof Response) return body;
+    const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
+    if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
+    if (!UUID.test(id)) return notFound();
+    // Without signing keys no token can be built: nothing is written, the caller may retry.
+    const keys = deps.tokenKeys;
+    if (keys === undefined)
+      return fail(c, "service_unavailable", "execution tokens are not configured");
+    const agentId = key.agentId;
+    try {
+      const out = await withOrg(deps.db, key.orgId, async (tx) => {
+        // The agent's own action only (api-spec §1.4): the same 404 as an unknown id.
+        const owned = await findOwnedAction(tx, { orgId: key.orgId, agentId }, id);
+        if (owned === undefined) return null;
+        const binding = await readExecutionTokenBinding(tx, id);
+        if (binding === null) return null;
+        // The lifetime counts from the database clock, in whole seconds (a day's clock skew of
+        // the API server must not break the database's own window check).
+        const clock: unknown = await tx.execute(
+          sql`select floor(extract(epoch from clock_timestamp()))::bigint as s`,
+        );
+        const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
+        const nowSeconds = Number((rows[0] as { s: string | number }).s);
+        const expiresAtSeconds = nowSeconds + (body.ttl_seconds ?? DEFAULT_TTL_SECONDS);
+        const tokenId = uuidv7();
+        const fresh = mintExecutionToken(keys, {
+          tokenId,
+          actionId: id,
+          orgId: binding.orgId,
+          snapshotHash: binding.snapshotHash,
+          reservationId: binding.reservationId,
+          expiresAtSeconds,
+        });
+        const row = await issueExecutionToken(tx, {
+          actionId: id,
+          tokenId,
+          apiKeyId: keyId,
+          kid: fresh.kid,
+          tokenHash: fresh.tokenHash,
+          expiresAt: new Date(expiresAtSeconds * 1000),
+          idempotencyKey: idem.key,
+        });
+        if (!row.replayed) return { token: fresh.token, row };
+        // A replay: the stored row decides (token id, expiry and, after a key rotation, the kid
+        // it was signed with), never the new request or the active key.
+        const again = mintExecutionToken(
+          keys,
+          {
+            tokenId: row.tokenId,
+            actionId: row.actionId,
+            orgId: row.orgId,
+            snapshotHash: row.snapshotHash,
+            reservationId: row.reservationId,
+            expiresAtSeconds: Math.floor(row.expiresAt.getTime() / 1000),
+          },
+          row.kid,
+        );
+        return { token: again.token, row };
+      });
+      if (out === null) return notFound();
+      const res: ExecutionTokenResponse = {
+        action_id: id,
+        execution_token: out.token,
+        expires_at: out.row.expiresAt.toISOString(),
+        snapshot_hash: out.row.snapshotHash,
+      };
+      return c.json(res, out.row.replayed ? 200 : 201);
+    } catch (e) {
+      // A stored token signed with a key this process no longer holds: a configuration fault,
+      // never answered with a new token.
+      if (e instanceof TokenKeyError)
+        return fail(c, "service_unavailable", "the signing key of this token is not configured");
+      if (!(e instanceof ExecutionTokenError)) throw e;
+      switch (e.code) {
+        case "action_not_found":
+          return notFound();
+        case "token_already_issued":
+        case "hold_expired":
+        case "budget_blocked":
+          return fail(c, e.code);
+        case "action_not_executable":
+        case "hold_not_reserved":
+          return fail(c, "action_not_executable", e.detail);
+        case "kill_switch_active": {
+          const scope = /\((global|org|api_key)\)/.exec(e.detail)?.[1] as
+            "global" | "org" | "api_key" | undefined;
+          return problemResponse(c, "kill_switch_active", scope === undefined ? {} : { scope });
+        }
+        case "token_lifetime":
+          throw e;
+      }
+    }
+  });
+}

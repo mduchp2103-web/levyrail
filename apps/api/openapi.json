@@ -1590,7 +1590,7 @@
       "post": {
         "operationId": "issueExecutionToken",
         "summary": "Permission to execute: the one token of the action (spec §4.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "agent",
         "security": [
           {
