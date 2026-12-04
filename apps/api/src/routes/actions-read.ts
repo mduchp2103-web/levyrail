@@ -1,11 +1,6 @@
 // Action control routes, read side (docs/api-spec-v1.md §3.1, §3.2, §4.9): `ActionStatusV1` and
 // `ActionReceiptV1`, each checked against its contract schema before it is sent.
-import {
-  type VerifiedApiKey,
-  findOwnedAction,
-  withOrg,
-  withOrgSnapshot,
-} from "@levyrail/db";
+import { type VerifiedApiKey, findOwnedAction, withOrg, withOrgSnapshot } from "@levyrail/db";
 import type { Hono } from "hono";
 import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
