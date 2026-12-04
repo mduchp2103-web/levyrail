@@ -2599,7 +2599,7 @@ export const usageRecords = pgTable(
   ],
 );
 
-export const COST_ALERT_KINDS = ["usage_mismatch"] as const;
+export const COST_ALERT_KINDS = ["usage_mismatch", "unsettled_report"] as const;
 
 /**
  * Something about cost that a person must look at (ADR-004b §2): today only `usage_mismatch`,
@@ -2622,7 +2622,7 @@ export const costAlerts = pgTable(
   },
   (t) => [
     index("cost_alerts_org_idx").on(t.orgId, t.recordedAt),
-    check("cost_alerts_kind_known", sql`${t.kind} IN ('usage_mismatch')`),
+    check("cost_alerts_kind_known", sql`${t.kind} IN ('usage_mismatch', 'unsettled_report')`),
   ],
 );
 
@@ -2742,5 +2742,61 @@ export const executionTokens = pgTable(
     index("execution_tokens_org_live_idx")
       .on(t.orgId, t.expiresAt)
       .where(sql`${t.redeemedAt} IS NULL AND ${t.revokedAt} IS NULL`),
+  ],
+);
+
+// LEV-012 S7 (ADR-007 §2.5): what the customer's executor said happened, once per action.
+export const REPORT_OUTCOMES = ["succeeded", "failed", "unknown"] as const;
+export const REPORT_COST_STATES = ["reported", "unknown"] as const;
+
+/**
+ * The result report of a delegated action: one row per action, append-only, written only by
+ * `report_execution_result` in one transaction with the token's redemption, the execution event
+ * and the cost settlement. `late`: the token had expired or was revoked when the report came.
+ */
+export const executionReports = pgTable(
+  "execution_reports",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .unique()
+      .references(() => actions.id),
+    tokenId: uuid("token_id")
+      .notNull()
+      .references(() => executionTokens.id),
+    apiKeyId: uuid("api_key_id")
+      .notNull()
+      .references(() => apiKeys.id),
+    outcome: text("outcome", { enum: REPORT_OUTCOMES }).notNull(),
+    externalActionId: text("external_action_id"),
+    costState: text("cost_state", { enum: REPORT_COST_STATES }).notNull(),
+    /** Per reported item, in order: provider, provider_request_id, status (recorded | duplicate | unsettled). */
+    usageResult: jsonb("usage_result").notNull().default([]),
+    late: boolean("late").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    /** Hex SHA-256 of the canonical request body: tells a replay from another report. */
+    fingerprint: text("fingerprint").notNull(),
+    reportedAt: tstz("reported_at").notNull(),
+    /** The writing transaction, set by the database: same-transaction evidence of the event. */
+    createdXact: text("created_xact")
+      .notNull()
+      .default(sql`(pg_current_xact_id())::text`),
+  },
+  (t) => [
+    index("execution_reports_org_idx").on(t.orgId, t.reportedAt),
+    check(
+      "execution_reports_outcome_known",
+      sql`${t.outcome} IN ('succeeded', 'failed', 'unknown')`,
+    ),
+    check("execution_reports_cost_state_known", sql`${t.costState} IN ('reported', 'unknown')`),
+    check("execution_reports_fingerprint_hex", sql`${t.fingerprint} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "execution_reports_texts",
+      sql`btrim(${t.idempotencyKey}) <> '' AND length(${t.idempotencyKey}) <= 255 AND (${t.externalActionId} IS NULL OR (btrim(${t.externalActionId}) <> '' AND length(${t.externalActionId}) <= 255))`,
+    ),
   ],
 );
