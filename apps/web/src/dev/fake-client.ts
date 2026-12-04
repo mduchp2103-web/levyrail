@@ -7,6 +7,8 @@
 import { ApiProblem, type ApiClient } from "../api.js";
 import { createFakeAccountApi } from "../fake-account.js";
 import { createFakeApi, type FakeAction } from "../fake-api.js";
+import type { ActionStatus } from "../levyrail-api.js";
+import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
 import type { PolicyDocument, PolicyVersion } from "../policy.js";
 
@@ -33,6 +35,24 @@ function sample(n: number, authorization: string, execution: string, more: Parti
   return action;
 }
 
+/** A delegated action whose outcome is unknown: the settle form of api-spec §4.7 shows on it. */
+function delegatedUnknown(): FakeAction {
+  const action = sample(4, "AUTHORIZED", "UNKNOWN", {
+    target: { host: "api.example.test" },
+    content: { note: "An action an agent ran with its own token." },
+  });
+  action.status = {
+    ...action.status,
+    type: "http.request",
+    workflow_id: null,
+    site_id: null,
+    post_id: null,
+    execution_mode: "delegated",
+    evidence_level: null,
+  } as ActionStatus;
+  return action;
+}
+
 /** Shown above every screen while the fake answers. */
 export const FAKE_NOTICE = "FAKE DATA: local development, nothing here is real.";
 
@@ -55,6 +75,7 @@ export function createFakeClient(): ApiClient {
         actions: [
           sample(1, "PENDING", "NOT_STARTED", {}),
           sample(2, "AUTHORIZED", "QUEUED", {}),
+          delegatedUnknown(),
           sample(3, "AUTHORIZED", "SUCCEEDED", {
             cost: {
               currency: "USD",
@@ -114,6 +135,11 @@ export function createFakeClient(): ApiClient {
     ],
     ["POST", /^\/v1\/actions\/([^/]+)\/cancel$/, (id) => actions.cancelAction(id)],
     [
+      "POST",
+      /^\/v1\/actions\/([^/]+)\/resolution$/,
+      (id, body) => actions.resolveAction(id, body as ResolveRequest),
+    ],
+    [
       "GET",
       /^\/v1\/api-keys$/,
       (query) => account.listApiKeys(new URLSearchParams(query).get("cursor") ?? undefined),
@@ -121,6 +147,22 @@ export function createFakeClient(): ApiClient {
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
+    [
+      "GET",
+      /^\/v1\/budget$/,
+      () =>
+        Promise.resolve({
+          budget_id: "00000000-0000-4000-8000-0000000000b1",
+          currency: "USD",
+          period: { start: "2026-12-01T00:00:00Z", end: "2027-01-01T00:00:00Z" },
+          limit_micros: "50000000",
+          spent_micros: "1234567",
+          held_micros: "250000",
+          available_micros: "48515433",
+          blocked: false,
+          blocked_reason: null,
+        }),
+    ],
     ["GET", /^\/v1\/policy$/, () => Promise.resolve(policy)],
     [
       "POST",
