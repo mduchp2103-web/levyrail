@@ -655,7 +655,12 @@ export async function buildReceipt(
   const own = cms === null ? await actionLine(tx, a.orgId, a.id) : null;
   const cost: Costed[] = [
     cms === null
-      ? (own?.costed ?? notApplicable("action", "action_hold_not_recorded"))
+      ? (own?.costed ??
+        // A denied proposal never held anything (ADR-007 §2.6); else a row from before S4.
+        notApplicable(
+          "action",
+          a.authorizationStatus === "DENIED" ? "denied_nothing_held" : "action_hold_not_recorded",
+        ))
       : notApplicable("publish", "no_per_publish_fee"),
     ...(a.workflowId === null ? [] : await generationLines(tx, a.orgId, a.workflowId, currency)),
   ];
