@@ -150,8 +150,8 @@ infra/ops/account-lock.sh lock   <ACCOUNT_ORG_ID> "ops:<tên-bạn>" "<lý do, 1
 infra/ops/account-lock.sh unlock <ACCOUNT_ORG_ID> "ops:<tên-bạn>" "<đã xử lý>"
 ```
 
-- `ACCOUNT_ORG_ID` là id org của tài khoản (org cha: nơi `parent_org_id` của workspace trỏ tới). Chạy từ máy có `psql`; owner URL lấy ở trang `levyrail-db` (External Database URL của user owner), IP của máy phải nằm trong Access Control của database.
-- Mỗi dòng in ra là một dòng công tắc vừa ghi (`org <id> on|off <giờ UTC>`); không dòng nào nghĩa là tài khoản đã ở trạng thái đó. Lệnh không in lý do hay nhãn.
+- `ACCOUNT_ORG_ID` là id org của tài khoản (org cha: nơi `parent_org_id` của workspace trỏ tới). Chạy từ máy có `psql`; owner URL lấy ở trang `levyrail-db` (External Database URL của user owner), IP của máy phải nằm trong Access Control của database. URL phải có dạng `postgresql://user:mật-khẩu@host[:cổng]/database[?sslmode=…]`; script tách nó ra biến `PG*` nên mật khẩu không nằm trên dòng lệnh của `psql` (người khác trên máy không thấy được bằng `ps`).
+- Mỗi dòng in ra là một dòng công tắc vừa ghi (`org <id> on|off <giờ UTC>`); không dòng nào nghĩa là tài khoản đã ở trạng thái đó. Lệnh không in lý do hay nhãn. Khi mở khoá, một dòng `org <id> on` thừa (công tắc riêng của khách được khôi phục, xem dưới) là bình thường, không phải lỗi.
 - Lệnh tự đặt `lock_timeout = 20s`: một giao dịch treo của khách không giữ được lệnh lâu; hết 20 giây thì báo lỗi, chạy lại sau.
 - Mở khoá trả công tắc riêng của khách về đúng trạng thái trước khi khoá (migration 0045): khách đã tự dừng thì vẫn dừng.
 - Khoá chỉ phủ org đã có tại lúc gọi (spec §5.3, N1). Chạy `lock` lại sau khi workspace mới được tạo dưới tài khoản đó.
