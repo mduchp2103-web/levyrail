@@ -1,5 +1,6 @@
 // FAILURE 4: the approval step bypassed. Real Postgres, two tenants, two sites.
 import {
+  actionEvents,
   actions,
   approvals,
   claimJobs,
@@ -403,10 +404,20 @@ describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to A
     };
     for (const [state, id] of Object.entries(expected))
       expect((await rowOf(f, id))?.authorizationStatus, state).toBe(state);
-    for (const id of [pending, rejected, cancelled, expiring].map((x) => x.action_id)) {
+    // EXPIRED: before the expire job runs the row is still AUTHORIZED with expires_at past; the
+    // database refuses on its own clock (§2.3 item 2), the same check that ends in EXPIRED.
+    expect((await rowOf(f, expiring.action_id))?.authorizationStatus).toBe("AUTHORIZED");
+    for (const [id, why] of [
+      [pending.action_id, /PENDING/],
+      [rejected.action_id, /REJECTED/],
+      [cancelled.action_id, /CANCELLED/],
+      [expiring.action_id, /expired/],
+    ] as const) {
       const r = await noToken(f, "A", id);
       expect(r.status, id).toBe(409);
-      expect(await code(r), id).toBe("action_not_executable");
+      const p = (await json(r)) as { code?: string; detail?: string };
+      expect(p.code, id).toBe("action_not_executable");
+      expect(p.detail, id).toMatch(why);
     }
     // DENIED has no hold, so the route finds no binding and answers the generic 404 where the
     // spec names 409 (the same escape as #772). No token either way.
@@ -435,6 +446,18 @@ describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to A
       reservationId: row.reservationId,
       expiresAtSeconds: parsed.expiresAtSeconds,
     }).token;
+    // The control: the same inputs with the stored hash give back the real token byte for byte,
+    // so the forgery differs in the snapshot hash only.
+    expect(
+      mintExecutionToken(tokenKeys, {
+        tokenId: parsed.tokenId,
+        actionId: a.id,
+        orgId: f.A.org,
+        snapshotHash: action.snapshotHash,
+        reservationId: row.reservationId,
+        expiresAtSeconds: parsed.expiresAtSeconds,
+      }).token,
+    ).toBe(a.token);
     const missing = await report(f, "A", missingId, succeeded(a.token), "r1");
     expect(missing.status).toBe(404);
     const generic404 = await missing.text();
@@ -477,16 +500,16 @@ describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to A
     await delegatedWorld(f);
     const review = await proposed(f, "A", "review", { type: "custom.review_post" });
     const denied = await proposed(f, "A", "denied", { type: "custom.forbidden_wire" });
-    for (const [x, from] of [
-      [review, "PENDING"],
-      [denied, "DENIED"],
-    ] as const) {
-      await expect(
-        withOrg(f.pg.app, f.A.org, (tx) =>
+    const allowed = await proposed(f, "A", "allowed");
+    const theirs = await proposed(f, "B", "review", { type: "custom.review_post" });
+    /** The whole message chain of the refusal: the reason must be the rule under test. */
+    const refusal = async (org: string, id: string, from: string) => {
+      try {
+        await withOrg(f.pg.app, org, (tx) =>
           transition(
             tx,
-            f.A.org,
-            x.action_id,
+            org,
+            id,
             "authorization",
             from,
             "AUTHORIZED",
@@ -494,11 +517,36 @@ describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to A
             "policy",
             new Date(),
           ),
-        ),
-      ).rejects.toThrow();
-      expect((await rowOf(f, x.action_id))?.authorizationStatus).toBe(from);
-    }
+        );
+      } catch (e) {
+        let text = "";
+        for (let x: unknown = e; x instanceof Error; x = x.cause) text += ` ${x.message}`;
+        return text;
+      }
+      throw new Error("the AUTHORIZED event was accepted");
+    };
+    // The policy rule itself: the stored decision is REQUIRE_APPROVAL, not ALLOW.
+    expect(await refusal(f.A.org, review.action_id, "PENDING")).toMatch(
+      /source policy\) without its evidence: policy decision REQUIRE_APPROVAL/,
+    );
+    expect((await rowOf(f, review.action_id))?.authorizationStatus).toBe("PENDING");
+    // A DENIED action is closed before any rule runs: this proves DENY is final, not the rule.
+    expect(await refusal(f.A.org, denied.action_id, "DENIED")).toMatch(/closed/);
+    expect((await rowOf(f, denied.action_id))?.authorizationStatus).toBe("DENIED");
+    // From A's session, an event on B's action is refused by the same-tenant check (rule 2).
+    expect(await refusal(f.A.org, theirs.action_id, "PENDING")).toMatch(
+      /cross-tenant reference: action_id belongs to another organization/,
+    );
+    expect((await rowOf(f, theirs.action_id))?.authorizationStatus).toBe("PENDING");
     expect(await tokensOf(f, review.action_id)).toEqual([]);
+    // The control: an ALLOW decision is authorised by exactly one policy event and no approval.
+    const events = (await f.pg.admin.select().from(actionEvents)).filter(
+      (e) => e.actionId === allowed.action_id && e.axis === "authorization",
+    );
+    expect(events.map((e) => [e.toStatus, e.source])).toEqual([["AUTHORIZED", "policy"]]);
+    expect(
+      (await f.pg.admin.select().from(approvals)).filter((x) => x.actionId === allowed.action_id),
+    ).toEqual([]);
   });
 
   it("ADR-008 §5.3 DENY is final (delegated mode): a denied action gets no budget hold and no token", async () => {
@@ -524,6 +572,7 @@ describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to A
     }
     // The same request again is the stored DENIED, never a second decision.
     const again = await postDelegated(f, "A", "denied", { type: "custom.forbidden_wire" });
+    expect(again.status).toBe(200);
     expect(((await json(again)) as { action_id: string }).action_id).toBe(d.action_id);
   });
 
@@ -588,7 +637,7 @@ describePg("approval bypass — delegated mode and policy (LEV-012, ADR-006 to A
         },
         "managed",
       );
-      expect(r.status).not.toBe(201);
+      expect(r.status).toBe(403);
       expect(await code(r)).toBe("execution_mode_not_allowed");
     }
     expect(await f.pg.admin.select().from(actions)).toEqual([]);
