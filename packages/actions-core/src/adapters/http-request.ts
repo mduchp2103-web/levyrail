@@ -1,5 +1,10 @@
 import type { Json } from "@levyrail/contracts";
-import { type Adapter, AdapterPayloadError, type PlannedCheck } from "../adapter.js";
+import {
+  type Adapter,
+  AdapterPayloadError,
+  type ObserveResult,
+  type PlannedCheck,
+} from "../adapter.js";
 import { ACTION_SNAPSHOT_SCHEMA, SnapshotError, checkedEstimate } from "../snapshot.js";
 
 export const HTTP_REQUEST_PAYLOAD_SCHEMA = "levyrail.http_request.v1";
@@ -111,15 +116,25 @@ function verification(v: Json | undefined, path: string): Obj {
   return { check: HTTP_CHECK, url: url.href, expect };
 }
 
+/** The port the worker supplies to `observe_result`: the bounded read of `http_check`. */
+export const HTTP_CHECK_PORT = "http_check";
+export interface HttpCheckRead {
+  readonly result: "pass" | "fail" | "unknown";
+  /** The stored evidence of the check (spec §5): `error` is null or a closed code. */
+  readonly evidence: Json;
+}
+export type HttpCheckPort = (params: Json) => Promise<HttpCheckRead>;
+
 /**
  * `http.request` (docs/lev-013/spec.md §4): the customer performs the request, Levyrail never
  * sends it. The shape is closed — no header, cookie, token or body field — so a secret has no
- * place to go. `observe` arrives with the bounded read of `http_check` (slice A4.3).
+ * place to go. `observe_result` is the read of `http_check` (spec §5): the worker supplies it as
+ * the port `http_check`; this package has no network code.
  */
 export const httpRequestAdapter: Adapter = {
   types: ["http.request"],
   modes: ["delegated"],
-  capabilities: { execute: false, observe: false, verify: true, report_cost: false },
+  capabilities: { execute: false, observe: true, verify: true, report_cost: false },
   prepare(payload) {
     onlyKeys(payload, ["method", "url", "summary", "body_sha256", "verification"], "$");
     for (const k of ["method", "url", "summary"])
@@ -168,5 +183,25 @@ export const httpRequestAdapter: Adapter = {
     if (snapshot.payload_schema !== HTTP_REQUEST_PAYLOAD_SCHEMA) return [];
     const v = snapshot.payload.verification;
     return isObj(v) && v.check === HTTP_CHECK ? [{ check: HTTP_CHECK, params: v }] : [];
+  },
+  /**
+   * Leaving `UNKNOWN` (ADR-007 §2.4 item 1): the same read as the verifier. `present` only on
+   * `pass`; a proven mismatch or another status is `not_seen` (it proves nothing); an error of
+   * the read, or nothing to read, is `inconclusive`.
+   */
+  async observe_result(ctx): Promise<ObserveResult> {
+    const [planned] = httpRequestAdapter.verification_plan(ctx.snapshot);
+    if (planned === undefined) return { kind: "inconclusive", code: "no_plan" };
+    const port = ctx.ports[HTTP_CHECK_PORT];
+    if (typeof port !== "function") return { kind: "inconclusive", code: "no_port" };
+    const read = (await (port as HttpCheckPort)(planned.params)) as Partial<HttpCheckRead> | null;
+    if (read === null || typeof read !== "object" || !isObj(read.evidence))
+      return { kind: "inconclusive", code: "invalid_read" };
+    const evidence = read.evidence;
+    if (read.result === "pass") return { kind: "present", evidence };
+    const error = evidence.error;
+    if (typeof error === "string") return { kind: "inconclusive", code: error };
+    if (read.result === "fail" || read.result === "unknown") return { kind: "not_seen", evidence };
+    return { kind: "inconclusive", code: "invalid_read" };
   },
 };

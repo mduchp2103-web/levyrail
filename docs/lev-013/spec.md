@@ -289,10 +289,7 @@ As built (A4.3 first part, amendment of 4/12):
 - `conclude` (`packages/db/src/verify/record.ts`) takes the plan: the stored one, or the two
   WordPress checks for a `cms_post` action that stores none (0034). The database rule of §5a
   decides again from the stored rows.
-- Second part, with its migration: `observe_result` of `http.request`, the `reconcile` job of a
-  delegated `UNKNOWN` action, and `UNKNOWN → SUCCEEDED` (source `reconcile`) bound to a stored
-  observation row (`docs/lev-012/spec.md` §9.1). Until then `capabilities.observe` stays
-  false.
+- Second part, with its migration: §5c.
 
 Tests (A4.3; worker tests with a local HTTPS fixture, two tenants): each result of the list
 above; a redirect to a private address refused with no request sent to it; a body one byte
@@ -300,6 +297,62 @@ above the cap → `unknown`, never `fail`; no `Authorization` or `Cookie` header
 evidence never contains the body or the expected text; a `custom.*` action and an
 `http.request` without `verification` never reach `VERIFIED`; tenant A's check never reads a
 URL from tenant B's snapshot.
+
+## 5c. Observation of a delegated action (A4.3 second part, `0057_action_observations`, added 4/12)
+
+Source: ADR-007 §2.4 item 1, §2.8; `docs/lev-012/spec.md` §9.1 (last amendment). `core`.
+
+- **Table `action_observations`** (append-only; RLS; the runtime role may read and insert, as
+  for `verification_results`): `id`, `org_id`, `action_id`, `job_id` (**unique**, →
+  `jobs`), `check`, `result` (`present` | `not_seen` | `inconclusive`), `address_class`,
+  `evidence` (the evidence of the check that was run, §5: no body, no expected text),
+  `checked_at`, `recorded_at` and `created_xact` (both stamped by the database). A trigger
+  refuses, whoever inserts: an action that is not `delegated` or whose execution is not
+  `UNKNOWN`; a job that is not a claimed `reconcile` job of that action; a check that is not in
+  `actions.planned_checks`; a parent of another org. `present` needs an address class.
+- **`UNKNOWN → SUCCEEDED` with source `reconcile`**, for a delegated action: only with actor
+  `system` and `data.observation_id` naming a `present` row of this action written in the same
+  transaction. A managed action keeps the rule of 0014 unchanged. `evidence_level` becomes
+  `observed` (0024), then `verified` after a passing verify job.
+- **The job.** When the execution of a delegated action with a non-empty stored plan becomes
+  `UNKNOWN` — token expiry, revocation, a late or `unknown` report — `apply_action_event`
+  queues one `reconcile` job, due at once. An action without a plan gets none.
+- **The worker** (`apps/worker/src/observe.ts`): reads the type, mode, stored plan and snapshot
+  of the job's own action under its org; resolves the adapter; runs `observe_result` with no
+  transaction open; then `recordObservation` (`packages/db`), one transaction under the live
+  claim: the row, and for `present` the event citing it, the job done and a `verify` job. For
+  `not_seen` and `inconclusive`: the row, the job done and the next `reconcile` job after 1, 5,
+  15, 60, 240 minutes (ADR-001c §1); after the sixth read nothing is scheduled. Never `FAILED`.
+  - Nothing is stored and nothing is scheduled when the action cannot be observed: no adapter,
+    no `observe_result`, no snapshot, an empty plan, or a plan that is not exactly the stored one.
+  - The stored evidence and result come from the read itself: an adapter answer `present`
+    without a passing read is stored as `inconclusive`.
+- **`http.request`**: `capabilities.observe` is true; `observe_result` runs the read of §5
+  through the port `http_check` the worker supplies (the package stays without network code):
+  `pass` → `present`; `fail`, or a 2xx status other than the expected one → `not_seen`; any
+  `error` → `inconclusive` with that code. `effectiveCapabilities` shows `observe` only for a
+  snapshot with a plan.
+- A report that arrives while the action is `UNKNOWN` is unchanged (§9.1 of LEV-012): stored,
+  cost recorded, level `self_reported`; a later `present` observation raises it to `observed`.
+- Not in this slice: the receipt and API fields that show observations (C3, with the contract).
+
+Tests (`packages/db/test/action-observations.pg.test.ts`, `apps/worker/test/observe.pg.test.ts`,
+`packages/actions-core/test/http-request-observe.test.ts`; real PostgreSQL, two tenants, two hosts):
+
+1. Token expiry of an action with a plan queues one reconcile job; without a plan none; a
+   second `UNKNOWN` source does not queue a second open job.
+2. `present` → `SUCCEEDED`, `observed`, the event cites the row, a verify job is queued, and
+   the verify job then reaches `VERIFIED` / `verified`.
+3. `not_seen` and `inconclusive` → still `UNKNOWN`, the row stored, the next job at +1 min …
+   +240 min, then none (`manual_check`).
+4. The database refuses: `reconcile` → `SUCCEEDED` for a delegated action with no row, with a
+   `not_seen` row, with a row of another action or of an earlier transaction, or with actor
+   `user`; a row for a managed action, for an action that is not `UNKNOWN`, from a verify job,
+   from an unclaimed job, for a check outside the plan, for another tenant's action or job;
+   update, delete and truncate of rows.
+5. A managed WordPress `UNKNOWN` action is reconciled as before (LEV-003 suites unchanged).
+6. Tenant A's job never reads tenant B's URL and never writes to B's action.
+7. `observe_result` of `http.request`: each mapping, no port, no plan.
 
 ## 5a. The verification plan in the database (A4.3a, added 30/11)
 
