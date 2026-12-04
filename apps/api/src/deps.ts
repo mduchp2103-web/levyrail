@@ -1,5 +1,6 @@
 import type { Db } from "@levyrail/db";
 import type { ApiKeyOptions } from "@levyrail/db";
+import type { AdapterRegistry } from "@levyrail/actions-core";
 import type { CmsReader } from "@levyrail/contracts";
 import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
@@ -58,6 +59,11 @@ export interface ApiDeps {
    * proposals never read the CMS.
    */
   readonly cmsReader?: CmsReader;
+  /**
+   * The action types a delegated proposal may name (ADR-006 §2.1). Default: the built-in
+   * adapters, as the worker's `DEFAULT_REGISTRY`. Tests give their own.
+   */
+  readonly registry?: AdapterRegistry;
   /** Currency of receipt cost lines (LEVYRAIL_COST_CURRENCY at wiring); default USD. */
   readonly costCurrency?: string;
   /**

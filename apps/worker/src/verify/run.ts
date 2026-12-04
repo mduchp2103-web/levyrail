@@ -1,5 +1,7 @@
+import { type AdapterRegistry, type AnySnapshot } from "@levyrail/actions-core";
 import type { CmsReader } from "@levyrail/contracts";
 import {
+  type CheckOutcome,
   type ClaimedJob,
   type Db,
   actionSnapshots,
@@ -9,6 +11,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq } from "drizzle-orm";
+import { checkHttp } from "./http-check.js";
 import { type PublicCheckOptions, checkPublicPage } from "./public.js";
 import { restReadback } from "./rest.js";
 
@@ -18,6 +21,8 @@ export interface VerifyDeps {
   readonly now: () => Date;
   /** Allowed hosts are the site's own host; the rest comes from the worker configuration. */
   readonly publicCheck: Omit<PublicCheckOptions, "allowedHosts">;
+  /** Resolves the adapter of a generic action; without it only `cms_post` actions are verified. */
+  readonly registry?: AdapterRegistry;
 }
 
 /**
@@ -26,6 +31,13 @@ export interface VerifyDeps {
  * writer here, so a retry can never publish. Execution is not touched.
  */
 export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
+  const [kind] = await withOrg(deps.db, job.orgId, (tx) =>
+    tx
+      .select({ targetKind: actions.targetKind })
+      .from(actions)
+      .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
+  );
+  if (kind?.targetKind === "generic") return runGenericVerify(deps, job);
   const [t] = await withOrg(deps.db, job.orgId, (tx) =>
     tx
       .select({
@@ -65,5 +77,46 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
       checkedAt: deps.now(),
     });
   }
+  return withOrg(deps.db, job.orgId, (tx) => recordVerification(tx, job, checks, deps.now()));
+}
+
+/**
+ * The verify job of a generic action (docs/lev-013/spec.md §5): the checks are the adapter's
+ * plan for the approved snapshot, read from this action's own row under its org — never from a
+ * request or a job payload. Nothing is recorded unless that plan is exactly the plan stored at
+ * propose (0034); a check this worker cannot run is stored as `unknown`, never as a pass.
+ */
+async function runGenericVerify(deps: VerifyDeps, job: ClaimedJob) {
+  const [t] = await withOrg(deps.db, job.orgId, (tx) =>
+    tx
+      .select({
+        type: actions.type,
+        mode: actions.executionMode,
+        planned: actions.plannedChecks,
+        snapshot: actionSnapshots.content,
+      })
+      .from(actions)
+      .innerJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
+      .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
+  );
+  if (t === undefined || deps.registry === undefined) return "skipped" as const;
+  const adapter = deps.registry.resolve(t.type, t.mode === "managed" ? "managed" : "delegated");
+  if ("refused" in adapter) return "skipped" as const;
+  const plan = adapter.verification_plan(t.snapshot as AnySnapshot);
+  const names = plan.map((c) => c.check);
+  if (names.length === 0 || names.join(",") !== (t.planned ?? []).join(","))
+    return "skipped" as const;
+  const checks: CheckOutcome[] = [];
+  for (const c of plan)
+    checks.push(
+      c.check === "http_check"
+        ? await checkHttp(c.params, deps.publicCheck, deps.now)
+        : {
+            check: c.check as CheckOutcome["check"],
+            result: "unknown",
+            evidence: { fetched_at: deps.now().toISOString(), error: "unsupported_check" },
+            checkedAt: deps.now(),
+          },
+    );
   return withOrg(deps.db, job.orgId, (tx) => recordVerification(tx, job, checks, deps.now()));
 }

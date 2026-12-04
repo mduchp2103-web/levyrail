@@ -1,0 +1,329 @@
+// LEV-012 A5a (docs/api-spec-v1.md §4.1; ADR-006 §2.8, ADR-007 §2.6, ADR-008 §2.2): the proposal of
+// a delegated, generic action. One transaction writes the action, its snapshot, the policy
+// decision, the events it implies and the budget hold; a DENY takes no hold. TypeScript only: the
+// tables and the reserve step are those of migrations 0024 to 0051.
+import { uuidv7 } from "@levyrail/contracts";
+import {
+  type AdapterRegistry,
+  type Estimate,
+  type PolicyDecision,
+  type PolicyResult,
+  AdapterPayloadError,
+  SnapshotError,
+  actionSnapshot,
+  canonicalPayload,
+  evaluatePolicy,
+  proposeFingerprint,
+  PayloadError,
+} from "@levyrail/actions-core";
+import { and, eq, sql } from "drizzle-orm";
+import { takeActionQuota } from "../api/limits.js";
+import type { Db } from "../db.js";
+import {
+  actionSnapshots,
+  actions,
+  budgets,
+  costReservations,
+  jobs,
+  modelOperations,
+} from "../schema.js";
+import { ActionError } from "./errors.js";
+import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
+import { latestPolicyVersion } from "./policies.js";
+import type { AgentPrincipal } from "./principals.js";
+import { transition } from "./transitions.js";
+
+export interface GenericProposalInput {
+  readonly idempotencyKey: string;
+  readonly type: string;
+  /** Absent counts as `delegated` (spec §4.1). */
+  readonly executionMode?: "managed" | "delegated";
+  /** The payload as the client sent it; canonicalised here (ADR-006 §2.8). */
+  readonly payload: unknown;
+  readonly estimate: { readonly amount_micros: string; readonly currency: string };
+  readonly expiresAt: Date;
+  /** Latest allowed `expiresAt` of a NEW proposal; a replay is answered before it is read. */
+  readonly maxExpiresAt: Date;
+  readonly registry: AdapterRegistry;
+  readonly refuseUnderKillSwitch: true;
+  readonly dailyActionLimit?: number;
+  /** The key of the credential, never the body (ADR-008 §2.5). */
+  readonly apiKeyId: string | null;
+}
+
+export interface GenericProposed {
+  readonly actionId: string;
+  readonly created: boolean;
+  readonly decision: PolicyDecision;
+}
+
+/** `check_action_policy_current` (0031) refused the insert: a newer version was published. */
+const isStalePolicy = (e: unknown): boolean => {
+  for (let x: unknown = e; x instanceof Error; x = x.cause)
+    if (
+      (x as { code?: unknown }).code === "23514" &&
+      x.message.includes("policy_version is not the current policy version")
+    )
+      return true;
+  return false;
+};
+
+/** The reserve step of 0019/0050 raised one of the codes it starts its message with. */
+const reserveRefusal = (e: unknown): "budget_exceeded" | "budget_blocked" | "expired" | null => {
+  for (let x: unknown = e, depth = 0; x instanceof Error && depth < 8; x = x.cause, depth++) {
+    if (x.message.includes("budget_exceeded:")) return "budget_exceeded";
+    if (x.message.includes("budget_blocked:")) return "budget_blocked";
+    if (x.message.includes("a new reservation expires in the future")) return "expired";
+  }
+  return null;
+};
+
+class PolicyMoved extends Error {}
+
+/**
+ * Proposes a delegated action. Order of the checks (spec §4.1): a replay of the key, the kill
+ * switch, the adapter's (`unknown_action_type`, `execution_mode_not_allowed`, `invalid_payload`,
+ * `expired`), the policy decision, the budget hold. Throws {@link ActionError} (codes
+ * `idempotency_conflict`, `unknown_action_type`, `execution_mode_not_allowed`, `invalid_payload`,
+ * `expired`, `quota_exceeded`, `budget_unavailable`, `budget_exceeded`, `budget_blocked`,
+ * `policy_changed`) or {@link KillSwitchActive}; nothing is written then. Run inside `withOrg`
+ * (READ COMMITTED).
+ */
+export async function proposeGenericAction(
+  db: Db,
+  principal: AgentPrincipal,
+  input: GenericProposalInput,
+  now: Date,
+): Promise<GenericProposed> {
+  const mode = input.executionMode ?? "delegated";
+  const adapterPayload = (): ReturnType<typeof canonicalPayload> => {
+    try {
+      return canonicalPayload(input.payload);
+    } catch (e) {
+      if (e instanceof PayloadError) throw new ActionError("invalid_payload", e.message);
+      throw e;
+    }
+  };
+  const canonical = adapterPayload();
+  const fingerprint = proposeFingerprint({
+    type: input.type,
+    execution_mode: mode,
+    payload: canonical,
+    estimate: input.estimate,
+  });
+  const replay = async (): Promise<GenericProposed | undefined> => {
+    const [a] = await db
+      .select()
+      .from(actions)
+      .where(
+        and(
+          eq(actions.orgId, principal.orgId),
+          eq(actions.agentId, principal.agentId),
+          eq(actions.idempotencyKey, input.idempotencyKey),
+        ),
+      );
+    if (a === undefined) return undefined;
+    if (a.fingerprint !== fingerprint)
+      throw new ActionError(
+        "idempotency_conflict",
+        "this Idempotency-Key was used with another input",
+      );
+    return { actionId: a.id, created: false, decision: a.policyDecision as PolicyDecision };
+  };
+  const before = await replay();
+  if (before !== undefined) return before;
+
+  const covering = await killSwitchCovers(db, principal.orgId, input.apiKeyId);
+  if (covering !== null) throw new KillSwitchActive(covering);
+
+  const adapter = input.registry.resolve(input.type, mode);
+  if ("refused" in adapter) throw new ActionError(adapter.refused, adapter.refused);
+  if (mode !== "delegated") throw new ActionError("execution_mode_not_allowed", "delegated only");
+  if (input.expiresAt.getTime() <= now.getTime() || input.expiresAt > input.maxExpiresAt)
+    throw new ActionError("expired", "expires_at must be after now and within 7 days");
+
+  let snapshot: ReturnType<typeof actionSnapshot>;
+  let estimate: Estimate;
+  let plannedChecks: string[];
+  let target: ReturnType<typeof adapter.prepare>["target"];
+  try {
+    const prepared = adapter.prepare(canonical);
+    target = prepared.target;
+    estimate = adapter.estimate(prepared, {
+      state: "known",
+      amount_micros: input.estimate.amount_micros,
+      currency: input.estimate.currency,
+      basis: "customer_estimate",
+    });
+    snapshot = actionSnapshot({
+      action_type: input.type,
+      execution_mode: mode,
+      org_id: principal.orgId,
+      agent_id: principal.agentId,
+      payload_schema: prepared.payload_schema,
+      payload: prepared.payload,
+      target,
+      estimate,
+      expires_at: input.expiresAt.toISOString(),
+    });
+    plannedChecks = adapter.verification_plan(snapshot.snapshot).map((c) => c.check);
+  } catch (e) {
+    if (e instanceof AdapterPayloadError || e instanceof SnapshotError || e instanceof PayloadError)
+      throw new ActionError("invalid_payload", e.message);
+    throw e;
+  }
+  if (estimate.state !== "known") throw new ActionError("invalid_payload", "estimate_required");
+  const known = estimate;
+  const id = uuidv7();
+  const system = { kind: "system" } as const;
+
+  /** One attempt, in its own savepoint: read the policy, decide, insert, hold, apply the decision. */
+  const attempt = (): Promise<PolicyResult> =>
+    db.transaction(async (tx) => {
+      const version = await latestPolicyVersion(tx, principal.orgId);
+      // The policy clock is the database's at this moment, never the API server's.
+      const clock: unknown = await tx.execute(
+        sql`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`,
+      );
+      const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
+      const dbNow = new Date(Number((rows[0] as { ms: number | string }).ms));
+      const result = evaluatePolicy(version?.document ?? null, {
+        action_type: input.type,
+        estimate: known,
+        target,
+        now: dbNow,
+      });
+      // The first write of the savepoint, as in the managed proposal: the unit and the action
+      // row commit or roll back together, whatever the decision.
+      if (
+        input.dailyActionLimit !== undefined &&
+        !(await takeActionQuota(tx, input.dailyActionLimit))
+      )
+        throw new ActionError("quota_exceeded", "the daily action quota of this org is used up");
+      try {
+        await tx.insert(actions).values({
+          id,
+          orgId: principal.orgId,
+          workflowId: null,
+          type: input.type,
+          agentId: principal.agentId,
+          apiKeyId: input.apiKeyId,
+          idempotencyKey: input.idempotencyKey,
+          fingerprint,
+          targetKind: "generic",
+          executionMode: mode,
+          policyVersion: version?.version ?? null,
+          policyDecision: result.decision,
+          policyMatchedRules: [...result.matched_rules],
+          plannedChecks,
+          snapshotSchema: snapshot.snapshot.schema,
+          snapshotHash: snapshot.hash,
+          expiresAt: input.expiresAt,
+        });
+      } catch (e) {
+        if (isStalePolicy(e)) throw new PolicyMoved();
+        throw e;
+      }
+      await tx.insert(actionSnapshots).values({
+        orgId: principal.orgId,
+        actionId: id,
+        schemaVersion: snapshot.snapshot.schema,
+        content: snapshot.snapshot,
+        hash: snapshot.hash,
+      });
+      // A DENY never takes a hold (ADR-008 §2.2): it is created and closed whatever the budget.
+      if (result.decision !== "DENY") {
+        await takeHold(tx, principal.orgId, id, known, input.expiresAt);
+        // The `expire` job (S5b) ends an offer nobody used and gives the hold back (ADR-007 §2.1).
+        await tx.insert(jobs).values({
+          orgId: principal.orgId,
+          kind: "expire",
+          actionId: id,
+          runAfter: input.expiresAt,
+        });
+      }
+      if (result.decision === "REQUIRE_APPROVAL") return result;
+      const data = {
+        policy_version: version?.version ?? null,
+        decision: result.decision,
+        matched_rules: [...result.matched_rules],
+        reason: result.reason,
+      };
+      await transition(
+        tx,
+        principal.orgId,
+        id,
+        "authorization",
+        "PENDING",
+        result.decision === "DENY" ? "DENIED" : "AUTHORIZED",
+        system,
+        "policy",
+        now,
+        null,
+        data,
+      );
+      // An ALLOW waits for the agent's token request: there is no dispatch job (ADR-007 §2.2).
+      return result;
+    });
+
+  let result: PolicyResult;
+  try {
+    try {
+      result = await attempt();
+    } catch (e) {
+      if (!(e instanceof PolicyMoved)) throw e;
+      result = await attempt();
+    }
+  } catch (e) {
+    // A concurrent proposal with the same key may have committed meanwhile: that is the answer.
+    const raced = await replay();
+    if (raced !== undefined) return raced;
+    if (e instanceof PolicyMoved)
+      throw new ActionError("policy_changed", "the policy changed during the proposal; try again");
+    const refusal = reserveRefusal(e);
+    if (refusal === "expired") throw new ActionError("expired", "expires_at is too close");
+    if (refusal !== null) throw new ActionError(refusal, refusal);
+    throw e;
+  }
+  return { actionId: id, created: true, decision: result.decision };
+}
+
+/** The hold of one action: one cost operation and its reservation, equal to the estimate. */
+async function takeHold(
+  tx: Db,
+  orgId: string,
+  actionId: string,
+  estimate: Extract<Estimate, { state: "known" }>,
+  expiresAt: Date,
+): Promise<void> {
+  const [budget] = await tx
+    .select({ id: budgets.id })
+    .from(budgets)
+    .where(
+      and(
+        eq(budgets.orgId, orgId),
+        eq(budgets.currency, estimate.currency),
+        eq(budgets.period, "month"),
+      ),
+    );
+  if (budget === undefined)
+    throw new ActionError("budget_unavailable", "no budget in that currency");
+  const [op] = await tx
+    .insert(modelOperations)
+    .values({
+      orgId,
+      kind: "action",
+      actionId,
+      currency: estimate.currency,
+      costCapMicros: BigInt(estimate.amount_micros),
+    })
+    .returning({ id: modelOperations.id });
+  if (op === undefined) throw new Error("hold: the operation was not written");
+  await tx.insert(costReservations).values({
+    orgId,
+    budgetId: budget.id,
+    operationId: op.id,
+    amountMicros: BigInt(estimate.amount_micros),
+    expiresAt,
+  });
+}
