@@ -13,10 +13,10 @@ export interface HeldJob extends ClaimRef {
 const sys = { kind: "system" } as const;
 
 /** Runs `fn` only while `job` is still this worker's live claim of `kind`; else "claim_lost". */
-async function underClaim<T>(
+export async function underClaim<T>(
   db: Db,
   job: HeldJob,
-  kind: "dispatch" | "reconcile",
+  kind: "dispatch" | "reconcile" | "token_expiry" | "expire",
   now: Date,
   fn: (tx: Db) => Promise<T>,
 ): Promise<T | "claim_lost"> {
@@ -34,7 +34,7 @@ async function underClaim<T>(
   }
 }
 
-const finish = (tx: Db, job: HeldJob) =>
+export const finish = (tx: Db, job: HeldJob) =>
   tx.execute(sql`select finish_job(${job.jobId}::uuid, 'done', ${job.claimToken}::uuid)`);
 
 const enqueue = (tx: Db, job: HeldJob, kind: "verify" | "reconcile", runAfter: Date) =>
