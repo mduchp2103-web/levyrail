@@ -728,10 +728,8 @@ describe("a generic (delegated) action has the same two shapes", () => {
           ],
         },
       });
-      // Until the delegated routes ship, the routes answer the generic 404 for it
-      // (tests/critical/generic-actions.test.ts).
       const res = await call(t.app, "GET", `/v1/actions/${row.id}`, await t.humanKey(o));
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(200);
     }
   });
 });
