@@ -1,6 +1,7 @@
 // FAILURE 3: a budget exceeded. Real Postgres under role levyrail_app, two tenants, each with its
 // own site, workflows and budget.
 import {
+  actionEvents,
   actions,
   budgets,
   claimJobs,
@@ -11,6 +12,7 @@ import {
   executionTokens,
   jobs,
   modelOperations,
+  outboxEvents,
   recordUsage,
   releaseHold,
   runActionExpiry,
@@ -19,7 +21,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { json, useApiFixture } from "./api-fixture.js";
+import { json, missingId, useApiFixture } from "./api-fixture.js";
 import {
   type F,
   delegatedWorld,
@@ -392,8 +394,12 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
           await f.pg.admin.select().from(costReservations),
           await f.pg.admin.select().from(costEvents),
           await f.pg.admin.select().from(costEntries),
+          await f.pg.admin.select().from(costAlerts),
           await f.pg.admin.select().from(jobs),
+          await f.pg.admin.select().from(outboxEvents),
           await f.pg.admin.select().from(actions),
+          await f.pg.admin.select().from(actionEvents),
+          await f.pg.admin.select().from(executionTokens),
         ],
         (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v),
       );
@@ -415,21 +421,38 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
       limit_micros: "10000000",
       spent_micros: "0",
       held_micros: String(await heldBy(f.A.org)),
+      available_micros: String(10_000_000n - (await heldBy(f.A.org))),
     });
     for (const foreign of [usdB.id, eurB.id, String(await heldBy(f.B.org))])
       expect(aText).not.toContain(foreign);
     // B has two budgets: it names the currency, and each is B's own.
-    expect((await ask(readB)).status).toBe(400);
+    const unnamed = await ask(readB);
+    expect(unnamed.status).toBe(400);
+    expect(await json(unnamed)).toMatchObject({ code: "validation_failed" });
     expect(await json(await ask(readB, "USD"))).toMatchObject({
       budget_id: usdB.id,
       held_micros: String(await heldBy(f.B.org)),
     });
-    expect(await json(await ask(readB, "EUR"))).toMatchObject({ budget_id: eurB.id });
+    // The EUR budget holds none of B's USD holds: one budget, one currency (hard rule 7).
+    expect(await json(await ask(readB, "EUR"))).toMatchObject({
+      budget_id: eurB.id,
+      currency: "EUR",
+      limit_micros: "3000000",
+      held_micros: "0",
+      available_micros: "3000000",
+    });
     // A asking for B's currency, and the parent agency asking for any, get the 404 of a currency
     // nobody has: the answer does not tell that another org has such a budget.
     const nobody = await ask(readA, "JPY");
     expect(nobody.status).toBe(404);
     const nobodyText = await nobody.text();
+    // … which is the API's generic 404, the same as for an action that does not exist.
+    const generic = await f.app.request(`/v1/actions/${missingId}`, {
+      headers: { Authorization: `Bearer ${readA}` },
+    });
+    expect(generic.status).toBe(404);
+    expect(nobody.headers.get("content-type")).toBe(generic.headers.get("content-type"));
+    expect(nobodyText).toBe(await generic.text());
     for (const [who, r] of [
       ["A for EUR", await ask(readA, "EUR")],
       ["parent", await ask(readParent)],
