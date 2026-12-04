@@ -11,10 +11,14 @@ import { describeTarget, targetKnown } from "./levyrail-api.js";
 import type { ActionReceipt, ActionStatus, LevyrailApi, ReceiptTarget } from "./levyrail-api.js";
 import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
+import { EMPTY_DRAFT, type Draft, ResolveUnknown } from "./ResolveUnknown.js";
+import type { Resolution, ResolutionApi } from "./resolution.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
   // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
-  Partial<Pick<LevyrailApi, "cancelAction">>;
+  Partial<Pick<LevyrailApi, "cancelAction">> &
+  // Same for the settlement of an UNKNOWN delegated action (docs/lev-005/screen-resolve.md).
+  Partial<ResolutionApi>;
 type State =
   | { readonly kind: "loading" }
   | { readonly kind: "missing" }
@@ -66,6 +70,8 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const deciding = useRef(false);
   // The cancel confirmation is open (docs/lev-005/screen-cancel.md); one request per confirmation.
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  // What the person has typed to settle an UNKNOWN: kept across a refusal or a lost answer.
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
 
   const load = useCallback(() => {
     const mine = ++latest.current;
@@ -85,6 +91,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   }, [api, id]);
   useEffect(() => {
     setNotice(null); // a notice belongs to the decision just made, not to a later visit
+    setDraft(EMPTY_DRAFT); // another action, another settlement
     load();
   }, [load]);
 
@@ -125,6 +132,32 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
           : err.problem.code === "too_late"
             ? "Too late to cancel: the action already started or ended (too_late). Its current state is shown below."
             : `Cancel was refused (${err.problem.code}) and did not take effect.`,
+      );
+    }
+    load();
+  }
+
+  async function resolve(resolution: Resolution, note: string) {
+    // The same latch as a decision and a cancel: one request per review.
+    if (deciding.current || api.resolveAction === undefined) return;
+    deciding.current = true;
+    setState({ kind: "loading" });
+    try {
+      const answer = await api.resolveAction(id, { resolution, note });
+      setDraft(EMPTY_DRAFT);
+      setNotice(
+        `Recorded: ${answer.execution_status}, ${answer.evidence_level.replace("_", "-")}. This is your word, not a check by Levyrail. The cost stays pending until an operator settles it.`,
+      );
+    } catch (err) {
+      setNotice(
+        !isDefiniteRefusal(err)
+          ? // A settlement is idempotent: the same one again gets the same answer, so it may be sent again.
+            "Your answer could not be confirmed. The current state is shown below; if it is still UNKNOWN you can send the same answer again."
+          : err.problem.code === "not_unknown"
+            ? "This action is not UNKNOWN any more, or it was settled the other way. Its current state is shown below."
+            : err.problem.code === "validation_failed"
+              ? "The server refused the note or the answer, so nothing was recorded. Your text is kept below."
+              : `Your answer was refused (${err.problem.code}) and was not recorded.`,
       );
     }
     load();
@@ -174,6 +207,12 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     (status.status.execution === "NOT_STARTED" || status.status.execution === "QUEUED");
   const approval = authorization.approval;
   const more: ActionStatus & StatusAdditions = status;
+  // Only a delegated action can be left UNKNOWN for a person to settle here (ADR-007 §2.4).
+  const settleable =
+    api.resolveAction !== undefined &&
+    consistent &&
+    status.status.execution === "UNKNOWN" &&
+    more.execution_mode === "delegated";
   return (
     <article>
       <h1>{receipt.type}</h1>
@@ -263,6 +302,13 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             Reject
           </button>
         </p>
+      )}
+      {settleable && (
+        <ResolveUnknown
+          draft={draft}
+          onDraft={setDraft}
+          onConfirm={(resolution, note) => void resolve(resolution, note)}
+        />
       )}
       {cancellable && !confirmingCancel && (
         <p>
