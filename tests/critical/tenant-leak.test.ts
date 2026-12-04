@@ -5,11 +5,16 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   actionEvents,
+  actionObservations,
   actions,
   approvals,
   claimJobs,
+  costEntries,
+  costEvents,
+  costReservations,
   executionReports,
   executionTokens,
+  idempotencyKeys,
   jobs,
   policies,
   runTokenExpiry,
@@ -105,7 +110,7 @@ describePg("tenant leak — every route with a path parameter", () => {
     it.todo(`${route}: another tenant gets the same 404 as for a missing id (not swept yet)`);
 
   it.each(Object.keys(swept))(
-    "%s: other tenant, parent agency and another agent get the 404 of a missing id",
+    "%s: other tenant and parent agency get the 404 of a missing id",
     async (route) => {
       const f = fixture();
       const call = swept[route];
@@ -365,13 +370,24 @@ describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §
   const fixture = useApiFixture();
   const agentScopes = ["workflows:write", "actions:write"] as const;
 
-  /** Everything the database holds about one action, and all usage: a refused call changes none. */
+  /**
+   * Everything the database holds about one action, the money and idempotency rows of its org, and
+   * all usage: a refused call changes none of it.
+   */
   const footprint = async (f: Fixture, id: string) => {
     const of = <T extends { actionId: string | null }>(rows: T[]) =>
       rows.filter((r) => r.actionId === id);
+    const action = (await f.pg.admin.select().from(actions)).find((r) => r.id === id);
+    const org = <T extends { orgId: string }>(rows: T[]) =>
+      rows.filter((r) => r.orgId === action?.orgId);
     return JSON.stringify(
       {
-        action: (await f.pg.admin.select().from(actions)).find((r) => r.id === id),
+        action,
+        reservations: org(await f.pg.admin.select().from(costReservations)),
+        costEvents: org(await f.pg.admin.select().from(costEvents)),
+        costEntries: org(await f.pg.admin.select().from(costEntries)),
+        observations: of(await f.pg.admin.select().from(actionObservations)),
+        idempotency: org(await f.pg.admin.select().from(idempotencyKeys)),
         tokens: of(await f.pg.admin.select().from(executionTokens)),
         reports: of(await f.pg.admin.select().from(executionReports)),
         events: of(await f.pg.admin.select().from(actionEvents)),
@@ -451,7 +467,7 @@ describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §
   });
 
   it.each(Object.keys(routes))(
-    "%s: tenant B, the parent agency, a sibling client and another agent of A get the 404 of a missing id; nothing changes",
+    "%s: tenant B, the parent agency, a sibling client (and, for an agent route, another agent of A) get the 404 of a missing id; nothing changes",
     async (name) => {
       const f = fixture();
       const route = routes[name];
@@ -524,6 +540,8 @@ describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §
     const a2 = await withToken(f, "A", "p2");
     const b1 = await withToken(f, "B", "p1");
     const b2 = await withToken(f, "B", "p2");
+    // The proof is `recorded` for each and one usage row per org below; the substring checks only
+    // guard against an answer that starts echoing more than the caller's own items.
     const recorded = async (r: Response, foreign: readonly string[]) => {
       expect(r.status).toBe(201);
       const text = await r.text();
@@ -616,6 +634,16 @@ describePg("tenant leak — planned routes are not served yet", () => {
             ...(method === "GET" ? {} : { body: "{}" }),
           }),
         );
+      // Not in the app's route table (a route answering a generic 404 would pass the body check).
+      const pattern = path.replace(/\{([a-z_]+)\}/g, ":$1");
+      // Control: the table names a served route of the same shape this way.
+      expect(
+        f.app.routes.some((r) => r.method === "POST" && r.path === "/v1/actions/:id/result"),
+      ).toBe(true);
+      expect(
+        f.app.routes.filter((r) => r.method === method && r.path === pattern),
+        route,
+      ).toEqual([]);
       for (const bearer of keys) {
         // The app's answer to a path it has no route for, with that path as its instance.
         const nowhere = (await (await ask("/v1/no-such-route", bearer)).json()) as object;
@@ -871,6 +899,8 @@ describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.
         )) {
           expect(text, `${name} sees ${other}`).not.toContain(orgs[other]);
           expect(text, `${name} sees ${other}`).not.toContain(`person-${other}`);
+          // The address is stored in lower case.
+          expect(text, `${name} sees ${other}`).not.toContain(`person-${other.toLowerCase()}-`);
           expect(text, `${name} sees ${other}`).not.toContain(`agent-${other}-`);
           for (const id of minted[other] ?? [])
             expect(text, `${name} sees ${other}`).not.toContain(id);
