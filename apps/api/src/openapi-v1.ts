@@ -686,7 +686,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/resolution",
     id: "resolveUnknownAction",
-    status: "planned",
+    status: "implemented",
     summary: "A person settles an UNKNOWN outcome (human key; spec §4.7)",
     credential: "human",
     scope: "approvals:decide",
