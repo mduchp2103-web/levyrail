@@ -59,6 +59,8 @@ export async function proposeDelegated(
   const key = c.get("auth");
   const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
   if (!idem.ok) return fail(c, idem.problem.code, idem.problem.detail);
+  // Order (spec §4.1): a body that is not valid JSON or fails the shape is 400 before this check;
+  // a valid body with a repeated key is then 422 invalid_payload.
   // `JSON.parse` keeps the last of two equal keys: only the raw text still shows the first.
   if (hasDuplicateKeys(rawText)) return fail(c, "invalid_payload", "duplicate key in the body");
   const agentId = key.agentId;
