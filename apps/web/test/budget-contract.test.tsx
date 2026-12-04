@@ -10,7 +10,9 @@ import type { BudgetApi } from "../src/budget.js";
 afterEach(cleanup);
 
 describe("the currency box matches the contract", () => {
-  it.each(["US", "USDT", "U5D", "u s"])(
+  // "USDT" and "USDOLLAR" are the cases the old `{3,10}` pattern let through (red before the fix);
+  // the others stay refused either way.
+  it.each(["US", "USDT", "USDOLLAR", "U5D", "u s"])(
     "keeps 'Show this budget' disabled for %j",
     async (typed) => {
       const getBudget = vi.fn<BudgetApi["getBudget"]>(() =>
