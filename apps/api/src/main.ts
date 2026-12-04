@@ -1,3 +1,4 @@
+import { type TokenKeys, TokenKeyError, loadTokenKeys } from "@levyrail/actions-core";
 import { serve } from "@hono/node-server";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { type Db, KILL_SWITCH_WAIT_MS, createPinnedPool } from "@levyrail/db";
@@ -38,6 +39,11 @@ export interface ApiConfig {
    * switch setter waits for its locks. The route still holds it under the request budget.
    */
   readonly killSwitchWaitMs: number;
+  /**
+   * `LEVYRAIL_TOKEN_KEYS` and `LEVYRAIL_TOKEN_ACTIVE_KID` (ADR-007 §2.3): the signing keys of
+   * execution tokens. Null when neither is set: the token route then answers 503.
+   */
+  readonly tokenKeys: TokenKeys | null;
 }
 
 /**
@@ -63,6 +69,19 @@ function integer(env: Env, name: string, fallback: number, min: number, max: num
   if (n < min || n > max)
     throw new ApiConfigError(`${name} must be between ${String(min)} and ${String(max)}`);
   return n;
+}
+
+/** Both variables or neither: half a configuration would sign nothing and look configured. */
+function tokenKeysOf(env: Env): TokenKeys | null {
+  if (env.LEVYRAIL_TOKEN_KEYS === undefined && env.LEVYRAIL_TOKEN_ACTIVE_KID === undefined)
+    return null;
+  try {
+    return loadTokenKeys(env);
+  } catch (e) {
+    // The message names the variable, never a key (`TokenKeyError`).
+    if (e instanceof TokenKeyError) throw new ApiConfigError(e.message);
+    throw e;
+  }
 }
 
 /**
@@ -93,6 +112,7 @@ export function loadApiConfig(env: Env): ApiConfig {
   return {
     databaseUrl,
     apiKeyPepper,
+    tokenKeys: tokenKeysOf(env),
     port: integer(env, "PORT", 8080, 0, 65535), // 0: the system picks a free port (tests)
     poolMax: integer(env, "LEVYRAIL_DB_POOL_MAX", 10, 1, 100),
     costCurrency,
@@ -277,6 +297,7 @@ export async function main(
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
     killSwitchWaitMs: config.killSwitchWaitMs,
+    ...(config.tokenKeys === null ? {} : { tokenKeys: config.tokenKeys }),
     logger,
     rateLimit: {
       ipHashKey: auth.ipHashKey,
