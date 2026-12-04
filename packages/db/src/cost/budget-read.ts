@@ -99,6 +99,8 @@ export async function readBudget(
   }
   const limitMicros = BigInt(row.limit_micros);
   const heldMicros = BigInt(row.held);
+  // A net credit buys no room above the limit: the reserve step floors spent at 0 (0055).
+  if (num < 0n) [num, den] = [0n, 1n];
   const spentMicros = ceilDiv(num, den);
   return {
     budgetId: row.id,

@@ -270,4 +270,14 @@ describePg("readBudget (real Postgres)", () => {
       blocked: "overage",
     });
   });
+
+  it("a net credit this month never shows room above the limit (the reserve step clamps spent at 0)", async () => {
+    const before = numbers(await read("B"));
+    if (typeof before === "string") throw new Error(before);
+    const p = await pending("B", 100n);
+    await entry("B", p, -300n, 1n, { kind: "adjustment" });
+    const r = numbers(await read("B"));
+    await expectDbError(hold("B", before.limit - 100n + 1n), /budget_exceeded/);
+    expect(r).toMatchObject({ spent: 0n, available: before.limit - 100n });
+  });
 });

@@ -930,7 +930,8 @@ the session's, never an argument.
   - `spent`: the entries of the operations reserved on this budget whose `occurred_at` is in the
     month; per operation the `reconciled` entries replace the `metered` ones; `adjustment`
     entries are added; `overage` entries are annotations and are not added. The sum is exact
-    (a rational), then rounded **up** to a whole micro-unit.
+    (a rational), floored at 0 (a net credit buys no room above the limit, as in 0055), then
+    rounded **up** to a whole micro-unit.
   - `held`: every `PENDING` reservation, and every `RESERVED` one that has not expired at `t`.
   - `available = limit − held − spent`, rounded **down** (so: `limit − held − ⌈spent⌉`); it is
     negative after an overage.
