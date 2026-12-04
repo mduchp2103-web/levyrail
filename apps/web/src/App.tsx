@@ -16,6 +16,7 @@ import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
 import { Budget } from "./Budget.js";
 import { createBudgetApi, type BudgetApi } from "./budget.js";
+import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 
@@ -84,6 +85,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...planned,
       ...createAccountApi(api),
       ...createBudgetApi(api),
+      ...createResolutionApi(api),
       ...createPolicyApi(api),
     }),
     [api, planned],
@@ -283,7 +285,13 @@ export function App({ client, humanCheck }: AppProps) {
 /** More screens arrive in the next PRs (onboarding, keys, usage). */
 function route(
   path: string,
-  api: LevyrailApi & PlannedApi & AccountApi & BudgetApi & PolicyApi & PolicyPublishApi,
+  api: LevyrailApi &
+    PlannedApi &
+    AccountApi &
+    BudgetApi &
+    ResolutionApi &
+    PolicyApi &
+    PolicyPublishApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/start")

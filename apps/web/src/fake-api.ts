@@ -9,11 +9,15 @@
  * expired, snapshot hash) and of a cancel (transitions.ts: only before dispatch); the three axes
  * and `closed_at` moving together. One user per org. An action whose status carries
  * `execution_mode: "delegated"` is not queued by an approval; other effects of the mode
- * (token, report) are not modelled.
+ * (token, report) are not modelled. A resolution follows api-spec §4.7: only an UNKNOWN, a note
+ * that passes the note rule, `confirmed_executed` for delegated actions only, the same one again
+ * answers the same, the other one is 409; the evidence is `self_reported` and the cost is not
+ * touched.
  */
 import { ApiProblem } from "./api.js";
 import type { ActionReceipt, ActionStatus, DecisionResponse, LevyrailApi } from "./levyrail-api.js";
 import type { ActionList, PlannedApi, Session, StatusAdditions } from "./planned.js";
+import { checkNote, type ResolutionApi } from "./resolution.js";
 
 export interface FakeAction {
   status: ActionStatus;
@@ -27,13 +31,15 @@ export interface FakeAction {
   readonly events?: ActionReceipt["events"];
   /** The recorded decision, if a person decided (absent for a policy decision). */
   approval?: DecisionResponse;
+  /** What a person settled an UNKNOWN with (api-spec §4.7); the note as the server stores it. */
+  resolved?: { resolution: "confirmed_not_written" | "confirmed_executed"; note: string };
 }
 /** Actions are listed newest first, the order the server answers in (api-spec §1.9). */
 export interface FakeOrg {
   readonly session: Session;
   readonly actions: FakeAction[];
 }
-export interface FakeApi extends LevyrailApi, PlannedApi {
+export interface FakeApi extends LevyrailApi, PlannedApi, ResolutionApi {
   /** Stands in for the session cookie: the org id of the signed-in user, or null. */
   signInAs(orgId: string | null): void;
   /**
@@ -225,6 +231,38 @@ export function createFakeApi(
           decided_at: now().toISOString(),
         };
         return action.approval;
+      }),
+    resolveAction: (id, body) =>
+      later(() => {
+        const action = find(id);
+        const checked = checkNote(body.note);
+        if (!checked.ok) throw problem(400, "validation_failed");
+        if (body.resolution === "confirmed_executed" && !delegated(action))
+          throw problem(400, "validation_failed"); // "delegated only"
+        const answer = (resolution: typeof body.resolution) => ({
+          action_id: id,
+          execution_status:
+            resolution === "confirmed_executed" ? ("SUCCEEDED" as const) : ("FAILED" as const),
+          evidence_level: "self_reported" as const,
+        });
+        const settled = action.resolved;
+        if (settled !== undefined) {
+          if (settled.resolution !== body.resolution) throw problem(409, "not_unknown");
+          return answer(settled.resolution); // the same resolution again: the same answer
+        }
+        if (action.status.status.execution !== "UNKNOWN") throw problem(409, "not_unknown");
+        action.resolved = { resolution: body.resolution, note: checked.note };
+        const { status } = action;
+        action.status = {
+          ...status,
+          status: {
+            ...status.status,
+            execution: answer(body.resolution).execution_status,
+          },
+          closed_at: now().toISOString(),
+          evidence_level: "self_reported",
+        } as ActionStatus;
+        return answer(body.resolution);
       }),
     cancelAction: (id) =>
       later(() => {

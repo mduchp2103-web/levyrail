@@ -19,6 +19,8 @@ const CURRENCY = /^[A-Z]{3,10}$/;
 export function Budget({ api }: { api: BudgetApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [currency, setCurrency] = useState("");
+  // The currency the person chose, so "Try again" reads the same budget (never falls back).
+  const chosen = useRef<string | undefined>(undefined);
   const latest = useRef(0);
 
   const read = useCallback(
@@ -47,7 +49,8 @@ export function Budget({ api }: { api: BudgetApi }) {
 
   function choose(e: SyntheticEvent) {
     e.preventDefault();
-    void read(currency.trim().toUpperCase());
+    chosen.current = currency.trim().toUpperCase();
+    void read(chosen.current);
   }
 
   return (
@@ -57,15 +60,20 @@ export function Budget({ api }: { api: BudgetApi }) {
       {state.kind === "failed" && (
         <p role="alert">
           Could not read the budget, so nothing is known about what is left.{" "}
-          <button type="button" onClick={() => void read()}>
+          <button type="button" onClick={() => void read(chosen.current)}>
             Try again
           </button>
         </p>
       )}
       {state.kind === "missing" && <p>No budget found for this workspace in this currency.</p>}
-      {state.kind === "needs_currency" && (
+      {(state.kind === "needs_currency" ||
+        (state.kind === "missing" && chosen.current !== undefined)) && (
         <form onSubmit={choose}>
-          <p>This workspace has more than one budget. Choose the currency to read.</p>
+          <p>
+            {state.kind === "missing"
+              ? `There is no ${chosen.current ?? ""} budget. Choose another currency.`
+              : "This workspace has more than one budget. Choose the currency to read."}
+          </p>
           <label>
             Currency
             <input
