@@ -41,12 +41,33 @@ if [[ -z ${MIGRATION_DATABASE_URL:-} ]]; then
   exit 2
 fi
 
+# The owner URL carries the password, so it never goes on psql's command line (any user of the
+# machine can read argv with ps). Split it into the PG* environment variables libpq reads, set for
+# this process only (same approach as infra/backup/restore.sh). Only the plain form
+# postgres[ql]://user:password@host[:port]/db[?sslmode=...] is accepted.
+url_re='^postgres(ql)?://([^:@/?#]+)(:([^@/?#]*))?@([^:@/?#]+|\[[0-9a-fA-F:]+\])(:([0-9]+))?/([^?#]+)(\?sslmode=([a-z-]+))?$'
+if [[ $MIGRATION_DATABASE_URL == *\\* || ! $MIGRATION_DATABASE_URL =~ $url_re ]]; then
+  echo 'MIGRATION_DATABASE_URL must look like postgresql://user:password@host[:port]/database[?sslmode=...].' >&2
+  exit 2
+fi
+unpct() { printf '%b' "${1//%/\\x}"; }
+host=${BASH_REMATCH[5]}
+host=${host#[}
+host=${host%]}
+export PGUSER PGPASSWORD PGHOST PGPORT PGDATABASE PGSSLMODE
+PGUSER=$(unpct "${BASH_REMATCH[2]}")
+PGPASSWORD=$(unpct "${BASH_REMATCH[4]}")
+PGHOST=$host
+PGPORT=${BASH_REMATCH[7]:-5432}
+PGDATABASE=$(unpct "${BASH_REMATCH[8]}")
+if [[ -n ${BASH_REMATCH[10]} ]]; then PGSSLMODE=${BASH_REMATCH[10]}; else unset PGSSLMODE; fi
+unset MIGRATION_DATABASE_URL
+
 # One transaction, READ COMMITTED (the functions refuse anything else). lock_timeout so an idle
 # transaction of a tenant cannot hold the command, and the orgs behind it, for long (spec §5.3,
 # N2). Values travel as psql variables and are quoted by psql (:'x'), never spliced into text.
 out=$(psql -X -q -t -A -F ' ' --no-password -v ON_ERROR_STOP=1 \
-  -v "acct=$account" -v "label=$label" -v "reason=$reason" \
-  "$MIGRATION_DATABASE_URL" <<SQL
+  -v "acct=$account" -v "label=$label" -v "reason=$reason" <<SQL
 BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '20s';
 SELECT scope, org_id, state, to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
