@@ -669,7 +669,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/actions/{id}/result",
     id: "reportActionResult",
-    status: "planned",
+    status: "implemented",
     summary: "Report what happened: outcome and cost, by the execution token (spec §4.3)",
     credential: "agent",
     scope: "actions:write",

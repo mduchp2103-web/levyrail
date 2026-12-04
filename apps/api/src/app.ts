@@ -11,6 +11,7 @@ import { ERRORS_HEADER, ErrorCounter } from "./error-counter.js";
 import { registerReadyRoute } from "./ready.js";
 import { registerActionWriteRoutes } from "./routes/actions.js";
 import { registerActionReadRoutes } from "./routes/actions-read.js";
+import { registerExecutionResultRoute } from "./routes/execution-result.js";
 import { registerExecutionTokenRoute } from "./routes/execution-token.js";
 import { registerUsageRoute } from "./routes/usage.js";
 import { registerPolicyRoutes } from "./routes/policy.js";
@@ -130,6 +131,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
+  registerExecutionResultRoute(app, deps);
   registerUsageRoute(app, deps);
   registerPolicyRoutes(app, deps);
   registerKillSwitchRoutes(app, deps);
