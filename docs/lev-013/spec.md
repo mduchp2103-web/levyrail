@@ -337,7 +337,7 @@ Source: ADR-007 §2.4 item 1, §2.8; `docs/lev-012/spec.md` §9.1 (last amendmen
 - Not in this slice: the receipt and API fields that show observations (C3, with the contract).
 
 Tests (`packages/db/test/action-observations.pg.test.ts`, `apps/worker/test/observe.pg.test.ts`,
-`packages/actions-core/test/http-request.test.ts`; real PostgreSQL, two tenants, two hosts):
+`packages/actions-core/test/http-request-observe.test.ts`; real PostgreSQL, two tenants, two hosts):
 
 1. Token expiry of an action with a plan queues one reconcile job; without a plan none; a
    second `UNKNOWN` source does not queue a second open job.
