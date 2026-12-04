@@ -270,6 +270,30 @@ outside any transaction, only after execution is `SUCCEEDED` (0028).
   `present` on `pass`, `not_seen` on `fail` or another status, `inconclusive` on an `error`.
   `not_seen` proves nothing and changes nothing.
 
+As built (A4.3 first part, amendment of 4/12):
+
+- **Allowed host.** The only host the read may touch is the host of `verification.url` itself;
+  a redirect to any other host, to `http:` or to a URL with credentials is `blocked_host`, and
+  every hop's addresses are checked again (`blocked_address`). There is no configured
+  allowlist: the URL is what the approver saw in the snapshot (rule 4).
+- **Statuses.** A final status outside 200–299 is `error: "http_error"` (body not read,
+  `checks.status` false). A 2xx status other than the expected one has `error: null` and
+  `checks.status` false. Both are `unknown`. Before a final response every check is null.
+- One bounded read for both verifiers: `boundedGet` (`apps/worker/src/verify/bounded.ts`),
+  moved out of `public_url` unchanged; `public_url` keeps its evidence and its tests.
+- The verify job of a `generic` action reads the type, the stored plan and the snapshot of
+  its own action under its org, resolves the adapter in the registry and runs the adapter's
+  `verification_plan` for that snapshot. It records nothing (`skipped`, verification stays
+  `NOT_CHECKED`) when the plan is empty or is not exactly `actions.planned_checks`. A planned
+  check this worker cannot run is stored as `unknown` with `error: "unsupported_check"`.
+- `conclude` (`packages/db/src/verify/record.ts`) takes the plan: the stored one, or the two
+  WordPress checks for a `cms_post` action that stores none (0034). The database rule of §5a
+  decides again from the stored rows.
+- Second part, with its migration: `observe_result` of `http.request`, the `reconcile` job of a
+  delegated `UNKNOWN` action, and `UNKNOWN → SUCCEEDED` (source `reconcile`) bound to a stored
+  observation row (`docs/lev-012/spec.md` §9.1). Until then `capabilities.observe` stays
+  false.
+
 Tests (A4.3; worker tests with a local HTTPS fixture, two tenants): each result of the list
 above; a redirect to a private address refused with no request sent to it; a body one byte
 above the cap → `unknown`, never `fail`; no `Authorization` or `Cookie` header ever sent; the
