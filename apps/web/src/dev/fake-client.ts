@@ -121,6 +121,22 @@ export function createFakeClient(): ApiClient {
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
+    [
+      "GET",
+      /^\/v1\/budget$/,
+      () =>
+        Promise.resolve({
+          budget_id: "00000000-0000-4000-8000-0000000000b1",
+          currency: "USD",
+          period: { start: "2026-12-01T00:00:00Z", end: "2027-01-01T00:00:00Z" },
+          limit_micros: "50000000",
+          spent_micros: "1234567",
+          held_micros: "250000",
+          available_micros: "48515433",
+          blocked: false,
+          blocked_reason: null,
+        }),
+    ],
     ["GET", /^\/v1\/policy$/, () => Promise.resolve(policy)],
     [
       "POST",

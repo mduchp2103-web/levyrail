@@ -1,0 +1,131 @@
+import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { isDefiniteRefusal } from "./api.js";
+import type { BudgetApi, BudgetStatus } from "./budget.js";
+import { formatMicros } from "./money.js";
+
+type State =
+  | { readonly kind: "loading" | "failed" | "missing" | "needs_currency" }
+  | { readonly kind: "ready"; readonly budget: BudgetStatus };
+
+/** An ISO 4217-style code as the API sends it; anything else is not sent as a currency. */
+const CURRENCY = /^[A-Z]{3,10}$/;
+
+/**
+ * What is left of the budget of this workspace (api-spec §4.4, ADR-007 §2.7). Amounts are exact
+ * integer micro-units turned into text (hard rule 1), never a `number`. "Spent" is what has been
+ * metered; "held" is what actions still in flight have reserved. A held amount is not spent and is
+ * not zero either, so each has its own line (hard rule 7). Only "available" can be below zero.
+ */
+export function Budget({ api }: { api: BudgetApi }) {
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [currency, setCurrency] = useState("");
+  const latest = useRef(0);
+
+  const read = useCallback(
+    (code?: string) => {
+      const mine = ++latest.current;
+      setState({ kind: "loading" }); // no figures of an earlier read while this one is in flight
+      return api.getBudget(code).then(
+        (budget) => {
+          if (mine === latest.current) setState({ kind: "ready", budget });
+        },
+        (err: unknown) => {
+          if (mine !== latest.current) return;
+          if (isDefiniteRefusal(err) && err.problem.code === "not_found")
+            setState({ kind: "missing" });
+          else if (isDefiniteRefusal(err) && err.problem.code === "validation_failed")
+            setState({ kind: "needs_currency" });
+          else setState({ kind: "failed" });
+        },
+      );
+    },
+    [api],
+  );
+  useEffect(() => {
+    void read();
+  }, [read]);
+
+  function choose(e: SyntheticEvent) {
+    e.preventDefault();
+    void read(currency.trim().toUpperCase());
+  }
+
+  return (
+    <section>
+      <h1>Budget</h1>
+      {state.kind === "loading" && <p role="status">Loading the budget…</p>}
+      {state.kind === "failed" && (
+        <p role="alert">
+          Could not read the budget, so nothing is known about what is left.{" "}
+          <button type="button" onClick={() => void read()}>
+            Try again
+          </button>
+        </p>
+      )}
+      {state.kind === "missing" && <p>No budget found for this workspace in this currency.</p>}
+      {state.kind === "needs_currency" && (
+        <form onSubmit={choose}>
+          <p>This workspace has more than one budget. Choose the currency to read.</p>
+          <label>
+            Currency
+            <input
+              value={currency}
+              required
+              onChange={(e) => {
+                setCurrency(e.target.value);
+              }}
+            />
+          </label>
+          <button type="submit" disabled={!CURRENCY.test(currency.trim().toUpperCase())}>
+            Show this budget
+          </button>
+        </form>
+      )}
+      {state.kind === "ready" && <Figures budget={state.budget} />}
+    </section>
+  );
+}
+
+function Figures({ budget }: { budget: BudgetStatus }) {
+  const amounts = [
+    ["Limit", budget.limit_micros],
+    ["Spent (metered so far)", budget.spent_micros],
+    ["Held (reserved by actions in flight, not spent)", budget.held_micros],
+    ["Available", budget.available_micros],
+  ] as const;
+  const over = /^-/.test(budget.available_micros);
+  return (
+    <>
+      {budget.blocked && (
+        <p role="alert">
+          New proposals are refused for this budget
+          {budget.blocked_reason === null ? "." : `: ${budget.blocked_reason}.`}
+        </p>
+      )}
+      <p>
+        Period {budget.period.start} to {budget.period.end} (UTC), currency {budget.currency}.
+      </p>
+      <dl data-testid="budget">
+        {amounts.map(([label, micros]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {formatMicros(micros) ?? "not a valid amount"} {budget.currency}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {over && (
+        <p role="alert">
+          The budget is overdrawn: a reported cost went past the limit. Nothing new is accepted
+          until the period ends or the limit is raised.
+        </p>
+      )}
+      <p>
+        A cost that is still pending is not zero: it stays in the held line until it is reported.
+        Held and spent are rounded up and available is rounded down, so this page never shows more
+        than is left.
+      </p>
+    </>
+  );
+}

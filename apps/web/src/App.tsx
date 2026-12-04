@@ -14,6 +14,8 @@ import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { Link, navigate, usePath } from "./router.js";
 import { SignIn } from "./SignIn.js";
+import { Budget } from "./Budget.js";
+import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
 
@@ -81,6 +83,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createLevyrailApi(api),
       ...planned,
       ...createAccountApi(api),
+      ...createBudgetApi(api),
       ...createPolicyApi(api),
     }),
     [api, planned],
@@ -261,7 +264,7 @@ export function App({ client, humanCheck }: AppProps) {
         <nav>
           <Link to="/start">Get started</Link> <Link to="/">Approvals</Link>{" "}
           <Link to="/keys">API keys</Link> <Link to="/usage">Usage and kill switch</Link>{" "}
-          <Link to="/policy">Policy</Link>
+          <Link to="/budget">Budget</Link> <Link to="/policy">Policy</Link>
         </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
@@ -280,7 +283,7 @@ export function App({ client, humanCheck }: AppProps) {
 /** More screens arrive in the next PRs (onboarding, keys, usage). */
 function route(
   path: string,
-  api: LevyrailApi & PlannedApi & AccountApi & PolicyApi & PolicyPublishApi,
+  api: LevyrailApi & PlannedApi & AccountApi & BudgetApi & PolicyApi & PolicyPublishApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/start")
@@ -288,6 +291,7 @@ function route(
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
   if (path === "/usage") return <UsageAndSwitch api={api} />;
+  if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
