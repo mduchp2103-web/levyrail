@@ -1,0 +1,191 @@
+# LEV-010 spec: erasing a customer's data on request
+
+Status: DRAFT for C1 (database) and C4 (review). Nothing is built until this is agreed (hard rule 8).
+Owner: C2. Needs from C1: the database function of §5 and its migration. Needs from the founder: the
+three decisions in §9. Not legal advice; the legal text is the founder's (see `docs/lev-010/*-draft.md`).
+
+## 1. What this is
+
+BETA_SCOPE (LEV-010) promises an operator script that deletes **one customer's** data when the
+customer asks by e-mail, before the debut (~29 Jan). The script must:
+
+1. delete that customer's data and nobody else's (two-tenant test);
+2. leave no personal data behind, in the live database;
+3. keep the append-only ledgers consistent (crypto-shredding or an equivalent where needed);
+4. log who ran it and when.
+
+It is an **operator** script run by the founder (or an operator he names) on his own machine, with
+the same shape as `infra/ops/account-lock.sh` (ADR-005 §2.4): a shell wrapper over one
+`SECURITY DEFINER` database function, a `--dry-run` default, no secret on the command line.
+No public route, no self-service button in the beta.
+
+## 2. Who asks, and what "one customer" means
+
+- The request arrives by e-mail from the address of a **person** (`people.email`). The operator checks
+  that the request really comes from that address by sending a reply to it and asking for a
+  confirming answer (the identity check is the operator's, written in the runbook, not in code).
+- In the beta a person has exactly one `users` row in exactly one client org, under one account
+  org (ADR-005 §2.2). The unit of erasure is therefore the **account**: the person, the account org,
+  its child client org(s) and everything with their `org_id`.
+- A person who asks to delete only some data (for example one action) is not served by this script;
+  the operator answers by hand and opens an issue. Rights to **access**, **rectification** and
+  **export** are out of scope here (the customer reads and exports through the API and the receipt).
+
+Roles (docs/lev-010/roles.md): for the customer's own content (action proposals, approval reasons,
+notes) Levyrail is the **processor** and erases on the customer's instruction; for the account
+(e-mail, sign-in times) Levyrail is the **controller**. One script, one request, covers both.
+
+## 3. Data classes and what erasure does to each
+
+| Class                                      | Tables (columns)                                                                                                                                                      | Erasure                                                                                                                                                                                               |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity                                   | `people.email`, `users.display_name`, `organizations.name` (account org: "`<local part>`'s account")                                                                  | **Overwritten** with tombstones: `people.email` = `erased+<person id>@erased.invalid`, `deleted_at` = now; names = `Erased account`. Mutable rows, so a plain UPDATE inside the function.             |
+| Sign-in material                           | `magic_link_tokens` (email, hashes), `sessions` (hashes, IP HMAC)                                                                                                     | **Deleted** (rows for this e-mail and person).                                                                                                                                                        |
+| Credentials                                | `api_keys` (prefix, hash), agent keys                                                                                                                                 | **Revoked** through the existing revoke path (appends `api_key_events`); the hash stays because it identifies no one once the person is tombstoned.                                                   |
+| Account state                              | the account lock (`lock_account()`, migration 0042; a kill-switch row, ADR-005 §2.4)                                                                                  | The account is **locked** first (no new session, key or action while erasing) and **stays locked**.                                                                                                   |
+| Tenant content in append-only tables       | `action_snapshots.content`, `action_events.reason/data`, `cost_events.reason/data`, `verification_results.evidence`, `execution_reports`, kill-switch `reason`, notes | **Redacted** by the function of §5 (see §4): the content is replaced by a fixed tombstone, the **hash column and the ids stay**.                                                                      |
+| Mutable tenant content                     | `policies.document`, `idempotency_keys.response_body`, `outbox_events.event`, drafts/sites if present                                                                 | **Deleted or tombstoned** the same way (not append-only, so a normal UPDATE/DELETE inside the function).                                                                                              |
+| Counters and technical rows with no person | `rate_limit_buckets` (HMAC), `org_daily_usage`, `budgets`, `cost_*` amounts                                                                                           | **Kept** (amounts and ids only; the HMAC key is secret, and buckets expire in 1 day). Budget and cost **amounts** are not personal data and keep the ledger consistent.                               |
+| Auth log                                   | `auth_events` (kind, user id, key id, time)                                                                                                                           | **Kept**: opaque ids only (ADR-005 §2.8); the user id points at a tombstoned row.                                                                                                                     |
+| Erasure record                             | new `erasure_requests` (§5)                                                                                                                                           | **Kept** (accountability, GDPR Art. 5(2)): request id, person id (not the e-mail), org ids, who ran it, when, reason, per-class counts, the SHA-256 of the e-mail address as received (for matching). |
+| Backups and logs                           | managed backups (LEV-009), application logs                                                                                                                           | Not touched by the script. Rule in §7.                                                                                                                                                                |
+
+Third parties: content may name other people (the customer's own users, a counterparty in an
+`http.request` body). Redaction of the whole org content (§4) removes it; there is no per-person
+search inside content, and the script never reads content to decide.
+
+## 4. Why redaction, not encryption, in the beta
+
+The decision of 18/11/2026 (`docs/decisions/2026-11-18-du-lieu-ca-nhan.md`) makes new personal data
+live in the encrypted store `pii_values` and be erased by destroying the data key. That store exists
+(migration 0010, `shred_pii_subject()`), but nothing in the **action** tables uses it: snapshots,
+events and notes hold customer content directly, because the customer decides what goes in an
+action (ADR-001/ADR-007). Moving every free-text column into per-org encrypted values is a change of
+the proposal, snapshot and receipt contracts and is **not** a beta task.
+
+What the beta keeps consistent is the part a verifier or auditor actually relies on:
+
+- `action_snapshots.hash` and `approvals.snapshot_hash` are **stored columns**. Redacting `content`
+  does not change them, and the approval row still names the hash that was approved (hard rule 4).
+  After redaction the hash can no longer be recomputed from content; the receipt must say so.
+- The state of an action (`actions.status`, the event sequence `seq`, from/to status, actor kind
+  and id, times, cost amounts) is **not** content and stays: the receipt can still show that an
+  action existed, was approved by an opaque approver, ran, was verified and cost X.
+- Events keep their shape; only the free-text `reason` and the `data` object are replaced by
+  `{"erased":true}` / the text `erased`.
+
+The function must therefore: bypass the append-only trigger **only** for these named columns, only
+for rows of the org being erased, only inside its own transaction (a transaction-local setting the
+trigger checks, set by the function and nobody else; the runtime role cannot execute it), and write
+one `erasure_requests` row in the same transaction (hard rule 3). Everything else stays
+append-only.
+
+**Alternative the founder may prefer** (decision D1 in §9): encrypt content per org from now on
+(envelope key per org, destroyed on erasure). It gives real "unreadable but present" semantics and
+no trigger bypass, but needs an ADR (it changes what a snapshot and a receipt carry), a migration for
+every content column and a change in the propose, receipt and worker paths. It does not fit before
+29 Jan with the debut work (T2 staging 7/12, e2e 18–21/12). Recommended: redaction now, record the
+decision in an ADR note, revisit after the debut.
+
+## 5. The database function (C1)
+
+`erase_account(p_person_id uuid, p_requested_by text, p_reason text, p_dry_run boolean default true)
+RETURNS TABLE (class text, rows bigint)`. `SECURITY DEFINER`, `SET search_path = pg_catalog, public`,
+owner = the migration role, no `GRANT EXECUTE` to anyone: only the database owner runs it, as with
+`lock_account()` (migration 0042) and `infra/ops/account-lock.sh` (no runtime role). `p_requested_by` and `p_reason` are free text of at most 200 characters, validated like the
+lock reason (printable, no controls, no bidi, no tag characters).
+
+Steps, in one transaction (`READ COMMITTED`, `lock_timeout 20s`), all or nothing:
+
+1. Resolve the person; unknown person → raise `no_such_person` (the script prints a generic
+   error, never the e-mail). Already erased (`deleted_at` not null) → return the stored counts
+   (idempotent, no new row).
+2. `FOR UPDATE` the person row, the account org, and the child orgs (fixed order: people, then orgs
+   by id) so no concurrent propose or session can start; lock the account (§2.4 function).
+3. Dry run: count only and **roll back**. The counts go to the operator, nothing is written.
+4. Real run: classes of §3 in this order: revoke keys and sessions → delete sign-in rows → redact
+   append-only content (guarded bypass) → tombstone mutable content → tombstone identity → insert
+   `erasure_requests` (one row per request, append-only, RLS: not readable by a tenant).
+5. Return the counts per class.
+
+New table `erasure_requests` (id, `person_id`, `org_ids uuid[]`, `email_sha256` of the normalised
+address, `requested_by`, `reason`, `counts jsonb`, `dry_run=false` only, `created_at`). No tenant
+role has any grant. Forward-only migration (C1's), with a `need-migration` issue holding the exact
+columns once this spec is agreed.
+
+**Fail closed:** any table with an `org_id` column that the function does not list is a bug. A test
+(§8, item 6) walks `information_schema.columns` for `org_id` and fails when a new table is neither
+in the function's class list nor in an explicit allow-list ("kept: no personal data"), so a later
+migration cannot silently add a table the erasure forgets.
+
+## 6. The operator script (C2)
+
+`infra/ops/erase-account.sh`, modelled on `infra/ops/account-lock.sh` (URL parsing, no echo of a bad
+URL, `psql --no-password`, `ON_ERROR_STOP`):
+
+```
+infra/ops/erase-account.sh --person <uuid>  --by "<operator>" --reason "<text>"            # dry run
+infra/ops/erase-account.sh --person <uuid>  --by "<operator>" --reason "<text>" --execute  # real
+```
+
+- Input is the **person id**, never the e-mail on the command line (shell history). A helper
+  `--find-email <address>` prints the matching person id and the org ids and nothing else.
+- `MIGRATION_DATABASE_URL` (the owner's URL), the same operator URL and the same accepted form as `account-lock.sh`; a bad or missing URL exits
+  2 without echoing it.
+- `--execute` is required for any write; without it the script prints the per-class counts and
+  "dry run: nothing changed". With it, the script prints the counts and the `erasure_requests` id.
+- The runbook (`docs/runbook/`) gets the full procedure: verify the e-mail, take a **backup note**
+  (§7), run the dry run, read the counts to the founder, run `--execute`, answer the customer within
+  one month (GDPR Art. 12(3)), file the request id.
+
+## 7. Backups, logs and restore
+
+- Application logs hold no content and no e-mail (ADR-005 §2.8); the sink and retention are LEV-009.
+- Managed-database backups cannot be edited. Rule: a backup expires after **30 days**
+  (to be confirmed with the hosting choice in LEV-009); after any **restore**, the operator re-applies
+  every `erasure_requests` row made after the backup's time **before** the service is opened again
+  (the table survives in the restored database only if it was in the backup, so the runbook keeps a
+  copy of `person_id` + date in the founder's request log outside the database).
+- The privacy text must say backups expire within that window (founder text, not ours).
+
+## 8. Tests (written before the code; red first)
+
+All on PGlite or PG17 as `infra/test/*.pg.test.ts` already do, with **two orgs, two sites, two
+persons**:
+
+1. Dry run: counts equal the real run's counts; nothing changed (compare a full-table checksum
+   before and after).
+2. Execute on tenant A: A's e-mail, display name and org name appear **nowhere** in a text dump of
+   every table (`pg_dump --data-only | grep`), keys and sessions are dead, the account is locked,
+   an `erasure_requests` row exists, `auth_events` and the cost amounts are unchanged.
+3. Tenant B is bit-for-bit unchanged (checksum per table filtered by `org_id`), and B can still
+   propose, approve and read its receipt.
+4. Ledger consistency: for A's actions `approvals.snapshot_hash` equals `action_snapshots.hash`,
+   `seq` is gap-free, cost amounts are identical, the receipt reads and shows "content erased", and
+   the event append-only trigger still blocks an UPDATE from any role after the function ran.
+5. Idempotent: a second run returns the stored counts and writes no second row; a concurrent
+   propose by A during the run is serialized (the org lock), not lost.
+6. Completeness guard: every table with `org_id` is classified (§5, fail closed).
+7. Script: bad URL exits 2 without echoing it; no `--execute` writes nothing; `--find-email` prints
+   only ids; the password never appears in the process arguments.
+8. Authorization: no runtime role (`levyrail_app`, `levyrail_auth`, the worker role) can execute
+   `erase_account`; the guarded bypass setting has no effect outside the function.
+
+## 9. Decisions needed
+
+- **D1 (founder, with C1/C4):** redaction now with a documented bypass (§4, recommended) or
+  per-org encryption (needs an ADR and more time). Hard rule 3 says events are append-only; the
+  bypass is a controlled exception that needs a founder decision, not just a review.
+- **D2 (founder):** the identity check and the answer deadline in the runbook (§6) and the backup
+  window of §7. These are legal commitments that appear in his text.
+- **D3 (C1):** whether any trigger or verifier recomputes `action_snapshots.hash` from content
+  (then redaction breaks it and we need an `erased_at` column the verifier respects), and whether
+  the function lives in `packages/db/**` (C1's area: yes) with C2 writing the script and the
+  tests of items 6–8.
+
+## 10. Out of scope
+
+Export of a customer's data (access right), per-record deletion, deletion at Anthropic or at the
+customer's WordPress site (the customer revokes there; docs/lev-010/data-inventory.md), billing
+records (LEV-011, not built), the Terms and Privacy pages (founder's text, a separate web PR once
+he sends it).
