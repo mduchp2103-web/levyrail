@@ -21,11 +21,14 @@ export async function delegatedWorld(
   f: F,
   sides: readonly Side[] = ["A", "B"],
   limit = 10_000_000n,
+  policy = true,
 ) {
   f.setNow(new Date());
   for (const side of sides) {
     const t = tenantOf(f, side);
     await f.pg.admin.insert(budgets).values({ orgId: t.org, currency: "USD", limitMicros: limit });
+    // Without a policy the default is REQUIRE_APPROVAL (ADR-008 §5.1).
+    if (!policy) continue;
     await withOrg(f.pg.app, t.org, (tx) =>
       insertPolicyVersion(tx, {
         orgId: t.org,
