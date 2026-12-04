@@ -2,7 +2,6 @@
 // on the critical API fixture: a budget and an ALLOW policy per tenant, propose, token, report.
 import { budgets, insertPolicyVersion, withOrg } from "@levyrail/db";
 import { expect } from "vitest";
-import { at } from "../adversarial/fixture.js";
 import { json, type useApiFixture } from "./api-fixture.js";
 
 export type F = ReturnType<ReturnType<typeof useApiFixture>>;
@@ -11,8 +10,13 @@ export type Side = "A" | "B";
 const tenantOf = (f: F, side: Side) => (side === "A" ? f.A : f.B);
 export const agentKey = (f: F, side: Side) => (side === "A" ? f.keys.agentA : f.keys.agentB);
 
-/** A USD budget and a policy that lets `custom.*` through without approval. */
+/**
+ * A USD budget and a policy that lets `custom.*` through without approval. The database judges a
+ * delegated action's expiry and its token's on its own clock, so the app's clock is the real one
+ * here (a fixed date would turn every case red once real time passes it).
+ */
 export async function delegatedWorld(f: F, sides: readonly Side[] = ["A", "B"]) {
+  f.setNow(new Date());
   for (const side of sides) {
     const t = tenantOf(f, side);
     await f.pg.admin
@@ -42,7 +46,7 @@ export async function proposeDelegated(f: F, side: Side, idem: string) {
       type: "custom.send_note",
       payload: { text: idem },
       estimate: { amount_micros: "250000", currency: "USD" },
-      expires_at: at(3600).toISOString(),
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
     },
     idem,
   );

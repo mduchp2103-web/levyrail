@@ -121,14 +121,14 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     );
   const reportsOf = async (f: F, id: string) =>
     (await f.pg.admin.select().from(executionReports)).filter((r) => r.actionId === id);
-  /** Runs the action's token_expiry job as a worker would (claim, then the database's verdict). */
-  const expireToken = async (f: F, id: string) => {
-    const job = (await claimJobs(f.pg.app, new Date(), 60, 10, ["token_expiry"])).find(
-      (j) => j.actionId === id,
-    );
-    // A report finishes the job in its own transaction: then there is nothing left to run.
-    if (job === undefined) return "no_job";
-    return withOrg(f.pg.app, job.orgId, (tx) => runTokenExpiry(tx, job, new Date()));
+  /** Claims every due token_expiry job once, as a worker would; `run` gives the database's verdict. */
+  const claimExpiries = async (f: F) => {
+    const claimed = await claimJobs(f.pg.app, new Date(), 60, 10, ["token_expiry"]);
+    return (id: string) => {
+      const job = claimed.find((j) => j.actionId === id);
+      if (job === undefined) throw new Error("no due token_expiry job claimed for this action");
+      return withOrg(f.pg.app, job.orgId, (tx) => runTokenExpiry(tx, job, new Date()));
+    };
   };
 
   it("§5.1 a token used twice: same key and body → stored answer; another key → 409; same key, other body → 409", async () => {
@@ -175,6 +175,7 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     expect(await tokensOf(f, id)).toHaveLength(1);
     expect((await executionEvents(f, id)).map((e) => e.toStatus)).toEqual(["DISPATCHING"]);
     const [op] = (await f.pg.admin.select().from(modelOperations)).filter((o) => o.actionId === id);
+    expect(op).toBeDefined();
     const pending = (await f.pg.admin.select().from(costEvents)).filter(
       (e) => e.operationId === op?.id && e.toStatus === "PENDING",
     );
@@ -187,6 +188,7 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     const f = get();
     await delegatedWorld(f);
     const id = await proposeDelegated(f, "A", "p1");
+    const b = await withToken(f, "B", "p1");
     const first = await requestToken(f, "A", id, "t1");
     expect(first.status).toBe(201);
     const token = ((await json(first)) as { execution_token: string }).execution_token;
@@ -198,11 +200,20 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     const rows = await tokensOf(f, id);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.tokenHash).toBe(createHash("sha256").update(token).digest("hex"));
-    // The token string itself is nowhere in the database.
-    const dump = await f.pg.admin.execute(
-      sql`select count(*)::int as n from execution_tokens t where t::text like ${`%${token.split(".").at(-1) ?? token}%`}`,
-    );
-    expect((dump as { rows: { n: number }[] }).rows[0]?.n).toBe(0);
+    // Neither token string, nor its MAC, is in any row of any table of the schema.
+    const tables = (await f.pg.admin.execute(
+      sql`select tablename from pg_tables where schemaname = 'public'`,
+    )) as { rows: { tablename: string }[] };
+    expect(tables.rows.length).toBeGreaterThan(10);
+    for (const secret of [token, b.token].map((t) => t.split(".").at(-1) ?? t)) {
+      for (const { tablename } of tables.rows) {
+        const hit = (await f.pg.admin.execute(
+          sql`select count(*)::int as n from ${sql.identifier(tablename)} t where t::text like ${`%${secret}%`}`,
+        )) as { rows: { n: number }[] };
+        expect(hit.rows[0]?.n, tablename).toBe(0);
+      }
+    }
+    expect(await tokensOf(f, b.id)).toHaveLength(1);
   });
 
   it("§5.5 token expired with no report → UNKNOWN; no path issues a second token, also not after FAILED", async () => {
@@ -211,15 +222,22 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     const a = await withToken(f, "A", "p1", 1);
     const b = await withToken(f, "B", "p1");
     await wait(2200);
-    expect(await expireToken(f, a.id)).toBe("expired");
+    const run = await claimExpiries(f);
+    expect(await run(a.id)).toBe("expired");
     expect(await statusOf(f, a.id)).toBe("UNKNOWN");
-    for (const idem of ["tok-p1", "again"]) {
-      const r = await requestToken(f, "A", a.id, idem);
-      expect([200, 409]).toContain(r.status);
-      if (r.status === 200)
-        // The replay of the first key is the first token, never a new one.
-        expect(((await json(r)) as { execution_token: string }).execution_token).toBe(a.token);
-    }
+    expect((await executionEvents(f, a.id)).at(-1)).toMatchObject({
+      fromStatus: "DISPATCHING",
+      toStatus: "UNKNOWN",
+      reason: "token_expired",
+    });
+    // The replay of the first key is the first token, never a new one; another key is refused.
+    const replay = await requestToken(f, "A", a.id, "tok-p1");
+    expect(replay.status).toBe(200);
+    expect(((await json(replay)) as { execution_token: string }).execution_token).toBe(a.token);
+    const code = async (r: Response) => ((await json(r)) as { code: string }).code;
+    const again = await requestToken(f, "A", a.id, "again");
+    expect(again.status).toBe(409);
+    expect(await code(again)).toBe("token_already_issued");
     const settled = await f.post(`/v1/actions/${a.id}/resolution`, f.keys.humanA, {
       resolution: "confirmed_not_written",
       note: "the provider console shows no send",
@@ -228,6 +246,7 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     expect(await statusOf(f, a.id)).toBe("FAILED");
     const afterFailed = await requestToken(f, "A", a.id, "after-failed");
     expect(afterFailed.status).toBe(409);
+    expect(await code(afterFailed)).toBe("token_already_issued");
     expect(await tokensOf(f, a.id)).toHaveLength(1);
     expect(await statusOf(f, b.id)).toBe("DISPATCHING");
   });
@@ -235,31 +254,44 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
   it("§5.6 a late report is stored but leaves execution UNKNOWN: it never re-opens the action", async () => {
     const f = get();
     await delegatedWorld(f);
-    // After the expiry job: UNKNOWN stays UNKNOWN.
+    // a: the expiry job runs first, then the report. c: the report comes first (late by the
+    // database clock), then its already claimed expiry job runs and must do nothing.
     const a = await withToken(f, "A", "p1", 1);
-    // Before the expiry job ran: late by the database clock, so UNKNOWN; the job then does nothing.
     const c = await withToken(f, "A", "p2", 1);
+    const b = await withToken(f, "B", "p1");
     await wait(2200);
-    expect(await expireToken(f, a.id)).toBe("expired");
+    const run = await claimExpiries(f);
+    expect(await run(a.id)).toBe("expired");
     for (const x of [a, c]) {
       const r = await report(f, "A", x.id, succeeded(x.token, x === a ? 1 : 2), "r1");
       expect(r.status).toBe(201);
-      expect(await json(r)).toMatchObject({ execution_status: "UNKNOWN", late: true });
+      expect(await json(r)).toMatchObject({
+        execution_status: "UNKNOWN",
+        evidence_level: "self_reported",
+        late: true,
+      });
       expect(await statusOf(f, x.id)).toBe("UNKNOWN");
       expect(await reportsOf(f, x.id)).toHaveLength(1);
     }
-    expect(["no_job", "noop"]).toContain(await expireToken(f, c.id));
-    expect(await statusOf(f, c.id)).toBe("UNKNOWN");
-    expect((await executionEvents(f, c.id)).map((e) => e.toStatus)).toEqual([
-      "DISPATCHING",
-      "UNKNOWN",
-    ]);
+    expect(await run(c.id)).toBe("noop");
+    for (const x of [a, c]) {
+      expect(await statusOf(f, x.id)).toBe("UNKNOWN");
+      expect((await executionEvents(f, x.id)).map((e) => e.toStatus)).toEqual([
+        "DISPATCHING",
+        "UNKNOWN",
+      ]);
+    }
+    // The late reports' cost is still recorded, once per provider request id.
+    expect(await f.pg.admin.select().from(usageRecords)).toHaveLength(2);
+    expect(await statusOf(f, b.id)).toBe("DISPATCHING");
+    expect(await reportsOf(f, b.id)).toHaveLength(0);
   });
 
   it("§5.7 two identical reports at the same time → one report row, one execution event", async () => {
     const f = get();
     await delegatedWorld(f);
     const a = await withToken(f, "A", "p1");
+    const b = await withToken(f, "B", "p1");
     const replies = await Promise.all(
       Array.from({ length: 8 }, () => report(f, "A", a.id, succeeded(a.token), "r1")),
     );
@@ -270,29 +302,44 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
       "DISPATCHING",
       "SUCCEEDED",
     ]);
-    expect(await f.pg.admin.select().from(usageRecords)).toHaveLength(1);
+    const [op] = (await f.pg.admin.select().from(modelOperations)).filter(
+      (o) => o.actionId === a.id,
+    );
+    expect(op).toBeDefined();
+    const usage = await f.pg.admin.select().from(usageRecords);
+    expect(usage.map((u) => u.operationId)).toEqual([op?.id]);
+    expect(await reportsOf(f, b.id)).toHaveLength(0);
+    expect(await statusOf(f, b.id)).toBe("DISPATCHING");
   });
 
   it("§5.13 a delegated action never gets a dispatch job or a publish attempt; a managed action never gets a token", async () => {
     const f = get();
     await delegatedWorld(f);
     const d = await withToken(f, "A", "p1");
+    const e = await withToken(f, "B", "p1");
     expect((await report(f, "A", d.id, succeeded(d.token), "r1")).status).toBe(201);
-    const kinds = (await f.pg.admin.select().from(jobs))
-      .filter((j) => j.actionId === d.id)
-      .map((j) => j.kind);
-    expect(kinds).not.toContain("dispatch");
-    expect(
-      (await f.pg.admin.select().from(publishAttempts)).filter((p) => p.actionId === d.id),
-    ).toEqual([]);
-    const m = await f.prepare("A");
-    expect((await f.decide(f.keys.humanA, m.action_id, m.snapshot_hash)).status).toBe(201);
-    // api-spec §4.2 names 409 action_not_executable; the route answers the generic 404 (issue
-    // #772). Either way no token: that is what this case guards.
-    const refused = await requestToken(f, "A", m.action_id, "t1");
-    expect([404, 409]).toContain(refused.status);
-    expect(await tokensOf(f, m.action_id)).toHaveLength(0);
-    expect(await statusOf(f, m.action_id)).toBe("QUEUED");
+    for (const x of [d, e]) {
+      const kinds = (await f.pg.admin.select().from(jobs))
+        .filter((j) => j.actionId === x.id)
+        .map((j) => j.kind);
+      expect(kinds).not.toContain("dispatch");
+      expect(
+        (await f.pg.admin.select().from(publishAttempts)).filter((p) => p.actionId === x.id),
+      ).toEqual([]);
+    }
+    // The managed proposals of the fixture are dated on its fixed clock (T0).
+    f.setNow(at(0));
+    for (const side of ["A", "B"] as const) {
+      const m = await f.prepare(side);
+      const human = side === "A" ? f.keys.humanA : f.keys.humanB;
+      expect((await f.decide(human, m.action_id, m.snapshot_hash)).status).toBe(201);
+      // api-spec §4.2 names 409 action_not_executable; the route answers the generic 404 (issue
+      // #772). Either way no token: that is what this case guards.
+      const refused = await requestToken(f, side, m.action_id, "t1");
+      expect([404, 409]).toContain(refused.status);
+      expect(await tokensOf(f, m.action_id)).toHaveLength(0);
+      expect(await statusOf(f, m.action_id)).toBe("QUEUED");
+    }
   });
 });
 
@@ -318,7 +365,7 @@ describePg("double execution — kill switch (ADR-008 §5.8)", () => {
         });
       },
     };
-    // The proposals expire at T0+60 s; a 10 s lease lets the job be handed out again before that.
+    // The proposals expire at T0+60 s: every dispatch below happens before that.
     let clock = at(5);
     const deps = {
       db: f.pg.app,
@@ -360,8 +407,9 @@ describePg("double execution — kill switch (ADR-008 §5.8)", () => {
     const claimed = await claimJobs(f.pg.app, clock, 10, 10, ["dispatch"]);
     const runs = new Map<string, string>();
     for (const job of claimed) runs.set(job.actionId, await runDispatch(deps, job));
+    // claim_jobs does not hand out A's dispatch while A's switch is on (ADR-008 §2.5).
+    expect(claimed.map((j) => j.actionId)).toEqual([b]);
     expect(runs.get(b)).toBe("published");
-    expect(runs.get(a)).not.toBe("published");
     expect(writes).toEqual({ A: 0, B: 1 });
     expect(await statusOf(a)).toBe("QUEUED");
     expect(await attemptsOf(a)).toHaveLength(0);
