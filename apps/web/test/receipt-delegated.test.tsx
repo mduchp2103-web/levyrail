@@ -70,17 +70,24 @@ describe("the delegated parts of a receipt", () => {
     expect(screen.getByText("Self-reported by the customer: not checked by Levyrail")).toBeTruthy();
   });
 
-  it("a late report says it settled nothing, and an expired token says it was not used", async () => {
+  it("a late report (the server marks its token redeemed) says it settled nothing", async () => {
     const section = await receiptWith({
-      token: token("expired"),
+      token: token("redeemed"),
       report: report({ late: true, ref: null }),
     });
     expect(section.getByText(/Reported by the customer/).textContent).toBe(
-      "Reported by the customer at 2026-12-05T08:05:00Z: succeeded. It arrived after the permission had ended, so it did not settle the outcome.",
+      "Reported by the customer at 2026-12-05T08:05:00Z: succeeded. It arrived after the time the permission was valid until, so it did not settle the outcome.",
     );
-    expect(section.getByText(/Permission to execute/).textContent).toContain(
-      "expired before it was used.",
-    );
+    expect(section.getByText(/Permission to execute/).textContent).toContain("used once.");
+  });
+
+  it.each([
+    ["expired", "expired before it was used."],
+    ["revoked", "revoked before it was used."],
+  ] as const)("a %s token has no report and says it was not used", async (state, said) => {
+    const section = await receiptWith({ token: token(state), report: null });
+    expect(section.getByText(/Permission to execute/).textContent).toContain(said);
+    expect(section.queryByText(/Reported by the customer/)).toBeNull();
   });
 
   it("an answer without the two fields (a managed action, the fake) shows neither line", async () => {
@@ -89,9 +96,9 @@ describe("the delegated parts of a receipt", () => {
     expect(section.queryByText(/Reported by the customer/)).toBeNull();
   });
 
-  it("an unknown token state is printed as the server sent it, never guessed", async () => {
-    const odd = { ...token("live"), state: "paused" } as unknown as ReturnType<typeof token>;
+  it("an unknown or inherited token state is printed as the server sent it, never guessed", async () => {
+    const odd = { ...token("live"), state: "constructor" } as unknown as ReturnType<typeof token>;
     const section = await receiptWith({ token: odd, report: null });
-    expect(section.getByText(/Permission to execute/).textContent).toContain("paused.");
+    expect(section.getByText(/Permission to execute/).textContent).toContain("constructor.");
   });
 });

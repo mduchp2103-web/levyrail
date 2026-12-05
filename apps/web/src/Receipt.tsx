@@ -50,7 +50,7 @@ function DelegatedParts({ execution }: { execution: object }) {
       {token != null && (
         <p>
           Permission to execute: issued at {token.issued_at}, valid until {token.expires_at},{" "}
-          {TOKEN_STATE[token.state] ?? token.state}.
+          {Object.hasOwn(TOKEN_STATE, token.state) ? TOKEN_STATE[token.state] : token.state}.
         </p>
       )}
       {report != null && (
@@ -58,7 +58,7 @@ function DelegatedParts({ execution }: { execution: object }) {
           Reported by the customer at {report.reported_at}: {report.outcome}
           {report.external_action_id !== null && `, their reference ${report.external_action_id}`}.
           {report.late &&
-            " It arrived after the permission had ended, so it did not settle the outcome."}
+            " It arrived after the time the permission was valid until, so it did not settle the outcome."}
         </p>
       )}
     </>
