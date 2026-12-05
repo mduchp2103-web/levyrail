@@ -104,3 +104,38 @@ Levyrail reads the order's refunds and shows `verified` only if the refund belon
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
 created at or after your token (by the second), and no other action already used it. The table above
 applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
+
+## `notion.update_page`
+
+```json
+{
+  "type": "notion.update_page",
+  "payload": {
+    "page_id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+    "properties": { "Status": "Done", "Count": 3, "Paid": true }
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+| Field        | Rule                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page_id`    | A lower-case UUID with hyphens (not a URL, not a path).                                                                                                  |
+| `properties` | 1 to 50 properties. Name: 1 to 100 characters. Value: a string (at most 2000 characters, may be empty), a whole number, or `true`/`false`. Nothing else. |
+| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                                                                                  |
+
+A decimal such as `12.5` goes as the string `"12.5"` and is compared as text: the payload never
+carries a float. A refused payload is `422 invalid_payload` with one of: `unknown_field`,
+`missing_field`, `invalid_page`, `invalid_properties`, `invalid_account`. The estimate is `0`:
+updating a page spends nothing of your AI budget.
+
+Levyrail reads the page with your read-only integration (a "read content" integration, never one that
+can write) and shows `verified` only if the page is the one you named, is not archived, **every
+property you named holds the kind and value you proposed**, and the page was edited at or after the
+minute your token was issued. Values that were already equal prove nothing on a page that was not
+edited since. Notion rounds the edit time to the minute, so an edit earlier in the same minute as the
+token is accepted (one stated minute of doubt); an edit in an earlier minute is a `mismatch`.
+The evidence holds the page id, the edit time, `active` or `archived`, and how many properties were
+checked: never a property name or a value. One edit verifies one action, so two actions cannot both
+claim the same edit (`object_reused`).

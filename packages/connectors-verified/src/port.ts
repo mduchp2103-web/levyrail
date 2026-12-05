@@ -61,6 +61,35 @@ export interface ShopifyRefundReadParams {
   readonly currency: string;
 }
 
+/** One property as the port normalises it: a plain kind and a decimal string, never a float. */
+export interface NotionPropertyValue {
+  readonly kind: "string" | "number" | "boolean";
+  /**
+   * `string`: the plain text (a title, rich text, select, URL, e-mail, phone or date as its text);
+   * `number`: the canonical decimal string; `boolean`: `"true"` or `"false"`.
+   */
+  readonly value: string;
+}
+
+/**
+ * A Notion page as the port normalises it: **only the properties the plan named** (the rest of the
+ * page is customer content and is never read into Levyrail), each as a kind and a string.
+ */
+export interface NotionPageObject {
+  readonly id: string;
+  /** RFC 3339; Notion rounds it to the minute. */
+  readonly last_edited_time: string;
+  readonly archived: boolean;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+export interface NotionPageReadParams {
+  readonly provider: "notion";
+  readonly page: { readonly id: string };
+  /** What the proposal says each named property must hold; the port returns only these names. */
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
 export interface StripeReadRequest {
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
@@ -73,7 +102,14 @@ export interface ShopifyReadRequest {
   readonly params: ShopifyRefundReadParams;
   readonly action_id: string;
 }
-export type ConnectorReadRequest = StripeReadRequest | ShopifyReadRequest;
+/** `GET /v1/pages/{id}` of `api.notion.com`; the answer is one page, or none when it is not found. */
+export interface NotionReadRequest {
+  readonly provider: "notion";
+  readonly operation: "page";
+  readonly params: NotionPageReadParams;
+  readonly action_id: string;
+}
+export type ConnectorReadRequest = StripeReadRequest | ShopifyReadRequest | NotionReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
   | {
@@ -95,6 +131,7 @@ export type ConnectorRead<O = StripeRefundObject> =
 export interface ConnectorPort {
   (req: StripeReadRequest): Promise<ConnectorRead>;
   (req: ShopifyReadRequest): Promise<ConnectorRead<ShopifyRefundObject>>;
+  (req: NotionReadRequest): Promise<ConnectorRead<NotionPageObject>>;
 }
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */
