@@ -61,6 +61,26 @@ export interface ShopifyRefundReadParams {
   readonly currency: string;
 }
 
+/**
+ * A Slack message as the port normalises it: the SHA-256 of its text, never the text, and no user,
+ * no attachment, no thread. `id` is `<channel>:<ts>`, unique in the workspace.
+ */
+export interface SlackMessageObject {
+  readonly id: string;
+  readonly channel: string;
+  /** 64 lower-case hex characters, computed by the port; the text is discarded there. */
+  readonly text_sha256: string;
+  /** RFC 3339 of Slack's `ts`. */
+  readonly posted_at: string;
+}
+
+export interface SlackReadParams {
+  readonly provider: "slack";
+  readonly channel: string;
+  /** The hash of the text the proposal says was posted. */
+  readonly text_sha256: string;
+}
+
 export interface StripeReadRequest {
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
@@ -73,7 +93,14 @@ export interface ShopifyReadRequest {
   readonly params: ShopifyRefundReadParams;
   readonly action_id: string;
 }
-export type ConnectorReadRequest = StripeReadRequest | ShopifyReadRequest;
+/** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
+export interface SlackReadRequest {
+  readonly provider: "slack";
+  readonly operation: "channel_history";
+  readonly params: SlackReadParams;
+  readonly action_id: string;
+}
+export type ConnectorReadRequest = StripeReadRequest | ShopifyReadRequest | SlackReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
   | {
@@ -95,6 +122,7 @@ export type ConnectorRead<O = StripeRefundObject> =
 export interface ConnectorPort {
   (req: StripeReadRequest): Promise<ConnectorRead>;
   (req: ShopifyReadRequest): Promise<ConnectorRead<ShopifyRefundObject>>;
+  (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
 }
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */

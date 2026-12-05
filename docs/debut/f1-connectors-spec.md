@@ -113,6 +113,29 @@ with the reason `reported_not_in_payment`:
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.
 
+### 4b. Gmail and Slack at the debut (D5)
+
+- **`gmail.send_message`** has no live read: no verification plan and no observe or verify
+  capability, so such an action ends `self_reported` and never `VERIFIED`. Payload limits: `to` is
+  1 to 20 plain ASCII addresses (no display name, no list separator, none twice, case-insensitive;
+  an international domain is punycode), `subject` 1 to 200 characters on one line, `body_sha256` 64
+  lower-case hex characters. It takes no `account`: there is no connector account for it yet.
+  Closed codes: `unknown_field`, `missing_field`, `invalid_to`, `invalid_subject`,
+  `invalid_body_hash`. Target `gmail.googleapis.com`.
+- **`slack.post_message`** is verified against the channel history by the port (a mock until a
+  developer account exists). The port returns each message as `{id: "<channel>:<ts>", channel,
+text_sha256, posted_at}`: it hashes the text and discards it. Checks, in order: the message is in
+  the payload's `channel` (`wrong_parent`), carries the payload's `text_sha256` (`text`), and was
+  posted at or after the second the token was issued (`object_older_than_token`; a stated one-second
+  window as for the refunds). The agent's reported `<channel>:<ts>` picks the message
+  (`matched_by: "reported"`; one not in the history ends `unknown`, `reported_not_in_channel`);
+  without one, exactly one matching message after the token passes (`matched_by: "search"`), none
+  is `unknown`, two are `ambiguous`. Payload limits: `channel` is a conversation id
+  (`C…`, `G…` or `D…`, never a name), `text_sha256` as above, `summary` 1 to 200 characters on one
+  line, optional `account`. Closed codes: `unknown_field`, `missing_field`, `invalid_channel`,
+  `invalid_text_hash`, `invalid_summary`, `invalid_account`. Target `slack.com`. The evidence holds
+  the message id and time, never the text or its hash.
+
 ## 5. Where the credential lives (needs C1's migration)
 
 New table `connector_accounts` (C1 writes the migration; RLS; same-org checks; two-tenant test):

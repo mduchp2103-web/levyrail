@@ -104,3 +104,57 @@ Levyrail reads the order's refunds and shows `verified` only if the refund belon
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
 created at or after your token (by the second), and no other action already used it. The table above
 applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
+
+## `gmail.send_message`
+
+```json
+{
+  "type": "gmail.send_message",
+  "payload": {
+    "to": ["ana@example.com"],
+    "subject": "Your invoice",
+    "body_sha256": "<sha-256 of the body, 64 lower-case hex characters>"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+Levyrail never sees the body: send its SHA-256, and the approver sees the subject and the
+recipients. `to` is 1 to 20 plain addresses (no `Name <a@b>`, no commas, none twice); `subject` is
+1 to 200 characters on one line. A refused payload is `422 invalid_payload` with one of
+`unknown_field`, `missing_field`, `invalid_to`, `invalid_subject`, `invalid_body_hash`.
+
+**At the debut a Gmail action is never `verified`.** There is no read of your mailbox: the receipt
+shows what your agent reported, as `self_reported`. Reading the sent message back comes after
+Google's review of the read scope.
+
+## `slack.post_message`
+
+```json
+{
+  "type": "slack.post_message",
+  "payload": {
+    "channel": "C0123456789",
+    "text_sha256": "<sha-256 of the message text>",
+    "summary": "Weekly report posted"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                               |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `channel`     | A Slack conversation id (`C…`, `G…`, `D…`), never a name such as `#general`.       |
+| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                          |
+| `account`     | Optional. Your connected Slack account (UUID); the only one if absent.             |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The estimate is `0`.
+
+Levyrail reads the channel's recent messages with your read-only token and shows `verified` only if
+a message in that channel carries the hash of your text and was posted at or after your token (by the
+second). The evidence holds the message id and time, never the text. Until a Slack developer account
+exists this read is served by a mock, so a Slack action in the beta shows the mock's answer.
