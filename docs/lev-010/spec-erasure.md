@@ -2,7 +2,7 @@
 
 Status: founder decisions D1, D2 and D4 recorded (§9, 5 Dec 2026). Before any code: the ADR of the
 redacted receipt (C1 writes, C4 reviews; founder, D4) and the staging check of 7 Dec (founder); also
-C1's answer to D3 (open, a requirement of this spec). Nothing is built until then (hard rule 8).
+the ADR to confirm C1's answer to D3 (§9). Nothing is built until then (hard rule 8).
 Owner: C2. Needs from C1: the database function of §5 and its migration. Not legal advice; the
 legal text is the founder's (see `docs/lev-010/*-draft.md`).
 
@@ -214,10 +214,13 @@ persons**:
   Art. 12(3)), no shorter number in public text (§6). Backups: "expire within 30 days" as in §7, the
   real number following the database plan's retention, confirmed in LEV-009 before it is written into
   the privacy text.
-- **D3 (C1): open.** Whether any trigger or verifier recomputes `action_snapshots.hash` from content
-  (then redaction breaks it and we need an `erased_at` column the verifier respects), and whether
-  the function lives in `packages/db/**` (C1's area: yes) with C2 writing the script and the
-  tests of items 6–8.
+- **D3 (C1): answered, to be confirmed in the ADR.** The question: whether any trigger or verifier
+  recomputes `action_snapshots.hash` from content (then redaction breaks it and we need an
+  `erased_at` column the verifier respects), and whether the function lives in `packages/db/**`
+  (C1's area: yes) with C2 writing the script and the tests of items 6-8. C1 reports (#278 7440898871) that only `dispatch.ts` recomputes the hash from content, that redacted content
+  makes it fail closed there, and that no trigger or verifier recomputes it. The ADR of the
+  redacted receipt (C1, reviewed by C4) states this with its evidence; this spec does not rely on
+  it before then.
 
 Order (founder, #278 7438454828): the ADR of the redacted receipt is the last of C1's items, after
 #793 and its worker tick, #789, the F3/F5 read shapes, ADR-009/LEV-020 and the VAT spec. The code of
