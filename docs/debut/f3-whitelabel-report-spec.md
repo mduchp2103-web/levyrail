@@ -1,0 +1,98 @@
+# Debut feature 3: white-label report
+
+Status: **proposal, for review and four founder questions (§8).** Owner: C2 (web, the settings
+screen, the printable page). The read behind it is C1's (database) and its route and contract are
+C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
+#278 7425398621), hard rule 8.
+
+## 1. What this is (assumption: confirm in §8, Q1)
+
+A person who runs agents for **their own client** (an agency, a freelancer) wants to hand that
+client a page that says what the agents did in a month, **under the agency's name, not
+Levyrail's**: how many actions, how many a person approved or refused, what ended well, what is
+still unknown, and what it cost. The client is not a Levyrail user and has no login.
+
+It is a **report**, not a receipt and not an invoice. It never says "compliant", "audited",
+"verified" for something Levyrail did not check, and it keeps the three evidence words of the
+receipt (self-reported, observed, verified) exactly as the receipt shows them.
+
+## 2. Content (version 1)
+
+For one org and one calendar month (UTC, chosen from a list of the last 12):
+
+1. **Header:** the agency's display name, optional logo, a title line, the period, the date
+   generated.
+2. **Totals** (per currency where money is shown): actions proposed; approved by a person; refused
+   by a person or by policy; ended `SUCCEEDED`, `FAILED`, `UNKNOWN` (as the ledger says, never
+   merged); of those that succeeded, how many have evidence level `verified`, `observed`,
+   `self_reported`.
+3. **Cost:** for the month: metered, reconciled and still pending cost, per currency, and for
+   the current month also the budget's limit, spent, held and available as `GET /v1/budget` gives
+   them. (`readBudget` reads the current month only, so a **past** month's cost comes from the
+   new report read, defined by C1 over the ledger, not from the Budget screen's read.) **Pending is never shown as 0** and an unknown cost is the word "pending".
+4. **Table of actions:** time, type, target host or site, agent name, decision, outcome, evidence
+   level, cost. The note a person typed to settle an UNKNOWN is **not** printed (it may hold
+   personal data); the word "settled by the customer, self-reported" is.
+5. **Legend:** one fixed paragraph defining the three evidence words: _verified_ = Levyrail
+   checked it with an independent read and stored the evidence; _observed_ = Levyrail saw it
+   through a read-only check; _self-reported_ = the customer said so and Levyrail did not check.
+   Under the agency's name "verified" must not read as the agency's own audit.
+6. **Footer:** the agency's own text (≤ 300 characters, plain text) and a fixed line:
+   "Generated from the action records of this account. Not an invoice or a tax document."
+   No Levyrail name or logo anywhere on the page, but the footer states the report is generated
+   from system records, so no claim is made about who produced the records.
+
+Not in version 1: several clients in one report, custom colours beyond one accent, scheduled
+e-mail, a signed PDF, a public link (public receipts are after the debut, #278 7413430256).
+
+## 3. Branding settings
+
+One row per org: `display_name` (1–80 chars), `logo_url` (https only, ≤ 500 chars, shown in an
+`<img>` that the page never fetches on the server), `accent_color` (`#rrggbb`), `footer_text`.
+Free text goes through the same checks as other customer text (NFC, no controls except LF, no
+bidi override or isolate, no tag characters; api-spec §4.7). Changing it needs a **session**, human,
+scope `policies:write`, with CSRF, not an agent key; every change appends an event. Storage is a **migration**
+(C1): C2 asks with a `need-migration` issue holding the exact columns once this spec is agreed.
+
+## 4. Where the numbers come from
+
+`GET /v1/actions` (§4.8, list) is **still `planned`**, so the report does not wait for it. Version 1
+needs one new read, `GET /v1/report?month=YYYY-MM`, which returns §2.2, §2.3 and the rows of §2.4
+already counted by the database in **one snapshot** (the `withOrgSnapshot` helper of
+`packages/db/src/tenancy.ts`, which is what the REPEATABLE READ reads use), so the page never adds
+numbers itself. A new route is an API change: it needs an amendment of `docs/api-spec-v1.md` and its
+contract, by C3, before code (hard rule 8). **A number the page computes in JavaScript
+is a bug** (hard rule 1: amounts are `bigint` strings, and counts come from the server). The
+contract of the route is C3's; the read is C1's. Until it exists the screen is built on the fake.
+
+## 5. Delivery
+
+A web page `/reports` (month picker, the branding form, a preview) and a **print stylesheet**: the
+person uses the browser's "Save as PDF" or "Print". Nothing is stored server-side besides the
+branding row; the report is regenerated on each visit (no stale numbers, nothing to delete for
+LEV-010). The page works at phone width, reads in light and dark, and has no script that loads
+anything from another origin (the logo is the one `<img>`).
+
+## 6. Tests (written first)
+
+Web (jsdom, fake API with two orgs, two logos): the preview shows org A's name and numbers and
+nothing of org B; "pending" for an unknown cost; the three evidence words stay distinct; the
+word "verified" never appears for a self-reported success; the settle note is not printed; a
+`logo_url` that is not https is refused before sending; the footer's text is escaped (a `<script>`
+in it prints as text); changing the month while a response is late shows the new month only.
+API/DB (C1, C3): a tenant reads its own month only; an agent key cannot write the branding;
+the totals equal the receipts (a property test over a seeded ledger).
+
+## 7. Open points for other owners
+
+- C1: the `GET /v1/report` read and the branding table (one migration, RLS, two-tenant test).
+- C3: contract and OpenAPI of the route; the list of §4.8 is a prerequisite only for a table that
+  pages, not for this report (the report read returns its own rows, capped at 500 with a visible
+  "more rows exist" line).
+
+## 8. Questions for the founder (short)
+
+1. Is this the right meaning: a page an agency shows **its own client**, with the agency's name?
+2. Branding: name, logo, one colour and a footer text enough for the debut?
+3. Delivery: browser "Save as PDF" enough, or must the report be sent by e-mail or a link?
+4. One org per report is fine (in the beta a person has one client org)?
