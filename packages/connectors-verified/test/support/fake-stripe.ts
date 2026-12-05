@@ -1,7 +1,7 @@
 // A fake Stripe for the verification tests (same idea as packages/wordpress-fake): an in-memory
 // list of refunds and the `connector_read` port the worker will supply, built on it. It records
 // every request it would make, so a test can prove that only reads happen.
-import type { ConnectorRead, ConnectorReadRequest, StripeRefundObject } from "../../src/index.js";
+import type { ConnectorRead, StripeReadRequest, StripeRefundObject } from "../../src/index.js";
 
 export interface FakeRefund {
   id: string;
@@ -23,7 +23,7 @@ export function fakeStripe(refunds: FakeRefund[] = []) {
   const state = { mode: "ok" as FakeMode };
   const port =
     (context: { token_issued_at: string; reported_object_id: string | null }) =>
-    (req: ConnectorReadRequest): Promise<ConnectorRead> => {
+    (req: StripeReadRequest): Promise<ConnectorRead> => {
       const q = req.params.payment;
       calls.push({ method: "GET", path: `/v1/refunds?${q.kind}=${q.id}` });
       if (state.mode === "no_credential")

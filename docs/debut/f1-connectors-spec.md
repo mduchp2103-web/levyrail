@@ -90,12 +90,19 @@ write probe is not allowed, the person confirms the capability, D2).
 
 An object that the agent names is `VERIFIED` only if **all** of these hold; otherwise the end is
 `self_reported`, reason `mismatch`, with the failing check in the evidence
-(`object_older_than_token`, `wrong_parent`, `object_reused`, `amount`, `currency`, `status`):
+(`object_older_than_token`, `wrong_parent`, `object_reused`, `amount`, `currency`, `status`).
+The evidence also says how the object was found (`matched_by`: `reported`, the id the agent gave, or
+`search`, the single matching refund after the token when none was reported: a person may have made
+it by hand), and a reported id that is not among the payment's or order's refunds ends `unknown`
+with the reason `reported_not_in_payment`:
 
 1. **Made for this action.** The object was created at or after the moment the execution token was
    issued (Stripe `created`; Shopify refund `created_at`; Notion `last_edited_time`, which Notion
    rounds to the minute, so the token time is rounded down to the minute for that provider only). An
-   earlier refund of the same payment proves nothing.
+   earlier refund of the same payment proves nothing. Providers stamp a whole second, so Stripe
+   and Shopify are compared **by the second**: a refund made earlier in the very second the token
+   was issued passes. That one-second window is stated, not hidden: a strict comparison would refuse
+   a fast, honest refund made in the same second as the token.
 2. **Belongs to the payload.** The refund is of the payload's `payment_intent` or `charge`; the
    Shopify refund is of the payload's `order_id`; the Notion page is the payload's `page_id`. The
    amount, currency and status match too (Stripe `succeeded`).

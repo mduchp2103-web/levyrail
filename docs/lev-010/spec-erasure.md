@@ -1,8 +1,10 @@
 # LEV-010 spec: erasing a customer's data on request
 
-Status: DRAFT for C1 (database) and C4 (review). Nothing is built until this is agreed (hard rule 8).
-Owner: C2. Needs from C1: the database function of §5 and its migration. Needs from the founder: the
-three decisions in §9. Not legal advice; the legal text is the founder's (see `docs/lev-010/*-draft.md`).
+Status: founder decisions D1, D2 and D4 recorded (§9, 5 Dec 2026). Before any code: the ADR of the
+redacted receipt (C1 writes, C4 reviews; founder, D4) and the staging check of 7 Dec (founder); also
+C1's answer to D3 (open, a requirement of this spec). Nothing is built until then (hard rule 8).
+Owner: C2. Needs from C1: the database function of §5 and its migration. Not legal advice; the
+legal text is the founder's (see `docs/lev-010/*-draft.md`).
 
 ## 1. What this is
 
@@ -21,9 +23,10 @@ No public route, no self-service button in the beta.
 
 ## 2. Who asks, and what "one customer" means
 
-- The request arrives by e-mail from the address of a **person** (`people.email`). The operator checks
-  that the request really comes from that address by sending a reply to it and asking for a
-  confirming answer (the identity check is the operator's, written in the runbook, not in code).
+- The request arrives by e-mail. It is accepted only from the registered address of a **person**
+  (`people.email`). A request from any other address gets a confirmation link sent to the registered
+  address and is handled only after that (founder, D2, §6). No identity document or photo is asked
+  for. The check is the operator's, written in the runbook, not in code.
 - In the beta a person has exactly one `users` row in exactly one client org, under one account
   org (ADR-005 §2.2). The unit of erasure is therefore the **account**: the person, the account org,
   its child client org(s) and everything with their `org_id`.
@@ -86,14 +89,14 @@ the trigger of **each** table in the content class with a guard that allows only
 named columns (value equals the tombstone, other columns unchanged) while the setting is on, and
 lists those tables in its header.
 
-**Alternative the founder may prefer** (decision D1 in §9): encrypt content per org from now on
+**Alternative (not chosen: the founder decided redaction, D1 in §9)**: encrypt content per org from now on
 (envelope key per org, destroyed on erasure). It gives real "unreadable but present" semantics and
 no trigger bypass, but needs an ADR (it changes what a snapshot and a receipt carry), a migration for
 every content column and a change in the propose, receipt and worker paths. It does not fit before
-29 Jan with the debut work (T2 staging 7/12, e2e 18–21/12). Recommended: redaction now. Either way the change needs an **ADR** (hard rule 8: a receipt of an
+29 Jan with the debut work (T2 staging 7/12, e2e 18–21/12). The change needs an **ADR** (hard rule 8: a receipt of an
 erased action means something new, "content erased", and a hash that can no longer be recomputed);
-ADR-005 §2.8 only covers tombstoning the person. The ADR is written by C1/C2 and agreed before the
-migration.
+ADR-005 §2.8 only covers tombstoning the person. The ADR is written by C1 and reviewed by C4 (D4, §9) before any
+code.
 
 ## 5. The database function (C1)
 
@@ -146,15 +149,21 @@ infra/ops/erase-account.sh --person <uuid>  --by "<operator>" --reason "<text>" 
   2 without echoing it.
 - `--execute` is required for any write; without it the script prints the per-class counts and
   "dry run: nothing changed". With it, the script prints the counts and the `erasure_requests` id.
-- The runbook (`docs/runbook/`) gets the full procedure: verify the e-mail, take a **backup note**
-  (§7), run the dry run, read the counts to the founder, run `--execute`, answer the customer within
-  one month (GDPR Art. 12(3)), file the request id.
+- The runbook (`docs/runbook/`) gets the full procedure: verify the requester (below), take a
+  **backup note** (§7), run the dry run, read the counts to the founder, run `--execute`, answer the
+  customer within 30 days (GDPR Art. 12(3)), file the request id.
+- **Who may ask (founder, D2):** a request is accepted only from the **registered e-mail address** of
+  the account. A request from any other address gets a confirmation link sent to the registered address;
+  it is processed only after confirmation through that link. **No identity document or photo is asked for.**
+- **Answer deadline (founder, D2):** the commitment in the public text is "within 30 days". A shorter
+  internal target is not written in any public text.
 
 ## 7. Backups, logs and restore
 
 - Application logs hold no content and no e-mail (ADR-005 §2.8); the sink and retention are LEV-009.
-- Managed-database backups cannot be edited. Rule: a backup expires after **30 days**
-  (to be confirmed with the hosting choice in LEV-009); after any **restore**, the operator re-applies
+- Managed-database backups cannot be edited. Target: a backup expires within **30 days**
+  (founder, D2). The number written in the privacy text is the real retention of the database plan,
+  confirmed in LEV-009 **before** it is written there; after any **restore**, the operator re-applies
   every `erasure_requests` row made after the backup's time **before** the service is opened again
   (the table survives in the restored database only if it was in the backup, so the runbook keeps a
   copy of `person_id` + date in the founder's request log outside the database).
@@ -183,18 +192,27 @@ persons**:
 8. Authorization: no runtime role (`levyrail_app`, `levyrail_auth`, the worker role) can execute
    `erase_account`; the guarded bypass setting has no effect outside the function.
 
-## 9. Decisions needed
+## 9. Decisions
 
-- **D1 (founder, with C1/C4):** redaction now with a documented bypass (§4, recommended) or
-  per-org encryption (needs an ADR and more time). Hard rule 3 says events are append-only; the
-  bypass is a controlled exception that needs a founder decision, not just a review.
-- **D2 (founder):** the identity check and the answer deadline in the runbook (§6) and the backup
-  window of §7. These are legal commitments that appear in his text.
-- **D4 (founder):** an ADR for the redacted-receipt meaning (see §4) is a precondition of D1 either way.
-- **D3 (C1):** whether any trigger or verifier recomputes `action_snapshots.hash` from content
+- **D1 (founder, #278 7434341810, 5 Dec 2026): decided.** Redaction with a documented exception
+  (§4), not per-org encryption now. Hard rule 3 (events append-only) gets a controlled, documented
+  exception through the guarded bypass; it needs the ADR below before any code.
+- **D4 (founder, same comment): decided.** An **ADR for the meaning of a redacted receipt** comes
+  before code. C1 writes it, C4 reviews it.
+- **D2 (founder, #278 7437157286, 5 Dec 2026): decided.** Identity: only from the registered e-mail,
+  otherwise a confirmation link to it, no document photo (§6). Deadline: "within 30 days" (GDPR
+  Art. 12(3)), no shorter number in public text (§6). Backups: "expire within 30 days" as in §7, the
+  real number following the database plan's retention, confirmed in LEV-009 before it is written into
+  the privacy text.
+- **D3 (C1): open.** Whether any trigger or verifier recomputes `action_snapshots.hash` from content
   (then redaction breaks it and we need an `erased_at` column the verifier respects), and whether
   the function lives in `packages/db/**` (C1's area: yes) with C2 writing the script and the
   tests of items 6–8.
+
+Order (founder, #278 7438454828): the ADR of the redacted receipt is the last of C1's items, after
+#793 and its worker tick, #789, the F3/F5 read shapes, ADR-009/LEV-020 and the VAT spec. The code of
+`infra/ops/erase-account.sh` waits for that ADR and for the staging check of 7 Dec (founder,
+#278 7437157286).
 
 ## 10. Out of scope
 

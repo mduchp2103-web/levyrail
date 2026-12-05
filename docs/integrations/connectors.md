@@ -46,8 +46,9 @@ a threshold on the refund amount comes with a later policy condition.
 After your agent calls Stripe it reports the refund id as `external_action_id`. Levyrail lists the
 payment's refunds with your read-only key and shows `verified` only if **all** hold: the refund
 belongs to the payment you named; it is `succeeded`; the amount and currency match; it was created
-at or after the moment your execution token was issued (an older refund of the same payment proves
-nothing); and no other action of your org was already verified by that refund.
+at or after the moment your execution token was issued, compared by the whole second as Stripe stamps
+it (an older refund of the same payment proves nothing; one made earlier in the very same second
+passes); and no other action of your org was already verified by that refund.
 
 Otherwise the action stays `self_reported` with the reason visible and is **never** `verified`:
 
@@ -56,7 +57,50 @@ Otherwise the action stays `self_reported` with the reason visible and is **neve
 | A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                       |
 | The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                    |
 | Stripe says `pending`                                      | pending, not passed                                                            |
+| The id your agent reported is not a refund of this payment | `reported_not_in_payment`; nothing is concluded                                |
 | No read-only key connected, Stripe unreachable, a cut list | `no_credential` / `provider_unavailable` / `read_failed`; nothing is concluded |
 
 A contradiction is shown plainly, never softened into a pass, and nothing is resent. The stored
 evidence is ids, statuses, amounts and times only: no card, no customer name, no message body.
+
+If your agent never reported an id (it crashed after the call), Levyrail looks for one refund of the
+payment, with the same amount and currency, made after the token: the evidence then says
+`matched_by: "search"` (a person may have made it by hand). Two such refunds are `ambiguous` and
+conclude nothing.
+
+## `shopify.refund_order`
+
+```json
+{
+  "type": "shopify.refund_order",
+  "payload": {
+    "shop": "acme-store.myshopify.com",
+    "order_id": "450789469",
+    "amount": { "amount_micros": "25500000", "currency": "EUR" },
+    "reason": "Customer returned the item"
+  },
+  "estimate": { "amount_micros": "0", "currency": "EUR" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+| Field      | Rule                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| `shop`     | Exactly `<name>.myshopify.com` (lower case, no scheme, port or path). Must be your connected shop. |
+| `order_id` | Plain digits, no leading zero.                                                                     |
+| `amount`   | As for Stripe: a whole minor unit of the currency, never rounded.                                  |
+| `reason`   | Readable text, 1 to 200 characters, no control character.                                          |
+| `account`  | Optional. Your connected Shopify account (UUID); the only one if absent.                           |
+
+A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missing_field`,
+`invalid_shop`, `invalid_order`, `invalid_amount`, `invalid_currency`, `invalid_reason`,
+`invalid_account`. The estimate is `0`, as for Stripe.
+
+**Your read-only token only ever goes to the shop you connected.** The host is taken from your
+connected account, never from the payload: a `shop` that is not your account's is refused at
+propose (`422`, code `account_mismatch`) and again when the read is made, and then nothing is sent.
+
+Levyrail reads the order's refunds and shows `verified` only if the refund belongs to that order,
+every refund transaction succeeded, the transactions add up to the amount and currency, and it was
+created at or after your token (by the second), and no other action already used it. The table above
+applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
