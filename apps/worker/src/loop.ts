@@ -1,8 +1,10 @@
 import {
+  type AnomalyScan,
   type AuthHousekeepingCounts,
   type Db,
   authHousekeeping,
   claimJobs,
+  scanAnomalies,
   workerHeartbeat,
 } from "@levyrail/db";
 import { sql } from "drizzle-orm";
@@ -45,6 +47,22 @@ export async function sweepAuth(db: Db, timeoutMs: number): Promise<AuthHousekee
   });
 }
 
+/** The anomaly rules are evaluated at start-up and then at most once per this interval (LEV-019 §6). */
+export const ANOMALY_SCAN_EVERY_MS = 60_000;
+/** The database ends one scan after this long, which gives its connection back. */
+export const ANOMALY_SCAN_STATEMENT_MS = 30_000;
+
+/** The anomaly scan (docs/debut/f4-anomaly-kill-switch-spec.md §6, migration 0058). */
+export interface AnomalyScanSettings {
+  /** The scan itself; replaced only in tests. `timeoutMs` is the bound the database enforces. */
+  readonly run?: (db: Db, timeoutMs: number) => Promise<AnomalyScan>;
+}
+
+/** One scan in its own transaction, ended by the database after `timeoutMs`. */
+export function scanForAnomalies(db: Db, timeoutMs: number): Promise<AnomalyScan> {
+  return scanAnomalies(db, undefined, timeoutMs);
+}
+
 export interface LoopSettings {
   readonly leaseSeconds: number;
   readonly pollMs: number;
@@ -59,6 +77,11 @@ export interface LoopSettings {
    * per `HOUSEKEEPING_EVERY_MS`: one attempt per interval, whether it worked or not.
    */
   readonly housekeeping?: HousekeepingSettings;
+  /**
+   * When set, the loop evaluates the anomaly rules before its first claim and then at most once
+   * per `ANOMALY_SCAN_EVERY_MS`: one attempt per interval, whether it worked or not.
+   */
+  readonly anomaly?: AnomalyScanSettings;
 }
 
 /** Resolves after `ms`, or at once when `signal` aborts. */
@@ -79,7 +102,11 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** What went wrong, by class only: an error's message can carry a URL or a tenant's text. */
-function report(what: "claim" | "job" | "housekeeping", e: unknown, kind?: string): void {
+function report(
+  what: "claim" | "job" | "housekeeping" | "anomaly scan",
+  e: unknown,
+  kind?: string,
+): void {
   // The frames locate a programming error (a TypeError that repeats once per lease) without
   // printing any message.
   const frames = errorFrames(e);
@@ -116,7 +143,46 @@ export async function runLoop(
   let lastSweep: number | undefined;
   // True while a sweep has not settled: single flight, as for the heartbeat.
   let sweeping = false;
+  let lastScan: number | undefined;
+  // True while an anomaly scan has not settled: single flight, as for the heartbeat.
+  let scanning = false;
   while (!stopped()) {
+    const an = settings.anomaly;
+    if (an !== undefined && !scanning) {
+      const at = deps.now().getTime();
+      // One attempt per interval; a clock that stepped backwards scans again at once.
+      if (lastScan === undefined || at - lastScan >= ANOMALY_SCAN_EVERY_MS || at < lastScan) {
+        lastScan = at;
+        // Never a gate for the jobs, as the sweep below: the loop waits at most the heartbeat's
+        // bound and goes on; the database ends the scan after ANOMALY_SCAN_STATEMENT_MS. A
+        // failure is said once, by class, and the next interval tries again. The line holds
+        // counts and org ids only: never a key, an amount or a tenant's text.
+        const settled = new AbortController();
+        scanning = true;
+        const scan = (an.run ?? scanForAnomalies)(deps.db, ANOMALY_SCAN_STATEMENT_MS)
+          .then((r) => {
+            if (r.alerts > 0 || r.failedOrgs.length > 0)
+              console.log(
+                `worker anomaly scan: alerts=${String(r.alerts)} failed_orgs=${String(r.failedOrgs.length)}${r.failedOrgs.length === 0 ? "" : ` (${r.failedOrgs.join(",")})`}`,
+              );
+          })
+          .catch((e: unknown) => {
+            report("anomaly scan", e);
+          })
+          .finally(() => {
+            scanning = false;
+            settled.abort();
+          });
+        await Promise.race([
+          scan,
+          pause(
+            Math.min(settings.pollMs, HEARTBEAT_WAIT_MS),
+            AbortSignal.any([signal, settled.signal]),
+          ),
+        ]);
+        if (stopped()) break;
+      }
+    }
     const hk = settings.housekeeping;
     if (hk !== undefined && !sweeping) {
       const at = deps.now().getTime();

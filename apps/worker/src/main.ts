@@ -103,7 +103,8 @@ export async function main(
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
-      { ...config, housekeeping: {} },
+      // and so are the anomaly rules, once a minute (LEV-019 spec §6).
+      { ...config, housekeeping: {}, anomaly: {} },
       stop.signal,
     );
   } finally {
