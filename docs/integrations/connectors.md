@@ -139,3 +139,68 @@ token is accepted (one stated minute of doubt); an edit in an earlier minute is 
 The evidence holds the page id, the edit time, `active` or `archived`, and how many properties were
 checked: never a property name or a value. One edit verifies one action, so two actions cannot both
 claim the same edit (`object_reused`).
+Two honest actions on the same page within one minute therefore end `object_reused` for the second:
+send them a minute apart, or accept `self_reported` for it.
+
+A `date` property is compared as text: the port gives Notion's `start` as the ISO 8601 string,
+without an end and without a time zone change, so send exactly that string (for example
+`"2026-12-05"` or `"2026-12-05T10:00:00.000+00:00"`), or your value will not match.
+
+One limit to know: Notion's edit time belongs to the whole page. If every property you named already
+held your values, and someone edits any other property after your token was issued, the action can
+show `verified` though your agent wrote nothing. A later version will record the values when the
+token is issued and verify only a change.
+
+## `gmail.send_message`
+
+```json
+{
+  "type": "gmail.send_message",
+  "payload": {
+    "to": ["ana@example.com"],
+    "subject": "Your invoice",
+    "body_sha256": "<sha-256 of the body, 64 lower-case hex characters>"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+Levyrail never sees the body: send its SHA-256, and the approver sees the subject and the
+recipients. `to` is 1 to 20 plain addresses (no `Name <a@b>`, no commas, none twice); `subject` is
+1 to 200 characters on one line. A refused payload is `422 invalid_payload` with one of
+`unknown_field`, `missing_field`, `invalid_to`, `invalid_subject`, `invalid_body_hash`.
+
+**At the debut a Gmail action is never `verified`.** There is no read of your mailbox: the receipt
+shows what your agent reported, as `self_reported`. Reading the sent message back comes after
+Google's review of the read scope.
+
+## `slack.post_message`
+
+```json
+{
+  "type": "slack.post_message",
+  "payload": {
+    "channel": "C0123456789",
+    "text_sha256": "<sha-256 of the message text>",
+    "summary": "Weekly report posted"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                               |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `channel`     | A Slack conversation id (`C…`, `G…`, `D…`), never a name such as `#general`.       |
+| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                          |
+| `account`     | Optional. Your connected Slack account (UUID); the only one if absent.             |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The estimate is `0`.
+
+Levyrail reads the channel's recent messages with your read-only token and shows `verified` only if
+a message in that channel carries the hash of your text and was posted at or after your token (by the
+second). The evidence holds the message id and time, never the text. Until a Slack developer account
+exists this read is served by a mock, so a Slack action in the beta shows the mock's answer.
