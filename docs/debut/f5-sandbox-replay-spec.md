@@ -20,19 +20,33 @@ Two things a new customer needs before they trust a policy with a real agent:
   action changes, no approval is invalidated, no budget moves.**
 - **Sandbox (a place to try).** A way to run the whole flow (propose, approve, token, report,
   receipt) without real effect: a **sandbox key** whose actions are marked `sandbox`, never touch
-  the customer's real budget, never reach a real target (managed mode uses the WordPress fake
-  `packages/wordpress-fake`; delegated mode has no effect by construction because the customer
-  executes), and appear in the dashboard under a clear "SANDBOX" label. The onboarding sample
-  (ADR-005 §2.2) already behaves this way informally; this makes it explicit and safe.
+  the customer's real Levyrail budget, never reach a real managed target (managed mode uses the
+  WordPress fake `packages/wordpress-fake`), and appear in the dashboard under a clear "SANDBOX"
+  label. **What sandbox promises:** no Levyrail budget and no managed side effect. It does **not**
+  stop a delegated customer from making a real call: in delegated mode the customer executes
+  (ADR-007), and Levyrail only issues the token and records the report. What the token and
+  report flow do for a sandbox action (for example: a token is issued, the report is accepted, the
+  receipt says `sandbox`) is an open point for C1/C3 and the ADR of §3. The onboarding sample
+  (ADR-005 §2.2) is **not** a sandbox: it proposes a real `http.request` against the real sample
+  budget. `lr_test_` keys (ADR-005 §2.9) only mean "not production"; the sandbox flag is a
+  separate property, and the two must not be conflated in the UI or the docs.
 
 ## 2. Replay: rules (version 1)
 
 - Inputs: a draft policy document (the same JSON the publish screen sends, validated by the same
   contract) and a period (last 7 or 30 days). Actions of the org only, newest first, at most 500
   (a visible "more actions exist" line beyond).
-- Per action the function gets the **stored snapshot** (action type, target, estimate) and
-  the stored `created_at` as `now`, so a time-window rule judges the moment the action was
-  proposed, not the moment of the preview.
+- Per action the function gets a `PolicyInput` **rebuilt from the stored rows, per adapter**: a
+  generic action's snapshot holds the action type, target and estimate; a managed
+  `cms.publish_post` snapshot holds site, post, draft, title and content only, and its live
+  input was built at propose time (`estimate: not_applicable`, `target` from the site's base URL,
+  `propose.ts` `siteTarget`). The rebuild must therefore be **one shared function in actions-core**
+  (`policyInputFor(action)`, C1) used by both the propose path and the preview, so the two cannot
+  drift. Known approximation: a site's base URL may have changed since the action was proposed.
+- The clock `now`: the live policy reads the database's `clock_timestamp()` inside the decision
+  savepoint, which can differ slightly from `actions.created_at`. The preview uses `created_at`
+  (a `time_utc` window edge can therefore flip an action by a few milliseconds). Stated in the
+  preview text; if C1 prefers exactness it stores the evaluation time on the action.
 - The answer lists: action id, type, decision recorded then, decision under the draft, matched
   rule ids; and totals by (then → now). An action whose snapshot cannot be read by the draft's
   contract is reported as `unreadable` (the live rule, ADR-008 §2.3, would `DENY`), never skipped.
@@ -59,16 +73,19 @@ the publish screen. Light and dark, phone width, no external requests.
 
 ## 5. API (proposal, C3 decides)
 
-`POST /v1/policy/preview` (human key, scope `policies:write`, CSRF for a session): body
+`POST /v1/policy/preview` (a **session**, human, scope `policies:write`, CSRF; like the other dashboard write routes of api-spec §4.5): body
 `{ document, period_days: 7 | 30 }`; `200 { data: [...], totals, more: boolean }`. A read: it
-takes no `Idempotency-Key`, writes nothing and runs in one read-only transaction.
+takes no `Idempotency-Key`, writes nothing to tenant tables or events and runs in one read-only
+transaction (a rate-limit bucket row is the only write, as for any POST). A new route is an API
+change: it needs an amendment of `docs/api-spec-v1.md` and its contract, by C3, before code
+(hard rule 8).
 
 ## 6. Tests (written first)
 
-Pure (actions-core): the preview over a fixture ledger equals evaluating each stored snapshot
-with the recorded `created_at`; an unreadable snapshot is reported, not skipped. API (two
+Pure (actions-core): the preview over a fixture ledger equals `evaluatePolicy` over
+`policyInputFor(action)` with the recorded `created_at`, for a generic and for a managed action; an unreadable snapshot is reported, not skipped. API (two
 tenants A and B, two keys each): A previews only A's actions; B's action ids never appear; an
-agent key is `403 wrong_principal_kind`; nothing is written (row counts and events unchanged);
+agent key is `403 wrong_principal_kind`; nothing is written to tenant tables or events (row counts of those unchanged; the rate-limit bucket is the one allowed write);
 a draft that fails the contract is `422 invalid_policy`. Web: the changed counts render; "then"
 and "under the draft" are never swapped; a late response for an old period does not replace the
 new one.

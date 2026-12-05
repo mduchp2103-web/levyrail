@@ -26,12 +26,18 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    by a person or by policy; ended `SUCCEEDED`, `FAILED`, `UNKNOWN` (as the ledger says, never
    merged); of those that succeeded, how many have evidence level `verified`, `observed`,
    `self_reported`.
-3. **Cost:** limit, spent, still held, available, per currency, from the same read as the Budget
-   screen. **Pending is never shown as 0** and an unknown cost is the word "pending".
+3. **Cost:** for the month: metered, reconciled and still pending cost, per currency, and for
+   the current month also the budget's limit, spent, held and available as `GET /v1/budget` gives
+   them. (`readBudget` reads the current month only, so a **past** month's cost comes from the
+   new report read, defined by C1 over the ledger, not from the Budget screen's read.) **Pending is never shown as 0** and an unknown cost is the word "pending".
 4. **Table of actions:** time, type, target host or site, agent name, decision, outcome, evidence
    level, cost. The note a person typed to settle an UNKNOWN is **not** printed (it may hold
    personal data); the word "settled by the customer, self-reported" is.
-5. **Footer:** the agency's own text (≤ 300 characters, plain text) and a fixed line:
+5. **Legend:** one fixed paragraph defining the three evidence words: _verified_ = Levyrail
+   checked it with an independent read and stored the evidence; _observed_ = Levyrail saw it
+   through a read-only check; _self-reported_ = the customer said so and Levyrail did not check.
+   Under the agency's name "verified" must not read as the agency's own audit.
+6. **Footer:** the agency's own text (≤ 300 characters, plain text) and a fixed line:
    "Generated from the action records of this account. Not an invoice or a tax document."
    No Levyrail name or logo anywhere on the page, but the footer states the report is generated
    from system records, so no claim is made about who produced the records.
@@ -44,16 +50,18 @@ e-mail, a signed PDF, a public link (public receipts are after the debut, #278 7
 One row per org: `display_name` (1–80 chars), `logo_url` (https only, ≤ 500 chars, shown in an
 `<img>` that the page never fetches on the server), `accent_color` (`#rrggbb`), `footer_text`.
 Free text goes through the same checks as other customer text (NFC, no controls except LF, no
-bidi override or isolate, no tag characters; api-spec §4.7). Changing it needs a person
-(`policies:write`), not an agent key; every change appends an event. Storage is a **migration**
+bidi override or isolate, no tag characters; api-spec §4.7). Changing it needs a **session**, human,
+scope `policies:write`, with CSRF, not an agent key; every change appends an event. Storage is a **migration**
 (C1): C2 asks with a `need-migration` issue holding the exact columns once this spec is agreed.
 
 ## 4. Where the numbers come from
 
-Only from reads the API already guarantees: `GET /v1/actions` (§4.8, list, **still `planned`**) and
-`GET /v1/budget`. Version 1 needs one new read, `GET /v1/report?month=YYYY-MM`, which returns §2.2,
-§2.3 and the rows of §2.4 already counted by the database in one snapshot (REPEATABLE READ, as
-`readBudget`), so the page never adds numbers itself. **A number the page computes in JavaScript
+`GET /v1/actions` (§4.8, list) is **still `planned`**, so the report does not wait for it. Version 1
+needs one new read, `GET /v1/report?month=YYYY-MM`, which returns §2.2, §2.3 and the rows of §2.4
+already counted by the database in **one snapshot** (the `withOrgSnapshot` helper of
+`packages/db/src/tenancy.ts`, which is what the REPEATABLE READ reads use), so the page never adds
+numbers itself. A new route is an API change: it needs an amendment of `docs/api-spec-v1.md` and its
+contract, by C3, before code (hard rule 8). **A number the page computes in JavaScript
 is a bug** (hard rule 1: amounts are `bigint` strings, and counts come from the server). The
 contract of the route is C3's; the read is C1's. Until it exists the screen is built on the fake.
 
