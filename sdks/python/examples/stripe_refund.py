@@ -28,7 +28,8 @@ def env(name: str) -> str:
 def seed_the_mock(base_url: str, refund_id: str, issued_at: str) -> None:
     """Only the mock needs this: it plays the verifier, so tell it which refunds "Stripe" holds.
     Stripe stamps whole seconds and a refund made in the token's own second is not counted, so the
-    refund is stamped a second after the token, as a real call would be."""
+    refund is stamped a second after the token here (a real refund made in the token's own second
+    would end unknown, same_second_as_token)."""
     created = int(datetime.fromisoformat(issued_at.replace("Z", "+00:00")).timestamp()) + 1
     refund = {
         "id": refund_id,
@@ -105,7 +106,8 @@ def main() -> int:
         for r in receipt["verification"]["results"]:
             if r["check"] == "connector_read":
                 evidence = r["evidence"]
-                print("read", r["result"], evidence.get("object_id"), evidence.get("failed"))
+                why = evidence.get("failed") or evidence.get("error")
+                print("read", r["result"], evidence.get("object_id"), why)
     except LevyrailError as e:  # an answer: branch on the code
         print("problem", e.code, e.retryable, "outcome unknown:", e.outcome_unknown, e.remediation)
         return 1

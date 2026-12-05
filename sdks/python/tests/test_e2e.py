@@ -299,19 +299,24 @@ def test_the_stripe_refund_example_is_verified_against_the_mock(mock: str) -> No
     env |= {"PYTHONPATH": str(ROOT / "sdks/python/src")}
     script = ROOT / "sdks/python/examples/stripe_refund.py"
     done = subprocess.run(  # noqa: S603 (our own example)
-        [sys.executable, str(script)], env=os.environ | env, capture_output=True, text=True
+        [sys.executable, str(script)],
+        env=os.environ | env,
+        capture_output=True,
+        text=True,
+        timeout=50,
     )
     assert done.returncode == 0, done.stdout + done.stderr
     assert "receipt verified VERIFIED" in done.stdout
     assert "read pass re_1" in done.stdout
     # without the mock's refunds the same run is not verified: the agent's word is not enough
-    del env["LEVYRAIL_MOCK"]
+    env["LEVYRAIL_MOCK"] = "0"  # not the shell's: this run does not seed the mock
     mock_control(mock, "/__mock/stripe-refunds", [])
     done = subprocess.run(  # noqa: S603
         [sys.executable, str(script)],
         env=os.environ | env | {"LEVYRAIL_API_KEY": mock_key("agent", 6)},
         capture_output=True,
         text=True,
+        timeout=50,
     )
     assert done.returncode == 0, done.stdout + done.stderr
     assert "receipt self_reported UNKNOWN" in done.stdout

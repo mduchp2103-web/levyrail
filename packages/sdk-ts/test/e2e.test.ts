@@ -216,8 +216,10 @@ describe("examples/stripe-refund.ts", () => {
   const run = (agentKey: string, extra: Record<string, string>) =>
     execFileAsync("pnpm", ["exec", "tsx", "packages/sdk-ts/examples/stripe-refund.ts"], {
       cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      timeout: 50_000,
       env: {
         ...process.env,
+        LEVYRAIL_MOCK: "", // not the shell's: each run says whether it seeds the mock
         LEVYRAIL_BASE_URL: baseUrl,
         LEVYRAIL_API_KEY: agentKey,
         LEVYRAIL_HUMAN_KEY: HUMAN,

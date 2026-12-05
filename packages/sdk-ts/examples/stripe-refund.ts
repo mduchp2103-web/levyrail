@@ -44,7 +44,8 @@ try {
   if (process.env["LEVYRAIL_MOCK"] === "1") {
     // Only the mock needs this: it plays the verifier, so tell it which refunds "Stripe" holds.
     // Stripe stamps whole seconds and a refund made in the token's own second is not counted,
-    // so the refund is stamped a second after the token, as a real call would be.
+    // so the mock stamps the refund a second after the token (a real refund made in the token's own
+    // second would end unknown, same_second_as_token).
     const issuedAt = (await agent.actions.receipt(action.action_id)).execution.token?.issued_at;
     const created = Math.floor(Date.parse(issuedAt ?? "") / 1000) + 1;
     const seeded = await fetch(`${baseUrl}/__mock/stripe-refunds`, {
@@ -94,8 +95,9 @@ try {
     console.error(
       "no answer; outcome unknown:",
       e.outcomeUnknown,
-      "resend with key",
-      e.idempotencyKey,
+      e.idempotencyKey === undefined
+        ? "this call has no key: settle it by reading the receipt, never by repeating it"
+        : `resend with key ${e.idempotencyKey} and the same body`,
     );
   else throw e;
   process.exitCode = 1;

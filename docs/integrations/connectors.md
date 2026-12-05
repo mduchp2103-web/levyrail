@@ -25,7 +25,10 @@ and [`sdks/python/examples/stripe_refund.py`](../../sdks/python/examples/stripe_
 mock (`pnpm exec tsx tests/contract/mock/cli.ts`) and run one with `LEVYRAIL_MOCK=1` (it then
 tells the mock which refund "Stripe" holds, so the receipt is `verified`); without it the mock holds
 no refund and the same run ends `self_reported` / `UNKNOWN`, which is what happens when your agent
-reports a refund that Levyrail cannot see. Against a real deployment leave `LEVYRAIL_MOCK` out.
+reports a refund that Levyrail cannot see. The mock keeps the refunds it was given until it is
+restarted or given a new list: reset it with `POST /__mock/stripe-refunds` and body `[]` before the
+run without `LEVYRAIL_MOCK`, or the run is judged against the old refund (`UNKNOWN`
+`same_second_as_token`, or `FAILED` `object_older_than_token` later). Against a real deployment leave `LEVYRAIL_MOCK` out.
 
 **From n8n, the MCP server or a template.** A connector action is an ordinary delegated proposal:
 n8n **Propose Action** takes Type `stripe.refund` and the payload above as JSON; the MCP

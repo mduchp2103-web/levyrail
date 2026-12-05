@@ -25,10 +25,12 @@ real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at i
 ([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
 `LEVYRAIL_MOCK=1` against the mock.
 
-**Generated class names.** The receipt's `verification.results` has a new variant (`connector_read`),
-so the generated class `ResultsOption3` of `levyrail.schemas` is now `ResultsOption4`. Do not
-import a numbered name in your own code: the numbers are generated, are not part of the contract and
-move when a variant is added.
+**Generated class names.** The receipt's `verification.results` gained a typed variant
+(`connector_read`, with #800). In `levyrail.schemas` the name `ActionReceiptV1VerificationResultsOption3`
+now means that variant, and the open fallback (a check the document does not name yet, evidence
+`dict[str, Any]`) moved to `...Option4`. Code that imported `...Option3` still imports, but gets a
+different, stricter type. Do not import a numbered name in your own code: the numbers are generated,
+are not part of the contract and move when a variant is added.
 
 ```python
 import os
