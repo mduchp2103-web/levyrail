@@ -24,6 +24,8 @@ Each rule is evaluated per org, on the database clock, over rows of that org onl
 | `overage`       | An operation metered above its hold (`over_estimate`, ADR-004b). The budget is already blocked by the ledger; the alert tells the person why. Never switches. | 1 operation         | none                |
 
 - A threshold is an integer (a percentage 1–100, a count 1–1000). No float, no model, no score.
+- `spend_rate` is compared by integer cross-multiplication,
+  `observed_micros * 100 >= threshold * limit_micros`: nothing is divided or rounded.
 - Not in version 1: per-agent baselines, "unusual hour", content rules. They need history the
   beta does not have.
 
@@ -34,6 +36,10 @@ user of the org with scope `kill_switch:write`; every change appends a row to
 `anomaly_settings_events`): per rule `enabled`, `threshold`, and `auto_switch` (`on` | `off`).
 An org without a row has the defaults of §2 and the default of decision D1.
 
+Only a **person** changes the settings: the function requires a user of the org, and the route
+refuses a key without a person (`wrong_principal_kind`), as `POST /v1/kill-switch` does today.
+An agent key can neither weaken its own guard nor turn a switch off.
+
 ## 4. Alerts
 
 New append-only table `anomaly_alerts`: `id`, `org_id`, `rule`, `api_key_id` (for
@@ -43,10 +49,15 @@ New append-only table `anomaly_alerts`: `id`, `org_id`, `rule`, `api_key_id` (fo
 on, or null), `recorded_at`. RLS as every tenant table; same-org checks for the key, the budget
 and the switch row; no update, delete or truncate.
 
-- **Once per episode.** Unique on (`org_id`, `rule`, subject, `window_start` truncated to the
-  rule's window). A scan that finds the same condition again writes nothing.
+- **One open alert per subject.** A scan writes an alert for (`org_id`, `rule`, subject) only
+  when no alert for it exists since the subject's switch was last turned off by a person (or,
+  for a subject that never had a switch, in the rule's window). So one burst gives one alert,
+  however long it lasts and wherever a clock boundary falls; a partial unique index on the
+  open alert makes two concurrent scans write one.
 - **After a person turns the switch off**, only events after that moment count: the same old
   failures never turn it on again.
+- **A switch is already on for that scope** (a person's, or an earlier automatic one): the
+  alert is recorded with `kill_switch_id` null and no second switch row is written.
 - An alert holds counts and ids only: no payload, no reason text of the customer, no secret.
 
 ## 5. The automatic switch (ADR-008 §2.5a)
@@ -80,11 +91,16 @@ and the switch locks). The scan makes no network call and reads no payload.
    switch for that key only; A's other key and B still propose.
 3. `overage`: alert, no switch row.
 4. `auto_switch = off`: alert, no switch. Rule disabled: nothing.
-5. Idempotent: a second scan, and two concurrent scans, write one alert and one switch.
+5. Idempotent: a second scan, and two concurrent scans, write one alert and one switch; a
+   burst that lasts across several windows still has one alert. With a person's switch already
+   on for the scope: the alert, `kill_switch_id` null, no second switch row.
 6. A person turns the switch off → the same events do not turn it on again; new ones do.
 7. Database guards: a `system` row with state `off`, scope `global`, a user id, or another
    label is refused; the runtime role cannot insert an alert or a `system` switch directly;
-   tenant A cannot read B's alerts or settings; alerts are append-only.
+   tenant A cannot read B's alerts or settings; alerts are append-only. An agent key cannot
+   change `anomaly_settings` (the database function refuses a caller without a user of the
+   org, and the route answers `wrong_principal_kind`), and turning a switch off still needs a
+   person.
 8. Money: thresholds compared exactly (one micro-unit below → no alert, at the threshold →
    alert).
 
