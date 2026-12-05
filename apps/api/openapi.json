@@ -3278,6 +3278,574 @@
         }
       }
     },
+    "/v1/anomaly/alerts": {
+      "get": {
+        "operationId": "listAnomalyAlerts",
+        "summary": "Anomaly alerts of the org, newest first, at most 100 (person only; spec §4.6a)",
+        "x-levyrail-status": "planned",
+        "x-levyrail-kind": "human",
+        "security": [
+          {
+            "apiKey": ["actions:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Alerts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalyAlertList"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ambiguous_credentials (a cookie and an Authorization header)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/anomaly/settings": {
+      "get": {
+        "operationId": "getAnomalySettings",
+        "summary": "The effective anomaly settings, defaults applied (person only; spec §4.6a)",
+        "x-levyrail-status": "planned",
+        "x-levyrail-kind": "human",
+        "security": [
+          {
+            "apiKey": ["actions:read"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalySettings"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ambiguous_credentials (a cookie and an Authorization header)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_scope, wrong_principal_kind, account_locked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable: always application/problem+json, with the `code` and `retryable` that say what to do",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setAnomalySettings",
+        "summary": "Save the anomaly settings, the whole object (human key; spec §4.6a)",
+        "x-levyrail-status": "planned",
+        "x-levyrail-kind": "human",
+        "security": [
+          {
+            "apiKey": ["kill_switch:write"]
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "The `csrf_token` of sign-in. Required when the request is made with the session cookie (missing or wrong is 403 csrf_failed); a key does not send it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Levyrail-Expected-Session",
+            "in": "header",
+            "required": false,
+            "description": "The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAnomalySettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalySettings"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "validation_failed, ambiguous_credentials (a cookie and an Authorization header)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "`Bearer`: send the API key as `Authorization: Bearer <key>`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden_scope, wrong_principal_kind, account_locked (also csrf_failed, with a cookie)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; never retry sooner (spec §1.8, §6.5). Always present.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "RateLimit-Limit": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any other problem, for example 500 internal or 503 service_unavailable, or 409 session_changed (Levyrail-Expected-Session is not the session's tag): always application/problem+json, with the `code` and `retryable` that say what to do",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Levyrail-Session": {
+                "description": "An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 43,
+                  "maxLength": 43,
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/usage": {
       "get": {
         "operationId": "getUsage",
@@ -6472,6 +7040,61 @@
         "required": ["scope", "state", "reason"],
         "additionalProperties": false
       },
+      "SetAnomalySettingsRequest": {
+        "type": "object",
+        "properties": {
+          "spend_rate": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "auto_switch": {
+                "type": "string",
+                "enum": ["on", "off"]
+              }
+            },
+            "required": ["enabled", "threshold", "auto_switch"],
+            "additionalProperties": false
+          },
+          "failure_burst": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "auto_switch": {
+                "type": "string",
+                "enum": ["on", "off"]
+              }
+            },
+            "required": ["enabled", "threshold", "auto_switch"],
+            "additionalProperties": false
+          },
+          "overage": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": ["enabled"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["spend_rate", "failure_burst", "overage"],
+        "additionalProperties": false
+      },
       "MagicLinkRequest": {
         "type": "object",
         "properties": {
@@ -6894,6 +7517,30 @@
                     "type": "null"
                   }
                 ]
+              },
+              "set_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "rule": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": ["state", "since"]
@@ -6916,6 +7563,30 @@
                   "type": "string",
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "set_by": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rule": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": ["api_key_id", "state", "since"]
@@ -6933,6 +7604,231 @@
           }
         },
         "required": ["org", "api_keys", "global"]
+      },
+      "AnomalyAlertList": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "rule": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "recorded_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "window_start": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "window_end": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                "observed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "threshold": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "api_key_id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "budget": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "budget_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{3}$"
+                        }
+                      },
+                      "required": ["budget_id", "currency"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "spend": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "observed_micros": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        "limit_micros": {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        }
+                      },
+                      "required": ["observed_micros", "limit_micros"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "kill_switch": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "scope": {
+                          "type": "string",
+                          "enum": ["org", "api_key"]
+                        },
+                        "api_key_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["scope", "api_key_id"]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "rule",
+                "recorded_at",
+                "window_start",
+                "window_end",
+                "observed",
+                "threshold",
+                "api_key_id",
+                "budget",
+                "spend",
+                "kill_switch"
+              ]
+            }
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": ["data", "more"]
+      },
+      "AnomalySettings": {
+        "type": "object",
+        "properties": {
+          "spend_rate": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "auto_switch": {
+                "type": "string",
+                "enum": ["on", "off"]
+              },
+              "source": {
+                "type": "string",
+                "enum": ["default", "set"]
+              }
+            },
+            "required": ["enabled", "threshold", "auto_switch", "source"]
+          },
+          "failure_burst": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "auto_switch": {
+                "type": "string",
+                "enum": ["on", "off"]
+              },
+              "source": {
+                "type": "string",
+                "enum": ["default", "set"]
+              }
+            },
+            "required": ["enabled", "threshold", "auto_switch", "source"]
+          },
+          "overage": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "string",
+                "enum": ["default", "set"]
+              }
+            },
+            "required": ["enabled", "source"]
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["spend_rate", "failure_burst", "overage", "updated_at"]
       },
       "ListActionsResponse": {
         "type": "object",
