@@ -269,6 +269,15 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
 
+  packages/connectors-verified:
+    dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../actions-core
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+
   packages/contracts:
     dependencies:
       '@levyrail/money':
