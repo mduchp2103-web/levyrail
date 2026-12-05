@@ -1,8 +1,10 @@
 # LEV-010 spec: erasing a customer's data on request
 
-Status: founder decisions D1, D2 and D4 recorded (§9, 5 Dec 2026); the ADR for the redacted receipt (C1,
-reviewed by C4) and C1's answer to D3 come before any code. Nothing is built until then (hard rule 8).
-Owner: C2. Needs from C1: the database function of §5 and its migration. Not legal advice; the legal text is the founder's (see `docs/lev-010/*-draft.md`).
+Status: founder decisions D1, D2 and D4 recorded (§9, 5 Dec 2026). Before any code: the ADR of the
+redacted receipt (C1 writes, C4 reviews; founder, D4) and the staging check of 7 Dec (founder); also
+C1's answer to D3 (open, a requirement of this spec). Nothing is built until then (hard rule 8).
+Owner: C2. Needs from C1: the database function of §5 and its migration. Not legal advice; the
+legal text is the founder's (see `docs/lev-010/*-draft.md`).
 
 ## 1. What this is
 
@@ -21,9 +23,10 @@ No public route, no self-service button in the beta.
 
 ## 2. Who asks, and what "one customer" means
 
-- The request arrives by e-mail from the address of a **person** (`people.email`). The operator checks
-  that the request really comes from that address by sending a reply to it and asking for a
-  confirming answer (the identity check is the operator's, written in the runbook, not in code).
+- The request arrives by e-mail. It is accepted only from the registered address of a **person**
+  (`people.email`). A request from any other address gets a confirmation link sent to the registered
+  address and is handled only after that (founder, D2, §6). No identity document or photo is asked
+  for. The check is the operator's, written in the runbook, not in code.
 - In the beta a person has exactly one `users` row in exactly one client org, under one account
   org (ADR-005 §2.2). The unit of erasure is therefore the **account**: the person, the account org,
   its child client org(s) and everything with their `org_id`.
@@ -90,10 +93,10 @@ lists those tables in its header.
 (envelope key per org, destroyed on erasure). It gives real "unreadable but present" semantics and
 no trigger bypass, but needs an ADR (it changes what a snapshot and a receipt carry), a migration for
 every content column and a change in the propose, receipt and worker paths. It does not fit before
-29 Jan with the debut work (T2 staging 7/12, e2e 18–21/12). Recommended: redaction now. Either way the change needs an **ADR** (hard rule 8: a receipt of an
+29 Jan with the debut work (T2 staging 7/12, e2e 18–21/12). The change needs an **ADR** (hard rule 8: a receipt of an
 erased action means something new, "content erased", and a hash that can no longer be recomputed);
-ADR-005 §2.8 only covers tombstoning the person. The ADR is written by C1/C2 and agreed before the
-migration.
+ADR-005 §2.8 only covers tombstoning the person. The ADR is written by C1 and reviewed by C4 (D4, §9) before any
+code.
 
 ## 5. The database function (C1)
 
@@ -151,17 +154,16 @@ infra/ops/erase-account.sh --person <uuid>  --by "<operator>" --reason "<text>" 
   customer within 30 days (GDPR Art. 12(3)), file the request id.
 - **Who may ask (founder, D2):** a request is accepted only from the **registered e-mail address** of
   the account. A request from any other address gets a confirmation link sent to the registered address;
-  nothing is done until that link is used. **No identity document or photo is asked for.**
+  it is processed only after confirmation through that link. **No identity document or photo is asked for.**
 - **Answer deadline (founder, D2):** the commitment in the public text is "within 30 days". A shorter
   internal target is not written in any public text.
 
 ## 7. Backups, logs and restore
 
 - Application logs hold no content and no e-mail (ADR-005 §2.8); the sink and retention are LEV-009.
-- Managed-database backups cannot be edited. Rule: a backup expires after **30 days**
-  (founder, D2: the privacy text says "within 30 days" per this section, but the number written there
-  must be the real retention of the database plan; it is confirmed in LEV-009 **before** it goes
-  into the privacy text); after any **restore**, the operator re-applies
+- Managed-database backups cannot be edited. Target: a backup expires within **30 days**
+  (founder, D2). The number written in the privacy text is the real retention of the database plan,
+  confirmed in LEV-009 **before** it is written there; after any **restore**, the operator re-applies
   every `erasure_requests` row made after the backup's time **before** the service is opened again
   (the table survives in the restored database only if it was in the backup, so the runbook keeps a
   copy of `person_id` + date in the founder's request log outside the database).
@@ -207,9 +209,10 @@ persons**:
   the function lives in `packages/db/**` (C1's area: yes) with C2 writing the script and the
   tests of items 6–8.
 
-Order (founder, #278 7438454828): the ADR of the redacted receipt is the last of C1's items after the
-debut features; `infra/ops/erase-account.sh` and the tests wait for it and for the staging check of
-7 Dec.
+Order (founder, #278 7438454828): the ADR of the redacted receipt is the last of C1's items, after
+#793 and its worker tick, #789, the F3/F5 read shapes, ADR-009/LEV-020 and the VAT spec. The code of
+`infra/ops/erase-account.sh` waits for that ADR and for the staging check of 7 Dec (founder,
+#278 7437157286).
 
 ## 10. Out of scope
 
