@@ -152,6 +152,77 @@ def test_the_sample_workflow_end_to_end(mock: str) -> None:
     assert isinstance(agent.budget.get()["held_micros"], str)
 
 
+def stripe_refund_flow(mock: str, refunds: Any) -> Any:
+    """A delegated `stripe.refund` end to end; the mock plays the verifier (F1 spec §8.5)."""
+    agent, human = client(mock, mock_key("agent", 1)), client(mock, mock_key("human", 1))
+    expires = datetime.now(timezone.utc) + timedelta(days=1)
+    p = agent.actions.propose(
+        {
+            "type": "stripe.refund",
+            "payload": {
+                "payment_intent": "pi_3Abc",
+                "amount": {"amount_micros": "50000000", "currency": "USD"},
+                "reason": "requested_by_customer",
+            },
+            # a refund costs Levyrail nothing: the estimate is a declared 0
+            "estimate": {"amount_micros": "0", "currency": "USD"},
+            "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        }
+    )
+    human.actions.decide(
+        p["action_id"], {"decision": "approve", "snapshot_hash": p["snapshot_hash"]}
+    )
+    t = agent.actions.issue_execution_token(p["action_id"])
+    token = agent.actions.receipt(p["action_id"])["execution"]["token"]
+    assert token is not None
+    issued = datetime.fromisoformat(token["issued_at"].replace("Z", "+00:00"))
+    mock_control(mock, "/__mock/stripe-refunds", refunds(int(issued.timestamp())))
+    agent.actions.report_result(
+        p["action_id"],
+        {
+            "execution_token": t["execution_token"],
+            "outcome": "succeeded",
+            "external_action_id": "re_1",
+            "cost": {"state": "unknown"},
+        },
+    )
+    return agent.actions.receipt(p["action_id"])
+
+
+def seeded(issued: int, **over: Any) -> dict[str, Any]:
+    return {
+        "id": "re_1",
+        "payment_intent": "pi_3Abc",
+        "amount": "5000",
+        "currency": "usd",
+        "status": "succeeded",
+        "created": issued + 30,
+        **over,
+    }
+
+
+def test_a_stripe_refund_is_verified_by_a_read_never_by_the_agents_word(mock: str) -> None:
+    receipt = stripe_refund_flow(mock, lambda s: [seeded(s)])
+    assert receipt["verification"]["status"] == "VERIFIED"
+    assert receipt["evidence_level"] == "verified"
+    assert receipt["verification"]["planned_checks"] == ["connector_read"]
+    result = receipt["verification"]["results"][0]
+    assert (result["check"], result["result"]) == ("connector_read", "pass")
+    assert result["evidence"]["object_id"] == "re_1"
+    assert result["evidence"]["amount_minor"] == "5000"  # a string, never a number
+
+
+def test_a_refund_of_another_amount_is_a_mismatch_and_none_found_is_unknown(mock: str) -> None:
+    wrong = stripe_refund_flow(mock, lambda s: [seeded(s, amount="4999")])
+    assert wrong["verification"]["status"] == "FAILED"
+    assert wrong["evidence_level"] == "self_reported"
+    assert wrong["verification"]["results"][0]["evidence"]["failed"] == "amount"
+    none = stripe_refund_flow(mock, lambda s: [])
+    assert none["verification"]["status"] == "UNKNOWN"
+    assert none["evidence_level"] == "self_reported"
+    assert none["verification"]["results"][0]["evidence"]["error"] == "reported_not_in_payment"
+
+
 def test_a_key_lists_only_its_own_actions_page_by_page(mock: str) -> None:
     other = client(mock, mock_key("agent", 2))
     for n in ["one", "two", "three"]:

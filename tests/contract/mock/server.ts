@@ -23,6 +23,17 @@ import {
   proposeFingerprint,
   type Adapter,
 } from "../../../packages/actions-core/src/index.js";
+import {
+  CONNECTOR_CHECK,
+  gmailSendMessageAdapter,
+  judgeStripeRefund,
+  notionUpdatePageAdapter,
+  shopifyRefundAdapter,
+  slackPostMessageAdapter,
+  stripeRefundAdapter,
+  type ConnectorRead,
+  type StripeRefundObject,
+} from "../../../packages/connectors-verified/src/index.js";
 import * as api from "../../../packages/contracts/src/api/index.js";
 import {
   CancelActionRequest,
@@ -51,6 +62,16 @@ export interface MockOptions {
   /** Actions the org may create per UTC day (spec §6.5). Default 100. */
   readonly dailyActions?: number;
   readonly now?: () => Date;
+}
+/** A Stripe refund the mock holds: the minor unit as text, Unix seconds, as Stripe writes them. */
+export interface SeedRefund {
+  readonly id: string;
+  readonly payment_intent?: string;
+  readonly charge?: string;
+  readonly amount: string;
+  readonly currency: string;
+  readonly status: "succeeded" | "pending" | "failed" | "canceled";
+  readonly created: number;
 }
 export interface Injection {
   /** Only requests whose `METHOD path` matches. Default: every request. */
@@ -92,11 +113,43 @@ const idOf = (key: string): string => {
   const h = createHash("sha256").update(key).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
-const registry = createRegistry([customAdapter, httpRequestAdapter]);
+const registry = createRegistry([
+  customAdapter,
+  httpRequestAdapter,
+  stripeRefundAdapter,
+  shopifyRefundAdapter,
+  notionUpdatePageAdapter,
+  slackPostMessageAdapter,
+  gmailSendMessageAdapter,
+]);
 const money = (m: bigint, basis: string) => ({ state: "known", amount_micros: String(m), basis });
 const na = (note: string) => ({ state: "not_applicable", note });
 const sum = (items: readonly { amount_micros: string }[]) =>
   items.reduce((s, i) => s + BigInt(i.amount_micros), 0n);
+
+const REFUND_STATUS = ["succeeded", "pending", "failed", "canceled"];
+/** The body of `/__mock/stripe-refunds`: a list of refunds, or null when it is not one. */
+function seedRefunds(body: unknown): SeedRefund[] | null {
+  if (!Array.isArray(body)) return null;
+  const text = (v: unknown): v is string => typeof v === "string" && v !== "";
+  const out: SeedRefund[] = [];
+  for (const r of body as (Record<string, unknown> | null)[]) {
+    if (
+      typeof r !== "object" ||
+      r === null ||
+      !text(r.id) ||
+      !(typeof r.amount === "string" && /^(0|[1-9][0-9]{0,18})$/.test(r.amount)) ||
+      !(typeof r.currency === "string" && /^[A-Za-z]{3}$/.test(r.currency)) ||
+      !REFUND_STATUS.includes(r.status as string) ||
+      !Number.isSafeInteger(r.created) ||
+      !(r.payment_intent === undefined || text(r.payment_intent)) ||
+      !(r.charge === undefined || text(r.charge))
+    )
+      return null;
+    out.push(r as unknown as SeedRefund);
+  }
+  return out;
+}
 
 class Refusal extends Error {
   constructor(
@@ -123,7 +176,7 @@ const parse = <T>(schema: { safeParse(v: unknown): Parsed<T> }, v: unknown): T =
 };
 
 interface Event {
-  readonly axis: "authorization" | "execution";
+  readonly axis: "authorization" | "execution" | "verification";
   readonly from: string;
   readonly to: string;
   readonly actor: { readonly kind: "user" | "agent" | "system"; readonly id: string | null };
@@ -144,6 +197,9 @@ interface Action {
   readonly events: Event[];
   authorization: string;
   execution: string;
+  /** The verifier's word (F1): only a `stripe.refund` is read back by the mock. */
+  verification: string;
+  verified?: { result: "pass" | "fail" | "unknown"; evidence: Record<string, unknown>; at: string };
   closedAt: string | null;
   approval?: { userId: string; answer: DecisionResponse };
   token?: { key: string; answer: api.ExecutionTokenResponse; issuedAt: string; expired: boolean };
@@ -286,6 +342,19 @@ export class MockLevyrail {
   private control(res: ServerResponse, method: string, path: string, body: unknown): void {
     if (method === "GET" && path === "/__mock/requests") {
       this.send(res, 200, this.requests);
+      return;
+    }
+    if (method === "POST" && path === "/__mock/stripe-refunds") {
+      const list = seedRefunds(body);
+      if (list === null) {
+        const errors = [
+          { path: "/", message: "a list of refunds: id, amount, currency, status, created" },
+        ];
+        this.send(res, 400, problem("validation_failed", { errors }));
+      } else {
+        this.setStripeRefunds(list);
+        res.writeHead(204).end();
+      }
       return;
     }
     const { match, fault, times } = (body ?? {}) as Record<string, unknown>;
@@ -464,6 +533,8 @@ export class MockLevyrail {
         expires_at: new Date(expires).toISOString(),
       });
     } catch (e) {
+      if (e instanceof AdapterPayloadError)
+        throw new Refusal("invalid_payload", { errors: [{ path: e.path, message: e.code }] });
       if (!(e instanceof SnapshotError)) throw e;
       throw new Refusal("invalid_payload", { errors: [{ path: e.field, message: e.code }] });
     }
@@ -478,6 +549,7 @@ export class MockLevyrail {
       events: [],
       authorization: "PENDING",
       execution: "NOT_STARTED",
+      verification: "NOT_CHECKED",
       closedAt: null,
     };
     this.actions.set(a.id, a);
@@ -507,8 +579,9 @@ export class MockLevyrail {
 
   // -------------------------------------------------------------------------------------- read
 
-  private evidence(a: Action): "self_reported" | null {
-    const operator = a.events.at(-1)?.source === "operator";
+  private evidence(a: Action): "self_reported" | "verified" | null {
+    if (a.verification === "VERIFIED") return "verified";
+    const operator = a.events.some((e) => e.source === "operator");
     return a.report !== undefined || operator ? "self_reported" : null;
   }
 
@@ -523,7 +596,7 @@ export class MockLevyrail {
       status: {
         authorization: a.authorization,
         execution: a.execution,
-        verification: "NOT_CHECKED",
+        verification: a.verification,
       },
       evidence_level: this.evidence(a),
       snapshot_hash: a.hash,
@@ -541,7 +614,7 @@ export class MockLevyrail {
       .filter((a) => (f.authorization_status ?? a.authorization) === a.authorization)
       .filter((a) => (f.execution_status ?? a.execution) === a.execution)
       .filter((a) => (f.type ?? a.snapshot.action_type) === a.snapshot.action_type)
-      .filter(() => (f.verification_status ?? "NOT_CHECKED") === "NOT_CHECKED")
+      .filter((a) => (f.verification_status ?? a.verification) === a.verification)
       .filter(() => (f.execution_mode ?? "delegated") === "delegated")
       // newest first, ties by id
       .sort((x, y) => y.createdAt - x.createdAt || (x.id < y.id ? -1 : 1));
@@ -668,9 +741,20 @@ export class MockLevyrail {
             : { issued_at: t.issuedAt, expires_at: t.answer.expires_at, state: tokenState },
       },
       verification: {
-        status: "NOT_CHECKED",
+        status: a.verification,
         planned_checks: a.adapter.verification_plan(a.snapshot).map((c) => c.check),
-        results: [],
+        results:
+          a.verified === undefined
+            ? []
+            : [
+                {
+                  result_id: randomUUID(),
+                  check: CONNECTOR_CHECK,
+                  result: a.verified.result,
+                  checked_at: a.verified.at,
+                  evidence: a.verified.evidence,
+                },
+              ],
       },
       cost: {
         currency: a.snapshot.estimate.state === "known" ? a.snapshot.estimate.currency : "",
@@ -682,6 +766,58 @@ export class MockLevyrail {
       },
       events: a.events.map((e, i) => ({ seq: i + 1, ...e })),
     });
+  }
+
+  // ----------------------------------------------------------------------------------- verify
+
+  /** The refunds the mock's Stripe holds (F1 §8.5); replaced whole, by a test or `/__mock/stripe-refunds`. */
+  private stripeRefunds: StripeRefundObject[] = [];
+  setStripeRefunds(list: readonly SeedRefund[]): void {
+    this.stripeRefunds = list.map((r) => ({
+      id: r.id,
+      payment_intent: r.payment_intent ?? null,
+      charge: r.charge ?? null,
+      amount_minor: r.amount,
+      currency: r.currency.toUpperCase(),
+      status: r.status,
+      created_at: new Date(r.created * 1000).toISOString(),
+    }));
+  }
+
+  /**
+   * What the worker's verifier does for a `stripe.refund` the moment the outcome is in: one read of
+   * the payment's refunds (and of the refund the agent named, by id), judged by the same judge the
+   * worker uses. Other connector types are not read by the mock and stay `NOT_CHECKED`. A real
+   * verifier runs a moment later; the mock runs it at once so a client sees the end state.
+   */
+  private verify(a: Action, reported: string | null): void {
+    const [check] = a.adapter.verification_plan(a.snapshot);
+    if (check === undefined || a.snapshot.action_type !== "stripe.refund") return;
+    const params = check.params as { payment: { kind: "payment_intent" | "charge"; id: string } };
+    const { kind, id } = params.payment;
+    const mine = this.stripeRefunds.filter((r) => r[kind] === id);
+    const named = this.stripeRefunds.find((r) => r.id === reported && r[kind] !== id);
+    const read: ConnectorRead = {
+      result: "ok",
+      context: { token_issued_at: a.token?.issuedAt ?? this.iso(), reported_object_id: reported },
+      objects: named === undefined ? mine : [...mine, named],
+      truncated: false,
+    };
+    const seen = judgeStripeRefund(check.params, read);
+    const at = this.iso();
+    const to = { pass: "VERIFIED", fail: "FAILED", unknown: "UNKNOWN" }[seen.result];
+    a.verified = {
+      result: seen.result,
+      at,
+      evidence: {
+        fetched_at: at,
+        last_edited_time: null,
+        posted_at: null,
+        properties_checked: null,
+        ...(seen.evidence as Record<string, unknown>),
+      },
+    };
+    this.event(a, "verification", to, SYSTEM, "verifier");
   }
 
   // ------------------------------------------------------------------------------------- write
@@ -789,6 +925,7 @@ export class MockLevyrail {
       const agent = { kind: "agent", id: idOf(a.ownerKey) } as const;
       this.event(a, "execution", OUTCOME[req.outcome], agent, "report");
       if (a.execution !== "UNKNOWN") a.closedAt = this.iso();
+      if (a.execution === "SUCCEEDED") this.verify(a, req.external_action_id ?? null);
     }
     const answer = api.ReportResultResponse.parse({
       action_id: a.id,

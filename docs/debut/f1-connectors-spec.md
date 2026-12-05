@@ -154,7 +154,7 @@ text_sha256, posted_at}`: it hashes the text and discards it. Checks, in order: 
   the payload's `channel` (`wrong_parent`), carries the payload's `text_sha256` (`text`), and was
   posted at or after the moment the token was issued (`object_older_than_token`). Slack's `ts` has
   microseconds, so this is exact; a message just before the token within the token's own second may
-  be clock skew and ends `unknown` / `same_second_as_token`, never a pass. The agent's reported `<channel>:<ts>` picks the message
+  be clock skew and ends `unknown` / `same_second_as_token`, never a pass. A message posted before the token by the real clock but stamped after it by a fast Slack clock still passes; the window is the skew between the two clocks (NTP, tens of milliseconds), and one Slack message verifies at most one action per org (§4a.3). The agent's reported `<channel>:<ts>` picks the message
   (`matched_by: "reported"`; one not in the history ends `unknown`, `reported_not_in_channel`);
   without one, exactly one matching message after the token passes (`matched_by: "search"`), none
   is `unknown`, two are `ambiguous`. Payload limits: `channel` is a conversation id
