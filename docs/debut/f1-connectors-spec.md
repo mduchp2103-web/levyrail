@@ -112,6 +112,21 @@ with the reason `reported_not_in_payment`:
 4. **Notion values.** Properties that already held the proposed values prove nothing without check
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.
+      Limits (what Notion itself allows): 1 to 50 properties; a name of 1 to 100 characters with no
+      control character; a text value of at most 2000 characters (empty is allowed; a line break
+      and a tab are the only control characters); a number is a safe integer (a decimal such as
+      `12.5` is sent as a string and compared as a string, because the payload is canonical JSON
+      and never carries a float). Notion's `last_edited_time` is rounded to the minute, so the
+      time check is **by the minute**: an edit made earlier in the minute the token was issued
+      passes (a stated one-minute window), an edit in an earlier minute is `mismatch` /
+      `object_older_than_token`. The page must not be archived (`status`), and a named property
+      that is absent, of another kind or of another value is `mismatch` / `properties`.
+5. **Notion evidence and the key.** One page is updated many times, so the evidence key
+   `(org_id, provider, object_id)` of §4a.3 uses `object_id = "<page_id>@<last_edited_time>"`: one
+   edit of a page verifies one action, and a second action naming the same edit ends `mismatch` /
+   `object_reused`. The port returns only the properties the plan names, and the evidence holds the
+   page id, the edit time, the status (`active`/`archived`) and a count of the properties checked:
+   never a property name or value (they are the customer's content).
 
 ## 5. Where the credential lives (needs C1's migration)
 
