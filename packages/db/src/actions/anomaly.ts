@@ -22,21 +22,31 @@ const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
 /** Longest wait of a scan for the locks of one switch, in milliseconds. */
 export const ANOMALY_SCAN_WAIT_MS = 2_000;
 
+export interface AnomalyScan {
+  /** Alert rows written by this scan. */
+  readonly alerts: number;
+  /** Orgs whose evaluation raised: nothing of theirs was written; the others kept theirs. */
+  readonly failedOrgs: readonly string[];
+}
+
 /**
  * The worker's tick (spec §6): one transaction, READ COMMITTED, no argument from anywhere. Every
- * org with recent activity is evaluated on the database clock; a met rule writes one alert and,
- * where the org allows it, turns a kill switch on. Returns the number of alerts written.
+ * org with recent activity is evaluated on the database clock, each in its own subtransaction; a
+ * met rule writes one alert and, where the org allows it, turns a kill switch on.
  */
 export async function scanAnomalies(
   db: Db,
   waitMs: number = ANOMALY_SCAN_WAIT_MS,
-): Promise<number> {
+): Promise<AnomalyScan> {
   if (!Number.isFinite(waitMs)) throw new RangeError("anomaly scan: the wait is not a number");
   const wait = Math.min(2_147_483_647, Math.max(1, Math.floor(waitMs)));
   return db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('lock_timeout', ${String(wait)}, true)`);
-    const [r] = await rowsOf<{ n: number | string }>(tx, sql`select scan_anomalies() as n`);
-    return Number(r?.n ?? 0);
+    const [r] = await rowsOf<{ alerts: number | string; failed: string[] }>(
+      tx,
+      sql`select alerts, failed_orgs::text[] as failed from scan_anomalies()`,
+    );
+    return { alerts: Number(r?.alerts ?? 0), failedOrgs: r?.failed ?? [] };
   });
 }
 
@@ -205,10 +215,9 @@ export async function listAnomalyAlerts(
     tx,
     sql`select a.id, a.rule, a.api_key_id, a.budget_id, b.currency, a.window_start, a.window_end,
                a.observed, a.threshold, a.observed_micros::text as observed_micros,
-               a.limit_micros::text as limit_micros, s.scope as switch_scope, a.recorded_at
+               a.limit_micros::text as limit_micros, a.switch_scope, a.recorded_at
           from anomaly_alerts a
           left join budgets b on b.id = a.budget_id
-          left join kill_switches s on s.id = a.kill_switch_id
          where a.org_id = nullif(current_setting('app.org_id', true), '')::uuid
          order by a.recorded_at desc, a.id desc
          limit ${n + 1}`,
@@ -231,4 +240,28 @@ export async function listAnomalyAlerts(
       recordedAt: date(r.recorded_at),
     })),
   };
+}
+
+export interface KillSwitchSetBy {
+  readonly scope: "org" | "api_key";
+  readonly apiKeyId: string | null;
+  readonly state: "on" | "off";
+  /** Who wrote the switch's latest row. Never a name, a label or a reason. */
+  readonly setBy: "person" | "system" | "operator";
+}
+
+/** Who set each switch of `orgId`, an org the session can see (`kill_switch_set_by`). */
+export async function readKillSwitchSetBy(tx: Db, orgId: string): Promise<KillSwitchSetBy[]> {
+  const rows = await rowsOf<{
+    scope: "org" | "api_key";
+    api_key_id: string | null;
+    state: "on" | "off";
+    set_by: "person" | "system" | "operator";
+  }>(tx, sql`select scope, api_key_id, state, set_by from kill_switch_set_by(${orgId}::uuid)`);
+  return rows.map((r) => ({
+    scope: r.scope,
+    apiKeyId: r.api_key_id,
+    state: r.state,
+    setBy: r.set_by,
+  }));
 }

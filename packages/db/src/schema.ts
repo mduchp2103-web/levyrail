@@ -2948,6 +2948,8 @@ export const anomalyAlerts = pgTable(
      * its append-only trigger answers. The same-org trigger checks the row exists in this org.
      */
     killSwitchId: uuid("kill_switch_id"),
+    /** The scope of that switch, kept here: a tenant does not read `system` switch rows. */
+    switchScope: text("switch_scope"),
     recordedAt: recordedAt(),
   },
   (t) => [
@@ -2970,6 +2972,11 @@ export const anomalyAlerts = pgTable(
     check(
       "anomaly_alerts_counts",
       sql`${t.observed} >= 0 AND ${t.threshold} >= 1 AND ${t.windowEnd} > ${t.windowStart}`,
+    ),
+    check(
+      "anomaly_alerts_switch_scope",
+      sql`CASE WHEN ${t.killSwitchId} IS NULL THEN ${t.switchScope} IS NULL
+        ELSE ${t.switchScope} = CASE ${t.rule} WHEN 'failure_burst' THEN 'api_key' ELSE 'org' END END`,
     ),
     check(
       "anomaly_alerts_no_switch_for_overage",

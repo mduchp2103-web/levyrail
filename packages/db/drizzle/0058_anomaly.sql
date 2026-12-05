@@ -11,6 +11,7 @@ CREATE TABLE "anomaly_alerts" (
 	"observed_micros" numeric,
 	"limit_micros" numeric,
 	"kill_switch_id" uuid,
+	"switch_scope" text,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "anomaly_alerts_rule_known" CHECK ("anomaly_alerts"."rule" IN ('spend_rate', 'failure_burst', 'overage')),
 	CONSTRAINT "anomaly_alerts_subject" CHECK (CASE "anomaly_alerts"."rule"
@@ -20,6 +21,8 @@ CREATE TABLE "anomaly_alerts" (
 	CONSTRAINT "anomaly_alerts_observed_micros_integer" CHECK ("anomaly_alerts"."observed_micros" = trunc("anomaly_alerts"."observed_micros")),
 	CONSTRAINT "anomaly_alerts_limit_micros_integer" CHECK ("anomaly_alerts"."limit_micros" = trunc("anomaly_alerts"."limit_micros")),
 	CONSTRAINT "anomaly_alerts_counts" CHECK ("anomaly_alerts"."observed" >= 0 AND "anomaly_alerts"."threshold" >= 1 AND "anomaly_alerts"."window_end" > "anomaly_alerts"."window_start"),
+	CONSTRAINT "anomaly_alerts_switch_scope" CHECK (CASE WHEN "anomaly_alerts"."kill_switch_id" IS NULL THEN "anomaly_alerts"."switch_scope" IS NULL
+        ELSE "anomaly_alerts"."switch_scope" = CASE "anomaly_alerts"."rule" WHEN 'failure_burst' THEN 'api_key' ELSE 'org' END END),
 	CONSTRAINT "anomaly_alerts_no_switch_for_overage" CHECK ("anomaly_alerts"."rule" <> 'overage' OR "anomaly_alerts"."kill_switch_id" IS NULL)
 );
 --> statement-breakpoint
@@ -83,8 +86,9 @@ ALTER TABLE "kill_switches" ADD CONSTRAINT "kill_switches_actor_shape" CHECK (CA
 -- LEV-019 (docs/debut/f4-anomaly-kill-switch-spec.md; ADR-008 §2.5a): anomaly alerts and the
 -- automatic kill switch.
 -- * kill_switches.actor_kind gains 'system': label 'anomaly', no user, state 'on' only, scope
---   org or api_key, reason 'anomaly:<rule>' (the constraints above). A tenant reads its own
---   system rows; the operator's stay hidden (0042).
+--   org or api_key, reason 'anomaly:<rule>' (the constraints above). The restrictive read
+--   policy of 0042 is unchanged, so a tenant reads a system row no more than an operator's:
+--   it learns who set a switch from kill_switch_set_by() and from the alert that names it.
 -- * anomaly_settings (one row per org; absent = the column defaults), anomaly_settings_events
 --   and anomaly_alerts (append-only). No runtime role writes any of them: set_anomaly_settings()
 --   (a user of the session's org) and scan_anomalies() (the worker's tick) are the only writers.
@@ -93,11 +97,6 @@ ALTER TABLE "kill_switches" ADD CONSTRAINT "kill_switches_actor_shape" CHECK (CA
 --   switch on through apply_kill_switch (same gate and hold locks as a person's), never off.
 -- * anomaly_locks: one row per org, locked FOR UPDATE SKIP LOCKED while a scan evaluates the
 --   org: two scans never evaluate one org at once, so one burst gives one alert.
-DROP POLICY kill_switches_read_user_rows ON "kill_switches";
---> statement-breakpoint
-CREATE POLICY kill_switches_read_user_rows ON "kill_switches" AS RESTRICTIVE FOR SELECT TO levyrail_app
-  USING (scope = 'global' OR actor_kind IN ('user', 'system'));
---> statement-breakpoint
 REVOKE ALL ON "anomaly_settings", "anomaly_settings_events", "anomaly_alerts", "anomaly_locks" FROM PUBLIC;
 --> statement-breakpoint
 GRANT SELECT ON "anomaly_settings", "anomaly_settings_events", "anomaly_alerts" TO levyrail_app;
@@ -395,9 +394,11 @@ BEGIN
     RETURN 0;
   END IF;
   INSERT INTO public.anomaly_alerts (id, org_id, rule, api_key_id, budget_id, window_start,
-      window_end, observed, threshold, observed_micros, limit_micros, kill_switch_id, recorded_at)
+      window_end, observed, threshold, observed_micros, limit_micros, kill_switch_id, switch_scope,
+      recorded_at)
     VALUES (gen_random_uuid(), p_org, p_rule, p_api_key, p_budget, p_window_start, p_window_end,
-      p_observed, p_threshold, p_observed_micros, p_limit_micros, ks, clock_timestamp());
+      p_observed, p_threshold, p_observed_micros, p_limit_micros, ks,
+      CASE WHEN ks IS NOT NULL THEN sc END, clock_timestamp());
   RETURN 1;
 END
 $$;
@@ -503,15 +504,18 @@ $$;
 --> statement-breakpoint
 -- The worker's tick (spec §6): every org with a bad end, a hold or a cost entry in the last 60
 -- minutes, in id order, each under its anomaly lock; an org another scan holds is skipped.
--- Returns the number of alerts written. READ COMMITTED only (as a switch); a wait for a
+-- Each org is evaluated in its own subtransaction: an error in one org undoes that org's alert
+-- and switch only, and the org is reported in failed_orgs; the others keep theirs (review of
+-- #793). Returns the number of alerts written. READ COMMITTED only (as a switch); a wait for a
 -- switch's locks is bounded (2 s unless the caller set its own lock_timeout).
-CREATE FUNCTION scan_anomalies() RETURNS integer
+CREATE FUNCTION scan_anomalies(OUT alerts integer, OUT failed_orgs uuid[])
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   t timestamptz := clock_timestamp();
   o uuid;
-  n integer := 0;
 BEGIN
+  alerts := 0;
+  failed_orgs := '{}';
   IF current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'anomaly scan: READ COMMITTED only' USING ERRCODE = 'invalid_parameter_value';
   END IF;
@@ -530,17 +534,40 @@ BEGIN
     INSERT INTO public.anomaly_locks (org_id) VALUES (o) ON CONFLICT DO NOTHING;
     PERFORM 1 FROM public.anomaly_locks x WHERE x.org_id = o FOR UPDATE SKIP LOCKED;
     CONTINUE WHEN NOT FOUND;
-    n := n + public.scan_org_anomalies(o);
+    BEGIN
+      alerts := alerts + public.scan_org_anomalies(o);
+    EXCEPTION WHEN OTHERS THEN
+      failed_orgs := failed_orgs || o;
+      RAISE WARNING 'anomaly scan: organization % failed: % (%)', o, SQLERRM, SQLSTATE;
+    END;
   END LOOP;
-  RETURN n;
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION stamp_anomaly_settings_event(),
+-- Who set each switch of an org the session can see, by its latest row: 'person', 'system' or
+-- 'operator' (the account lock, which the tenant meets as account_locked anyway). Never a
+-- reason, a label or a user id; an org the session cannot see is refused, as kill_switch_state.
+CREATE FUNCTION kill_switch_set_by(p_org uuid)
+RETURNS TABLE (scope text, api_key_id uuid, state text, set_by text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+#variable_conflict use_column
+BEGIN
+  IF public.app_org_visible(p_org) IS NOT TRUE THEN
+    RAISE EXCEPTION 'kill switch: organization not visible' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN QUERY SELECT DISTINCT ON (s.scope, s.api_key_id) s.scope, s.api_key_id, s.state,
+      CASE s.actor_kind WHEN 'user' THEN 'person' ELSE s.actor_kind END
+    FROM public.kill_switches s
+    WHERE s.org_id = p_org AND s.scope IN ('org', 'api_key')
+    ORDER BY s.scope, s.api_key_id, s.seq DESC;
+END
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION kill_switch_set_by(uuid), stamp_anomaly_settings_event(),
   set_anomaly_settings(uuid, boolean, integer, boolean, boolean, integer, boolean, boolean),
   record_anomaly(uuid, text, uuid, uuid, timestamptz, timestamptz, interval, integer, integer, numeric, numeric, boolean),
   scan_org_anomalies(uuid), scan_anomalies() FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION
   set_anomaly_settings(uuid, boolean, integer, boolean, boolean, integer, boolean, boolean),
-  scan_anomalies() TO levyrail_app;
+  scan_anomalies(), kill_switch_set_by(uuid) TO levyrail_app;

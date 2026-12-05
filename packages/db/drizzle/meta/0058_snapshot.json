@@ -1,5 +1,5 @@
 {
-  "id": "9da60299-afea-4096-8059-895a6bc90041",
+  "id": "67ff98b2-064a-4a36-83bb-b28c52714f8a",
   "prevId": "5e62960f-e532-4df6-94fc-5f5319bb4d1d",
   "version": "7",
   "dialect": "postgresql",
@@ -1256,6 +1256,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "switch_scope": {
+          "name": "switch_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "recorded_at": {
           "name": "recorded_at",
           "type": "timestamp with time zone",
@@ -1403,6 +1409,10 @@
         "anomaly_alerts_counts": {
           "name": "anomaly_alerts_counts",
           "value": "\"anomaly_alerts\".\"observed\" >= 0 AND \"anomaly_alerts\".\"threshold\" >= 1 AND \"anomaly_alerts\".\"window_end\" > \"anomaly_alerts\".\"window_start\""
+        },
+        "anomaly_alerts_switch_scope": {
+          "name": "anomaly_alerts_switch_scope",
+          "value": "CASE WHEN \"anomaly_alerts\".\"kill_switch_id\" IS NULL THEN \"anomaly_alerts\".\"switch_scope\" IS NULL\n        ELSE \"anomaly_alerts\".\"switch_scope\" = CASE \"anomaly_alerts\".\"rule\" WHEN 'failure_burst' THEN 'api_key' ELSE 'org' END END"
         },
         "anomaly_alerts_no_switch_for_overage": {
           "name": "anomaly_alerts_no_switch_for_overage",

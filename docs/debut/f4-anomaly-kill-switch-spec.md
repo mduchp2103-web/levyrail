@@ -33,8 +33,9 @@ Each rule is evaluated per org, on the database clock, over rows of that org onl
 
 One row per org, `anomaly_settings` (mutable, RLS, written only through a guarded function by a
 user of the org with scope `kill_switch:write`; every change appends a row to
-`anomaly_settings_events`): per rule `enabled`, `threshold`, and `auto_switch` (a boolean;
-`overage` has only `enabled`).
+`anomaly_settings_events`): per rule `enabled`, `threshold`, and `auto_switch` (stored as a
+boolean; the public contract keeps `"on"` | `"off"` and the route maps the two; `overage` has
+only `enabled`).
 An org without a row has the defaults of §2 and of D1 (§8): `auto_switch` is `on` for
 `failure_burst` and `off` for `spend_rate`, which then only alerts.
 
@@ -81,7 +82,10 @@ and the switch row; no update, delete or truncate.
 - Only a person turns it off, by the existing route. Nothing in Levyrail turns a switch off.
 - The account lock (ADR-005 §2.4) is written also over an automatic `org` switch, as over the
   customer's own; an unlock puts the automatic switch back on in the same transaction.
-- A tenant reads its own `system` rows (the operator's stay hidden).
+- The restrictive read policy of migration 0042 is unchanged, so a tenant reads a `system`
+  row no more than an operator's. It learns who set a switch from `kill_switch_set_by(org)`
+  (`person`, `system` or `operator` per switch; never a reason, a label or a user) and the
+  scope of the switch an alert turned on from the alert's own `switch_scope`.
 - If the locks do not come in time the alert is still recorded, with `kill_switch_id` null,
   and the next scan tries again.
 
@@ -92,7 +96,9 @@ worker has no database role of its own, so the function is executable by `levyra
 safe because it takes nothing from its caller: it evaluates the fixed rules over each org's own
 rows on the database clock, and a call can only do what the next tick would do. It reads only
 orgs with a hold, a cost entry or a bad end of an execution in the last 60 minutes, evaluates §2
-per org inside that org's rows, and calls `record_anomaly`. Two workers scanning at once produce
+per org inside that org's rows, and calls `record_anomaly`. Each org is evaluated in its own
+subtransaction: an error in one org undoes that org's alert and switch only and is reported
+(`failed_orgs`); every other org keeps its own. Two workers scanning at once produce
 one alert and one switch (the org's anomaly lock and the switch locks). The scan makes no
 network call and reads no payload.
 

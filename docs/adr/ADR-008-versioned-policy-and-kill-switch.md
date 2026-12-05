@@ -208,7 +208,9 @@ An open beta needs two more things:
   (scope `org`) only alerts until a person of the org opts in.
 - The system never turns a switch off and never sets the `global` scope. A person of the org
   turns it off by the existing route.
-- A tenant reads its own `system` rows like any other row of its org.
+- A tenant does not read the `system` rows themselves (the restrictive policy of migration
+  0042 stays as it is); it reads who set each of its switches (`person`, `system`, `operator`)
+  through `kill_switch_set_by`, and the alert that names the switch.
 - The account lock (ADR-005 §2.4) is written also over an automatic `org` switch, and an unlock
   puts that switch back on: the operator's unlock never stands in for the person of the org.
 

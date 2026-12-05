@@ -8,6 +8,7 @@ import {
   type Db,
   listAnomalyAlerts,
   readAnomalySettings,
+  readKillSwitchSetBy,
   scanAnomalies,
   setAnomalySettings,
   setKillSwitch,
@@ -138,16 +139,19 @@ describePg("anomaly alerts and the automatic kill switch (0058, real Postgres)",
     expect(await covers(b, b.keys[0])).toBeNull();
     expect(await switches(b)).toEqual([]);
     expect(await alerts(b)).toEqual([]);
-    // The tenant reads its own automatic switch row; the other tenant reads nothing of it.
-    const seen = (t: DelegatedTenant) =>
-      withOrg(app, t.org, (tx) =>
-        queryRows<{ actor_kind: string }>(
-          tx,
-          sql`select actor_kind from kill_switches where org_id = ${a.org}`,
-        ),
-      );
-    expect(await seen(a)).toEqual([{ actor_kind: "system" }]);
-    expect(await seen(b)).toEqual([]);
+    // The tenant learns who set the switch; the row itself stays behind the policy of 0042, and
+    // another tenant is refused.
+    expect(await withOrg(app, a.org, (tx) => readKillSwitchSetBy(tx, a.org))).toEqual([
+      { scope: "api_key", apiKeyId: a.keys[0], state: "on", setBy: "system" },
+    ]);
+    await expectDbError(
+      withOrg(app, b.org, (tx) => readKillSwitchSetBy(tx, a.org)),
+      /organization not visible/,
+    );
+    const direct = await withOrg(app, a.org, (tx) =>
+      queryRows<{ id: string }>(tx, sql`select id from kill_switches where org_id = ${a.org}`),
+    );
+    expect(direct).toEqual([]);
 
     // A person turns it off: the same failures never turn it on again; new ones do.
     await setKillSwitch(app, a.org, {
@@ -272,6 +276,60 @@ describePg("anomaly alerts and the automatic kill switch (0058, real Postgres)",
     await scanAnomalies(app);
     expect(await covers(a, a.keys[0])).toBeNull();
     expect(await alerts(a)).toHaveLength(2);
+  });
+
+  it("one org that fails keeps nothing of its own and takes nothing from the others", async () => {
+    const [a, b] = await pair();
+    for (const t of [a, b])
+      await set(t, { failureBurst: { enabled: true, threshold: 2, autoSwitch: true } });
+    await fail(a, a.keys[0], 2);
+    await fail(b, b.keys[0], 2);
+    // A (scanned first: its id is the older one) cannot write its alert.
+    await pgx.admin.execute(
+      sql.raw(`create function test_alert_boom() returns trigger language plpgsql as $$
+               begin
+                 if NEW.org_id = '${a.org}' then raise exception 'boom'; end if;
+                 return NEW;
+               end $$;
+               create trigger test_alert_boom before insert on anomaly_alerts
+                 for each row execute function test_alert_boom()`),
+    );
+    const scan = await scanAnomalies(app);
+    await pgx.admin.execute(
+      sql.raw("drop trigger test_alert_boom on anomaly_alerts; drop function test_alert_boom()"),
+    );
+    expect(scan.failedOrgs).toEqual([a.org]);
+    expect(await alerts(a)).toEqual([]);
+    expect(await switches(a)).toEqual([]);
+    expect(await alerts(b)).toMatchObject([{ rule: "failure_burst", observed: 2 }]);
+    expect(await covers(b, b.keys[0])).toBe("api_key");
+    // The next scan, with the fault gone, catches A up.
+    expect((await scanAnomalies(app)).failedOrgs).toEqual([]);
+    expect(await covers(a, a.keys[0])).toBe("api_key");
+  });
+
+  it("what is older than the rule's window does not count", async () => {
+    const [a, b] = await pair();
+    await fail(a, a.keys[0], 5);
+    await startDelegated(app, b, b.keys[0], { cap: LIMIT / 2n });
+    // The owner moves the rows into the past (triggers off: both tables refuse it otherwise).
+    await pgx.admin.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update action_events set recorded_at = recorded_at - interval '16 minutes' where org_id = ${a.org}`,
+      );
+      await tx.execute(
+        sql`update cost_reservations set created_at = created_at - interval '61 minutes' where org_id = ${b.org}`,
+      );
+    });
+    await scanAnomalies(app);
+    expect(await alerts(a)).toEqual([]);
+    expect(await switches(a)).toEqual([]);
+    expect(await alerts(b)).toEqual([]);
+    // One more bad end inside the window is one, not six.
+    await fail(a, a.keys[0], 1);
+    await scanAnomalies(app);
+    expect(await alerts(a)).toEqual([]);
   });
 
   it("overage: an alert, never a switch", async () => {
