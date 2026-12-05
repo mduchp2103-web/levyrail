@@ -1,8 +1,8 @@
-# Debut feature 6: a spending limit for an agent's x402 wallet
+# LEV-020 (debut feature 6): a spending limit for an agent's x402 wallet
 
-Status: **proposal, for review (C4) and four founder decisions (§8).** Owner: C1. No code before
-this spec is agreed; the new action type and table need an ADR (ADR-009, written once D1 is
-decided; hard rule 8).
+Status: **decided by the founder on 5/12 (§8); in review by C4 (PR #784).** Owner: C1. No code
+before this spec is merged and ADR-009 (the new action type, tables and value type) is agreed
+(hard rule 8).
 
 ## 1. What this is, and what it is not
 
@@ -27,8 +27,8 @@ Payload (`levyrail.x402_payment.v1`), all from the `402` answer the agent receiv
 | Field         | Meaning                                                                    |
 | ------------- | -------------------------------------------------------------------------- |
 | `wallet`      | The paying address (lower-case hex for EVM), with `network`.               |
-| `network`     | CAIP-2 chain id, from a closed list (D2).                                  |
-| `asset`       | The token contract address, from a closed list per network (D2).           |
+| `network`     | CAIP-2 chain id, from a closed list: Base, and Base Sepolia for tests.     |
+| `asset`       | The token contract address, from a closed list per network: USDC only.     |
 | `pay_to`      | The receiving address.                                                     |
 | `amount`      | Atomic units of the asset, a decimal integer string. Never a JS number.    |
 | `resource`    | The `https` URL being paid for (the adapter's `target`: host and URL).     |
@@ -51,6 +51,10 @@ an agent key cannot raise its own limit); every change appends to `wallet_limit_
 - **No limit row for a wallet → the payment is refused** (`wallet_not_registered`). A wallet
   is controlled only once a person has said how much it may spend (default deny, rule 2).
 - Nothing is converted: a limit is in the asset it names. A wallet with two assets has two rows.
+- **Atomic units are their own value type.** They are not the cost micro-units of hard rule 1
+  and never pass through `packages/money` or mix with cost: `numeric` integers in PostgreSQL
+  (an EVM amount can exceed 64 bits), `bigint` in TypeScript, decimal strings in JSON. That
+  USDC has 6 decimals is a coincidence. ADR-009 names the type.
 
 ## 4. The spend ledger and the check at propose
 
@@ -61,8 +65,16 @@ paths in the transaction of the step that causes it (hard rule 3):
 - **Propose** (after the policy decided `ALLOW` or `REQUIRE_APPROVAL`): under a row lock of the
   wallet's limit row, `held + spent (this UTC day / month) + amount ≤ limit`, and
   `amount ≤ max_per_payment`, compared as integers. Over a limit → the proposal is refused with
-  `wallet_limit_exceeded` (which limit, never another wallet's figures) and nothing is held.
+  `wallet_limit_exceeded` (which limit, never another wallet's figures) and nothing is
+  written: no hold, no action row, no event, exactly as a `budget_exceeded` refusal today.
   Two concurrent proposals that fit only once → one is refused.
+- **An amount counts in the UTC day and month of its propose, and never moves.** The
+  `wallet_spend` row stores that day at the hold (database clock); spent or still unknown, it
+  counts there and nowhere else. A payment held at 23:59 and unknown at 00:01 still fills
+  yesterday, not today, and is never counted twice.
+- A proposal waiting for approval holds its amount, so many pending proposals can fill a
+  wallet's day until they are decided or expire. That is the safe direction; the refusal and
+  the web screen say how much of the limit is held by pending proposals.
 - **Released** when the action ends without a payment: rejected, cancelled, expired, or the
   report says `failed`.
 - **Spent** when the report says `succeeded`.
@@ -76,7 +88,10 @@ paths in the transaction of the step that causes it (hard rule 3):
 
 - The result report carries the settlement the agent got back: `transaction` (hash) and
   `payer`, in `external_action_id` and a typed `x402` block.
-- Verification (D3): version 1 has **no independent read**, so the evidence level is
+- A report whose settlement differs from the approved snapshot (another `pay_to`, asset or
+  amount) is stored as reported; the counted spend becomes the reported amount when it is
+  higher and is never lowered below the approved amount; the receipt shows the mismatch.
+- Verification (D3, §8): version 1 has **no independent read**, so the evidence level is
   `self_reported` and verification stays `NOT_CHECKED`; the receipt never says `VERIFIED`
   (hard rule 6). A later version adds a check `x402_settlement` that reads the transaction from
   a configured RPC or facilitator and compares payer, recipient, asset and amount.
@@ -98,7 +113,9 @@ per wallet" can use `wallet_spend`.
 2. No limit row → `wallet_not_registered`, nothing written. A's limit row never admits B's
    wallet, even with the same address.
 3. Per payment, per day, per month: at the limit admitted, one atomic unit above refused;
-   yesterday's and last month's spend do not count; two assets are counted apart.
+   yesterday's and last month's spend do not count; two assets are counted apart. A payment
+   held before midnight and still unknown after it counts in the day it was proposed and
+   nowhere else: the new day starts empty, the old day stays full.
 4. Concurrency: two proposals that fit only once → exactly one, also under REPEATABLE READ.
 5. Release on reject, cancel, expiry and `failed`; spent on `succeeded`; `unknown` and an
    expired token stay held until a person resolves, and the resolution moves it once.
@@ -106,23 +123,21 @@ per wallet" can use `wallet_spend`.
 7. Guards: an agent key cannot write a limit; the runtime role cannot write `wallet_spend`;
    tenant A reads none of B's limits or spend; append-only.
 8. Receipt: the payment block, `self_reported`, never `VERIFIED`, amounts as strings.
+9. A report with another recipient or a higher amount: stored, spend counted at the higher
+   amount, mismatch on the receipt; a lower reported amount does not lower the count.
 
-## 8. Decisions needed (founder)
+## 8. Decisions (founder, 5/12, issue #278 comment 7434341260)
 
-- **D1. Is this the feature?** "A limit on what an agent's own x402 wallet may pay, enforced
-  when the agent asks Levyrail before signing; Levyrail holds no key and no funds." If the
-  intent was a wallet Levyrail holds or funds, that contradicts hard rule 10 and needs a
-  different decision.
-- **D2. Networks and assets of version 1.** Recommended: USDC on Base (`eip155:8453`) and
-  Base Sepolia for tests; nothing else until asked.
-- **D3. Verification.** Recommended: version 1 is `self_reported` (no chain read); the
-  on-chain check follows after the debut. Alternative: build the check now (an RPC endpoint in
-  the environment, about two more days).
-- **D4. Limits.** Recommended: per payment, per UTC day, per UTC month, and a recipient
-  allow-list. Per-host limits are left to the policy (`target.hosts`).
+- **D1. Decided: this is the feature.** The agent asks Levyrail before it signs; Levyrail
+  checks the policy and the limit and issues the token; it holds no wallet key and no funds.
+- **D2. Decided:** version 1 is USDC on Base (`eip155:8453`) only, with Base Sepolia for tests.
+- **D3. Decided:** version 1 records the payment as reported by the customer
+  (`self_reported`); the on-chain check follows after the debut.
+- **D4. Decided:** three limits (per payment, per UTC day, per UTC month) and a recipient
+  allow-list are enough. Per-host limits are left to the policy (`target.hosts`).
 
 ## 9. Delivery
 
-ADR-009 (after D1), then: adapter and contract block (with C3) → one migration
+ADR-009, then: adapter and contract block (with C3) → one migration
 (`wallet_limits`, `wallet_limit_events`, `wallet_spend`, the propose check) → report and
 resolution paths → receipt block. Each PR a whole slice. Web screen for limits: C2.
