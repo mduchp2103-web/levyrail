@@ -1,6 +1,6 @@
 # Debut feature 5: sandbox and replay
 
-Status: **proposal, for review and four founder questions (§8).** Owner: C2 (web, and the API
+Status: **founder decisions recorded (§8, 5 Dec 2026).** Owner: C2 (web, and the API
 route if C3 agrees). The decision function is C1's (`packages/actions-core`), the route contract
 is C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
 #278 7425398621), hard rule 8.
@@ -8,7 +8,7 @@ is C3's. No code before this spec is agreed and not before the staging check of 
 "Replay" is used in the API for an idempotent resend (api-spec §1.6). This feature is **not that**:
 here it means _re-deciding past actions under a different policy_.
 
-## 1. What this is (assumption: confirm in §8, Q1)
+## 1. What this is (decided, §8 Q1)
 
 Two things a new customer needs before they trust a policy with a real agent:
 
@@ -95,10 +95,17 @@ new one.
 C1: reading the stored snapshots for a period (one read, REPEATABLE READ), the sandbox columns.
 C3: the preview route's contract and OpenAPI, the `sandbox` field in the receipt (ADR first).
 
-## 8. Questions for the founder (short)
+## 8. Founder decisions (#278 comment 7434341657, 5 Dec 2026, 08:42 Warsaw)
 
-1. "Replay" = preview a policy on past actions, "sandbox" = a safe key to try the flow. Right?
-2. Is a 7 / 30 day preview of at most 500 actions enough for the debut?
-3. If time is short: ship the preview first and move the sandbox key to after the debut?
-4. Should the preview also show how much _more or less_ a person would be asked to approve
-   (count of REQUIRE_APPROVAL then vs now)? (In the draft: yes, in the totals.)
+1. **Meaning: yes.** Replay = preview a policy on past actions; sandbox = a safe key to try the
+   flow.
+2. **Window: enough.** 7 or 30 days, at most 500 actions.
+3. **Order: yes.** If time is short, ship the preview first; the sandbox key moves to after the
+   debut. So the preview is the committed scope; §3 (sandbox) is **conditional** on time and
+   starts only after the preview is done and C1/C3 agree to its migration and ADR.
+4. **Totals: yes.** The preview shows how many more or fewer actions would need approval
+   (REQUIRE_APPROVAL then vs now) in the totals.
+
+Next steps, in order: C1 and C3 agree to §7 (snapshot read, `policyInputFor`, preview route
+contract, api-spec amendment); then the tests of §6 first; code only after the staging check of
+7 Dec. Cut-off for starting: 10 Jan 2027 (#278 7434341810); later means after the debut.
