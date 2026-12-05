@@ -291,3 +291,27 @@ def test_the_quickstart_runs_against_the_mock(mock: str) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
     assert "policy says REQUIRE_APPROVAL" in done.stdout
     assert "receipt self_reported" in done.stdout
+
+
+def test_the_stripe_refund_example_is_verified_against_the_mock(mock: str) -> None:
+    env = {"LEVYRAIL_BASE_URL": mock, "LEVYRAIL_API_KEY": mock_key("agent", 5)}
+    env |= {"LEVYRAIL_HUMAN_KEY": mock_key("human", 3), "LEVYRAIL_MOCK": "1"}
+    env |= {"PYTHONPATH": str(ROOT / "sdks/python/src")}
+    script = ROOT / "sdks/python/examples/stripe_refund.py"
+    done = subprocess.run(  # noqa: S603 (our own example)
+        [sys.executable, str(script)], env=os.environ | env, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "receipt verified VERIFIED" in done.stdout
+    assert "read pass re_1" in done.stdout
+    # without the mock's refunds the same run is not verified: the agent's word is not enough
+    del env["LEVYRAIL_MOCK"]
+    mock_control(mock, "/__mock/stripe-refunds", [])
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, str(script)],
+        env=os.environ | env | {"LEVYRAIL_API_KEY": mock_key("agent", 6)},
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "receipt self_reported UNKNOWN" in done.stdout

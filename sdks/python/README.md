@@ -20,6 +20,16 @@ takes the execution token, reports the result and reads the receipt. The mock is
 that only answers what the frozen contract allows; it is **not** the API (one org, in memory, no
 real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at it and use its keys.
 
+[`examples/stripe_refund.py`](examples/stripe_refund.py) is the same flow for a connector action
+(`stripe.refund`): the receipt shows the read Levyrail made of the refund
+([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
+`LEVYRAIL_MOCK=1` against the mock.
+
+**Generated class names.** The receipt's `verification.results` has a new variant (`connector_read`),
+so the generated class `ResultsOption3` of `levyrail.schemas` is now `ResultsOption4`. Do not
+import a numbered name in your own code: the numbers are generated, are not part of the contract and
+move when a variant is added.
+
 ```python
 import os
 from datetime import datetime, timedelta, timezone

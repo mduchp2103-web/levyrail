@@ -73,6 +73,13 @@ key (for example because it was typed into a payload), that text is replaced wit
   `idempotency_key` of the error, never with a new key. If the work itself (step 4 below) may
   have happened, do not repeat it: report the outcome `unknown`.
 
+## A connector action
+
+To refund a Stripe payment, Propose Action takes Type `stripe.refund` and the payload of
+[`docs/integrations/connectors.md`](../../docs/integrations/connectors.md) (Estimate `0`); the rest
+is the sample workflow below. Your workflow makes the Stripe call itself (an HTTP Request node with
+your key), reports the refund id as the External Action ID, and the receipt shows what Levyrail read.
+
 ## The sample workflow
 
 The six calls of `templates/sample-workflow.json`. No importable workflow file is shipped (it is

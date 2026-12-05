@@ -19,6 +19,22 @@ success; it replaces the list), or `mock.setStripeRefunds([...])` from TypeScrip
 connector types are accepted and validated by the mock but not read back (their receipt stays
 `NOT_CHECKED`). The mock is not Stripe: it only shows what a client will see.
 
+Two runnable examples do the whole `stripe.refund` flow (propose, approve, token, your Stripe call,
+report, read the receipt) against it: [`packages/sdk-ts/examples/stripe-refund.ts`](../../packages/sdk-ts/examples/stripe-refund.ts)
+and [`sdks/python/examples/stripe_refund.py`](../../sdks/python/examples/stripe_refund.py). Start the
+mock (`pnpm exec tsx tests/contract/mock/cli.ts`) and run one with `LEVYRAIL_MOCK=1` (it then
+tells the mock which refund "Stripe" holds, so the receipt is `verified`); without it the mock holds
+no refund and the same run ends `self_reported` / `UNKNOWN`, which is what happens when your agent
+reports a refund that Levyrail cannot see. Against a real deployment leave `LEVYRAIL_MOCK` out.
+
+**From n8n, the MCP server or a template.** A connector action is an ordinary delegated proposal:
+n8n **Propose Action** takes Type `stripe.refund` and the payload above as JSON; the MCP
+`propose_action` tool takes `type: "stripe.refund"`, the same `payload` and `estimate` (a declared
+`0`); the LangChain tool and the Make/Zapier steps do the same with the type and payload in the
+request body. Nothing else changes: the rest of the flow (wait for the approval, the execution
+token, your own call to Stripe, the report with the refund id as `external_action_id`, the receipt)
+is the sample workflow's. Your agent makes the Stripe call, never Levyrail.
+
 ## `stripe.refund`
 
 Propose it like any delegated action (`POST /v1/actions`, `type: "stripe.refund"`):
