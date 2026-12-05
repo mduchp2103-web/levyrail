@@ -1175,6 +1175,31 @@ export interface components {
                     result: "pass" | "fail" | "unknown";
                     /** Format: date-time */
                     checked_at: string;
+                    evidence: {
+                        /** @enum {string} */
+                        provider: "stripe" | "shopify" | "notion" | "slack";
+                        /** @enum {string} */
+                        verdict: "pass" | "mismatch" | "unknown";
+                        object_id: string | null;
+                        object_status: string | null;
+                        amount_minor: string | null;
+                        currency: string | null;
+                        created_at: string | null;
+                        last_edited_time: string | null;
+                        posted_at: string | null;
+                        properties_checked: string | null;
+                        failed: ("wrong_parent" | "status" | "currency" | "amount" | "object_older_than_token" | "object_reused" | "text" | "properties" | "unrecognised") | null;
+                        matched_by: ("reported" | "search") | null;
+                        error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "unrecognised") | null;
+                    };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
                     evidence: Record<string, never>;
                 })[];
             };

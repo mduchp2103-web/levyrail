@@ -181,6 +181,13 @@ absent). Revoking an account makes later verifications `self_reported` with reas
 amount) is never softened into a pass: the receipt shows the mismatch and a person settles it (§4.7 of
 the API spec); nothing is resent. Pending verification is shown as pending, never as passed.
 
+The receipt shows the read as a `connector_read` result in `verification.results`
+(docs/api-spec-v1.md §4.9 rule 13): the plan of the action is that one check, and the evidence is
+the closed shape of the judges' output (provider, verdict, object id, status, amount and currency,
+times, the failed check or the reason it is unknown), so a receipt of a verified refund is valid
+against the contract and never carries a name, a value, a text or a hash. The unique-key refusal of
+§4a.3 is stored as a mismatch with `failed: "object_reused"`.
+
 ## 7. Ownership and files
 
 - `packages/connectors-verified/**` (new, C3): the five adapters and their pure tests. The exact

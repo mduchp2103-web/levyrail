@@ -344,8 +344,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    other result of a planned check and no `fail` anywhere (rule 13); `FAILED` has a `fail`;
    `NOT_CHECKED` has no result. The evidence level follows the three axes as in §3.1 (`verified`
    only for a `VERIFIED` action that `SUCCEEDED`), and `observed` or `self_reported` follows who
-   moved the execution to its outcome (rule 12). The evidence of `rest_readback`, `public_url` and
-   `http_check` is typed (a check this contract has no evidence type for is refused: the server
+   moved the execution to its outcome (rule 12). The evidence of `rest_readback`, `public_url`,
+   `http_check` and `connector_read` is typed (a check this contract has no evidence type for is refused: the server
    fails closed, and a new check ships with its type in the same release); an
    `http_check` is a `pass` only with no error and every declared expectation met, and a `fail`
    only with the expected status and a declared body check that did not match
@@ -426,6 +426,18 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     approved snapshot (the receipt's `snapshot.hash` is the hash of the whole snapshot, another
     value), and a `public_url` read is of the site's address, which a `cms_post` target names only
     by `site_id`. Both are the verifier's duty and are tested there.
+    A **connector** action (`stripe.refund`, `shopify.refund`, `notion.update_page`,
+    `slack.post_message`; docs/debut/f1-connectors-spec.md) plans exactly `["connector_read"]`: one
+    read of the provider with the customer's read-only key, never an `http_check`. Its evidence is one
+    closed shape for every provider (`provider`, `verdict` `pass` / `mismatch` / `unknown`,
+    `object_id`, `object_status`, `amount_minor` and `currency`, `created_at`, `last_edited_time`,
+    `posted_at`, `properties_checked`, `failed`, `matched_by`, `error`; a key that does not apply is
+    null): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
+    positive evidence (an object and the `failed` check, no error); an unknown names the `error`
+    that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
+    stored value this contract does not know. The `provider` is that of the action's type. `gmail.send_message` has no read: it plans nothing and ends
+    `self_reported`, never `verified` (F1 §4b).
 14. **Times are UTC** everywhere in an answer, the evidence's included; the kind of target says the
     type of the action (a CMS post is `cms.publish_post`).
 15. **The events are replayed, the three axes together** (migrations 0028 and 0031, ADR-001c §1,
@@ -882,7 +894,7 @@ Cost lines of an action carry the four values of ADR-004 §1 — `estimated`, `r
 (next to `publish` and `generation`). New `basis` values: `server_cap` and `customer_estimate`
 (estimated) and `customer_reported` (metered; shown as "self-reported by the customer"); on an
 `action` line `reconciled` is `not_applicable`, there is no billing source. A customer figure is
-never labelled `provider_usage`. `kind`, `basis` and the verification `check` (`http_check` is new)
+never labelled `provider_usage`. `kind`, `basis` and the verification `check` (`http_check` and `connector_read` are new)
 are open sets (§1.9). Amounts that are fractional
 carry `exact: { "num", "den" }` and `amount_micros` rounded **up** (ADR-004b §4).
 

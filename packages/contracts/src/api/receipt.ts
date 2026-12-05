@@ -214,10 +214,121 @@ const publicUrlResult = resultOf("public_url", PublicUrl).superRefine((r, ctx) =
     });
 });
 
+/**
+ * `connector_read` (docs/debut/f1-connectors-spec.md §4a, §6): the one read of a connector action
+ * (Stripe, Shopify, Notion, Slack), made with the customer's read-only key. What is stored is ids,
+ * statuses, amounts and times, and the verdict of the judge: never a name, a property value, a
+ * message text or a hash. One flat shape for every provider; a key that does not apply is null. A
+ * stored value this contract does not know is shown as `unrecognised`, never copied.
+ */
+export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "slack"] as const;
+/** The action types that are read back, and the provider each is read from. */
+export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
+  "stripe.refund": "stripe",
+  "shopify.refund": "shopify",
+  "notion.update_page": "notion",
+  "slack.post_message": "slack",
+};
+const ConnectorReadEvidence = z
+  .object({
+    provider: z.enum(CONNECTOR_PROVIDERS),
+    verdict: z.enum(["pass", "mismatch", "unknown"]),
+    /** The provider's id of the object the read matched (Notion: `<page>@<edit time>`). */
+    object_id: z
+      .string()
+      .regex(/^[\x21-\x7e]{1,255}$/)
+      .nullable(),
+    object_status: z
+      .string()
+      .regex(/^[a-z0-9_-]{1,32}$/)
+      .nullable(),
+    /** Stripe and Shopify: the provider's minor unit, a whole number as text. */
+    amount_minor: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .nullable(),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .nullable(),
+    created_at: OutRfc3339.nullable(),
+    /** Notion: when the page was last edited (to the minute). */
+    last_edited_time: OutRfc3339.nullable(),
+    /** Slack: when the message was posted. */
+    posted_at: OutRfc3339.nullable(),
+    /** Notion: how many properties were compared, a count and nothing of their names or values. */
+    properties_checked: z
+      .string()
+      .regex(/^[0-9]{1,2}$/)
+      .nullable(),
+    /** A mismatch: the check that failed. */
+    failed: z
+      .enum([
+        "wrong_parent",
+        "status",
+        "currency",
+        "amount",
+        "object_older_than_token",
+        "object_reused",
+        "text",
+        "properties",
+        "unrecognised",
+      ])
+      .nullable(),
+    /** How the object was found: the id the agent reported, or the one matching object. */
+    matched_by: z.enum(["reported", "search"]).nullable(),
+    /** An unknown: why no verdict could be reached. */
+    error: z
+      .enum([
+        "no_credential",
+        "provider_unavailable",
+        "read_failed",
+        "account_mismatch",
+        "invalid_plan",
+        "list_truncated",
+        "read_truncated",
+        "page_not_found",
+        "pending",
+        "ambiguous",
+        "no_match",
+        "reported_not_in_payment",
+        "reported_not_in_channel",
+        "same_second_as_token",
+        "unrecognised",
+      ])
+      .nullable(),
+  })
+  .strict();
+export type ConnectorReadEvidence = z.infer<typeof ConnectorReadEvidence>;
+
+/**
+ * A pass has an object and neither a failed check nor an error; a mismatch is positive evidence
+ * (an object and the failed check, no error); an unknown names no failed check. The result is the
+ * verdict.
+ */
+const connectorReadResult = resultOf("connector_read", ConnectorReadEvidence).superRefine(
+  (r, ctx) => {
+    const e = r.evidence;
+    const fail = (path: string[], message: string) => {
+      ctx.addIssue({ code: "custom", message, path: ["evidence", ...path] });
+    };
+    const verdict = { pass: "pass", mismatch: "fail", unknown: "unknown" }[e.verdict];
+    if (r.result !== verdict)
+      fail(["verdict"], "the verdict is the result: pass, mismatch, unknown");
+    if (e.verdict !== "mismatch" && e.failed !== null)
+      fail(["failed"], "only a mismatch names a failed check");
+    if (e.verdict === "mismatch" && (e.failed === null || e.error !== null))
+      fail(["failed"], "a mismatch is positive evidence: a failed check and no error");
+    if (e.verdict !== "unknown" && (e.object_id === null || e.error !== null))
+      fail(["object_id"], "a pass or a mismatch read an object, with no error");
+  },
+);
+
 const VerificationResult = z.discriminatedUnion("check", [
   restReadbackResult,
   publicUrlResult,
   httpCheckResult,
+  connectorReadResult,
 ]);
 
 /** An id as a CMS gives it: printable ASCII with no space, so nothing in it hides or reorders. */
@@ -881,7 +992,16 @@ export const ActionReceiptV1 = z
     // (docs/lev-013/spec.md §4, §5): the one `http_check`, or nothing, and then it never reaches
     // VERIFIED. The WordPress reads are evidence of a CMS post only.
     const declared = declaredHttpCheck(r.snapshot);
-    if (
+    const provider = CONNECTOR_TYPE_PROVIDER[r.type];
+    if (r.target.kind === "generic" && provider !== undefined) {
+      // A connector action is read once, by its provider, with the customer's read-only key
+      // (F1 §4): its plan is that one `connector_read`, never a URL the agent declared.
+      if (!(planned_checks.length === 1 && planned_checks[0] === "connector_read"))
+        fail(
+          ["verification", "planned_checks"],
+          "a connector action plans its one connector_read, and nothing else",
+        );
+    } else if (
       r.target.kind === "generic" &&
       !(declared === null
         ? planned_checks.length === 0
@@ -891,6 +1011,16 @@ export const ActionReceiptV1 = z
         ["verification", "planned_checks"],
         "a generic action plans the http_check its approved snapshot declares, and nothing else",
       );
+    // A connector read is evidence of the provider the action's type is read from, and only of a
+    // connector action (Gmail has no read: it is never verified, F1 §4b).
+    results.forEach((x, i) => {
+      if (x.check !== "connector_read") return;
+      if (provider === undefined || x.evidence.provider !== provider)
+        fail(
+          ["verification", "results", i, "evidence", "provider"],
+          "a connector read is of the provider of the action's type",
+        );
+    });
     // An `http_check` is evidence only of the check that was approved: the URL and the
     // expectations the snapshot declared, not those of another read.
     results.forEach((x, i) => {
