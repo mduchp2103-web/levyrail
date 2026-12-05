@@ -441,6 +441,8 @@ importers:
 
   packages/money: {}
 
+  packages/notify: {}
+
   packages/quote-service:
     dependencies:
       '@levyrail/assets':
