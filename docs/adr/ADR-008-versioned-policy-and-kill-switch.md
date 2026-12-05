@@ -197,13 +197,15 @@ An open beta needs two more things:
   than one poll interval (`LEVYRAIL_WORKER_POLL_MS`), and a write already in flight is not
   interrupted (its outcome is recorded as usual).
 
-### 2.5a The automatic switch (proposed 5/12; in force once the founder decides D1 of `docs/debut/f4-anomaly-kill-switch-spec.md`)
+### 2.5a The automatic switch (in force: founder decision of 5/12, issue #278 comment 7434341065)
 
 - `actor_kind` gains a third value, `system`: a switch Levyrail turned on by itself because a
   fixed, countable rule was met (`docs/debut/f4-anomaly-kill-switch-spec.md` §2). Such a row
   has `actor_label = 'anomaly'`, no user, state `on`, scope `org` or `api_key`, and the reason
   `anomaly:<rule>`. It is written in one transaction with the append-only alert row that names
   it, through the same locks as a person's switch, and has exactly the effect of §2.5.
+- By default only the `failure_burst` rule (scope `api_key`) switches. The `spend_rate` rule
+  (scope `org`) only alerts until a person of the org opts in.
 - The system never turns a switch off and never sets the `global` scope. A person of the org
   turns it off by the existing route.
 - A tenant reads its own `system` rows like any other row of its org.

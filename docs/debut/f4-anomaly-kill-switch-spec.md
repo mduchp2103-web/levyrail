@@ -1,8 +1,8 @@
-# Debut feature 4: anomaly alerts and the automatic kill switch (database and worker)
+# LEV-019 (debut feature 4): anomaly alerts and the automatic kill switch (database and worker)
 
-Status: **proposal, for review (C4) and three founder decisions (§8).** Owner: C1 (database,
-worker). The web screen is C2's; the public route and its contract are C3's. No code before this
-spec and the amendment of ADR-008 (§2.5a, in this PR) are agreed (hard rule 8).
+Status: **agreed.** Reviewed by C4 in PR #783; the founder decided D1–D3 on 5/12 (§8).
+Owner: C1 (database, worker). The web screen is C2's; the public route and its contract are
+C3's. ADR-008 §2.5a (in this PR) is in force.
 
 ## 1. What this is
 
@@ -19,7 +19,7 @@ Each rule is evaluated per org, on the database clock, over rows of that org onl
 
 | Rule            | Counted                                                                                                                                                       | Default threshold   | Scope of the switch |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------- |
-| `spend_rate`    | Money newly held or metered in the last 60 minutes on one budget (exact, as the reserve step counts it), as a share of the budget's monthly limit.            | ≥ 50 % of the limit | `org`               |
+| `spend_rate`    | Money newly held or metered in the last 60 minutes on one budget (exact, as the reserve step counts it), as a share of the budget's monthly limit.            | ≥ 50 % of the limit | `org` (opt-in, §8)  |
 | `failure_burst` | Delegated or managed actions proposed with one API key whose execution ended `FAILED` or `UNKNOWN` in the last 15 minutes.                                    | ≥ 5 actions         | `api_key`           |
 | `overage`       | An operation metered above its hold (`over_estimate`, ADR-004b). The budget is already blocked by the ledger; the alert tells the person why. Never switches. | 1 operation         | none                |
 
@@ -34,7 +34,8 @@ Each rule is evaluated per org, on the database clock, over rows of that org onl
 One row per org, `anomaly_settings` (mutable, RLS, written only through a guarded function by a
 user of the org with scope `kill_switch:write`; every change appends a row to
 `anomaly_settings_events`): per rule `enabled`, `threshold`, and `auto_switch` (`on` | `off`).
-An org without a row has the defaults of §2 and the default of decision D1.
+An org without a row has the defaults of §2 and of D1 (§8): `auto_switch` is `on` for
+`failure_burst` and `off` for `spend_rate`, which then only alerts.
 
 Only a **person** changes the settings: the function requires a user of the org, and the route
 refuses a key without a person (`wrong_principal_kind`), as `POST /v1/kill-switch` does today.
@@ -84,13 +85,15 @@ and the switch locks). The scan makes no network call and reads no payload.
 
 ## 7. Tests (written first; real PostgreSQL; tenants A and B, two keys each)
 
-1. `spend_rate`: A crosses the threshold → one alert with the exact figures, one `org` switch
-   on for A; B, with the same spend below its own limit, gets neither; A's next propose is
-   `kill_switch_active`, B's succeeds.
+1. `spend_rate`: with the defaults, A crosses the threshold → one alert with the exact
+   figures and **no** switch; A still proposes. After a person of A sets `auto_switch = on`
+   for the rule: one alert, one `org` switch on for A, A's next propose is
+   `kill_switch_active`. B, with the same spend below its own limit, gets neither and
+   proposes throughout.
 2. `failure_burst`: five `FAILED`/`UNKNOWN` actions of one key of A → alert and `api_key`
    switch for that key only; A's other key and B still propose.
 3. `overage`: alert, no switch row.
-4. `auto_switch = off`: alert, no switch. Rule disabled: nothing.
+4. `failure_burst` with `auto_switch = off`: alert, no switch. Rule disabled: nothing.
 5. Idempotent: a second scan, and two concurrent scans, write one alert and one switch; a
    burst that lasts across several windows still has one alert. With a person's switch already
    on for the scope: the alert, `kill_switch_id` null, no second switch row.
@@ -104,16 +107,15 @@ and the switch locks). The scan makes no network call and reads no payload.
 8. Money: thresholds compared exactly (one micro-unit below → no alert, at the threshold →
    alert).
 
-## 8. Decisions needed (founder)
+## 8. Decisions (founder, 5/12, issue #278 comment 7434341065)
 
-- **D1. Default of `auto_switch`.** Recommended: **on** for `failure_burst` (scope `api_key`:
-  small blast radius) and **off** for `spend_rate` (scope `org` stops the whole customer;
-  alert only until the customer opts in). Alternative: both on.
-- **D2. Default thresholds** of §2 (50 % of the monthly limit in 60 minutes; 5 failures in 15
-  minutes).
-- **D3. A ticket id** for this feature (this file uses "F4"), and whether delivery of an alert
-  outside the web screen (e-mail, Telegram, Slack) is part of feature 2 (C3) — recommended —
-  or of this one.
+- **D1. Default of `auto_switch`: decided.** **On** for `failure_burst` (scope `api_key`:
+  small blast radius). **Off** for `spend_rate`: it only alerts and never stops a whole org by
+  itself, unless a person of that org turns `auto_switch` on for it.
+- **D2. Default thresholds: decided** as in §2 (50 % of the monthly limit in 60 minutes; 5
+  failures in 15 minutes).
+- **D3. Decided.** Delivery of an alert outside the web screen (e-mail, Telegram, Slack) is
+  part of feature 2 (C3), not of this one. The ticket id is C1's to set: **LEV-019**.
 
 ## 9. Delivery
 
