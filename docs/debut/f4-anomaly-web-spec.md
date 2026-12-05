@@ -22,7 +22,7 @@ alerts exist" line; when it does not, no such line):
   key in its selector (`prefix (agent name or human[, revoked])`) when the key is in the page's
   key list; a key id not found there, or a key list that failed to load, prints the raw key id,
   never another label and never nothing; for `spend_rate` and `overage` the budget's **currency**
-  as the alert answer carries it (§4, point 2); a missing or empty currency prints "currency not
+  as the alert answer carries it (§4, point 3); a missing or empty currency prints "currency not
   reported", never a guess;
 - what was counted, as the alert stored it, **at the time it was recorded** (an alert is one row
   per burst, so its count is not a running count): "observed 6 at <recorded_at> UTC, threshold 5,
@@ -35,7 +35,7 @@ alerts exist" line; when it does not, no such line):
 - the outcome, **one sentence by case, and never "nothing was stopped"** (an alert with no switch
   of its own may sit on a scope that is stopped, or on a lock that did not come in time):
   - the alert names a switch it turned on: **"Levyrail turned a kill switch on for <scope>."**
-    where the scope is the switch's scope as the answer carries it (§4, point 4); it points to the
+    where the scope is the switch's scope as the answer carries it (§4, point 3); it points to the
     switch control of this page, where **only a person** turns it off;
   - `overage`: **"The budget is blocked by the ledger because an operation cost more than its
     hold. No switch was turned on."** (backend spec §2, the `overage` row);
@@ -45,7 +45,7 @@ alerts exist" line; when it does not, no such line):
 
 **Settings**, one row per rule: enabled, threshold, and "stop automatically" for the two rules
 that can stop something. The server sends the **effective values** (defaults already applied, and
-whether they are `default` or `set`, §4 point 3); the page holds no default of its own.
+whether they are `default` or `set`, §4 point 4); the page holds no default of its own.
 
 - `failure_burst`: "stop automatically" says it stops **one API key**.
 - `spend_rate`: "stop automatically" says it stops **every key of this workspace**.
@@ -94,7 +94,7 @@ carries its `X-CSRF-Token`.
   changed); anything else (a timeout, another 5xx, a 503 without that code, no answer) says "No
   clear answer arrived, so the settings may or may not have changed. The values shown are what the
   server has now." The 503 rule is a **new case** next to `isDefiniteRefusal` (which today counts
-  4xx only): it is added in this PR with its own test, and the switch screen keeps its rule.
+  4xx only): it is added in the implementation PR (§6) with its own test, and the switch screen keeps its rule.
 - Turning a switch off is the existing control, unchanged; this feature adds no way to turn one
   off or on from the alert list.
 - Timestamps are shown in UTC, labelled as such.
@@ -104,12 +104,12 @@ carries its `X-CSRF-Token`.
 Checked on 5 Dec against the merged text; nothing here needs a new contract change.
 
 1. **Who set a switch:** `GET /v1/kill-switch` carries `set_by` (`person` or `system`) and, for
-   `system`, `rule`, on `org` and on each `api_keys` entry; absent on an `off` switch with no row.
+   `system`, `rule`, on `org` and on each `api_keys` entry; absent on an `off` switch that never had a row **and on a row written before LEV-019**. An `on` switch with no `set_by` is shown as on, with no statement of who set it (never "by Levyrail" and never "by a person"); the page does not guess.
    A value the page does not know is printed as sent (C1's db read can also answer `operator`; the
    contract says a client ignores what it does not know, and "printed as sent" is not a failure).
 2. **Routes:** `GET /v1/anomaly/alerts` (`{data, more}`, newest first, at most 100, no query
    parameter), `GET` and `PUT /v1/anomaly/settings`; person only on all three, reads included.
-3. **What an alert carries:** `rule`, `recorded_at`, `window_start`, `window_end`, `observed`,
+3. **What an alert carries:** `id`, `rule`, `recorded_at`, `window_start`, `window_end`, `observed`,
    `threshold`, `api_key_id`, `budget` (`budget_id`, `currency`), `spend` (`observed_micros`,
    `limit_micros`, integer strings, `spend_rate` only) and `kill_switch` (`scope`, `api_key_id`, or
    `null`). The currency of §1 is `budget.currency`; the scope sentence of §1 is
@@ -151,7 +151,8 @@ per org, answering what the contract will.
    control; the two others say what they stop (one key, every key of this workspace).
 8. The threshold table of §3: each rejected value keeps Save disabled with a reason; `1`, `100`
    (percentage) and `1000` (count) are accepted and sent as JSON integers; Save stays disabled
-   until a value differs from the stored one; the whole object is sent.
+   until a value differs from the stored one; the whole object is sent; the note about a concurrent
+   save is shown next to the form; an `on` switch with no `set_by` shows no "who set it" sentence.
 9. Save outcomes: a 4xx and a 503 `service_unavailable` show "Settings not changed (<code>)"; a
    timeout, a 500 and a 503 with another code show "No clear answer…", never "not changed"; in both the settings are read again and the stored values show
    beside the form as typed. A refusal (`wrong_principal_kind`, `forbidden_scope`,

@@ -1,8 +1,8 @@
 # LEV-010 spec: erasing a customer's data on request
 
 Status: founder decisions D1, D2 and D4 recorded (§9, 5 Dec 2026). Before any code: the ADR of the
-redacted receipt (C1 writes, C4 reviews; founder, D4) and the staging check of 7 Dec (founder); also
-the ADR to confirm C1's answer to D3 (§9). Nothing is built until then (hard rule 8).
+redacted receipt (C1 writes, C4 reviews; founder, D4) and the staging check of 7 Dec (founder); and
+the same ADR must confirm C1's answer to D3 (§9). Nothing is built until then (hard rule 8).
 Owner: C2. Needs from C1: the database function of §5 and its migration. Not legal advice; the
 legal text is the founder's (see `docs/lev-010/*-draft.md`).
 
@@ -58,8 +58,8 @@ notes) Levyrail is the **processor** and erases on the customer's instruction; f
 Third parties: content may name other people (the customer's own users, a counterparty in an
 `http.request` body). Connector actions (debut feature 1) add more: the Gmail action's `to`
 puts the **recipient's e-mail address** in the snapshot and so in the ledger, and the `payload`
-fields of Stripe, Shopify, Slack and Notion actions can hold a customer's name, address or
-message text. These live in `action_snapshots.content` and the other columns of the "Tenant
+fields of the other connector actions can hold free text such as Gmail's `subject` or Slack's
+`summary` (a message body is never in a payload; the agent sends its SHA-256, F1 spec). These live in `action_snapshots.content` and the other columns of the "Tenant
 content" row above, so redaction of the whole org content (§4) removes them with the rest. A connector
 column that holds content and is not in that list is added to it by the PR that creates it. The **connector evidence**
 (`verification_results.evidence`, `action_observations.evidence`) holds no text and no hash (C4's
