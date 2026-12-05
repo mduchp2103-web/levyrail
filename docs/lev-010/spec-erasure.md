@@ -56,8 +56,18 @@ notes) Levyrail is the **processor** and erases on the customer's instruction; f
 | Backups and logs                           | managed backups (LEV-009), application logs                                                                                                                                                                                                                                                                                                          | Not touched by the script. Rule in §7.                                                                                                                                                                                                                                                                                                            |
 
 Third parties: content may name other people (the customer's own users, a counterparty in an
-`http.request` body). Redaction of the whole org content (§4) removes it; there is no per-person
-search inside content, and the script never reads content to decide.
+`http.request` body). Connector actions (debut feature 1) add more: the Gmail action's `to`
+puts the **recipient's e-mail address** in the snapshot and so in the ledger, and the `payload`
+fields of Stripe, Shopify, Slack and Notion actions can hold a customer's name, address or
+message text. These live in `action_snapshots.content` and the other columns of the "Tenant
+content" row above, so redaction of the whole org content (§4) removes them with the rest. A connector
+column that holds content and is not in that list is added to it by the PR that creates it. The **connector evidence**
+(`verification_results.evidence`, `action_observations.evidence`) holds no text and no hash (C4's
+check on #797). The text hash an agent supplies for a Slack action sits in the snapshot content
+and is redacted with it: a hash of a short text can be guessed, so it is not kept because it "is
+only a hash". The connector account itself (`connector_accounts`, #789: a `credential_ref`, no
+secret) is not in the list of §3 yet; the PR that adds the table adds its row here (C1, #789). There is
+no per-person search inside content, and the script never reads content to decide.
 
 ## 4. Why redaction, not encryption, in the beta
 
