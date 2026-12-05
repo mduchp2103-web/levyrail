@@ -75,6 +75,7 @@ const snapshot = (type: string, host: string, url: string) => ({
 
 /** The evidence a refund read stores (Stripe and Shopify). */
 const refund = (over: object = {}) => ({
+  fetched_at: T,
   provider: "stripe",
   verdict: "pass",
   object_id: "re_3Abc",
@@ -328,6 +329,8 @@ describe("what a connector receipt refuses", () => {
       { object_id: "has a space" },
       { object_status: "Succeeded!" },
       { created_at: "yesterday" },
+      { fetched_at: null },
+      { fetched_at: "now" },
       { properties_checked: "many" },
     ])
       expect(parses(pass("stripe.refund", over)), JSON.stringify(over)).toBe(false);

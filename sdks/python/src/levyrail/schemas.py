@@ -519,6 +519,7 @@ class ActionReceiptV1VerificationResultsOption2(TypedDict):
     evidence: ActionReceiptV1VerificationResultsOption2Evidence
 
 class ActionReceiptV1VerificationResultsOption3Evidence(TypedDict):
+    fetched_at: str
     provider: Literal["stripe", "shopify", "notion", "slack"]
     verdict: Literal["pass", "mismatch", "unknown"]
     object_id: str | None

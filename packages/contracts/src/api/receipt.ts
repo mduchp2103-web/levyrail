@@ -231,6 +231,8 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
 };
 const ConnectorReadEvidence = z
   .object({
+    /** When the read was made, as every check says. */
+    fetched_at: OutRfc3339,
     provider: z.enum(CONNECTOR_PROVIDERS),
     verdict: z.enum(["pass", "mismatch", "unknown"]),
     /** The provider's id of the object the read matched (Notion: `<page>@<edit time>`). */

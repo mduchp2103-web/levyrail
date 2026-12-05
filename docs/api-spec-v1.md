@@ -429,7 +429,7 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     A **connector** action (`stripe.refund`, `shopify.refund`, `notion.update_page`,
     `slack.post_message`; docs/debut/f1-connectors-spec.md) plans exactly `["connector_read"]`: one
     read of the provider with the customer's read-only key, never an `http_check`. Its evidence is one
-    closed shape for every provider (`provider`, `verdict` `pass` / `mismatch` / `unknown`,
+    closed shape for every provider (`fetched_at`, `provider`, `verdict` `pass` / `mismatch` / `unknown`,
     `object_id`, `object_status`, `amount_minor` and `currency`, `created_at`, `last_edited_time`,
     `posted_at`, `properties_checked`, `failed`, `matched_by`, `error`; a key that does not apply is
     null): ids, statuses, amounts and times, never a name, a property value, a message text or a

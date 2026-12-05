@@ -1176,6 +1176,8 @@ export interface components {
                     /** Format: date-time */
                     checked_at: string;
                     evidence: {
+                        /** Format: date-time */
+                        fetched_at: string;
                         /** @enum {string} */
                         provider: "stripe" | "shopify" | "notion" | "slack";
                         /** @enum {string} */
