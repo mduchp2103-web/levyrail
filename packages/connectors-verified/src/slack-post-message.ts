@@ -141,7 +141,8 @@ const evidence = (
   error: extra.error ?? null,
 });
 
-const second = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
+const ms = (iso: string): number => Date.parse(iso);
+const second = (iso: string): number => Math.floor(ms(iso) / 1000);
 
 const validPlan = (p: Partial<SlackReadParams> | null): p is SlackReadParams =>
   p !== null &&
@@ -153,8 +154,10 @@ const validPlan = (p: Partial<SlackReadParams> | null): p is SlackReadParams =>
 /**
  * What a read of the channel's history proves about THIS action (spec §4a, hard rule 6): the message
  * is in the payload's channel, carries the hash of the proposed text, and was posted at or after the
- * second the token was issued (Slack's `ts` has finer resolution, but the two clocks are compared
- * by the second, a one-second window the spec states). Anything else is a mismatch, never a pass;
+ * moment the token was issued. Slack's `ts` has microseconds, so the two are compared exactly; the
+ * two clocks are not the same one, so a message posted just BEFORE the token within its own second
+ * cannot be told from skew: it is `unknown` (`same_second_as_token`), never a pass or a fail.
+ * Anything else is a mismatch, never a pass;
  * no answer is `unknown`, never a fail. Which message verifies at most one action per org is
  * enforced where the evidence is stored (`object_id` is its key).
  */
@@ -177,7 +180,8 @@ export function judgeSlackMessage(
   if (!validPlan(p)) return unknown("invalid_plan");
   if (read.result === "unavailable") return unknown(read.code);
   if (read.truncated) return unknown("list_truncated");
-  const issued = second(read.context.token_issued_at);
+  const issuedMs = ms(read.context.token_issued_at);
+  const issued = Math.floor(issuedMs / 1000);
 
   const check = (o: SlackMessageObject, matched_by: Matched): ConnectorCheckRead => {
     const mismatch = (failed: string): ConnectorCheckRead => ({
@@ -186,7 +190,10 @@ export function judgeSlackMessage(
     });
     if (o.channel !== p.channel) return mismatch("wrong_parent");
     if (o.text_sha256 !== p.text_sha256) return mismatch("text");
-    if (!(second(o.posted_at) >= issued)) return mismatch("object_older_than_token");
+    if (ms(o.posted_at) < issuedMs) {
+      if (second(o.posted_at) < issued) return mismatch("object_older_than_token");
+      return unknown("same_second_as_token", o, matched_by);
+    }
     return { result: "pass", evidence: evidence("pass", o, { matched_by }) };
   };
 
@@ -198,5 +205,13 @@ export function judgeSlackMessage(
   // Nothing was reported: only one message after the token with that text can be this one.
   const passing = read.objects.map((o) => check(o, "search")).filter((r) => r.result === "pass");
   if (passing.length === 1) return passing[0] as ConnectorCheckRead;
-  return passing.length === 0 ? unknown("no_match") : unknown("ambiguous");
+  if (passing.length > 1) return unknown("ambiguous");
+  const skew = read.objects.some(
+    (o) =>
+      o.channel === p.channel &&
+      o.text_sha256 === p.text_sha256 &&
+      ms(o.posted_at) < issuedMs &&
+      second(o.posted_at) === issued,
+  );
+  return unknown(skew ? "same_second_as_token" : "no_match");
 }

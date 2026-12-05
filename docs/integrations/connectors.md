@@ -203,6 +203,17 @@ A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing
 `invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The estimate is `0`.
 
 Levyrail reads the channel's recent messages with your read-only token and shows `verified` only if
-a message in that channel carries the hash of your text and was posted at or after your token (by the
-second). The evidence holds the message id and time, never the text. Until a Slack developer account
+a message in that channel carries the hash of your text and was posted at or after your token (compared
+exactly; one posted just before it in its own second might be clock skew and is not verified). The evidence holds the message id and time, never the text. Until a Slack developer account
 exists this read is served by a mock, so a Slack action in the beta shows the mock's answer.
+
+Two things to know about the hash:
+
+- **Which text is hashed.** Slack stores some text rewritten (`&` as `&amp;`, `<` and `>` escaped,
+  links as `<url|label>`, user mentions as `<@U…>`). The port hashes the text **as Slack returns it**,
+  so your agent must hash the text in that stored form (send already-escaped text, or hash the
+  escaped form). If it hashes the raw text the message does not match: the action ends
+  `self_reported` / `text` mismatch. That is the safe side, never a false `verified`.
+- **A short or guessable text can be recovered from its hash.** "ok" or "done" has a known SHA-256, so
+  for such texts the hash hides nothing. Levyrail stores the hash and never the text; do not rely on
+  the hash as a secret for text that can be guessed.
