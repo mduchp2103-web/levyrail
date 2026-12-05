@@ -112,6 +112,27 @@ with the reason `reported_not_in_payment`:
 4. **Notion values.** Properties that already held the proposed values prove nothing without check
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.
+      Limits (what Notion itself allows): 1 to 50 properties; a name of 1 to 100 characters with no
+      control character; a text value of at most 2000 characters (empty is allowed; a line break
+      and a tab are the only control characters); a number is a safe integer (a decimal such as
+      `12.5` is sent as a string and compared as a string, because the payload is canonical JSON
+      and never carries a float). Notion's `last_edited_time` is rounded to the minute, so the
+      time check is **by the minute**: an edit made earlier in the minute the token was issued
+      passes (a stated one-minute window), an edit in an earlier minute is `mismatch` /
+      `object_older_than_token`. The page must not be archived (`status`), and a named property
+      that is absent, of another kind or of another value is `mismatch` / `properties`.
+5. **Notion evidence and the key.** One page is updated many times, so the evidence key
+   `(org_id, provider, object_id)` of §4a.3 uses `object_id = "<page_id>@<last_edited_time>"`: one
+   edit of a page verifies one action, and a second action naming the same edit ends `mismatch` /
+   `object_reused`. The port returns only the properties the plan names, and the evidence holds the
+   page id, the edit time, the status (`active`/`archived`) and a count of the properties checked:
+   never a property name or value (they are the customer's content).
+   Known limits, stated and not hidden (C4 review of #796): (a) `last_edited_time` is page-level, so
+   values that already matched plus an edit of another property after the token can verify an
+   action that wrote nothing; a later version records the named values when the token is issued
+   and verifies a change only; (b) two honest actions on one page in the same minute end
+   `object_reused` for the second; (c) a `date` property is compared as the text of Notion's
+   `start` (ISO 8601, no end, no time zone change).
 
 ### 4b. Gmail and Slack at the debut (D5)
 
