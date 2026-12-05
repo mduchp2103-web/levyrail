@@ -100,7 +100,9 @@ per org inside that org's rows, and calls `record_anomaly`. Each org is evaluate
 subtransaction: an error in one org undoes that org's alert and switch only and is reported
 (`failed_orgs`); every other org keeps its own. Two workers scanning at once produce
 one alert and one switch (the org's anomaly lock and the switch locks). The scan makes no
-network call and reads no payload.
+network call and reads no payload. A scan holds one connection of the worker's pool for as long
+as it runs, at most the 30 s the database allows it: whoever lowers the pool's `max` keeps room
+for it beside the job claims.
 
 ## 7. Tests (real PostgreSQL; tenants A and B, two keys each)
 
