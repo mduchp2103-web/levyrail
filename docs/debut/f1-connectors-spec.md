@@ -179,6 +179,40 @@ per-customer host. An org may connect one account per provider in the beta. An a
 names its account by `payload.account` (optional; the org's only account of that provider if
 absent). Revoking an account makes later verifications `self_reported` with reason `no_credential`.
 
+### 5a. The database shape (C1, migration 0059, issue #789)
+
+Three tables. No runtime role writes any of them directly; each has row-level security by org.
+
+1. **`connector_accounts`**: the columns of §5 plus `revoked_by_user_id`. `provider` is one of
+   `stripe`, `shopify`, `notion`, `gmail`, `slack`. `host` is required for Shopify
+   (`<shop>.myshopify.com`, lower case) and null for every other provider. `credential_ref` is set
+   by the database to `connector/<id>`: a name, never a secret. One live account per org and
+   provider (a partial unique index where `revoked_at` is null); a revoked row stays as history and
+   a new connection is a new row. Writers: `connect_connector_account(...)` and
+   `revoke_connector_account(...)`, both as **a user of exactly the session's org** (an agent key
+   has no user, so it can neither connect nor revoke an account).
+2. **`connector_secrets`**: one row per live account: `account_id`, `org_id`, `key_id`, `nonce`
+   (12 bytes), `ciphertext` (AES-256-GCM, tag appended), `created_at`. Written in the same
+   statement as the account row; **deleted at revoke** (the account row is the history, the
+   ciphertext is gone). The additional authenticated data is
+   `levyrail:connector:v1|<org_id>|<account_id>|<provider>|<host or empty>`, so a ciphertext copied
+   to another org's, account's or host's row does not open. The tenant role has **no** `SELECT` on
+   this table: the only read is `connector_secret_for(provider)`, which answers for the session's
+   org and its live account of that provider, and is called by the worker's port alone. Stated
+   limit: the API and the worker share one database role and the API holds the same key to seal a
+   secret at connect, so "decrypted only in the worker" (D3) is a property of the code (the open
+   function is imported by `apps/worker` only), not of the database. A row whose `key_id` the
+   worker does not hold reads `no_credential`; a rotation re-seals or reconnects.
+3. **`connector_evidence_keys`** (§4a.3): `(org_id, provider, object_id)` is the primary key, with
+   the `action_id` and the `verification_results` row that took it. A trigger on
+   `verification_results` writes it for every `connector_read` row whose result is `pass`: the
+   evidence must name a known `provider` and a non-empty `object_id` (a pass without them is
+   refused), and a key already held by **another** action refuses the row. The verifier's
+   recording step looks first, under a transaction lock on the key, and stores a second action's
+   check as `fail` with `verdict: mismatch`, `failed: object_reused`, so the trigger is the last
+   net and not the normal path. Only a `pass` occupies a key: a `fail` or `unknown` row leaves the
+   object free. The same object id in two orgs is two keys.
+
 ## 6. What the receipt says
 
 `evidence_level` is `verified` only after a stored read that `passed`. Every other end is

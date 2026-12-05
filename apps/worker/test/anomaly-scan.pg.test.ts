@@ -2,8 +2,11 @@
 // role, two tenants with two keys each. The rules themselves are covered in
 // packages/db/test/anomaly.pg.test.ts; here: the worker's own call, its bound and its report.
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { withOrg } from "@levyrail/db";
+import * as schema from "@levyrail/db";
 import {
   type DelegatedTenant,
   delegatedTenant,
@@ -46,15 +49,29 @@ describePg("worker anomaly scan (real Postgres)", () => {
     for (let i = 0; i < 4; i++)
       await reportDelegated(pgx.app, await startDelegated(pgx.app, b, b.keys[0]), "failed");
     expect(await scanForAnomalies(pgx.app, 30_000)).toEqual({ alerts: 1, failedOrgs: [] });
-    expect(await scanForAnomalies(pgx.app, 30_000)).toEqual({ alerts: 0, failedOrgs: [] });
     expect(await covers(a, a.keys[0])).toBe("api_key");
     expect(await covers(a, a.keys[1])).toBeNull();
     expect(await covers(b, b.keys[0])).toBeNull();
-    const after = await queryRows<{ statement_timeout: string }>(
-      pgx.app,
-      sql`show statement_timeout`,
-    );
-    expect(after[0]?.statement_timeout).not.toBe("30s");
+    // One connection for the second scan and the `show`, so the setting read is the one the
+    // scan left on that very session (a pool could hand the `show` another connection).
+    const [d] = await queryRows<{ d: string }>(pgx.admin, sql`select current_database() as d`);
+    const url = new URL(process.env.DATABASE_URL ?? "");
+    url.pathname = `/${d?.d ?? ""}`;
+    const pool = new pg.Pool({ connectionString: url.toString(), max: 1 });
+    pool.on("connect", (client) => {
+      void client.query("set role levyrail_app");
+    });
+    try {
+      const one = drizzle(pool, { schema });
+      expect(await scanForAnomalies(one, 30_000)).toEqual({ alerts: 0, failedOrgs: [] });
+      const after = await queryRows<{ statement_timeout: string }>(
+        one,
+        sql`show statement_timeout`,
+      );
+      expect(after[0]?.statement_timeout).not.toBe("30s");
+    } finally {
+      await pool.end();
+    }
   });
 
   it("the database ends a scan that outlasts its bound, and the next one works", async () => {
