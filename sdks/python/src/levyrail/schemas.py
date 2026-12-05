@@ -164,6 +164,24 @@ class _SetKillSwitchRequestOptional(TypedDict, total=False):
 class SetKillSwitchRequest(_SetKillSwitchRequestRequired, _SetKillSwitchRequestOptional):
     pass
 
+class SetAnomalySettingsRequestSpendRate(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+
+class SetAnomalySettingsRequestFailureBurst(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+
+class SetAnomalySettingsRequestOverage(TypedDict):
+    enabled: bool
+
+class SetAnomalySettingsRequest(TypedDict):
+    spend_rate: SetAnomalySettingsRequestSpendRate
+    failure_burst: SetAnomalySettingsRequestFailureBurst
+    overage: SetAnomalySettingsRequestOverage
+
 class ProposeGenericActionResponsePolicy(TypedDict):
     version: int | None
     decision: Literal["ALLOW", "DENY", "REQUIRE_APPROVAL"]
@@ -246,14 +264,28 @@ class KillSwitchRecord(TypedDict):
     reason: str
     occurred_at: str
 
-class KillSwitchStatusOrg(TypedDict):
+class _KillSwitchStatusOrgRequired(TypedDict):
     state: Literal["on", "off"]
     since: str | None
 
-class KillSwitchStatusApiKeys(TypedDict):
+class _KillSwitchStatusOrgOptional(TypedDict, total=False):
+    set_by: str | None
+    rule: str | None
+
+class KillSwitchStatusOrg(_KillSwitchStatusOrgRequired, _KillSwitchStatusOrgOptional):
+    pass
+
+class _KillSwitchStatusApiKeysRequired(TypedDict):
     api_key_id: str
     state: Literal["on", "off"]
     since: str
+
+class _KillSwitchStatusApiKeysOptional(TypedDict, total=False):
+    set_by: str | None
+    rule: str | None
+
+class KillSwitchStatusApiKeys(_KillSwitchStatusApiKeysRequired, _KillSwitchStatusApiKeysOptional):
+    pass
 
 class KillSwitchStatusGlobal(TypedDict):
     state: Literal["on", "off"]
@@ -266,6 +298,57 @@ KillSwitchStatus = TypedDict(
         "global": KillSwitchStatusGlobal,
     },
 )
+
+class AnomalyAlertListDataBudgetOption0(TypedDict):
+    budget_id: str
+    currency: str
+
+class AnomalyAlertListDataSpendOption0(TypedDict):
+    observed_micros: str
+    limit_micros: str
+
+class AnomalyAlertListDataKillSwitchOption0(TypedDict):
+    scope: Literal["org", "api_key"]
+    api_key_id: str | None
+
+class AnomalyAlertListData(TypedDict):
+    id: str
+    rule: str
+    recorded_at: str
+    window_start: str
+    window_end: str
+    observed: int
+    threshold: int
+    api_key_id: str | None
+    budget: AnomalyAlertListDataBudgetOption0 | None
+    spend: AnomalyAlertListDataSpendOption0 | None
+    kill_switch: AnomalyAlertListDataKillSwitchOption0 | None
+
+class AnomalyAlertList(TypedDict):
+    data: list[AnomalyAlertListData]
+    more: bool
+
+class AnomalySettingsSpendRate(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+    source: Literal["default", "set"]
+
+class AnomalySettingsFailureBurst(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+    source: Literal["default", "set"]
+
+class AnomalySettingsOverage(TypedDict):
+    enabled: bool
+    source: Literal["default", "set"]
+
+class AnomalySettings(TypedDict):
+    spend_rate: AnomalySettingsSpendRate
+    failure_burst: AnomalySettingsFailureBurst
+    overage: AnomalySettingsOverage
+    updated_at: str | None
 
 class ListActionsResponse(TypedDict):
     data: list[ActionStatusV1]

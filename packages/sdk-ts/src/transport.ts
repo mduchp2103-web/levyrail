@@ -37,7 +37,7 @@ export interface CallOptions {
 }
 
 export interface Call {
-  readonly method: "GET" | "POST" | "DELETE";
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
   /** The path, with `{id}` where the id goes. */
   readonly path: string;
   /** A member that is not a string or a number is left out. */
