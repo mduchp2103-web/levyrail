@@ -47,6 +47,8 @@ its receipt. From this change both routes serve a generic action exactly as they
      is made up.
    - An action row from before the hold was recorded (no operation) keeps the line
      `NOT_APPLICABLE` / `action_hold_not_recorded`.
+   - A proposal the policy denied never held anything (ADR-007 §2.6): `NOT_APPLICABLE` /
+     `denied_nothing_held`.
    - Not in this change: the `duplicates` list of the line. The stored report keeps the id of a
      duplicate item but not its amount, and the contract needs the amount; it needs a column
      (migration) and comes after the debut.

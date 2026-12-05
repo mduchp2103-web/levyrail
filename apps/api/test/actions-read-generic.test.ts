@@ -245,4 +245,50 @@ describe("reading a generic action", () => {
     expect((await get(noScope, `/v1/actions/${a.id}`)).status).toBe(403);
     expect((await get(noScope, `/v1/actions/${a.id}/receipt`)).status).toBe(403);
   });
+
+  it("denied by the policy: nothing was held, and the receipt says so", async () => {
+    for (const o of [t.A, t.B]) {
+      await withOrg(t.db, o.org, (tx) =>
+        insertPolicyVersion(tx, {
+          orgId: o.org,
+          document: {
+            schema: "levyrail.policy.v1",
+            default: "REQUIRE_APPROVAL",
+            rules: [{ id: "deny-custom", effect: "DENY", when: { action_type: ["custom.*"] } }],
+          },
+          documentHash: "b".repeat(64),
+          createdByUserId: o.user,
+        }),
+      );
+      const key = await t.agentKey(o);
+      const r = await call(
+        app,
+        "POST",
+        "/v1/actions",
+        key,
+        {
+          type: "custom.send_note",
+          payload: { text: "x" },
+          estimate: { amount_micros: "250000", currency: "USD" },
+          expires_at: new Date(T0.getTime() + HOUR).toISOString(),
+        },
+        "denied",
+      );
+      const id = String((await json(r)).action_id);
+      const { status, receipt } = await read(key, id);
+      expect(status.status.authorization).toBe("DENIED");
+      expect(receipt.cost).toEqual({
+        currency: "USD",
+        lines: [
+          {
+            kind: "action",
+            operation_id: null,
+            cost_status: "NOT_APPLICABLE",
+            amount: { state: "not_applicable", note: "denied_nothing_held" },
+          },
+        ],
+        total: { state: "known", amount_micros: "0" },
+      });
+    }
+  });
 });
