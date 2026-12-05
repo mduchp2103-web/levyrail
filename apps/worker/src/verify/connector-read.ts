@@ -1,0 +1,360 @@
+// The `connector_read` port (docs/debut/f1-connectors-spec.md §4, §4a, §5, §5a): one bounded,
+// read-only request to the provider with the customer's own read-only credential. GET only, no
+// redirect followed, at most 1 MiB, one deadline. The credential is found by the action's org
+// and its live account row and goes only to the provider's fixed host, or for Shopify to the
+// host of that row: never to a host a payload names. Nothing of the answer is kept but ids,
+// statuses, amounts and times.
+import { createHash } from "node:crypto";
+import {
+  type ConnectorPort,
+  type ConnectorRead,
+  type ConnectorReadError,
+  type ConnectorReadRequest,
+  type NotionPropertyValue,
+  microsToMinor,
+} from "@levyrail/connectors-verified";
+import {
+  type ConnectorKey,
+  type ConnectorProvider,
+  type Db,
+  connectorSecretFor,
+  executionReports,
+  executionTokens,
+  openConnectorSecret,
+  withOrg,
+} from "@levyrail/db";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { type BoundedGetOptions, boundedGet } from "./bounded.js";
+
+export const CONNECTOR_READ_MAX_BYTES = 1024 * 1024;
+const FIXED_HOST = { stripe: "api.stripe.com", notion: "api.notion.com", slack: "slack.com" };
+const SHOPIFY_API = "2025-01";
+const NOTION_VERSION = "2022-06-28";
+
+export interface ConnectorReadDeps {
+  readonly db: Db;
+  /** Null: no key is configured, so every read ends `no_credential`. */
+  readonly key: ConnectorKey | null;
+  readonly read: Omit<BoundedGetOptions, "allowedHosts" | "maxRedirects" | "maxBytes" | "headers">;
+  /** Development and tests only: the TCP port of a local fake provider. */
+  readonly devPort?: number;
+}
+
+type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+type Obj = { [k: string]: Json };
+const isObj = (v: Json | undefined): v is Obj =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: Json | undefined): string | null => (typeof v === "string" ? v : null);
+/** A provider id as a string: a string, or a whole number (Shopify sends numbers). */
+const idOf = (v: Json | undefined): string | null =>
+  typeof v === "string" ? v : typeof v === "number" && Number.isSafeInteger(v) ? String(v) : null;
+const iso = (v: Json | undefined): string | null => {
+  const t = typeof v === "string" ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
+
+class Unavailable extends Error {
+  constructor(readonly code: ConnectorReadError) {
+    super(code);
+  }
+}
+const SAFE_ID = /^[A-Za-z0-9_-]{1,255}$/;
+const safe = (id: string): string => {
+  if (!SAFE_ID.test(id)) throw new Unavailable("read_failed");
+  return id;
+};
+
+/** A decimal amount ("10.50") in the currency's minor unit, exactly; null when it is not one. */
+function decimalToMinor(amount: string, currency: string): bigint | null {
+  const m = /^([0-9]{1,12})(?:\.([0-9]{1,6}))?$/.exec(amount);
+  if (m === null) return null;
+  const micros = BigInt(m[1] ?? "0") * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
+  if (micros === 0n) return 0n;
+  const minor = microsToMinor(micros.toString(), currency);
+  return minor === null ? null : BigInt(minor);
+}
+
+/**
+ * The port of one verify or reconcile job of `orgId` (from the job row, never from a payload).
+ */
+export function connectorReadPort(deps: ConnectorReadDeps, orgId: string): ConnectorPort {
+  const port = async (req: ConnectorReadRequest): Promise<ConnectorRead<unknown>> => {
+    try {
+      return await read(deps, orgId, req);
+    } catch (e) {
+      // Never the cause: an error text could hold a header.
+      return { result: "unavailable", code: e instanceof Unavailable ? e.code : "read_failed" };
+    }
+  };
+  return port as ConnectorPort;
+}
+
+async function read(
+  deps: ConnectorReadDeps,
+  orgId: string,
+  req: ConnectorReadRequest,
+): Promise<ConnectorRead<unknown>> {
+  const provider: ConnectorProvider = req.provider;
+  const found = await withOrg(deps.db, orgId, async (tx) => {
+    const [token] = await tx
+      .select({ issuedAt: executionTokens.issuedAt })
+      .from(executionTokens)
+      .where(and(eq(executionTokens.orgId, orgId), eq(executionTokens.actionId, req.action_id)));
+    const [report] = await tx
+      .select({ id: executionReports.externalActionId })
+      .from(executionReports)
+      .where(
+        and(
+          eq(executionReports.orgId, orgId),
+          eq(executionReports.actionId, req.action_id),
+          isNotNull(executionReports.externalActionId),
+        ),
+      )
+      .orderBy(desc(executionReports.reportedAt))
+      .limit(1);
+    return { token, reported: report?.id ?? null, secret: await connectorSecretFor(tx, provider) };
+  });
+  // No token: the action is not one of this org that an agent was allowed to run.
+  if (found.token === undefined) throw new Unavailable("read_failed");
+  const account = found.secret;
+  if (account === null || deps.key === null || account.orgId !== orgId)
+    throw new Unavailable("no_credential");
+  const secret = openConnectorSecret(
+    deps.key,
+    { orgId, accountId: account.accountId, provider, host: account.host },
+    account.sealed,
+  );
+  if (secret === null) throw new Unavailable("no_credential");
+
+  // The host that receives the credential: fixed per provider, or the account row's (Shopify).
+  let host: string;
+  if (req.provider === "shopify") {
+    if (account.host === null || req.params.shop !== account.host)
+      throw new Unavailable("account_mismatch");
+    host = account.host;
+  } else host = FIXED_HOST[req.provider];
+
+  const get = async (
+    path: string,
+    headers: Record<string, string>,
+  ): Promise<{ status: "ok"; body: Json } | { status: "not_found" }> => {
+    const origin = `https://${host}${deps.devPort === undefined ? "" : `:${String(deps.devPort)}`}`;
+    const r = await boundedGet(
+      `${origin}${path}`,
+      {
+        ...deps.read,
+        allowedHosts: new Set([host]),
+        maxRedirects: 0,
+        maxBytes: CONNECTOR_READ_MAX_BYTES,
+        headers,
+      },
+      "application/json",
+    );
+    if (r.kind === "error") {
+      if (r.error === "http_error" && r.status === 404) return { status: "not_found" };
+      const down =
+        r.error === "timeout" ||
+        r.error === "transport" ||
+        (r.error === "http_error" && r.status >= 500);
+      throw new Unavailable(down ? "provider_unavailable" : "read_failed");
+    }
+    try {
+      return { status: "ok", body: JSON.parse(r.body.toString("utf8")) as Json };
+    } catch {
+      throw new Unavailable("read_failed");
+    }
+  };
+  const bearer = { authorization: `Bearer ${secret}` };
+  const context = {
+    token_issued_at: found.token.issuedAt.toISOString(),
+    reported_object_id: found.reported,
+  };
+  const ok = (objects: unknown[], truncated: boolean): ConnectorRead<unknown> => ({
+    result: "ok",
+    context,
+    objects,
+    truncated,
+  });
+  const bodyOf = (r: Awaited<ReturnType<typeof get>>): Obj => {
+    if (r.status !== "ok" || !isObj(r.body)) throw new Unavailable("read_failed");
+    return r.body;
+  };
+
+  switch (req.provider) {
+    case "stripe": {
+      const { kind, id } = req.params.payment;
+      const list = bodyOf(await get(`/v1/refunds?${kind}=${safe(id)}&limit=100`, bearer));
+      if (!Array.isArray(list.data)) throw new Unavailable("read_failed");
+      const objects = list.data.map(stripeRefund);
+      const reported = found.reported;
+      if (reported !== null && SAFE_ID.test(reported) && !objects.some((o) => o.id === reported)) {
+        // The reported refund by id, so one of ANOTHER payment is seen as such (spec §4a).
+        const one = await get(`/v1/refunds/${reported}`, bearer);
+        if (one.status === "ok") objects.push(stripeRefund(one.body));
+      }
+      return ok(objects, list.has_more === true);
+    }
+    case "shopify": {
+      const id = req.params.order.id;
+      if (!/^[0-9]{1,20}$/.test(id)) throw new Unavailable("read_failed");
+      const r = await get(`/admin/api/${SHOPIFY_API}/orders/${id}/refunds.json?limit=250`, {
+        "x-shopify-access-token": secret,
+      });
+      if (r.status === "not_found") return ok([], false);
+      const list = bodyOf(r).refunds;
+      if (!Array.isArray(list)) throw new Unavailable("read_failed");
+      return ok(
+        list.map((x) => shopifyRefund(x, req.params.currency)),
+        list.length >= 250,
+      );
+    }
+    case "notion": {
+      const r = await get(`/v1/pages/${safe(req.params.page.id)}`, {
+        ...bearer,
+        "notion-version": NOTION_VERSION,
+      });
+      if (r.status === "not_found") return ok([], false);
+      const page = bodyOf(r);
+      const id = str(page.id);
+      const edited = iso(page.last_edited_time);
+      if (id === null || edited === null) throw new Unavailable("read_failed");
+      const all = isObj(page.properties) ? page.properties : {};
+      const properties: Record<string, NotionPropertyValue> = {};
+      // Only the properties the plan names: the rest of the page is never read into Levyrail.
+      for (const name of Object.keys(req.params.properties)) {
+        const v = Object.hasOwn(all, name) ? notionValue(all[name]) : null;
+        if (v !== null) properties[name] = v;
+      }
+      return ok(
+        [
+          {
+            id,
+            last_edited_time: edited,
+            archived: page.archived === true || page.in_trash === true,
+            properties,
+          },
+        ],
+        false,
+      );
+    }
+    case "slack": {
+      const channel = safe(req.params.channel);
+      // From one second before the token, so a message of the token's own second is seen.
+      const oldest = Math.floor(found.token.issuedAt.getTime() / 1000) - 1;
+      const body = bodyOf(
+        await get(
+          `/api/conversations.history?channel=${channel}&oldest=${String(oldest)}&limit=200`,
+          bearer,
+        ),
+      );
+      if (body.ok !== true || !Array.isArray(body.messages)) throw new Unavailable("read_failed");
+      const objects = body.messages.map((m) => {
+        const ts = isObj(m) ? str(m.ts) : null;
+        const t = ts === null ? null : /^([0-9]{1,12})\.([0-9]{6})$/.exec(ts);
+        if (!isObj(m) || ts === null || t === null) throw new Unavailable("read_failed");
+        const text = str(m.text) ?? "";
+        return {
+          id: `${channel}:${ts}`,
+          channel,
+          // The text is hashed here and discarded (spec §4b).
+          text_sha256: createHash("sha256").update(text, "utf8").digest("hex"),
+          posted_at: `${new Date(Number(t[1]) * 1000).toISOString().slice(0, 19)}.${t[2] ?? ""}Z`,
+        };
+      });
+      return ok(objects, body.has_more === true);
+    }
+  }
+}
+
+function stripeRefund(v: Json) {
+  if (!isObj(v)) throw new Unavailable("read_failed");
+  const id = str(v.id);
+  const currency = str(v.currency);
+  const status = str(v.status);
+  const { amount, created } = v;
+  if (
+    id === null || currency === null || status === null ||
+    typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0 ||
+    typeof created !== "number" || !Number.isSafeInteger(created)
+  ) throw new Unavailable("read_failed"); // prettier-ignore
+  return {
+    id,
+    payment_intent: str(v.payment_intent),
+    charge: str(v.charge),
+    amount_minor: String(amount),
+    currency: currency.toUpperCase(),
+    status,
+    created_at: new Date(created * 1000).toISOString(),
+  };
+}
+
+/** Spec (port.ts): the sum of the refund's `refund` transactions; `success` only if all succeeded. */
+function shopifyRefund(v: Json, wanted: string) {
+  if (!isObj(v)) throw new Unavailable("read_failed");
+  const id = idOf(v.id);
+  const order = idOf(v.order_id);
+  const created = iso(v.created_at);
+  if (id === null || order === null || created === null) throw new Unavailable("read_failed");
+  const txs = (Array.isArray(v.transactions) ? v.transactions : []).filter(
+    (t): t is Obj => isObj(t) && t.kind === "refund",
+  );
+  let sum = 0n;
+  let status = "success";
+  let currency: string | null = null;
+  for (const t of txs) {
+    const c = str(t.currency)?.toUpperCase() ?? null;
+    const minor = c === null ? null : decimalToMinor(str(t.amount) ?? "", c);
+    if (c === null || minor === null || (currency !== null && c !== currency))
+      throw new Unavailable("read_failed");
+    currency = c;
+    sum += minor;
+    const s = str(t.status) ?? "error";
+    if (s !== "success" && status === "success") status = s;
+  }
+  return {
+    id,
+    order_id: order,
+    amount_minor: sum.toString(),
+    currency: currency ?? wanted,
+    status,
+    created_at: created,
+  };
+}
+
+const plain = (v: Json | undefined): string =>
+  (Array.isArray(v) ? v : []).map((x) => (isObj(x) ? (str(x.plain_text) ?? "") : "")).join("");
+
+/** One Notion property as a kind and a string; null for a kind the connector does not compare. */
+function notionValue(v: Json | undefined): NotionPropertyValue | null {
+  if (!isObj(v)) return null;
+  const text = (s: string | null): NotionPropertyValue | null =>
+    s === null ? null : { kind: "string", value: s };
+  switch (v.type) {
+    case "title":
+      return text(plain(v.title));
+    case "rich_text":
+      return text(plain(v.rich_text));
+    case "number":
+      return typeof v.number === "number" && Number.isSafeInteger(v.number)
+        ? { kind: "number", value: String(v.number) }
+        : null;
+    case "checkbox":
+      return typeof v.checkbox === "boolean"
+        ? { kind: "boolean", value: String(v.checkbox) }
+        : null;
+    case "select":
+      return text(isObj(v.select) ? str(v.select.name) : null);
+    case "status":
+      return text(isObj(v.status) ? str(v.status.name) : null);
+    case "url":
+      return text(str(v.url));
+    case "email":
+      return text(str(v.email));
+    case "phone_number":
+      return text(str(v.phone_number));
+    case "date":
+      return text(isObj(v.date) ? str(v.date.start) : null);
+    default:
+      return null;
+  }
+}

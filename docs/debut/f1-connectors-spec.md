@@ -211,7 +211,14 @@ Three tables. No runtime role writes any of them directly; each has row-level se
    recording step looks first, under a transaction lock on the key, and stores a second action's
    check as `fail` with `verdict: mismatch`, `failed: object_reused`, so the trigger is the last
    net and not the normal path. Only a `pass` occupies a key: a `fail` or `unknown` row leaves the
-   object free. The same object id in two orgs is two keys.
+   object free. The same object id in two orgs is two keys. Assumption, stated: an org has one live
+   account per provider, so an id that is unique inside one provider account (a Slack
+   `<channel>:<ts>` in one workspace, a Shopify refund in one shop) is unique in the key; an org
+   that reconnects to another workspace could in theory meet an old id again and would then see
+   `object_reused` (never a false pass).
+4. **The key in the environment.** `LEVYRAIL_CONNECTOR_SECRET_KEY` (32 bytes, base64) and
+   `LEVYRAIL_CONNECTOR_SECRET_KEY_ID` (default `k1`). A worker without the key still runs a
+   `connector_read` check; it ends `unknown` / `no_credential`.
 
 ## 6. What the receipt says
 

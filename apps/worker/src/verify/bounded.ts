@@ -11,6 +11,11 @@ export interface BoundedGetOptions {
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
   readonly maxRedirects?: number;
+  /**
+   * Extra request headers: the customer's credential of the connector read (F1 spec §4). Only
+   * with `maxRedirects: 0`, so a credential is never sent to a second URL.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
   /** Development CA (tests, local stack); refused outside LEVYRAIL_ENV=development. */
   readonly ca?: string;
   readonly lookup?: (host: string) => Promise<{ address: string; family: number }[]>;
@@ -110,6 +115,8 @@ export async function boundedGet(
   const env = opts.env ?? process.env;
   const development = env.LEVYRAIL_ENV === "development";
   if (opts.ca !== undefined && !development) throw new Error("dev_ca_outside_development");
+  if (opts.headers !== undefined && opts.maxRedirects !== 0)
+    throw new Error("headers_need_no_redirect");
   const signal = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
   const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
   const lookup = opts.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
@@ -161,7 +168,7 @@ export async function boundedGet(
             method: "GET",
             signal,
             agent: false,
-            headers: { accept },
+            headers: { ...opts.headers, accept },
             ...(opts.ca !== undefined ? { ca: opts.ca } : {}),
             // Pinned to the checked address. Node asks with { all: true } when it races
             // address families, and then expects a list.
