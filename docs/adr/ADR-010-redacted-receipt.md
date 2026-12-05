@@ -1,0 +1,155 @@
+# ADR-010 — The receipt of an action whose content was erased
+
+- Status: **Proposed** (draft by C2 at the founder's request of 5/12/2026, #278 7446024805; C1 to
+  agree by comment before any code, C4 to review as a `core` PR; the founder's D1 and D4 of
+  `docs/lev-010/spec-erasure.md` §9 are the mandate)
+- Date: 2026-12-05
+- Ticket: LEV-010 (erasure on request)
+- Amends: hard rule 3 (events are append-only: one controlled exception, §2.3), ADR-001 §3
+  (what a snapshot and an approval mean), `docs/api-spec-v1.md` receipt (one additive field,
+  §2.5; the public shape belongs to C3)
+- Read with: `docs/lev-010/spec-erasure.md` (what is erased and how), ADR-005 §2.4 and §2.8
+  (account lock, tombstoned person), ADR-008 (kill switch), ADR-001a (evidence)
+
+## 1. Context
+
+A customer may ask us to erase their data (GDPR Art. 17). The founder decided (D1) that the beta
+**redacts** the free-text content of the append-only action tables and keeps the ids, the
+hashes, the states and the cost amounts, instead of encrypting content per org. The tables are
+append-only on purpose (hard rule 3): the receipt is the audit trail.
+
+Redaction leaves the receipt of an erased action in a state no rule describes today:
+
+- `action_snapshots.hash` and `approvals.snapshot_hash` are stored columns and stay, but the
+  `content` they were computed from is gone. Hard rule 4 ("an approval is bound to a snapshot
+  hash") is still true as equality of two stored hashes, but nobody can recompute the hash.
+- `verification_results.evidence` is gone. Hard rule 6 says VERIFIED needs stored evidence.
+- A receipt that shows `{"erased":true}` as if it were the content cannot be told apart from a
+  customer who proposed exactly that JSON.
+
+This ADR says what the receipt, the verifier and the worker mean in that state, so the function
+`erase_account` (C1) and the receipt builder agree, and so a reader of an erased receipt is never
+told something false.
+
+## 2. Decision
+
+### 2.1 Content is replaced; the marker is a row, not a value
+
+- The content columns listed in spec-erasure §3 are replaced by a fixed tombstone: JSON columns
+  by `{"erased":true}`, text columns by the text `erased`. The tombstone is **not** a marker. A
+  customer can propose that exact JSON, so no reader or verifier may conclude "erased" from the
+  value.
+- The marker is a row in a new table `action_content_erasures` (`action_id` primary key,
+  `org_id`, `erased_at`, `erasure_request_id`): insert-only (append-only trigger like the other
+  ledgers, no guarded bypass), RLS with a same-org check on `action_id` and a two-tenant test, a
+  tenant may **read** its own rows and no role but `erase_account` may insert. `erase_account` inserts
+  one row per action of the org in the same transaction as the redaction; a second run inserts
+  nothing (primary key, idempotent). A table of its own, and not a column on `actions`,
+  because `actions` is guarded too (`guard_actions`, migration 0013: only the status columns
+  change, only through `action_events`), and the marker must not weaken that guard.
+- `erasure_requests` (spec-erasure §5) stays the operator's record of who erased what and when and
+  is not readable by a tenant; `action_content_erasures` is what the receipt of one action reads.
+
+### 2.2 What stays true after erasure
+
+| Thing                                              | After erasure                                                                                                                                                                                                                               |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `actions.id`, `type`, `seq` of events, statuses    | Unchanged. The receipt still shows that the action existed, who (an opaque id) approved, that it ran and what state it ended in.                                                                                                            |
+| `action_snapshots.hash`, `approvals.snapshot_hash` | Unchanged and still equal. **Meaning changes:** the hash is the hash of the content that was approved, **kept as a record, no longer recomputable**. It proves nothing about the current (erased) content.                                  |
+| Cost amounts and ids                               | Unchanged (not personal data; keep the ledger consistent, hard rule 7).                                                                                                                                                                     |
+| Event `reason` and `data`                          | Tombstoned. The event sequence, the axis, from/to status, actor kind and id and time stay.                                                                                                                                                  |
+| Verification `check` and `result`                  | Unchanged: VERIFIED stays VERIFIED. The `evidence` is tombstoned. **Documented exception to hard rule 6:** the evidence existed when the result was recorded; the receipt says it was erased afterwards (§2.5) and never invents a new one. |
+
+Nothing that is erased is ever shown again as if it were current, and nothing is re-verified or
+re-computed from erased content.
+
+### 2.3 The exception to append-only is narrow
+
+(Spec-erasure §4 has the mechanism; this is the meaning.) The only change the append-only
+triggers allow is "this named column of this row of the org being erased now equals its
+tombstone" inside `erase_account`'s transaction. Every other UPDATE or DELETE is still refused
+for every role. A later migration that adds a content column must list it in the function's class
+list (the completeness test of spec-erasure §8 item 6 fails otherwise). Hard rule 3 is amended
+only by this sentence and the section above; it is not weakened for any other purpose.
+
+### 2.4 What the system does with an erased action
+
+1. **An erased action never executes.** `erase_account` first takes the account lock (ADR-005
+   §2.4), which is a kill-switch row (ADR-008): propose, token issue and dispatch are refused
+   while it stands, and it stays. As a second, independent guard, every code path that reads
+   snapshot content to **act** (dispatch recomputes the hash, the worker's target and observe
+   reads, token issue) treats a row in `action_content_erasures` as "refuse, record `INVALIDATED`
+   with reason `content_erased`, change nothing external". Today only `dispatch.ts` recomputes
+   the hash from content and a redacted content already fails there (`content_changed`); C1 to
+   confirm this and that no other path recomputes it (D3 of the spec). The explicit check gives
+   the clear reason instead of a hash mismatch.
+2. **In-flight work is not guessed.** If an action of the org has execution `IN_PROGRESS` or
+   `UNKNOWN`, or a queued dispatch or reconcile job, `erase_account` **refuses the request**
+   (`refused_active_actions`, nothing changed, logged like the legal-hold refusal). The operator
+   waits for reconciliation or closes the action by hand. This keeps hard rule 5 (never resend,
+   outcome unknown) intact: erasure never turns an unknown outcome into a lost one.
+   `AUTHORIZED` and `PENDING` actions that have not started are left as they are; they cannot run
+   (point 1).
+3. **A reviewer cannot approve erased content.** An action that is `PENDING` and erased is
+   shown by the web with the existing "no content to review" message (`snapshot.content` is
+   `null`) and no decision is offered.
+4. **Approval stays valid as a record.** The approval row is not touched; hard rule 4 is about
+   what may run, and nothing erased may run.
+
+### 2.5 The receipt
+
+The receipt keeps its schema `levyrail.receipt.v1`. One **additive** field and two defined
+values:
+
+- `snapshot.erased_at`: `string | null` (RFC 3339, from `action_content_erasures.erased_at`; `null` when
+  not erased). Added to the Zod contract and the OpenAPI by C3, the receipt builder by C1.
+- `snapshot.content` is `null` when erased (it is already allowed to be `null` and the web already
+  handles it). The receipt never returns the tombstone.
+- `snapshot.hash` is returned as stored. A consumer must not recompute it when `erased_at` is
+  not null; the API spec says so.
+- `events[].reason` and `events[].data` are `null` when `snapshot.erased_at` is not null.
+- Each verification item keeps `check`, `result`, `result_id`, `checked_at` and has
+  `evidence: null` with the receipt-level `snapshot.erased_at` as the reason; the builder does
+  not build a typed evidence object from a tombstone.
+- The receipt text shown to people (web, quickstart output) says: "The content of this action was
+  erased at <time> at the customer's request. The record of what happened is kept."
+- The SDKs and the MCP server already treat `snapshot.content` as nullable; an older client is covered by
+  api-spec §1.9 (responses may gain fields; clients ignore unknown ones).
+
+### 2.6 Alternatives not chosen
+
+- **Per-org encryption** of every content column (crypto-shredding): the founder's D1 deferred it;
+  it changes the snapshot, propose and receipt contracts and does not fit before 29 Jan.
+- **Hard delete** of the action rows: breaks the ledger, the event sequence and `approvals`
+  references, and a receipt would 404 for a payment that was approved and ran.
+- **The tombstone value as the marker:** forgeable by the customer (§2.1).
+- **A per-event or per-evidence `erased` flag:** more columns on append-only tables for no extra
+  meaning; one marker row per action is enough because erasure is per account.
+
+## 3. Consequences
+
+- One migration (C1): `action_content_erasures` (§2.1) and the guards of
+  spec-erasure §4. With it, `erase_account` inserts the marker rows, and gains the `refused_active_actions`
+  refusal. Code (C1): the receipt builder and the `content_erased` refusal in the paths of §2.4.
+  Contract (C3): `snapshot.erased_at`. Web (C2): the sentence of §2.5. Operator script and
+  runbook (C2): `infra/ops/erase-account.sh`, after this ADR is accepted and the staging check.
+- A restore from backup brings erased content back; the runbook re-applies `erasure_requests`
+  made after the backup before the service opens (spec-erasure §7), and the same step re-inserts the marker rows.
+- The tests (red first, spec-erasure §8 plus): the receipt of an erased action has `content`
+  null, `erased_at` set, the stored hashes equal, VERIFIED unchanged and evidence null; a
+  customer that proposed the tombstone JSON is **not** shown as erased; an erased action cannot
+  be dispatched, issued a token, or approved; erasure is refused while an action is `UNKNOWN`;
+  tenant B's receipts are unchanged byte for byte (two tenants, two sites).
+- Not legal advice. The wording to the customer and the public text are the founder's.
+
+## 4. Open points (for C1, C4 and the founder)
+
+1. **Does any other path read snapshot content to act?** C1 reported only `dispatch.ts`
+   (#278 7440898871); the list in §2.4 point 1 is from a read of the worker and must be confirmed
+   against the code at the head of the migration PR.
+2. **Evidence of connector actions** holds no text and no hash (C4, #797). If C4 and the founder
+   prefer to keep it, §2.2 changes to "kept"; the default here is to redact all evidence by one
+   rule, so the function never reads content to decide.
+3. **`refused_active_actions`** adds a refusal the spec did not have. If the founder prefers
+   erasure to proceed over an `UNKNOWN` action, the rule of hard rule 5 must be restated
+   instead; this ADR recommends the refusal.
