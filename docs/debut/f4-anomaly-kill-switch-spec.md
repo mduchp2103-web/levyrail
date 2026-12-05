@@ -33,7 +33,8 @@ Each rule is evaluated per org, on the database clock, over rows of that org onl
 
 One row per org, `anomaly_settings` (mutable, RLS, written only through a guarded function by a
 user of the org with scope `kill_switch:write`; every change appends a row to
-`anomaly_settings_events`): per rule `enabled`, `threshold`, and `auto_switch` (`on` | `off`).
+`anomaly_settings_events`): per rule `enabled`, `threshold`, and `auto_switch` (a boolean;
+`overage` has only `enabled`).
 An org without a row has the defaults of §2 and of D1 (§8): `auto_switch` is `on` for
 `failure_burst` and `off` for `spend_rate`, which then only alerts.
 
@@ -50,16 +51,22 @@ New append-only table `anomaly_alerts`: `id`, `org_id`, `rule`, `api_key_id` (fo
 on, or null), `recorded_at`. RLS as every tenant table; same-org checks for the key, the budget
 and the switch row; no update, delete or truncate.
 
-- **One open alert per subject.** A scan writes an alert for (`org_id`, `rule`, subject) only
-  when no alert for it exists since the subject's switch was last turned off by a person (or,
-  for a subject that never had a switch, in the rule's window). So one burst gives one alert,
-  however long it lasts and wherever a clock boundary falls; a partial unique index on the
-  open alert makes two concurrent scans write one.
+- **One alert per incident.** For a subject (`org_id`, `rule`, key or budget):
+  - while a switch is on for its scope, at most one alert since that switch was last turned
+    off, so a burst the switch stopped gives one alert however long it lasts;
+  - while no switch is on and the rule only alerts (`auto_switch` off, and `overage` always),
+    at most one alert per window of the rule (15 or 60 minutes): a burst that goes on is
+    reported again once per window, not once per scan;
+  - two scans never evaluate one org at once: a scan takes the org's row in `anomaly_locks`
+    (`FOR UPDATE SKIP LOCKED`; no runtime role has any privilege on it) and an org another
+    scan holds is skipped, so two concurrent scans write one alert and one switch.
 - **After a person turns the switch off**, only events after that moment count: the same old
   failures never turn it on again.
 - **A switch is already on for that scope** (a person's, or an earlier automatic one): the
   alert is recorded with `kill_switch_id` null and no second switch row is written.
 - An alert holds counts and ids only: no payload, no reason text of the customer, no secret.
+- `kill_switch_id` has no foreign key (one would change how `TRUNCATE` of `kill_switches` is
+  refused); the same-org trigger checks that the row exists in the alert's org.
 
 ## 5. The automatic switch (ADR-008 §2.5a)
 
@@ -72,18 +79,24 @@ and the switch row; no update, delete or truncate.
   person's switch, so its effect is exactly §2.5: propose and token refused, issued tokens
   revoked, managed dispatch stopped; reports, reads and decisions still accepted.
 - Only a person turns it off, by the existing route. Nothing in Levyrail turns a switch off.
+- The account lock (ADR-005 §2.4) is written also over an automatic `org` switch, as over the
+  customer's own; an unlock puts the automatic switch back on in the same transaction.
+- A tenant reads its own `system` rows (the operator's stay hidden).
 - If the locks do not come in time the alert is still recorded, with `kill_switch_id` null,
   and the next scan tries again.
 
 ## 6. Who evaluates
 
-The worker, once a minute: `scan_anomalies()` (`SECURITY DEFINER`, executable by the worker's
-runtime role only, no arguments from any request). It reads only orgs with a cost event or an
-execution event in the last 60 minutes, evaluates §2 per org inside that org's rows, and calls
-`record_anomaly`. Two workers scanning at once produce one alert and one switch (the unique key
-and the switch locks). The scan makes no network call and reads no payload.
+The worker, once a minute: `scan_anomalies()` (`SECURITY DEFINER`, no arguments at all). The
+worker has no database role of its own, so the function is executable by `levyrail_app`; that is
+safe because it takes nothing from its caller: it evaluates the fixed rules over each org's own
+rows on the database clock, and a call can only do what the next tick would do. It reads only
+orgs with a hold, a cost entry or a bad end of an execution in the last 60 minutes, evaluates §2
+per org inside that org's rows, and calls `record_anomaly`. Two workers scanning at once produce
+one alert and one switch (the org's anomaly lock and the switch locks). The scan makes no
+network call and reads no payload.
 
-## 7. Tests (written first; real PostgreSQL; tenants A and B, two keys each)
+## 7. Tests (real PostgreSQL; tenants A and B, two keys each)
 
 1. `spend_rate`: with the defaults, A crosses the threshold → one alert with the exact
    figures and **no** switch; A still proposes. After a person of A sets `auto_switch = on`

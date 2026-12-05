@@ -1,0 +1,234 @@
+// LEV-019 (docs/debut/f4-anomaly-kill-switch-spec.md; ADR-008 §2.5a): anomaly alerts and the
+// automatic kill switch. The rules, the alert and the switch are the database's (migration
+// 0058); this file only calls them and reads their rows.
+import { sql } from "drizzle-orm";
+import type { Db } from "../db.js";
+import { withOrg } from "../tenancy.js";
+import { ActionError } from "./errors.js";
+
+const rowsOf = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> => {
+  const result: unknown = await db.execute(query);
+  return Array.isArray(result) ? (result as T[]) : (result as { rows: T[] }).rows;
+};
+const codeOf = (e: unknown): string | undefined => {
+  for (let x: unknown = e; x instanceof Error; x = x.cause) {
+    const c = (x as { code?: unknown }).code;
+    if (typeof c === "string") return c;
+  }
+  return undefined;
+};
+const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
+
+/** Longest wait of a scan for the locks of one switch, in milliseconds. */
+export const ANOMALY_SCAN_WAIT_MS = 2_000;
+
+/**
+ * The worker's tick (spec §6): one transaction, READ COMMITTED, no argument from anywhere. Every
+ * org with recent activity is evaluated on the database clock; a met rule writes one alert and,
+ * where the org allows it, turns a kill switch on. Returns the number of alerts written.
+ */
+export async function scanAnomalies(
+  db: Db,
+  waitMs: number = ANOMALY_SCAN_WAIT_MS,
+): Promise<number> {
+  if (!Number.isFinite(waitMs)) throw new RangeError("anomaly scan: the wait is not a number");
+  const wait = Math.min(2_147_483_647, Math.max(1, Math.floor(waitMs)));
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('lock_timeout', ${String(wait)}, true)`);
+    const [r] = await rowsOf<{ n: number | string }>(tx, sql`select scan_anomalies() as n`);
+    return Number(r?.n ?? 0);
+  });
+}
+
+export class AnomalySettingsInvalid extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AnomalySettingsInvalid";
+  }
+}
+
+export interface AnomalySettingsValues {
+  readonly spendRate: {
+    readonly enabled: boolean;
+    /** Per cent of the monthly limit within 60 minutes, 1 to 100. */
+    readonly threshold: number;
+    readonly autoSwitch: boolean;
+  };
+  readonly failureBurst: {
+    readonly enabled: boolean;
+    /** Actions of one key ended FAILED or UNKNOWN within 15 minutes, 1 to 1000. */
+    readonly threshold: number;
+    readonly autoSwitch: boolean;
+  };
+  readonly overage: { readonly enabled: boolean };
+}
+
+export interface AnomalySettingsRead extends AnomalySettingsValues {
+  /** `default`: the org never set anything; the values are the defaults of spec §8. */
+  readonly source: "default" | "set";
+  readonly updatedAt: Date | null;
+}
+
+/** The defaults of an org without a row: the column defaults of migration 0058 (spec §8). */
+export const ANOMALY_DEFAULTS: AnomalySettingsValues = {
+  spendRate: { enabled: true, threshold: 50, autoSwitch: false },
+  failureBurst: { enabled: true, threshold: 5, autoSwitch: true },
+  overage: { enabled: true },
+};
+
+interface SettingsRow {
+  spend_rate_enabled: boolean;
+  spend_rate_threshold: number;
+  spend_rate_auto_switch: boolean;
+  failure_burst_enabled: boolean;
+  failure_burst_threshold: number;
+  failure_burst_auto_switch: boolean;
+  overage_enabled: boolean;
+  updated_at: string | Date;
+}
+const settingsOf = (r: SettingsRow): AnomalySettingsRead => ({
+  spendRate: {
+    enabled: r.spend_rate_enabled,
+    threshold: r.spend_rate_threshold,
+    autoSwitch: r.spend_rate_auto_switch,
+  },
+  failureBurst: {
+    enabled: r.failure_burst_enabled,
+    threshold: r.failure_burst_threshold,
+    autoSwitch: r.failure_burst_auto_switch,
+  },
+  overage: { enabled: r.overage_enabled },
+  source: "set",
+  updatedAt: date(r.updated_at),
+});
+
+/** The effective settings of the session's org (`withOrg`; never an argument). */
+export async function readAnomalySettings(tx: Db): Promise<AnomalySettingsRead> {
+  const [r] = await rowsOf<SettingsRow>(
+    tx,
+    sql`select spend_rate_enabled, spend_rate_threshold, spend_rate_auto_switch,
+               failure_burst_enabled, failure_burst_threshold, failure_burst_auto_switch,
+               overage_enabled, updated_at
+          from anomaly_settings
+         where org_id = nullif(current_setting('app.org_id', true), '')::uuid`,
+  );
+  return r === undefined
+    ? { ...ANOMALY_DEFAULTS, source: "default", updatedAt: null }
+    : settingsOf(r);
+}
+
+/**
+ * Sets every value of the org's anomaly settings as `userId`, a user of `orgId` taken from the
+ * credential (own transaction). A caller without a user of the org is `forbidden`: an agent key
+ * can never weaken its own guard. A value out of range is {@link AnomalySettingsInvalid}.
+ */
+export async function setAnomalySettings(
+  db: Db,
+  orgId: string,
+  input: AnomalySettingsValues & { readonly userId: string },
+): Promise<AnomalySettingsRead> {
+  for (const n of [input.spendRate.threshold, input.failureBurst.threshold])
+    if (!Number.isInteger(n))
+      throw new AnomalySettingsInvalid("anomaly settings: a threshold is a whole number");
+  try {
+    return await withOrg(db, orgId, async (tx) => {
+      const [r] = await rowsOf<SettingsRow>(
+        tx,
+        sql`select * from set_anomaly_settings(${input.userId}::uuid,
+              ${input.spendRate.enabled}, ${input.spendRate.threshold}::integer, ${input.spendRate.autoSwitch},
+              ${input.failureBurst.enabled}, ${input.failureBurst.threshold}::integer, ${input.failureBurst.autoSwitch},
+              ${input.overage.enabled})`,
+      );
+      if (r === undefined) throw new Error("set_anomaly_settings returned no row");
+      return settingsOf(r);
+    });
+  } catch (e) {
+    switch (codeOf(e)) {
+      case "42501":
+        throw new ActionError("forbidden", "anomaly settings: not a user of this organization");
+      case "23514":
+      case "22P02":
+        throw new AnomalySettingsInvalid("anomaly settings: a value is out of range");
+      default:
+        throw e;
+    }
+  }
+}
+
+export interface AnomalyAlert {
+  readonly id: string;
+  readonly rule: string;
+  /** The subject of `failure_burst`. */
+  readonly apiKeyId: string | null;
+  /** The subject of `spend_rate` and `overage`, with its currency. */
+  readonly budgetId: string | null;
+  readonly currency: string | null;
+  readonly windowStart: Date;
+  readonly windowEnd: Date;
+  readonly observed: number;
+  readonly threshold: number;
+  /** `spend_rate` only; micro-units of `currency`. */
+  readonly observedMicros: bigint | null;
+  readonly limitMicros: bigint | null;
+  /** The scope of the switch this alert turned on, or null when it turned none on. */
+  readonly switchScope: "org" | "api_key" | null;
+  readonly recordedAt: Date;
+}
+
+/** Most alerts one read returns. */
+export const ANOMALY_ALERTS_MAX = 100;
+
+/**
+ * The alerts of the session's org (`withOrg`), newest first, at most `limit` (1 to 100);
+ * `more` says older ones exist.
+ */
+export async function listAnomalyAlerts(
+  tx: Db,
+  limit: number = ANOMALY_ALERTS_MAX,
+): Promise<{ alerts: AnomalyAlert[]; more: boolean }> {
+  const n = Math.min(ANOMALY_ALERTS_MAX, Math.max(1, Math.floor(limit)));
+  const rows = await rowsOf<{
+    id: string;
+    rule: string;
+    api_key_id: string | null;
+    budget_id: string | null;
+    currency: string | null;
+    window_start: string | Date;
+    window_end: string | Date;
+    observed: number;
+    threshold: number;
+    observed_micros: string | null;
+    limit_micros: string | null;
+    switch_scope: "org" | "api_key" | null;
+    recorded_at: string | Date;
+  }>(
+    tx,
+    sql`select a.id, a.rule, a.api_key_id, a.budget_id, b.currency, a.window_start, a.window_end,
+               a.observed, a.threshold, a.observed_micros::text as observed_micros,
+               a.limit_micros::text as limit_micros, s.scope as switch_scope, a.recorded_at
+          from anomaly_alerts a
+          left join budgets b on b.id = a.budget_id
+          left join kill_switches s on s.id = a.kill_switch_id
+         where a.org_id = nullif(current_setting('app.org_id', true), '')::uuid
+         order by a.recorded_at desc, a.id desc
+         limit ${n + 1}`,
+  );
+  return {
+    more: rows.length > n,
+    alerts: rows.slice(0, n).map((r) => ({
+      id: r.id,
+      rule: r.rule,
+      apiKeyId: r.api_key_id,
+      budgetId: r.budget_id,
+      currency: r.currency,
+      windowStart: date(r.window_start),
+      windowEnd: date(r.window_end),
+      observed: r.observed,
+      threshold: r.threshold,
+      observedMicros: r.observed_micros === null ? null : BigInt(r.observed_micros),
+      limitMicros: r.limit_micros === null ? null : BigInt(r.limit_micros),
+      switchScope: r.switch_scope,
+      recordedAt: date(r.recorded_at),
+    })),
+  };
+}

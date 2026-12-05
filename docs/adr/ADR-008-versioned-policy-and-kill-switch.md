@@ -209,6 +209,8 @@ An open beta needs two more things:
 - The system never turns a switch off and never sets the `global` scope. A person of the org
   turns it off by the existing route.
 - A tenant reads its own `system` rows like any other row of its org.
+- The account lock (ADR-005 §2.4) is written also over an automatic `org` switch, and an unlock
+  puts that switch back on: the operator's unlock never stands in for the person of the org.
 
 ## 3. Rejected
 

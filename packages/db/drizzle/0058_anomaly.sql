@@ -480,7 +480,7 @@ BEGIN
                   WHERE cr.budget_id = b.id AND ce.recorded_at > w0 AND ce.recorded_at <= t LOOP
           l := lcm(l, d);
         END LOOP;
-        SELECT coalesce(sum(ce.amount_num * (l / ce.amount_den)), 0) INTO scaled
+        SELECT coalesce(sum(ce.amount_num * div(l, ce.amount_den)), 0) INTO scaled
           FROM public.cost_entries ce JOIN public.cost_reservations cr ON cr.operation_id = ce.operation_id
          WHERE cr.budget_id = b.id AND ce.recorded_at > w0 AND ce.recorded_at <= t
            AND (ce.kind = 'adjustment'
