@@ -5,7 +5,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadDoc } from "./doc.js";
-import { MockLevyrail, mockKey } from "./mock/server.js";
+import { MockLevyrail, type SeedRefund, mockKey } from "./mock/server.js";
 
 const doc = loadDoc();
 const ajv = new Ajv2020({ strict: false, allErrors: true, validateFormats: false });
@@ -831,5 +831,190 @@ describe("review of the mock", () => {
       body: JSON.stringify({ fault: "503", match: "(" }),
     });
     expect(res.status).toBe(400);
+  });
+});
+
+// F1 (docs/debut/f1-connectors-spec.md §8.5): a delegated `stripe.refund` end to end. The mock
+// stands in for the API AND the verifier: after the report it reads the (seeded) Stripe refunds
+// through the same judge the worker will use, and the receipt shows that read as `connector_read`.
+describe("a connector action: stripe.refund, read back by the verifier", () => {
+  const REFUND_PAYLOAD = {
+    payment_intent: "pi_3Abc",
+    amount: { amount_micros: "50000000", currency: "USD" },
+    reason: "requested_by_customer",
+  };
+  const refundProposal = (over: Record<string, unknown> = {}) => ({
+    type: "stripe.refund",
+    payload: REFUND_PAYLOAD,
+    // a refund costs Levyrail nothing (§2a): the declared estimate is 0
+    estimate: { amount_micros: "0", currency: "USD" },
+    expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    ...over,
+  });
+  /** Proposes, approves, takes the token and reports; returns the receipt and the token's second. */
+  async function refundFlow(
+    seed: (issuedSecond: number) => SeedRefund[],
+    external: string | null = "re_1",
+  ) {
+    const p = await propose(AGENT, refundProposal());
+    await decide(p.action_id, {
+      key: HUMAN,
+      body: { decision: "approve", snapshot_hash: p.snapshot_hash },
+      expect: 201,
+    });
+    const t = await token(p.action_id, { key: AGENT, idem: fresh(), expect: 201 });
+    const at = (await receipt(p.action_id)).execution.token as { issued_at: string } | null;
+    const issued = Math.floor(Date.parse(at?.issued_at ?? "") / 1000);
+    mock.setStripeRefunds(seed(issued));
+    await report(p.action_id, {
+      key: AGENT,
+      idem: fresh(),
+      body: {
+        execution_token: t.body.execution_token,
+        outcome: "succeeded",
+        ...(external === null ? {} : { external_action_id: external }),
+        cost: { state: "unknown" },
+      },
+      expect: 201,
+    });
+    return { id: p.action_id, issued };
+  }
+  const REFUND = (issued: number, over: Partial<SeedRefund> = {}): SeedRefund => ({
+    id: "re_1",
+    payment_intent: "pi_3Abc",
+    amount: "5000",
+    currency: "usd",
+    status: "succeeded",
+    created: issued + 30,
+    ...over,
+  });
+  type Rec = Awaited<ReturnType<typeof receipt>> & {
+    verification: {
+      status: string;
+      planned_checks: string[];
+      results: { check: string; result: string; evidence: Record<string, unknown> }[];
+    };
+  };
+  const rec = async (id: string) => (await receipt(id)) as Rec;
+
+  it("plans one connector_read, and a refund of this payment, made after the token, is VERIFIED", async () => {
+    const { id } = await refundFlow((s) => [REFUND(s)]);
+    const r = await rec(id);
+    expect(r.verification.planned_checks).toEqual(["connector_read"]);
+    expect(r.verification.status).toBe("VERIFIED");
+    expect(r.evidence_level).toBe("verified");
+    expect(r.verification.results).toHaveLength(1);
+    expect(r.verification.results[0]).toMatchObject({
+      check: "connector_read",
+      result: "pass",
+      evidence: {
+        provider: "stripe",
+        verdict: "pass",
+        object_id: "re_1",
+        amount_minor: "5000",
+        currency: "USD",
+        matched_by: "reported",
+        error: null,
+        failed: null,
+      },
+    });
+    expect(r.events.map((e) => `${e.axis}:${e.to}:${e.source}`).at(-1)).toBe(
+      "verification:VERIFIED:verifier",
+    );
+    expect((await read(id)).body).toMatchObject({
+      status: { execution: "SUCCEEDED", verification: "VERIFIED" },
+      evidence_level: "verified",
+    });
+    // a refund moves no money of Levyrail's: the hold of the zero estimate stays 0
+    expect(r.cost.total).toEqual({ state: "pending", known_micros: "0" });
+  });
+
+  it("a different amount, currency, payment or an older refund is a mismatch: FAILED, never verified", async () => {
+    for (const [patch, failed] of [
+      [{ amount: "4999" }, "amount"],
+      [{ currency: "eur" }, "currency"],
+      [{ status: "failed" }, "status"],
+      [{ payment_intent: "pi_other" }, "wrong_parent"],
+      [{ created: 1_000 }, "object_older_than_token"],
+    ] as const) {
+      const { id } = await refundFlow((s) => [REFUND(s, patch)]);
+      const r = await rec(id);
+      expect(r.verification.status, failed).toBe("FAILED");
+      expect(r.evidence_level, failed).toBe("self_reported");
+      expect(r.verification.results[0]).toMatchObject({
+        result: "fail",
+        evidence: { verdict: "mismatch", failed, error: null },
+      });
+    }
+  });
+
+  it("no refund found, one in the token's own second, or a pending one: UNKNOWN with the reason", async () => {
+    for (const [seed, error] of [
+      [() => [], "reported_not_in_payment"],
+      [(s: number) => [REFUND(s, { created: s })], "same_second_as_token"],
+      [(s: number) => [REFUND(s, { status: "pending" })], "pending"],
+    ] as const) {
+      const { id } = await refundFlow(seed);
+      const r = await rec(id);
+      expect(r.verification.status, error).toBe("UNKNOWN");
+      expect(r.evidence_level, error).toBe("self_reported");
+      expect(r.verification.results[0]).toMatchObject({
+        result: "unknown",
+        evidence: { verdict: "unknown", error, failed: null },
+      });
+    }
+  });
+
+  it("refuses a bad payload with the closed code and a non-zero estimate, creating nothing", async () => {
+    const before = mock.actions.size;
+    const bad = await call(url, "POST", "/v1/actions", "/v1/actions", {
+      key: AGENT,
+      idem: fresh(),
+      body: refundProposal({ payload: { ...REFUND_PAYLOAD, extra: 1 } }),
+      expect: 422,
+    });
+    expect(bad.body).toMatchObject({
+      code: "invalid_payload",
+      errors: [{ path: "$.extra", message: "unknown_field" }],
+    });
+    const priced = await call(url, "POST", "/v1/actions", "/v1/actions", {
+      key: AGENT,
+      idem: fresh(),
+      body: refundProposal({ estimate: { amount_micros: "250000", currency: "USD" } }),
+      expect: 422,
+    });
+    expect(priced.body.code).toBe("invalid_payload");
+    expect(mock.actions.size).toBe(before);
+  });
+
+  it("an action of a type with no read, or with no id reported, is never verified", async () => {
+    const g = await propose(AGENT, {
+      type: "gmail.send_message",
+      payload: {
+        to: ["a@example.com"],
+        subject: "Hello",
+        body_sha256: "a".repeat(64),
+      },
+      estimate: { amount_micros: "0", currency: "USD" },
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    expect((await rec(g.action_id)).verification.planned_checks).toEqual([]);
+    // the agent crashed after the call: no id, and the one matching refund is found by search
+    const noId = await refundFlow((s) => [REFUND(s)], null);
+    const r = await rec(noId.id);
+    expect(r.verification.results[0]?.evidence).toMatchObject({ matched_by: "search" });
+  });
+
+  it("has a control route to seed the refunds, for a client in another language", async () => {
+    const put = (body: unknown) =>
+      fetch(`${url}/__mock/stripe-refunds`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await put([REFUND(Math.floor(Date.now() / 1000))])).status).toBe(204);
+    expect((await put({ not: "a list" })).status).toBe(400);
+    expect((await put([{ id: "re_x" }])).status).toBe(400);
+    expect((await put([])).status).toBe(204);
   });
 });

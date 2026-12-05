@@ -2,7 +2,17 @@
 // of a connector action is its one `connector_read`; the evidence is ids, statuses, amounts and
 // times (never a name, a value, a text or a hash); `VERIFIED` rests on a passing read of THIS
 // provider. Whole valid receipts, then one change per rule.
-import { ActionReceiptV1 } from "../../packages/contracts/src/api/index.js";
+import {
+  gmailSendMessageAdapter,
+  notionUpdatePageAdapter,
+  shopifyRefundAdapter,
+  slackPostMessageAdapter,
+  stripeRefundAdapter,
+} from "../../packages/connectors-verified/src/index.js";
+import {
+  ActionReceiptV1,
+  CONNECTOR_TYPE_PROVIDER,
+} from "../../packages/contracts/src/api/index.js";
 import { describe, expect, it } from "vitest";
 
 const ACTION = "01900000-0000-7000-8000-0000000000aa";
@@ -48,7 +58,7 @@ const cost = {
 
 const TYPES = {
   "stripe.refund": ["stripe", "api.stripe.com", "https://api.stripe.com/v1/refunds"],
-  "shopify.refund": ["shopify", "shop.myshopify.com", "https://shop.myshopify.com/admin"],
+  "shopify.refund_order": ["shopify", "shop.myshopify.com", "https://shop.myshopify.com/admin"],
   "notion.update_page": ["notion", "api.notion.com", "https://api.notion.com/v1/pages"],
   "slack.post_message": ["slack", "slack.com", "https://slack.com/api/chat.postMessage"],
   "gmail.send_message": ["gmail", "gmail.googleapis.com", "https://gmail.googleapis.com/gmail/v1"],
@@ -162,6 +172,27 @@ const verified = (type: ConnectorType, evidence: object) =>
   );
 const parses = (v: unknown) => ActionReceiptV1.safeParse(v).success;
 
+describe("the contract and the adapters name the same types", () => {
+  // Found in review of #800: the contract said `shopify.refund`, the adapter is `shopify.refund_order`.
+  it("every adapter that plans a read is in the map, with its provider; Gmail is not", () => {
+    const readable = [
+      [stripeRefundAdapter, "stripe"],
+      [shopifyRefundAdapter, "shopify"],
+      [notionUpdatePageAdapter, "notion"],
+      [slackPostMessageAdapter, "slack"],
+    ] as const;
+    const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
+      "domain" in a.types ? [] : a.types.map(String);
+    expect(Object.keys(CONNECTOR_TYPE_PROVIDER).sort()).toEqual(
+      readable.flatMap(([a]) => typesOf(a)).sort(),
+    );
+    for (const [a, provider] of readable)
+      for (const t of typesOf(a)) expect(CONNECTOR_TYPE_PROVIDER[t]).toBe(provider);
+    for (const t of typesOf(gmailSendMessageAdapter))
+      expect(CONNECTOR_TYPE_PROVIDER).not.toHaveProperty(t);
+  });
+});
+
 describe("a verified connector receipt", () => {
   it("shows the pass of a Stripe refund read, and its evidence holds ids, amounts and times", () => {
     const v = verified("stripe.refund", {});
@@ -172,7 +203,9 @@ describe("a verified connector receipt", () => {
   });
 
   it("is the same for each provider, with that provider's own evidence", () => {
-    expect(parses(verified("shopify.refund", { provider: "shopify", currency: "EUR" }))).toBe(true);
+    expect(parses(verified("shopify.refund_order", { provider: "shopify", currency: "EUR" }))).toBe(
+      true,
+    );
     expect(
       parses(
         verified("notion.update_page", {
@@ -366,11 +399,17 @@ describe("what a connector receipt refuses", () => {
   });
 
   it("a connector read is evidence only of a connector action", () => {
-    const other = verified("stripe.refund", {}) as ReturnType<typeof verified> & {
-      type: string;
-      snapshot: { content: { action_type: string } };
-    };
-    expect(parses({ ...other, type: "http.request" })).toBe(false);
+    // Everything else is valid for an http.request (no plan to check), so the one fault is the
+    // read of a provider that is not the type's: the error is at evidence.provider.
+    const v = verified("stripe.refund", {}) as ReturnType<typeof verified> & { type: string };
+    const bad = ActionReceiptV1.safeParse({
+      ...v,
+      type: "http.request",
+      verification: { ...v.verification, planned_checks: [] },
+    });
+    expect(bad.success).toBe(false);
+    const paths = bad.error?.issues.map((i) => i.path.join("."));
+    expect(paths).toContain("verification.results.0.evidence.provider");
   });
 
   it("VERIFIED needs the read to have passed; a pass is not enough on a read that did not", () => {

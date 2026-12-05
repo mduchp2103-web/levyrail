@@ -8,6 +8,17 @@ actions and never holds a key that can write: your agent does the write with its
 
 Design: `docs/debut/f1-connectors-spec.md`. This page is the public contract of the payloads.
 
+## Try it against the mock
+
+The mock API (`tests/contract/mock`, the one the SDK tests run against) serves a delegated
+`stripe.refund` end to end and plays the verifier: after your report it reads the refunds it holds
+and the receipt shows that read as a `connector_read` result (`VERIFIED`, `FAILED` or `UNKNOWN`).
+Give it refunds with `POST /__mock/stripe-refunds` (a JSON list of `{id, payment_intent` or
+`charge, amount` (the minor unit as text)`, currency, status, created` (Unix seconds)`}`, 204 on
+success; it replaces the list), or `mock.setStripeRefunds([...])` from TypeScript. The other
+connector types are accepted and validated by the mock but not read back (their receipt stays
+`NOT_CHECKED`). The mock is not Stripe: it only shows what a client will see.
+
 ## `stripe.refund`
 
 Propose it like any delegated action (`POST /v1/actions`, `type: "stripe.refund"`):

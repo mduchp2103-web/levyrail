@@ -426,7 +426,7 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     approved snapshot (the receipt's `snapshot.hash` is the hash of the whole snapshot, another
     value), and a `public_url` read is of the site's address, which a `cms_post` target names only
     by `site_id`. Both are the verifier's duty and are tested there.
-    A **connector** action (`stripe.refund`, `shopify.refund`, `notion.update_page`,
+    A **connector** action (`stripe.refund`, `shopify.refund_order`, `notion.update_page`,
     `slack.post_message`; docs/debut/f1-connectors-spec.md) plans exactly `["connector_read"]`: one
     read of the provider with the customer's read-only key, never an `http_check`. Its evidence is one
     closed shape for every provider (`fetched_at`, `provider`, `verdict` `pass` / `mismatch` / `unknown`,
