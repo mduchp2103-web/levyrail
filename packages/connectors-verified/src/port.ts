@@ -146,7 +146,11 @@ export type ConnectorRead<O = StripeRefundObject> =
       readonly context: {
         /** When the execution token was issued (RFC 3339). */
         readonly token_issued_at: string;
-        /** The object id the agent reported at `/result`, if it did. */
+        /**
+         * The object id the agent reported at `/result`, if it did. A Stripe port also reads that
+         * refund by id and returns it in `objects` even when it belongs to another payment, so the
+         * judge can say `wrong_parent` (spec §4a).
+         */
         readonly reported_object_id: string | null;
       };
       readonly objects: readonly O[];

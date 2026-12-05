@@ -30,17 +30,26 @@ export function fakeStripe(refunds: FakeRefund[] = []) {
         return Promise.resolve({ result: "unavailable", code: "no_credential" });
       if (state.mode === "unavailable")
         return Promise.resolve({ result: "unavailable", code: "provider_unavailable" });
-      const objects: StripeRefundObject[] = refunds
-        .filter((r) => r[q.kind] === q.id)
-        .map((r) => ({
-          id: r.id,
-          payment_intent: r.payment_intent ?? null,
-          charge: r.charge ?? null,
-          amount_minor: r.amount,
-          currency: r.currency.toUpperCase(),
-          status: r.status,
-          created_at: new Date(r.created * 1000).toISOString(),
-        }));
+      // The list of THIS payment's refunds, plus (like the real port) the refund the agent reported,
+      // read by id (GET /v1/refunds/{id}), so a reported refund of another payment is seen as such.
+      const reported = context.reported_object_id;
+      const byId =
+        reported === null
+          ? undefined
+          : refunds.find((r) => r.id === reported && r[q.kind] !== q.id);
+      if (byId !== undefined) calls.push({ method: "GET", path: `/v1/refunds/${byId.id}` });
+      const objects: StripeRefundObject[] = [
+        ...refunds.filter((r) => r[q.kind] === q.id),
+        ...(byId === undefined ? [] : [byId]),
+      ].map((r) => ({
+        id: r.id,
+        payment_intent: r.payment_intent ?? null,
+        charge: r.charge ?? null,
+        amount_minor: r.amount,
+        currency: r.currency.toUpperCase(),
+        status: r.status,
+        created_at: new Date(r.created * 1000).toISOString(),
+      }));
       return Promise.resolve({
         result: "ok",
         context,

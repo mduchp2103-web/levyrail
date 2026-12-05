@@ -51,11 +51,12 @@ const second = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
 
 /**
  * What a read of the parent's refunds proves about THIS action (spec §4a, hard rule 6): the object
- * belongs to the payment or order, went through, has the amount and currency, and was made at or
- * after the token was issued. Providers stamp a second, so both times are compared by the second:
- * a refund made earlier in the very second the token was issued passes (a one-second window the
- * spec states; a strict comparison would refuse a fast, honest refund). Anything else is a
- * mismatch, never a pass; no answer is `unknown`, never a fail. That one provider object verifies at
+ * belongs to the payment or order (the one the agent reported may be of ANOTHER payment: a
+ * mismatch), went through, has the amount and currency, and was made after the token was issued.
+ * Providers stamp a whole second, so both times are compared by the second and an object stamped in
+ * the very second of the token cannot be told from one made just before it: it is `unknown`
+ * (`same_second_as_token`), never a pass. Anything else is a mismatch, never a pass; no answer is
+ * `unknown`, never a fail. That one provider object verifies at
  * most one action per org is enforced where the evidence is stored (`object_id` is its key).
  */
 export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): ConnectorCheckRead {
@@ -85,7 +86,9 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
     if (o.status !== want.success) return mismatch("status");
     if (o.currency !== want.currency) return mismatch("currency");
     if (o.amount_minor !== want.amount_minor) return mismatch("amount");
-    if (!(second(o.created_at) >= issued)) return mismatch("object_older_than_token");
+    const made = second(o.created_at);
+    if (made < issued) return mismatch("object_older_than_token");
+    if (made === issued) return unknown("same_second_as_token", o, matched_by);
     return { result: "pass", evidence: evidence(provider, "pass", o, { matched_by }) };
   };
 
@@ -98,5 +101,15 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
   // Nothing was reported: only a single refund made after the token that matches can be this one.
   const passing = read.objects.map((o) => check(o, "search")).filter((r) => r.result === "pass");
   if (passing.length === 1) return passing[0] as ConnectorCheckRead;
-  return passing.length === 0 ? unknown(null) : unknown("ambiguous");
+  if (passing.length > 1) return unknown("ambiguous");
+  // None passes: say so when the only thing in the way is a refund of the token's own second.
+  const sameSecond = read.objects.some(
+    (o) =>
+      o.parent === want.parent &&
+      o.status === want.success &&
+      o.currency === want.currency &&
+      o.amount_minor === want.amount_minor &&
+      second(o.created_at) === issued,
+  );
+  return unknown(sameSecond ? "same_second_as_token" : null);
 }
