@@ -518,19 +518,42 @@ class ActionReceiptV1VerificationResultsOption2(TypedDict):
     checked_at: str
     evidence: ActionReceiptV1VerificationResultsOption2Evidence
 
+class ActionReceiptV1VerificationResultsOption3Evidence(TypedDict):
+    fetched_at: str
+    provider: Literal["stripe", "shopify", "notion", "slack"]
+    verdict: Literal["pass", "mismatch", "unknown"]
+    object_id: str | None
+    object_status: str | None
+    amount_minor: str | None
+    currency: str | None
+    created_at: str | None
+    last_edited_time: str | None
+    posted_at: str | None
+    properties_checked: str | None
+    failed: Literal["wrong_parent", "status", "currency", "amount", "object_older_than_token", "object_reused", "text", "properties", "unrecognised"] | None
+    matched_by: Literal["reported", "search"] | None
+    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "unrecognised"] | None
+
 class ActionReceiptV1VerificationResultsOption3(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
+    evidence: ActionReceiptV1VerificationResultsOption3Evidence
+
+class ActionReceiptV1VerificationResultsOption4(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
     evidence: dict[str, Any]
 
-ActionReceiptV1VerificationResultsOption3.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
+ActionReceiptV1VerificationResultsOption4.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
 
 class ActionReceiptV1Verification(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
-    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3]
+    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4]
 
 class ActionReceiptV1EventsActor(TypedDict):
     kind: str
