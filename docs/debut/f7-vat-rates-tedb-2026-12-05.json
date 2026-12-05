@@ -7,9 +7,10 @@
       "standard": {
         "rate": "20.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "AT",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "10.0"
@@ -20,9 +21,10 @@
       "standard": {
         "rate": "21.0",
         "situation_on": "2026-07-01",
-        "national_reference": "Article 1, paragraph 1, of the Royal Decree n° 20 of 20 July 1970"
+        "tedb_comment": "Article 1, paragraph 1, of the Royal Decree n° 20 of 20 July 1970"
       },
-      "e_publications": [
+      "iso": "BE",
+      "e_publications_loan_libraries": [
         {
           "type": "EXEMPTED",
           "rate": "0.0"
@@ -37,9 +39,10 @@
       "standard": {
         "rate": "20.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "BG",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "9.0"
@@ -50,17 +53,19 @@
       "standard": {
         "rate": "19.0",
         "situation_on": "2026-01-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": []
+      "iso": "CY",
+      "e_publications_loan_libraries": []
     },
     "CZ": {
       "standard": {
         "rate": "21.0",
         "situation_on": "2026-07-01",
-        "national_reference": "Art. 47 of the VAT Act."
+        "tedb_comment": "Art. 47 of the VAT Act."
       },
-      "e_publications": [
+      "iso": "CZ",
+      "e_publications_loan_libraries": [
         {
           "type": "EXEMPTED",
           "rate": "0.0"
@@ -71,9 +76,10 @@
       "standard": {
         "rate": "19.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "DE",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "7.0"
@@ -84,17 +90,19 @@
       "standard": {
         "rate": "25.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": []
+      "iso": "DK",
+      "e_publications_loan_libraries": []
     },
     "EE": {
       "standard": {
         "rate": "24.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "EE",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "9.0"
@@ -105,9 +113,10 @@
       "standard": {
         "rate": "24.0",
         "situation_on": "2026-01-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "GR",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "6.0"
@@ -118,24 +127,26 @@
       "standard": {
         "rate": "21.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [],
       "special_territory_rates": [
         {
           "territory": "Canary Islands",
           "rate": "7.0",
           "situation_on": "2026-07-01"
         }
-      ]
+      ],
+      "iso": "ES",
+      "e_publications_loan_libraries": []
     },
     "FI": {
       "standard": {
         "rate": "25.5",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "FI",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "13.5"
@@ -146,9 +157,10 @@
       "standard": {
         "rate": "20.0",
         "situation_on": "2026-07-01",
-        "national_reference": "Article 278 of the General Tax Code"
+        "tedb_comment": "Article 278 of the General Tax Code"
       },
-      "e_publications": [
+      "iso": "FR",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "5.5"
@@ -159,9 +171,10 @@
       "standard": {
         "rate": "25.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "HR",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "5.0"
@@ -172,9 +185,10 @@
       "standard": {
         "rate": "27.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "HU",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "5.0"
@@ -185,9 +199,10 @@
       "standard": {
         "rate": "23.0",
         "situation_on": "2026-07-01",
-        "national_reference": "The Standard Rate of VAT was temporarily reduced from 23% to 21% from 1 September 2020 to 28 February 2021. It has been restored to 23% from 1 March 2021."
+        "tedb_comment": "History only: the rate was temporarily 21% from 1 Sep 2020 to 28 Feb 2021 (TEDB comment)."
       },
-      "e_publications": [
+      "iso": "IE",
+      "e_publications_loan_libraries": [
         {
           "type": "EXEMPTED",
           "rate": "0.0"
@@ -202,9 +217,10 @@
       "standard": {
         "rate": "22.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "IT",
+      "e_publications_loan_libraries": [
         {
           "type": "SUPER_REDUCED_RATE",
           "rate": "4.0"
@@ -215,9 +231,10 @@
       "standard": {
         "rate": "21.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "LT",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "5.0"
@@ -228,9 +245,10 @@
       "standard": {
         "rate": "17.0",
         "situation_on": "2026-07-01",
-        "national_reference": "Art. 39(3) of VAT law"
+        "tedb_comment": "Art. 39(3) of VAT law"
       },
-      "e_publications": [
+      "iso": "LU",
+      "e_publications_loan_libraries": [
         {
           "type": "SUPER_REDUCED_RATE",
           "rate": "3.0"
@@ -241,9 +259,10 @@
       "standard": {
         "rate": "21.0",
         "situation_on": "2026-07-01",
-        "national_reference": "Section 41, Paragraph 1, Clause 1 of the Law ."
+        "tedb_comment": "Section 41, Paragraph 1, Clause 1 of the Law."
       },
-      "e_publications": [
+      "iso": "LV",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "5.0"
@@ -254,9 +273,10 @@
       "standard": {
         "rate": "18.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "MT",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "5.0"
@@ -267,9 +287,10 @@
       "standard": {
         "rate": "21.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "NL",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "9.0"
@@ -280,9 +301,10 @@
       "standard": {
         "rate": "23.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "PL",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "8.0"
@@ -297,9 +319,10 @@
       "standard": {
         "rate": "23.0",
         "situation_on": "2026-01-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "PT",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "6.0"
@@ -310,9 +333,10 @@
       "standard": {
         "rate": "21.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "RO",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "11.0"
@@ -323,9 +347,10 @@
       "standard": {
         "rate": "25.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "SE",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "6.0"
@@ -336,9 +361,10 @@
       "standard": {
         "rate": "22.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": [
+      "iso": "SI",
+      "e_publications_loan_libraries": [
         {
           "type": "REDUCED_RATE",
           "rate": "5.0"
@@ -349,9 +375,11 @@
       "standard": {
         "rate": "23.0",
         "situation_on": "2026-07-01",
-        "national_reference": ""
+        "tedb_comment": ""
       },
-      "e_publications": []
+      "iso": "SK",
+      "e_publications_loan_libraries": []
     }
-  }
+  },
+  "key_convention": "Keys are VIES prefixes (Greece is EL); each entry also has `iso` (Greece is GR). Rows: STANDARD results with rate type DEFAULT; where TEDB returns several, the one without a territory comment is used (DE: the 'Import' row is dropped; ES: the 'Canary Islands' row is kept apart under special_territory_rates)."
 }
