@@ -37,11 +37,19 @@ export interface AnomalyScan {
 export async function scanAnomalies(
   db: Db,
   waitMs: number = ANOMALY_SCAN_WAIT_MS,
+  /** When given, the database ends the whole scan after this long (`statement_timeout`). */
+  statementMs?: number,
 ): Promise<AnomalyScan> {
   if (!Number.isFinite(waitMs)) throw new RangeError("anomaly scan: the wait is not a number");
+  if (statementMs !== undefined && !Number.isFinite(statementMs))
+    throw new RangeError("anomaly scan: the statement bound is not a number");
   const wait = Math.min(2_147_483_647, Math.max(1, Math.floor(waitMs)));
   return db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('lock_timeout', ${String(wait)}, true)`);
+    if (statementMs !== undefined) {
+      const bound = Math.min(2_147_483_647, Math.max(1, Math.floor(statementMs)));
+      await tx.execute(sql`select set_config('statement_timeout', ${String(bound)}, true)`);
+    }
     const [r] = await rowsOf<{ alerts: number | string; failed: string[] }>(
       tx,
       sql`select alerts, failed_orgs::text[] as failed from scan_anomalies()`,
