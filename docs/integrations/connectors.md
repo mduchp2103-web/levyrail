@@ -46,19 +46,21 @@ a threshold on the refund amount comes with a later policy condition.
 After your agent calls Stripe it reports the refund id as `external_action_id`. Levyrail lists the
 payment's refunds with your read-only key and shows `verified` only if **all** hold: the refund
 belongs to the payment you named; it is `succeeded`; the amount and currency match; it was created
-at or after the moment your execution token was issued, compared by the whole second as Stripe stamps
-it (an older refund of the same payment proves nothing; one made earlier in the very same second
-passes); and no other action of your org was already verified by that refund.
+after the moment your execution token was issued, compared by the whole second as Stripe stamps it
+(an older refund of the same payment proves nothing; one stamped in the very same second as the
+token cannot be told from an earlier one, so it is not verified); and no other action of your org was already verified by that refund.
 
 Otherwise the action stays `self_reported` with the reason visible and is **never** `verified`:
 
-| What the read showed                                       | Receipt                                                                        |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                       |
-| The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                    |
-| Stripe says `pending`                                      | pending, not passed                                                            |
-| The id your agent reported is not a refund of this payment | `reported_not_in_payment`; nothing is concluded                                |
-| No read-only key connected, Stripe unreachable, a cut list | `no_credential` / `provider_unavailable` / `read_failed`; nothing is concluded |
+| What the read showed                                       | Receipt                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                        |
+| The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                     |
+| Stripe says `pending`                                      | pending, not passed                                                             |
+| The id your agent reported is a refund of ANOTHER payment  | `mismatch`, `wrong_parent` (Stripe only: Shopify has no lookup by refund id)    |
+| The id your agent reported is not a refund of this payment | `reported_not_in_payment`; nothing is concluded                                 |
+| A refund stamped in the same second as the token           | `same_second_as_token`; nothing is concluded (Stripe and Shopify stamp seconds) |
+| No read-only key connected, Stripe unreachable, a cut list | `no_credential` / `provider_unavailable` / `read_failed`; nothing is concluded  |
 
 A contradiction is shown plainly, never softened into a pass, and nothing is resent. The stored
 evidence is ids, statuses, amounts and times only: no card, no customer name, no message body.
@@ -102,7 +104,7 @@ propose (`422`, code `account_mismatch`) and again when the read is made, and th
 
 Levyrail reads the order's refunds and shows `verified` only if the refund belongs to that order,
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
-created at or after your token (by the second), and no other action already used it. The table above
+created after your token (by the second; the token's own second proves nothing), and no other action already used it. The table above
 applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
 
 ## `notion.update_page`
