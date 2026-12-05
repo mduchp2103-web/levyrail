@@ -911,3 +911,37 @@ provider_request_id, amount_micros}]}`, the amount a decimal string of whole mic
 Routes (A5, after C3's frozen contract) must not regress two things C4 noted on #183: approving
 a generic action answers its decision (never `500`), and cancelling one answers `200`. The
 quota of ADR-005 §2.10 is taken in the savepoint of the action insert (#250).
+
+## 11. The budget read (`readBudget`, added 4/12)
+
+Source: ADR-007 §2.7; `docs/api-spec-v1.md` §4.4. No migration: one read of existing tables by
+the runtime role under row-level security. The route is C3's (A5); this is the function it calls.
+
+`readBudget(tx, currency?)` in `packages/db/src/cost/budget-read.ts`, inside `withOrg`: the org is
+the session's, never an argument.
+
+- **Which budget.** With `currency`: the budget of the org in that currency, or `not_found`.
+  Without: the only budget of the org; none → `not_found`; more than one → `currency_required`.
+- **One snapshot.** One SQL statement, with one wall-clock instant `t` taken in it. `t` names
+  the UTC month (`period.start` inclusive, `period.end` exclusive) and decides which holds are
+  live. Nothing is locked and nothing is written.
+- **The same arithmetic as the reserve step** (`check_reservation_start`, 0050), so the answer
+  never disagrees with what a propose would be allowed:
+  - `spent`: the entries of the operations reserved on this budget whose `occurred_at` is in the
+    month; per operation the `reconciled` entries replace the `metered` ones; `adjustment`
+    entries are added; `overage` entries are annotations and are not added. The sum is exact
+    (a rational), floored at 0 (a net credit buys no room above the limit, as in 0055), then
+    rounded **up** to a whole micro-unit.
+  - `held`: every `PENDING` reservation, and every `RESERVED` one that has not expired at `t`.
+  - `available = limit − held − spent`, rounded **down** (so: `limit − held − ⌈spent⌉`); it is
+    negative after an overage.
+  - `blocked_reason`: the column, null when the budget is not blocked.
+- Amounts are `bigint` micro-units (rule 1); the route prints them as integer strings.
+
+Tests (`packages/db/test/budget-read.pg.test.ts`, real PostgreSQL, two tenants, a second
+currency): an empty budget; holds live, expired, pending and released; a fractional spend
+rounded up and the available amount rounded down; reconciled replacing metered; an entry of
+another month and an `overage` entry not counted; a blocked budget with a negative available
+amount; `currency_required` and `not_found`; a tenant never reads another tenant's budget, also
+by naming its currency; the answer agrees with the reserve step (a hold of `available` fits,
+one more micro-unit does not); the session time zone does not move the month.

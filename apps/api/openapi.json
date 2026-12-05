@@ -2195,7 +2195,7 @@
       "get": {
         "operationId": "getBudget",
         "summary": "What is left of the budget; holds nothing (spec §4.4)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "any",
         "security": [
           {

@@ -3,11 +3,38 @@
 // an id that does not exist (generic 404), and must change nothing.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { actions, approvals, jobs, policies } from "@levyrail/db";
+import {
+  actionEvents,
+  actionObservations,
+  actions,
+  approvals,
+  claimJobs,
+  costEntries,
+  costEvents,
+  costReservations,
+  executionReports,
+  executionTokens,
+  idempotencyKeys,
+  jobs,
+  policies,
+  runTokenExpiry,
+  usageRecords,
+  withOrg,
+} from "@levyrail/db";
 import { sql } from "drizzle-orm";
-import { describe, expect, it } from "vitest";
-import { missingId, useApiFixture } from "./api-fixture.js";
+import { expect, it } from "vitest";
+import { json, missingId, useApiFixture } from "./api-fixture.js";
+import {
+  delegatedWorld,
+  proposeDelegated,
+  report,
+  succeeded,
+  PAST_SHORT_TOKEN_MS,
+  wait,
+  withToken,
+} from "./delegated.js";
 import { describePg } from "../adversarial/fixture.js";
+import { tenant } from "../../packages/db/test/action-fixtures.js";
 import { createOrg } from "../../packages/db/test/fixtures.js";
 import { freshPostgres } from "../../packages/db/test/pg.js";
 import {
@@ -37,6 +64,21 @@ const swept: Record<string, Call> = {
 const archived = new Set(["GET /v1/receipts/{id}", "POST /v1/quotes/{id}/bind"]);
 /** Session-only routes (a key is refused), swept in their own block below. */
 const sweptBySession = new Set(["POST /v1/api-keys/{id}/revoke"]);
+/** The delegated routes (LEV-012, ADR-007), swept on delegated actions in their own block below. */
+const sweptDelegated = new Set([
+  "POST /v1/actions/{id}/execution-token",
+  "POST /v1/actions/{id}/result",
+  "POST /v1/actions/{id}/resolution",
+]);
+/**
+ * Planned routes the API does not serve yet: no answer, so nothing to leak. The block below fails
+ * as soon as one is served; it then moves to a sweep table (tests/critical is C4's: ask C4).
+ */
+const notServed = [
+  "GET /v1/actions",
+  "POST /v1/actions/{id}/publication",
+  "GET /public/receipts/{public_id}",
+] as const;
 
 const spec = JSON.parse(
   readFileSync(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
@@ -55,15 +97,21 @@ describePg("tenant leak — every route with a path parameter", () => {
   it("the sweep table names only routes that exist in the OpenAPI document", () => {
     expect(withParameter).toEqual(expect.arrayContaining(Object.keys(swept)));
     expect(withParameter).toEqual(expect.arrayContaining([...sweptBySession]));
+    expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
   });
 
   for (const route of withParameter.filter(
-    (r) => !(r in swept) && !archived.has(r) && !sweptBySession.has(r),
+    (r) =>
+      !(r in swept) &&
+      !archived.has(r) &&
+      !sweptBySession.has(r) &&
+      !sweptDelegated.has(r) &&
+      !(notServed as readonly string[]).includes(r),
   ))
     it.todo(`${route}: another tenant gets the same 404 as for a missing id (not swept yet)`);
 
   it.each(Object.keys(swept))(
-    "%s: other tenant, parent agency and another agent get the 404 of a missing id",
+    "%s: other tenant and parent agency get the 404 of a missing id",
     async (route) => {
       const f = fixture();
       const call = swept[route];
@@ -311,21 +359,302 @@ describePg("tenant leak — kill switches (LEV-009, ADR-008 §5.10)", () => {
   });
 });
 
-describe("tenant leak — new beta routes", () => {
-  it.todo(
-    "LEV-012 (ADR-007 §5.2): a token of another tenant gets the generic 404, byte for byte equal to an unknown action",
+/** A refused call answers exactly like a missing id: status, content type and body, byte for byte. */
+const sameAnswer = async (foreign: Response, absent: Response, who = "") => {
+  expect(absent.status, who).toBe(404);
+  expect(foreign.status, who).toBe(404);
+  expect(foreign.headers.get("content-type"), who).toBe(absent.headers.get("content-type"));
+  expect(await foreign.text(), who).toBe(await absent.text());
+};
+
+describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §5.15)", () => {
+  const fixture = useApiFixture();
+  const agentScopes = ["workflows:write", "actions:write"] as const;
+
+  /**
+   * Everything the database holds about one action, the money and idempotency rows of its org, and
+   * all usage: a refused call changes none of it.
+   */
+  const footprint = async (f: Fixture, id: string) => {
+    const of = <T extends { actionId: string | null }>(rows: T[]) =>
+      rows.filter((r) => r.actionId === id);
+    const action = (await f.pg.admin.select().from(actions)).find((r) => r.id === id);
+    const org = <T extends { orgId: string }>(rows: T[]) =>
+      rows.filter((r) => r.orgId === action?.orgId);
+    return JSON.stringify(
+      {
+        action,
+        reservations: org(await f.pg.admin.select().from(costReservations)),
+        costEvents: org(await f.pg.admin.select().from(costEvents)),
+        costEntries: org(await f.pg.admin.select().from(costEntries)),
+        observations: of(await f.pg.admin.select().from(actionObservations)),
+        idempotency: org(await f.pg.admin.select().from(idempotencyKeys)),
+        tokens: of(await f.pg.admin.select().from(executionTokens)),
+        reports: of(await f.pg.admin.select().from(executionReports)),
+        events: of(await f.pg.admin.select().from(actionEvents)),
+        jobs: of(await f.pg.admin.select().from(jobs)),
+        usage: await f.pg.admin.select().from(usageRecords),
+      },
+      (_k, v: unknown) => (typeof v === "bigint" ? v.toString() : v),
+    );
+  };
+
+  /** A delegated action of A whose token expired with no report: UNKNOWN (ADR-007 §2.4). */
+  const unknownOfA = async (f: Fixture, idem: string) => {
+    const { id } = await withToken(f, "A", idem, 1);
+    await wait(PAST_SHORT_TOKEN_MS);
+    const claimed = await claimJobs(f.pg.app, new Date(), 60, 10, ["token_expiry"]);
+    const job = claimed.find((j) => j.actionId === id);
+    if (job === undefined) throw new Error("no due token_expiry job for A's action");
+    const run = await withOrg(f.pg.app, job.orgId, (tx) => runTokenExpiry(tx, job, new Date()));
+    expect(run).toBe("expired");
+    return id;
+  };
+
+  /** A client org beside A under the same parent agency, with its own agent and person. */
+  const siblingOfA = async (f: Fixture) =>
+    tenant(f.pg.admin, "A2", 2, await createOrg(f.pg.admin, "Client A2", "seller", f.parentOrg));
+  const parentAgent = async (f: Fixture) => {
+    const r = await f.pg.adminPool.query<{ id: string }>(
+      "select id from action_agents where org_id = $1",
+      [f.parentOrg],
+    );
+    expect(r.rows).toHaveLength(1);
+    return r.rows[0]?.id ?? "";
+  };
+
+  interface DelegatedRoute {
+    /** The route takes a person's key (an operator's decision), not an agent's. */
+    readonly human: boolean;
+    /** A's action in the state where the route acts, and its token if it has one. */
+    readonly setup: (f: Fixture) => Promise<{ id: string; token: string }>;
+    readonly call: (f: Fixture, bearer: string, id: string, token: string) => Promise<Response>;
+    /** The answer A's own key gets afterwards: the route was live, the outsiders were refused. */
+    readonly own: number;
+  }
+  const routes: Record<string, DelegatedRoute> = {
+    "POST /v1/actions/{id}/execution-token": {
+      human: false,
+      setup: async (f) => ({ id: await proposeDelegated(f, "A", "leak"), token: "" }),
+      call: (f, bearer, id) =>
+        Promise.resolve(f.post(`/v1/actions/${id}/execution-token`, bearer, {}, randomUUID())),
+      own: 201,
+    },
+    "POST /v1/actions/{id}/result": {
+      human: false,
+      setup: (f) => withToken(f, "A", "leak"),
+      call: (f, bearer, id, token) =>
+        Promise.resolve(
+          f.post(`/v1/actions/${id}/result`, bearer, succeeded(token, "leak"), randomUUID()),
+        ),
+      own: 201,
+    },
+    "POST /v1/actions/{id}/resolution": {
+      human: true,
+      setup: async (f) => ({ id: await unknownOfA(f, "leak"), token: "" }),
+      call: (f, bearer, id) =>
+        Promise.resolve(
+          f.post(`/v1/actions/${id}/resolution`, bearer, {
+            resolution: "confirmed_not_written",
+            note: "the provider console shows no send",
+          }),
+        ),
+      own: 200,
+    },
+  };
+
+  it("the delegated sweep table is the set of delegated routes", () => {
+    expect(Object.keys(routes).sort()).toEqual([...sweptDelegated].sort());
+  });
+
+  it.each(Object.keys(routes))(
+    "%s: tenant B, the parent agency, a sibling client (and, for an agent route, another agent of A) get the 404 of a missing id; nothing changes",
+    async (name) => {
+      const f = fixture();
+      const route = routes[name];
+      if (route === undefined) throw new Error("unreachable");
+      await delegatedWorld(f);
+      const a = await route.setup(f);
+      const sibling = await siblingOfA(f);
+      const outsiders: Record<string, string> = route.human
+        ? {
+            "tenant B": f.keys.humanB,
+            "parent agency": f.keys.parent,
+            "sibling client": await f.key(sibling.org, ["approvals:decide"], {
+              userId: sibling.user,
+            }),
+          }
+        : {
+            "tenant B": f.keys.agentB,
+            "parent agency": await f.key(f.parentOrg, agentScopes, {
+              agentId: await parentAgent(f),
+            }),
+            "sibling client": await f.key(sibling.org, agentScopes, { agentId: sibling.agent }),
+            "another agent of A": f.keys.secondAgentA,
+          };
+      const before = await footprint(f, a.id);
+      for (const [who, bearer] of Object.entries(outsiders))
+        await sameAnswer(
+          await route.call(f, bearer, a.id, a.token),
+          await route.call(f, bearer, missingId, a.token),
+          who,
+        );
+      expect(await footprint(f, a.id)).toBe(before);
+      // Control: A's own key on the same action gets the real answer.
+      const owner = route.human ? f.keys.humanA : f.keys.agentA;
+      expect((await route.call(f, owner, a.id, a.token)).status).toBe(route.own);
+      expect(await footprint(f, a.id)).not.toBe(before);
+    },
   );
-  it.todo(
-    "LEV-012 (ADR-007 §5.10): a provider_request_id reported by two tenants is recorded for each; neither learns of the other",
-  );
-  it.todo(
-    "LEV-012 (ADR-007 §5.15): an operator decision by a user of the parent agency or a sibling org is refused",
-  );
-  it.todo(
-    "LEV-006 (ADR-005): session, API key and workspace routes never return another org's keys or members",
-  );
-  it.todo(
-    "LEV-005: GET /v1/actions (list) returns only the caller's client and agent scope, on both sites",
+
+  it("§5.2 a token of another tenant or another action gets the generic 404, byte for byte; the right token still works", async () => {
+    const f = fixture();
+    await delegatedWorld(f);
+    const a = await withToken(f, "A", "p1");
+    const a2 = await withToken(f, "A", "p2");
+    const b = await withToken(f, "B", "p1");
+    const ids = [a.id, a2.id, b.id];
+    const before = await Promise.all(ids.map((id) => footprint(f, id)));
+    const cases = [
+      ["B's key, A's token, B's own action", "B", b.id, a.token],
+      ["A's key, B's token, A's own action", "A", a.id, b.token],
+      ["B's key and token, A's action", "B", a.id, b.token],
+      ["A's key, the token of A's other action", "A", a2.id, a.token],
+    ] as const;
+    for (const [who, side, id, token] of cases)
+      await sameAnswer(
+        await report(f, side, id, succeeded(token), `${who}-1`),
+        await report(f, side, missingId, succeeded(token), `${who}-2`),
+        who,
+      );
+    expect(await Promise.all(ids.map((id) => footprint(f, id)))).toEqual(before);
+    // Control: each token on its own action, from its own key.
+    expect((await report(f, "A", a.id, succeeded(a.token), "own-a")).status).toBe(201);
+    expect((await report(f, "A", a2.id, succeeded(a2.token, 2), "own-a2")).status).toBe(201);
+    expect((await report(f, "B", b.id, succeeded(b.token, 3), "own-b")).status).toBe(201);
+  });
+
+  it("§5.10 a provider_request_id reported by two tenants is recorded for each, in either order; neither learns of the other", async () => {
+    const f = fixture();
+    await delegatedWorld(f);
+    const a1 = await withToken(f, "A", "p1");
+    const a2 = await withToken(f, "A", "p2");
+    const b1 = await withToken(f, "B", "p1");
+    const b2 = await withToken(f, "B", "p2");
+    // The proof is `recorded` for each and one usage row per org below; the substring checks only
+    // guard against an answer that starts echoing more than the caller's own items.
+    const recorded = async (r: Response, foreign: readonly string[]) => {
+      expect(r.status).toBe(201);
+      const text = await r.text();
+      expect(JSON.parse(text)).toMatchObject({ cost: { items: [{ status: "recorded" }] } });
+      for (const s of foreign) expect(text).not.toContain(s);
+    };
+    // B first, then A, with B's own amount; then A first, then B, on another id.
+    await recorded(await report(f, "B", b1.id, succeeded(b1.token, "one", 777_777n), "r"), []);
+    await recorded(await report(f, "A", a1.id, succeeded(a1.token, "one"), "r"), [b1.id, "777777"]);
+    await recorded(await report(f, "A", a2.id, succeeded(a2.token, "two"), "r"), []);
+    await recorded(await report(f, "B", b2.id, succeeded(b2.token, "two", 777_777n), "r"), [
+      a2.id,
+      "100000",
+    ]);
+    const usage = await f.pg.admin.select().from(usageRecords);
+    const of = (org: string) =>
+      usage
+        .filter((u) => u.orgId === org)
+        .map((u) => [u.providerRequestId, String(u.amountMicros)])
+        .sort();
+    expect(of(f.A.org)).toEqual([
+      ["req-one", "100000"],
+      ["req-two", "100000"],
+    ]);
+    expect(of(f.B.org)).toEqual([
+      ["req-one", "777777"],
+      ["req-two", "777777"],
+    ]);
+  });
+
+  it("§5.15 an operator decision on A's UNKNOWN action by the parent agency or a sibling client is refused; A's person settles it", async () => {
+    const f = fixture();
+    await delegatedWorld(f, ["A"]);
+    const id = await unknownOfA(f, "p1");
+    const sibling = await siblingOfA(f);
+    const operators = {
+      "parent agency": f.keys.parent,
+      "sibling client": await f.key(sibling.org, ["approvals:decide"], { userId: sibling.user }),
+      "tenant B": f.keys.humanB,
+    };
+    const resolve = (bearer: string, target: string, resolution: string) =>
+      Promise.resolve(
+        f.post(`/v1/actions/${target}/resolution`, bearer, { resolution, note: "n" }),
+      );
+    const before = await footprint(f, id);
+    for (const [who, bearer] of Object.entries(operators))
+      for (const resolution of ["confirmed_not_written", "confirmed_executed"])
+        await sameAnswer(
+          await resolve(bearer, id, resolution),
+          await resolve(bearer, missingId, resolution),
+          `${who} ${resolution}`,
+        );
+    expect(await footprint(f, id)).toBe(before);
+    const own = await resolve(f.keys.humanA, id, "confirmed_executed");
+    expect(own.status).toBe(200);
+    expect(await json(own)).toMatchObject({ execution_status: "SUCCEEDED" });
+  });
+});
+
+describePg("tenant leak — planned routes are not served yet", () => {
+  const fixture = useApiFixture();
+
+  it("the not-served list names only routes the OpenAPI document has", () => {
+    const all = Object.entries(spec.paths).flatMap(([path, item]) =>
+      Object.keys(item).map((m) => `${m.toUpperCase()} ${path}`),
+    );
+    expect(all).toEqual(expect.arrayContaining([...notServed]));
+  });
+
+  it.each(notServed)(
+    "%s answers like a route that does not exist, for every tenant (LEV-005: no list of actions to leak yet)",
+    async (route) => {
+      const f = fixture();
+      const a = await f.prepare("A");
+      const [method = "GET", path = ""] = route.split(" ");
+      const keys = [
+        await f.key(f.A.org, ["actions:read", "receipts:read", "actions:write"], {
+          agentId: f.A.agent,
+        }),
+        await f.key(f.B.org, ["actions:read", "receipts:read", "actions:write"], {
+          agentId: f.B.agent,
+        }),
+        f.keys.parent,
+      ];
+      const ask = (p: string, bearer: string) =>
+        Promise.resolve(
+          f.app.request(p, {
+            method,
+            headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" },
+            ...(method === "GET" ? {} : { body: "{}" }),
+          }),
+        );
+      // Not in the app's route table (a route answering a generic 404 would pass the body check).
+      const pattern = path.replace(/\{([a-z_]+)\}/g, ":$1");
+      // Control: the table names a served route of the same shape this way.
+      expect(
+        f.app.routes.some((r) => r.method === "POST" && r.path === "/v1/actions/:id/result"),
+      ).toBe(true);
+      expect(
+        f.app.routes.filter((r) => r.method === method && r.path === pattern),
+        route,
+      ).toEqual([]);
+      for (const bearer of keys) {
+        // The app's answer to a path it has no route for, with that path as its instance.
+        const nowhere = (await (await ask("/v1/no-such-route", bearer)).json()) as object;
+        const target = path.replace(/\{[a-z_]+\}/, a.action_id);
+        const served = await ask(target, bearer);
+        // Served now: add it to a sweep table above (tests/critical is C4's area).
+        expect(served.status, route).toBe(404);
+        expect(await served.json(), route).toEqual({ ...nowhere, instance: target });
+      }
+    },
   );
 });
 
@@ -443,50 +772,56 @@ describePg("tenant leak — policy (LEV-012, ADR-008 §5.7)", () => {
 describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.9)", () => {
   const SECRET = "s".repeat(40);
 
+  /** The app with sessions, and a signed-in person of `org`: their cookie and CSRF headers. */
+  const sessionWorld = (pg: Awaited<ReturnType<typeof freshPostgres>>) => {
+    const app = createApp({
+      db: pg.app,
+      apiKey: { pepper: "p".repeat(40) },
+      session: { sessionSecret: SECRET },
+    });
+    const signIn = async (org: string, name: string) => {
+      const person = randomUUID();
+      const user = randomUUID();
+      const id = randomUUID();
+      const { secret, secretHash } = newSessionSecret();
+      await pg.admin.execute(
+        sql`insert into people (id, email) values (${person}::uuid, ${`${name.toLowerCase()}-${id.slice(0, 8)}@example.com`})`,
+      );
+      await pg.admin.execute(
+        sql`insert into users (id, org_id, display_name, person_id) values (${user}::uuid, ${org}::uuid, ${name}, ${person}::uuid)`,
+      );
+      await pg.admin.execute(sql`
+        insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+        select ${id}::uuid, ${org}::uuid, ${user}::uuid, ${person}::uuid, ${secretHash}, ${"0".repeat(64)},
+               t.c, t.c + interval '8 hours'
+        from (select clock_timestamp() as c) t`);
+      return {
+        Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
+        "X-CSRF-Token": csrfToken(SECRET, id),
+      };
+    };
+    const mint = async (who: Record<string, string>, name: string) => {
+      const res = await app.request("/v1/api-keys", {
+        method: "POST",
+        headers: { ...who, "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "agent", agent_name: name }),
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { id: string }).id;
+    };
+    return { app, signIn, mint };
+  };
+
   it("the agency, a sibling client and another tenant get the 404 of a missing id and revoke nothing", async () => {
     const pg = await freshPostgres();
     try {
-      const app = createApp({
-        db: pg.app,
-        apiKey: { pepper: "p".repeat(40) },
-        session: { sessionSecret: SECRET },
-      });
-      const signIn = async (org: string, name: string) => {
-        const person = randomUUID();
-        const user = randomUUID();
-        const id = randomUUID();
-        const { secret, secretHash } = newSessionSecret();
-        await pg.admin.execute(
-          sql`insert into people (id, email) values (${person}::uuid, ${`${name}-${id.slice(0, 8)}@example.com`})`,
-        );
-        await pg.admin.execute(
-          sql`insert into users (id, org_id, display_name, person_id) values (${user}::uuid, ${org}::uuid, ${name}, ${person}::uuid)`,
-        );
-        await pg.admin.execute(sql`
-          insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
-          select ${id}::uuid, ${org}::uuid, ${user}::uuid, ${person}::uuid, ${secretHash}, ${"0".repeat(64)},
-                 t.c, t.c + interval '8 hours'
-          from (select clock_timestamp() as c) t`);
-        return {
-          Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
-          "X-CSRF-Token": csrfToken(SECRET, id),
-        };
-      };
+      const { app, signIn, mint } = sessionWorld(pg);
       const parent = await createOrg(pg.admin, "P", "platform");
       const p = await signIn(parent, "pat");
       const a = await signIn(await createOrg(pg.admin, "A", "seller", parent), "ann");
       const a2 = await signIn(await createOrg(pg.admin, "A2", "seller", parent), "amy");
       const b = await signIn(await createOrg(pg.admin, "B", "seller"), "bob");
 
-      const mint = async (who: Record<string, string>, name: string) => {
-        const res = await app.request("/v1/api-keys", {
-          method: "POST",
-          headers: { ...who, "Content-Type": "application/json" },
-          body: JSON.stringify({ kind: "agent", agent_name: name }),
-        });
-        expect(res.status).toBe(201);
-        return ((await res.json()) as { id: string }).id;
-      };
       const revoke = (who: Record<string, string>, id: string) =>
         app.request(`/v1/api-keys/${id}/revoke`, { method: "POST", headers: who });
       const revoked = async () =>
@@ -498,13 +833,6 @@ describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.
       const events = async () =>
         (await pg.adminPool.query<{ n: number }>("select count(*)::int as n from auth_events"))
           .rows[0]?.n;
-      const sameAnswer = async (foreign: Response, absent: Response) => {
-        expect(absent.status).toBe(404);
-        expect(foreign.status).toBe(404);
-        expect(foreign.headers.get("content-type")).toBe(absent.headers.get("content-type"));
-        expect(await foreign.text()).toBe(await absent.text());
-      };
-
       const keyA = await mint(a, "agent-a");
       const keyB = await mint(b, "agent-b");
       const before = await revoked();
@@ -522,6 +850,63 @@ describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.
       expect((await revoke(a, keyA)).status).toBe(200);
       expect((await revoke(b, keyB)).status).toBe(200);
       expect(await revoked()).toEqual([...before, keyA, keyB].sort());
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it("LEV-006: GET /v1/session and GET /v1/api-keys show the caller's own org only (agency, sibling client, other tenant)", async () => {
+    const pg = await freshPostgres();
+    try {
+      const { app, signIn, mint } = sessionWorld(pg);
+      const parent = await createOrg(pg.admin, "P", "platform");
+      const orgs = {
+        P: parent,
+        A: await createOrg(pg.admin, "A", "seller", parent),
+        S: await createOrg(pg.admin, "S", "seller", parent),
+        B: await createOrg(pg.admin, "B", "seller"),
+      };
+      const people = Object.fromEntries(
+        await Promise.all(
+          Object.entries(orgs).map(async ([name, org]) => [
+            name,
+            await signIn(org, `person-${name}`),
+          ]),
+        ),
+      ) as Record<keyof typeof orgs, Record<string, string>>;
+      const minted: Record<string, string[]> = {};
+      for (const name of Object.keys(orgs) as (keyof typeof orgs)[])
+        minted[name] = [
+          await mint(people[name], `agent-${name}-1`),
+          await mint(people[name], `agent-${name}-2`),
+        ];
+      const read = async (path: string, who: Record<string, string>) => {
+        const r = await app.request(path, { headers: who });
+        expect(r.status, path).toBe(200);
+        return r.text();
+      };
+
+      for (const name of Object.keys(orgs) as (keyof typeof orgs)[]) {
+        const keys = JSON.parse(await read("/v1/api-keys", people[name])) as {
+          data: { id: string }[];
+        };
+        expect(keys.data.map((k) => k.id).sort(), name).toEqual([...(minted[name] ?? [])].sort());
+        const session = await read("/v1/session", people[name]);
+        expect((JSON.parse(session) as { org: { id: string } }).org.id).toBe(orgs[name]);
+        // Neither answer names another org, its people or its keys.
+        const text = (await read("/v1/api-keys", people[name])) + session;
+        for (const other of (Object.keys(orgs) as (keyof typeof orgs)[]).filter(
+          (o) => o !== name,
+        )) {
+          expect(text, `${name} sees ${other}`).not.toContain(orgs[other]);
+          expect(text, `${name} sees ${other}`).not.toContain(`person-${other}`);
+          // The address is stored in lower case.
+          expect(text, `${name} sees ${other}`).not.toContain(`person-${other.toLowerCase()}-`);
+          expect(text, `${name} sees ${other}`).not.toContain(`agent-${other}-`);
+          for (const id of minted[other] ?? [])
+            expect(text, `${name} sees ${other}`).not.toContain(id);
+        }
+      }
     } finally {
       await pg.close();
     }

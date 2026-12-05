@@ -23,6 +23,8 @@ import {
   costEntries,
   costReservations,
   type Db,
+  executionReports,
+  executionTokens,
   jobs,
   modelOperations,
   policies,
@@ -32,7 +34,7 @@ import {
   verificationResults,
 } from "@levyrail/db";
 import { type Rational, ZERO, add, rational, roundToScale } from "@levyrail/money";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
 
 /** A cost line before serialisation: amounts are bigint micro-units, never `number`. */
@@ -443,6 +445,82 @@ async function generationLines(
   return out;
 }
 
+/**
+ * The cost line of a delegated action (ADR-007 §2.6; docs/lev-012/spec-generic-read.md §3): its
+ * one `action` operation, in the currency of that operation. The estimate and the hold are the
+ * customer's figure; what was metered is the customer's report or an operator's decision. An
+ * action has no billing source, so nothing is ever reconciled. A row from before the hold was
+ * recorded has no operation, and nothing is claimed about it.
+ */
+async function actionLine(
+  tx: Db,
+  orgId: string,
+  actionId: string,
+): Promise<{ readonly costed: Costed; readonly currency: string } | null> {
+  const [op] = await tx
+    .select()
+    .from(modelOperations)
+    .where(
+      and(
+        eq(modelOperations.orgId, orgId),
+        eq(modelOperations.actionId, actionId),
+        eq(modelOperations.kind, "action"),
+      ),
+    );
+  if (op === undefined) return null;
+  if (op.currency === null) throw new Error("an action operation has no currency");
+  const entries = await tx
+    .select()
+    .from(costEntries)
+    .where(and(eq(costEntries.orgId, orgId), eq(costEntries.operationId, op.id)));
+  const [hold] = await tx
+    .select()
+    .from(costReservations)
+    .where(and(eq(costReservations.orgId, orgId), eq(costReservations.operationId, op.id)));
+  if (entries.some((e) => e.kind === "adjustment" || e.kind === "reconciled"))
+    throw new Error("an adjustment or a reconciled entry on an action operation cannot be shown");
+  const status = op.costStatus as CostLineV1["cost_status"];
+  const line = { kind: "action", operation_id: op.id, cost_status: status };
+  const estimated = knownAmount(rational(op.costCapMicros), "customer_estimate");
+  const reconciled = na("no_billing_source");
+  const done = (costed: Costed) => ({ costed, currency: op.currency as string });
+  if (status === "RELEASED") {
+    const none = na("hold_released");
+    return done({
+      line: { ...line, amount: none, estimated, reserved: none, metered: none, reconciled: none },
+      exact: null,
+    });
+  }
+  if (status === "RESERVED" || status === "PENDING") {
+    if (hold === undefined) throw new Error("an open operation has no hold");
+    const reserved = knownAmount(rational(hold.amountMicros), "customer_estimate");
+    // Pending is never an amount (hard rule 7): the line says what is held instead.
+    const amount: MoneyAmountV1 = { state: "pending", reserved_micros: `${hold.amountMicros}` };
+    return done({
+      line: { ...line, amount, estimated, reserved, metered: PENDING, reconciled },
+      exact: null,
+    });
+  }
+  if (status !== "METERED") throw new Error(`an action operation is never ${status}`);
+  // One metered entry per reported item (none for an empty report: 0 was metered), or the one
+  // entry of an operator's decision. An overage entry is the excess of the same money: not added.
+  const used = entries.filter((e) => e.kind === "metered");
+  const sum = used.reduce((s, e) => add(s, rational(e.amountNum, e.amountDen)), ZERO);
+  const byOperator = used.some((e) => e.sourceRef.startsWith("operator:"));
+  const metered = knownAmount(sum, byOperator ? "operator_decision" : "customer_reported");
+  return done({
+    line: {
+      ...line,
+      amount: metered,
+      estimated,
+      reserved: na("hold_settled"),
+      metered,
+      reconciled,
+    },
+    exact: sum,
+  });
+}
+
 /** `cost` of a receipt: the total is the rounded-up sum of the exact known amounts. */
 function costOf(currency: string, costed: readonly Costed[]): CostV1 {
   const sum = costed.reduce((s, c) => (c.exact === null ? s : add(s, c.exact)), ZERO);
@@ -556,11 +634,33 @@ export async function buildReceipt(
   // that left it out would show a status on less evidence than the database holds.
   if (results.length !== rows.length)
     throw new Error("a cited verification row has no evidence type in the contract");
+  // The token and the report of a delegated action (ADR-007 §2.3, §2.5). Whether an unused
+  // token has expired is judged on the database clock, as the database itself judges it (0053).
+  const [token] = await tx
+    .select({
+      issuedAt: executionTokens.issuedAt,
+      expiresAt: executionTokens.expiresAt,
+      redeemed: sql<boolean>`${executionTokens.redeemedAt} IS NOT NULL`,
+      revoked: sql<boolean>`${executionTokens.revokedAt} IS NOT NULL`,
+      expired: sql<boolean>`${executionTokens.expiresAt} <= clock_timestamp()`,
+    })
+    .from(executionTokens)
+    .where(and(eq(executionTokens.orgId, a.orgId), eq(executionTokens.actionId, a.id)));
+  const [report] = await tx
+    .select()
+    .from(executionReports)
+    .where(and(eq(executionReports.orgId, a.orgId), eq(executionReports.actionId, a.id)));
+  // The action itself: no per-post fee for the managed publish; a delegated action shows its
+  // hold and what was reported. A row from before S4 has no operation: nothing is claimed.
+  const own = cms === null ? await actionLine(tx, a.orgId, a.id) : null;
   const cost: Costed[] = [
-    // The action itself: no per-post fee for the managed publish; the hold of a delegated action
-    // (ADR-007 §2.6, slice S4) is not recorded yet, so nothing is claimed about it.
     cms === null
-      ? notApplicable("action", "action_hold_not_recorded")
+      ? (own?.costed ??
+        // A denied proposal never held anything (ADR-007 §2.6); else a row from before S4.
+        notApplicable(
+          "action",
+          a.authorizationStatus === "DENIED" ? "denied_nothing_held" : "action_hold_not_recorded",
+        ))
       : notApplicable("publish", "no_per_publish_fee"),
     ...(a.workflowId === null ? [] : await generationLines(tx, a.orgId, a.workflowId, currency)),
   ];
@@ -645,10 +745,30 @@ export async function buildReceipt(
         started_at: iso(x.startedAt),
         outcome: outcomeOf.get(x.attemptNo) ?? null,
       })),
-      // The customer's report and the execution token come with slice S4 (ADR-007 §2.3, §2.5):
-      // there is none to show, and the contract refuses a delegated action that started without.
-      report: null,
-      token: null,
+      report:
+        report === undefined
+          ? null
+          : {
+              outcome: report.outcome,
+              late: report.late,
+              external_action_id: report.externalActionId,
+              reported_at: iso(report.reportedAt),
+            },
+      // A report redeems the token, on time or late; revoked wins over expired (0053).
+      token:
+        token === undefined
+          ? null
+          : {
+              issued_at: iso(token.issuedAt),
+              expires_at: iso(token.expiresAt),
+              state: token.redeemed
+                ? "redeemed"
+                : token.revoked
+                  ? "revoked"
+                  : token.expired
+                    ? "expired"
+                    : "live",
+            },
     },
     verification: {
       status: a.verificationStatus,
@@ -656,7 +776,7 @@ export async function buildReceipt(
       planned_checks: a.plannedChecks ?? (cms === null ? [] : WORDPRESS_CHECKS),
       results,
     },
-    cost: costOf(currency, cost),
+    cost: costOf(own?.currency ?? currency, cost),
     // The whole chain, never filtered: the contract replays it (spec §3.2 rule 15).
     events: events.map((e) => ({
       seq: e.seq,

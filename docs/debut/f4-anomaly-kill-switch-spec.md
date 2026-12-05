@@ -1,0 +1,125 @@
+# LEV-019 (debut feature 4): anomaly alerts and the automatic kill switch (database and worker)
+
+Status: **agreed.** Reviewed by C4 in PR #783; the founder decided D1–D3 on 5/12 (§8).
+Owner: C1 (database, worker). The web screen is C2's; the public route and its contract are
+C3's. ADR-008 §2.5a (in this PR) is in force.
+
+## 1. What this is
+
+An agent that goes wrong does it fast: it spends the month's budget in an hour, or it fires
+action after action that fail or never report. Today a person must notice and turn the kill
+switch on (ADR-008 §2.5). This feature makes Levyrail notice: it records an **alert** when a
+fixed, countable rule is met, and, when the org allows it, **turns a kill switch on by itself**.
+It never turns one off, never touches the `global` scope, and never guesses: every rule is a
+count over rows the ledger already holds.
+
+## 2. Rules (version 1)
+
+Each rule is evaluated per org, on the database clock, over rows of that org only.
+
+| Rule            | Counted                                                                                                                                                       | Default threshold   | Scope of the switch |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------- |
+| `spend_rate`    | Money newly held or metered in the last 60 minutes on one budget (exact, as the reserve step counts it), as a share of the budget's monthly limit.            | ≥ 50 % of the limit | `org` (opt-in, §8)  |
+| `failure_burst` | Delegated or managed actions proposed with one API key whose execution ended `FAILED` or `UNKNOWN` in the last 15 minutes.                                    | ≥ 5 actions         | `api_key`           |
+| `overage`       | An operation metered above its hold (`over_estimate`, ADR-004b). The budget is already blocked by the ledger; the alert tells the person why. Never switches. | 1 operation         | none                |
+
+- A threshold is an integer (a percentage 1–100, a count 1–1000). No float, no model, no score.
+- `spend_rate` is compared by integer cross-multiplication,
+  `observed_micros * 100 >= threshold * limit_micros`: nothing is divided or rounded.
+- Not in version 1: per-agent baselines, "unusual hour", content rules. They need history the
+  beta does not have.
+
+## 3. Settings
+
+One row per org, `anomaly_settings` (mutable, RLS, written only through a guarded function by a
+user of the org with scope `kill_switch:write`; every change appends a row to
+`anomaly_settings_events`): per rule `enabled`, `threshold`, and `auto_switch` (`on` | `off`).
+An org without a row has the defaults of §2 and of D1 (§8): `auto_switch` is `on` for
+`failure_burst` and `off` for `spend_rate`, which then only alerts.
+
+Only a **person** changes the settings: the function requires a user of the org, and the route
+refuses a key without a person (`wrong_principal_kind`), as `POST /v1/kill-switch` does today.
+An agent key can neither weaken its own guard nor turn a switch off.
+
+## 4. Alerts
+
+New append-only table `anomaly_alerts`: `id`, `org_id`, `rule`, `api_key_id` (for
+`failure_burst`), `budget_id` (for `spend_rate`, `overage`), `window_start`, `window_end`,
+`observed` and `threshold` (integers; for `spend_rate` also `observed_micros` and
+`limit_micros`, bigint, never a JS number), `kill_switch_id` (the switch row this alert turned
+on, or null), `recorded_at`. RLS as every tenant table; same-org checks for the key, the budget
+and the switch row; no update, delete or truncate.
+
+- **One open alert per subject.** A scan writes an alert for (`org_id`, `rule`, subject) only
+  when no alert for it exists since the subject's switch was last turned off by a person (or,
+  for a subject that never had a switch, in the rule's window). So one burst gives one alert,
+  however long it lasts and wherever a clock boundary falls; a partial unique index on the
+  open alert makes two concurrent scans write one.
+- **After a person turns the switch off**, only events after that moment count: the same old
+  failures never turn it on again.
+- **A switch is already on for that scope** (a person's, or an earlier automatic one): the
+  alert is recorded with `kill_switch_id` null and no second switch row is written.
+- An alert holds counts and ids only: no payload, no reason text of the customer, no secret.
+
+## 5. The automatic switch (ADR-008 §2.5a)
+
+- `kill_switches.actor_kind` gains `system`; such a row has `actor_label = 'anomaly'`, no
+  user, state `on` only, scope `org` or `api_key` only, and its `reason` is the fixed text
+  `anomaly:<rule>`. The check constraints say so; a `system` row with state `off`, scope
+  `global`, or any other label is refused by the database.
+- It is written by one `SECURITY DEFINER` function, `record_anomaly(...)`, in one transaction
+  with the alert row that names it (hard rule 3), through the same gate and hold locks as a
+  person's switch, so its effect is exactly §2.5: propose and token refused, issued tokens
+  revoked, managed dispatch stopped; reports, reads and decisions still accepted.
+- Only a person turns it off, by the existing route. Nothing in Levyrail turns a switch off.
+- If the locks do not come in time the alert is still recorded, with `kill_switch_id` null,
+  and the next scan tries again.
+
+## 6. Who evaluates
+
+The worker, once a minute: `scan_anomalies()` (`SECURITY DEFINER`, executable by the worker's
+runtime role only, no arguments from any request). It reads only orgs with a cost event or an
+execution event in the last 60 minutes, evaluates §2 per org inside that org's rows, and calls
+`record_anomaly`. Two workers scanning at once produce one alert and one switch (the unique key
+and the switch locks). The scan makes no network call and reads no payload.
+
+## 7. Tests (written first; real PostgreSQL; tenants A and B, two keys each)
+
+1. `spend_rate`: with the defaults, A crosses the threshold → one alert with the exact
+   figures and **no** switch; A still proposes. After a person of A sets `auto_switch = on`
+   for the rule: one alert, one `org` switch on for A, A's next propose is
+   `kill_switch_active`. B, with the same spend below its own limit, gets neither and
+   proposes throughout.
+2. `failure_burst`: five `FAILED`/`UNKNOWN` actions of one key of A → alert and `api_key`
+   switch for that key only; A's other key and B still propose.
+3. `overage`: alert, no switch row.
+4. `failure_burst` with `auto_switch = off`: alert, no switch. Rule disabled: nothing.
+5. Idempotent: a second scan, and two concurrent scans, write one alert and one switch; a
+   burst that lasts across several windows still has one alert. With a person's switch already
+   on for the scope: the alert, `kill_switch_id` null, no second switch row.
+6. A person turns the switch off → the same events do not turn it on again; new ones do.
+7. Database guards: a `system` row with state `off`, scope `global`, a user id, or another
+   label is refused; the runtime role cannot insert an alert or a `system` switch directly;
+   tenant A cannot read B's alerts or settings; alerts are append-only. An agent key cannot
+   change `anomaly_settings` (the database function refuses a caller without a user of the
+   org, and the route answers `wrong_principal_kind`), and turning a switch off still needs a
+   person.
+8. Money: thresholds compared exactly (one micro-unit below → no alert, at the threshold →
+   alert).
+
+## 8. Decisions (founder, 5/12, issue #278 comment 7434341065)
+
+- **D1. Default of `auto_switch`: decided.** **On** for `failure_burst` (scope `api_key`:
+  small blast radius). **Off** for `spend_rate`: it only alerts and never stops a whole org by
+  itself, unless a person of that org turns `auto_switch` on for it.
+- **D2. Default thresholds: decided** as in §2 (50 % of the monthly limit in 60 minutes; 5
+  failures in 15 minutes).
+- **D3. Decided.** Delivery of an alert outside the web screen (e-mail, Telegram, Slack) is
+  part of feature 2 (C3), not of this one. The ticket id is C1's to set: **LEV-019**.
+
+## 9. Delivery
+
+One migration (`anomaly_settings`, `anomaly_settings_events`, `anomaly_alerts`, the `system`
+actor, the two functions), then the worker tick with its tests; each PR a whole slice (code,
+tests, docs). Read side for the web and API: `listAnomalyAlerts(tx)` and
+`readAnomalySettings(tx)` from `@levyrail/db`, handed to C2 and C3.

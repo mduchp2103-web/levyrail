@@ -1,10 +1,11 @@
 // C4 adversarial cases for migration 0024 (LEV-012 S1, PR #183; ADR-006 §2.7, ADR-007 §2.1/§2.8).
 // A generic action is never queued by the managed routes. None of the four
-// failures may open through it: the managed routes treat it as missing, it can never be queued or
-// written, and the states it can reach carry no evidence it did not earn. Real Postgres, two
+// failures may open through it: only its own agent and its org's people read it
+// (docs/lev-012/spec-generic-read.md), it can never be queued or written, and the states it can reach carry no evidence it did not earn. Real Postgres, two
 // tenants, two sites.
 import { createHash, randomUUID } from "node:crypto";
 import {
+  actionAgents,
   actionEvents,
   actions,
   approvals,
@@ -52,19 +53,30 @@ const rowOf = async (f: F, id: string) =>
 const get = (f: F, bearer: string, path: string) =>
   Promise.resolve(f.app.request(path, { headers: { Authorization: `Bearer ${bearer}` } }));
 
-describePg("generic actions (0024) — the managed routes never serve one", () => {
+describePg("generic actions (0024) — read by their owner only, never queued", () => {
   const fixture = useApiFixture();
 
-  it("its own agent gets the generic 404 of a missing id on status and receipt", async () => {
+  it("its own agent reads status and receipt; another agent of the org gets the generic 404 of a missing id", async () => {
     const f = fixture();
     const g = await generic(f, "A");
-    const readKey = await f.key(f.A.org, ["actions:read", "receipts:read"], { agentId: f.A.agent });
+    const scopes = ["actions:read", "receipts:read"] as const;
+    const readKey = await f.key(f.A.org, scopes, { agentId: f.A.agent });
+    const [second] = (await f.pg.admin.select().from(actionAgents)).filter(
+      (a) => a.orgId === f.A.org && a.id !== f.A.agent,
+    );
+    if (second === undefined) throw new Error("second agent missing");
+    const otherKey = await f.key(f.A.org, scopes, { agentId: second.id });
     for (const path of ["/v1/actions/{id}", "/v1/actions/{id}/receipt"]) {
-      const absent = await get(f, readKey, path.replace("{id}", missingId));
       const mine = await get(f, readKey, path.replace("{id}", g.id));
+      expect(mine.status, path).toBe(200);
+      expect(await mine.json(), path).toMatchObject({ action_id: g.id });
+      const absent = await get(f, otherKey, path.replace("{id}", missingId));
       expect(absent.status, path).toBe(404);
-      expect(mine.status, path).toBe(404);
-      expect(await mine.text(), path).toBe(await absent.text());
+      for (const id of [g.id, "not-a-uuid"]) {
+        const hidden = await get(f, otherKey, path.replace("{id}", id));
+        expect(hidden.status, `${path} ${id}`).toBe(404);
+        expect(await hidden.text(), `${path} ${id}`).toBe(await absent.clone().text());
+      }
     }
   });
 
