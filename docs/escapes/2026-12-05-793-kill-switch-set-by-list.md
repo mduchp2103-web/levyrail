@@ -1,0 +1,9 @@
+# Sửa một test đã merge (luật 9): thêm `kill_switch_set_by` vào danh sách hàm kill switch
+
+| Cột         | Nội dung                                                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR          | #793 (LEV-019, migration 0058: cảnh báo bất thường và tự bật kill switch, C1)                                                                                                                                                                  |
+| Test        | `tests/critical/kill-switch-privileges.test.ts` (vùng C4): thêm `"kill_switch_set_by"` vào `FUNCTIONS` (đúng thứ tự), thêm `"kill_switch_set_by(uuid)"` vào `APP_MAY_RUN`, và tên ca "only the two …" thành "only the three …". Không gì khác. |
+| Vì sao      | Test ghim mọi hàm `kill_switch*` và đúng tập hàm `levyrail_app` được chạy, để hàm mới phải qua review. Migration 0058 thêm hàm đọc `kill_switch_set_by(uuid)`; test đỏ là đúng ý của nó, không phải test sai.                                  |
+| Ai cho phép | C4 (chủ `tests/critical`, cổng core), PR #793 comment 7439049562, sau khi review hàm: nêu đúng hai dòng thêm và việc đổi tên ca, "no other change".                                                                                            |
+| Cách kiểm   | Một commit riêng chỉ có file test này và tệp ghi chép này; C4 đối chiếu khi đọc delta.                                                                                                                                                         |
