@@ -122,3 +122,10 @@ export const report = (f: F, side: Side, id: string, body: unknown, idem: string
   Promise.resolve(f.post(`/v1/actions/${id}/result`, agentKey(f, side), body, idem));
 
 export const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Long enough for a token asked with `ttl_seconds: 1` to be past its expiry: it expires at the
+ * whole second of the request plus 1, or plus 2 once the short-ttl fix of #781 is in (spec §4.2),
+ * so at most 2 s after the answer either way.
+ */
+export const PAST_SHORT_TOKEN_MS = 3200;

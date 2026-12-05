@@ -29,6 +29,7 @@ import {
   report,
   requestToken,
   succeeded,
+  PAST_SHORT_TOKEN_MS,
   wait,
   withToken,
 } from "./delegated.js";
@@ -221,7 +222,7 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     await delegatedWorld(f);
     const a = await withToken(f, "A", "p1", 1);
     const b = await withToken(f, "B", "p1");
-    await wait(2200);
+    await wait(PAST_SHORT_TOKEN_MS);
     const run = await claimExpiries(f);
     expect(await run(a.id)).toBe("expired");
     expect(await statusOf(f, a.id)).toBe("UNKNOWN");
@@ -259,7 +260,7 @@ describePg("double execution — delegated mode (LEV-012, ADR-007 §5)", () => {
     const a = await withToken(f, "A", "p1", 1);
     const c = await withToken(f, "A", "p2", 1);
     const b = await withToken(f, "B", "p1");
-    await wait(2200);
+    await wait(PAST_SHORT_TOKEN_MS);
     const run = await claimExpiries(f);
     expect(await run(a.id)).toBe("expired");
     for (const x of [a, c]) {
