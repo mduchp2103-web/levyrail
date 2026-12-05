@@ -1462,7 +1462,8 @@ export const VERIFICATION_STATUSES = ["NOT_CHECKED", "VERIFIED", "FAILED", "UNKN
 export const POLICY_DECISIONS = ["ALLOW", "DENY", "REQUIRE_APPROVAL"] as const;
 export const KILL_SWITCH_SCOPES = ["global", "org", "api_key"] as const;
 export const KILL_SWITCH_STATES = ["on", "off"] as const;
-export const KILL_SWITCH_ACTOR_KINDS = ["user", "operator"] as const;
+/** `system`: Levyrail itself, when a fixed anomaly rule was met (ADR-008 §2.5a, migration 0058). */
+export const KILL_SWITCH_ACTOR_KINDS = ["user", "operator", "system"] as const;
 export const ACTION_EVENT_AXES = ["authorization", "execution", "verification"] as const;
 export const ACTOR_KINDS = ["agent", "user", "system"] as const;
 /**
@@ -1781,8 +1782,8 @@ export const killSwitches = pgTable(
       "kill_switches_scope_shape",
       sql`CASE ${t.scope}
         WHEN 'global' THEN num_nonnulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'operator'
-        WHEN 'org' THEN ${t.orgId} IS NOT NULL AND ${t.apiKeyId} IS NULL AND ${t.actorKind} IN ('user', 'operator')
-        WHEN 'api_key' THEN num_nulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} = 'user'
+        WHEN 'org' THEN ${t.orgId} IS NOT NULL AND ${t.apiKeyId} IS NULL AND ${t.actorKind} IN ('user', 'operator', 'system')
+        WHEN 'api_key' THEN num_nulls(${t.orgId}, ${t.apiKeyId}) = 0 AND ${t.actorKind} IN ('user', 'system')
         ELSE false END`,
     ),
     check(
@@ -1790,6 +1791,8 @@ export const killSwitches = pgTable(
       sql`CASE ${t.actorKind}
         WHEN 'user' THEN ${t.actorUserId} IS NOT NULL AND ${t.actorLabel} IS NULL
         WHEN 'operator' THEN ${t.actorUserId} IS NULL AND ${t.actorLabel} IS NOT NULL
+        WHEN 'system' THEN ${t.actorUserId} IS NULL AND ${t.actorLabel} = 'anomaly'
+          AND ${t.state} = 'on' AND ${t.reason} IN ('anomaly:spend_rate', 'anomaly:failure_burst')
         ELSE false END`,
     ),
     killSwitchNote(t.reason, "reason", 500),
@@ -2136,6 +2139,10 @@ export const actionEvents = pgTable(
     unique("action_events_action_id_seq_key").on(t.actionId, t.seq),
     oneOf("action_events", t.axis, "axis", ACTION_EVENT_AXES),
     oneOf("action_events", t.actorKind, "actor_kind", ACTOR_KINDS),
+    // The anomaly scan (0058) reads the executions that ended badly in the last minutes.
+    index("action_events_bad_end_idx")
+      .on(t.recordedAt, t.orgId)
+      .where(sql`${t.axis} = 'execution' AND ${t.toStatus} IN ('FAILED', 'UNKNOWN')`),
     check("action_events_actor", sql`(${t.actorKind} = 'system') = (${t.actorId} IS NULL)`),
   ],
 );
@@ -2498,6 +2505,7 @@ export const costReservations = pgTable(
         AND (${t.releasedAt} IS NULL OR ${t.releasedAt} >= ${t.createdAt})`,
     ),
     index("cost_reservations_budget_idx").on(t.budgetId, t.status),
+    index("cost_reservations_created_idx").on(t.createdAt),
   ],
 );
 
@@ -2654,6 +2662,7 @@ export const costEntries = pgTable(
   },
   (t) => [
     unique("cost_entries_operation_kind_source_key").on(t.operationId, t.kind, t.sourceRef),
+    index("cost_entries_recorded_idx").on(t.recordedAt),
     oneOf("cost_entries", t.kind, "kind", COST_ENTRY_KINDS),
     ...rationalChecks("cost_entries", "amount", t.amountNum, t.amountDen),
     check(
@@ -2852,3 +2861,130 @@ export const actionObservations = pgTable(
     ),
   ],
 );
+
+// LEV-019 (docs/debut/f4-anomaly-kill-switch-spec.md; ADR-008 §2.5a): migration 0058.
+export const ANOMALY_RULES = ["spend_rate", "failure_burst", "overage"] as const;
+export type AnomalyRule = (typeof ANOMALY_RULES)[number];
+
+/**
+ * The anomaly rules of an org (spec §3): one mutable row, written only by
+ * `set_anomaly_settings()` as a user of the org; every change appends to
+ * `anomaly_settings_events`. An org without a row has the column defaults (spec §8, D1 and D2).
+ */
+export const anomalySettings = pgTable(
+  "anomaly_settings",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    spendRateEnabled: boolean("spend_rate_enabled").notNull().default(true),
+    /** Per cent of the budget's monthly limit, spent or held within 60 minutes. */
+    spendRateThreshold: integer("spend_rate_threshold").notNull().default(50),
+    spendRateAutoSwitch: boolean("spend_rate_auto_switch").notNull().default(false),
+    failureBurstEnabled: boolean("failure_burst_enabled").notNull().default(true),
+    /** Actions of one key that ended FAILED or UNKNOWN within 15 minutes. */
+    failureBurstThreshold: integer("failure_burst_threshold").notNull().default(5),
+    failureBurstAutoSwitch: boolean("failure_burst_auto_switch").notNull().default(true),
+    overageEnabled: boolean("overage_enabled").notNull().default(true),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    check("anomaly_settings_spend_rate_threshold", sql`${t.spendRateThreshold} BETWEEN 1 AND 100`),
+    check(
+      "anomaly_settings_failure_burst_threshold",
+      sql`${t.failureBurstThreshold} BETWEEN 1 AND 1000`,
+    ),
+  ],
+);
+
+/** Every change of `anomaly_settings`, append-only: who, when and the values set. */
+export const anomalySettingsEvents = pgTable(
+  "anomaly_settings_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** A user of exactly `org_id`. */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    settings: jsonb("settings").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("anomaly_settings_events_org_idx").on(t.orgId, t.recordedAt),
+    check("anomaly_settings_events_object", sql`jsonb_typeof(${t.settings}) = 'object'`),
+  ],
+);
+
+/**
+ * A rule of spec §2 was met (append-only; written only by `scan_anomalies()`). Counts and ids
+ * only. `kill_switch_id`: the `system` switch row this alert turned on, in the same
+ * transaction, or null (alert only, or a switch was already on).
+ */
+export const anomalyAlerts = pgTable(
+  "anomaly_alerts",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    rule: text("rule").notNull(),
+    /** The subject of `failure_burst`. */
+    apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    /** The subject of `spend_rate` and `overage`. */
+    budgetId: uuid("budget_id").references(() => budgets.id),
+    windowStart: tstz("window_start").notNull(),
+    windowEnd: tstz("window_end").notNull(),
+    /** A count; for `spend_rate` the whole per cent reached (rounded down). */
+    observed: integer("observed").notNull(),
+    threshold: integer("threshold").notNull(),
+    /** `spend_rate` only: held plus spent in the window, rounded up to a micro-unit. */
+    observedMicros: bigNumeric("observed_micros"),
+    limitMicros: bigNumeric("limit_micros"),
+    /**
+     * No foreign key: one would make TRUNCATE of `kill_switches` fail on the reference before
+     * its append-only trigger answers. The same-org trigger checks the row exists in this org.
+     */
+    killSwitchId: uuid("kill_switch_id"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("anomaly_alerts_org_idx").on(t.orgId, t.recordedAt),
+    index("anomaly_alerts_key_idx").on(t.apiKeyId, t.recordedAt),
+    index("anomaly_alerts_budget_idx").on(t.budgetId, t.rule, t.recordedAt),
+    oneOf("anomaly_alerts", t.rule, "rule", ANOMALY_RULES),
+    check(
+      "anomaly_alerts_subject",
+      sql`CASE ${t.rule}
+        WHEN 'failure_burst' THEN ${t.apiKeyId} IS NOT NULL AND ${t.budgetId} IS NULL
+        ELSE ${t.apiKeyId} IS NULL AND ${t.budgetId} IS NOT NULL END`,
+    ),
+    check(
+      "anomaly_alerts_micros",
+      sql`(${t.rule} = 'spend_rate') = (${t.observedMicros} IS NOT NULL) AND (${t.rule} = 'spend_rate') = (${t.limitMicros} IS NOT NULL)`,
+    ),
+    integerCheck("anomaly_alerts", t.observedMicros, "observed_micros"),
+    integerCheck("anomaly_alerts", t.limitMicros, "limit_micros"),
+    check(
+      "anomaly_alerts_counts",
+      sql`${t.observed} >= 0 AND ${t.threshold} >= 1 AND ${t.windowEnd} > ${t.windowStart}`,
+    ),
+    check(
+      "anomaly_alerts_no_switch_for_overage",
+      sql`${t.rule} <> 'overage' OR ${t.killSwitchId} IS NULL`,
+    ),
+  ],
+);
+
+/**
+ * One row per org, created on first use: a scan locks it FOR UPDATE (SKIP LOCKED) while it
+ * evaluates the org, so two scans never write the same alert. No runtime role has any
+ * privilege here.
+ */
+export const anomalyLocks = pgTable("anomaly_locks", {
+  orgId: uuid("org_id")
+    .primaryKey()
+    .references(() => organizations.id),
+});
