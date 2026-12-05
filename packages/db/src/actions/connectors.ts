@@ -21,7 +21,10 @@ const codeOf = (e: unknown): string | undefined => {
 const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
 const bytes = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
 
-/** The org already has a live account of this provider (one per provider in the beta). */
+/**
+ * The org already has a live account of this provider (one per provider in the beta). Also
+ * the answer to an `id` that exists already: the server makes the id, so that is a retry.
+ */
 export class ConnectorAccountExists extends Error {
   override readonly name = "ConnectorAccountExists";
 }

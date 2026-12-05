@@ -152,6 +152,9 @@ importers:
       '@levyrail/cms-wordpress':
         specifier: workspace:*
         version: link:../../packages/cms-wordpress
+      '@levyrail/connectors-verified':
+        specifier: workspace:*
+        version: link:../../packages/connectors-verified
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

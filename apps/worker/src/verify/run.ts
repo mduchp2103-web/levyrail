@@ -11,6 +11,8 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq } from "drizzle-orm";
+import { checkConnector } from "./connector-check.js";
+import { type ConnectorReadDeps, connectorReadPort } from "./connector-read.js";
 import { checkHttp } from "./http-check.js";
 import { type PublicCheckOptions, checkPublicPage } from "./public.js";
 import { restReadback } from "./rest.js";
@@ -23,7 +25,27 @@ export interface VerifyDeps {
   readonly publicCheck: Omit<PublicCheckOptions, "allowedHosts">;
   /** Resolves the adapter of a generic action; without it only `cms_post` actions are verified. */
   readonly registry?: AdapterRegistry;
+  /**
+   * The key of the connector secrets (F1 spec §5a). Without it a `connector_read` check still
+   * runs and ends `unknown` / `no_credential`.
+   */
+  readonly connector?: Pick<ConnectorReadDeps, "key" | "devPort"> | undefined;
 }
+
+/** The `connector_read` port of one job: the org is the job's own. */
+export const connectorPortFor = (
+  deps: Pick<VerifyDeps, "db" | "publicCheck" | "connector">,
+  orgId: string,
+) =>
+  connectorReadPort(
+    {
+      db: deps.db,
+      key: deps.connector?.key ?? null,
+      read: deps.publicCheck,
+      ...(deps.connector?.devPort === undefined ? {} : { devPort: deps.connector.devPort }),
+    },
+    orgId,
+  );
 
 /**
  * The verify job (LEV-003 spec §1.3): V1 and V2 read with no transaction open, V3 records both
@@ -111,12 +133,19 @@ async function runGenericVerify(deps: VerifyDeps, job: ClaimedJob) {
     checks.push(
       c.check === "http_check"
         ? await checkHttp(c.params, deps.publicCheck, deps.now)
-        : {
-            check: c.check as CheckOutcome["check"],
-            result: "unknown",
-            evidence: { fetched_at: deps.now().toISOString(), error: "unsupported_check" },
-            checkedAt: deps.now(),
-          },
+        : c.check === "connector_read"
+          ? await checkConnector(
+              c.params,
+              job.actionId,
+              connectorPortFor(deps, job.orgId),
+              deps.now,
+            )
+          : {
+              check: c.check as CheckOutcome["check"],
+              result: "unknown",
+              evidence: { fetched_at: deps.now().toISOString(), error: "unsupported_check" },
+              checkedAt: deps.now(),
+            },
     );
   return withOrg(deps.db, job.orgId, (tx) => recordVerification(tx, job, checks, deps.now()));
 }

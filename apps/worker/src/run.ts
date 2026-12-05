@@ -16,6 +16,13 @@ import {
   httpRequestAdapter,
 } from "@levyrail/actions-core";
 import {
+  gmailSendMessageAdapter,
+  notionUpdatePageAdapter,
+  shopifyRefundAdapter,
+  slackPostMessageAdapter,
+  stripeRefundAdapter,
+} from "@levyrail/connectors-verified";
+import {
   type ClaimedJob,
   type Db,
   actionSnapshots,
@@ -54,6 +61,8 @@ export interface WorkerDeps {
    * jobs, which then wait for one that has them; the entry point always sets them.
    */
   readonly publicCheck?: VerifyDeps["publicCheck"];
+  /** The key of the connector secrets (F1 spec §5a); the entry point reads it from the environment. */
+  readonly connector?: VerifyDeps["connector"] | undefined;
   /**
    * Time one job may still need when it starts (two CMS/public requests plus database phases).
    * A job claimed in a batch starts only if this much of its lease is left; otherwise it is
@@ -90,6 +99,11 @@ export function enoughLeaseLeft(deps: WorkerDeps, claimedAt: Date, leaseSeconds:
 export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   cmsPublishAdapter,
   httpRequestAdapter,
+  stripeRefundAdapter,
+  shopifyRefundAdapter,
+  notionUpdatePageAdapter,
+  slackPostMessageAdapter,
+  gmailSendMessageAdapter,
   customAdapter,
 ]);
 
@@ -276,7 +290,7 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
 
 /** R1 read (no transaction) → R2 conclusion. Has no writer. */
 export async function runReconcile(
-  deps: Pick<WorkerDeps, "db" | "reader" | "now" | "registry" | "publicCheck">,
+  deps: Pick<WorkerDeps, "db" | "reader" | "now" | "registry" | "publicCheck" | "connector">,
   job: ClaimedJob,
 ) {
   const t = await target(deps, job);
@@ -295,6 +309,7 @@ export async function runReconcile(
         now: deps.now,
         registry: deps.registry ?? DEFAULT_REGISTRY,
         ...(deps.publicCheck === undefined ? {} : { publicCheck: deps.publicCheck }),
+        ...(deps.connector === undefined ? {} : { connector: deps.connector }),
       },
       job,
     );
