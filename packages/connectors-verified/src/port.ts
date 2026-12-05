@@ -34,14 +34,48 @@ export interface StripeRefundReadParams {
   readonly currency: string;
 }
 
-export interface ConnectorReadRequest {
+/**
+ * A Shopify refund as the port normalises it: `amount_minor` is the sum of the refund's `refund`
+ * transactions in the shop currency's minor unit, and `status` is `success` only when every one of
+ * them succeeded (`pending`, `failure` or `error` otherwise). No customer, no address, no line items.
+ */
+export interface ShopifyRefundObject {
+  readonly id: string;
+  readonly order_id: string;
+  readonly amount_minor: string;
+  readonly currency: string;
+  readonly status: string;
+  /** RFC 3339. */
+  readonly created_at: string;
+}
+
+export interface ShopifyRefundReadParams {
+  readonly provider: "shopify";
+  /**
+   * The shop the payload names. The port reads **only** the host of the connected account and
+   * answers `account_mismatch` (sending nothing) when this is another one (spec §5).
+   */
+  readonly shop: string;
+  readonly order: { readonly id: string };
+  readonly amount_minor: string;
+  readonly currency: string;
+}
+
+export interface StripeReadRequest {
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
   readonly params: StripeRefundReadParams;
   readonly action_id: string;
 }
+export interface ShopifyReadRequest {
+  readonly provider: "shopify";
+  readonly operation: "refunds_for_order";
+  readonly params: ShopifyRefundReadParams;
+  readonly action_id: string;
+}
+export type ConnectorReadRequest = StripeReadRequest | ShopifyReadRequest;
 
-export type ConnectorRead =
+export type ConnectorRead<O = StripeRefundObject> =
   | {
       readonly result: "ok";
       /** From Levyrail's own records of this action, not from the provider. */
@@ -51,13 +85,17 @@ export type ConnectorRead =
         /** The object id the agent reported at `/result`, if it did. */
         readonly reported_object_id: string | null;
       };
-      readonly objects: readonly StripeRefundObject[];
+      readonly objects: readonly O[];
       /** The provider had more than the page the port read. */
       readonly truncated: boolean;
     }
   | { readonly result: "unavailable"; readonly code: ConnectorReadError };
 
-export type ConnectorPort = (req: ConnectorReadRequest) => Promise<ConnectorRead>;
+/** The worker's port: one function, answering each provider's request with that provider's objects. */
+export interface ConnectorPort {
+  (req: StripeReadRequest): Promise<ConnectorRead>;
+  (req: ShopifyReadRequest): Promise<ConnectorRead<ShopifyRefundObject>>;
+}
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */
 export interface ConnectorCheckRead {

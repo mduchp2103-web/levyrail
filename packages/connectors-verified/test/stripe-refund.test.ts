@@ -226,6 +226,7 @@ describe("what a read proves (spec §4a)", () => {
       object_id: "re_1",
       amount_minor: "5000",
       currency: "USD",
+      matched_by: "reported",
       error: null,
     });
     // Evidence is ids, statuses, amounts and times: no body, no card, no customer.
@@ -236,6 +237,7 @@ describe("what a read proves (spec §4a)", () => {
         "currency",
         "error",
         "failed",
+        "matched_by",
         "object_id",
         "object_status",
         "provider",
@@ -269,7 +271,8 @@ describe("what a read proves (spec §4a)", () => {
     const other = fakeStripe([{ ...REFUND, payment_intent: "pi_other" }]);
     const r = await read(other);
     expect(r.result).toBe("unknown");
-    expect(r.evidence).toMatchObject({ verdict: "unknown", error: null });
+    // C4 nit 2: the receipt says why (the id the agent reported is not a refund of this payment).
+    expect(r.evidence).toMatchObject({ verdict: "unknown", error: "reported_not_in_payment" });
     // The object comes back under this payment's list but names another: wrong_parent.
     const f = fakeStripe([REFUND]);
     const port = f.port({ token_issued_at: T0, reported_object_id: "re_1" });
@@ -312,7 +315,10 @@ describe("what a read proves (spec §4a)", () => {
   });
 
   it("with no reported id (recovery of UNKNOWN): one matching refund after the token passes; none or two do not", async () => {
-    expect((await read(fakeStripe([REFUND]), null)).result).toBe("pass");
+    const found = await read(fakeStripe([REFUND]), null);
+    expect(found.result).toBe("pass");
+    // C4 nit 3: a refund found by search is marked as such (a person may have made it by hand).
+    expect(found.evidence).toMatchObject({ matched_by: "search", object_id: "re_1" });
     expect((await read(fakeStripe([{ ...REFUND, created: t0s - 5 }]), null)).result).toBe(
       "unknown",
     );
