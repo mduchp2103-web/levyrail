@@ -1,9 +1,13 @@
 // The SDK against the strict mock of the public API (tests/contract/mock): the sample workflow end
 // to end over real HTTP, and the retry rule (spec §1.8) against faults it injects.
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
 import { LevyrailError, LevyrailNetworkError, createClient } from "../src/index.js";
 
+const execFileAsync = promisify(execFile);
 const AGENT = mockKey("agent", 1);
 const OTHER_AGENT = mockKey("agent", 2);
 const HUMAN = mockKey("human", 1);
@@ -205,4 +209,30 @@ describe("a connector action: stripe.refund", () => {
       error: "reported_not_in_payment",
     });
   });
+});
+
+// The connector example runs as a script, against this mock, and prints what the receipt says.
+describe("examples/stripe-refund.ts", () => {
+  const run = (agentKey: string, extra: Record<string, string>) =>
+    execFileAsync("pnpm", ["exec", "tsx", "packages/sdk-ts/examples/stripe-refund.ts"], {
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      timeout: 50_000,
+      env: {
+        ...process.env,
+        LEVYRAIL_MOCK: "", // not the shell's: each run says whether it seeds the mock
+        LEVYRAIL_BASE_URL: baseUrl,
+        LEVYRAIL_API_KEY: agentKey,
+        LEVYRAIL_HUMAN_KEY: HUMAN,
+        ...extra,
+      },
+    });
+
+  it("is verified when the refund is there, and only self-reported when it is not", async () => {
+    const seen = await run(mockKey("agent", 7), { LEVYRAIL_MOCK: "1" });
+    expect(seen.stdout).toContain("receipt verified VERIFIED");
+    expect(seen.stdout).toContain("read pass re_1");
+    mock.setStripeRefunds([]);
+    const blind = await run(mockKey("agent", 8), {});
+    expect(blind.stdout).toContain("receipt self_reported UNKNOWN");
+  }, 60_000);
 });
