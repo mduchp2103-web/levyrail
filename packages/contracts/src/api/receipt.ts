@@ -225,7 +225,7 @@ export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "slack"] as c
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
   "stripe.refund": "stripe",
-  "shopify.refund": "shopify",
+  "shopify.refund_order": "shopify",
   "notion.update_page": "notion",
   "slack.post_message": "slack",
 };
@@ -994,7 +994,10 @@ export const ActionReceiptV1 = z
     // (docs/lev-013/spec.md §4, §5): the one `http_check`, or nothing, and then it never reaches
     // VERIFIED. The WordPress reads are evidence of a CMS post only.
     const declared = declaredHttpCheck(r.snapshot);
-    const provider = CONNECTOR_TYPE_PROVIDER[r.type];
+    // (an own key only: a type is never looked up through the prototype)
+    const provider = Object.hasOwn(CONNECTOR_TYPE_PROVIDER, r.type)
+      ? CONNECTOR_TYPE_PROVIDER[r.type]
+      : undefined;
     if (r.target.kind === "generic" && provider !== undefined) {
       // A connector action is read once, by its provider, with the customer's read-only key
       // (F1 §4): its plan is that one `connector_read`, never a URL the agent declared.
