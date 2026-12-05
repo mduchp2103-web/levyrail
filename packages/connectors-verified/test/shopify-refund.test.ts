@@ -280,6 +280,19 @@ describe("what a read proves (spec §4a)", () => {
     expect(w.evidence).toMatchObject({ failed: "wrong_parent" });
   });
 
+  // Codex round 2 (#771): Shopify stamps whole seconds too; the token's own second proves nothing.
+  it("a refund stamped in the same second as the token is unknown, never a pass", async () => {
+    const same = await read(fakeShopify(SHOP, [{ ...REFUND, created_at: "2026-12-05T10:00:00Z" }]));
+    expect(same.result).toBe("unknown");
+    expect(same.evidence).toMatchObject({ verdict: "unknown", error: "same_second_as_token" });
+    const search = await read(fakeShopify(SHOP, [{ ...REFUND, created_at: T0 }]), null);
+    expect(search.result).toBe("unknown");
+    expect(search.evidence).toMatchObject({ error: "same_second_as_token" });
+    expect(
+      (await read(fakeShopify(SHOP, [{ ...REFUND, created_at: "2026-12-05T10:00:01Z" }]))).result,
+    ).toBe("pass");
+  });
+
   it("no answer is unknown, never a fail: no credential, provider down, a cut list", async () => {
     for (const [mode, error] of [
       ["no_credential", "no_credential"],
