@@ -38,6 +38,10 @@ class _Routes:
         )
         return self._send(call)
 
+    def _put(self, path: str, body: object) -> Any:
+        """A state is replaced: no ``Idempotency-Key``, so no automatic resend (spec 4.6a)."""
+        return self._send(Call("PUT", path, body=body))
+
 
 class Actions(_Routes):
     def propose(
@@ -151,6 +155,21 @@ class Usage(_Routes):
         return cast("s.UsageResponse", self._get("/v1/usage"))
 
 
+class Anomaly(_Routes):
+    """The anomaly alerts and their settings (spec 4.6a): a person's key, not an agent's."""
+
+    def alerts(self) -> s.AnomalyAlertList:
+        return cast("s.AnomalyAlertList", self._get("/v1/anomaly/alerts"))
+
+    def settings(self) -> s.AnomalySettings:
+        return cast("s.AnomalySettings", self._get("/v1/anomaly/settings"))
+
+    def set_settings(self, body: s.SetAnomalySettingsRequest) -> s.AnomalySettings:
+        """The whole object replaces the settings; the last save wins. ``service_unavailable``
+        means nothing was changed. Not sent again without a key (the safe side)."""
+        return cast("s.AnomalySettings", self._put("/v1/anomaly/settings", body))
+
+
 class Client:
     """The public v1 API. The key decides the tenant (spec 1.4): nothing in a call does.
 
@@ -187,6 +206,7 @@ class Client:
         self.policy = Policy(sender)
         self.kill_switch = KillSwitch(sender)
         self.usage = Usage(sender)
+        self.anomaly = Anomaly(sender)
 
     def __repr__(self) -> str:  # never the key
         return "Client(<api key hidden>)"

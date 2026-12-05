@@ -30,13 +30,13 @@ Each is one adapter (ADR-006 §2.2) with `modes: ["delegated"]` and capabilities
 unknown fields, as `http.request` does; the error codes are a closed list per adapter and the API
 answers each with `422 invalid_payload`.
 
-| Type                   | Payload (all required unless marked)                                                                                                                               | Estimate (the hold)                                | Verified by (read-only)                                                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `stripe.refund`        | exactly one of `payment_intent` (`pi_…`) or `charge` (`ch_…`); `amount` `{amount_micros, currency}`; `reason` (`duplicate`, `fraudulent`, `requested_by_customer`) | none: `0`, basis `exact` (§2a)                     | `GET /v1/refunds/{id}` (id from the agent's report) or `GET /v1/refunds?payment_intent=…`: status `succeeded`, same amount, currency and payment |
-| `shopify.refund_order` | `shop` (`<name>.myshopify.com`, must be the account's, §5), `order_id` (digits), `amount`, `reason` (free text ≤ 200)                                              | none: `0`, basis `exact` (§2a)                     | `GET /admin/api/<version>/orders/{id}/refunds.json`: a refund whose transactions sum to the amount                                               |
-| `notion.update_page`   | `page_id` (UUID), `properties` (object of at most 50 keys; each value a string, number or boolean, §4a)                                                            | none (`known`, 0, basis `exact`: nothing is spent) | `GET /v1/pages/{id}`: every named property equals the proposed value                                                                             |
-| `gmail.send_message`   | `to` (1–20 addresses), `subject`, `body_sha256`                                                                                                                    | none                                               | no live read at the debut (D5): `self_reported` only; read of the sent message after Google's review                                             |
-| `slack.post_message`   | `channel` (id), `text_sha256`, `summary`                                                                                                                           | none                                               | mock until a developer account exists (D5): the message in the channel history                                                                   |
+| Type                   | Payload (all required unless marked)                                                                                                                               | Estimate (the hold)               | Verified by (read-only)                                                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stripe.refund`        | exactly one of `payment_intent` (`pi_…`) or `charge` (`ch_…`); `amount` `{amount_micros, currency}`; `reason` (`duplicate`, `fraudulent`, `requested_by_customer`) | none: `0` (§2a)                   | `GET /v1/refunds?payment_intent=…` (or `charge=`; one read of the payment's refunds, the agent's reported id picks the one): status `succeeded`, same amount, currency and payment |
+| `shopify.refund_order` | `shop` (`<name>.myshopify.com`, must be the account's, §5), `order_id` (digits), `amount`, `reason` (free text ≤ 200)                                              | none: `0` (§2a)                   | `GET /admin/api/<version>/orders/{id}/refunds.json`: a refund whose transactions sum to the amount                                                                                 |
+| `notion.update_page`   | `page_id` (UUID), `properties` (object of at most 50 keys; each value a string, number or boolean, §4a)                                                            | none (`0`, §2a: nothing is spent) | `GET /v1/pages/{id}`: every named property equals the proposed value                                                                                                               |
+| `gmail.send_message`   | `to` (1–20 addresses), `subject`, `body_sha256`                                                                                                                    | none                              | no live read at the debut (D5): `self_reported` only; read of the sent message after Google's review                                                                               |
+| `slack.post_message`   | `channel` (id), `text_sha256`, `summary`                                                                                                                           | none                              | mock until a developer account exists (D5): the message in the channel history                                                                                                     |
 
 - Money is `{amount_micros: string, currency}` as everywhere (hard rule 1). The adapter converts to
   the provider's minor unit by the currency's exponent, with a closed table; an amount that is not a
@@ -49,7 +49,8 @@ answers each with `422 invalid_payload`.
 ## 2a. A refund is not a cost of Levyrail (hard rule 7)
 
 A refund is the customer's money moving, not something Levyrail meters. So the **cost estimate of
-every connector action is `0`, basis `exact`**: the LEV-004 budget (what a call costs the org) is
+every connector action is `0`** (a `known` estimate of `0`, basis `customer_estimate`; the
+adapter refuses a declared amount above `0` with `invalid_estimate`, never changes it quietly): the LEV-004 budget (what a call costs the org) is
 never held for a refund, and a 500 USD refund cannot block a 100 USD AI budget. The amount is a
 typed payload field (`amount`), visible to the approver. The debut policy for money-moving types is
 by `action_type` and target host, which the language already has (`stripe.refund` → `REQUIRE_APPROVAL`
@@ -89,12 +90,19 @@ write probe is not allowed, the person confirms the capability, D2).
 
 An object that the agent names is `VERIFIED` only if **all** of these hold; otherwise the end is
 `self_reported`, reason `mismatch`, with the failing check in the evidence
-(`object_older_than_token`, `wrong_parent`, `object_reused`, `amount`, `currency`, `status`):
+(`object_older_than_token`, `wrong_parent`, `object_reused`, `amount`, `currency`, `status`).
+The evidence also says how the object was found (`matched_by`: `reported`, the id the agent gave, or
+`search`, the single matching refund after the token when none was reported: a person may have made
+it by hand), and a reported id that is not among the payment's or order's refunds ends `unknown`
+with the reason `reported_not_in_payment`:
 
 1. **Made for this action.** The object was created at or after the moment the execution token was
    issued (Stripe `created`; Shopify refund `created_at`; Notion `last_edited_time`, which Notion
    rounds to the minute, so the token time is rounded down to the minute for that provider only). An
-   earlier refund of the same payment proves nothing.
+   earlier refund of the same payment proves nothing. Providers stamp a whole second, so Stripe
+   and Shopify are compared **by the second**: a refund made earlier in the very second the token
+   was issued passes. That one-second window is stated, not hidden: a strict comparison would refuse
+   a fast, honest refund made in the same second as the token.
 2. **Belongs to the payload.** The refund is of the payload's `payment_intent` or `charge`; the
    Shopify refund is of the payload's `order_id`; the Notion page is the payload's `page_id`. The
    amount, currency and status match too (Stripe `succeeded`).
@@ -104,6 +112,21 @@ An object that the agent names is `VERIFIED` only if **all** of these hold; othe
 4. **Notion values.** Properties that already held the proposed values prove nothing without check
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.
+      Limits (what Notion itself allows): 1 to 50 properties; a name of 1 to 100 characters with no
+      control character; a text value of at most 2000 characters (empty is allowed; a line break
+      and a tab are the only control characters); a number is a safe integer (a decimal such as
+      `12.5` is sent as a string and compared as a string, because the payload is canonical JSON
+      and never carries a float). Notion's `last_edited_time` is rounded to the minute, so the
+      time check is **by the minute**: an edit made earlier in the minute the token was issued
+      passes (a stated one-minute window), an edit in an earlier minute is `mismatch` /
+      `object_older_than_token`. The page must not be archived (`status`), and a named property
+      that is absent, of another kind or of another value is `mismatch` / `properties`.
+5. **Notion evidence and the key.** One page is updated many times, so the evidence key
+   `(org_id, provider, object_id)` of §4a.3 uses `object_id = "<page_id>@<last_edited_time>"`: one
+   edit of a page verifies one action, and a second action naming the same edit ends `mismatch` /
+   `object_reused`. The port returns only the properties the plan names, and the evidence holds the
+   page id, the edit time, the status (`active`/`archived`) and a count of the properties checked:
+   never a property name or value (they are the customer's content).
 
 ## 5. Where the credential lives (needs C1's migration)
 
@@ -146,7 +169,7 @@ the API spec); nothing is resent. Pending verification is shown as pending, neve
 
 1. Each adapter, pure: valid payload prepares; every error code of its closed list; unknown field;
    amount not a whole minor unit; both of `payment_intent` and `charge`; hash fields; estimate is `0`
-   `exact` for every type (§2a); verification plan names the right read; target host; Notion value
+   for every type (§2a); verification plan names the right read; target host; Notion value
    types (string, number, boolean only; a float or object is `invalid_properties`).
 2. Verification against a **fake provider** (the same pattern as `packages/wordpress-fake`): pass,
    wrong amount, wrong currency, refund `failed`/`pending`, not found, provider 5xx and timeout
