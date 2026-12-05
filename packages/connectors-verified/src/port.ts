@@ -1,0 +1,66 @@
+// The read port the worker supplies as `ctx.ports.connector_read` (spec §4): GET only, no redirect,
+// a response size cap and a timeout, with the customer's read-only credential resolved by org and
+// account row. This package has no network code; it states what it needs from the port.
+export const CONNECTOR_READ_PORT = "connector_read";
+export const CONNECTOR_CHECK = "connector_read";
+
+/** Why the port could not read: a closed list; none of them proves anything about the write. */
+export const CONNECTOR_READ_ERRORS = [
+  "no_credential",
+  "provider_unavailable",
+  "read_failed",
+  "account_mismatch",
+] as const;
+export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
+
+/** A refund as the port normalises it: no card, no customer, no body (spec §4). */
+export interface StripeRefundObject {
+  readonly id: string;
+  readonly payment_intent: string | null;
+  readonly charge: string | null;
+  /** Provider's minor unit, an integer string. */
+  readonly amount_minor: string;
+  /** Upper-case ISO code. */
+  readonly currency: string;
+  readonly status: string;
+  /** RFC 3339. */
+  readonly created_at: string;
+}
+
+export interface StripeRefundReadParams {
+  readonly provider: "stripe";
+  readonly payment: { readonly kind: "payment_intent" | "charge"; readonly id: string };
+  readonly amount_minor: string;
+  readonly currency: string;
+}
+
+export interface ConnectorReadRequest {
+  readonly provider: "stripe";
+  readonly operation: "refunds_for_payment";
+  readonly params: StripeRefundReadParams;
+  readonly action_id: string;
+}
+
+export type ConnectorRead =
+  | {
+      readonly result: "ok";
+      /** From Levyrail's own records of this action, not from the provider. */
+      readonly context: {
+        /** When the execution token was issued (RFC 3339). */
+        readonly token_issued_at: string;
+        /** The object id the agent reported at `/result`, if it did. */
+        readonly reported_object_id: string | null;
+      };
+      readonly objects: readonly StripeRefundObject[];
+      /** The provider had more than the page the port read. */
+      readonly truncated: boolean;
+    }
+  | { readonly result: "unavailable"; readonly code: ConnectorReadError };
+
+export type ConnectorPort = (req: ConnectorReadRequest) => Promise<ConnectorRead>;
+
+/** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */
+export interface ConnectorCheckRead {
+  readonly result: "pass" | "fail" | "unknown";
+  readonly evidence: { readonly [key: string]: string | null };
+}
