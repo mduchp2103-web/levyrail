@@ -35,7 +35,7 @@ answers each with `422 invalid_payload`.
 | `stripe.refund`        | exactly one of `payment_intent` (`pi_…`) or `charge` (`ch_…`); `amount` `{amount_micros, currency}`; `reason` (`duplicate`, `fraudulent`, `requested_by_customer`) | the refund amount, `basis: exact` (the most it can be) | `GET /v1/refunds/{id}` (id from the agent's report) or `GET /v1/refunds?payment_intent=…`: status `succeeded`, same amount, currency and payment |
 | `shopify.refund_order` | `shop` (`<name>.myshopify.com`), `order_id` (digits), `amount`, `reason` (free text ≤ 200)                                                                         | the refund amount, `exact`                             | `GET /admin/api/<version>/orders/{id}/refunds.json`: a refund whose transactions sum to the amount                                               |
 | `notion.update_page`   | `page_id` (UUID), `properties` (object of plain values, at most 50 keys)                                                                                           | none (`known`, 0, basis `exact`: nothing is spent)     | `GET /v1/pages/{id}`: every named property equals the proposed value                                                                             |
-| `gmail.send_message`   | `to` (1–20 addresses), `subject`, `body_sha256`                                                                                                                    | none                                                   | mock until a developer account exists (D5): the sent message with that subject and recipients                                                    |
+| `gmail.send_message`   | `to` (1–20 addresses), `subject`, `body_sha256`                                                                                                                    | none                                                   | no live read at the debut (D5): `self_reported` only; read of the sent message after Google's review                                             |
 | `slack.post_message`   | `channel` (id), `text_sha256`, `summary`                                                                                                                           | none                                                   | mock until a developer account exists (D5): the message in the channel history                                                                   |
 
 - Money is `{amount_micros: string, currency}` as everywhere (hard rule 1). The adapter converts to
@@ -116,26 +116,21 @@ the API spec); nothing is resent. Pending verification is shown as pending, neve
    requires approval over its bound; the receipt of a verified and of an unverified action.
 5. Contract: the mock server serves a delegated `stripe.refund` flow; the SDKs run it end to end.
 
-## 9. Decisions for the founder
+## 9. Founder decisions (#278 comment 7434341442, 5 Dec 2026, 08:42 Warsaw)
 
-**D1.** Levyrail verifies with a **read-only key of the customer** and never executes the write
-(agent executes, delegated). Right? (The alternative, Levyrail executing refunds with a write key,
-adds a write path, rule 5 recovery per provider and a custody question; recommended: no.)
+1. **D1: yes.** Levyrail verifies only with a read-only key of the customer; the agent does the write.
+2. **D2: yes.** The customer pastes a restricted read-only key; a key the provider reports as able
+   to write is refused (Stripe, Shopify); Notion by the "read-only content access" tick.
+3. **D3: encrypted in the database** with a key from the environment
+   (`LEVYRAIL_CONNECTOR_SECRET_KEY`, key id for rotation), decrypted only in the worker. No hand-set
+   secret on Render.
+4. **D4: order** Stripe refund, then Shopify refund, then Notion.
+5. **D5: Slack on mocks** until developer accounts exist. **Gmail only writes `self_reported`** at
+   the debut; Google's review of the read scope comes after the debut.
 
-**D2.** Connecting an account: the person pastes a restricted read-only key in the web screen, and
-Levyrail refuses a key the provider reports as able to write (Stripe, Shopify); for Notion the person
-ticks "this integration has read-only content access". Enough for the beta?
-
-**D3.** Where the secret is kept, until a vault exists: encrypted in the database with a key from
-the environment (`LEVYRAIL_CONNECTOR_SECRET_KEY`, 32 bytes, rotation by a key id as the token keys)
-and decrypted only in the worker — or, for the first design partners, a named secret that **you**
-set in Render by hand (`credential_ref` = its name), with the screen only after the debut?
-
-**D4.** Order: Stripe refund (money, most useful), then Shopify refund, then Notion. Same order
-for effort: about 2 days for the first (shared port, table, fake provider), 1 day each after.
-
-**D5.** Gmail and Slack on mocks only until you have developer accounts (15–20/12): the adapters,
-payload contracts and mock verifications ship; the live read is switched on when the accounts exist.
-Gmail's read scope (`gmail.readonly`) is "restricted" at Google and needs their app review: is a
-verified Gmail read worth that review, or should Gmail verify only "the agent said so"
-(`self_reported`) at the debut?
+Consequences: Gmail has no `connector_read` at the debut (its adapter returns `self_reported`
+evidence only, §6); the web screen for pasting a key is C2's (§7) and is part of the debut, not
+after it. Next steps, in order: C4 reviews this spec; on merge C1 starts `connector_accounts` and
+the `connector_read` port (§5, §7); C3 writes the §8 tests first, then the pure adapters, Stripe
+first. The new package `packages/connectors-verified/**` (C3) is created with that first PR; C4 and
+the coordinator are asked to confirm the ownership line in §7.
