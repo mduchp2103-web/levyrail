@@ -586,7 +586,13 @@ replay of the original action, never a `409`.
 ### 4.2 `POST /v1/actions/{id}/execution-token` — permission to execute
 
 Agent key of the action's own agent, scope `actions:write`, `Idempotency-Key` required. Body
-(optional): `{ "ttl_seconds": 1–600 }`; the server default is 600 and the server may only lower it.
+(optional): `{ "ttl_seconds": 1–600 }`; the server default is 600 and the server may only lower it
+(a deployment sets a lower cap with `LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`, 1–600: no ask and a larger
+ask get the cap, a smaller ask its own). A token expires on a whole second of the database clock, at
+the whole second of the request plus `max(ttl, 2)`: `ttl_seconds` 1 or 2 give a token that lives
+between 1 and 2 seconds, never one the database's own window check could refuse for being too short.
+Without signing keys, or if the window still closes during the request (a very long lock wait), the
+answer is the retryable `503 service_unavailable` and nothing was written.
 
 Response `201` (replay `200`, **the same token**): `{ "action_id", "execution_token",
 "expires_at", "snapshot_hash" }`.

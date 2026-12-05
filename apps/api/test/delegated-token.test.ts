@@ -37,13 +37,14 @@ const keysOf = (active: string, kids: Record<string, number>) =>
       .join(","),
     LEVYRAIL_TOKEN_ACTIVE_KID: active,
   });
-const appWith = (tokenKeys?: ReturnType<typeof keysOf>) =>
+const appWith = (tokenKeys?: ReturnType<typeof keysOf>, tokenTtlSeconds?: number) =>
   createApp({
     db: t.db,
     apiKey: { pepper: PEPPER },
     logger: { error: () => undefined },
     now: () => T0,
     ...(tokenKeys === undefined ? {} : { tokenKeys }),
+    ...(tokenTtlSeconds === undefined ? {} : { tokenTtlSeconds }),
   });
 const K1 = keysOf("k1", { k1: 1 });
 
@@ -145,6 +146,50 @@ describe("the execution token", () => {
     const left = Date.parse(String((await json(r)).expires_at)) - Date.now();
     expect(left).toBeGreaterThan(25_000);
     expect(left).toBeLessThanOrEqual(30_000);
+  });
+
+  it("a one-second ask is never refused for being too short: it lives between 1 and 2 seconds (spec §4.2)", async () => {
+    await budget(t.A);
+    await allow(t.A);
+    const key = await t.agentKey(t.A);
+    const app = appWith(K1);
+    // The database refuses a token whose second has already passed when it looks; the expiry is
+    // therefore at least one whole second ahead of the instant the request was sent.
+    for (const [n, ttl] of [
+      [0, 1],
+      [1, 2],
+    ] as const) {
+      const id = await authorized(t.A, `short${String(n)}`);
+      const before = Date.now();
+      const r = await token(app, key, id, `s${String(n)}`, { ttl_seconds: ttl });
+      expect(r.status).toBe(201);
+      const left = Date.parse(String((await json(r)).expires_at)) - before;
+      expect(left).toBeGreaterThan(1_000);
+      expect(left).toBeLessThanOrEqual(2_100);
+    }
+  });
+
+  it("the deployment's cap (tokenTtlSeconds) only lowers: no ask and a larger ask get the cap, a smaller one its own", async () => {
+    await budget(t.A);
+    await allow(t.A);
+    const key = await t.agentKey(t.A);
+    const app = appWith(K1, 60);
+    const lives = async (n: number, body: Record<string, number>) => {
+      const id = await authorized(t.A, `cap${String(n)}`);
+      const before = Date.now();
+      const r = await token(app, key, id, `c${String(n)}`, body);
+      expect(r.status).toBe(201);
+      return Date.parse(String((await json(r)).expires_at)) - before;
+    };
+    const none = await lives(0, {});
+    const big = await lives(1, { ttl_seconds: 600 });
+    const small = await lives(2, { ttl_seconds: 10 });
+    for (const ms of [none, big]) {
+      expect(ms).toBeGreaterThan(58_000);
+      expect(ms).toBeLessThanOrEqual(60_100);
+    }
+    expect(small).toBeGreaterThan(8_000);
+    expect(small).toBeLessThanOrEqual(10_100);
   });
 
   it("a replay is the same token whatever the body; another key is 409 token_already_issued", async () => {

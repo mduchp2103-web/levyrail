@@ -19,7 +19,15 @@ import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const DEFAULT_TTL_SECONDS = 600;
+const MAX_TTL_SECONDS = 600;
+/**
+ * A token expires on a whole second, and the database refuses one whose second has already passed
+ * when it looks (after its locks). Counted from the whole second before the request, an expiry
+ * `ttl` seconds on is only `ttl − fraction` ahead, and for 1 second that margin can be gone before
+ * the check. Two seconds on always leaves more than one second: so the lifetime is at least 1 s and
+ * at most 2 s for a one- or two-second ask (spec §4.2).
+ */
+const MIN_EXPIRY_OFFSET_SECONDS = 2;
 
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
   problemResponse(c, code, detail === undefined ? {} : { detail });
@@ -55,7 +63,10 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
         );
         const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
         const nowSeconds = Number((rows[0] as { s: string | number }).s);
-        const expiresAtSeconds = nowSeconds + (body.ttl_seconds ?? DEFAULT_TTL_SECONDS);
+        // The deployment's cap (ADR-007 §2.3) only lowers what a request may ask for.
+        const cap = Math.min(deps.tokenTtlSeconds ?? MAX_TTL_SECONDS, MAX_TTL_SECONDS);
+        const ttl = Math.min(body.ttl_seconds ?? MAX_TTL_SECONDS, cap);
+        const expiresAtSeconds = nowSeconds + Math.max(ttl, MIN_EXPIRY_OFFSET_SECONDS);
         const tokenId = uuidv7();
         const fresh = mintExecutionToken(keys, {
           tokenId,
@@ -121,7 +132,13 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
           return problemResponse(c, "kill_switch_active", scope === undefined ? {} : { scope });
         }
         case "token_lifetime":
-          throw e;
+          // The window closed between reading the clock and the check (a long lock wait): nothing
+          // was written, and the same request again is judged afresh.
+          return fail(
+            c,
+            "service_unavailable",
+            "the token window was missed; send the request again",
+          );
       }
     }
   });
