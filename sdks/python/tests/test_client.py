@@ -14,7 +14,7 @@ import pytest
 
 from conftest import ID, KEY, Fake, reply
 from levyrail import Client, LevyrailError
-from levyrail._client import Actions, Budget, KillSwitch, Policy, Usage
+from levyrail._client import Actions, Anomaly, Budget, KillSwitch, Policy, Usage
 
 DOC = json.loads((Path(__file__).resolve().parents[3] / "apps/api/openapi.json").read_text("utf-8"))
 X: Any = {}  # a body the fake does not read
@@ -45,6 +45,9 @@ def call_all(c: Client) -> None:
     c.kill_switch.get()
     c.kill_switch.set(X)
     c.usage.get()
+    c.anomaly.alerts()
+    c.anomaly.settings()
+    c.anomaly.set_settings(X)
 
 
 def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
@@ -69,6 +72,9 @@ def test_every_operation_goes_to_its_method_and_path_and_a_key_only_on_a_create(
         "GET /v1/kill-switch",
         "POST /v1/kill-switch",
         "GET /v1/usage",
+        "GET /v1/anomaly/alerts",
+        "GET /v1/anomaly/settings",
+        "PUT /v1/anomaly/settings",
     ]
     # an optional body that is left out is not sent
     assert [fake.seen[i].body for i in (4, 5, 7)] == [b"", b'{"reason":"no longer needed"}', b""]
@@ -188,6 +194,9 @@ METHODS = {
     "getKillSwitch": KillSwitch.get,
     "setKillSwitch": KillSwitch.set,
     "getUsage": Usage.get,
+    "listAnomalyAlerts": Anomaly.alerts,
+    "getAnomalySettings": Anomaly.settings,
+    "setAnomalySettings": Anomaly.set_settings,
 }
 
 
