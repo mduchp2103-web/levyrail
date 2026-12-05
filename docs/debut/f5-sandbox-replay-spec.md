@@ -1,6 +1,6 @@
 # Debut feature 5: sandbox and replay
 
-Status: **proposal, for review and four founder questions (§8).** Owner: C2 (web, and the API
+Status: **founder decisions recorded (§8, 5 Dec 2026).** Owner: C2 (web, and the API
 route if C3 agrees). The decision function is C1's (`packages/actions-core`), the route contract
 is C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
 #278 7425398621), hard rule 8.
@@ -8,7 +8,7 @@ is C3's. No code before this spec is agreed and not before the staging check of 
 "Replay" is used in the API for an idempotent resend (api-spec §1.6). This feature is **not that**:
 here it means _re-deciding past actions under a different policy_.
 
-## 1. What this is (assumption: confirm in §8, Q1)
+## 1. What this is (decided, §8 item 1)
 
 Two things a new customer needs before they trust a policy with a real agent:
 
@@ -48,7 +48,7 @@ Two things a new customer needs before they trust a policy with a real agent:
   (a `time_utc` window edge can therefore flip an action by a few milliseconds). Stated in the
   preview text; if C1 prefers exactness it stores the evaluation time on the action.
 - The answer lists: action id, type, decision recorded then, decision under the draft, matched
-  rule ids; and totals by (then → now). An action whose snapshot cannot be read by the draft's
+  rule ids; and totals by (then → now), which also give the net change in `REQUIRE_APPROVAL` (count under the draft minus count then; §8, decision 4). An action whose snapshot cannot be read by the draft's
   contract is reported as `unreadable` (the live rule, ADR-008 §2.3, would `DENY`), never skipped.
 - A cost the policy cannot read (`estimate` unknown) is `unknown` for a cost condition and is
   decided as the policy engine decides it (ADR-008 §2.3), the same function, not a copy.
@@ -61,7 +61,7 @@ Two things a new customer needs before they trust a policy with a real agent:
   cannot create a budget hold on a real budget (a separate sandbox budget row or no hold, C1
   decides); a real key cannot act on sandbox rows and the reverse; every table gets RLS and the
   two-tenant test as always. **This is the larger half**: if the debut date is tight, §2 ships
-  first and §3 is cut (§8, Q3).
+  first and §3 moves to after the debut (§8, decision 3).
 - A sandbox action's receipt says `sandbox` in a new field and the web page labels it. The
   contract change is an ADR-level change (hard rule 8): ADR first, C3 owns the contract.
 
@@ -86,7 +86,7 @@ Pure (actions-core): the preview over a fixture ledger equals `evaluatePolicy` o
 `policyInputFor(action)` with the recorded `created_at`, for a generic and for a managed action; an unreadable snapshot is reported, not skipped. API (two
 tenants A and B, two keys each): A previews only A's actions; B's action ids never appear; an
 agent key is `403 wrong_principal_kind`; nothing is written to tenant tables or events (row counts of those unchanged; the rate-limit bucket is the one allowed write);
-a draft that fails the contract is `422 invalid_policy`. Web: the changed counts render; "then"
+a draft that fails the contract is `422 invalid_policy`. The net `REQUIRE_APPROVAL` change is right for a fixture where some actions move into `REQUIRE_APPROVAL` and others move out of it. Web: the changed counts render; "then"
 and "under the draft" are never swapped; a late response for an old period does not replace the
 new one.
 
@@ -95,10 +95,17 @@ new one.
 C1: reading the stored snapshots for a period (one read, REPEATABLE READ), the sandbox columns.
 C3: the preview route's contract and OpenAPI, the `sandbox` field in the receipt (ADR first).
 
-## 8. Questions for the founder (short)
+## 8. Founder decisions (#278 comment 7434341657, 5 Dec 2026, 08:42 Warsaw)
 
-1. "Replay" = preview a policy on past actions, "sandbox" = a safe key to try the flow. Right?
-2. Is a 7 / 30 day preview of at most 500 actions enough for the debut?
-3. If time is short: ship the preview first and move the sandbox key to after the debut?
-4. Should the preview also show how much _more or less_ a person would be asked to approve
-   (count of REQUIRE_APPROVAL then vs now)? (In the draft: yes, in the totals.)
+1. **Meaning: yes.** Replay = preview a policy on past actions; sandbox = a safe key to try the
+   flow.
+2. **Window: enough.** 7 or 30 days, at most 500 actions.
+3. **Order: yes.** If time is short, ship the preview first; the sandbox key moves to after the
+   debut. (C2 note: §3 still needs its migration and ADR agreed by C1 and C3 before code, hard
+   rule 8.)
+4. **Totals: yes.** The preview shows how many more or fewer actions would need approval
+   (REQUIRE_APPROVAL then vs now) in the totals.
+
+Next steps, in order: C1 and C3 agree to §7 (snapshot read, `policyInputFor`, preview route
+contract, api-spec amendment); then the tests of §6 first; code only after the staging check of
+7 Dec. Cut-off for starting: 10 Jan 2027 (#278 7434341810); later means after the debut.

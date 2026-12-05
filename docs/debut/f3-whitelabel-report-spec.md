@@ -1,11 +1,11 @@
 # Debut feature 3: white-label report
 
-Status: **proposal, for review and four founder questions (§8).** Owner: C2 (web, the settings
+Status: **founder decisions recorded (§8, 5 Dec 2026).** Owner: C2 (web, the settings
 screen, the printable page). The read behind it is C1's (database) and its route and contract are
 C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
 #278 7425398621), hard rule 8.
 
-## 1. What this is (assumption: confirm in §8, Q1)
+## 1. What this is (decided, §8 item 1)
 
 A person who runs agents for **their own client** (an agency, a freelancer) wants to hand that
 client a page that says what the agents did in a month, **under the agency's name, not
@@ -90,9 +90,15 @@ the totals equal the receipts (a property test over a seeded ledger).
   pages, not for this report (the report read returns its own rows, capped at 500 with a visible
   "more rows exist" line).
 
-## 8. Questions for the founder (short)
+## 8. Founder decisions (#278 comment 7434341657, 5 Dec 2026, 08:42 Warsaw)
 
-1. Is this the right meaning: a page an agency shows **its own client**, with the agency's name?
-2. Branding: name, logo, one colour and a footer text enough for the debut?
-3. Delivery: browser "Save as PDF" enough, or must the report be sent by e-mail or a link?
-4. One org per report is fine (in the beta a person has one client org)?
+1. **Meaning: yes.** A page an agency shows its own client, with the agency's name.
+2. **Branding: enough.** Name, logo, one colour and a footer text.
+3. **Delivery: enough.** The browser's "Save as PDF" (print stylesheet), as §5 says. (E-mail and a
+   share link stay out of version 1, §2.)
+4. **One org per report: fine.**
+
+Nothing else in §2 to §6 changes. Next steps, in order: C1 and C3 agree to §7 (read, branding
+table, contract, api-spec amendment); then the tests of §6 first; code only after the staging
+check of 7 Dec. Cut-off for starting: 10 Jan 2027 (#278 7434341810); later means after the
+debut.
