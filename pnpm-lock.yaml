@@ -50,6 +50,9 @@ importers:
       '@levyrail/actions-core':
         specifier: workspace:*
         version: link:../../packages/actions-core
+      '@levyrail/connectors-verified':
+        specifier: workspace:*
+        version: link:../../packages/connectors-verified
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
