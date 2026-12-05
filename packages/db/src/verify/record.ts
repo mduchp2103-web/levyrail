@@ -1,12 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actions, verificationResults } from "../schema.js";
+import { settleConnectorObjects } from "../actions/connectors.js";
 import { lockAction, transition } from "../actions/transitions.js";
 import type { HeldJob } from "../jobs/outcome.js";
 
 /** One check of one verifier run (LEV-003 spec §1.3, §3). */
 export interface CheckOutcome {
-  readonly check: "rest_readback" | "public_url" | "http_check";
+  readonly check: "rest_readback" | "public_url" | "http_check" | "connector_read";
   readonly result: "pass" | "fail" | "unknown";
   /**
    * public_url and http_check: "dev_allowed" if any hop whose addresses all passed used the development
@@ -49,7 +50,7 @@ export function conclude(
 export async function recordVerification(
   db: Db,
   job: HeldJob,
-  checks: readonly CheckOutcome[],
+  found: readonly CheckOutcome[],
   now: Date,
 ): Promise<Verification | "claim_lost"> {
   try {
@@ -67,6 +68,8 @@ export async function recordVerification(
         .from(actions)
         .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId)));
       if (a === undefined) throw new Error("action not found for its verify job");
+      // One provider object verifies one action per org (F1 spec §4a.3): looked up before storing.
+      const checks = await settleConnectorObjects(tx, job.orgId, job.actionId, found);
       const rows = await tx
         .insert(verificationResults)
         .values(

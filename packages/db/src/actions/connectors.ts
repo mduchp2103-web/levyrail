@@ -1,0 +1,281 @@
+// F1 connectors (docs/debut/f1-connectors-spec.md §5, §5a; issue #789): a customer's read-only
+// account at a provider, its sealed secret and the key that lets one provider object verify one
+// action. The rules are the database's (migration 0059); this file calls them and reads rows.
+import { and, eq, isNull, sql } from "drizzle-orm";
+import type { Db } from "../db.js";
+import { type ConnectorProvider, connectorAccounts, connectorEvidenceKeys } from "../schema.js";
+import { withOrg } from "../tenancy.js";
+import { ActionError } from "./errors.js";
+
+const rowsOf = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> => {
+  const result: unknown = await db.execute(query);
+  return Array.isArray(result) ? (result as T[]) : (result as { rows: T[] }).rows;
+};
+const codeOf = (e: unknown): string | undefined => {
+  for (let x: unknown = e; x instanceof Error; x = x.cause) {
+    const c = (x as { code?: unknown }).code;
+    if (typeof c === "string") return c;
+  }
+  return undefined;
+};
+const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
+const bytes = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
+
+/** The org already has a live account of this provider (one per provider in the beta). */
+export class ConnectorAccountExists extends Error {
+  override readonly name = "ConnectorAccountExists";
+}
+
+/** A value is refused by the database (label, host of the provider, sizes of the sealed secret). */
+export class ConnectorAccountInvalid extends Error {
+  override readonly name = "ConnectorAccountInvalid";
+}
+
+/** A secret as it is stored: AES-256-GCM, tag appended to the ciphertext. Never the plain text. */
+export interface SealedSecret {
+  readonly keyId: string;
+  readonly nonce: Uint8Array;
+  readonly ciphertext: Uint8Array;
+}
+
+export interface ConnectorAccount {
+  readonly id: string;
+  readonly orgId: string;
+  readonly provider: ConnectorProvider;
+  readonly label: string;
+  readonly host: string | null;
+  /** A name, never a secret. */
+  readonly credentialRef: string;
+  readonly createdByUserId: string;
+  readonly createdAt: Date;
+  readonly revokedAt: Date | null;
+}
+
+type AccountRow = {
+  readonly id: string;
+  readonly org_id: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly host: string | null;
+  readonly credential_ref: string;
+  readonly created_by_user_id: string;
+  readonly created_at: string | Date;
+  readonly revoked_at: string | Date | null;
+};
+const accountOf = (r: AccountRow): ConnectorAccount => ({
+  id: r.id,
+  orgId: r.org_id,
+  provider: r.provider as ConnectorProvider,
+  label: r.label,
+  host: r.host,
+  credentialRef: r.credential_ref,
+  createdByUserId: r.created_by_user_id,
+  createdAt: date(r.created_at),
+  revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
+});
+
+const mapped = (e: unknown): unknown => {
+  switch (codeOf(e)) {
+    case "42501":
+      return new ActionError("forbidden", "connector account: not a user of this organization");
+    case "P0002":
+      return new ActionError("not_found", "connector account: not found");
+    case "23505":
+      return new ConnectorAccountExists("connector account: this provider is already connected");
+    case "23514":
+    case "22P02":
+      return new ConnectorAccountInvalid("connector account: a value is refused");
+    default:
+      return e;
+  }
+};
+
+/**
+ * Connects an account of `orgId` (from the credential) as `userId`, a user of exactly that org,
+ * with its secret already sealed for this `id`, org, provider and host (own transaction). An
+ * agent key has no user and is `forbidden`.
+ */
+export async function connectConnectorAccount(
+  db: Db,
+  orgId: string,
+  input: {
+    readonly id: string;
+    readonly userId: string;
+    readonly provider: ConnectorProvider;
+    readonly label: string;
+    readonly host: string | null;
+    readonly sealed: SealedSecret;
+  },
+): Promise<ConnectorAccount> {
+  try {
+    return await withOrg(db, orgId, async (tx) => {
+      const [r] = await rowsOf<AccountRow>(
+        tx,
+        sql`select * from connect_connector_account(${input.id}::uuid, ${input.userId}::uuid,
+              ${input.provider}, ${input.label}, ${input.host}, ${input.sealed.keyId},
+              ${bytes(input.sealed.nonce)}::bytea, ${bytes(input.sealed.ciphertext)}::bytea)`,
+      );
+      if (r === undefined) throw new Error("connect_connector_account returned no row");
+      return accountOf(r);
+    });
+  } catch (e) {
+    throw mapped(e);
+  }
+}
+
+/**
+ * Revokes an account of `orgId` as `userId` and deletes its secret (own transaction). Revoking
+ * a revoked account changes nothing; an account of another org is `not_found`.
+ */
+export async function revokeConnectorAccount(
+  db: Db,
+  orgId: string,
+  input: { readonly userId: string; readonly accountId: string },
+): Promise<ConnectorAccount> {
+  try {
+    return await withOrg(db, orgId, async (tx) => {
+      const [r] = await rowsOf<AccountRow>(
+        tx,
+        sql`select * from revoke_connector_account(${input.userId}::uuid, ${input.accountId}::uuid)`,
+      );
+      if (r === undefined) throw new Error("revoke_connector_account returned no row");
+      return accountOf(r);
+    });
+  } catch (e) {
+    throw mapped(e);
+  }
+}
+
+const accountColumns = {
+  id: connectorAccounts.id,
+  org_id: connectorAccounts.orgId,
+  provider: connectorAccounts.provider,
+  label: connectorAccounts.label,
+  host: connectorAccounts.host,
+  credential_ref: connectorAccounts.credentialRef,
+  created_by_user_id: connectorAccounts.createdByUserId,
+  created_at: connectorAccounts.createdAt,
+  revoked_at: connectorAccounts.revokedAt,
+};
+
+/** The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. */
+export async function connectorAccountFor(
+  tx: Db,
+  orgId: string,
+  provider: ConnectorProvider,
+): Promise<ConnectorAccount | null> {
+  const [r] = await tx
+    .select(accountColumns)
+    .from(connectorAccounts)
+    .where(
+      and(
+        eq(connectorAccounts.orgId, orgId),
+        eq(connectorAccounts.provider, provider),
+        isNull(connectorAccounts.revokedAt),
+      ),
+    );
+  return r === undefined ? null : accountOf(r);
+}
+
+/** Every account of `orgId`, live and revoked, newest first. `tx` is inside `withOrg(orgId)`. */
+export async function listConnectorAccounts(tx: Db, orgId: string): Promise<ConnectorAccount[]> {
+  const rows = await tx
+    .select(accountColumns)
+    .from(connectorAccounts)
+    .where(eq(connectorAccounts.orgId, orgId))
+    .orderBy(sql`${connectorAccounts.createdAt} desc, ${connectorAccounts.id}`);
+  return rows.map(accountOf);
+}
+
+export interface ConnectorSecretRead {
+  readonly accountId: string;
+  readonly orgId: string;
+  readonly provider: ConnectorProvider;
+  /** Where the credential may be sent when the provider has a per-customer host; else null. */
+  readonly host: string | null;
+  readonly sealed: SealedSecret;
+}
+
+/**
+ * The sealed secret of the session's org's live account at `provider`, or null (nothing
+ * connected, or revoked). For the worker's read port only; `tx` is inside `withOrg`.
+ */
+export async function connectorSecretFor(
+  tx: Db,
+  provider: ConnectorProvider,
+): Promise<ConnectorSecretRead | null> {
+  const [r] = await rowsOf<{
+    account_id: string;
+    org_id: string;
+    provider: string;
+    host: string | null;
+    key_id: string;
+    nonce: Uint8Array;
+    ciphertext: Uint8Array;
+  }>(tx, sql`select * from connector_secret_for(${provider})`);
+  if (r === undefined) return null;
+  return {
+    accountId: r.account_id,
+    orgId: r.org_id,
+    provider: r.provider as ConnectorProvider,
+    host: r.host,
+    sealed: { keyId: r.key_id, nonce: r.nonce, ciphertext: r.ciphertext },
+  };
+}
+
+/** A check as the verifier is about to store it (the fields this file reads and rewrites). */
+interface ConnectorCheck {
+  readonly check: string;
+  readonly result: "pass" | "fail" | "unknown";
+  readonly evidence: Record<string, unknown>;
+}
+
+/**
+ * Spec §4a.3, before the rows are stored: a `connector_read` pass whose provider object already
+ * verified ANOTHER action of the org becomes `fail` with `verdict: mismatch`,
+ * `failed: object_reused`. A transaction lock on the key makes two verifiers of one object
+ * take turns, so the second one sees the first one's key; the trigger of 0059 is the last net.
+ */
+export async function settleConnectorObjects<C extends ConnectorCheck>(
+  tx: Db,
+  orgId: string,
+  actionId: string,
+  checks: readonly C[],
+): Promise<C[]> {
+  const out: C[] = [];
+  for (const c of checks) {
+    const { provider, object_id: objectId } = c.evidence;
+    if (
+      c.check !== "connector_read" ||
+      c.result !== "pass" ||
+      typeof provider !== "string" ||
+      typeof objectId !== "string"
+    ) {
+      out.push(c);
+      continue;
+    }
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`connector:${orgId}:${provider}:${objectId}`}, 0))`,
+    );
+    const [held] = await tx
+      .select({ actionId: connectorEvidenceKeys.actionId })
+      .from(connectorEvidenceKeys)
+      .where(
+        and(
+          eq(connectorEvidenceKeys.orgId, orgId),
+          eq(connectorEvidenceKeys.provider, provider),
+          eq(connectorEvidenceKeys.objectId, objectId),
+        ),
+      );
+    out.push(
+      held === undefined || held.actionId === actionId
+        ? c
+        : {
+            ...c,
+            result: "fail",
+            evidence: { ...c.evidence, verdict: "mismatch", failed: "object_reused" },
+          },
+    );
+  }
+  return out;
+}
