@@ -9,7 +9,7 @@ import {
   verifiedHolds,
 } from "./evidence.js";
 import { describeTarget } from "./levyrail-api.js";
-import type { ActionReceipt, LevyrailApi } from "./levyrail-api.js";
+import type { ActionReceipt, DelegatedExecution, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
 
@@ -29,6 +29,40 @@ function receiptTargetRows(
   return rows.length === 3 && site?.[0] === "Site" && post !== undefined && draft !== undefined
     ? [["Target", `site ${site[1]}, post ${post[1]}, draft version ${draft[1]}`]]
     : rows;
+}
+
+/**
+ * Receipt: the delegated parts of the Execution section (ADR-007 §2.3, §2.4). The token is
+ * Levyrail's permission to execute, not proof of anything; the report is the customer's own word
+ * (evidence stays `self-reported`, shown in the evidence row). A late report concluded nothing.
+ * A server that does not send these fields (the fake, an older answer) shows nothing here.
+ */
+const TOKEN_STATE: Record<string, string> = {
+  live: "not used yet",
+  redeemed: "used once",
+  expired: "expired before it was used",
+  revoked: "revoked before it was used",
+};
+function DelegatedParts({ execution }: { execution: object }) {
+  const { token, report }: DelegatedExecution = execution;
+  return (
+    <>
+      {token != null && (
+        <p>
+          Permission to execute: issued at {token.issued_at}, valid until {token.expires_at},{" "}
+          {TOKEN_STATE[token.state] ?? token.state}.
+        </p>
+      )}
+      {report != null && (
+        <p>
+          Reported by the customer at {report.reported_at}: {report.outcome}
+          {report.external_action_id !== null && `, their reference ${report.external_action_id}`}.
+          {report.late &&
+            " It arrived after the permission had ended, so it did not settle the outcome."}
+        </p>
+      )}
+    </>
+  );
 }
 
 /**
@@ -133,6 +167,7 @@ export function ReceiptPage({
         {execution.reconciliation_pending && (
           <p>The outcome is unknown: a read-only check is pending.</p>
         )}
+        <DelegatedParts execution={execution} />
         <ul>
           {execution.attempts.map((a) => (
             <li key={a.attempt_no}>

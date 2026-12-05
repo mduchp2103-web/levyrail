@@ -72,6 +72,14 @@ export type ActionReceipt = Omit<
 };
 
 /**
+ * The two delegated parts of the real answer's execution (`ActionReceiptV1`, ADR-007 §2.3, §2.4).
+ * The demo shape above has neither, and the fake does not send them, so both stay optional here.
+ */
+export type DelegatedExecution = Partial<
+  Pick<Schemas["ActionReceiptV1"]["execution"], "token" | "report">
+>;
+
+/**
  * Whether this page knows how to show the target. The answer is not validated against a schema,
  * so a kind added later must not read as a site and a post, and must not be approved unseen.
  */
