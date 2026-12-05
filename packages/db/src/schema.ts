@@ -2995,3 +2995,117 @@ export const anomalyLocks = pgTable("anomaly_locks", {
     .primaryKey()
     .references(() => organizations.id),
 });
+
+// F1 connectors (docs/debut/f1-connectors-spec.md §5, §5a; issue #789): migration 0059.
+export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "gmail", "slack"] as const;
+export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
+
+/**
+ * A customer's read-only account at a provider (spec §5). Written only by
+ * `connect_connector_account()` and `revoke_connector_account()` as a user of exactly the org.
+ * One live account per org and provider; a revoked row stays as history.
+ */
+export const connectorAccounts = pgTable(
+  "connector_accounts",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    provider: text("provider").notNull(),
+    label: text("label").notNull(),
+    /** The per-customer provider host (the Shopify shop); null for every other provider. */
+    host: text("host"),
+    /** `connector/<id>`: a name, never a secret (hard rule 16). */
+    credentialRef: text("credential_ref").notNull(),
+    createdByUserId: uuid("created_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    revokedAt: tstz("revoked_at"),
+    revokedByUserId: uuid("revoked_by_user_id").references(() => users.id),
+  },
+  (t) => [
+    uniqueIndex("connector_accounts_live_unique")
+      .on(t.orgId, t.provider)
+      .where(sql`${t.revokedAt} IS NULL`),
+    unique("connector_accounts_credential_ref_unique").on(t.credentialRef),
+    oneOf("connector_accounts", t.provider, "provider", CONNECTOR_PROVIDERS),
+    check(
+      "connector_accounts_label",
+      sql`char_length(${t.label}) BETWEEN 1 AND 80 AND ${t.label} !~ '[[:cntrl:]]' AND btrim(${t.label}) <> ''`,
+    ),
+    check(
+      "connector_accounts_host",
+      sql`CASE ${t.provider} WHEN 'shopify'
+        THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'
+        ELSE ${t.host} IS NULL END`,
+    ),
+    check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
+    check(
+      "connector_accounts_revoked",
+      sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
+    ),
+  ],
+);
+
+/**
+ * The sealed secret of a live account (spec §5a.2): AES-256-GCM, tag appended. The row is deleted
+ * at revoke. The tenant role has no SELECT: `connector_secret_for()` is the only read.
+ */
+export const connectorSecrets = pgTable(
+  "connector_secrets",
+  {
+    accountId: uuid("account_id")
+      .primaryKey()
+      .references(() => connectorAccounts.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    keyId: text("key_id").notNull(),
+    nonce: bytea("nonce").notNull(),
+    ciphertext: bytea("ciphertext").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("connector_secrets_key_id", sql`${t.keyId} ~ '^[a-z0-9_-]{1,32}$'`),
+    check(
+      "connector_secrets_sizes",
+      sql`octet_length(${t.nonce}) = 12 AND octet_length(${t.ciphertext}) BETWEEN 17 AND 4112`,
+    ),
+  ],
+);
+
+/**
+ * One provider object verifies at most one action per org (spec §4a.3, §5a.3). Written only by
+ * the trigger of `verification_results` for a `connector_read` row that passed; append-only.
+ */
+export const connectorEvidenceKeys = pgTable(
+  "connector_evidence_keys",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    provider: text("provider").notNull(),
+    objectId: text("object_id").notNull(),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    verificationResultId: uuid("verification_result_id")
+      .notNull()
+      .references(() => verificationResults.id),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    primaryKey({
+      name: "connector_evidence_keys_pk",
+      columns: [t.orgId, t.provider, t.objectId],
+    }),
+    index("connector_evidence_keys_action_idx").on(t.actionId),
+    oneOf("connector_evidence_keys", t.provider, "provider", CONNECTOR_PROVIDERS),
+    check(
+      "connector_evidence_keys_object",
+      sql`char_length(${t.objectId}) BETWEEN 1 AND 300 AND ${t.objectId} !~ '[[:cntrl:]]'`,
+    ),
+  ],
+);
