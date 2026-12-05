@@ -256,9 +256,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)            |
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
 | `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
-| `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `planned`     | C1 · LEV-019 §4 (§4.6a)             |
-| `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `planned`     | C1 · LEV-019 §3 (§4.6a)             |
-| `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `planned`     | C1 · LEV-019 §3 (§4.6a)             |
+| `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)             |
+| `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
+| `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)           |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
@@ -790,12 +790,12 @@ account.
   tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of
   the latest row (UTC); it is `null` only for an `off` switch that never had a row.
   **Who set it (LEV-019, additive, §1.9):** the `org` object and each `api_keys` entry may carry
-  `set_by` (`person` or `system`; a client ignores a value it does not know) and, for `system` only, `rule` (the anomaly rule that
+  `set_by` (`person`, `system`, or `operator` for the operator's lock of the account; a client ignores a value it does not know) and, for `system` only, `rule` (the anomaly rule that
   turned it on, e.g. `failure_burst`); both are absent on an `off` switch that never had a row and on
   a row written before LEV-019. Never the reason text. A person turns a `system` switch off with the
   same `POST /v1/kill-switch`; nothing else does.
 
-### 4.6a Anomaly alerts and settings (LEV-019, `planned`)
+### 4.6a Anomaly alerts and settings (LEV-019, `implemented`)
 
 Behaviour: `docs/debut/f4-anomaly-kill-switch-spec.md` and ADR-008 §2.5a. Three routes, **person
 only**: a session or a human key. An agent key is `403 wrong_principal_kind` on all three, for the
