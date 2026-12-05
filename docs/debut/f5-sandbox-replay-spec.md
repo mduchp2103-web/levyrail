@@ -8,7 +8,7 @@ is C3's. No code before this spec is agreed and not before the staging check of 
 "Replay" is used in the API for an idempotent resend (api-spec §1.6). This feature is **not that**:
 here it means _re-deciding past actions under a different policy_.
 
-## 1. What this is (decided, §8 Q1)
+## 1. What this is (decided, §8 item 1)
 
 Two things a new customer needs before they trust a policy with a real agent:
 
@@ -48,7 +48,7 @@ Two things a new customer needs before they trust a policy with a real agent:
   (a `time_utc` window edge can therefore flip an action by a few milliseconds). Stated in the
   preview text; if C1 prefers exactness it stores the evaluation time on the action.
 - The answer lists: action id, type, decision recorded then, decision under the draft, matched
-  rule ids; and totals by (then → now). An action whose snapshot cannot be read by the draft's
+  rule ids; and totals by (then → now), which also give the net change in `REQUIRE_APPROVAL` (count under the draft minus count then; §8, decision 4). An action whose snapshot cannot be read by the draft's
   contract is reported as `unreadable` (the live rule, ADR-008 §2.3, would `DENY`), never skipped.
 - A cost the policy cannot read (`estimate` unknown) is `unknown` for a cost condition and is
   decided as the policy engine decides it (ADR-008 §2.3), the same function, not a copy.
@@ -61,7 +61,7 @@ Two things a new customer needs before they trust a policy with a real agent:
   cannot create a budget hold on a real budget (a separate sandbox budget row or no hold, C1
   decides); a real key cannot act on sandbox rows and the reverse; every table gets RLS and the
   two-tenant test as always. **This is the larger half**: if the debut date is tight, §2 ships
-  first and §3 is cut (§8, Q3).
+  first and §3 moves to after the debut (§8, decision 3).
 - A sandbox action's receipt says `sandbox` in a new field and the web page labels it. The
   contract change is an ADR-level change (hard rule 8): ADR first, C3 owns the contract.
 
@@ -86,7 +86,7 @@ Pure (actions-core): the preview over a fixture ledger equals `evaluatePolicy` o
 `policyInputFor(action)` with the recorded `created_at`, for a generic and for a managed action; an unreadable snapshot is reported, not skipped. API (two
 tenants A and B, two keys each): A previews only A's actions; B's action ids never appear; an
 agent key is `403 wrong_principal_kind`; nothing is written to tenant tables or events (row counts of those unchanged; the rate-limit bucket is the one allowed write);
-a draft that fails the contract is `422 invalid_policy`. Web: the changed counts render; "then"
+a draft that fails the contract is `422 invalid_policy`. The net `REQUIRE_APPROVAL` change is right for a fixture where some actions move into `REQUIRE_APPROVAL` and others move out of it. Web: the changed counts render; "then"
 and "under the draft" are never swapped; a late response for an old period does not replace the
 new one.
 
@@ -101,8 +101,8 @@ C3: the preview route's contract and OpenAPI, the `sandbox` field in the receipt
    flow.
 2. **Window: enough.** 7 or 30 days, at most 500 actions.
 3. **Order: yes.** If time is short, ship the preview first; the sandbox key moves to after the
-   debut. So the preview is the committed scope; §3 (sandbox) is **conditional** on time and
-   starts only after the preview is done and C1/C3 agree to its migration and ADR.
+   debut. (C2 note: §3 still needs its migration and ADR agreed by C1 and C3 before code, hard
+   rule 8.)
 4. **Totals: yes.** The preview shows how many more or fewer actions would need approval
    (REQUIRE_APPROVAL then vs now) in the totals.
 

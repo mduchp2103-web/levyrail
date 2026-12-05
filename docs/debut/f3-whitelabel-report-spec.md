@@ -5,7 +5,7 @@ screen, the printable page). The read behind it is C1's (database) and its route
 C3's. No code before this spec is agreed and not before the staging check of 7 Dec (founder,
 #278 7425398621), hard rule 8.
 
-## 1. What this is (decided, §8 Q1)
+## 1. What this is (decided, §8 item 1)
 
 A person who runs agents for **their own client** (an agency, a freelancer) wants to hand that
 client a page that says what the agents did in a month, **under the agency's name, not
@@ -94,8 +94,8 @@ the totals equal the receipts (a property test over a seeded ledger).
 
 1. **Meaning: yes.** A page an agency shows its own client, with the agency's name.
 2. **Branding: enough.** Name, logo, one colour and a footer text.
-3. **Delivery: enough.** The browser's "Save as PDF" (print stylesheet); no e-mail or share link
-   in the debut.
+3. **Delivery: enough.** The browser's "Save as PDF" (print stylesheet), as §5 says. (E-mail and a
+   share link stay out of version 1, §2.)
 4. **One org per report: fine.**
 
 Nothing else in §2 to §6 changes. Next steps, in order: C1 and C3 agree to §7 (read, branding
