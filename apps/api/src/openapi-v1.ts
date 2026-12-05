@@ -123,6 +123,7 @@ const REQUESTS = {
   PublishPolicyRequest: api.PublishPolicyRequest,
   PolicyDocument: api.PolicyDocument,
   SetKillSwitchRequest: api.SetKillSwitchRequest,
+  SetAnomalySettingsRequest: api.SetAnomalySettingsRequest,
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
@@ -138,6 +139,8 @@ const RESPONSES = {
   PublishPolicyResponse: api.PublishPolicyResponse,
   KillSwitchRecord: api.KillSwitchRecord,
   KillSwitchStatus: api.KillSwitchStatus,
+  AnomalyAlertList: api.AnomalyAlertList,
+  AnomalySettings: api.AnomalySettings,
   ListActionsResponse: api.ListActionsResponse,
   ActionReceiptV1: api.ActionReceiptV1,
   MagicLinkResponse: api.MagicLinkResponse,
@@ -374,7 +377,7 @@ const pathParam = (name: string, schema: Json = { type: "string", format: "uuid"
 type Credential = "agent" | "human" | "any" | "session" | "none";
 
 interface Def {
-  readonly method: "get" | "post" | "delete";
+  readonly method: "get" | "post" | "put" | "delete";
   readonly path: string;
   readonly id: string;
   readonly status: "implemented" | "planned" | "internal";
@@ -765,6 +768,37 @@ const DEFS: readonly Def[] = [
       "503":
         "kill_switch_busy (the switch was not changed: the lock did not come in time; send the request again; `Retry-After` when the route knows it)",
     },
+  },
+  {
+    method: "get",
+    path: "/v1/anomaly/alerts",
+    id: "listAnomalyAlerts",
+    status: "planned",
+    summary: "Anomaly alerts of the org, newest first, at most 100 (person only; spec §4.6a)",
+    credential: "human",
+    scope: "actions:read",
+    ok: [["200", "Alerts", "AnomalyAlertList"]],
+  },
+  {
+    method: "get",
+    path: "/v1/anomaly/settings",
+    id: "getAnomalySettings",
+    status: "planned",
+    summary: "The effective anomaly settings, defaults applied (person only; spec §4.6a)",
+    credential: "human",
+    scope: "actions:read",
+    ok: [["200", "Settings", "AnomalySettings"]],
+  },
+  {
+    method: "put",
+    path: "/v1/anomaly/settings",
+    id: "setAnomalySettings",
+    status: "planned",
+    summary: "Save the anomaly settings, the whole object (human key; spec §4.6a)",
+    credential: "human",
+    scope: "kill_switch:write",
+    request: "SetAnomalySettingsRequest",
+    ok: [["200", "The stored settings", "AnomalySettings"]],
   },
   {
     method: "get",

@@ -43,20 +43,42 @@ export const KillSwitchRecord = z
   });
 export type KillSwitchRecord = z.infer<typeof KillSwitchRecord>;
 
+/**
+ * Who set a switch (ADR-008 §2.5a): `set_by` is `person` or `system` (a plain string whose documented values may grow) and,
+ * for `system`, `rule` is the anomaly rule that did it. Both are absent on an `off` switch that
+ * never had a row; a rule is named only for a switch the system set. Never the reason text.
+ */
+const WHO = {
+  set_by: z.string().min(1).max(32).nullable().optional(),
+  rule: z.string().min(1).max(64).nullable().optional(),
+};
+const ruleOnlyForSystem = (s: {
+  set_by?: string | null | undefined;
+  rule?: string | null | undefined;
+}) => s.rule == null || s.set_by === "system";
+const RULE_MESSAGE = {
+  message: "a rule is named only for a switch the system set",
+  path: ["rule"],
+};
+
 /** `since` is the time of the latest row; an `on` switch always has one. */
 const SwitchOf = z
-  .object({ state: KillSwitchState, since: OutRfc3339.nullable() })
+  .object({ state: KillSwitchState, since: OutRfc3339.nullable(), ...WHO })
   .strict()
   .refine((s) => s.state === "off" || s.since !== null, {
     message: "an on switch has a time",
     path: ["since"],
-  });
+  })
+  .refine(ruleOnlyForSystem, RULE_MESSAGE);
 
 export const KillSwitchStatus = z
   .object({
     org: SwitchOf,
     api_keys: z.array(
-      z.object({ api_key_id: Uuid, state: KillSwitchState, since: OutRfc3339 }).strict(),
+      z
+        .object({ api_key_id: Uuid, state: KillSwitchState, since: OutRfc3339, ...WHO })
+        .strict()
+        .refine(ruleOnlyForSystem, RULE_MESSAGE),
     ),
     global: z.object({ state: KillSwitchState }).strict(),
   })

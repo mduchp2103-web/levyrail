@@ -256,6 +256,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)            |
 | `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
 | `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
+| `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `planned`     | C1 · LEV-019 §4 (§4.6a)             |
+| `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `planned`     | C1 · LEV-019 §3 (§4.6a)             |
+| `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `planned`     | C1 · LEV-019 §3 (§4.6a)             |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)           |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
@@ -774,6 +777,48 @@ account.
 "api_keys": [{ "api_key_id", "state", "since" }], "global": { "state": "on" | "off" } }`. A
   tenant sees "global on", never the reason, and never another tenant's id. `since` is the time of
   the latest row (UTC); it is `null` only for an `off` switch that never had a row.
+  **Who set it (LEV-019, additive, §1.9):** the `org` object and each `api_keys` entry may carry
+  `set_by` (`person` or `system`; a client ignores a value it does not know) and, for `system` only, `rule` (the anomaly rule that
+  turned it on, e.g. `failure_burst`); both are absent on an `off` switch that never had a row and on
+  a row written before LEV-019. Never the reason text. A person turns a `system` switch off with the
+  same `POST /v1/kill-switch`; nothing else does.
+
+### 4.6a Anomaly alerts and settings (LEV-019, `planned`)
+
+Behaviour: `docs/debut/f4-anomaly-kill-switch-spec.md` and ADR-008 §2.5a. Three routes, **person
+only**: a session or a human key. An agent key is `403 wrong_principal_kind` on all three, for the
+reads too: the alerts and the guard's own settings are the org's, and an agent already sees its
+own switch in `GET /v1/kill-switch`. The org comes from the credential (hard rule 2); there is no
+tenant, key or rule filter and no query parameter (a query parameter is `400 validation_failed`).
+
+- `GET /v1/anomaly/alerts` — scope `actions:read`: `{ "data": [Alert], "more": boolean }`, newest
+  first, **at most 100**, no cursor (it does not wait for the paging of §4.8); `more` is `true` when
+  older rows exist. `Alert`: `id`, `rule` (a plain string; documented values `spend_rate`, `failure_burst`, `overage`, and a client ignores one it does not know),
+  `recorded_at`, `window_start`, `window_end`, `observed` and `threshold` (integers: a count, or for
+  `spend_rate` a percentage), `api_key_id` (the key a `failure_burst` was counted for, else `null`),
+  `budget` (`{ "budget_id", "currency" }` for `spend_rate` and `overage`, else `null`),
+  `spend` (`{ "observed_micros", "limit_micros" }`, integer strings, `spend_rate` only: the exact
+  figures the comparison used; else `null`) and `kill_switch` (`{ "scope": "org" | "api_key", "api_key_id" }`
+  of the switch this alert turned on, or `null` when it only alerted or a switch was already on).
+  An alert holds counts and ids only: no payload, no reason text, no secret.
+- `GET /v1/anomaly/settings` — scope `actions:read`: the **effective** values, defaults applied on
+  the server: `{ "spend_rate": { "enabled", "threshold" (1–100), "auto_switch": "on" | "off",
+"source": "default" | "set" }, "failure_burst": { …, "threshold" (1–1000) }, "overage":
+{ "enabled", "source" }, "updated_at": string | null }`. `overage` only alerts: it has no threshold
+  and never switches. `updated_at` is `null` while every value is a default.
+- `PUT /v1/anomaly/settings` — scope `kill_switch:write`, a person; with a session cookie a CSRF
+  token is asked for (§6.1). Body: the **whole** object, `{ "spend_rate": { "enabled", "threshold",
+"auto_switch" }, "failure_burst": { … }, "overage": { "enabled" } }` (no `source`, no
+  `updated_at`; an unknown field, a threshold outside its range or not an integer, or a missing rule
+  is `400 validation_failed`). Answer `200` with the stored settings as the `GET` shows them.
+  Idempotent by **state** (§1.6): the same body again changes nothing and takes no `Idempotency-Key`;
+  two saves race by the last one winning (there is no `version`). Every save is recorded by the
+  server with the person who made it (`anomaly_settings_events`), never by a field of the body.
+  A save that cannot complete answers a `503 service_unavailable` (retryable): **nothing was
+  changed**, and the client reads the settings again.
+
+A switch an alert turned on is shown as such by `GET /v1/kill-switch` (`set_by` `system`, `rule`); only a
+person turns it off.
 
 ### 4.7 `POST /v1/actions/{id}/resolution` — settle an `UNKNOWN`
 

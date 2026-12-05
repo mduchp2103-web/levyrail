@@ -85,7 +85,7 @@ def check_id(value: str) -> str:
 
 @dataclass(frozen=True)
 class Call:
-    method: Literal["GET", "POST", "DELETE"]
+    method: Literal["GET", "POST", "PUT", "DELETE"]
     #: The path, with ``{id}`` where the id goes.
     path: str
     #: A member that is not a string or a finite number is left out.
