@@ -357,9 +357,60 @@ describePg("budget — delegated mode through the routes (LEV-012, ADR-007 §5)"
     expect(holdsA).toEqual([]);
   });
 
-  it.todo(
-    "LEV-012 (ADR-007 §5.8): report with cost unknown → hold stays PENDING, receipt cost pending, never 0 (needs the generic receipt, #769)",
-  );
+  it("LEV-012 (ADR-007 §5.8): a report with cost unknown keeps the hold; the receipt says pending, never 0", async () => {
+    const f = get();
+    await delegatedWorld(f);
+    const a = await withToken(f, "A", "p1");
+    const b = await withToken(f, "B", "p1");
+    const unknownCost = {
+      execution_token: a.token,
+      outcome: "succeeded",
+      cost: { state: "unknown" },
+    };
+    const r = await report(f, "A", a.id, unknownCost, "r1");
+    expect(r.status).toBe(201);
+    expect(await json(r)).toMatchObject({ cost: { state: "unknown" } });
+    expect((await report(f, "B", b.id, succeeded(b.token), "r1")).status).toBe(201);
+
+    // The hold is not released and nothing is metered for A: the money stays held.
+    const held = await holdOf(f, a.id);
+    expect(held.hold?.status).toBe("PENDING");
+    expect(held.hold?.releasedAt).toBeNull();
+    expect(held.entries.filter((e) => e.kind === "metered")).toEqual([]);
+    const reservedA = held.hold?.amountMicros;
+    if (reservedA === undefined) throw new Error("no hold");
+    expect(reservedA).toBeGreaterThan(0n);
+
+    const receiptOf = async (side: "A" | "B", id: string) => {
+      const t = side === "A" ? f.A : f.B;
+      const key = await f.key(t.org, ["receipts:read"], { agentId: t.agent });
+      const res = await f.app.request(`/v1/actions/${id}/receipt`, {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as { cost: { lines: unknown[]; total: unknown } };
+    };
+    const ra = await receiptOf("A", a.id);
+    expect(ra.cost).toMatchObject({
+      lines: [
+        {
+          kind: "action",
+          cost_status: "PENDING",
+          amount: { state: "pending", reserved_micros: String(reservedA) },
+          metered: { state: "pending" },
+        },
+      ],
+      total: { state: "pending" },
+    });
+    // Never a known 0 anywhere in A's cost (hard rule 7).
+    expect(JSON.stringify(ra.cost)).not.toMatch(/"state":"known","amount_micros":"0"/);
+    // B, which reported its cost, is metered and known: A's pending state is A's alone.
+    const rb = await receiptOf("B", b.id);
+    expect(rb.cost).toMatchObject({
+      lines: [{ kind: "action", metered: { state: "known", amount_micros: "100000" } }],
+      total: { state: "known" },
+    });
+  });
   it("LEV-016 (ADR-007 §2.7): GET /v1/budget never shows another tenant's budget and holds nothing", async () => {
     const f = get();
     await delegatedWorld(f);

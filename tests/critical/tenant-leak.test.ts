@@ -29,6 +29,7 @@ import {
   proposeDelegated,
   report,
   succeeded,
+  PAST_SHORT_TOKEN_MS,
   wait,
   withToken,
 } from "./delegated.js";
@@ -401,7 +402,7 @@ describePg("tenant leak — delegated routes (LEV-012, ADR-007 §5.2, §5.10, §
   /** A delegated action of A whose token expired with no report: UNKNOWN (ADR-007 §2.4). */
   const unknownOfA = async (f: Fixture, idem: string) => {
     const { id } = await withToken(f, "A", idem, 1);
-    await wait(2200);
+    await wait(PAST_SHORT_TOKEN_MS);
     const claimed = await claimJobs(f.pg.app, new Date(), 60, 10, ["token_expiry"]);
     const job = claimed.find((j) => j.actionId === id);
     if (job === undefined) throw new Error("no due token_expiry job for A's action");
