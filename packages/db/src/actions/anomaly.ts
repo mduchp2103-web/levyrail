@@ -57,6 +57,14 @@ export class AnomalySettingsInvalid extends Error {
   }
 }
 
+/** The save could not take its lock in time: nothing was changed. */
+export class AnomalySettingsBusy extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AnomalySettingsBusy";
+  }
+}
+
 export interface AnomalySettingsValues {
   readonly spendRate: {
     readonly enabled: boolean;
@@ -135,13 +143,23 @@ export async function readAnomalySettings(tx: Db): Promise<AnomalySettingsRead> 
 export async function setAnomalySettings(
   db: Db,
   orgId: string,
-  input: AnomalySettingsValues & { readonly userId: string },
+  input: AnomalySettingsValues & {
+    readonly userId: string;
+    /** Longest wait for a lock, in milliseconds; past it the save is {@link AnomalySettingsBusy}. */
+    readonly waitMs?: number;
+  },
 ): Promise<AnomalySettingsRead> {
+  if (input.waitMs !== undefined && !(Number.isFinite(input.waitMs) && input.waitMs >= 1))
+    throw new RangeError("anomaly settings: the wait is not a positive number");
   for (const n of [input.spendRate.threshold, input.failureBurst.threshold])
     if (!Number.isInteger(n))
       throw new AnomalySettingsInvalid("anomaly settings: a threshold is a whole number");
   try {
     return await withOrg(db, orgId, async (tx) => {
+      if (input.waitMs !== undefined) {
+        const wait = String(Math.min(2_147_483_647, Math.floor(input.waitMs)));
+        await tx.execute(sql`select set_config('lock_timeout', ${wait}, true)`);
+      }
       const [r] = await rowsOf<SettingsRow>(
         tx,
         sql`select * from set_anomaly_settings(${input.userId}::uuid,
@@ -156,6 +174,13 @@ export async function setAnomalySettings(
     switch (codeOf(e)) {
       case "42501":
         throw new ActionError("forbidden", "anomaly settings: not a user of this organization");
+      // Lock not available, a cancelled statement, a serialization failure or a deadlock: the
+      // transaction rolled back, so nothing was changed and the caller may try again.
+      case "55P03":
+      case "57014":
+      case "40001":
+      case "40P01":
+        throw new AnomalySettingsBusy("anomaly settings: the save could not complete");
       case "23514":
       case "22P02":
         throw new AnomalySettingsInvalid("anomaly settings: a value is out of range");
@@ -264,4 +289,31 @@ export async function readKillSwitchSetBy(tx: Db, orgId: string): Promise<KillSw
     state: r.state,
     setBy: r.set_by,
   }));
+}
+
+export interface KillSwitchRule {
+  readonly scope: "org" | "api_key";
+  readonly apiKeyId: string | null;
+  /** The rule of the latest alert that turned this switch on. */
+  readonly rule: string;
+}
+
+/**
+ * For each switch of the session's org (`withOrg`) that an alert ever turned on: the rule of the
+ * latest such alert. It names the rule of a switch only while {@link readKillSwitchSetBy} says
+ * the system set it: the tenant cannot read the system's row itself (policy of 0042).
+ */
+export async function readKillSwitchRules(tx: Db): Promise<KillSwitchRule[]> {
+  const rows = await rowsOf<{ scope: "org" | "api_key"; api_key_id: string | null; rule: string }>(
+    tx,
+    sql`select distinct on (a.switch_scope, k.api_key_id)
+               a.switch_scope as scope, k.api_key_id, a.rule
+          from anomaly_alerts a
+          cross join lateral (
+            select case a.switch_scope when 'api_key' then a.api_key_id end as api_key_id) k
+         where a.org_id = nullif(current_setting('app.org_id', true), '')::uuid
+           and a.switch_scope is not null
+         order by a.switch_scope, k.api_key_id, a.recorded_at desc, a.id desc`,
+  );
+  return rows.map((r) => ({ scope: r.scope, apiKeyId: r.api_key_id, rule: r.rule }));
 }
