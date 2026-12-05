@@ -46,19 +46,21 @@ a threshold on the refund amount comes with a later policy condition.
 After your agent calls Stripe it reports the refund id as `external_action_id`. Levyrail lists the
 payment's refunds with your read-only key and shows `verified` only if **all** hold: the refund
 belongs to the payment you named; it is `succeeded`; the amount and currency match; it was created
-at or after the moment your execution token was issued, compared by the whole second as Stripe stamps
-it (an older refund of the same payment proves nothing; one made earlier in the very same second
-passes); and no other action of your org was already verified by that refund.
+after the moment your execution token was issued, compared by the whole second as Stripe stamps it
+(an older refund of the same payment proves nothing; one stamped in the very same second as the
+token cannot be told from an earlier one, so it is not verified); and no other action of your org was already verified by that refund.
 
 Otherwise the action stays `self_reported` with the reason visible and is **never** `verified`:
 
-| What the read showed                                       | Receipt                                                                        |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                       |
-| The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                    |
-| Stripe says `pending`                                      | pending, not passed                                                            |
-| The id your agent reported is not a refund of this payment | `reported_not_in_payment`; nothing is concluded                                |
-| No read-only key connected, Stripe unreachable, a cut list | `no_credential` / `provider_unavailable` / `read_failed`; nothing is concluded |
+| What the read showed                                       | Receipt                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                        |
+| The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                     |
+| Stripe says `pending`                                      | pending, not passed                                                             |
+| The id your agent reported is a refund of ANOTHER payment  | `mismatch`, `wrong_parent` (Stripe only: Shopify has no lookup by refund id)    |
+| The id your agent reported is not a refund of this payment | `reported_not_in_payment`; nothing is concluded                                 |
+| A refund stamped in the same second as the token           | `same_second_as_token`; nothing is concluded (Stripe and Shopify stamp seconds) |
+| No read-only key connected, Stripe unreachable, a cut list | `no_credential` / `provider_unavailable` / `read_failed`; nothing is concluded  |
 
 A contradiction is shown plainly, never softened into a pass, and nothing is resent. The stored
 evidence is ids, statuses, amounts and times only: no card, no customer name, no message body.
@@ -102,7 +104,7 @@ propose (`422`, code `account_mismatch`) and again when the read is made, and th
 
 Levyrail reads the order's refunds and shows `verified` only if the refund belongs to that order,
 every refund transaction succeeded, the transactions add up to the amount and currency, and it was
-created at or after your token (by the second), and no other action already used it. The table above
+created after your token (by the second; the token's own second proves nothing), and no other action already used it. The table above
 applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
 
 ## `notion.update_page`
@@ -201,6 +203,17 @@ A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing
 `invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The estimate is `0`.
 
 Levyrail reads the channel's recent messages with your read-only token and shows `verified` only if
-a message in that channel carries the hash of your text and was posted at or after your token (by the
-second). The evidence holds the message id and time, never the text. Until a Slack developer account
+a message in that channel carries the hash of your text and was posted at or after your token (compared
+exactly; one posted just before it in its own second might be clock skew and is not verified). The evidence holds the message id and time, never the text. Until a Slack developer account
 exists this read is served by a mock, so a Slack action in the beta shows the mock's answer.
+
+Two things to know about the hash:
+
+- **Which text is hashed.** Slack stores some text rewritten (`&` as `&amp;`, `<` and `>` escaped,
+  links as `<url|label>`, user mentions as `<@U…>`). The port hashes the text **as Slack returns it**,
+  so your agent must hash the text in that stored form (send already-escaped text, or hash the
+  escaped form). If it hashes the raw text the message does not match: the action ends
+  `self_reported` / `text` mismatch. That is the safe side, never a false `verified`.
+- **A short or guessable text can be recovered from its hash.** "ok" or "done" has a known SHA-256, so
+  for such texts the hash hides nothing. Levyrail stores the hash and never the text; do not rely on
+  the hash as a secret for text that can be guessed.

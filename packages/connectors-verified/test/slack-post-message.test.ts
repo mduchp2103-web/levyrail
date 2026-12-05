@@ -223,13 +223,19 @@ describe("what a read proves (spec §4a)", () => {
     expect(other.evidence).toMatchObject({ verdict: "mismatch", failed: "text" });
   });
 
-  it("by the second: a message in the very second of the token passes (the stated window)", async () => {
-    const same = await read(
-      fakeSlack([{ ...MSG, posted_at: "2026-12-05T10:00:00.100Z" }]),
-      ID,
-      "2026-12-05T10:00:00.900Z",
-    );
-    expect(same.result).toBe("pass");
+  // Slack's ts has microseconds, so the comparison is exact. A message just before the token, in
+  // the token's own second, may be clock skew: unknown, never a pass (Codex round 2, #771).
+  it("exact: after the token passes; before it in its own second is unknown; an earlier second fails", async () => {
+    const at = (posted_at: string, reported: string | null = ID) =>
+      read(fakeSlack([{ ...MSG, posted_at }]), reported, "2026-12-05T10:00:00.500Z");
+    expect((await at("2026-12-05T10:00:00.600Z")).result).toBe("pass");
+    const skew = await at("2026-12-05T10:00:00.400Z");
+    expect(skew.result).toBe("unknown");
+    expect(skew.evidence).toMatchObject({ verdict: "unknown", error: "same_second_as_token" });
+    const search = await at("2026-12-05T10:00:00.400Z", null);
+    expect(search.result).toBe("unknown");
+    expect(search.evidence).toMatchObject({ error: "same_second_as_token" });
+    expect((await at("2026-12-05T09:59:59.900Z")).result).toBe("fail");
   });
 
   it("a message of another channel is caught even if the port lists it", async () => {

@@ -1,8 +1,8 @@
 # LEV-010 spec: erasing a customer's data on request
 
 Status: founder decisions D1, D2 and D4 recorded (§9, 5 Dec 2026). Before any code: the ADR of the
-redacted receipt (C1 writes, C4 reviews; founder, D4) and the staging check of 7 Dec (founder); also
-C1's answer to D3 (open, a requirement of this spec). Nothing is built until then (hard rule 8).
+redacted receipt (C1 writes, C4 reviews; founder, D4) and the staging check of 7 Dec (founder); and
+the same ADR must confirm C1's answer to D3 (§9). Nothing is built until then (hard rule 8).
 Owner: C2. Needs from C1: the database function of §5 and its migration. Not legal advice; the
 legal text is the founder's (see `docs/lev-010/*-draft.md`).
 
@@ -56,8 +56,18 @@ notes) Levyrail is the **processor** and erases on the customer's instruction; f
 | Backups and logs                           | managed backups (LEV-009), application logs                                                                                                                                                                                                                                                                                                          | Not touched by the script. Rule in §7.                                                                                                                                                                                                                                                                                                            |
 
 Third parties: content may name other people (the customer's own users, a counterparty in an
-`http.request` body). Redaction of the whole org content (§4) removes it; there is no per-person
-search inside content, and the script never reads content to decide.
+`http.request` body). Connector actions (debut feature 1) add more: the Gmail action's `to`
+puts the **recipient's e-mail address** in the snapshot and so in the ledger, and the `payload`
+fields of the other connector actions can hold free text such as Gmail's `subject` or Slack's
+`summary` (a message body is never in a payload; the agent sends its SHA-256, F1 spec). These live in `action_snapshots.content` and the other columns of the "Tenant
+content" row above, so redaction of the whole org content (§4) removes them with the rest. A connector
+column that holds content and is not in that list is added to it by the PR that creates it. The **connector evidence**
+(`verification_results.evidence`, `action_observations.evidence`) holds no text and no hash (C4's
+check on #797). The text hash an agent supplies for a Slack action sits in the snapshot content
+and is redacted with it: a hash of a short text can be guessed, so it is not kept because it "is
+only a hash". The connector account itself (`connector_accounts`, #789: a `credential_ref`, no
+secret) is not in the list of §3 yet; the PR that adds the table adds its row here (C1, #789). There is
+no per-person search inside content, and the script never reads content to decide.
 
 ## 4. Why redaction, not encryption, in the beta
 
@@ -204,10 +214,13 @@ persons**:
   Art. 12(3)), no shorter number in public text (§6). Backups: "expire within 30 days" as in §7, the
   real number following the database plan's retention, confirmed in LEV-009 before it is written into
   the privacy text.
-- **D3 (C1): open.** Whether any trigger or verifier recomputes `action_snapshots.hash` from content
-  (then redaction breaks it and we need an `erased_at` column the verifier respects), and whether
-  the function lives in `packages/db/**` (C1's area: yes) with C2 writing the script and the
-  tests of items 6–8.
+- **D3 (C1): answered, to be confirmed in the ADR.** The question: whether any trigger or verifier
+  recomputes `action_snapshots.hash` from content (then redaction breaks it and we need an
+  `erased_at` column the verifier respects), and whether the function lives in `packages/db/**`
+  (C1's area: yes) with C2 writing the script and the tests of items 6-8. C1 reports (#278 7440898871) that only `dispatch.ts` recomputes the hash from content, that redacted content
+  makes it fail closed there, and that no trigger or verifier recomputes it. The ADR of the
+  redacted receipt (C1, reviewed by C4) states this with its evidence; this spec does not rely on
+  it before then.
 
 Order (founder, #278 7438454828): the ADR of the redacted receipt is the last of C1's items, after
 #793 and its worker tick, #789, the F3/F5 read shapes, ADR-009/LEV-020 and the VAT spec. The code of

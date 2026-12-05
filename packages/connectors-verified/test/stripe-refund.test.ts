@@ -262,18 +262,37 @@ describe("what a read proves (spec §4a)", () => {
     }
   });
 
-  it("a refund made in the same second as the token passes; one second before does not", async () => {
-    expect((await read(fakeStripe([{ ...REFUND, created: t0s }]))).result).toBe("pass");
+  // Codex round 2 (#771), founder's order 5/12 (#278 7440565597). Stripe stamps a whole second, so a
+  // refund in the very second of the token cannot be told from one made just before it: it is not
+  // a pass (the earlier one-second window is withdrawn), it is unknown, ending self_reported.
+  it("a refund made in the same second as the token is unknown, never a pass; one second before fails, one after passes", async () => {
+    for (const issued of [T0, "2026-12-05T10:00:00.900Z", "2026-12-05T09:59:59.999Z"]) {
+      const same = Math.floor(Date.parse(issued) / 1000);
+      const r = await read(fakeStripe([{ ...REFUND, created: same }]), "re_1", issued);
+      expect(r.result, issued).toBe("unknown");
+      expect(r.evidence).toMatchObject({ verdict: "unknown", error: "same_second_as_token" });
+    }
+    expect((await read(fakeStripe([{ ...REFUND, created: t0s + 1 }]))).result).toBe("pass");
     expect((await read(fakeStripe([{ ...REFUND, created: t0s - 1 }]))).result).toBe("fail");
+    // Without a reported id the search never picks a same-second refund either, and says why.
+    const s = await read(fakeStripe([{ ...REFUND, created: t0s }]), null);
+    expect(s.result).toBe("unknown");
+    expect(s.evidence).toMatchObject({ error: "same_second_as_token" });
   });
 
-  it("a refund of another payment is not found for this one; a misbehaving port is caught", async () => {
-    const other = fakeStripe([{ ...REFUND, payment_intent: "pi_other" }]);
-    const r = await read(other);
-    expect(r.result).toBe("unknown");
-    // C4 nit 2: the receipt says why (the id the agent reported is not a refund of this payment).
-    expect(r.evidence).toMatchObject({ verdict: "unknown", error: "reported_not_in_payment" });
-    // The object comes back under this payment's list but names another: wrong_parent.
+  it("a reported id that is a refund of ANOTHER payment is a mismatch (wrong_parent); one that exists nowhere is unknown", async () => {
+    // The port reads the reported refund by id as well (GET /v1/refunds/re_1), so it can see
+    // that it belongs to pi_other: determinable, hence a mismatch (F1 §8.2), not "not found".
+    const elsewhere = fakeStripe([{ ...REFUND, payment_intent: "pi_other" }]);
+    const r = await read(elsewhere);
+    expect(r.result).toBe("fail");
+    expect(r.evidence).toMatchObject({ verdict: "mismatch", failed: "wrong_parent", error: null });
+    expect(elsewhere.calls.every((c) => c.method === "GET")).toBe(true);
+    // Nothing of that name at all: not found, so unknown (never a fail).
+    const none = await read(fakeStripe([{ ...REFUND, id: "re_9" }]));
+    expect(none.result).toBe("unknown");
+    expect(none.evidence).toMatchObject({ verdict: "unknown", error: "reported_not_in_payment" });
+    // A port that lists another payment's refund under this payment's list is caught too.
     const f = fakeStripe([REFUND]);
     const port = f.port({ token_issued_at: T0, reported_object_id: "re_1" });
     const lying = await port({

@@ -8780,6 +8780,214 @@
                     },
                     {
                       "type": "object",
+                      "properties": {
+                        "result_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "check": {
+                          "type": "string",
+                          "x-levyrail-open-set": true
+                        },
+                        "result": {
+                          "type": "string",
+                          "enum": ["pass", "fail", "unknown"]
+                        },
+                        "checked_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "evidence": {
+                          "type": "object",
+                          "properties": {
+                            "fetched_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "provider": {
+                              "type": "string",
+                              "enum": ["stripe", "shopify", "notion", "slack"]
+                            },
+                            "verdict": {
+                              "type": "string",
+                              "enum": ["pass", "mismatch", "unknown"]
+                            },
+                            "object_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[\\x21-\\x7e]{1,255}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "object_status": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[a-z0-9_-]{1,32}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "amount_minor": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^(0|[1-9][0-9]{0,18})$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "currency": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{3}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "created_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "last_edited_time": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "posted_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "properties_checked": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[0-9]{1,2}$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "failed": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "wrong_parent",
+                                    "status",
+                                    "currency",
+                                    "amount",
+                                    "object_older_than_token",
+                                    "object_reused",
+                                    "text",
+                                    "properties",
+                                    "unrecognised"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "matched_by": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": ["reported", "search"]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "error": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "no_credential",
+                                    "provider_unavailable",
+                                    "read_failed",
+                                    "account_mismatch",
+                                    "invalid_plan",
+                                    "list_truncated",
+                                    "read_truncated",
+                                    "page_not_found",
+                                    "pending",
+                                    "ambiguous",
+                                    "no_match",
+                                    "reported_not_in_payment",
+                                    "reported_not_in_channel",
+                                    "same_second_as_token",
+                                    "unrecognised"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "fetched_at",
+                            "provider",
+                            "verdict",
+                            "object_id",
+                            "object_status",
+                            "amount_minor",
+                            "currency",
+                            "created_at",
+                            "last_edited_time",
+                            "posted_at",
+                            "properties_checked",
+                            "failed",
+                            "matched_by",
+                            "error"
+                          ]
+                        }
+                      },
+                      "required": ["result_id", "check", "result", "checked_at", "evidence"]
+                    },
+                    {
+                      "type": "object",
                       "description": "A result of a check this document does not name yet. A client shows it and does not fail on it (spec §1.9).",
                       "required": ["result_id", "check", "result", "checked_at", "evidence"],
                       "properties": {
@@ -8790,7 +8998,7 @@
                         "check": {
                           "type": "string",
                           "not": {
-                            "enum": ["rest_readback", "public_url", "http_check"]
+                            "enum": ["rest_readback", "public_url", "http_check", "connector_read"]
                           },
                           "x-levyrail-open-set": true
                         },

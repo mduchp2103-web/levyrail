@@ -93,16 +93,21 @@ An object that the agent names is `VERIFIED` only if **all** of these hold; othe
 (`object_older_than_token`, `wrong_parent`, `object_reused`, `amount`, `currency`, `status`).
 The evidence also says how the object was found (`matched_by`: `reported`, the id the agent gave, or
 `search`, the single matching refund after the token when none was reported: a person may have made
-it by hand), and a reported id that is not among the payment's or order's refunds ends `unknown`
-with the reason `reported_not_in_payment`:
+it by hand). A reported id that is a refund of **another** payment or order is a `mismatch`
+(`wrong_parent`, F1 §8.2): the Stripe port reads the reported refund by id as well
+(`GET /v1/refunds/{id}`) and returns it in `objects` even when it names another payment. Shopify
+has no lookup of a refund by id alone (REST needs the order), so there a reported id that is not
+among the order's refunds stays `unknown` with the reason `reported_not_in_payment`, as does an id
+that exists nowhere:
 
-1. **Made for this action.** The object was created at or after the moment the execution token was
-   issued (Stripe `created`; Shopify refund `created_at`; Notion `last_edited_time`, which Notion
+1. **Made for this action.** The object was created after the moment the execution token was
+   issued (for Notion the same minute counts, §4a.4; Stripe `created`; Shopify refund `created_at`; Notion `last_edited_time`, which Notion
    rounds to the minute, so the token time is rounded down to the minute for that provider only). An
-   earlier refund of the same payment proves nothing. Providers stamp a whole second, so Stripe
-   and Shopify are compared **by the second**: a refund made earlier in the very second the token
-   was issued passes. That one-second window is stated, not hidden: a strict comparison would refuse
-   a fast, honest refund made in the same second as the token.
+   earlier refund of the same payment proves nothing. Stripe and Shopify stamp a whole second, so
+   both times are compared **by the second** and an object stamped in the very second the token was
+   issued cannot be told from one made just before it: it ends `unknown` / `same_second_as_token`
+   (`self_reported`, never `verified`). Codex round 2 (#771) withdrew the earlier "one-second
+   window" that let it pass; a refund made after the agent got its token takes longer than that.
 2. **Belongs to the payload.** The refund is of the payload's `payment_intent` or `charge`; the
    Shopify refund is of the payload's `order_id`; the Notion page is the payload's `page_id`. The
    amount, currency and status match too (Stripe `succeeded`).
@@ -147,8 +152,9 @@ with the reason `reported_not_in_payment`:
   developer account exists). The port returns each message as `{id: "<channel>:<ts>", channel,
 text_sha256, posted_at}`: it hashes the text and discards it. Checks, in order: the message is in
   the payload's `channel` (`wrong_parent`), carries the payload's `text_sha256` (`text`), and was
-  posted at or after the second the token was issued (`object_older_than_token`; a stated one-second
-  window as for the refunds). The agent's reported `<channel>:<ts>` picks the message
+  posted at or after the moment the token was issued (`object_older_than_token`). Slack's `ts` has
+  microseconds, so this is exact; a message just before the token within the token's own second may
+  be clock skew and ends `unknown` / `same_second_as_token`, never a pass. The agent's reported `<channel>:<ts>` picks the message
   (`matched_by: "reported"`; one not in the history ends `unknown`, `reported_not_in_channel`);
   without one, exactly one matching message after the token passes (`matched_by: "search"`), none
   is `unknown`, two are `ambiguous`. Payload limits: `channel` is a conversation id
@@ -180,6 +186,13 @@ absent). Revoking an account makes later verifications `self_reported` with reas
 `mismatch`, `provider_unavailable`). A mismatch (Stripe says the refund is `failed`, or for another
 amount) is never softened into a pass: the receipt shows the mismatch and a person settles it (§4.7 of
 the API spec); nothing is resent. Pending verification is shown as pending, never as passed.
+
+The receipt shows the read as a `connector_read` result in `verification.results`
+(docs/api-spec-v1.md §4.9 rule 13): the plan of the action is that one check, and the evidence is
+the closed shape of the judges' output (provider, verdict, object id, status, amount and currency,
+times, the failed check or the reason it is unknown), so a receipt of a verified refund is valid
+against the contract and never carries a name, a value, a text or a hash. The unique-key refusal of
+§4a.3 is stored as a mismatch with `failed: "object_reused"`.
 
 ## 7. Ownership and files
 
