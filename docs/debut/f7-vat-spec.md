@@ -7,8 +7,8 @@ invoice", no tax-compliance claim, VIES silent means "not checked", never a gues
 against its sources; all 27 countries stay in the debut unless the 10 Jan cut-off is reached).
 Owner of the final spec and of the database part: C1 (founder, #278 7425398621). Companion:
 `docs/debut/f7-vat-rules-table.md` (the 27 rows and their sources). Not tax advice (hard rule 10).
-Before any code an **ADR** (number to be assigned, after ADR-010) fixes the new payload object,
-the receipt field, the table and the new package (hard rule 8; §8 point 8).
+Before any code an **ADR** (C1 writes it, expected ADR-012) fixes the new `vat` object of the propose
+body, the receipt field, the tables and the new package (hard rule 8; §8 point 8).
 
 ## 1. What this is, and what it is not
 
@@ -60,21 +60,21 @@ tested, and the stale-table check of §5 point 2 uses it. The rows are tried
 **in this order; the first that matches decides** (so no case matches two rows). "The 27" are the
 Member States of the table; a country or VAT prefix outside them is "other".
 
-| #   | Condition                                                                                                                                                     | Result                                                                                                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | A fact missing or malformed; `supply_kind` = `goods`; `customer_country` not one of the 27; `customer_territory` ≠ `mainland`; `single_establishment` = false | `needs_review` with a reason code (table §4 point 2: territories)                                                                                                       |
-| 2   | `supply_kind` ≠ `electronic_service` (either customer kind)                                                                                                   | `needs_review` ("outside level 1": Art. 45 for a consumer; for a business Art. 47-56 have exceptions and a reduced rate may apply, C1 #278 7450310421)                  |
-| 3   | `business`, supplier country = customer country                                                                                                               | `domestic`: the customer country's standard rate (Art. 44); VIES is not asked                                                                                           |
-| 4   | `business`, no `customer_vat_id`, or its prefix differs from the VIES prefix of `customer_country`                                                            | `needs_review` ("no usable VAT number"); never treated as a consumer                                                                                                    |
-| 5   | `business`, VIES `not_supported` or `invalid_format`, or `invalid`                                                                                            | `needs_review` ("VAT number not valid or not checkable"); level 1 takes no tax position                                                                                 |
-| 6   | `business`, VIES `unavailable`, or not asked yet                                                                                                              | `not_checked`: no reverse-charge conclusion and no rate; the block says "not checked" and the time of the last try                                                      |
-| 7   | `business`, VIES `valid`, supplier country ≠ customer country (the supplier may be inside or outside the EU)                                                  | `reverse_charge`: the customer accounts for the VAT in its own State (Art. 44, 196); no rate charged by the supplier                                                    |
-| 8   | `consumer` (so `electronic_service`), supplier country = customer country                                                                                     | `domestic`: the customer country's standard rate                                                                                                                        |
-| 9   | `consumer`, countries differ, supplier **not** one of the 27, `small_supplier_threshold` ≠ `applies`                                                          | `taxed_in_customer_country`: the customer country's standard rate (Art. 58(1)(c); Art. 59c does not apply to a supplier outside the EU, so the threshold is irrelevant) |
-| 10  | `consumer`, countries differ, `small_supplier_threshold` = `does_not_apply`                                                                                   | `taxed_in_customer_country`: the customer country's standard rate (Art. 58(1)(c))                                                                                       |
-| 11  | `consumer`, countries differ, `applies`, and the supplier is one of the 27                                                                                    | `taxed_in_supplier_country`: the supplier country's standard rate (Art. 59c)                                                                                            |
-| 12  | `consumer`, countries differ, `applies`, supplier **not** one of the 27                                                                                       | `needs_review` (Art. 59c(1)(a) needs an EU supplier)                                                                                                                    |
-| 13  | `consumer`, countries differ, `unknown`                                                                                                                       | `needs_review` ("threshold not known"); when the supplier is one of the 27 the block lists both candidate rates as information                                          |
+| #   | Condition                                                                                                                                                              | Result                                                                                                                                                                  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | A required fact missing or malformed; `supply_kind` = `goods`; `customer_country` not one of the 27; `customer_territory` ≠ `mainland`; `single_establishment` = false | `needs_review` with a reason code (table §4 point 2: territories)                                                                                                       |
+| 2   | `supply_kind` ≠ `electronic_service` (either customer kind)                                                                                                            | `needs_review` ("outside level 1": Art. 45 for a consumer; for a business Art. 47-56 have exceptions and a reduced rate may apply, C1 #278 7450310421)                  |
+| 3   | `business`, supplier country = customer country                                                                                                                        | `domestic`: the customer country's standard rate (Art. 44); VIES is not asked                                                                                           |
+| 4   | `business`, no `customer_vat_id`, or its prefix differs from the VIES prefix of `customer_country`                                                                     | `needs_review` ("no usable VAT number"); never treated as a consumer                                                                                                    |
+| 5   | `business`, VIES `not_supported` or `invalid_format`, or `invalid`                                                                                                     | `needs_review` ("VAT number not valid or not checkable"); level 1 takes no tax position                                                                                 |
+| 6   | `business`, VIES `unavailable`, or not asked yet                                                                                                                       | `not_checked`: no reverse-charge conclusion and no rate; the block says "not checked" and the time of the last try                                                      |
+| 7   | `business`, VIES `valid`, supplier country ≠ customer country (the supplier may be inside or outside the EU)                                                           | `reverse_charge`: the customer accounts for the VAT in its own State (Art. 44, 196); no rate charged by the supplier                                                    |
+| 8   | `consumer` (so `electronic_service`), supplier country = customer country                                                                                              | `domestic`: the customer country's standard rate                                                                                                                        |
+| 9   | `consumer`, countries differ, supplier **not** one of the 27, `small_supplier_threshold` ≠ `applies`                                                                   | `taxed_in_customer_country`: the customer country's standard rate (Art. 58(1)(c); Art. 59c does not apply to a supplier outside the EU, so the threshold is irrelevant) |
+| 10  | `consumer`, countries differ, `small_supplier_threshold` = `does_not_apply`                                                                                            | `taxed_in_customer_country`: the customer country's standard rate (Art. 58(1)(c))                                                                                       |
+| 11  | `consumer`, countries differ, `applies`, and the supplier is one of the 27                                                                                             | `taxed_in_supplier_country`: the supplier country's standard rate (Art. 59c)                                                                                            |
+| 12  | `consumer`, countries differ, `applies`, supplier **not** one of the 27                                                                                                | `needs_review` (Art. 59c(1)(a) needs an EU supplier)                                                                                                                    |
+| 13  | `consumer`, countries differ, `unknown` (the supplier is one of the 27, because a supplier outside them was taken by row 9)                                            | `needs_review` ("threshold not known"); when the supplier is one of the 27 the block lists both candidate rates as information                                          |
 
 Rates come from the dated table (§5) as exact decimals and are held as rationals
 (`packages/money`). The browser never computes a percentage; the web shows the server's strings.
@@ -97,7 +97,7 @@ never becomes valid or invalid; a `valid` is reused for 24 hours; each check is 
   number is added (the field is nullable in the block already). The change and its tests belong to the
   ADR of §8, 8.
 - **Where checks are stored.** `taxid` stores checks in `party_tax_ids` keyed by `party_id` (the tax
-  archive of LEV-005a). A payload VAT number belongs to no party, so level 1 stores its checks in its
+  archive of LEV-005a). A VAT number in the propose body belongs to no party, so level 1 stores its checks in its
   own table keyed by the action (§6), not in the tax archive. §8, 7.
 - **The archive plan.** ADR-001 §11.3 moves `taxid`, `core` and `knowledge/` to `archive/`, outside
   the workspace (LEV-005, not done). The ADR of §8, 8 must say that this changes for VIES, or the
@@ -106,8 +106,15 @@ never becomes valid or invalid; a `valid` is reused for 24 hours; each check is 
 - A VIES call is **outbound** and goes through the worker with the SSRF and timeout rules of the other
   adapters; the receipt route never calls VIES, it reads the stored result.
 - The customer's VAT number, and the name and address VIES returns, are personal data when the
-  customer is a sole trader. They sit in the new table, so they are in the erasure classes of
-  `docs/lev-010/spec-erasure.md` §3 (the PR that adds the table adds its row).
+  customer is a sole trader. The number is in the **snapshot** (the `vat` object is part of what the
+  approval is bound to), so ADR-010's redaction of snapshot content covers it; the name and address
+  VIES returns sit in the new check table, which is added to the erasure classes of
+  `docs/lev-010/spec-erasure.md` §3 by the PR that adds the table (C1).
+- **Stored rows and settlement** (C1, #809): `receipt.vat` is `null` when the action has no `vat` facts;
+  the VIES call is a separate worker job queued **in the same transaction as the settlement**
+  (hard rule 3) and, being a read, may be retried for up to 48 hours. A later version of the block
+  uses the **same `asOf`** as the first (the settlement time), so a re-version changes the VIES answer
+  and nothing else.
 
 ## 5. The rates table in the product
 
@@ -123,7 +130,7 @@ Rules:
    the answer; rows are append-only, and the receipt reads the highest version and its number. A
    newer table never rewrites an old version.
 2. **Stale table.** A snapshot is used only if its retrieval date is at most **120 days** before the
-   settlement (a proposal, §8, 6); otherwise `needs_review` ("rates table too old") and an alert for
+   settlement (§8, point 6); otherwise `needs_review` ("rates table too old") and an alert for
    the operator. The date of the TEDB entry says what the Member State reported, not when we
    fetched it.
 3. A newer snapshot is a new file and a new id; a rate change is a reviewed PR with Codex's re-check
@@ -143,7 +150,7 @@ Founder, #278 7446024805 (a)(1): a pure core outside the database. Proposed spli
 - **C1:** the migration (tables `vat_checks` keyed by action and `vat_info_blocks` with a version per
   action, both append-only, RLS, same-org check, two-tenant test), the db functions, the worker step
   that calls VIES and stores the block, and the receipt builder field.
-- **C3:** the contract and OpenAPI of `vat` (payload) and `receipt.vat` (additive), api-spec text.
+- **C3:** the contract and OpenAPI of `vat` (top level of the propose body) and `receipt.vat` (additive), api-spec text.
 - **C2:** the web block on the receipt page ("Not an invoice") after the contract merges.
 
 ## 7. Tests (written first; two tenants, two sites)
@@ -188,9 +195,13 @@ C1 answered on #809 (#278 7450310421); the answers are in the text above and lis
 8. **ADR: settled.** C1 writes it, expected number ADR-012 (009 = F6, 010 = redacted receipt,
    011 = the OAuth layer); the `taxid` change ("no requester") is C2's area: the ADR describes it
    and C2 writes the code.
-9. **National sources: settled (founder, "ok miền thuế").** Read-only access to the public tax pages of
+9. **National sources: settled (founder, "ok miền thuế", relayed in #278 7447715295).** Read-only access to the public tax pages of
    BG, CY, CZ, EL, LT, LU, PT and SK; C2 lists the exact hostnames in one comment on #278 for the
    founder to approve once, and adds the domains to `knowledge/official-domains.yaml` in the next PR.
+
+10. **`other_service` between businesses: C2's choice on C1's lean (#809), open for the founder to
+    change.** Level 1 is always `needs_review` (row 2): Art. 47-56 have exceptions and a reduced rate may
+    apply. The alternative (give the general place of supply with a note, and no rate) can come later.
 
 ## 9. Delivery
 
