@@ -13,7 +13,10 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
-export NODE_OPTIONS=--max-old-space-size=4096
+# The heap of each process; `pnpm lint` passes it on the command line (infra/test/ci-workflow.test.ts
+# reads it from the `lint` script of package.json), a direct call falls back to the same value.
+: "${NODE_OPTIONS:=--max-old-space-size=4096}"
+export NODE_OPTIONS
 ESLINT=./node_modules/.bin/eslint
 
 for dir in apps/* packages/*; do
