@@ -237,43 +237,45 @@ strings. Every other enum (status axes, `decision`, `outcome`, `evidence_level`,
 
 Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§0).
 
-| Method and path                                 | Kind    | Scope               | Status        | Owner · source                      |
-| ----------------------------------------------- | ------- | ------------------- | ------------- | ----------------------------------- |
-| `GET /health`                                   | none    | –                   | `implemented` | C2                                  |
-| `GET /v1/actions/{id}`                          | any     | `actions:read`      | `implemented` | C1 · lev-002 §2.3                   |
-| `GET /v1/actions/{id}/receipt`                  | any     | `receipts:read`     | `implemented` | C1 · lev-002 §2.4, §4               |
-| `POST /v1/actions/{id}/cancel`                  | any     | see §3.3            | `implemented` | C1 · lev-002 §2.5                   |
-| `POST /v1/approvals/{action_id}/decision`       | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                   |
-| `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)    |
-| `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)    |
-| `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)        |
-| `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)            |
-| `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)            |
-| `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)            |
-| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `implemented` | C1 · ADR-007 §2.4 (§4.7)            |
-| `GET /v1/budget`                                | any     | `actions:read`      | `implemented` | C3 · ADR-007 §2.7 (§4.4)            |
-| `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                 |
-| `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)            |
-| `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
-| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)            |
-| `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)             |
-| `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
-| `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
-| `POST /v1/policy/preview`                       | session | –                   | `planned`     | C1 · F5 §2, §5 (§4.5a, dashboard)   |
-| `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)   |
-| `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)           |
-| `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
-| `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
-| `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
-| `DELETE /v1/session`                            | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard) |
-| `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
-| `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
-| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
-| `GET /v1/connectors/accounts`                   | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)      |
-| `POST /v1/connectors/accounts`                  | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)      |
-| `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)      |
-| `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal) |
-| `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)           |
+| Method and path                                 | Kind    | Scope               | Status        | Owner · source                       |
+| ----------------------------------------------- | ------- | ------------------- | ------------- | ------------------------------------ |
+| `GET /health`                                   | none    | –                   | `implemented` | C2                                   |
+| `GET /v1/actions/{id}`                          | any     | `actions:read`      | `implemented` | C1 · lev-002 §2.3                    |
+| `GET /v1/actions/{id}/receipt`                  | any     | `receipts:read`     | `implemented` | C1 · lev-002 §2.4, §4                |
+| `POST /v1/actions/{id}/cancel`                  | any     | see §3.3            | `implemented` | C1 · lev-002 §2.5                    |
+| `POST /v1/approvals/{action_id}/decision`       | human   | `approvals:decide`  | `implemented` | C1 · lev-002 §2.6                    |
+| `POST /v1/workflows`                            | agent   | `workflows:write`   | `internal`    | C1 · lev-002 §2.1 (managed demo)     |
+| `POST /v1/actions` (managed `cms.publish_post`) | agent   | `actions:write`     | `internal`    | C1 · lev-002 §2.2 (managed demo)     |
+| `POST /v1/actions` (delegated, generic)         | agent   | `actions:write`     | `implemented` | C1 · ADR-006, ADR-007 (§4.1)         |
+| `GET /v1/actions`                               | any     | `actions:read`      | `planned`     | C1 · LEV-005 §3.2 (§4.8)             |
+| `POST /v1/actions/{id}/execution-token`         | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.3 (§4.2)             |
+| `POST /v1/actions/{id}/result`                  | agent   | `actions:write`     | `implemented` | C1 · ADR-007 §2.5 (§4.3)             |
+| `POST /v1/actions/{id}/resolution`              | human   | `approvals:decide`  | `implemented` | C1 · ADR-007 §2.4 (§4.7)             |
+| `GET /v1/budget`                                | any     | `actions:read`      | `implemented` | C3 · ADR-007 §2.7 (§4.4)             |
+| `GET /v1/policy`                                | any     | `actions:read`      | `implemented` | C1 · ADR-008 (§4.5)                  |
+| `POST /v1/policy/versions`                      | human   | `policies:write`    | `implemented` | C1 · ADR-008 §2.1 (§4.5)             |
+| `GET /v1/kill-switch`                           | any     | `actions:read`      | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
+| `POST /v1/kill-switch`                          | human   | `kill_switch:write` | `implemented` | C1 · ADR-008 §2.5 (§4.6)             |
+| `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
+| `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
+| `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
+| `POST /v1/policy/preview`                       | session | –                   | `planned`     | C1 · F5 §2, §5 (§4.5a, dashboard)    |
+| `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
+| `PUT /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
+| `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
+| `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
+| `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
+| `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `DELETE /v1/session`                            | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `GET /v1/connectors/accounts`                   | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `POST /v1/connectors/accounts`                  | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal)  |
+| `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
 
 Out of the beta and **not** in v1: generation routes (`/v1/workflows/{id}/generations`, LEV-004c),
 the credential store (LEV-007), billing (LEV-011) and everything tax-related.
@@ -631,12 +633,12 @@ it. It authenticates nothing by itself and selects no tenant.
 - A token that is not reported before `expires_at` puts execution in `UNKNOWN` (reason
   `token_expired`): the customer may have executed. Levyrail never guesses `FAILED`.
 
-| Status    | Code                                                                                                                                                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                                             |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `kill_switch_active`                                                                                                                                                            |
-| 404       | generic `not_found`: unknown action, another tenant's, another agent's                                                                                                                                                                     |
-| 409       | `token_already_issued` (other key); `action_not_executable` (not `AUTHORIZED`, expired, not `NOT_STARTED`, or a `managed` action; `detail` names the state); `hold_expired` (the hold expired) or `budget_blocked` (its budget is blocked) |
+| Status    | Code                                                                                                                                                                                                                                                                                                                       |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                                                                                                                             |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `kill_switch_active`                                                                                                                                                                                                                                            |
+| 404       | generic `not_found`: unknown action, another tenant's, another agent's                                                                                                                                                                                                                                                     |
+| 409       | `token_already_issued` (other key); `action_not_executable` (not `AUTHORIZED`, expired, not `NOT_STARTED`, or a `managed` action; `detail` names the state, or `wallet_limit_changed` for an x402 action whose wallet limit changed: §4.14); `hold_expired` (the hold expired) or `budget_blocked` (its budget is blocked) |
 
 ### 4.3 `POST /v1/actions/{id}/result` — report what happened
 
@@ -649,6 +651,7 @@ closed by a kill switch**, so the ledger stays right.
 | `outcome`            | enum   | `succeeded`, `failed` (states it was **not** applied) or `unknown`                                                    |
 | `external_action_id` | string | Optional, 1–255 printable ASCII characters, no space. Information only, never proof.                                  |
 | `cost`               | object | `{ "state": "unknown" }` (hold stays pending, never 0) or `{ "state": "reported", "items": [...] }`                   |
+| `x402`               | object | Optional; of an `x402.payment` action only (§4.14): what the agent paid. Another type with the block is `400`.        |
 
 A cost item (≤ 50): `provider_id` (`^[a-z0-9][a-z0-9._-]{0,62}$`), `provider_request_id` (1–255
 printable ASCII characters, no space, so it never needs normalising), `amount_micros` (canonical
@@ -980,23 +983,26 @@ no digit bound.
 Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All are in `PROBLEMS`
 (`packages/contracts/src/problem.ts`). A code cannot be renamed after it. A token request that cannot start is `409 budget_blocked` (the budget is blocked, as for a proposal) or `409 hold_expired` (the hold ran out).
 
-| Code                         | Status | Retryable | Meaning                                                                                                                |
-| ---------------------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `unknown_action_type` ◇      | 422    | no        | No adapter is registered for `type`.                                                                                   |
-| `invalid_payload`            | 422    | no        | The payload breaks the canonical rules or its adapter schema.                                                          |
-| `invalid_policy`             | 422    | no        | A policy document breaks ADR-008 §2.3.                                                                                 |
-| `budget_unavailable`         | 422    | no        | No budget for the estimate's currency.                                                                                 |
-| `budget_exceeded` ◇          | 409    | no        | The hold does not fit the budget.                                                                                      |
-| `budget_blocked` ◇           | 409    | no        | The budget is blocked (for example after an overage).                                                                  |
-| `execution_mode_not_allowed` | 403    | no        | A customer key asked for `managed`.                                                                                    |
-| `kill_switch_active` ◇       | 403    | no        | A kill switch applies; the problem has a `scope` member.                                                               |
-| `policy_changed`             | 409    | yes       | The org's policy changed while the action was being proposed; send the request again (LEV-012, A6.2).                  |
-| `kill_switch_busy`           | 503    | yes       | The kill switch was **not** changed (its lock did not come in time); send the request again. `Retry-After` when known. |
-| `token_already_issued` ◇     | 409    | no        | The action already has its one token.                                                                                  |
-| `result_already_reported` ◇  | 409    | no        | The action's one report exists.                                                                                        |
-| `action_not_executable`      | 409    | no        | Token requested in a state that does not allow it.                                                                     |
-| `hold_expired`               | 409    | no        | The budget hold of the action expired before the token was requested.                                                  |
-| `not_unknown`                | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
+| Code                             | Status | Retryable | Meaning                                                                                                                |
+| -------------------------------- | ------ | --------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `unknown_action_type` ◇          | 422    | no        | No adapter is registered for `type`.                                                                                   |
+| `invalid_payload`                | 422    | no        | The payload breaks the canonical rules or its adapter schema.                                                          |
+| `invalid_policy`                 | 422    | no        | A policy document breaks ADR-008 §2.3.                                                                                 |
+| `budget_unavailable`             | 422    | no        | No budget for the estimate's currency.                                                                                 |
+| `budget_exceeded` ◇              | 409    | no        | The hold does not fit the budget.                                                                                      |
+| `budget_blocked` ◇               | 409    | no        | The budget is blocked (for example after an overage).                                                                  |
+| `wallet_not_registered` ◇        | 409    | no        | An `x402.payment` for a wallet no person has set limits for (§4.14); nothing is written.                               |
+| `wallet_recipient_not_allowed` ◇ | 409    | no        | The `pay_to` is not on the wallet's list of recipients (§4.14); nothing is written.                                    |
+| `wallet_limit_exceeded` ◇        | 409    | no        | The payment breaks a limit of its wallet; the problem has `limit` and, for a day or month, `held` (§4.14).             |
+| `execution_mode_not_allowed`     | 403    | no        | A customer key asked for `managed`.                                                                                    |
+| `kill_switch_active` ◇           | 403    | no        | A kill switch applies; the problem has a `scope` member.                                                               |
+| `policy_changed`                 | 409    | yes       | The org's policy changed while the action was being proposed; send the request again (LEV-012, A6.2).                  |
+| `kill_switch_busy`               | 503    | yes       | The kill switch was **not** changed (its lock did not come in time); send the request again. `Retry-After` when known. |
+| `token_already_issued` ◇         | 409    | no        | The action already has its one token.                                                                                  |
+| `result_already_reported` ◇      | 409    | no        | The action's one report exists.                                                                                        |
+| `action_not_executable`          | 409    | no        | Token requested in a state that does not allow it.                                                                     |
+| `hold_expired`                   | 409    | no        | The budget hold of the action expired before the token was requested.                                                  |
+| `not_unknown`                    | 409    | no        | Resolution requested for an action that is not `UNKNOWN`.                                                              |
 
 ### 4.11 The `http.request` payload (public contract)
 
@@ -1060,6 +1066,92 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF, and is specified with the migration that stores it.
+
+### 4.14 x402 payments and wallet limits (`planned`)
+
+ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
+asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,
+and reports. **Levyrail holds no key and no funds, signs nothing and sends nothing**; the limit
+binds an agent that asks first, and a key used outside Levyrail is outside it. The mode is
+`delegated` only. Nothing here can make a receipt `VERIFIED`: the evidence level is `self_reported`
+and verification stays `NOT_CHECKED` (hard rule 6).
+
+**Atomic amounts.** An amount of a token in its smallest unit is a decimal string matching
+`^(0|[1-9][0-9]{0,77})$` (an unsigned 256-bit integer), never a JSON number. It is **not** a cost
+micro-amount: it is never added to a cost, never converted to a currency, and two atomic amounts
+compare only within one asset.
+
+**The payload** of `type: "x402.payment"` (`payload_schema` `levyrail.x402_payment.v1`; unknown
+fields are refused, `422 invalid_payload`): `wallet` (the paying address), `network` (CAIP-2; version 1:
+`eip155:8453` Base, and `eip155:84532` Base Sepolia for tests), `asset` (the token contract; version 1:
+USDC), `pay_to` (the receiving address), `amount` (atomic string, greater than zero), `resource` (the
+`https` URL paid for, which becomes the snapshot's `target`) and an optional `description` (at most
+200 characters, shown to an approver, never interpreted). Addresses are `0x` and 40 hex digits and
+are lower-cased by the server. A changed amount, recipient or resource is another snapshot and
+another approval (hard rule 4).
+
+**At propose** (after the policy decided, before any approval) the org's limits for the wallet are
+checked under a row lock, counting what pending proposals hold. A refusal writes nothing: no action,
+no hold, no event. It is a `409`, and never shows another wallet's or tenant's figure:
+
+- `wallet_not_registered`: no person has set limits for this wallet (default deny);
+- `wallet_recipient_not_allowed`: the wallet has a list of recipients and `pay_to` is not on it;
+- `wallet_limit_exceeded`: the problem has `limit` (`per_payment`, `per_day` or `per_month`) and, for
+  the last two, `held`: how much of that limit pending proposals hold, an atomic string. A day and a
+  month are UTC; an amount counts in the day and month of its hold and never moves.
+
+The limit is checked again at the approval and at the token, against the row as it is then: a
+recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
+action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
+issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
+caller gets (proposal: C1 confirms it on the route PR, a different answer changes this file first):
+
+- _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
+  `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
+  although the answer is a `409` (no rollback); a retry gets `action_not_executable` with the state
+  as it now is.
+- _At the approval_ (`POST /v1/approvals/{action_id}/decision`, §3.4): the decision of the person is
+  recorded and answered as usual (`201`, or `200` for a replay): a person did approve. In the same
+  transaction the system withdraws it, so the action leaves `PENDING → AUTHORIZED → INVALIDATED`
+  (the only way to `INVALIDATED` is from `AUTHORIZED`) and the hold is released. The body does not
+  show the status; a client reads the action again, and a dashboard shows `INVALIDATED`.
+- _On the receipt:_ the last authorization event is `AUTHORIZED → INVALIDATED`, actor `system`,
+  source `wallet_recheck`, reason `wallet_limit_changed`, and `x402.state` is `released`.
+
+**The report** (`POST /v1/actions/{id}/result`, §4.3) of an `x402.payment` action may carry
+`x402`: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for
+form only (CAIP-2 id, addresses, atomic string, `transaction` 1–255 printable ASCII characters)
+and stored as reported, even when it names an asset or a network Levyrail does not list;
+`transaction` is also the `external_action_id`. A report that differs from the approved snapshot is
+shown on the receipt (`mismatch`) and raises an anomaly alert (`x402_report_mismatch`).
+
+**The receipt** gains one additive field `x402` (§4.9): `null` for every other type, absent on a
+receipt that predates it (a client reads that as `null`). Otherwise: `wallet`, `network`, `asset`,
+`pay_to`, `resource`, `amount` (atomic string), `amount_display` (the same in the asset's decimals,
+exact, never rounded; made by the server from the closed list) and `asset_symbol`; `limit`: the
+three limits as they were at the hold (`max_per_payment`, `max_per_day`, `max_per_month`, each an
+atomic string or `null` for none) and `left_today`, `left_this_month` after this hold (`null`
+without such a limit), so a receipt does not change when a limit changes later; `counted_day` (the
+UTC day of the **hold**, not of the payment); `state` (`held`, `spent`, `released`); `reported` (the
+block above, addresses lower-case, or `null`); `mismatch` (names of reported fields that differ;
+empty when equal) and `note`, the fixed code `not_sent_by_levyrail` (an open set: a client shows
+one it does not know as "see the dashboard").
+
+**The limits** are two **session** routes of a person of the org (a key is `403 session_required`
+or `wrong_principal_kind`; a write needs the CSRF header, §6.1); an agent key can never raise its
+own limit.
+
+- `GET /v1/wallets/limits` → `200 { "data": [WalletLimit], "more" }`, at most 100 wallets. A
+  `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
+  (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
+  any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
+  strings) and `updated_at`.
+- `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
+  the three limits and `allowed_recipients`; every field required, `null` means no limit of that
+  kind): `201` when the wallet had no row, `200` when it replaced one; the body is the `WalletLimit`.
+  A recipient listed twice, an address that is not `0x` and 40 hex digits, a network or an asset
+  outside the closed list: `400 validation_failed`. A row is never deleted: a wallet is closed by
+  setting every limit to zero. Every change is kept in an append-only history.
 
 ## 5. Still open
 
