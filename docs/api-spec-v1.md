@@ -259,6 +259,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)             |
 | `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
+| `POST /v1/policy/preview`                       | session | –                   | `planned`     | C1 · F5 §2, §5 (§4.5a, dashboard)   |
+| `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)   |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)           |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
@@ -762,6 +764,26 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
   one included; the most restrictive effect wins whatever the order of the rules (`DENY` over
   `REQUIRE_APPROVAL` over `ALLOW`).
 
+### 4.5a `POST /v1/policy/preview` — what a draft would have decided (`planned`)
+
+A person, with a **session** of the dashboard (CSRF as for every write of the dashboard, §6.1), asks what a **draft** policy would have decided
+for the org's own actions of the last 7 or 30 days (docs/debut/f5-sandbox-replay-spec.md §2, §5).
+It is a read: no `Idempotency-Key` (§1.6), nothing written to tenant tables or events, one
+read-only transaction. A key is `403 session_required`.
+
+Request, closed: `{ "document": PolicyDocument, "period_days": 7 | 30 }`. The document is checked
+exactly as a publish checks it (§4.5), before anything is read: a bad draft is `422 invalid_policy`.
+
+`200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
+Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
+the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
+action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Newest
+first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
+above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
+number the active policy did, so it may be negative. The replay evaluates each action as of its own
+`created_at`; a difference of a few milliseconds at the edge of a time window is possible and is
+stated on the screen.
+
 ### 4.6 Kill switch
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
@@ -1006,6 +1028,35 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `customer_estimate`. A refusal is `422 invalid_payload` with a closed `code`: `unknown_field`,
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
+
+### 4.12 `GET /v1/report` — the month, counted by the database (`planned`)
+
+`GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
+returns one calendar month in UTC, counted by the database in **one snapshot**: the page adds
+nothing (docs/debut/f3-whitelabel-report-spec.md §2, §4). The query is closed: `month` only, and a
+month that is not `YYYY-MM` is `400 validation_failed`.
+
+`200`: `month`, `generated_at`, then:
+
+- `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
+  `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
+  `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
+- `cost`: one element per currency, `metered_micros`, `reconciled_micros` (integer strings) and
+  `pending_actions` (a count). **The cost belongs to the month of the action, not of the entry**, so
+  the total matches the rows and the receipts. A figure that is still unknown is a **count**, never
+  the amount `0` (hard rule 7).
+- `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
+- `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
+  (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
+  (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
+  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
+  `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
+"currency" } | null }`, where `amount` is `null` exactly when the state is `pending` or
+  `not_applicable`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
+  personal data).
+
+The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
+session route, with CSRF, and is specified with the migration that stores it.
 
 ## 5. Still open
 

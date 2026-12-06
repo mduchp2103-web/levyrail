@@ -88,8 +88,10 @@ describe("the routes of the app, every dependency wired", () => {
       [
         "createApiKey",
         "endSession",
+        "getMonthlyReport",
         "getSession",
         "listApiKeys",
+        "previewPolicy",
         "requestMagicLink",
         "revokeApiKey",
         "setActionPublication",
