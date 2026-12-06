@@ -174,6 +174,12 @@ describe("the type table (spec §3)", () => {
       expect(m.fields.map((f) => f.label)).toEqual(["Action", "Agent", "Estimate", "Expires"]);
     }
   });
+  it("a message with buttons says the chat limit checks the declared estimate only (D1)", () => {
+    expect(values(buildApprovalMessage(base({})))).toContain("checks the declared estimate only");
+    expect(values(buildApprovalMessage(base({ actionType: "notion.update_page" })))).not.toContain(
+      "checks the declared estimate only",
+    );
+  });
   it("an ended message has no buttons and says how it ended", () => {
     const m = buildApprovalMessage(base({ ended: "invalidated" }));
     expect(m.buttons).toBe(false);

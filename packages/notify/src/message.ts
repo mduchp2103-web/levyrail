@@ -163,6 +163,10 @@ export function buildApprovalMessage(input: ApprovalMessageInput): ApprovalMessa
       code: false,
     },
     ...(decisive ?? []),
+    // founder, 6/12 (D1): a limit set on chat approval checks the DECLARED estimate, nothing else
+    ...(decisive !== null && input.ended === undefined
+      ? [{ label: "Chat limit", value: "checks the declared estimate only", code: false }]
+      : []),
   ];
   const summary = input.summary === null ? null : cleanText(input.summary, SUMMARY_MAX) || null;
   return {

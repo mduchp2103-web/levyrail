@@ -447,7 +447,11 @@ importers:
 
   packages/money: {}
 
-  packages/notify: {}
+  packages/notify:
+    dependencies:
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../money
 
   packages/quote-service:
     dependencies:
