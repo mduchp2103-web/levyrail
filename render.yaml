@@ -128,7 +128,7 @@ services:
     schedule: "0 0 31 2 *"
     dockerfilePath: ./infra/docker/tools.Dockerfile
     dockerContext: .
-    dockerCommand: sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts && tsx infra/checks/roles-report.ts"
+    dockerCommand: sh infra/ops/release.sh
     autoDeployTrigger: "off"
     envVars:
       - key: LEVYRAIL_ENV
