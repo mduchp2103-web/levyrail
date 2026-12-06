@@ -112,6 +112,8 @@ const NAMED = {
   CostTotalV1: api.CostTotalV1,
   CostV1: api.CostV1,
   PolicyDocument: api.PolicyDocument,
+  X402Report: api.X402Report,
+  ReceiptX402: api.ReceiptX402,
 } as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
@@ -129,6 +131,8 @@ const REQUESTS = {
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   PublicationRequest: api.PublicationRequest,
+  SetWalletLimitRequest: api.SetWalletLimitRequest,
+  X402Report: api.X402Report,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -160,6 +164,9 @@ const RESPONSES = {
   CostLineV1: api.CostLineV1,
   CostTotalV1: api.CostTotalV1,
   CostV1: api.CostV1,
+  WalletLimit: api.WalletLimit,
+  WalletLimitList: api.WalletLimitList,
+  ReceiptX402: api.ReceiptX402,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -276,6 +283,16 @@ const PROBLEM: Json = {
     scope: {
       type: "string",
       description: "Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key`.",
+    },
+    limit: {
+      type: "string",
+      description:
+        "Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`.",
+    },
+    held: {
+      type: "string",
+      description:
+        "Of a `wallet_limit_exceeded` for `per_day` or `per_month`: how much of that limit pending proposals hold, atomic units of the asset, a decimal string.",
     },
   },
 };
@@ -607,7 +624,7 @@ const DEFS: readonly Def[] = [
       "403":
         "forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked",
       "409":
-        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked or policy_changed (the org's policy changed while proposing: send it again)",
+        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked, wallet_not_registered, wallet_recipient_not_allowed, wallet_limit_exceeded (an `x402.payment` only; `limit` names which limit, spec §4.14) or policy_changed (the org's policy changed while proposing: send it again)",
       "422": "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
@@ -770,6 +787,35 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     query: "ReportQuery",
     ok: [["200", "The report", "MonthlyReport"]],
+  },
+  {
+    method: "get",
+    path: "/v1/wallets/limits",
+    id: "listWalletLimits",
+    status: "planned",
+    summary:
+      "The org's x402 wallets: their limits and what is held and spent today and this month (session; spec §4.14)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The wallets", "WalletLimitList"]],
+  },
+  {
+    method: "put",
+    path: "/v1/wallets/limits",
+    id: "setWalletLimit",
+    status: "planned",
+    summary:
+      "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
+    credential: "session",
+    audience: "dashboard",
+    request: "SetWalletLimitRequest",
+    ok: [
+      ["201", "Created: the wallet had no row", "WalletLimit"],
+      ["200", "Replaced", "WalletLimit"],
+    ],
+    errors: {
+      "400": "validation_failed (a network or an asset outside the closed list is one)",
+    },
   },
   {
     method: "get",

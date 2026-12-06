@@ -91,10 +91,12 @@ describe("the routes of the app, every dependency wired", () => {
         "getMonthlyReport",
         "getSession",
         "listApiKeys",
+        "listWalletLimits",
         "previewPolicy",
         "requestMagicLink",
         "revokeApiKey",
         "setActionPublication",
+        "setWalletLimit",
         "verifyMagicLink",
       ].sort(),
     );

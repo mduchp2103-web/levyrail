@@ -184,6 +184,23 @@ export const PROBLEMS = {
     retryable: false,
   },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
+  // x402 wallet limits (ADR-009 §2.7): refused at propose with the status of `budget_exceeded`;
+  // nothing is written and no other wallet's or tenant's figure is shown.
+  wallet_not_registered: {
+    status: 409,
+    title: "No person has set limits for this wallet",
+    retryable: false,
+  },
+  wallet_recipient_not_allowed: {
+    status: 409,
+    title: "The recipient is not on this wallet's list",
+    retryable: false,
+  },
+  wallet_limit_exceeded: {
+    status: 409,
+    title: "The payment does not fit this wallet's limit",
+    retryable: false,
+  },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 
@@ -204,9 +221,34 @@ export const Problem = z
     remediation: z.string().optional(),
     /** Of a `kill_switch_active` only: which switch applies (api-spec §4.6). */
     scope: z.enum(["global", "org", "api_key"]).optional(),
+    /** Of a `wallet_limit_exceeded` only: which limit the payment broke (ADR-009 §2.7). */
+    limit: z.enum(["per_payment", "per_day", "per_month"]).optional(),
+    /**
+     * Of a `wallet_limit_exceeded` for `per_day` or `per_month`: how much of that limit pending
+     * proposals hold, in atomic units of the asset (a decimal string, never a number).
+     */
+    held: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,77})$/)
+      .optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
+    if (p.limit !== undefined && p.code !== "wallet_limit_exceeded")
+      ctx.addIssue({
+        code: "custom",
+        path: ["limit"],
+        message: "limit is a member of a wallet_limit_exceeded only",
+      });
+    if (
+      p.held !== undefined &&
+      (p.code !== "wallet_limit_exceeded" || p.limit === "per_payment" || p.limit === undefined)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["held"],
+        message: "held is a member of a wallet_limit_exceeded for per_day or per_month only",
+      });
     if (p.scope !== undefined && p.code !== "kill_switch_active")
       ctx.addIssue({
         code: "custom",
@@ -235,6 +277,8 @@ export function problem(
     errors?: { path: string; message: string }[];
     remediation?: string;
     scope?: "global" | "org" | "api_key";
+    limit?: "per_payment" | "per_day" | "per_month";
+    held?: string;
   } = {},
 ): Problem {
   const def = PROBLEMS[code];
