@@ -178,7 +178,13 @@ export async function readMonthlyReport(
   );
   if (t === undefined) throw new Error("the report totals returned no row");
 
-  const money = rowsOf<{ currency: string; state: string; actions: number; parts: Parts }>(
+  const money = rowsOf<{
+    currency: string;
+    state: string;
+    actions: number;
+    parts: Parts;
+    currencies: number | string;
+  }>(
     await tx.execute(sql`
       WITH ${costed(m0, m1)}
       SELECT st.currency, st.state, count(*)::int AS actions,
@@ -193,8 +199,7 @@ export async function readMonthlyReport(
   );
   const byCurrency = new Map<string, { metered: bigint; reconciled: bigint; pending: number }>();
   for (const r of money) {
-    if (Number((r as unknown as { currencies: number }).currencies) > 1)
-      throw new Error("an action has costs in two currencies");
+    if (Number(r.currencies) > 1) throw new Error("an action has costs in two currencies");
     const c = byCurrency.get(r.currency) ?? { metered: 0n, reconciled: 0n, pending: 0 };
     if (r.state === "pending") c.pending = r.actions;
     else if (r.state === "metered") c.metered = micros(r.parts);
