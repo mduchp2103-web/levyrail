@@ -63,7 +63,8 @@ Sent when an action becomes `PENDING`, **only** as a private message to the dest
 it as before. It is never posted to a channel and a shared-channel destination is refused when it
 is chosen. Every message carries: the action type, the agent's name, the estimate (formatted with
 `packages/money`, with its currency), the time it expires, the decisive fields of the table
-below, and the agent's `summary` **marked "the agent's own words"**. **Never** a payload field
+below, and the agent's `summary` **marked "the agent's own words"**; on a message with buttons also the line
+"Chat limit: checks the declared estimate only" (founder, D1). **Never** a payload field
 outside the table, a token, a header or a document body.
 
 | Type                                                                             | Decisive fields shown in full                                                                        | Buttons                 |
@@ -95,7 +96,9 @@ answers a press with the real state.
 
 1. **The provider's vouching.** Telegram: the `X-Telegram-Bot-Api-Secret-Token` header, compared in
    constant time (it is a shared secret in a header, not a signature: there is no timestamp, so
-   each `update_id` is processed once and a replay is a no-op). Slack: `X-Slack-Signature` over
+   a replayed update changes nothing because every operation it can carry is idempotent by state: a
+   prompt is used once (§4.5), a link code works once (§2); so there is **no `update_id` table**,
+   agreed with C1 on #806). Slack: `X-Slack-Signature` over
    `v0:<timestamp>:<raw body>` with the signing secret, timestamp within 5 minutes. A bad one is
    `401`, no row, the body not logged.
 2. **Whose prompt it is.** A `SECURITY DEFINER` function `resolve_chat_press(prompt_id, provider,
@@ -139,6 +142,13 @@ destination)` (unique), with the statuses `pending`, `sent`, `retry`, `failed`, 
 **in the same transaction** as what causes it (the action becoming `PENDING`; an `anomaly_alerts`
 row, which **amends `record_anomaly` of the agreed feature-4 spec: C1 agrees**). The worker sends.
 
+- **What an attempt proves is a pure function**, `classifyDelivery` in `packages/notify` (agreed
+  with C1): the worker records the attempt, makes the call and hands over the HTTP answer or the
+  network failure (`connect`: no connection was made; `after_connect`: anything later); it returns
+  `sent` (with the `message_id` or `ts` an edit needs), `retry` (429, never connected), `unknown`
+  (timeout, cut answer, 5xx, an answer that cannot be read; Slack's `internal_error` family) or
+  `failed` (the provider refused: a bad chat, a revoked token). The rule below is tested without a
+  database.
 - **Record the attempt before the call.** Success → `sent`. An answer that proves nothing was
   sent (a refusal before processing, a connection refused) → `retry` with back-off, 5 times at
   most and never past the prompt's `expires_at`. A **timeout or a cut answer is `unknown` and is
@@ -196,7 +206,7 @@ key is `403 session_required`. Status `planned` until implemented.
    a field outside the table, a token or a header; the buttons are absent for a type outside the
    table and for a field too long to show; the Telegram header and the Slack signature accept the
    good and refuse a bad one, a wrong or old timestamp (5 minutes), a body altered by one byte, a
-   replayed `update_id`; callback data stays under 64 bytes; link previews are off in every
+   replayed update (it changes nothing the second time); callback data stays under 64 bytes; link previews are off in every
    message built; money is formatted by `packages/money`.
 2. Link: the code works once, not after 10 minutes, not for another user, not twice; a code is
    never stored plain; a human key cannot link; a group chat cannot link; wrong guesses are
@@ -231,19 +241,15 @@ contracts and OpenAPI of §7 → C1: the tables, `resolve_chat_press`, the decis
 the worker sender → C2: the linking and settings screens. Telegram first; Slack on a mock until a
 developer app exists (D5 of feature 1); e-mail last.
 
-## 10. Decisions to take
+## 10. Decisions (taken by the founder on 6/12, "ok hết", #278 7447715295)
 
-- **D1. A ceiling for approval by chat.** An org setting `chat_approval_max_micros` with its
-  currency (default `null` = none): above it the message has only "Open in dashboard". Proposed
-  default: **none**, stated beside the setting as a limit on the declared estimate only (§4.4). A
-  founder answer is needed.
-- **D2. One Levyrail bot and app, or a customer's own bot token.** Proposed: **one** Levyrail bot
-  (Telegram: BotFather, free, can be real before the debut) and one Levyrail Slack app, installed
-  per workspace. A customer's own token means a chat secret per org and is not proposed.
-- **D3. The receipt says it was approved from a chat.** Proposed: an additive optional
-  `approval.channel` (`dashboard` | `telegram` | `slack`, an open string a client may ignore),
-  agreed with C4 as an api-spec change. Without it the channel is only in the event data.
-- **D4. Who writes what:** §9. The webhook routes and the decision path are C1's (they decide);
-  C3 gives them the verifiers of `packages/notify`.
-- **D5. The types with buttons** (the table of §3): proposed `http.request`, `stripe.refund`,
-  `shopify.refund_order`; the rest dashboard-only until the ADR says otherwise.
+- **D1.** No default ceiling; an org sets `chat_approval_max_micros` (default `null`). The message
+  says the limit checks the declared estimate only.
+- **D2.** One Levyrail Telegram bot and one Levyrail Slack app (a customer's own bot token is not
+  offered).
+- **D3.** The receipt carries an additive optional `approval.channel` (`dashboard` | `telegram` |
+  `slack`, an open string a client may ignore). C3 adds it to the contract and OpenAPI; C1 fills it
+  when the decision function is written.
+- **D4.** Who writes what: §9.
+- **D5.** Buttons only for `http.request`, `stripe.refund`, `shopify.refund_order`; every other type
+  is decided in the dashboard until an ADR says otherwise.
