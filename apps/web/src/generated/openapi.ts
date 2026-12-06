@@ -769,6 +769,7 @@ export interface components {
             };
             /** Format: date-time */
             expires_at: string;
+            vat?: components["schemas"]["VatFacts"];
         };
         ExecutionTokenRequest: {
             ttl_seconds?: number;
@@ -881,6 +882,22 @@ export interface components {
         };
         PublicationRequest: {
             public: boolean;
+        };
+        VatFacts: {
+            /** @enum {string} */
+            supply_kind: "electronic_service" | "other_service" | "goods";
+            supplier_country: string;
+            customer_country: string;
+            /** @enum {string} */
+            customer_territory: "mainland" | "special_territory" | "unknown";
+            single_establishment: boolean;
+            /** @enum {string} */
+            customer_kind: "business" | "consumer";
+            customer_vat_id?: string;
+            /** @enum {string} */
+            small_supplier_threshold?: "applies" | "does_not_apply" | "unknown";
+            net_amount?: string;
+            currency?: string;
         };
         CreateConnectorAccountRequest: {
             /** @enum {string} */
@@ -1375,6 +1392,7 @@ export interface components {
                 })[];
             };
             cost: components["schemas"]["CostV1"];
+            vat?: components["schemas"]["ReceiptVat"] | null;
             events: {
                 seq: number;
                 /** @enum {string} */
@@ -1631,6 +1649,40 @@ export interface components {
             currency: string;
             lines: components["schemas"]["CostLineV1"][];
             total: components["schemas"]["CostTotalV1"];
+        };
+        VatInfo: {
+            version: number;
+            /** @enum {string} */
+            outcome: "domestic" | "reverse_charge" | "taxed_in_customer_country" | "taxed_in_supplier_country" | "not_checked" | "needs_review";
+            reason: string | null;
+            rule_row: number;
+            taxed_in: string | null;
+            rate: string | null;
+            candidate_rates: {
+                country: string;
+                rate: string;
+            }[] | null;
+            net_amount: string | null;
+            currency: string | null;
+            tax_exact: string | null;
+            tax_display: string | null;
+            vies: {
+                result: string;
+                /** Format: date-time */
+                checked_at: string;
+                consultation_number: string | null;
+            } | null;
+            rates_table: {
+                snapshot_id: string;
+                date: string;
+            };
+            /** Format: date-time */
+            as_of: string;
+            note: string;
+        };
+        ReceiptVat: components["schemas"]["VatInfo"] | {
+            /** @constant */
+            status: "pending";
         };
         PolicyDocumentRead: {
             /** @constant */
