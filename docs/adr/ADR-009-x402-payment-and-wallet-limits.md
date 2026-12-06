@@ -10,6 +10,9 @@
 - Amends: ADR-006 (one more registered type), ADR-007 §2.3 (a typed block on the result report),
   the receipt (one additive block), `docs/api-spec-v1.md` (new routes and three Problem codes;
   public shapes belong to C3)
+- Also amends: `docs/debut/f4-anomaly-kill-switch-spec.md` (one more alert rule,
+  `x402_report_mismatch`: alert only, it never turns a switch on by itself) and the spec of this
+  feature §4 and §7 (the re-check of §2.4a and its tests)
 - Read with: ADR-004a (the cost budget, which this does **not** use), ADR-008 (kill switch)
 
 ## 1. Context
@@ -77,8 +80,10 @@ test. The wallet key everywhere is (`org_id`, `network`, `asset`, `wallet`).
    `max_per_month` (`AtomicAmount`, each nullable = no limit of that kind),
    `allowed_recipients` (`text[]`, null = any; at most 100 addresses), `updated_at`,
    `updated_by_user_id`. Writer: `set_wallet_limit(...)`, as **a user of exactly the session's
-   org**; an agent key has no user and is refused. A row is never deleted: a wallet is closed by
-   setting every limit to zero.
+   org**; an agent key has no user and is refused. It lower-cases the wallet and every recipient
+   as the adapter does, and refuses a duplicate recipient and anything that is not `0x` and 40 hex
+   digits. A row is never deleted: a wallet is closed by setting every limit to zero (§2.4a makes
+   that stop proposals already held).
 2. **`wallet_limit_events`**: append-only, one row per call of `set_wallet_limit` with the old
    and new values, in the same transaction.
 3. **`wallet_spend`**: append-only, one row per `x402.payment` action that passed the check:
@@ -105,6 +110,22 @@ A refusal raises, so the whole propose transaction rolls back: no action, no eve
 `budget_exceeded` today). The row lock makes two proposals that fit only once take turns; the test
 also runs under `REPEATABLE READ`. A policy `DENY` never reaches this function.
 
+### 2.4a The limit is checked again at approval and at the token
+
+The check at propose alone would let a proposal held earlier be approved and paid after a person
+lowered the limit, removed its recipient or closed the wallet. So `wallet_recheck(action)` runs
+inside the transaction of **the approval decision** and of **the token issue**, under the same
+`FOR UPDATE` lock on the limit row, against the **current** row:
+
+- `pay_to` is no longer allowed, or `amount > max_per_payment`, or every limit of the row is zero
+  → the step is refused, the action becomes `INVALIDATED` with the closed reason
+  `wallet_limit_changed`, and the hold gets `RELEASED`, all in that transaction.
+- The day and month totals are not compared again: this amount is already counted in them.
+
+Stated limit: once a token is issued the agent may pay; a limit lowered after that moment cannot
+recall it. The kill switch does not either, for the same reason. Token lifetimes are short
+(ADR-007).
+
 ### 2.5 When a hold ends
 
 One function, `wallet_settle(action_id, outcome)`, called in the same transaction by each path that
@@ -124,13 +145,21 @@ only.
 ### 2.6 The report
 
 `POST …/result` accepts, for this type only, an optional typed block `x402`:
-`{ network, asset, payer, pay_to, amount, transaction }`, validated like the payload;
-`transaction` is also the `external_action_id`. It is stored as reported.
+`{ network, asset, payer, pay_to, amount, transaction }`, validated for form only (an address, a
+CAIP-2 id, an `AtomicAmount`): a report may name an asset or network outside the closed list, and
+it is stored as reported. `transaction` is also the `external_action_id`.
 
 - Fields that differ from the approved snapshot are listed on the receipt (`mismatch`).
-- `counted_amount` of the `SPENT` event is `max(approved amount, reported amount)`; it is never
-  lower than what was approved. A higher reported amount may put the day over its limit: that is
-  recorded, not refused (the payment already happened), and the next proposal is refused.
+- **Atomic amounts are comparable only within one asset.** When the reported `network`, `asset`
+  and `payer` equal the approved network, asset and wallet, `counted_amount` of the `SPENT` event
+  is `max(approved amount, reported amount)`: never lower than what was approved. A higher
+  reported amount may put the day over its limit: that is recorded, not refused (the payment
+  already happened), and the next proposal is refused.
+- When any of the three differs, the amounts are in different units or of different wallets:
+  `counted_amount` is the **approved amount**, never a `max` across them.
+- A report whose `pay_to`, `network`, `asset` or `payer` differs from the approved snapshot also
+  records an anomaly alert through the path of feature 4 (rule code `x402_report_mismatch`), in
+  the same transaction: money that went elsewhere is not only a list entry on a receipt.
 - A `succeeded` report without the block counts the approved amount.
 
 ### 2.7 The receipt and the read routes
@@ -141,6 +170,9 @@ The receipt gains one additive, nullable block `x402` (null for every other type
   and `asset_symbol` (from the closed list);
 - `limit`: the three limits and what was left of the day and month **after** this hold, from
   `limit_snapshot` (so a receipt does not change when a limit changes later);
+- `counted_day`: the UTC day this amount counts in, which is the day of the hold, not of the
+  payment (a payment held at 23:59 and paid the next day counts on the earlier day; the receipt
+  says so);
 - `state`: `held`, `spent` or `released`; `reported` (the block of §2.6 or null); `mismatch` (a
   list of field names, empty when equal);
 - `note`: the fixed code `not_sent_by_levyrail`.
