@@ -55,25 +55,31 @@ const needsRepair = (s: string): boolean => {
   return false;
 };
 
-/** An absolute https URL: no userinfo, no query, no fragment, at most 2 048 characters. */
-function httpsUrl(v: Json | undefined, path: string, code: HttpRequestErrorCode): URL {
-  if (typeof v !== "string" || v.length > 2048 || needsRepair(v)) return fail(code, path);
+/**
+ * An absolute https URL: no userinfo, no query, no fragment, at most 2 048 characters. Null when
+ * the text is not one; nothing is repaired. Shared by the adapters that name a URL.
+ */
+export function parseHttpsUrl(v: unknown): URL | null {
+  if (typeof v !== "string" || v.length > 2048 || needsRepair(v)) return null;
   // The parser accepts `https:x` and `https:///x` and invents a host: the authority must be written.
-  if (!/^https:\/\/[^/?]/i.test(v)) return fail(code, path);
+  if (!/^https:\/\/[^/?]/i.test(v)) return null;
   let u: URL;
   try {
     u = new URL(v);
   } catch {
-    return fail(code, path);
+    return null;
   }
-  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.hostname === "") {
-    return fail(code, path);
-  }
+  if (u.protocol !== "https:" || u.username !== "" || u.password !== "" || u.hostname === "")
+    return null;
   // No query string (spec §4, issue #298): a query is where API keys and signed tokens travel,
   // and this URL is hashed, shown to the approver and kept in append-only rows. A bare "?" is
   // refused too: the parser would drop it, and nothing is repaired.
-  if (v.includes("?")) return fail(code, path);
+  if (v.includes("?")) return null;
   return u;
+}
+
+function httpsUrl(v: Json | undefined, path: string, code: HttpRequestErrorCode): URL {
+  return parseHttpsUrl(v) ?? fail(code, path);
 }
 
 /** A host Levyrail may read anonymously: a DNS name with a dot; no IP literal, no localhost. */
