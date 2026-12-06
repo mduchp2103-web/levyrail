@@ -50,6 +50,8 @@ class _ProblemOptional(TypedDict, total=False):
     remediation: str
     errors: list[ProblemErrors]
     scope: str
+    limit: str
+    held: str
 
 class Problem(_ProblemRequired, _ProblemOptional):
     pass
@@ -99,6 +101,7 @@ class _ReportResultRequestRequired(TypedDict):
 
 class _ReportResultRequestOptional(TypedDict, total=False):
     external_action_id: str
+    x402: X402Report
 
 class ReportResultRequest(_ReportResultRequestRequired, _ReportResultRequestOptional):
     pass
@@ -199,6 +202,14 @@ class _VatFactsOptional(TypedDict, total=False):
 
 class VatFacts(_VatFactsRequired, _VatFactsOptional):
     pass
+
+class X402Report(TypedDict):
+    network: str
+    asset: str
+    payer: str
+    pay_to: str
+    amount: str
+    transaction: str
 
 class ProposeGenericActionResponsePolicy(TypedDict):
     version: int | None
@@ -610,6 +621,7 @@ class _ActionReceiptV1Required(TypedDict):
 
 class _ActionReceiptV1Optional(TypedDict, total=False):
     vat: ReceiptVat | None
+    x402: ReceiptX402 | None
 
 class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
     pass
@@ -764,6 +776,37 @@ class ReceiptVatOption1(TypedDict):
     status: Literal["pending"]
 
 ReceiptVat = VatInfo | ReceiptVatOption1
+
+class ReceiptX402Limit(TypedDict):
+    max_per_payment: str | None
+    max_per_day: str | None
+    max_per_month: str | None
+    left_today: str | None
+    left_this_month: str | None
+
+class ReceiptX402ReportedOption0(TypedDict):
+    network: str
+    asset: str
+    payer: str
+    pay_to: str
+    amount: str
+    transaction: str
+
+class ReceiptX402(TypedDict):
+    wallet: str
+    network: str
+    asset: str
+    pay_to: str
+    resource: str
+    amount: str
+    amount_display: str
+    asset_symbol: str
+    limit: ReceiptX402Limit
+    counted_day: str
+    state: Literal["held", "spent", "released"]
+    reported: ReceiptX402ReportedOption0 | None
+    mismatch: list[str]
+    note: str
 
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str

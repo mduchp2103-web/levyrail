@@ -82,6 +82,9 @@
         "credential_refused",
         "connector_exists",
         "provider_unavailable",
+        "wallet_not_registered",
+        "wallet_recipient_not_allowed",
+        "wallet_limit_exceeded",
         "internal"
       ]
     },
@@ -110,6 +113,14 @@
     "scope": {
       "type": "string",
       "enum": ["global", "org", "api_key"]
+    },
+    "limit": {
+      "type": "string",
+      "enum": ["per_payment", "per_day", "per_month"]
+    },
+    "held": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,77})$"
     }
   },
   "required": ["type", "title", "status", "code", "retryable"],

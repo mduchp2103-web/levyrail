@@ -12,3 +12,4 @@ export * from "./connectors.js";
 export * from "./report.js";
 export * from "./policy-preview.js";
 export * from "./vat.js";
+export * from "./x402.js";
