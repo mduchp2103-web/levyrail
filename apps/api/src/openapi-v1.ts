@@ -133,6 +133,7 @@ const REQUESTS = {
   PublicationRequest: api.PublicationRequest,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
   X402Report: api.X402Report,
+  CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -155,6 +156,8 @@ const RESPONSES = {
   SessionResponse: api.SessionResponse,
   ListApiKeysResponse: api.ListApiKeysResponse,
   CreateApiKeyResponse: api.CreateApiKeyResponse,
+  ConnectorAccount: api.ConnectorAccount,
+  ConnectorAccountList: api.ConnectorAccountList,
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
@@ -390,10 +393,15 @@ const expectedSession = {
     "The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one.",
   schema: { type: "string" },
 };
-const pathParam = (name: string, schema: Json = { type: "string", format: "uuid" }) => ({
+const pathParam = (
+  name: string,
+  schema: Json = { type: "string", format: "uuid" },
+  description?: string,
+) => ({
   name,
   in: "path",
   required: true,
+  ...(description === undefined ? {} : { description }),
   schema,
 });
 
@@ -563,6 +571,7 @@ const operation = (d: Def): Json => {
 };
 
 const ACTION_ID = pathParam("id");
+const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -987,6 +996,48 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [ACTION_ID],
     ok: [["200", "The key, revoked", "ApiKeyV1"]],
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/accounts",
+    id: "listConnectorAccounts",
+    status: "planned",
+    summary:
+      "The org's connector accounts, live and revoked, newest first, never a secret (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The accounts", "ConnectorAccountList"]],
+  },
+  {
+    method: "post",
+    path: "/v1/connectors/accounts",
+    id: "createConnectorAccount",
+    status: "planned",
+    summary:
+      "Check a pasted read-only key, seal it and store the account; the secret is in no answer (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateConnectorAccountRequest",
+    ok: [["201", "The account", "ConnectorAccount"]],
+    errors: {
+      "409": "connector_exists (the org already has a live account of this provider: revoke first)",
+      "422":
+        "credential_can_write (a secret key, a write scope, or no confirmation) or credential_refused (the provider answered 401 or 403)",
+      "429": "rate_limited (ten per org per hour)",
+      "503": "provider_unavailable (nothing was stored; try again)",
+    },
+  },
+  {
+    method: "delete",
+    path: "/v1/connectors/accounts/{id}",
+    id: "revokeConnectorAccount",
+    status: "planned",
+    summary:
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    params: [CONNECTOR_ACCOUNT_ID],
+    ok: [["200", "The account, revoked", "ConnectorAccount"]],
   },
   {
     method: "post",
