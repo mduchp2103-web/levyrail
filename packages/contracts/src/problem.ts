@@ -184,6 +184,23 @@ export const PROBLEMS = {
     retryable: false,
   },
   cms_unavailable: { status: 502, title: "The CMS could not be read", retryable: true },
+  // Connector accounts (docs/api-spec-v1.md §6.6a; docs/debut/f1-connectors-spec.md §5b).
+  credential_can_write: {
+    status: 422,
+    title: "The key can write, or was not confirmed as read-only",
+    retryable: false,
+  },
+  credential_refused: { status: 422, title: "The provider refused the key", retryable: false },
+  connector_exists: {
+    status: 409,
+    title: "The organization already has a live account of this provider",
+    retryable: false,
+  },
+  provider_unavailable: {
+    status: 503,
+    title: "The provider did not answer the check",
+    retryable: true,
+  },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 
