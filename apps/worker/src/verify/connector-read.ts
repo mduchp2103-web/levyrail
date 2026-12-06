@@ -156,7 +156,10 @@ async function read(
         r.error === "timeout" ||
         r.error === "transport" ||
         (r.error === "http_error" && r.status >= 500);
-      throw new Unavailable(down ? "provider_unavailable" : "read_failed");
+      if (down) throw new Unavailable("provider_unavailable");
+      // The provider refused the key (revoked or rotated there): what a person can fix is the credential.
+      const refused = r.error === "http_error" && (r.status === 401 || r.status === 403);
+      throw new Unavailable(refused ? "no_credential" : "read_failed");
     }
     try {
       return { status: "ok", body: JSON.parse(r.body.toString("utf8")) as Json };
