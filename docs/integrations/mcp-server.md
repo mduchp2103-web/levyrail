@@ -8,7 +8,9 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
 
 ## Scope
 
-- **Transport:** stdio only (the MCP client starts the process). No HTTP listener, no port.
+- **Transport:** stdio (the MCP client starts the process; `src/main.ts`) and, for agents that
+  have no Node or no terminal, the **HTTP entry** below (`src/http-main.ts`). The stdio process
+  opens no port.
 - **Configuration:** environment variables only. `LEVYRAIL_API_URL` (https, or http to localhost,
   checked like the SDK's `baseUrl`) and `LEVYRAIL_API_KEY` (an **agent** key). A missing or invalid
   value stops the process at start with a message that never contains the key.
@@ -18,6 +20,40 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
   result report, the kill switch, policy and usage. An agent that can propose and read must not be
   able to approve itself. They are in the SDK and the API; the MCP server does not claim to cover
   them. Resources, prompts and other MCP features are not offered.
+
+## The HTTP entry (remote MCP, header version)
+
+For a no-code user the agent is given a **URL and a header** instead of an install
+(`docs/debut/install-spec.md` §3.0). The same three tools, over the MCP "streamable HTTP"
+transport, **stateless**: a `POST` carries one JSON-RPC message and the answer is one JSON reply.
+
+- **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
+  answers `200 ok` for the host's health check. Every other path or method is `404`/`405`
+  (`GET /mcp` is `405`: there is no event stream and no session to resume).
+- **The key travels in `Authorization: Bearer <agent key>`** and nowhere else (not a query string,
+  not a body field). The entry **forwards** it to `LEVYRAIL_API_URL`: it never verifies, stores or
+  logs the key, and the API decides whether it is valid, its tenant and its scopes. A request with no
+  such header is `401` (there is nothing to forward); a key the API refuses reaches the agent as the
+  API's own error in the tool result, unchanged.
+- **No state between requests.** Every request builds its own SDK client and its own server from its
+  own key and drops them when it ends: request A then request B in one process never share a client,
+  a key or an idempotency record. No `Mcp-Session-Id` is issued.
+- **`Origin`.** A browser page cannot be allowed to drive a visitor's agent key through DNS
+  rebinding: a request with an `Origin` header is refused (`403`) unless that origin is listed in
+  `LEVYRAIL_MCP_ALLOWED_ORIGINS` (comma-separated, exact match). Agents and command-line clients
+  send none and are not affected. The default list is empty.
+- **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
+  3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty). **No key is configured here**: this entry
+  holds none.
+- **The tools are the same three and there is no approval tool.** Errors and results never contain
+  the key (the redaction of the tools applies, and a transport error names no value).
+- The API's own rate limits and quotas apply to the key, not to this entry.
+
+Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
+two keys in one process see only their own data; the key appears in no response or captured output; a
+foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
+no `Authorization` is `401`; `tools/list` returns the same three tools and none that approves; one run of
+the real process (`test/http-process.test.ts`).
 
 ## The three tools
 
