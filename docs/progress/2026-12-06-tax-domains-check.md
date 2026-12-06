@@ -21,10 +21,10 @@ The founder approved the 19 hostnames on #278 (7460170348). I opened each one on
 | Host                                              | Result                                                                                   |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | financnisprava.gov.cz, mf.gov.cz, e-sbirka.gov.cz | 200 (CZ can now be read)                                                                 |
-| pfi.public.lu                                     | 200 (LU: the former aed.public.lu answers from here)                                     |
+| pfi.public.lu                                     | 200 (LU: the redirect target of aed.public.lu answers 200)                               |
 | mof.gov.cy                                        | 301 to `https://www.gov.cy/mof/`, the general government portal; not approved, not added |
 
-Consequence for F7: a plain request answered 200 for CZ, LU, PT and SK (the source module itself was not run).
+Consequence for F7: one plain `curl` per host (default client, home page only) answered 200 for CZ, LU, PT and SK (the source module itself was not run).
 BG, EL, LT and the CY tax site could not be read from this session; our servers may meet the same blocks, not tested
 from them. A country whose site refuses automated reads stays "second source = EU only" (TEDB) until a person adds
 the national source by hand. We do not work around a block. Open question for the founder: approve `www.gov.cy`

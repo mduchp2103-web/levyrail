@@ -36,7 +36,15 @@ KR: [law.go.kr, nts.go.kr]
 # answered 200: CZ (the three gov.cz hosts), LU, PT, SK. Not read: BG, EL, LT, CY (see that note).
 BG: [nra.bg]
 CY: [www.mof.gov.cy, mof.gov.cy, www.tax.gov.cy]
-CZ: [www.financnisprava.cz, www.mfcr.cz, www.e-sbirka.cz, financnisprava.gov.cz, mf.gov.cz, e-sbirka.gov.cz]
+CZ:
+  [
+    www.financnisprava.cz,
+    www.mfcr.cz,
+    www.e-sbirka.cz,
+    financnisprava.gov.cz,
+    mf.gov.cz,
+    e-sbirka.gov.cz,
+  ]
 EL: [www.aade.gr, www.gov.gr]
 LT: [www.vmi.lt, www.e-tar.lt]
 LU: [aed.public.lu, pfi.public.lu, guichet.public.lu, legilux.public.lu]
