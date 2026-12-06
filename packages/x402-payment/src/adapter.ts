@@ -70,7 +70,9 @@ export const x402PaymentAdapter: Adapter = {
       return fail("unknown_asset", "$.asset");
     const payTo = evmAddress(payload.pay_to);
     // The zero address is where tokens are burnt: never a recipient.
-    if (payTo === null || payTo === ZERO_ADDRESS) return fail("invalid_pay_to", "$.pay_to");
+    // Nor the paying wallet itself: a payment to oneself pays for nothing.
+    if (payTo === null || payTo === ZERO_ADDRESS || payTo === wallet)
+      return fail("invalid_pay_to", "$.pay_to");
     const amount = parseAtomicAmount(payload.amount);
     if (amount === null || amount === 0n) return fail("invalid_amount", "$.amount");
     const resource = parseHttpsUrl(payload.resource) ?? fail("invalid_resource", "$.resource");

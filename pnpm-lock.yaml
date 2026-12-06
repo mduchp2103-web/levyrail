@@ -580,6 +580,9 @@ importers:
       '@levyrail/actions-core':
         specifier: workspace:*
         version: link:../actions-core
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../assets
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../contracts

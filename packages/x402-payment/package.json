@@ -2,7 +2,7 @@
   "name": "@levyrail/x402-payment",
   "version": "0.0.0",
   "private": true,
-  "description": "The delegated action type x402.payment (ADR-009): its adapter, the AtomicAmount value type and the closed list of networks and assets. Pure: no network and no database code. Levyrail holds no wallet key and sends no payment.",
+  "description": "The delegated action type x402.payment (ADR-009): its adapter, the AtomicAmount value type and the closed list of networks and assets. No network and no database code; the assets come from the registry of @levyrail/assets. Levyrail holds no wallet key and sends no payment.",
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@levyrail/actions-core": "workspace:*",
+    "@levyrail/assets": "workspace:*",
     "@levyrail/contracts": "workspace:*"
   }
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AdapterPayloadError, SnapshotError } from "@levyrail/actions-core";
 import type { Json } from "@levyrail/contracts";
 import {
-  X402_ASSETS,
+  X402_NETWORKS,
   X402_PAYMENT_ERROR_CODES,
   X402_PAYMENT_PAYLOAD_SCHEMA,
   x402AssetOf,
@@ -101,10 +101,18 @@ describe("x402.payment adapter (ADR-009 §2.3, spec §7.1)", () => {
     expect(codeOf(payload({ network: SEPOLIA }))).toBe("unknown_asset");
     expect(codeOf(payload({ asset: USDC_SEPOLIA }))).toBe("unknown_asset");
     expect(codeOf(payload({ asset: PAY_TO }))).toBe("unknown_asset");
-    expect(x402AssetOf(BASE, USDC)).toEqual({ symbol: "USDC", decimals: 6 });
+    expect(x402AssetOf(BASE, USDC)).toEqual({ symbol: "USDC", decimals: 6, testnet: false });
+    expect(x402AssetOf(SEPOLIA, USDC_SEPOLIA)?.testnet).toBe(true);
+    // USDC of a chain the registry knows but version 1 does not take.
+    expect(
+      x402AssetOf(
+        "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      ),
+    ).toBeNull();
     expect(x402AssetOf(BASE, USDC_SEPOLIA)).toBeNull();
     expect(x402AssetOf("__proto__", "toString")).toBeNull();
-    expect(Object.keys(X402_ASSETS)).toEqual([BASE, SEPOLIA]);
+    expect(X402_NETWORKS).toEqual([BASE, SEPOLIA]);
   });
 
   it("refuses each malformed field with its closed code", () => {
@@ -117,6 +125,8 @@ describe("x402.payment adapter (ADR-009 §2.3, spec §7.1)", () => {
       [payload({ pay_to: "0x" + "0".repeat(39) }), "invalid_pay_to"],
       // The zero address burns the money: never a recipient.
       [payload({ pay_to: "0x" + "0".repeat(40) }), "invalid_pay_to"],
+      [payload({ pay_to: WALLET }), "invalid_pay_to"],
+      [payload({ pay_to: WALLET.toUpperCase().replace("0X", "0x") }), "invalid_pay_to"],
       [payload({ amount: "0" }), "invalid_amount"],
       [payload({ amount: "01" }), "invalid_amount"],
       [payload({ amount: 1250000 }), "invalid_amount"],
