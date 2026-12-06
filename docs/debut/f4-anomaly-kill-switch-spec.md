@@ -100,7 +100,9 @@ per org inside that org's rows, and calls `record_anomaly`. Each org is evaluate
 subtransaction: an error in one org undoes that org's alert and switch only and is reported
 (`failed_orgs`); every other org keeps its own. Two workers scanning at once produce
 one alert and one switch (the org's anomaly lock and the switch locks). The scan makes no
-network call and reads no payload.
+network call and reads no payload. A scan holds one connection of the worker's pool for as long
+as it runs, at most the 30 s the database allows it: whoever lowers the pool's `max` keeps room
+for it beside the job claims.
 
 ## 7. Tests (real PostgreSQL; tenants A and B, two keys each)
 
@@ -142,3 +144,25 @@ One migration (`anomaly_settings`, `anomaly_settings_events`, `anomaly_alerts`, 
 actor, the two functions), then the worker tick with its tests; each PR a whole slice (code,
 tests, docs). Read side for the web and API: `listAnomalyAlerts(tx)` and
 `readAnomalySettings(tx)` from `@levyrail/db`, handed to C2 and C3.
+
+## 10. The routes (docs/api-spec-v1.md §4.6a; the contract is C3's)
+
+`GET /v1/anomaly/alerts`, `GET` and `PUT /v1/anomaly/settings`, and `set_by` + `rule` on
+`GET /v1/kill-switch`. What the routes decide beyond the contract:
+
+- **Person only, checked before anything else of the request**: an agent key is
+  `wrong_principal_kind` on the three anomaly routes whatever its scopes, the reads included.
+- **The same body again is not a save**: `PUT` with the values the org already has answers the
+  stored settings and writes nothing (no event, `updated_at` unchanged). Any other body is one
+  save and one row of `anomaly_settings_events` with the person of the credential.
+- **A save waits at most 2 s for its lock**; past it, or on a cancelled or conflicting
+  transaction, the answer is `503 service_unavailable` with `Retry-After: 1` and nothing was
+  changed.
+- **`set_by`** is who wrote the latest row of the switch: `person`, `system`, or `operator` (the
+  operator's account lock, which the tenant already meets as `account_locked`). It is absent for
+  a switch that never had a row.
+- **`rule`** is named only while `set_by` is `system`: the rule of the latest alert that turned
+  that switch on (the tenant cannot read the system's row, so the alert is the source). `null`
+  otherwise.
+- One source for the three `source` fields of the settings: an org has either saved its settings
+  (all `set`) or not (all `default`).
