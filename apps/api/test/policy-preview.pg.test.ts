@@ -342,13 +342,12 @@ describePg("policy preview route (F5 §2, real Postgres)", () => {
   });
 
   it("is limited per org: the 121st call of an hour is 429 for A, and B is not affected", async () => {
-    const { a, pa, pb } = await pair();
+    const { pa, pb } = await pair();
     // Counted before the body is read, so refused calls count too.
     for (let i = 0; i < 120; i++) expect((await send(pa, "{")).status).toBe(400);
     const r = await send(pa, { document: DRAFT, period_days: 7 });
     expect(r.status).toBe(429);
     expect(r.headers.get("Retry-After")).toMatch(/^\d+$/);
     expect((await preview(pb, DRAFT)).data).toEqual([]);
-    void a;
   });
 });
