@@ -154,6 +154,19 @@ describe("the receipt's vat", () => {
     ])
       expect(ok(VatInfo, { ...taxed, ...bad }), JSON.stringify(bad)).toBe(false);
   });
+  it("takes tax_exact as a canonical non-negative exact string in micro-units, nothing else", () => {
+    const taxed = { ...block, rate: "0.23", net_amount: "1000001", tax_exact: "230000.23" };
+    expect(ok(VatInfo, taxed)).toBe(true);
+    expect(ok(VatInfo, { ...taxed, tax_exact: "7/3" })).toBe(true);
+    for (const bad of ["230000.230", "1e3", "0.5/1", "-1", "6/3", "01", ".5", "1.", "", 230000.23])
+      expect(ok(VatInfo, { ...taxed, tax_exact: bad }), String(bad)).toBe(false);
+  });
+  it("takes a VAT number in capitals only, as VIES spells it", () => {
+    for (const id of ["DE123456789", "EL123456789", "ATU12345678", "IE1234567WA", "FRAB123456789"])
+      expect(ok(VatFacts, { ...facts, customer_vat_id: id }), id).toBe(true);
+    for (const id of ["de123456789", "DE12345678a", "DE123.456"])
+      expect(ok(VatFacts, { ...facts, customer_vat_id: id }), id).toBe(false);
+  });
   it("lists the two candidate rates of row 13, at most two", () => {
     const rate = { country: "DE", rate: "0.19" };
     expect(

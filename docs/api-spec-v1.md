@@ -1082,8 +1082,10 @@ shown as a result); otherwise the latest block: `version`, `outcome` (`domestic`
 `taxed_in_customer_country`, `taxed_in_supplier_country`, `not_checked`, `needs_review`), `reason` (a
 closed code or `null`), `rule_row` (1 to 13), `taxed_in` (a country or `null`), `rate` (an exact
 decimal string or `null`), `candidate_rates` (row 13 only), `net_amount` and `currency` (as given, or
-`null`), `tax_exact` (an exact string, never rounded in storage) and `tax_display` (rounded once, for
-people), `vies` (`result`, `checked_at`, `consultation_number`, or `null` when VIES was not asked),
+`null`), `tax_exact` (the tax in micro-units of `currency`, that is `net_amount` × `rate`, exact and never
+rounded in storage; a canonical non-negative string such as `"230000.23"` or `"7/3"`, never
+`"230000.230"`, `"1e3"` or a number) and `tax_display` (rounded once, for people to read only: a client
+never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `null` when VIES was not asked),
 `rates_table` (`snapshot_id`, `date`), `as_of` (the settlement time; a later version keeps it) and
 `note`. A receipt that predates the route that fills `vat` has no such field: a client reads an
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it

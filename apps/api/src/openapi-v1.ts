@@ -112,6 +112,9 @@ const NAMED = {
   CostTotalV1: api.CostTotalV1,
   CostV1: api.CostV1,
   PolicyDocument: api.PolicyDocument,
+  VatFacts: api.VatFacts,
+  VatInfo: api.VatInfo,
+  ReceiptVat: api.ReceiptVat,
 } as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
@@ -129,6 +132,7 @@ const REQUESTS = {
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   PublicationRequest: api.PublicationRequest,
+  VatFacts: api.VatFacts,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -160,6 +164,8 @@ const RESPONSES = {
   CostLineV1: api.CostLineV1,
   CostTotalV1: api.CostTotalV1,
   CostV1: api.CostV1,
+  VatInfo: api.VatInfo,
+  ReceiptVat: api.ReceiptVat,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {

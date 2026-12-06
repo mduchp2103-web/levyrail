@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCanonicalExact } from "../numbers.js";
 import { OutRfc3339 } from "./common.js";
 
 /**
@@ -12,7 +13,7 @@ import { OutRfc3339 } from "./common.js";
 /** A country as the facts name it: two capital letters (the pure package refuses what is not one). */
 const Country = z.string().regex(/^[A-Z]{2}$/);
 /** The customer's VAT number with its VIES prefix (`EL` for Greece); the format check is the package's. */
-const VatId = z.string().regex(/^[A-Z]{2}[0-9A-Za-z+*.]{2,14}$/);
+const VatId = z.string().regex(/^[A-Z]{2}[0-9A-Z+*]{2,14}$/);
 /** Micro-units (1e-6) of one currency, an integer string: never a number (hard rule 1). */
 const InMicros = z.string().regex(/^(0|[1-9][0-9]{0,29})$/);
 
@@ -42,6 +43,16 @@ export const VatFacts = z
     path: ["currency"],
   });
 export type VatFacts = z.infer<typeof VatFacts>;
+
+/**
+ * A tax value as an exact, non-negative string in its canonical form (`packages/contracts`
+ * `numbers.ts`): `"230000.23"` or `"7/3"`, never `"230000.230"`, `"1e3"` or a JSON number.
+ */
+const NonNegativeExact = z
+  .string()
+  .max(200, { abort: true })
+  .regex(/^(?:(?:0|[1-9][0-9]*)(?:\.[0-9]*[1-9])?|[1-9][0-9]*\/[1-9][0-9]*)$/, { abort: true })
+  .refine(isCanonicalExact, { message: "must be in lowest terms / shortest decimal form" });
 
 const OutDecimal = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 const Code = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
@@ -86,9 +97,12 @@ export const VatInfo = z
       .string()
       .regex(/^[A-Z]{3}$/)
       .nullable(),
-    /** The tax as an exact rational string, never rounded in storage; null without an amount. */
-    tax_exact: z.string().min(1).max(200).nullable(),
-    /** The same tax rounded once for people; null without an amount. */
+    /**
+     * The tax in micro-units of `currency` (`net_amount` × `rate`), exact and not rounded: a
+     * canonical string, `"230000.23"` for 1000001 at 23 %. Null without an amount.
+     */
+    tax_exact: NonNegativeExact.nullable(),
+    /** The same tax rounded once, for people to read only: never parse it. Null without an amount. */
     tax_display: z.string().min(1).max(200).nullable(),
     /** Null when VIES was not asked. */
     vies: ViesRecord.nullable(),
