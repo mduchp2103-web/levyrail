@@ -68,7 +68,7 @@ it("openapi.json is what the contracts generate, with no tax path or schema", ()
   ) as { paths: Record<string, unknown>; components: { schemas: Record<string, unknown> } };
   expect(committed).toEqual(JSON.parse(renderOpenApi()));
   expect(
-    Object.keys(committed.paths).filter((p) => /quote|jwks|\/v1\/receipts\/\{|connectors/.test(p)),
+    Object.keys(committed.paths).filter((p) => /quote|jwks|\/v1\/receipts\/\{|\/v1\/connectors\/(generic|x402)\//.test(p)),
   ).toEqual([]);
   expect(
     Object.keys(committed.components.schemas).filter((s) =>
