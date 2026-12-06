@@ -303,7 +303,7 @@ describePg("connector_read port (real Postgres, fake providers)", () => {
     site.routes.set(list, { status: 200, text: "<html>not json</html>" });
     expect(await code()).toBe("read_failed");
     site.routes.set(list, { status: 401, json: { error: { message: "Invalid API Key" } } });
-    expect(await code()).toBe("read_failed");
+    expect(await code()).toBe("no_credential");
     site.routes.set(list, { status: 503, text: "down" });
     expect(await code()).toBe("provider_unavailable");
     site.routes.set(list, "hang");
