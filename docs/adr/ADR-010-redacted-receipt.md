@@ -76,20 +76,31 @@ only by this sentence and the section above; it is not weakened for any other pu
 
 1. **An erased action never executes.** `erase_account` first takes the account lock (ADR-005
    §2.4), which is a kill-switch row (ADR-008): propose, token issue and dispatch are refused
-   while it stands, and it stays. As a second, independent guard, every code path that reads
-   snapshot content to **act** (dispatch recomputes the hash, the worker's target and observe
-   reads, token issue) treats a row in `action_content_erasures` as "refuse, record `INVALIDATED`
-   with reason `content_erased`, change nothing external". Today only `dispatch.ts` recomputes
-   the hash from content and a redacted content already fails there (`content_changed`); C1 to
-   confirm this and that no other path recomputes it (D3 of the spec). The explicit check gives
-   the clear reason instead of a hash mismatch.
-2. **In-flight work is not guessed.** If an action of the org has execution `IN_PROGRESS` or
-   `UNKNOWN`, or a queued dispatch or reconcile job, `erase_account` **refuses the request**
-   (`refused_active_actions`, nothing changed, logged like the legal-hold refusal). The operator
-   waits for reconciliation or closes the action by hand. This keeps hard rule 5 (never resend,
-   outcome unknown) intact: erasure never turns an unknown outcome into a lost one.
-   `AUTHORIZED` and `PENDING` actions that have not started are left as they are; they cannot run
-   (point 1).
+   while it stands, and it stays. As a second, independent guard, **every path that reads snapshot content
+   to act** treats a row in `action_content_erasures` as "stop: no call to the outside, no new
+   verification result, record `INVALIDATED` with reason `content_erased` where the state machine
+   allows it". C1's grep of `actionSnapshots` on `main` (b5a043ac, #278 7446477212) found these
+   readers, and this ADR lists them so the implementing PR covers each one:
+   `packages/db/src/actions/dispatch.ts` (recomputes the hash; a tombstone already fails there as
+   `content_changed`, the explicit check gives the clear reason), `apps/worker/src/run.ts`
+   (managed execution reads the content to call out), `apps/worker/src/observe.ts` and
+   `packages/db/src/jobs/outcome.ts` (reconciliation of an `UNKNOWN` action compares title and
+   content with the outside), and `apps/worker/src/verify/run.ts` (verification reads the
+   parameters: a URL and, for connectors, the order or page id). `execution-token.ts` does not read
+   content and the account lock stops it. A later reader of snapshot content is a bug unless it
+   checks the marker; the implementing PR adds the question to `docs/review-checklist.md` (C4's
+   file) as a proposal.
+2. **In-flight work is not guessed.** `erase_account` **refuses the request**
+   (`refused_active_actions`, nothing changed, logged like the legal-hold refusal) when the org still
+   has **any unfinished job of any kind**, or an action whose execution is `IN_PROGRESS` or
+   `UNKNOWN`. One rule, no list of job types, so a job type added later cannot slip through (a
+   result that was reported while its **verify job is still queued** is the case that a list of
+   dispatch and reconcile jobs would miss: the worker would verify against a tombstone and could
+   record a wrong `FAILED`). The operator waits for the queue to drain or for reconciliation, or
+   closes the action by hand. This keeps hard rule 5 (never resend, outcome unknown) intact:
+   erasure never turns an unknown outcome into a lost one, and overwriting an `UNKNOWN` action would
+   remove the read-only reconciliation that rule 5 relies on. `AUTHORIZED` and `PENDING` actions
+   that have not started are left as they are; they cannot run (point 1).
 3. **A reviewer cannot approve erased content.** An action that is `PENDING` and erased is
    shown by the web with the existing "no content to review" message (`snapshot.content` is
    `null`) and no decision is offered.
@@ -109,12 +120,27 @@ values:
   not null; the API spec says so.
 - `events[].reason` and `events[].data` are `null` when `snapshot.erased_at` is not null.
 - Each verification item keeps `check`, `result`, `result_id`, `checked_at` and has
-  `evidence: null` with the receipt-level `snapshot.erased_at` as the reason; the builder does
+  `evidence: null` (the receipt contract of `connector_read` from #800 is a closed key today, so C3
+  allows `null` there in the same contract PR; the builder is `apps/api/src/receipt-json.ts` and
+  `packages/db/src/actions/receipt.ts`, C1, which reads the marker row with the snapshot) with the receipt-level `snapshot.erased_at` as the reason; the builder does
   not build a typed evidence object from a tombstone.
 - The receipt text shown to people (web, quickstart output) says: "The content of this action was
   erased at <time> at the customer's request. The record of what happened is kept."
 - The SDKs and the MCP server already treat `snapshot.content` as nullable; an older client is covered by
   api-spec §1.9 (responses may gain fields; clients ignore unknown ones).
+
+### 2.7 The connector tables (migration 0059, #805)
+
+These tables came after spec-erasure §3 and are classified here (C1, #278 7446477212):
+
+- `connector_secrets` (the customer's own API key, encrypted): the row is **deleted outright**. The
+  table is not an append-only ledger and `revoke_connector_account` already deletes it that way.
+- `connector_accounts`: `label` (text the customer typed) and `host` (a shop name) become the
+  tombstone; the status becomes revoked.
+- `connector_evidence_keys.object_id` (the provider's id of a refund or an order, which can be tied
+  to a person): **kept** by default, because it is only the key that stops one object from being used
+  twice and removing it needs a second append-only exception. Open point 2.
+- The anomaly alert table (0058) holds no free text from the customer and is kept.
 
 ### 2.6 Alternatives not chosen
 
@@ -142,14 +168,16 @@ values:
   tenant B's receipts are unchanged byte for byte (two tenants, two sites).
 - Not legal advice. The wording to the customer and the public text are the founder's.
 
-## 4. Open points (for C1, C4 and the founder)
+## 4. Open points (for C4 and the founder)
 
-1. **Does any other path read snapshot content to act?** C1 reported only `dispatch.ts`
-   (#278 7440898871); the list in §2.4 point 1 is from a read of the worker and must be confirmed
-   against the code at the head of the migration PR.
-2. **Evidence of connector actions** holds no text and no hash (C4, #797). If C4 and the founder
-   prefer to keep it, §2.2 changes to "kept"; the default here is to redact all evidence by one
-   rule, so the function never reads content to decide.
-3. **`refused_active_actions`** adds a refusal the spec did not have. If the founder prefers
-   erasure to proceed over an `UNKNOWN` action, the rule of hard rule 5 must be restated
-   instead; this ADR recommends the refusal.
+C1 read this ADR at `10f37de8` and agrees with §2 with the three corrections now in §2.4 and §2.7
+(#278 7446477212); the first and third of the original points are therefore settled:
+
+1. **Readers of snapshot content: settled** (§2.4 point 1, the list is C1's grep on `main`).
+2. **Provider object ids in connector evidence** (`object_id`, §2.7): kept by default; the founder
+   decides whether to redact them, in which case they are replaced by their hash and the
+   completeness test of spec-erasure §8 item 6 changes with it. All other evidence is redacted by
+   one rule, so the function never reads content to decide.
+3. **`refused_active_actions`: settled** as "any unfinished job, or an action `IN_PROGRESS` or
+   `UNKNOWN`" (§2.4 point 2). If the founder prefers erasure to proceed over an `UNKNOWN` action,
+   hard rule 5 must be restated instead; this ADR recommends the refusal.
