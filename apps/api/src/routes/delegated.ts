@@ -13,6 +13,13 @@ import {
   httpRequestAdapter,
 } from "@levyrail/actions-core";
 import {
+  gmailSendMessageAdapter,
+  notionUpdatePageAdapter,
+  shopifyRefundAdapter,
+  slackPostMessageAdapter,
+  stripeRefundAdapter,
+} from "@levyrail/connectors-verified";
+import {
   ActionError,
   KillSwitchActive,
   actions,
@@ -28,7 +35,16 @@ import { hasDuplicateKeys } from "../duplicate-keys.js";
 import { problemResponse } from "../problems.js";
 
 /** ADR-006 §2.1: the same built-in adapters as the worker's `DEFAULT_REGISTRY`. */
-const DEFAULT_REGISTRY = createRegistry([cmsPublishAdapter, httpRequestAdapter, customAdapter]);
+const DEFAULT_REGISTRY = createRegistry([
+  cmsPublishAdapter,
+  httpRequestAdapter,
+  customAdapter,
+  stripeRefundAdapter,
+  shopifyRefundAdapter,
+  notionUpdatePageAdapter,
+  slackPostMessageAdapter,
+  gmailSendMessageAdapter,
+]);
 const MAX_OFFER_MS = 7 * 24 * 3_600_000;
 
 /** A body without `workflow_id` that names an action `type`: the generic proposal (spec §4.1). */
@@ -112,9 +128,11 @@ export async function proposeDelegated(
         return fail(c, "idempotency_key_mismatch");
       case "expired":
         return fail(c, "invalid_expiry");
+      case "invalid_payload":
+        // F1 §5: the one refusal whose reason is not in the payload itself is named.
+        return e.message === "account_mismatch" ? fail(c, e.code, e.message) : fail(c, e.code);
       case "unknown_action_type":
       case "execution_mode_not_allowed":
-      case "invalid_payload":
       case "budget_unavailable":
       case "budget_exceeded":
       case "budget_blocked":
