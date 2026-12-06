@@ -1,0 +1,134 @@
+/**
+ * The HTTP entry (docs/integrations/mcp-server.md, "The HTTP entry"): the same three tools over the
+ * MCP streamable-HTTP transport, stateless, with the agent key in `Authorization: Bearer`. It
+ * forwards the key to the API and never verifies, stores or logs it. Nothing survives a request:
+ * the SDK client and the server are built from that request's key and dropped when it ends, so two
+ * requests in one process can never share a key, a client or an idempotency record.
+ */
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { createClient } from "@levyrail/sdk";
+import { CALL_LIMITS, ConfigError } from "./config.js";
+import { createServer } from "./server.js";
+
+export const MAX_BODY_BYTES = 1_048_576;
+export const MCP_PATH = "/mcp";
+export const HEALTH_PATH = "/healthz";
+
+export interface HttpConfig {
+  readonly baseUrl: string;
+  /** Exact `Origin` values a browser caller may come from. Empty: none. */
+  readonly allowedOrigins: readonly string[];
+  readonly port: number;
+}
+
+/** The environment only. No key is read: this entry holds none. */
+export function loadHttpConfig(env: Readonly<Record<string, string | undefined>>): HttpConfig {
+  const baseUrl = env.LEVYRAIL_API_URL ?? "";
+  if (baseUrl === "") throw new ConfigError("LEVYRAIL_API_URL is not set");
+  try {
+    // the address is checked by the SDK itself; the key here is a placeholder, not a secret
+    createClient({ apiKey: "lr_test_placeholder", baseUrl });
+  } catch {
+    throw new ConfigError(
+      "LEVYRAIL_API_URL must be an https address (or http to localhost) with no user name, query or fragment",
+    );
+  }
+  const port = env.PORT === undefined || env.PORT === "" ? 3000 : Number(env.PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535)
+    throw new ConfigError("PORT must be a port number");
+  const allowedOrigins = (env.LEVYRAIL_MCP_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter((o) => o !== "");
+  return { baseUrl, allowedOrigins, port };
+}
+
+const json = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", "cache-control": "no-store", ...headers },
+  });
+const rpcError = (status: number, code: number, message: string, headers = {}): Response =>
+  json(status, { jsonrpc: "2.0", error: { code, message }, id: null }, headers);
+
+/** `Bearer lr_…`: a value of any other shape is not forwarded (a cheap guard, the API still decides). */
+const KEY_SHAPE = /^Bearer (lr_[\x21-\x7E]{1,252})$/i;
+
+/** The bearer key, or `null` when there is none to forward. The value is never echoed. */
+function bearer(req: Request): string | null {
+  const m = KEY_SHAPE.exec(req.headers.get("authorization") ?? "");
+  return m?.[1] ?? null;
+}
+
+/** The body as text, or `null` when it is over the limit; it stops reading as soon as it is. */
+async function readBody(req: Request): Promise<string | null> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return null;
+  if (req.body === null) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export function createHttpHandler(config: HttpConfig): (req: Request) => Promise<Response> {
+  return async (req) => {
+    const path = new URL(req.url).pathname;
+    if (path === HEALTH_PATH)
+      return req.method === "GET"
+        ? new Response("ok", { status: 200, headers: { "cache-control": "no-store" } })
+        : json(405, { error: "method_not_allowed" }, { allow: "GET" });
+    if (path !== MCP_PATH) return json(404, { error: "not_found" });
+    if (req.method !== "POST") return json(405, { error: "method_not_allowed" }, { allow: "POST" });
+
+    // a browser page must not drive a visitor's key (DNS rebinding): refuse any Origin not listed
+    const origin = req.headers.get("origin");
+    if (origin !== null && !config.allowedOrigins.includes(origin))
+      return json(403, { error: "origin_not_allowed" });
+
+    const apiKey = bearer(req);
+    if (apiKey === null)
+      return json(401, { error: "missing_key" }, { "www-authenticate": 'Bearer realm="levyrail"' });
+
+    const text = await readBody(req);
+    if (text === null) return json(413, { error: "body_too_large" });
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return rpcError(400, -32700, "parse error");
+    }
+
+    try {
+      // built per request, from this request's key, and dropped below: no cache anywhere
+      const server = createServer(
+        createClient({ apiKey, baseUrl: config.baseUrl, ...CALL_LIMITS }),
+        {
+          apiKey,
+        },
+      );
+      const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+      await server.connect(transport);
+      const headers = new Headers(req.headers);
+      headers.set("accept", "application/json, text/event-stream"); // a client that omits it is served
+      headers.set("content-type", "application/json");
+      const forwarded = new Request(req.url, { method: "POST", headers, body: text });
+      const response = await transport.handleRequest(forwarded, { parsedBody: parsed });
+      await server.close();
+      return response;
+    } catch {
+      // nothing from the cause is passed on: it could carry the key
+      return rpcError(500, -32603, "internal error");
+    }
+  };
+}
