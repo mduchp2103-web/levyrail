@@ -1274,6 +1274,7 @@ export interface components {
                     };
                     /** Format: date-time */
                     decided_at: string;
+                    channel?: string;
                 } | null;
             };
             execution: {

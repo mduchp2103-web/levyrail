@@ -610,6 +610,17 @@ describe("the policy", () => {
         JSON.stringify(bad),
       ).toBe(false);
   });
+
+  // F2, D3 (docs/api-spec-v1.md §3.2 item 5): where the person decided. Added, nothing above changed.
+  it("may say where the approval was decided: an optional, open, lower-case word", () => {
+    const decided = (over: object) =>
+      rec(part("authorization", { approval: { ...approval, ...over } }));
+    expect(decided({})).toBe(true); // a receipt that predates the field
+    for (const channel of ["dashboard", "telegram", "slack", "a_channel_added_later"])
+      expect(decided({ channel }), channel).toBe(true);
+    for (const channel of ["", "Telegram", "tele gram", "1x", null, 3, "a".repeat(33)])
+      expect(decided({ channel }), String(channel)).toBe(false);
+  });
 });
 
 describe("the execution", () => {
