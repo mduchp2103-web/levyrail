@@ -236,7 +236,8 @@ Three tables. No runtime role writes any of them directly; each has row-level se
 
 `evidence_level` is `verified` only after a stored read that `passed`. Every other end is
 `self_reported`, with the closed reason the verifier already uses (`no_credential`, `read_failed`,
-`mismatch`, `provider_unavailable`). A mismatch (Stripe says the refund is `failed`, or for another
+`mismatch`, `provider_unavailable`). A provider that answers 401 or 403 has refused the key, so that
+read ends `no_credential` like a missing or revoked account (the person reconnects). A mismatch (Stripe says the refund is `failed`, or for another
 amount) is never softened into a pass: the receipt shows the mismatch and a person settles it (§4.7 of
 the API spec); nothing is resent. Pending verification is shown as pending, never as passed.
 
