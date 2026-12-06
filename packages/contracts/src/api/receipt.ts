@@ -2,6 +2,8 @@ import { z } from "zod";
 import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
 import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
 import { CostV1 } from "./cost.js";
+import { ReceiptVat } from "./vat.js";
+import { ReceiptX402 } from "./x402.js";
 import {
   ActionTypeName,
   EVIDENCE_LEVELS,
@@ -415,6 +417,15 @@ const Approval = z
     // name is the person's own to set, and an unreadable one must not cost the action its receipt
     approver: z.object({ user_id: Uuid, display_name: freeText(200).nullable() }).strict(),
     decided_at: OutRfc3339,
+    /**
+     * Where the person decided (F2, D3): `dashboard`, `telegram` or `slack`. An open set, so that a
+     * channel added later is no breaking change: a client shows an unknown value as it is. Absent on
+     * a receipt that predates the field, and a client reads that as `dashboard`.
+     */
+    channel: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,31}$/)
+      .optional(),
   })
   .strict();
 
@@ -776,6 +787,17 @@ export const ActionReceiptV1 = z
       })
       .strict(),
     cost: CostV1,
+    /**
+     * VAT information (ADR-012): the block, `{ status: "pending" }` between settlement and the first
+     * block, or null (no facts, or the action never executed). Additive: a receipt from before the
+     * route that fills it has no `vat`, and a client reads an absent one as null.
+     */
+    vat: ReceiptVat.nullable().optional(),
+    /**
+     * Of an `x402.payment` action: the payment, the limit that applied and what was reported (ADR-009
+     * §2.7). `null` for every other type; absent on a receipt that predates it (read as `null`).
+     */
+    x402: ReceiptX402.nullable().optional(),
     events: z.array(Event).max(1000),
   })
   .strict()

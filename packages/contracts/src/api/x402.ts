@@ -1,0 +1,169 @@
+import { z } from "zod";
+import { AsciiId, OutRfc3339 } from "./common.js";
+
+/**
+ * The x402 payment and the wallet limits (ADR-009; docs/debut/f6-x402-wallet-limit-spec.md): the
+ * block of a result report, the block of a receipt, and the two session routes that set and read
+ * the limits of a wallet. Levyrail holds no key and no funds and sends nothing: the customer's
+ * agent pays, and everything here is what it said or what a person allowed.
+ *
+ * An atomic amount is its own value type (ADR-009 §2.2): the smallest unit of a token, a decimal
+ * string, never a JSON number, never converted and never added to a cost.
+ */
+
+/** `^(0|[1-9][0-9]{0,77})$`: an unsigned 256-bit integer, canonical (ADR-009 §2.2). */
+export const AtomicAmount = z.string().regex(/^(0|[1-9][0-9]{0,77})$/, { abort: true });
+export type AtomicAmount = z.infer<typeof AtomicAmount>;
+
+/** An EVM address in a request: `0x` and 40 hex digits, either case (the route lower-cases it). */
+const AddressIn = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
+/** The same in an answer: lower-case, as stored. */
+const AddressOut = z.string().regex(/^0x[0-9a-f]{40}$/);
+/** CAIP-2 chain id, by shape only; the closed list is the route's (ADR-009 §2.3). */
+const Network = z.string().regex(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/);
+const Decimal = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
+const Code = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+
+/**
+ * What the agent got back when it paid (ADR-009 §2.6), on `POST /v1/actions/{id}/result`. Checked
+ * for form only: a report may name a network or an asset Levyrail does not list, and it is stored
+ * as reported. Allowed for an `x402.payment` action only (the route answers `400 validation_failed`
+ * for any other type). `transaction` is also the action's `external_action_id`.
+ */
+export const X402Report = z
+  .object({
+    network: Network,
+    asset: AddressIn,
+    payer: AddressIn,
+    pay_to: AddressIn,
+    amount: AtomicAmount,
+    transaction: AsciiId,
+  })
+  .strict();
+export type X402Report = z.infer<typeof X402Report>;
+
+/** The same block as the receipt shows it: addresses as stored (lower-case). */
+const ReportedPayment = z
+  .object({
+    network: Network,
+    asset: AddressOut,
+    payer: AddressOut,
+    pay_to: AddressOut,
+    amount: AtomicAmount,
+    transaction: AsciiId,
+  })
+  .strict();
+
+/** The three limits of a wallet and its recipient list; `null` is "no limit of that kind". */
+const Limits = {
+  max_per_payment: AtomicAmount.nullable(),
+  max_per_day: AtomicAmount.nullable(),
+  max_per_month: AtomicAmount.nullable(),
+};
+
+/** The limit that applied at the hold and what was left after it (ADR-009 §2.7). */
+const AppliedLimit = z
+  .object({
+    ...Limits,
+    /** Of the day's limit after this hold; `null` when the wallet has no day limit. */
+    left_today: AtomicAmount.nullable(),
+    /** Of the month's limit after this hold; `null` when the wallet has no month limit. */
+    left_this_month: AtomicAmount.nullable(),
+  })
+  .strict();
+
+/**
+ * The receipt's `x402` block (ADR-009 §2.7): what the agent asked to pay, the limit that applied,
+ * and what it reported. `null` on a receipt of any other type. Nothing here can make a receipt
+ * `VERIFIED`: version 1 has no independent read (hard rule 6).
+ */
+export const ReceiptX402 = z
+  .object({
+    wallet: AddressOut,
+    network: Network,
+    asset: AddressOut,
+    pay_to: AddressOut,
+    /** The `https` URL that was paid for. */
+    resource: z
+      .string()
+      .regex(/^https:\/\//)
+      .max(2048),
+    /** What the agent asked to pay: atomic units of `asset`. */
+    amount: AtomicAmount,
+    /** The same, in the asset's decimals, exact and unrounded; made by the server. */
+    amount_display: Decimal,
+    /** From the closed list of assets (`USDC`); an open set. */
+    asset_symbol: z.string().regex(/^[A-Za-z0-9]{1,16}$/),
+    limit: AppliedLimit,
+    /**
+     * The UTC day this amount counts in: the day of the hold, not of the payment. A payment held at
+     * 23:59 and paid the next day counts on the earlier day.
+     */
+    counted_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    state: z.enum(["held", "spent", "released"]),
+    /** The report, or `null` before one. */
+    reported: ReportedPayment.nullable(),
+    /** Names of the reported fields that differ from the approved snapshot; empty when equal. */
+    mismatch: z.array(Code).max(8),
+    /** A fixed code: `not_sent_by_levyrail`. An open set. */
+    note: Code,
+  })
+  .strict();
+export type ReceiptX402 = z.infer<typeof ReceiptX402>;
+
+/* ---- the limits of a wallet: session routes of a person of the org (ADR-009 §2.7) ---- */
+
+const AllowedRecipients = z.array(AddressIn).max(100).nullable();
+
+/** `PUT /v1/wallets/limits`: the whole object; one wallet key; `null` is no limit of that kind. */
+export const SetWalletLimitRequest = z
+  .object({
+    network: Network,
+    asset: AddressIn,
+    wallet: AddressIn,
+    ...Limits,
+    /** `null` allows any recipient; a list allows only these (at most 100, no duplicate). */
+    allowed_recipients: AllowedRecipients,
+  })
+  .strict()
+  .superRefine((r, ctx) => {
+    if (r.allowed_recipients === null) return;
+    const seen = new Set(r.allowed_recipients.map((a) => a.toLowerCase()));
+    if (seen.size !== r.allowed_recipients.length)
+      ctx.addIssue({
+        code: "custom",
+        path: ["allowed_recipients"],
+        message: "a recipient is listed once",
+      });
+  });
+export type SetWalletLimitRequest = z.infer<typeof SetWalletLimitRequest>;
+
+/** What counts against a wallet's limits today and this month (UTC), by the database's clock. */
+const WalletTotals = z
+  .object({
+    held_today: AtomicAmount,
+    spent_today: AtomicAmount,
+    held_this_month: AtomicAmount,
+    spent_this_month: AtomicAmount,
+  })
+  .strict();
+
+/** One wallet's limits and totals. Never another tenant's or another wallet's figures. */
+export const WalletLimit = z
+  .object({
+    network: Network,
+    asset: AddressOut,
+    wallet: AddressOut,
+    ...Limits,
+    allowed_recipients: z.array(AddressOut).max(100).nullable(),
+    totals: WalletTotals,
+    updated_at: OutRfc3339,
+  })
+  .strict();
+export type WalletLimit = z.infer<typeof WalletLimit>;
+
+/** `GET /v1/wallets/limits`: the org's wallets, at most 100. */
+export const WalletLimitList = z
+  .object({ data: z.array(WalletLimit).max(100), more: z.boolean() })
+  .strict();
+export type WalletLimitList = z.infer<typeof WalletLimitList>;

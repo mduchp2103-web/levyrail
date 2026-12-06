@@ -234,8 +234,9 @@ Three tables. No runtime role writes any of them directly; each has row-level se
 
 ### 5b. Connecting an account by pasting a key (C1 routes; amends §3, "no new public route")
 
-Status: **proposal of 6 Dec 2026, for C4 to review and C3 to put in the contract before any code**
-(hard rule 8). The founder made OAuth the main way to connect (#278 7448642423); that needs its own
+Status: **implemented** (`apps/api/src/routes/connectors.ts`; the contract is api-spec §6.6a, which
+wins where this section differs; the check itself is the pure `checkPastedKey` of
+`packages/connectors-verified`). The founder made OAuth the main way to connect (#278 7448642423); that needs its own
 ADR (issue #812). Pasting a read-only key stays as the fallback and is what the worker can read
 today, so it comes first. These three routes are the only new public routes of feature 1.
 
@@ -277,15 +278,21 @@ provider; for Notion it is the only check, D2).
    proof. §4 said "the restricted-key permission listing"; this point replaces that sentence. The
    worker only ever sends `GET` with the key, so a key that could write is a risk of storage, not
    of use.
-4. **Answers.** `422 invalid_request` (shape); `422 credential_can_write` (a `sk_` key, a `write_`
-   scope, or no confirmation); `422 credential_refused` (the provider answered 401 or 403);
-   `503 provider_unavailable` (time-out, 5xx; nothing stored, the person tries again);
-   `409 connector_exists` (the org already has a live account of this provider: revoke first).
+4. **Answers.** `400 validation_failed` (shape, a body over 8 KiB); `422 credential_can_write` (a
+   Stripe key that is not `rk_`, a `write_` scope, or no confirmation); `422 credential_refused`
+   (the provider answered 401, 403 or another 4xx, or its 200 does not show the read: no
+   `read_orders`, not a Notion bot); `503 provider_unavailable` (time-out, 429, 5xx, a redirect;
+   nothing stored, the person tries again); `409 connector_exists` (the org already has a live
+   account of this provider: revoke first; answered **before** the key is sent to the provider);
+   `503 service_unavailable` when the API has no sealing key (`LEVYRAIL_CONNECTOR_SECRET_KEY`,
+   the worker's: both processes need the same one). A restricted **test** key (`rk_test_`) is
+   accepted: it is a restricted key.
 5. **Storing.** The API seals the secret (`sealConnectorSecret`, §5a.2) with a new account id and
    calls `connect_connector_account` as the session's user. The plain text lives in the request
    only. The open function stays imported by `apps/worker` alone.
-6. **Limits.** Ten `POST`s per org per hour (C2's stored rate limit), so the route is not an
-   oracle for testing stolen keys.
+6. **Limits.** Ten `POST`s per org per hour (C2's stored rate limit, bucket
+   `connector_post:<org>`), counted before the body is read, refused ones included, so the route
+   is not an oracle for testing stolen keys.
 7. **Tests first** (two tenants): an agent key and a human key are refused; A never lists or revokes
    B's account (`404`); each answer of point 4, with the fake provider and a count of requests
    (`GET` only, one host); a secret with CR/LF, a space, 4097 bytes; no secret in any answer, log

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VatFacts } from "./vat.js";
 import {
   AsciiId,
   Currency,
@@ -11,6 +12,7 @@ import {
   Uuid,
   isObject,
 } from "./common.js";
+import { X402Report } from "./x402.js";
 
 /**
  * Public request and response bodies of the delegated flow: propose, execution token, result
@@ -68,6 +70,8 @@ export const ProposeGenericActionRequest = z
     payload: Payload,
     estimate: Estimate,
     expires_at: Rfc3339,
+    /** VAT facts (ADR-012): delegated actions only; part of the snapshot, so an approval binds them. */
+    vat: VatFacts.optional(),
   })
   .strict();
 export type ProposeGenericActionRequest = z.infer<typeof ProposeGenericActionRequest>;
@@ -174,6 +178,8 @@ export const ReportResultRequest = z
     outcome: z.enum(["succeeded", "failed", "unknown"]),
     external_action_id: AsciiId.optional(),
     cost: ReportedCost,
+    /** Of an `x402.payment` action only (ADR-009 §2.6; spec §4.14): what the agent paid. */
+    x402: X402Report.optional(),
   })
   .strict();
 export type ReportResultRequest = z.infer<typeof ReportResultRequest>;

@@ -92,4 +92,32 @@ describe("entry point diagnostics", () => {
     );
     expect(startupDiagnostic("x")).not.toContain("x ");
   });
+
+  it("a malformed connector key says which variable is wrong, and never its value", async () => {
+    const { startupDiagnostic } = await import("../src/main.js");
+    const { connectorKeyFromEnv } = await import("@levyrail/db");
+    const diagnostic = (env: Record<string, string>): string => {
+      try {
+        connectorKeyFromEnv(env);
+      } catch (e) {
+        return startupDiagnostic(e);
+      }
+      return "no error";
+    };
+    const bad = diagnostic({ LEVYRAIL_CONNECTOR_SECRET_KEY: SECRET });
+    expect(bad).toBe(
+      "ConnectorKeyError: LEVYRAIL_CONNECTOR_SECRET_KEY must be 32 bytes, base64-encoded",
+    );
+    expect(bad).not.toContain(SECRET);
+    const key = Buffer.alloc(32, 7).toString("base64");
+    const badId = diagnostic({
+      LEVYRAIL_CONNECTOR_SECRET_KEY: key,
+      LEVYRAIL_CONNECTOR_SECRET_KEY_ID: `Bad Id ${SECRET}`,
+    });
+    expect(badId).toBe(
+      "ConnectorKeyError: LEVYRAIL_CONNECTOR_SECRET_KEY_ID is 1 to 32 of a-z 0-9 _ -",
+    );
+    expect(badId).not.toContain(SECRET);
+    expect(badId).not.toContain(key);
+  });
 });

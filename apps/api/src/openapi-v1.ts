@@ -112,6 +112,11 @@ const NAMED = {
   CostTotalV1: api.CostTotalV1,
   CostV1: api.CostV1,
   PolicyDocument: api.PolicyDocument,
+  VatFacts: api.VatFacts,
+  VatInfo: api.VatInfo,
+  ReceiptVat: api.ReceiptVat,
+  X402Report: api.X402Report,
+  ReceiptX402: api.ReceiptX402,
 } as const;
 
 /** Request components: exactly what a client may send. Response components: what it may rely on. */
@@ -129,6 +134,10 @@ const REQUESTS = {
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   PublicationRequest: api.PublicationRequest,
+  VatFacts: api.VatFacts,
+  SetWalletLimitRequest: api.SetWalletLimitRequest,
+  X402Report: api.X402Report,
+  CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -151,6 +160,8 @@ const RESPONSES = {
   SessionResponse: api.SessionResponse,
   ListApiKeysResponse: api.ListApiKeysResponse,
   CreateApiKeyResponse: api.CreateApiKeyResponse,
+  ConnectorAccount: api.ConnectorAccount,
+  ConnectorAccountList: api.ConnectorAccountList,
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
@@ -160,6 +171,11 @@ const RESPONSES = {
   CostLineV1: api.CostLineV1,
   CostTotalV1: api.CostTotalV1,
   CostV1: api.CostV1,
+  VatInfo: api.VatInfo,
+  ReceiptVat: api.ReceiptVat,
+  WalletLimit: api.WalletLimit,
+  WalletLimitList: api.WalletLimitList,
+  ReceiptX402: api.ReceiptX402,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -277,6 +293,16 @@ const PROBLEM: Json = {
       type: "string",
       description: "Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key`.",
     },
+    limit: {
+      type: "string",
+      description:
+        "Of a `wallet_limit_exceeded`: which limit the payment broke, `per_payment`, `per_day` or `per_month`.",
+    },
+    held: {
+      type: "string",
+      description:
+        "Of a `wallet_limit_exceeded` for `per_day` or `per_month`: how much of that limit pending proposals hold, atomic units of the asset, a decimal string.",
+    },
   },
 };
 
@@ -373,10 +399,15 @@ const expectedSession = {
     "The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one.",
   schema: { type: "string" },
 };
-const pathParam = (name: string, schema: Json = { type: "string", format: "uuid" }) => ({
+const pathParam = (
+  name: string,
+  schema: Json = { type: "string", format: "uuid" },
+  description?: string,
+) => ({
   name,
   in: "path",
   required: true,
+  ...(description === undefined ? {} : { description }),
   schema,
 });
 
@@ -546,6 +577,7 @@ const operation = (d: Def): Json => {
 };
 
 const ACTION_ID = pathParam("id");
+const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -607,7 +639,7 @@ const DEFS: readonly Def[] = [
       "403":
         "forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked",
       "409":
-        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked or policy_changed (the org's policy changed while proposing: send it again)",
+        "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked, wallet_not_registered, wallet_recipient_not_allowed, wallet_limit_exceeded (an `x402.payment` only; `limit` names which limit, spec §4.14) or policy_changed (the org's policy changed while proposing: send it again)",
       "422": "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
@@ -770,6 +802,35 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     query: "ReportQuery",
     ok: [["200", "The report", "MonthlyReport"]],
+  },
+  {
+    method: "get",
+    path: "/v1/wallets/limits",
+    id: "listWalletLimits",
+    status: "planned",
+    summary:
+      "The org's x402 wallets: their limits and what is held and spent today and this month (session; spec §4.14)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The wallets", "WalletLimitList"]],
+  },
+  {
+    method: "put",
+    path: "/v1/wallets/limits",
+    id: "setWalletLimit",
+    status: "planned",
+    summary:
+      "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
+    credential: "session",
+    audience: "dashboard",
+    request: "SetWalletLimitRequest",
+    ok: [
+      ["201", "Created: the wallet had no row", "WalletLimit"],
+      ["200", "Replaced", "WalletLimit"],
+    ],
+    errors: {
+      "400": "validation_failed (a network or an asset outside the closed list is one)",
+    },
   },
   {
     method: "get",
@@ -941,6 +1002,48 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [ACTION_ID],
     ok: [["200", "The key, revoked", "ApiKeyV1"]],
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/accounts",
+    id: "listConnectorAccounts",
+    status: "implemented",
+    summary:
+      "The org's connector accounts, live and revoked, newest first, never a secret (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The accounts", "ConnectorAccountList"]],
+  },
+  {
+    method: "post",
+    path: "/v1/connectors/accounts",
+    id: "createConnectorAccount",
+    status: "implemented",
+    summary:
+      "Check a pasted read-only key, seal it and store the account; the secret is in no answer (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateConnectorAccountRequest",
+    ok: [["201", "The account", "ConnectorAccount"]],
+    errors: {
+      "409": "connector_exists (the org already has a live account of this provider: revoke first)",
+      "422":
+        "credential_can_write (a secret key, a write scope, or no confirmation) or credential_refused (the provider answered 401 or 403)",
+      "429": "rate_limited (ten per org per hour)",
+      "503": "provider_unavailable (nothing was stored; try again)",
+    },
+  },
+  {
+    method: "delete",
+    path: "/v1/connectors/accounts/{id}",
+    id: "revokeConnectorAccount",
+    status: "implemented",
+    summary:
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    params: [CONNECTOR_ACCOUNT_ID],
+    ok: [["200", "The account, revoked", "ConnectorAccount"]],
   },
   {
     method: "post",
