@@ -39,16 +39,19 @@ told something false.
   by `{"erased":true}`, text columns by the text `erased`. The tombstone is **not** a marker. A
   customer can propose that exact JSON, so no reader or verifier may conclude "erased" from the
   value.
-- The marker is a row in a new table `action_content_erasures` (`action_id` primary key,
-  `org_id`, `erased_at`, `erasure_request_id`): insert-only (append-only trigger like the other
-  ledgers, no guarded bypass), RLS with a same-org check on `action_id` and a two-tenant test, a
-  tenant may **read** its own rows and no role but `erase_account` may insert. `erase_account` inserts
-  one row per action of the org in the same transaction as the redaction; a second run inserts
-  nothing (primary key, idempotent). A table of its own, and not a column on `actions`,
-  because `actions` is guarded too (`guard_actions`, migration 0013: only the status columns
-  change, only through `action_events`), and the marker must not weaken that guard.
+- The marker is a row in a new table `org_content_erasures` (`org_id` primary key, `erased_at`,
+  `erasure_request_id`): **one row per erased org**, insert-only (append-only trigger like the other
+  ledgers, no guarded bypass), RLS (a tenant may **read** its own row; no role but `erase_account`
+  may insert), two-tenant test. Erasure is per account, so every action of the org is erased at once
+  and one row says so; it also gives the write guard of §2.8 a single index lookup on a column every
+  content table has (`org_id`), which a per-action marker would not (kill-switch notes, alerts and
+  policies have no `action_id`). `erase_account` inserts the row in the same transaction as the
+  redaction, for the account org and for each child client org; a second run inserts nothing (primary
+  key, idempotent). A table of its own, and not a column on `actions`, because `actions` is guarded too
+  (`guard_actions`, migration 0013: only the status columns change, only through `action_events`), and
+  the marker must not weaken that guard.
 - `erasure_requests` (spec-erasure §5) stays the operator's record of who erased what and when and
-  is not readable by a tenant; `action_content_erasures` is what the receipt of one action reads.
+  is not readable by a tenant; `org_content_erasures` is what the receipt reads.
 
 ### 2.2 What stays true after erasure
 
@@ -76,8 +79,11 @@ only by this sentence and the section above; it is not weakened for any other pu
 
 1. **An erased action never executes.** `erase_account` first takes the account lock (ADR-005
    §2.4), which is a kill-switch row (ADR-008): propose, token issue and dispatch are refused
-   while it stands, and it stays. As a second, independent guard, **every path that reads snapshot content
-   to act** treats a row in `action_content_erasures` as "stop: no call to the outside, no new
+   while it stands, and it stays. **The account lock alone is not the guard for content written
+   after the check**: on `main` only propose reads the switches, while a result report, an observe or
+   outcome write and a verification insert do not (C4, #808 7453447143); that gap is closed by the
+   write guard of §2.8. As a second, independent guard, **every path that reads snapshot content
+   to act** treats the org's row in `org_content_erasures` as "stop: no call to the outside, no new
    verification result, record `INVALIDATED` with reason `content_erased` where the state machine
    allows it". C1's grep of `actionSnapshots` on `main` (b5a043ac, #278 7446477212) found these
    readers, and this ADR lists them so the implementing PR covers each one:
@@ -112,13 +118,15 @@ only by this sentence and the section above; it is not weakened for any other pu
 The receipt keeps its schema `levyrail.receipt.v1`. One **additive** field and two defined
 values:
 
-- `snapshot.erased_at`: `string | null` (RFC 3339, from `action_content_erasures.erased_at`; `null` when
+- `snapshot.erased_at`: `string | null` (RFC 3339, from `org_content_erasures.erased_at` (of the action's org); `null` when
   not erased). Added to the Zod contract and the OpenAPI by C3, the receipt builder by C1.
 - `snapshot.content` is `null` when erased (it is already allowed to be `null` and the web already
   handles it). The receipt never returns the tombstone.
 - `snapshot.hash` is returned as stored. A consumer must not recompute it when `erased_at` is
   not null; the API spec says so.
-- `events[].reason` and `events[].data` are `null` when `snapshot.erased_at` is not null.
+- `events[].reason` and `events[].data` are `null` for every event recorded **before** the erasure.
+  An event recorded **after** it (for example the system's own `INVALIDATED` with reason
+  `content_erased`, §2.4) carries that system reason, which holds no customer content, and is shown.
 - Each verification item keeps `check`, `result`, `result_id`, `checked_at` and has
   `evidence: null` (the receipt contract of `connector_read` from #800 is a closed key today, so C3
   allows `null` there in the same contract PR; the builder is `apps/api/src/receipt-json.ts` and
@@ -128,6 +136,16 @@ values:
   erased at <time> at the customer's request. The record of what happened is kept."
 - The SDKs and the MCP server already treat `snapshot.content` as nullable; an older client is covered by
   api-spec §1.9 (responses may gain fields; clients ignore unknown ones).
+
+### 2.6 Alternatives not chosen
+
+- **Per-org encryption** of every content column (crypto-shredding): the founder's D1 deferred it;
+  it changes the snapshot, propose and receipt contracts and does not fit before 29 Jan.
+- **Hard delete** of the action rows: breaks the ledger, the event sequence and `approvals`
+  references, and a receipt would 404 for a payment that was approved and ran.
+- **The tombstone value as the marker:** forgeable by the customer (§2.1).
+- **A per-event or per-evidence `erased` flag:** more columns on append-only tables for no extra
+  meaning; one marker row per org is enough because erasure is per account.
 
 ### 2.7 The connector tables (migration 0059, #805)
 
@@ -142,26 +160,49 @@ These tables came after spec-erasure §3 and are classified here (C1, #278 74464
   twice and removing it needs a second append-only exception. Open point 2.
 - The anomaly alert table (0058) holds no free text from the customer and is kept.
 
-### 2.6 Alternatives not chosen
+### 2.8 Writers that commit while the erasure runs
 
-- **Per-org encryption** of every content column (crypto-shredding): the founder's D1 deferred it;
-  it changes the snapshot, propose and receipt contracts and does not fit before 29 Jan.
-- **Hard delete** of the action rows: breaks the ledger, the event sequence and `approvals`
-  references, and a receipt would 404 for a payment that was approved and ran.
-- **The tombstone value as the marker:** forgeable by the customer (§2.1).
-- **A per-event or per-evidence `erased` flag:** more columns on append-only tables for no extra
-  meaning; one marker row per action is enough because erasure is per account.
+C4 found (#808 7453447143) that a write which commits **after** `erase_account` has checked for
+unfinished work, but is invisible to its `UPDATE` statements (READ COMMITTED), would keep its content
+for good: an agent's result report for a token issued just before, the verification job that report
+queues, an observe or outcome write. The check for unfinished work narrows this and does not close it.
+The rule:
+
+1. **Serialise through the lock pattern of ADR-008, not an advisory lock.** An advisory lock can be
+   taken by any database role with any key, so a tenant session could stall every writer (the lesson
+   written into ADR-008 §2.5). The org gets an **erasure gate and an erasure hold** in a lock table
+   that no runtime role can reach. `erase_account` takes the gate exclusively and keeps it to commit,
+   **before** its check for unfinished work, then waits only for inserts already under way; every
+   writer of a content column (§3 of the spec) passes the gate, takes the hold shared and **then**
+   decides. So when `erase_account` goes on to its `UPDATE`s, every write that took the hold has
+   committed and is seen by them, and every later write sees the marker. Lock order is fixed:
+   kill-switch rows (the account lock, which `erase_account` takes first) and then the erasure rows,
+   for writers and for `erase_account` alike, so the two cannot deadlock; C1 checks this against
+   `lock_account()`.
+2. **The check is a trigger on the content tables, not a call in each writer**, so a writer added
+   later cannot forget it. A `BEFORE INSERT` trigger on each table of the content class (and of
+   spec-erasure §3's mutable class) does step 1 and then looks up the org's row in
+   `org_content_erasures`. If the row exists: for a table that records what happened (events,
+   results, reports, observations, alerts) the trigger replaces the content columns of the new row
+   by the tombstone, so the ledger still shows that the step happened and holds nothing of the
+   customer's; for a table where a new row has no meaning after erasure (a snapshot, a draft, a
+   policy version) it **refuses** (`content_erased`). Propose is already refused by the account lock.
+3. **A test, red first:** one connection reports a result (or inserts a verification result) for an
+   org while another runs `erase_account` for it, interleaved so that the write commits after the
+   check and before the `UPDATE`s, and again after them: in both orders the row is either refused or
+   stored with the tombstone, **never with plaintext**, and a text dump of the org finds none (real
+   PostgreSQL, two tenants; tenant B's concurrent writes are unaffected).
 
 ## 3. Consequences
 
-- One migration (C1): `action_content_erasures` (§2.1) and the guards of
-  spec-erasure §4. With it, `erase_account` inserts the marker rows, and gains the `refused_active_actions`
+- One migration (C1): `org_content_erasures` (§2.1), the write guard of §2.8 and the guards of
+  spec-erasure §4. With it, `erase_account` inserts the marker row(s), and gains the `refused_active_actions`
   refusal. Code (C1): the receipt builder and the `content_erased` refusal in the paths of §2.4.
   Contract (C3): `snapshot.erased_at`. Web (C2): the sentence of §2.5. Operator script and
   runbook (C2): `infra/ops/erase-account.sh`, after this ADR is accepted and the staging check.
 - A restore from backup brings erased content back; the runbook re-applies `erasure_requests`
-  made after the backup before the service opens (spec-erasure §7), and the same step re-inserts the marker rows.
-- The tests (red first, spec-erasure §8 plus): the receipt of an erased action has `content`
+  made after the backup before the service opens (spec-erasure §7), and the same step re-inserts the marker row(s).
+- The tests (red first, spec-erasure §8 plus, and the interleaving test of §2.8): the receipt of an erased action has `content`
   null, `erased_at` set, the stored hashes equal, VERIFIED unchanged and evidence null; a
   customer that proposed the tombstone JSON is **not** shown as erased; an erased action cannot
   be dispatched, issued a token, or approved; erasure is refused while an action is `UNKNOWN`;
