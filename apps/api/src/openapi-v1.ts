@@ -955,7 +955,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/connectors/accounts",
     id: "listConnectorAccounts",
-    status: "planned",
+    status: "implemented",
     summary:
       "The org's connector accounts, live and revoked, newest first, never a secret (spec §6.6a; F1 §5b)",
     credential: "session",
@@ -966,7 +966,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/connectors/accounts",
     id: "createConnectorAccount",
-    status: "planned",
+    status: "implemented",
     summary:
       "Check a pasted read-only key, seal it and store the account; the secret is in no answer (spec §6.6a; F1 §5b)",
     credential: "session",
@@ -985,7 +985,7 @@ const DEFS: readonly Def[] = [
     method: "delete",
     path: "/v1/connectors/accounts/{id}",
     id: "revokeConnectorAccount",
-    status: "planned",
+    status: "implemented",
     summary:
       "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
     credential: "session",
