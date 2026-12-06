@@ -75,6 +75,9 @@ paths in the transaction of the step that causes it (hard rule 3):
 - A proposal waiting for approval holds its amount, so many pending proposals can fill a
   wallet's day until they are decided or expire. That is the safe direction; the refusal and
   the web screen say how much of the limit is held by pending proposals.
+- **Checked again at approval and at the token** (ADR-009 §2.4a), against the limit row as it
+  is then: a recipient no longer allowed, an amount above the per-payment limit, or a wallet
+  closed (every limit zero) refuses the step, invalidates the action and releases the hold.
 - **Released** when the action ends without a payment: rejected, cancelled, expired, or the
   report says `failed`.
 - **Spent** when the report says `succeeded`.
@@ -125,6 +128,14 @@ per wallet" can use `wallet_spend`.
 8. Receipt: the payment block, `self_reported`, never `VERIFIED`, amounts as strings.
 9. A report with another recipient or a higher amount: stored, spend counted at the higher
    amount, mismatch on the receipt; a lower reported amount does not lower the count.
+
+10. A limit changed after the hold (ADR-009 §2.4a): hold, then set every limit to zero → the
+    approval and the token are refused, the action is `INVALIDATED` (`wallet_limit_changed`) and
+    the hold is released; the same for a recipient removed from the list and for a lower
+    `max_per_payment`. A limit lowered only for the day or month does not invalidate a held action.
+11. A report that names another asset (one with 18 decimals), network or payer: the count stays
+    the approved amount, never a `max` across units; the mismatch is on the receipt and an
+    `x402_report_mismatch` alert is recorded. Another `pay_to` records the alert as well.
 
 ## 8. Decisions (founder, 5/12, issue #278 comment 7434341260)
 
