@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { type DefaultTreeAdapterTypes, parse } from "parse5";
 import type { CheckOutcome } from "@levyrail/db";
-import { type BoundedGetOptions, boundedGet } from "./bounded.js";
+import { type BoundedGetOptions, boundedGet } from "@levyrail/bounded-http";
 
 /** `allowedHosts` is the site's own host. */
 export type PublicCheckOptions = BoundedGetOptions;
-export { classifyHop } from "./bounded.js";
+export { classifyHop } from "@levyrail/bounded-http";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ParentNode = DefaultTreeAdapterTypes.ParentNode;

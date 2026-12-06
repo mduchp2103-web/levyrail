@@ -78,6 +78,10 @@
         "hold_expired",
         "not_unknown",
         "cms_unavailable",
+        "credential_can_write",
+        "credential_refused",
+        "connector_exists",
+        "provider_unavailable",
         "internal"
       ]
     },

@@ -24,7 +24,7 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
-import { type BoundedGetOptions, boundedGet } from "./bounded.js";
+import { type BoundedGetOptions, boundedGet } from "@levyrail/bounded-http";
 
 export const CONNECTOR_READ_MAX_BYTES = 1024 * 1024;
 const FIXED_HOST = { stripe: "api.stripe.com", notion: "api.notion.com", slack: "slack.com" };
