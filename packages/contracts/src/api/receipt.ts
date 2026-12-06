@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PublicUrlEvidence, RestReadbackEvidence } from "../action-api.js";
 import { AsciiId, Hash, OutRfc3339, Uuid, freeText } from "./common.js";
 import { CostV1 } from "./cost.js";
+import { ReceiptVat } from "./vat.js";
 import {
   ActionTypeName,
   EVIDENCE_LEVELS,
@@ -776,6 +777,12 @@ export const ActionReceiptV1 = z
       })
       .strict(),
     cost: CostV1,
+    /**
+     * VAT information (ADR-012): the block, `{ status: "pending" }` between settlement and the first
+     * block, or null (no facts, or the action never executed). Additive: a receipt from before the
+     * route that fills it has no `vat`, and a client reads an absent one as null.
+     */
+    vat: ReceiptVat.nullable().optional(),
     events: z.array(Event).max(1000),
   })
   .strict()

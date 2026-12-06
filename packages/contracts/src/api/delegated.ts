@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VatFacts } from "./vat.js";
 import {
   AsciiId,
   Currency,
@@ -68,6 +69,8 @@ export const ProposeGenericActionRequest = z
     payload: Payload,
     estimate: Estimate,
     expires_at: Rfc3339,
+    /** VAT facts (ADR-012): delegated actions only; part of the snapshot, so an approval binds them. */
+    vat: VatFacts.optional(),
   })
   .strict();
 export type ProposeGenericActionRequest = z.infer<typeof ProposeGenericActionRequest>;

@@ -58,6 +58,23 @@ class ProposeGenericActionRequestEstimate(TypedDict):
     amount_micros: str
     currency: str
 
+class _ProposeGenericActionRequestVatRequired(TypedDict):
+    supply_kind: Literal["electronic_service", "other_service", "goods"]
+    supplier_country: str
+    customer_country: str
+    customer_territory: Literal["mainland", "special_territory", "unknown"]
+    single_establishment: bool
+    customer_kind: Literal["business", "consumer"]
+
+class _ProposeGenericActionRequestVatOptional(TypedDict, total=False):
+    customer_vat_id: str
+    small_supplier_threshold: Literal["applies", "does_not_apply", "unknown"]
+    net_amount: str
+    currency: str
+
+class ProposeGenericActionRequestVat(_ProposeGenericActionRequestVatRequired, _ProposeGenericActionRequestVatOptional):
+    pass
+
 class _ProposeGenericActionRequestRequired(TypedDict):
     type: str
     payload: dict[str, Any]
@@ -66,6 +83,7 @@ class _ProposeGenericActionRequestRequired(TypedDict):
 
 class _ProposeGenericActionRequestOptional(TypedDict, total=False):
     execution_mode: Literal["managed", "delegated"]
+    vat: ProposeGenericActionRequestVat
 
 class ProposeGenericActionRequest(_ProposeGenericActionRequestRequired, _ProposeGenericActionRequestOptional):
     pass
@@ -555,6 +573,39 @@ class ActionReceiptV1Verification(TypedDict):
     planned_checks: list[str]
     results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4]
 
+class ActionReceiptV1VatOption0Option0CandidateRatesOption0(TypedDict):
+    country: str
+    rate: str
+
+class ActionReceiptV1VatOption0Option0ViesOption0(TypedDict):
+    result: str
+    checked_at: str
+    consultation_number: str | None
+
+class ActionReceiptV1VatOption0Option0RatesTable(TypedDict):
+    snapshot_id: str
+    date: str
+
+class ActionReceiptV1VatOption0Option0(TypedDict):
+    version: int
+    outcome: Literal["domestic", "reverse_charge", "taxed_in_customer_country", "taxed_in_supplier_country", "not_checked", "needs_review"]
+    reason: str | None
+    rule_row: int
+    taxed_in: str | None
+    rate: str | None
+    candidate_rates: list[ActionReceiptV1VatOption0Option0CandidateRatesOption0] | None
+    net_amount: str | None
+    currency: str | None
+    tax_exact: str | None
+    tax_display: str | None
+    vies: ActionReceiptV1VatOption0Option0ViesOption0 | None
+    rates_table: ActionReceiptV1VatOption0Option0RatesTable
+    as_of: str
+    note: str
+
+class ActionReceiptV1VatOption0Option1(TypedDict):
+    status: Literal["pending"]
+
 class ActionReceiptV1EventsActor(TypedDict):
     kind: str
     id: str | None
@@ -573,7 +624,7 @@ ActionReceiptV1Events = TypedDict(
     },
 )
 
-class ActionReceiptV1(TypedDict):
+class _ActionReceiptV1Required(TypedDict):
     schema: Literal["levyrail.receipt.v1"]
     receipt_id: str
     action_id: str
@@ -589,6 +640,12 @@ class ActionReceiptV1(TypedDict):
     verification: ActionReceiptV1Verification
     cost: CostV1
     events: list[ActionReceiptV1Events]
+
+class _ActionReceiptV1Optional(TypedDict, total=False):
+    vat: ActionReceiptV1VatOption0Option0 | ActionReceiptV1VatOption0Option1 | None
+
+class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
+    pass
 
 class UsageResponseActions(TypedDict):
     limit: int

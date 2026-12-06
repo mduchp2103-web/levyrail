@@ -7172,6 +7172,59 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "vat": {
+            "type": "object",
+            "properties": {
+              "supply_kind": {
+                "type": "string",
+                "enum": ["electronic_service", "other_service", "goods"]
+              },
+              "supplier_country": {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$"
+              },
+              "customer_country": {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$"
+              },
+              "customer_territory": {
+                "type": "string",
+                "enum": ["mainland", "special_territory", "unknown"]
+              },
+              "single_establishment": {
+                "type": "boolean"
+              },
+              "customer_kind": {
+                "type": "string",
+                "enum": ["business", "consumer"]
+              },
+              "customer_vat_id": {
+                "type": "string",
+                "pattern": "^[A-Z]{2}[0-9A-Za-z+*.]{2,14}$"
+              },
+              "small_supplier_threshold": {
+                "type": "string",
+                "enum": ["applies", "does_not_apply", "unknown"]
+              },
+              "net_amount": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,29})$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            },
+            "required": [
+              "supply_kind",
+              "supplier_country",
+              "customer_country",
+              "customer_territory",
+              "single_establishment",
+              "customer_kind"
+            ],
+            "additionalProperties": false
           }
         },
         "required": ["type", "payload", "estimate", "expires_at"],
@@ -9870,6 +9923,232 @@
           },
           "cost": {
             "$ref": "#/components/schemas/CostV1"
+          },
+          "vat": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "domestic",
+                          "reverse_charge",
+                          "taxed_in_customer_country",
+                          "taxed_in_supplier_country",
+                          "not_checked",
+                          "needs_review"
+                        ]
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rule_row": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 13
+                      },
+                      "taxed_in": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Z]{2}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rate": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "candidate_rates": {
+                        "anyOf": [
+                          {
+                            "maxItems": 2,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "country": {
+                                  "type": "string",
+                                  "pattern": "^[A-Z]{2}$"
+                                },
+                                "rate": {
+                                  "type": "string",
+                                  "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+                                }
+                              },
+                              "required": ["country", "rate"]
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "net_amount": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^(0|[1-9][0-9]{0,29})$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "currency": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Z]{3}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "tax_exact": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "tax_display": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "vies": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "result": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                              },
+                              "checked_at": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                              },
+                              "consultation_number": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": ["result", "checked_at", "consultation_number"]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rates_table": {
+                        "type": "object",
+                        "properties": {
+                          "snapshot_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "date": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          }
+                        },
+                        "required": ["snapshot_id", "date"]
+                      },
+                      "as_of": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "note": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "outcome",
+                      "reason",
+                      "rule_row",
+                      "taxed_in",
+                      "rate",
+                      "candidate_rates",
+                      "net_amount",
+                      "currency",
+                      "tax_exact",
+                      "tax_display",
+                      "vies",
+                      "rates_table",
+                      "as_of",
+                      "note"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string",
+                        "const": "pending"
+                      }
+                    },
+                    "required": ["status"]
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "events": {
             "maxItems": 1000,
