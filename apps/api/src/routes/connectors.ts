@@ -123,8 +123,9 @@ function body(a: ConnectorAccount): ConnectorAccountBody {
 }
 
 export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
-  if (deps.session === undefined) return;
-  const sessions = { db: deps.db, sessionSecret: deps.session.sessionSecret };
+  // Without the session dependency nobody can be signed in: the routes exist and refuse everyone.
+  const sessions =
+    deps.session === undefined ? null : { db: deps.db, sessionSecret: deps.session.sessionSecret };
   const connectors = deps.connectors ?? defaultDeps();
   const clock = connectors.clock ?? (() => new Date());
 
@@ -136,7 +137,7 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
   const signedIn = async (c: Context<Env>): Promise<Active | Response> => {
     const authorization = c.req.header("Authorization");
     if (authorization !== undefined) {
-      if (sessionCookiePresent(c)) return ambiguousCredentials();
+      if (sessions !== null && sessionCookiePresent(c)) return ambiguousCredentials();
       const m = /^Bearer (\S+)$/.exec(authorization);
       const bearer = () => problemResponse(c, "unauthorized", {}, { "WWW-Authenticate": "Bearer" });
       if (m?.[1] === undefined) return bearer();
@@ -151,6 +152,7 @@ export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
         throw e;
       }
     }
+    if (sessions === null) return unauthorized({ kind: "none" });
     const state = await readSession(sessions, c);
     if (state.kind !== "active") return unauthorized(state);
     const changed = expectedSessionMismatch(sessions, c, state.sessionId);

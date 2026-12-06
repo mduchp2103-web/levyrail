@@ -55,7 +55,7 @@ export interface ApiDeps {
   readonly logger?: { error(message: string, error?: unknown): void };
   /**
    * Connector accounts (F1 §5b): the sealing key and the bounded GET of the key check. Absent →
-   * `LEVYRAIL_CONNECTOR_SECRET_KEY` and the production reader. The routes exist with the session.
+   * `LEVYRAIL_CONNECTOR_SECRET_KEY` and the production reader.
    */
   readonly connectors?: ConnectorRouteDeps;
   /**

@@ -391,4 +391,15 @@ describePg("connector account routes (F1 §5b, real Postgres)", () => {
     const q = await problemOf(await send(pa, "GET", `${PATH}?org_id=${a.org}`));
     expect([q.status, q.code]).toEqual([400, "validation_failed"]);
   });
+  it("an app without sessions has the routes and lets nobody in", async () => {
+    const { a, pa } = await pair();
+    const bare = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, connectors: { key: KEY, get: () => Promise.resolve(OK) } }); // prettier-ignore
+    expect((await send(pa, "GET", PATH, undefined, undefined, bare)).status).toBe(401);
+    expect((await send(pa, "POST", PATH, STRIPE, undefined, bare)).status).toBe(401);
+    const agent = await key(a, ["actions:read"], true);
+    expect((await problemOf(await call(bare, "GET", PATH, agent))).code).toBe(
+      "wrong_principal_kind",
+    );
+    expect(await stored(a)).toEqual({ accounts: "0", secrets: "0" });
+  });
 });
