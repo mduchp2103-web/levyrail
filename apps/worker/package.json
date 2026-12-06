@@ -13,6 +13,7 @@
   "dependencies": {
     "@levyrail/actions-core": "workspace:*",
     "@levyrail/cms-wordpress": "workspace:*",
+    "@levyrail/connectors-verified": "workspace:*",
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
     "drizzle-orm": "^0.45.4",

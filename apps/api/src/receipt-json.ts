@@ -129,6 +129,41 @@ const known = <C extends string>(codes: readonly C[], v: unknown): C | "unrecogn
       : "unrecognised";
 const restCode = (v: unknown) => known<RestError>(REST_READBACK_ERRORS, v);
 const publicCode = (v: unknown) => known<PublicError>(PUBLIC_URL_ERRORS, v);
+/** `connector_read` (F1 §6): the closed words of the receipt contract, typed against it. */
+type ConnectorEvidence = Extract<Item, { check: "connector_read" }>["evidence"];
+type ConnectorFailed = Exclude<NonNullable<ConnectorEvidence["failed"]>, "unrecognised">;
+type ConnectorError = Exclude<NonNullable<ConnectorEvidence["error"]>, "unrecognised">;
+const CONNECTOR_READ_PROVIDERS = ["stripe", "shopify", "notion", "slack"] as const satisfies readonly ConnectorEvidence["provider"][]; // prettier-ignore
+const CONNECTOR_VERDICTS = ["pass", "mismatch", "unknown"] as const satisfies readonly ConnectorEvidence["verdict"][]; // prettier-ignore
+const CONNECTOR_MATCHED_BY = ["reported", "search"] as const;
+const CONNECTOR_FAILED: readonly ConnectorFailed[] = [
+  "wrong_parent",
+  "status",
+  "currency",
+  "amount",
+  "object_older_than_token",
+  "object_reused",
+  "text",
+  "properties",
+];
+const CONNECTOR_ERRORS: readonly ConnectorError[] = [
+  "no_credential",
+  "provider_unavailable",
+  "read_failed",
+  "account_mismatch",
+  "invalid_plan",
+  "list_truncated",
+  "read_truncated",
+  "page_not_found",
+  "pending",
+  "ambiguous",
+  "no_match",
+  "reported_not_in_payment",
+  "reported_not_in_channel",
+  "same_second_as_token",
+];
+const oneOf = <C extends string>(codes: readonly C[], v: unknown): C | null =>
+  typeof v === "string" && (codes as readonly string[]).includes(v) ? (v as C) : null;
 /** `http_check` reads one URL like `public_url`, without a read-back before it (LEV-013 §5). */
 type HttpError = Exclude<PublicError, "no_link_from_readback">;
 const HTTP_CHECK_ERRORS = PUBLIC_URL_ERRORS.filter(
@@ -294,6 +329,37 @@ export function verificationItem(
             body_sha256: flag(c.body_sha256),
           },
           error: httpCode(e.error),
+        },
+      },
+    ];
+  }
+  if (r.check === "connector_read") {
+    // F1 §6: ids, statuses, amounts and times, each by its own pattern; a stored value the
+    // contract does not know is `unrecognised` or null, never copied.
+    const provider = oneOf(CONNECTOR_READ_PROVIDERS, e.provider);
+    const verdict = oneOf(CONNECTOR_VERDICTS, e.verdict);
+    // A row that names no provider or verdict of the contract has no typed evidence.
+    if (provider === null || verdict === null) return [];
+    const at = (v: unknown) => (v === null || v === undefined ? null : time(v, checkedAt));
+    return [
+      {
+        ...base,
+        check: "connector_read",
+        evidence: {
+          fetched_at: time(e.fetched_at, checkedAt),
+          provider,
+          verdict,
+          object_id: pattern(e.object_id, /^[\x21-\x7e]{1,255}$/),
+          object_status: pattern(e.object_status, /^[a-z0-9_-]{1,32}$/),
+          amount_minor: pattern(e.amount_minor, /^(0|[1-9][0-9]{0,18})$/),
+          currency: pattern(e.currency, /^[A-Z]{3}$/),
+          created_at: at(e.created_at),
+          last_edited_time: at(e.last_edited_time),
+          posted_at: at(e.posted_at),
+          properties_checked: pattern(e.properties_checked, /^[0-9]{1,2}$/),
+          failed: known<ConnectorFailed>(CONNECTOR_FAILED, e.failed),
+          matched_by: oneOf(CONNECTOR_MATCHED_BY, e.matched_by),
+          error: known<ConnectorError>(CONNECTOR_ERRORS, e.error),
         },
       },
     ];

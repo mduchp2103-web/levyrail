@@ -3282,7 +3282,7 @@
       "get": {
         "operationId": "listAnomalyAlerts",
         "summary": "Anomaly alerts of the org, newest first, at most 100 (person only; spec §4.6a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "human",
         "security": [
           {
@@ -3462,7 +3462,7 @@
       "get": {
         "operationId": "getAnomalySettings",
         "summary": "The effective anomaly settings, defaults applied (person only; spec §4.6a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "human",
         "security": [
           {
@@ -3640,7 +3640,7 @@
       "put": {
         "operationId": "setAnomalySettings",
         "summary": "Save the anomaly settings, the whole object (human key; spec §4.6a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "human",
         "security": [
           {

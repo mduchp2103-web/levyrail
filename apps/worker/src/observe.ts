@@ -17,7 +17,14 @@ import {
   withOrg,
 } from "@levyrail/db";
 import { and, eq } from "drizzle-orm";
+import {
+  CONNECTOR_READ_PORT,
+  type ConnectorRead,
+  type ConnectorReadRequest,
+} from "@levyrail/connectors-verified";
+import { connectorOutcome, judgeConnectorRead } from "./verify/connector-check.js";
 import { type HttpCheckOptions, checkHttp } from "./verify/http-check.js";
+import { type VerifyDeps, connectorPortFor } from "./verify/run.js";
 
 export interface ObserveDeps {
   readonly db: Db;
@@ -25,6 +32,7 @@ export interface ObserveDeps {
   readonly registry: AdapterRegistry;
   /** The settings of the bounded read; without them nothing can be read and the job waits. */
   readonly publicCheck?: HttpCheckOptions;
+  readonly connector?: VerifyDeps["connector"] | undefined;
 }
 
 /**
@@ -66,6 +74,18 @@ export async function runObserve(deps: ObserveDeps, job: ClaimedJob) {
     read = await checkHttp(params, options, deps.now);
     return { result: read.result, evidence: read.evidence as Json };
   };
+  // The connector read is kept the same way: the stored evidence is the worker's own judgement
+  // of the very read the adapter saw.
+  const [planned] = adapter.verification_plan(snapshot);
+  const raw = connectorPortFor(
+    { db: deps.db, publicCheck: options, connector: deps.connector },
+    job.orgId,
+  );
+  const connector = async (req: ConnectorReadRequest) => {
+    const answer = await (raw as (r: ConnectorReadRequest) => Promise<ConnectorRead<unknown>>)(req);
+    read = connectorOutcome(judgeConnectorRead(planned?.params, answer), deps.now);
+    return answer;
+  };
   let seen: ObserveResult;
   try {
     seen = await adapter.observe_result({
@@ -73,7 +93,7 @@ export async function runObserve(deps: ObserveDeps, job: ClaimedJob) {
       action_id: job.actionId,
       snapshot,
       credential_ref: null,
-      ports: { [HTTP_CHECK_PORT]: port },
+      ports: { [HTTP_CHECK_PORT]: port, [CONNECTOR_READ_PORT]: connector },
     });
   } catch {
     seen = { kind: "inconclusive", code: "observe_failed" };

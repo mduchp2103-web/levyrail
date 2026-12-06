@@ -21,7 +21,10 @@ const codeOf = (e: unknown): string | undefined => {
 const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
 const bytes = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
 
-/** The org already has a live account of this provider (one per provider in the beta). */
+/**
+ * The org already has a live account of this provider (one per provider in the beta). Also
+ * the answer to an `id` that exists already: the server makes the id, so that is a retry.
+ */
 export class ConnectorAccountExists extends Error {
   override readonly name = "ConnectorAccountExists";
 }
@@ -278,4 +281,33 @@ export async function settleConnectorObjects<C extends ConnectorCheck>(
     );
   }
   return out;
+}
+
+/** The connector types whose provider host is the customer's own, and the payload key naming it. */
+const PER_CUSTOMER_HOST: Record<string, { provider: ConnectorProvider; key: string }> = {
+  "shopify.refund_order": { provider: "shopify", key: "shop" },
+};
+
+/**
+ * Spec §5, at propose: the host a credential would be sent to comes from the org's account row,
+ * never from the payload. True when `type` has a per-customer host, the org has a live account
+ * for it, and the payload names another host. With no account nothing is ever sent, and the read
+ * ends `no_credential`. `tx` is inside `withOrg(orgId)`.
+ */
+export async function connectorAccountMismatch(
+  tx: Db,
+  orgId: string,
+  type: string,
+  payload: unknown,
+): Promise<boolean> {
+  if (!Object.hasOwn(PER_CUSTOMER_HOST, type)) return false;
+  const rule = PER_CUSTOMER_HOST[type];
+  if (rule === undefined) return false;
+  const account = await connectorAccountFor(tx, orgId, rule.provider);
+  if (account === null) return false;
+  const named =
+    typeof payload === "object" && payload !== null && Object.hasOwn(payload, rule.key)
+      ? (payload as Record<string, unknown>)[rule.key]
+      : undefined;
+  return named !== account.host;
 }

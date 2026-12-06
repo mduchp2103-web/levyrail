@@ -1,0 +1,9 @@
+# Sửa một test đã merge (luật 9): trạng thái kill switch có thêm `set_by` và `rule`
+
+| Cột         | Nội dung                                                                                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR          | #802 (LEV-019: ba route `/v1/anomaly/*` và `set_by`/`rule` trên trạng thái kill switch, C1)                                                                                                                                                          |
+| Test        | `apps/api/test/kill-switch.test.ts` dòng 124: `{ state: "on", since: body.occurred_at }` thành `{ state: "on", since: body.occurred_at, set_by: "person", rule: null }`. Vẫn là so khớp đầy đủ (`toEqual`), chặt hơn. Không khẳng định nào khác đổi. |
+| Vì sao      | Hợp đồng đã merge ở #792 thêm `set_by` và `rule` vào trạng thái `on` của một tổ chức. Khẳng định cũ ghim đúng hai trường nên đỏ khi route trả đủ hợp đồng mới; test không sai, hợp đồng đã đổi.                                                      |
+| Ai cho phép | C4 (cổng core), PR #802 comment 7444208878, trả lời câu hỏi 7442227004: nêu đúng giá trị mới, "không sửa khẳng định nào khác của test đã merge".                                                                                                     |
+| Cách kiểm   | Một commit riêng chỉ có file test này và tệp ghi chép này; C4 đối chiếu khi đọc delta.                                                                                                                                                               |

@@ -13,6 +13,8 @@ import {
   KILL_SWITCH_WAIT_MS,
   KillSwitchBusy,
   KillSwitchInvalid,
+  readKillSwitchRules,
+  readKillSwitchSetBy,
   readKillSwitchStatus,
   setKillSwitch,
   withOrgSnapshot,
@@ -39,15 +41,34 @@ export function registerKillSwitchRoutes(app: Hono<Env>, deps: ApiDeps): void {
 
   app.get("/v1/kill-switch", requireScope(deps, "actions:read"), async (c) => {
     const key = c.get("auth");
-    const read = await withOrgSnapshot(deps.db, key.orgId, (tx) =>
-      readKillSwitchStatus(tx, key.orgId),
-    );
+    // One snapshot for the three reads: who set a switch is about the row the status shows.
+    const { read, setBy, rules } = await withOrgSnapshot(deps.db, key.orgId, async (tx) => ({
+      read: await readKillSwitchStatus(tx, key.orgId),
+      setBy: await readKillSwitchSetBy(tx, key.orgId),
+      rules: await readKillSwitchRules(tx),
+    }));
+    // Who set the latest row of a switch (ADR-008 §2.5a), and for the system's the rule of the
+    // alert that turned it on. Absent for a switch that never had a row. Never the reason text.
+    const who = (scope: "org" | "api_key", apiKeyId: string | null) => {
+      const by = setBy.find((s) => s.scope === scope && s.apiKeyId === apiKeyId);
+      if (by === undefined) return {};
+      const rule =
+        by.setBy === "system"
+          ? (rules.find((r) => r.scope === scope && r.apiKeyId === apiKeyId)?.rule ?? null)
+          : null;
+      return { set_by: by.setBy, rule };
+    };
     const out = KillSwitchStatus.safeParse({
-      org: { state: read.org.state, since: read.org.since?.toISOString() ?? null },
+      org: {
+        state: read.org.state,
+        since: read.org.since?.toISOString() ?? null,
+        ...who("org", null),
+      },
       api_keys: read.apiKeys.map((k) => ({
         api_key_id: k.apiKeyId,
         state: k.state,
         since: k.since.toISOString(),
+        ...who("api_key", k.apiKeyId),
       })),
       global: read.global,
     });
