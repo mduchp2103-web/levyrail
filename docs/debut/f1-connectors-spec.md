@@ -67,7 +67,7 @@ shows `evidence_level` `verified` or `self_reported` and, if a read could not be
 `UNKNOWN` (agent never reported) is left by `observe_result`, the same read (ADR-007 §2.4); a read
 that finds nothing never proves "not written" (ADR-001c).
 
-No new public route in this feature, no change to the frozen v1 shapes: `type` and `payload` are
+No new public route in this flow (the routes that connect an account are in §5b), no change to the frozen v1 shapes: `type` and `payload` are
 already free-form objects there. This spec, the payload schemas (`docs/integrations/connectors.md`)
 and the SDK/MCP/n8n/template examples are the public part.
 
@@ -232,11 +232,72 @@ Three tables. No runtime role writes any of them directly; each has row-level se
    unescaped text of such a message gets a `mismatch` (`failed: text`), never a false pass.
    `docs/integrations/connectors.md` (C3) should say to hash the escaped form.
 
+### 5b. Connecting an account by pasting a key (C1 routes; amends §3, "no new public route")
+
+Status: **proposal of 6 Dec 2026, for C4 to review and C3 to put in the contract before any code**
+(hard rule 8). The founder made OAuth the main way to connect (#278 7448642423); that needs its own
+ADR (issue #812). Pasting a read-only key stays as the fallback and is what the worker can read
+today, so it comes first. These three routes are the only new public routes of feature 1.
+
+All three take a **session** of a person of the org (`audience: dashboard`); an agent key is
+`403 wrong_principal_kind`, a human key `403 session_required`; writes need the CSRF header. The org
+comes from the session, never from the body (hard rule 2).
+
+| Operation                             | Does                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `GET /v1/connectors/accounts`         | the org's accounts, live and revoked, newest first                                  |
+| `POST /v1/connectors/accounts`        | checks the key, seals it, stores the account; `201` with the account                |
+| `DELETE /v1/connectors/accounts/{id}` | revokes it and deletes the ciphertext; a revoked account answers the same row again |
+
+An account in an answer is `id`, `provider`, `label`, `host`, `created_at`, `revoked_at`. **No
+answer, log line, event or error ever holds the secret or a part of it**, the `credential_ref`
+name included.
+
+`POST` body, validated strictly (an unknown field is `422`): `provider` (`stripe`, `shopify` or
+`notion`; `slack` and `gmail` are refused at the debut, D5), `label` (1 to 80 characters), `host`
+(Shopify only, `<shop>.myshopify.com` in lower case; refused for the others), `secret`, and
+`read_only_confirmed: true`, the person's statement that the key cannot write (required for every
+provider; for Notion it is the only check, D2).
+
+1. **The secret** is 1 to 4096 bytes of visible ASCII: no space, no CR or LF, no other control
+   character (it is sent in a header; nit 4 of the review of #807). The request body is capped at
+   8 KiB before parsing.
+2. **The check, before anything is stored.** One bounded read with the reader the worker uses
+   (`GET` only, the provider's fixed host or the validated shop host and no other, no redirect,
+   1 MiB, the same time-out), made from the API process. The reader moves from `apps/worker` to a
+   small shared package so there is one implementation.
+   - Stripe: the key must start with `rk_` (a restricted key). A secret key (`sk_`) is refused
+     without any call. Then `GET /v1/refunds?limit=1` must answer 200.
+   - Shopify: `GET /admin/oauth/access_scopes.json` must answer 200, list `read_orders`, and list
+     **no** scope that starts with `write_`.
+   - Notion: `GET /v1/users/me` must answer 200 for a bot.
+3. **What the check cannot prove, stated.** This spec could not confirm that Stripe offers a read
+   of a restricted key's own permissions, and the port never sends anything but `GET`, so for
+   Stripe and Notion "cannot write" rests on the key's kind and the person's confirmation, not on a
+   proof. §4 said "the restricted-key permission listing"; this point replaces that sentence. The
+   worker only ever sends `GET` with the key, so a key that could write is a risk of storage, not
+   of use.
+4. **Answers.** `422 invalid_request` (shape); `422 credential_can_write` (a `sk_` key, a `write_`
+   scope, or no confirmation); `422 credential_refused` (the provider answered 401 or 403);
+   `503 provider_unavailable` (time-out, 5xx; nothing stored, the person tries again);
+   `409 connector_exists` (the org already has a live account of this provider: revoke first).
+5. **Storing.** The API seals the secret (`sealConnectorSecret`, §5a.2) with a new account id and
+   calls `connect_connector_account` as the session's user. The plain text lives in the request
+   only. The open function stays imported by `apps/worker` alone.
+6. **Limits.** Ten `POST`s per org per hour (C2's stored rate limit), so the route is not an
+   oracle for testing stolen keys.
+7. **Tests first** (two tenants): an agent key and a human key are refused; A never lists or revokes
+   B's account (`404`); each answer of point 4, with the fake provider and a count of requests
+   (`GET` only, one host); a secret with CR/LF, a space, 4097 bytes; no secret in any answer, log
+   capture or `connector_accounts` row; after `DELETE` the ciphertext row is gone and a new `POST`
+   succeeds; a Shopify host that is not `*.myshopify.com` makes no request.
+
 ## 6. What the receipt says
 
 `evidence_level` is `verified` only after a stored read that `passed`. Every other end is
 `self_reported`, with the closed reason the verifier already uses (`no_credential`, `read_failed`,
-`mismatch`, `provider_unavailable`). A mismatch (Stripe says the refund is `failed`, or for another
+`mismatch`, `provider_unavailable`). A provider that answers 401 or 403 has refused the key, so that
+read ends `no_credential` like a missing or revoked account (the person reconnects). A mismatch (Stripe says the refund is `failed`, or for another
 amount) is never softened into a pass: the receipt shows the mismatch and a person settles it (§4.7 of
 the API spec); nothing is resent. Pending verification is shown as pending, never as passed.
 
