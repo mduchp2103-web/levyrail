@@ -267,6 +267,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
 | `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `GET /v1/connectors/accounts`                   | session | –                   | `planned`     | C1 · F1 §5b (§6.6a, dashboard)      |
+| `POST /v1/connectors/accounts`                  | session | –                   | `planned`     | C1 · F1 §5b (§6.6a, dashboard)      |
+| `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `planned`     | C1 · F1 §5b (§6.6a, dashboard)      |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal) |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)           |
 
@@ -1178,6 +1181,42 @@ generic shape):
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
 docs/lev-002/api-spec.md §4.3 under the same `schema`; clients ignore fields they do not know.
+
+### 6.6a Connector accounts (session only, every call needs CSRF)
+
+The routes of `docs/debut/f1-connectors-spec.md` §5b: the person pastes a **read-only** key, Levyrail
+checks it with one bounded `GET` to the provider, seals it and stores the account. Levyrail reads
+with that key to verify a delegated action (`connector_read`, §4.1b); it never writes with it. Every
+call needs a session of a person of the org and the CSRF header; an agent key is `403
+wrong_principal_kind` and a human key `403 session_required`. The org comes from the session, never
+from the body.
+
+| Route                                 | Answer                                                                                                                                               |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/connectors/accounts`         | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).      |
+| `POST /v1/connectors/accounts`        | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                        |
+| `DELETE /v1/connectors/accounts/{id}` | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. |
+
+`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify`, `notion` today), `label`,
+`host` (the Shopify shop host, else `null`), `created_at`, `revoked_at` (null while live). **No
+answer, log line, event or error holds the secret or a part of it, nor its `credential_ref` name.**
+
+`POST` body, closed (an unknown field is `400 validation_failed`): `provider` (`stripe`, `shopify` or
+`notion`; `slack` and `gmail` are refused at the debut), `label` (1 to 80 characters, no control
+character), `host` (Shopify only: `<shop>.myshopify.com` in lower case, required for Shopify and
+refused for the others), `secret` (1 to 4096 characters of visible ASCII: no space, no CR or LF) and
+`read_only_confirmed` (a boolean, required: the person's statement that the key cannot write; `false`
+is `422 credential_can_write`). A body over 8 KiB is `400 validation_failed` (413 is not used, §1.9).
+
+Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes):
+
+| Code                   | Status | Retryable | Meaning                                                                          |
+| ---------------------- | ------ | --------- | -------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored. |
+| `credential_refused`   | 422    | no        | The provider answered 401 or 403 to the check. Nothing is stored.                |
+| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.            |
+| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 5xx. Nothing is stored; try again.  |
+| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour (`Retry-After` in seconds).               |
 
 ### 6.7 Problem codes of ADR-005
 

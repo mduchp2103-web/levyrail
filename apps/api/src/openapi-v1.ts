@@ -128,6 +128,7 @@ const REQUESTS = {
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   PublicationRequest: api.PublicationRequest,
+  CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -148,6 +149,8 @@ const RESPONSES = {
   SessionResponse: api.SessionResponse,
   ListApiKeysResponse: api.ListApiKeysResponse,
   CreateApiKeyResponse: api.CreateApiKeyResponse,
+  ConnectorAccount: api.ConnectorAccount,
+  ConnectorAccountList: api.ConnectorAccountList,
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
@@ -909,6 +912,48 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [ACTION_ID],
     ok: [["200", "The key, revoked", "ApiKeyV1"]],
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/accounts",
+    id: "listConnectorAccounts",
+    status: "planned",
+    summary:
+      "The org's connector accounts, live and revoked, newest first, never a secret (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The accounts", "ConnectorAccountList"]],
+  },
+  {
+    method: "post",
+    path: "/v1/connectors/accounts",
+    id: "createConnectorAccount",
+    status: "planned",
+    summary:
+      "Check a pasted read-only key, seal it and store the account; the secret is in no answer (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateConnectorAccountRequest",
+    ok: [["201", "The account", "ConnectorAccount"]],
+    errors: {
+      "409": "connector_exists (the org already has a live account of this provider: revoke first)",
+      "422":
+        "credential_can_write (a secret key, a write scope, or no confirmation) or credential_refused (the provider answered 401 or 403)",
+      "429": "rate_limited (ten per org per hour)",
+      "503": "provider_unavailable (nothing was stored; try again)",
+    },
+  },
+  {
+    method: "delete",
+    path: "/v1/connectors/accounts/{id}",
+    id: "revokeConnectorAccount",
+    status: "planned",
+    summary:
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    params: [ACTION_ID],
+    ok: [["200", "The account, revoked", "ConnectorAccount"]],
   },
   {
     method: "post",

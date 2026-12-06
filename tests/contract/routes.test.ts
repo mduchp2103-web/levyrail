@@ -87,11 +87,14 @@ describe("the routes of the app, every dependency wired", () => {
     expect(audience).toEqual(
       [
         "createApiKey",
+        "createConnectorAccount",
         "endSession",
         "getSession",
         "listApiKeys",
+        "listConnectorAccounts",
         "requestMagicLink",
         "revokeApiKey",
+        "revokeConnectorAccount",
         "setActionPublication",
         "verifyMagicLink",
       ].sort(),
