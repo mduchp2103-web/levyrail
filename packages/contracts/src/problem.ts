@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AtomicAmount } from "./api/x402.js";
 
 export const PROBLEM_BASE = "https://levyrail.com/problems/";
 
@@ -227,10 +228,7 @@ export const Problem = z
      * Of a `wallet_limit_exceeded` for `per_day` or `per_month`: how much of that limit pending
      * proposals hold, in atomic units of the asset (a decimal string, never a number).
      */
-    held: z
-      .string()
-      .regex(/^(0|[1-9][0-9]{0,77})$/)
-      .optional(),
+    held: AtomicAmount.optional(),
   })
   .strict()
   .superRefine((p, ctx) => {

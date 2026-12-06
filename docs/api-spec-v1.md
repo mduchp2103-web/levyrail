@@ -633,12 +633,12 @@ it. It authenticates nothing by itself and selects no tenant.
 - A token that is not reported before `expires_at` puts execution in `UNKNOWN` (reason
   `token_expired`): the customer may have executed. Levyrail never guesses `FAILED`.
 
-| Status    | Code                                                                                                                                                                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                                             |
-| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `kill_switch_active`                                                                                                                                                            |
-| 404       | generic `not_found`: unknown action, another tenant's, another agent's                                                                                                                                                                     |
-| 409       | `token_already_issued` (other key); `action_not_executable` (not `AUTHORIZED`, expired, not `NOT_STARTED`, or a `managed` action; `detail` names the state); `hold_expired` (the hold expired) or `budget_blocked` (its budget is blocked) |
+| Status    | Code                                                                                                                                                                                                                                                                                                                       |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400       | `validation_failed`, `idempotency_key_missing`                                                                                                                                                                                                                                                                             |
+| 401 / 403 | `unauthorized`; `forbidden_scope`, `wrong_principal_kind`, `kill_switch_active`                                                                                                                                                                                                                                            |
+| 404       | generic `not_found`: unknown action, another tenant's, another agent's                                                                                                                                                                                                                                                     |
+| 409       | `token_already_issued` (other key); `action_not_executable` (not `AUTHORIZED`, expired, not `NOT_STARTED`, or a `managed` action; `detail` names the state, or `wallet_limit_changed` for an x402 action whose wallet limit changed: §4.14); `hold_expired` (the hold expired) or `budget_blocked` (its budget is blocked) |
 
 ### 4.3 `POST /v1/actions/{id}/result` — report what happened
 
@@ -1103,7 +1103,20 @@ no hold, no event. It is a `409`, and never shows another wallet's or tenant's f
 The limit is checked again at the approval and at the token, against the row as it is then: a
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
-issued the agent may pay, and a limit lowered after that moment cannot recall it.**
+issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
+caller gets (proposal: C1 confirms it on the route PR, a different answer changes this file first):
+
+- _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
+  `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
+  although the answer is a `409` (no rollback); a retry gets `action_not_executable` with the state
+  as it now is.
+- _At the approval_ (`POST /v1/approvals/{action_id}/decision`, §3.4): the decision of the person is
+  recorded and answered as usual (`201`, or `200` for a replay): a person did approve. In the same
+  transaction the system withdraws it, so the action leaves `PENDING → AUTHORIZED → INVALIDATED`
+  (the only way to `INVALIDATED` is from `AUTHORIZED`) and the hold is released. The body does not
+  show the status; a client reads the action again, and a dashboard shows `INVALIDATED`.
+- _On the receipt:_ the last authorization event is `AUTHORIZED → INVALIDATED`, actor `system`,
+  source `wallet_recheck`, reason `wallet_limit_changed`, and `x402.state` is `released`.
 
 **The report** (`POST /v1/actions/{id}/result`, §4.3) of an `x402.payment` action may carry
 `x402`: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for

@@ -127,6 +127,7 @@ describe("the x402 block of a receipt", () => {
       { pay_to: "0xABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD" },
       { state: "paid" },
       { counted_day: "2026-12-10T00:00:00Z" },
+      { resource: "http://api.example.com/data" },
       { limit: { ...block.limit, max_per_day: 20000000 } },
       { limit: { ...block.limit, left_today: undefined } },
       { reported: { ...report, payer: "0xABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD" } },

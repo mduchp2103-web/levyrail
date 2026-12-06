@@ -84,7 +84,10 @@ export const ReceiptX402 = z
     asset: AddressOut,
     pay_to: AddressOut,
     /** The `https` URL that was paid for. */
-    resource: z.string().min(1).max(2048),
+    resource: z
+      .string()
+      .regex(/^https:\/\//)
+      .max(2048),
     /** What the agent asked to pay: atomic units of `asset`. */
     amount: AtomicAmount,
     /** The same, in the asset's decimals, exact and unrounded; made by the server. */
