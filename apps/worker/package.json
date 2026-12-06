@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@levyrail/actions-core": "workspace:*",
+    "@levyrail/bounded-http": "workspace:*",
     "@levyrail/cms-wordpress": "workspace:*",
     "@levyrail/connectors-verified": "workspace:*",
     "@levyrail/contracts": "workspace:*",

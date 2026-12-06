@@ -6,6 +6,7 @@ import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
+import type { ConnectorRouteDeps } from "./routes/connectors.js";
 
 export interface ApiDeps {
   readonly db: Db;
@@ -52,6 +53,11 @@ export interface ApiDeps {
   /** The most a kill switch setter waits for its locks, ms (LEVYRAIL_KILL_SWITCH_WAIT_MS, read at start-up by `loadApiConfig`, default 20 000; the route holds it at that setter's request budget − 2 s (`killSwitchBudgetMs`, 20 s at the defaults) and at 0.5 s or more; docs/lev-012/spec.md §5.1). When it is set, `POST /v1/kill-switch` gets its own request budget: `killSwitchBudgetMs`. */
   readonly killSwitchWaitMs?: number;
   readonly logger?: { error(message: string, error?: unknown): void };
+  /**
+   * Connector accounts (F1 §5b): the sealing key and the bounded GET of the key check. Absent →
+   * `LEVYRAIL_CONNECTOR_SECRET_KEY` and the production reader.
+   */
+  readonly connectors?: ConnectorRouteDeps;
   /**
    * Reads CMS posts for the action routes (draft check at proposal). Resolves each site's
    * credential on the server from its `credentialRef`. Absent → a new managed proposal

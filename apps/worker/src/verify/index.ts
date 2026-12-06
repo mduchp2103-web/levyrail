@@ -1,5 +1,4 @@
-export * from "./address.js";
-export * from "./bounded.js";
+export * from "@levyrail/bounded-http";
 export * from "./http-check.js";
 export * from "./public.js";
 export * from "./rest.js";

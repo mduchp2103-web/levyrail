@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { CheckOutcome } from "@levyrail/db";
-import { type BoundedGetOptions, boundedGet } from "./bounded.js";
+import { type BoundedGetOptions, boundedGet } from "@levyrail/bounded-http";
 
 /** `allowedHosts` is never taken from configuration: it is the host of the declared URL. */
 export type HttpCheckOptions = Omit<BoundedGetOptions, "allowedHosts">;
