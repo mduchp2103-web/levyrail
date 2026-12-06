@@ -60,7 +60,9 @@ describe("release job command", () => {
         }
       };
       const calls = (): string[] =>
-        readFileSync(log, "utf8").split("\n").filter((l) => l !== "");
+        readFileSync(log, "utf8")
+          .split("\n")
+          .filter((l) => l !== "");
 
       expect(run("")).toBe(0);
       expect(calls()).toEqual([
