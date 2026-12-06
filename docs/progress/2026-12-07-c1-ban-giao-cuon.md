@@ -43,6 +43,11 @@ Không có PR nào của C1 đang mở. #826 (route dán khoá connector) đã m
   - `actions` chưa có index `(org_id, created_at)`: đề xuất migration ở PR sau;
   - target của hành động managed là base URL **hiện tại** của site;
   - `propose-generic` nay đọc target từ snapshot đã chuẩn hoá (ghi cho C4).
+  - cỡ PR: khoảng 410 dòng viết tay không kể test (trên ngưỡng ~400 của luật 11). Nêu lý do
+    không tách (một slice trọn: đọc DB + route + cổng session dùng chung), hoặc tách phần
+    `signed-in.ts` + ba nit #826 thành PR riêng nếu C4 muốn;
+  - nhánh đổi trạng thái `planned` → `implemented` trong ba file của C3 (`openapi-v1.ts`,
+    `openapi.json`, `docs/api-spec-v1.md`), như #826 đã làm: nói rõ trong PR để C3 biết (luật 15).
 
 ### `claude/c1-f3-report` — head `313f5efb` — F3 báo cáo tháng, **code + test xong, bộ đầy đủ CHƯA chạy**
 
