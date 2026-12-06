@@ -152,6 +152,9 @@ importers:
       '@levyrail/actions-core':
         specifier: workspace:*
         version: link:../../packages/actions-core
+      '@levyrail/bounded-http':
+        specifier: workspace:*
+        version: link:../../packages/bounded-http
       '@levyrail/cms-wordpress':
         specifier: workspace:*
         version: link:../../packages/cms-wordpress
@@ -230,6 +233,8 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+
+  packages/bounded-http: {}
 
   packages/cms-wordpress:
     dependencies:
