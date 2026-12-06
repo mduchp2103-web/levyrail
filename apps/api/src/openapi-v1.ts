@@ -121,6 +121,7 @@ const REQUESTS = {
   ReportResultRequest: api.ReportResultRequest,
   ResolveUnknownRequest: api.ResolveUnknownRequest,
   PublishPolicyRequest: api.PublishPolicyRequest,
+  PolicyPreviewRequest: api.PolicyPreviewRequest,
   PolicyDocument: api.PolicyDocument,
   SetKillSwitchRequest: api.SetKillSwitchRequest,
   SetAnomalySettingsRequest: api.SetAnomalySettingsRequest,
@@ -138,6 +139,8 @@ const RESPONSES = {
   BudgetStatus: api.BudgetStatus,
   PolicyVersion: api.PolicyVersion,
   PublishPolicyResponse: api.PublishPolicyResponse,
+  PolicyPreviewResponse: api.PolicyPreviewResponse,
+  MonthlyReport: api.MonthlyReport,
   KillSwitchRecord: api.KillSwitchRecord,
   KillSwitchStatus: api.KillSwitchStatus,
   AnomalyAlertList: api.AnomalyAlertList,
@@ -162,7 +165,11 @@ const RESPONSES = {
   CostV1: api.CostV1,
 } as const;
 /** Query objects: each property becomes a query parameter. */
-const QUERIES = { ListActionsQuery: api.ListActionsQuery, ListApiKeysQuery: api.ListApiKeysQuery };
+const QUERIES = {
+  ListActionsQuery: api.ListActionsQuery,
+  ListApiKeysQuery: api.ListApiKeysQuery,
+  ReportQuery: api.ReportQuery,
+};
 
 /**
  * Inside `node`, a subtree that is a copy of a named component becomes a `$ref` to it (never the
@@ -747,6 +754,31 @@ const DEFS: readonly Def[] = [
     request: "PublishPolicyRequest",
     ok: [["201", "Published", "PublishPolicyResponse"]],
     errors: { "422": "invalid_policy" },
+  },
+  {
+    method: "post",
+    path: "/v1/policy/preview",
+    id: "previewPolicy",
+    status: "planned",
+    summary:
+      "What a draft policy would have decided for the org's recent actions; writes nothing (session; spec §4.5a)",
+    credential: "session",
+    audience: "dashboard",
+    request: "PolicyPreviewRequest",
+    ok: [["200", "The comparison", "PolicyPreviewResponse"]],
+    errors: { "422": "invalid_policy (checked before anything is read)" },
+  },
+  {
+    method: "get",
+    path: "/v1/report",
+    id: "getMonthlyReport",
+    status: "planned",
+    summary:
+      "The counts, the cost per currency and the rows of one calendar month, counted by the database in one snapshot (spec §4.9)",
+    credential: "session",
+    audience: "dashboard",
+    query: "ReportQuery",
+    ok: [["200", "The report", "MonthlyReport"]],
   },
   {
     method: "get",

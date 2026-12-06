@@ -9,3 +9,5 @@ export * from "./policy.js";
 export * from "./killswitch.js";
 export * from "./anomaly.js";
 export * from "./connectors.js";
+export * from "./report.js";
+export * from "./policy-preview.js";
