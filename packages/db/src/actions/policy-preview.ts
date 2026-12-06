@@ -21,7 +21,9 @@ export async function readActionsForPreview(
   tx: Db,
   input: { readonly orgId: string; readonly days: PreviewPeriodDays; readonly limit: number },
 ): Promise<PreviewAction[]> {
-  if (input.days !== 7 && input.days !== 30) throw new RangeError("days must be 7 or 30");
+  // Runtime check: the value may come from a request, whatever its static type says.
+  const days: number = input.days;
+  if (days !== 7 && days !== 30) throw new RangeError("days must be 7 or 30");
   if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 1000)
     throw new RangeError("limit must be an integer from 1 to 1000");
   const rows = await tx
