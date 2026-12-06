@@ -6,7 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint . --concurrency 4 && prettier --check .",
+    "lint": "bash infra/ci/lint.sh && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
