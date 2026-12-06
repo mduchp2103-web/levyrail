@@ -259,6 +259,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)             |
 | `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)             |
+| `POST /v1/policy/preview`                       | session | –                   | `planned`     | C1 · F5 §2, §5 (§4.5a, dashboard)   |
+| `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)   |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)           |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard) |
@@ -267,6 +269,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
 | `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard) |
+| `GET /v1/connectors/accounts`                   | session | –                   | `planned`     | C1 · F1 §5b (§6.6a, dashboard)      |
+| `POST /v1/connectors/accounts`                  | session | –                   | `planned`     | C1 · F1 §5b (§6.6a, dashboard)      |
+| `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `planned`     | C1 · F1 §5b (§6.6a, dashboard)      |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal) |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)           |
 
@@ -762,6 +767,26 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
   one included; the most restrictive effect wins whatever the order of the rules (`DENY` over
   `REQUIRE_APPROVAL` over `ALLOW`).
 
+### 4.5a `POST /v1/policy/preview` — what a draft would have decided (`planned`)
+
+A person, with a **session** of the dashboard (CSRF as for every write of the dashboard, §6.1), asks what a **draft** policy would have decided
+for the org's own actions of the last 7 or 30 days (docs/debut/f5-sandbox-replay-spec.md §2, §5).
+It is a read: no `Idempotency-Key` (§1.6), nothing written to tenant tables or events, one
+read-only transaction. A key is `403 session_required`.
+
+Request, closed: `{ "document": PolicyDocument, "period_days": 7 | 30 }`. The document is checked
+exactly as a publish checks it (§4.5), before anything is read: a bad draft is `422 invalid_policy`.
+
+`200`: `{ "data": [Row], "totals": [{ "then", "draft", "count" }], "require_approval_net", "more" }`.
+Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
+the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
+action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Newest
+first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
+above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
+number the active policy did, so it may be negative. The replay evaluates each action as of its own
+`created_at`; a difference of a few milliseconds at the edge of a time window is possible and is
+stated on the screen.
+
 ### 4.6 Kill switch
 
 Three scopes: `global` (operator only, no public route), `org` and `api_key` (a user of that
@@ -1007,6 +1032,35 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
 
+### 4.12 `GET /v1/report` — the month, counted by the database (`planned`)
+
+`GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
+returns one calendar month in UTC, counted by the database in **one snapshot**: the page adds
+nothing (docs/debut/f3-whitelabel-report-spec.md §2, §4). The query is closed: `month` only, and a
+month that is not `YYYY-MM` is `400 validation_failed`.
+
+`200`: `month`, `generated_at`, then:
+
+- `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
+  `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
+  `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
+- `cost`: one element per currency, `metered_micros`, `reconciled_micros` (integer strings) and
+  `pending_actions` (a count). **The cost belongs to the month of the action, not of the entry**, so
+  the total matches the rows and the receipts. A figure that is still unknown is a **count**, never
+  the amount `0` (hard rule 7).
+- `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
+- `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
+  (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
+  (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
+  `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
+  `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
+"currency" } | null }`, where `amount` is `null` exactly when the state is `pending` or
+  `not_applicable`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
+  personal data).
+
+The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
+session route, with CSRF, and is specified with the migration that stores it.
+
 ## 5. Still open
 
 ### 5.1 From C1
@@ -1178,6 +1232,42 @@ generic shape):
 Never: tenant, user, agent or key ids, payload, cost, policy, request headers, credentials. A
 `cms_post` receipt (managed demo, `internal`) carries the additional fields of
 docs/lev-002/api-spec.md §4.3 under the same `schema`; clients ignore fields they do not know.
+
+### 6.6a Connector accounts (session only, every call needs CSRF)
+
+The routes of `docs/debut/f1-connectors-spec.md` §5b: the person pastes a **read-only** key, Levyrail
+checks it with one bounded `GET` to the provider, seals it and stores the account. Levyrail reads
+with that key to verify a delegated action (`connector_read`, §4.1b); it never writes with it. Every
+call needs a session of a person of the org and the CSRF header; an agent key is `403
+wrong_principal_kind` and a human key `403 session_required`. The org comes from the session, never
+from the body.
+
+| Route                                 | Answer                                                                                                                                               |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/connectors/accounts`         | `{ "data": [ConnectorAccount], "more" }`: the org's accounts, live and revoked, newest first, at most 100 (`more` says rows exist beyond them).      |
+| `POST /v1/connectors/accounts`        | Body below. `201` the `ConnectorAccount`. No `Idempotency-Key`: a second `POST` of a live provider is `409 connector_exists`.                        |
+| `DELETE /v1/connectors/accounts/{id}` | `200` the `ConnectorAccount` with `revoked_at`; already revoked → `200`, same body; another org's id → the generic `404`. The ciphertext is deleted. |
+
+`ConnectorAccount`: `id`, `provider` (an open string: `stripe`, `shopify`, `notion` today), `label`,
+`host` (the Shopify shop host, else `null`), `created_at`, `revoked_at` (null while live). **No
+answer, log line, event or error holds the secret or a part of it, nor its `credential_ref` name.**
+
+`POST` body, closed (an unknown field is `400 validation_failed`): `provider` (`stripe`, `shopify` or
+`notion`; `slack` and `gmail` are refused at the debut), `label` (1 to 80 characters, no control
+character), `host` (Shopify only: `<shop>.myshopify.com` in lower case, required for Shopify and
+refused for the others), `secret` (1 to 4096 characters of visible ASCII: no space, no CR or LF) and
+`read_only_confirmed` (a boolean, required: the person's statement that the key cannot write; `false`
+is `422 credential_can_write`). A body over 8 KiB is `400 validation_failed` (413 is not used, §1.9).
+
+Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes):
+
+| Code                   | Status | Retryable | Meaning                                                                                   |
+| ---------------------- | ------ | --------- | ----------------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored.          |
+| `credential_refused`   | 422    | no        | The provider answered 401 or 403 to the check. Nothing is stored.                         |
+| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                     |
+| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.    |
+| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds). |
 
 ### 6.7 Problem codes of ADR-005
 

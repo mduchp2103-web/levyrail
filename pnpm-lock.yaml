@@ -452,6 +452,12 @@ importers:
 
   packages/money: {}
 
+  packages/notify:
+    dependencies:
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../money
+
   packages/quote-service:
     dependencies:
       '@levyrail/assets':
@@ -573,6 +579,18 @@ importers:
       viem:
         specifier: 2.58.0
         version: 2.58.0(typescript@6.0.3)(zod@4.6.7)
+
+  packages/x402-payment:
+    dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../actions-core
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   tests/adversarial:
     dependencies:

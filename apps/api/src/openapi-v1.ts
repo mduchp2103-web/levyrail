@@ -121,6 +121,7 @@ const REQUESTS = {
   ReportResultRequest: api.ReportResultRequest,
   ResolveUnknownRequest: api.ResolveUnknownRequest,
   PublishPolicyRequest: api.PublishPolicyRequest,
+  PolicyPreviewRequest: api.PolicyPreviewRequest,
   PolicyDocument: api.PolicyDocument,
   SetKillSwitchRequest: api.SetKillSwitchRequest,
   SetAnomalySettingsRequest: api.SetAnomalySettingsRequest,
@@ -128,6 +129,7 @@ const REQUESTS = {
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
   PublicationRequest: api.PublicationRequest,
+  CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -137,6 +139,8 @@ const RESPONSES = {
   BudgetStatus: api.BudgetStatus,
   PolicyVersion: api.PolicyVersion,
   PublishPolicyResponse: api.PublishPolicyResponse,
+  PolicyPreviewResponse: api.PolicyPreviewResponse,
+  MonthlyReport: api.MonthlyReport,
   KillSwitchRecord: api.KillSwitchRecord,
   KillSwitchStatus: api.KillSwitchStatus,
   AnomalyAlertList: api.AnomalyAlertList,
@@ -148,6 +152,8 @@ const RESPONSES = {
   SessionResponse: api.SessionResponse,
   ListApiKeysResponse: api.ListApiKeysResponse,
   CreateApiKeyResponse: api.CreateApiKeyResponse,
+  ConnectorAccount: api.ConnectorAccount,
+  ConnectorAccountList: api.ConnectorAccountList,
   UsageResponse: api.UsageResponse,
   PublicationResponse: api.PublicationResponse,
   PublicReceiptV1: api.PublicReceiptV1,
@@ -159,7 +165,11 @@ const RESPONSES = {
   CostV1: api.CostV1,
 } as const;
 /** Query objects: each property becomes a query parameter. */
-const QUERIES = { ListActionsQuery: api.ListActionsQuery, ListApiKeysQuery: api.ListApiKeysQuery };
+const QUERIES = {
+  ListActionsQuery: api.ListActionsQuery,
+  ListApiKeysQuery: api.ListApiKeysQuery,
+  ReportQuery: api.ReportQuery,
+};
 
 /**
  * Inside `node`, a subtree that is a copy of a named component becomes a `$ref` to it (never the
@@ -366,10 +376,15 @@ const expectedSession = {
     "The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one.",
   schema: { type: "string" },
 };
-const pathParam = (name: string, schema: Json = { type: "string", format: "uuid" }) => ({
+const pathParam = (
+  name: string,
+  schema: Json = { type: "string", format: "uuid" },
+  description?: string,
+) => ({
   name,
   in: "path",
   required: true,
+  ...(description === undefined ? {} : { description }),
   schema,
 });
 
@@ -539,6 +554,7 @@ const operation = (d: Def): Json => {
 };
 
 const ACTION_ID = pathParam("id");
+const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -740,6 +756,31 @@ const DEFS: readonly Def[] = [
     errors: { "422": "invalid_policy" },
   },
   {
+    method: "post",
+    path: "/v1/policy/preview",
+    id: "previewPolicy",
+    status: "planned",
+    summary:
+      "What a draft policy would have decided for the org's recent actions; writes nothing (session; spec §4.5a)",
+    credential: "session",
+    audience: "dashboard",
+    request: "PolicyPreviewRequest",
+    ok: [["200", "The comparison", "PolicyPreviewResponse"]],
+    errors: { "422": "invalid_policy (checked before anything is read)" },
+  },
+  {
+    method: "get",
+    path: "/v1/report",
+    id: "getMonthlyReport",
+    status: "planned",
+    summary:
+      "The counts, the cost per currency and the rows of one calendar month, counted by the database in one snapshot (spec §4.9)",
+    credential: "session",
+    audience: "dashboard",
+    query: "ReportQuery",
+    ok: [["200", "The report", "MonthlyReport"]],
+  },
+  {
     method: "get",
     path: "/v1/kill-switch",
     id: "getKillSwitch",
@@ -909,6 +950,48 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [ACTION_ID],
     ok: [["200", "The key, revoked", "ApiKeyV1"]],
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/accounts",
+    id: "listConnectorAccounts",
+    status: "planned",
+    summary:
+      "The org's connector accounts, live and revoked, newest first, never a secret (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The accounts", "ConnectorAccountList"]],
+  },
+  {
+    method: "post",
+    path: "/v1/connectors/accounts",
+    id: "createConnectorAccount",
+    status: "planned",
+    summary:
+      "Check a pasted read-only key, seal it and store the account; the secret is in no answer (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateConnectorAccountRequest",
+    ok: [["201", "The account", "ConnectorAccount"]],
+    errors: {
+      "409": "connector_exists (the org already has a live account of this provider: revoke first)",
+      "422":
+        "credential_can_write (a secret key, a write scope, or no confirmation) or credential_refused (the provider answered 401 or 403)",
+      "429": "rate_limited (ten per org per hour)",
+      "503": "provider_unavailable (nothing was stored; try again)",
+    },
+  },
+  {
+    method: "delete",
+    path: "/v1/connectors/accounts/{id}",
+    id: "revokeConnectorAccount",
+    status: "planned",
+    summary:
+      "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
+    credential: "session",
+    audience: "dashboard",
+    params: [CONNECTOR_ACCOUNT_ID],
+    ok: [["200", "The account, revoked", "ConnectorAccount"]],
   },
   {
     method: "post",
