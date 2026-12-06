@@ -51,9 +51,12 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 const rpcError = (status: number, code: number, message: string, headers = {}): Response =>
   json(status, { jsonrpc: "2.0", error: { code, message }, id: null }, headers);
 
+/** `Bearer lr_…`: a value of any other shape is not forwarded (a cheap guard, the API still decides). */
+const KEY_SHAPE = /^Bearer (lr_[\x21-\x7E]{1,252})$/i;
+
 /** The bearer key, or `null` when there is none to forward. The value is never echoed. */
 function bearer(req: Request): string | null {
-  const m = /^Bearer ([^\s]+)$/i.exec(req.headers.get("authorization") ?? "");
+  const m = KEY_SHAPE.exec(req.headers.get("authorization") ?? "");
   return m?.[1] ?? null;
 }
 

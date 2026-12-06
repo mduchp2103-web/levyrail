@@ -121,7 +121,17 @@ describe("the shell", () => {
   });
 
   it("answers 401 without a usable Authorization header and forwards a bad key to the API", async () => {
-    for (const authorization of [undefined, "", "Bearer", "Bearer a b", "Basic abc", KEY_A]) {
+    const longKey = `lr_test_${"a".repeat(300)}`;
+    for (const authorization of [
+      undefined,
+      "",
+      "Bearer",
+      "Bearer a b",
+      "Basic abc",
+      KEY_A,
+      "Bearer sk-not-a-levyrail-key",
+      `Bearer ${longKey}`,
+    ]) {
       const r = await answer(
         post(rpc(1, "tools/list"), authorization === undefined ? {} : { authorization }),
       );

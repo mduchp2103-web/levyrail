@@ -2,7 +2,7 @@
 // environment alone, serves the three tools to a real MCP client over HTTP with the key in a header,
 // logs no key, and stops on a bad configuration with exit code 2.
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:net";
+import { createConnection, createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -96,6 +96,32 @@ describe("the HTTP process", () => {
     const r = await fetch(`${httpUrl}/mcp`, { method: "POST", body: "{}" });
     expect(r.status).toBe(401);
   });
+
+  it("survives a request with an invalid Host header (C4's blocking finding), and still answers", async () => {
+    const port = Number(new URL(httpUrl).port);
+    const raw = (host: string): Promise<string> =>
+      new Promise((resolve) => {
+        const socket = createConnection(port, "127.0.0.1", () => {
+          socket.write(`POST /mcp HTTP/1.1\r\nHost: ${host}\r\nContent-Length: 2\r\n\r\n{}`);
+        });
+        let answer = "";
+        socket.on("data", (d: Buffer) => (answer += d.toString()));
+        socket.on("close", () => {
+          resolve(answer);
+        });
+        socket.on("error", () => {
+          resolve(answer);
+        });
+        setTimeout(() => {
+          socket.destroy();
+        }, 1500);
+      });
+    for (const host of ["x:99999", "a b", "["]) {
+      const answer = await raw(host);
+      expect(answer, host).toMatch(/^HTTP\/1\.1 (400|401|500)/);
+      expect((await fetch(`${httpUrl}/healthz`)).status, `after ${host}`).toBe(200);
+    }
+  }, 30_000);
 
   it("wrote no key to stderr", () => {
     expect(httpErr).not.toContain(AGENT);

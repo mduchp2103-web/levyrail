@@ -33,7 +33,8 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **The key travels in `Authorization: Bearer <agent key>`** and nowhere else (not a query string,
   not a body field). The entry **forwards** it to `LEVYRAIL_API_URL`: it never verifies, stores or
   logs the key, and the API decides whether it is valid, its tenant and its scopes. A request with no
-  such header is `401` (there is nothing to forward); a key the API refuses reaches the agent as the
+  such header, or one that is not `Bearer lr_…` (at most 256 characters), is `401` without a call
+  (there is nothing to forward); a key the API refuses reaches the agent as the
   API's own error in the tool result, unchanged.
 - **No state between requests.** Every request builds its own SDK client and its own server from its
   own key and drops them when it ends: request A then request B in one process never share a client,
@@ -47,7 +48,11 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   holds none.
 - **The tools are the same three and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
-- The API's own rate limits and quotas apply to the key, not to this entry.
+- The API's own rate limits and quotas apply to the key, not to this entry. This entry has **no
+  per-IP limit of its own**: every refused key is still one API call, so the deployment puts a limit in
+  front of it (the host's, or a proxy's).
+- **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
+  request that cannot be read is `400`, so no request can stop the process.
 
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a

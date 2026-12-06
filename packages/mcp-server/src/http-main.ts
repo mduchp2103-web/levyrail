@@ -19,25 +19,27 @@ try {
 const handle = createHttpHandler(config);
 
 const server = createServer((incoming, outgoing) => {
-  const host = incoming.headers.host ?? "localhost";
-  const hasBody = incoming.method !== "GET" && incoming.method !== "HEAD";
-  const request = new Request(`http://${host}${incoming.url ?? "/"}`, {
-    method: incoming.method ?? "GET",
-    headers: Object.entries(incoming.headers).flatMap(([k, v]) =>
-      v === undefined ? [] : [[k, Array.isArray(v) ? v.join(", ") : v] as [string, string]],
-    ),
-    ...(hasBody ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: "half" } : {}),
-  });
-  handle(request)
-    .then(async (response) => {
+  // The whole listener is inside the try: nothing a client sends can throw out of it. Only the
+  // path is read from the URL (the base is fixed), never the client's Host header.
+  void (async () => {
+    try {
+      const hasBody = incoming.method !== "GET" && incoming.method !== "HEAD";
+      const request = new Request(`http://localhost${incoming.url ?? "/"}`, {
+        method: incoming.method ?? "GET",
+        headers: Object.entries(incoming.headers).flatMap(([k, v]) =>
+          v === undefined ? [] : [[k, Array.isArray(v) ? v.join(", ") : v] as [string, string]],
+        ),
+        ...(hasBody ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: "half" } : {}),
+      });
+      const response = await handle(request);
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
-    })
-    .catch(() => {
-      // nothing from the cause is written: it could carry the key
-      outgoing.writeHead(500, { "content-type": "application/json" });
-      outgoing.end('{"error":"internal_error"}');
-    });
+    } catch {
+      // nothing from the cause is written: it could carry the key; a bad request line is a 400
+      if (!outgoing.headersSent) outgoing.writeHead(400, { "content-type": "application/json" });
+      outgoing.end('{"error":"bad_request"}');
+    }
+  })();
 });
 server.listen(config.port, () => {
   process.stderr.write(`levyrail-mcp-http: listening on ${String(config.port)}\n`);
