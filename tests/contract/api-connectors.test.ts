@@ -51,6 +51,12 @@ describe("CreateConnectorAccountRequest", () => {
     expect(
       CreateConnectorAccountRequest.safeParse({ ...stripe, host: "a.myshopify.com" }).success,
     ).toBe(false);
+    expect(
+      CreateConnectorAccountRequest.safeParse({
+        ...shopify,
+        host: `${"a".repeat(60)}.myshopify.com`,
+      }).success,
+    ).toBe(true);
     for (const host of [
       "evil.example",
       "Acme.myshopify.com",

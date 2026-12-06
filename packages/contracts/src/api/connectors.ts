@@ -13,8 +13,10 @@ export const ConnectorProviderRequest = z.enum(["stripe", "shopify", "notion"]);
 export type ConnectorProviderRequest = z.infer<typeof ConnectorProviderRequest>;
 
 const NoControl = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]*$/u;
-/** `<shop>.myshopify.com`, lower case: the only host a request may name (spec §5b). */
-const ShopifyHost = /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/;
+/** `<shop>.myshopify.com`, lower case: the only host a request may name (spec §5b). The shop name is
+ * at most 60 characters, as the adapter's `SHOP` (`packages/connectors-verified`) takes it, so an
+ * account that can be connected can also be proposed against. */
+const ShopifyHost = /^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$/;
 
 export const CreateConnectorAccountRequest = z
   .object({

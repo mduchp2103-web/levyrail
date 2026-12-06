@@ -5716,6 +5716,7 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "description": "The id of a connector account.",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -7843,7 +7844,7 @@
           },
           "host": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,60}\\.myshopify\\.com$"
+            "pattern": "^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$"
           },
           "secret": {
             "type": "string",

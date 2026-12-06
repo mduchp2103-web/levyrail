@@ -4272,6 +4272,7 @@ export interface operations {
                 "Levyrail-Expected-Session"?: string;
             };
             path: {
+                /** @description The id of a connector account. */
                 id: string;
             };
             cookie?: never;

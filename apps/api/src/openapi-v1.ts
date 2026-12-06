@@ -369,10 +369,15 @@ const expectedSession = {
     "The `Levyrail-Session` tag of the session the page is showing (ADR-005 §9). When it is sent with the session cookie and is not that session's tag, the answer is `409 session_changed` and nothing is written. Optional; ignored with an API key. It can make a request fail, never widen or redirect one.",
   schema: { type: "string" },
 };
-const pathParam = (name: string, schema: Json = { type: "string", format: "uuid" }) => ({
+const pathParam = (
+  name: string,
+  schema: Json = { type: "string", format: "uuid" },
+  description?: string,
+) => ({
   name,
   in: "path",
   required: true,
+  ...(description === undefined ? {} : { description }),
   schema,
 });
 
@@ -542,6 +547,7 @@ const operation = (d: Def): Json => {
 };
 
 const ACTION_ID = pathParam("id");
+const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -952,7 +958,7 @@ const DEFS: readonly Def[] = [
       "Revoke an account and delete its ciphertext; a revoked account answers the same row again (spec §6.6a; F1 §5b)",
     credential: "session",
     audience: "dashboard",
-    params: [ACTION_ID],
+    params: [CONNECTOR_ACCOUNT_ID],
     ok: [["200", "The account, revoked", "ConnectorAccount"]],
   },
   {
