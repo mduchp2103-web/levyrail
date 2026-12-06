@@ -1,0 +1,205 @@
+# ADR-009 — The `x402.payment` action type and wallet limits
+
+- Status: **Proposed** (C1, 6/12/2026; for C4 to review; founder decisions D1–D4 of 5/12 are in
+  the spec §8)
+- Date: 2026-12-06
+- Ticket: LEV-020 (debut feature 6)
+- Spec: `docs/debut/f6-x402-wallet-limit-spec.md` (what the feature does and its tests). This ADR
+  fixes the names, the tables, the value type and the changes to public shapes, so that code can
+  start (hard rule 8). Where the two differ, the spec says what, this ADR says how.
+- Amends: ADR-006 (one more registered type), ADR-007 §2.3 (a typed block on the result report),
+  the receipt (one additive block), `docs/api-spec-v1.md` (new routes and three Problem codes;
+  public shapes belong to C3)
+- Read with: ADR-004a (the cost budget, which this does **not** use), ADR-008 (kill switch)
+
+## 1. Context
+
+An agent with an x402 wallet can pay any amount to anyone. The founder decided (spec §8, D1) that
+the agent asks Levyrail before it signs and Levyrail answers by policy and by a limit a person set
+for that wallet. Levyrail holds no key and no funds and sends nothing (hard rule 10).
+
+Three things are new and cannot be changed cheaply later: a value type that is not money in the
+sense of hard rule 1, a second ledger next to the cost budget, and new fields on the report and
+the receipt.
+
+## 2. Decision
+
+### 2.1 A pure package, and what stays in the database
+
+Founder, #278 7446024805 (a)(1): the logic that needs no database is a pure package with tests.
+
+- **`packages/x402-payment`** (new, C1; no database, no I/O): the adapter of the type
+  `x402.payment`, the value type of §2.2, the closed list of networks and assets, and the function
+  that renders an atomic amount in the asset's decimals as an exact string.
+- **`packages/db`**: one migration (three tables and their functions) and the calls from the
+  existing propose, decision, report, expiry and resolution paths.
+- The comparison against the limit exists **once, in SQL**, under the lock of §2.4. The package has
+  no second copy of it.
+
+### 2.2 The value type `AtomicAmount`
+
+An amount of a token in its smallest unit. It is **not** the cost micro-unit of hard rule 1: it
+never passes through `packages/money`, is never added to a cost, and is never converted to a
+currency.
+
+| Where      | Form                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------- |
+| JSON       | a decimal string matching `^(0\|[1-9][0-9]{0,77})$` (fits an unsigned 256-bit integer) |
+| TypeScript | `bigint`, made only by the package's parser; never `number`                            |
+| PostgreSQL | `numeric(78,0)` with a `CHECK (value >= 0)`                                            |
+
+A payment's amount is greater than zero. A limit may be zero (the wallet may pay nothing). The
+display form (`"1.25"` for 1 250 000 units of an asset with 6 decimals) is an exact string made on
+the server from the closed asset list; nothing is rounded.
+
+### 2.3 The type `x402.payment`
+
+Payload schema `levyrail.x402_payment.v1`, exactly the fields of the spec §2, validated strictly
+(an unknown field is refused). The adapter:
+
+- lower-cases `wallet`, `asset` and `pay_to` (EVM addresses, `0x` and 40 hex digits) and refuses any
+  other form; refuses a `network` or `asset` outside the closed list (version 1:
+  `eip155:8453` with USDC, and `eip155:84532` with its test USDC);
+- canonicalises `resource` with the rules of `http.request` (https only) and sets the snapshot's
+  `target` to it, so `action_type` and `target.hosts` policy conditions work unchanged;
+- declares `execution_mode: delegated` only (a managed proposal of this type is refused), no
+  `planned_checks` in version 1, and evidence level `self_reported`.
+
+The type is registered in the API registry like the connector types. It is available only in
+`delegated` mode, so the worker never dispatches it.
+
+### 2.4 Tables (one migration, C1)
+
+All three have row-level security by org, no direct write by a runtime role, and a two-tenant
+test. The wallet key everywhere is (`org_id`, `network`, `asset`, `wallet`).
+
+1. **`wallet_limits`**: one row per wallet key. `max_per_payment`, `max_per_day`,
+   `max_per_month` (`AtomicAmount`, each nullable = no limit of that kind),
+   `allowed_recipients` (`text[]`, null = any; at most 100 addresses), `updated_at`,
+   `updated_by_user_id`. Writer: `set_wallet_limit(...)`, as **a user of exactly the session's
+   org**; an agent key has no user and is refused. A row is never deleted: a wallet is closed by
+   setting every limit to zero.
+2. **`wallet_limit_events`**: append-only, one row per call of `set_wallet_limit` with the old
+   and new values, in the same transaction.
+3. **`wallet_spend`**: append-only, one row per `x402.payment` action that passed the check:
+   `action_id` (unique), the wallet key, `pay_to`, `amount` (approved), `counted_day` (the UTC
+   date of the hold on the database clock; the month is derived from it), and the limits and
+   totals as they were at the hold (`limit_snapshot`, for the receipt). Its state is in
+   **`wallet_spend_events`**, append-only: `HELD` (with the row), then at most one of `SPENT` or
+   `RELEASED`; a `SPENT` event carries `counted_amount` (§2.6). A second terminal event for the
+   same row is refused by the database.
+
+**The check**, `wallet_hold(action)`, a `SECURITY DEFINER` function called inside the propose
+transaction after the policy answered `ALLOW` or `REQUIRE_APPROVAL` and after the kill-switch and
+cost-budget steps:
+
+1. `SELECT … FOR UPDATE` on the wallet's limit row. No row → `wallet_not_registered`.
+2. `allowed_recipients` set and `pay_to` not in it → `wallet_recipient_not_allowed`.
+3. `amount > max_per_payment` → `wallet_limit_exceeded` (`per_payment`).
+4. Sum of the counted amounts of this wallet's rows that are not `RELEASED`, for `counted_day` =
+   today and for the same month, plus `amount`, against `max_per_day` and `max_per_month` →
+   `wallet_limit_exceeded` (`per_day` or `per_month`).
+5. Otherwise insert the row and its `HELD` event.
+
+A refusal raises, so the whole propose transaction rolls back: no action, no event, no hold (as
+`budget_exceeded` today). The row lock makes two proposals that fit only once take turns; the test
+also runs under `REPEATABLE READ`. A policy `DENY` never reaches this function.
+
+### 2.5 When a hold ends
+
+One function, `wallet_settle(action_id, outcome)`, called in the same transaction by each path that
+ends the action; it does nothing for an action without a `wallet_spend` row.
+
+| The action…                                                   | Event                |
+| ------------------------------------------------------------- | -------------------- |
+| is rejected, cancelled, invalidated or expires before a token | `RELEASED`           |
+| reports `failed`                                              | `RELEASED`           |
+| reports `succeeded`                                           | `SPENT`              |
+| reports `unknown`, or its token expires with no report        | none: stays `HELD`   |
+| is resolved by a person as succeeded / as failed              | `SPENT` / `RELEASED` |
+
+Unknown is never assumed unpaid (hard rule 5). A held amount keeps counting in its `counted_day`
+only.
+
+### 2.6 The report
+
+`POST …/result` accepts, for this type only, an optional typed block `x402`:
+`{ network, asset, payer, pay_to, amount, transaction }`, validated like the payload;
+`transaction` is also the `external_action_id`. It is stored as reported.
+
+- Fields that differ from the approved snapshot are listed on the receipt (`mismatch`).
+- `counted_amount` of the `SPENT` event is `max(approved amount, reported amount)`; it is never
+  lower than what was approved. A higher reported amount may put the day over its limit: that is
+  recorded, not refused (the payment already happened), and the next proposal is refused.
+- A `succeeded` report without the block counts the approved amount.
+
+### 2.7 The receipt and the read routes
+
+The receipt gains one additive, nullable block `x402` (null for every other type):
+
+- `wallet`, `network`, `asset`, `pay_to`, `resource`, `amount` (atomic string), `amount_display`
+  and `asset_symbol` (from the closed list);
+- `limit`: the three limits and what was left of the day and month **after** this hold, from
+  `limit_snapshot` (so a receipt does not change when a limit changes later);
+- `state`: `held`, `spent` or `released`; `reported` (the block of §2.6 or null); `mismatch` (a
+  list of field names, empty when equal);
+- `note`: the fixed code `not_sent_by_levyrail`.
+
+`evidence_level` is `self_reported` and verification is `NOT_CHECKED` in version 1 (D3); nothing
+in this block can make a receipt read `VERIFIED` (hard rule 6).
+
+New routes (C1 writes them, C3 owns the contract; all are **session** routes of a person of the
+org, writes with CSRF; an agent key is `403 wrong_principal_kind`):
+
+| Operation                | Does                                                                        |
+| ------------------------ | --------------------------------------------------------------------------- |
+| `GET /v1/wallets/limits` | the org's wallets: limits, and held and spent totals of today and the month |
+| `PUT /v1/wallets/limits` | sets the limits of one wallet key (creates the row the first time)          |
+
+New Problem codes at propose, each with the same status as `budget_exceeded` and never another
+wallet's or tenant's figures: `wallet_not_registered`, `wallet_recipient_not_allowed`,
+`wallet_limit_exceeded` (with `limit`: `per_payment`, `per_day` or `per_month`, and for the last
+two how much is held by pending proposals).
+
+### 2.8 What does not change
+
+- The cost budget of LEV-004: no hold and no cost for the payment itself. The action's cost
+  estimate stays what the customer states.
+- The kill switch: it already refuses the propose and the token.
+- `packages/x402-middleware` stays archived and is not imported.
+
+## 3. Rejected
+
+- **Putting payments in the cost budget ledger.** A payment is the customer's money moving, not a
+  cost Levyrail meters; mixing them would break hard rule 7 and the meaning of every cost figure.
+- **`packages/money` for token amounts.** Its unit is 1e-6 of a currency in 64 bits; a token
+  amount is an integer of up to 256 bits in the token's own unit.
+- **A limit per agent instead of per wallet.** The thing that runs out is the wallet; two agents
+  of one wallet would each get the whole limit. Per-agent and per-host rules are the policy's job.
+- **Reading the chain in version 1.** Decided by the founder (D3): after the debut, as a check
+  `x402_settlement`; until then the receipt says `self_reported`.
+- **Deleting a limit row to close a wallet.** With "no row → refused" it would work, but the
+  history of who closed it would sit in another table only; zero limits keep one current row.
+
+## 4. Effect on the hard rules
+
+1. Rule 1: no JS `number`; `AtomicAmount` is `bigint` and never touches money or cost.
+2. Rule 2: the org comes from the credential; default deny (no row → refused); RLS and same-org
+   checks on all three tables.
+3. Rule 3: hold, release and spend are written in the transaction of the step that causes them;
+   all history is append-only.
+4. Rule 4: amount, recipient, asset, wallet and resource are in the snapshot hash.
+5. Rule 5: unknown stays held; nothing is resent (Levyrail sends nothing at all).
+6. Rule 6: `self_reported` only; never `VERIFIED`.
+7. Rule 7: the cost block is untouched.
+8. Rule 10: no key, no funds, no claim about the payment's legal or tax treatment.
+9. Rule 16: every test uses tenants A and B with two wallets each, including the same address in
+   both tenants.
+
+## 5. Delivery
+
+Spec §9, each a whole slice: (1) the pure package with the adapter and `AtomicAmount`, and C3's
+contract block; (2) the migration with `wallet_hold`, `wallet_settle`, `set_wallet_limit` and the
+propose check; (3) the report, expiry and resolution paths; (4) the receipt block and the two
+routes. The web screen for limits is C2's. A wallet address is pseudonymous data of the customer:
+the migration PR adds the tables to the erasure classes of ADR-010.
