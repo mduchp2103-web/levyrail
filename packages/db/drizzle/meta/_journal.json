@@ -421,6 +421,13 @@
       "when": 1796498474203,
       "tag": "0059_connector_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796600295757,
+      "tag": "0060_wallet_limits",
+      "breakpoints": true
     }
   ]
 }
