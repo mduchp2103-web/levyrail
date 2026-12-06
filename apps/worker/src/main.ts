@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { type Db, RoleGuardError, createPinnedPool } from "@levyrail/db";
+import { type Db, RoleGuardError, connectorKeyFromEnv, createPinnedPool } from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
@@ -99,6 +99,8 @@ export async function main(
         writer: cms,
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
+        // Absent key: nothing is decrypted and a connector check ends `no_credential`.
+        connector: { key: connectorKeyFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },
