@@ -260,7 +260,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
-| `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
@@ -1043,7 +1043,7 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
 
-### 4.12 `GET /v1/report` — the month, counted by the database (`planned`)
+### 4.12 `GET /v1/report` — the month, counted by the database
 
 `GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
 returns one calendar month in UTC, counted by the database in **one snapshot**: the page adds

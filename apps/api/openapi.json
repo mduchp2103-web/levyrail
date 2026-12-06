@@ -3044,7 +3044,7 @@
       "get": {
         "operationId": "getMonthlyReport",
         "summary": "The counts, the cost per currency and the rows of one calendar month, counted by the database in one snapshot (spec §4.9)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [

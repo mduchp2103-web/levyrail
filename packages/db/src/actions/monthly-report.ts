@@ -218,7 +218,7 @@ export async function readMonthlyReport(
     settled: boolean;
     state: ReportCostState | null;
     currency: string | null;
-    currencies: number | null;
+    currencies: number | string | null;
     parts: Parts;
   }
   const raw = rowsOf<Raw>(
