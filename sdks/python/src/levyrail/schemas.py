@@ -398,11 +398,17 @@ class ActionReceiptV1AuthorizationApprovalOption0Approver(TypedDict):
     user_id: str
     display_name: str | None
 
-class ActionReceiptV1AuthorizationApprovalOption0(TypedDict):
+class _ActionReceiptV1AuthorizationApprovalOption0Required(TypedDict):
     decision: Literal["approve", "reject"]
     snapshot_hash: str
     approver: ActionReceiptV1AuthorizationApprovalOption0Approver
     decided_at: str
+
+class _ActionReceiptV1AuthorizationApprovalOption0Optional(TypedDict, total=False):
+    channel: str
+
+class ActionReceiptV1AuthorizationApprovalOption0(_ActionReceiptV1AuthorizationApprovalOption0Required, _ActionReceiptV1AuthorizationApprovalOption0Optional):
+    pass
 
 class ActionReceiptV1Authorization(TypedDict):
     status: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]

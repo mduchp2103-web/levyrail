@@ -415,6 +415,15 @@ const Approval = z
     // name is the person's own to set, and an unreadable one must not cost the action its receipt
     approver: z.object({ user_id: Uuid, display_name: freeText(200).nullable() }).strict(),
     decided_at: OutRfc3339,
+    /**
+     * Where the person decided (F2, D3): `dashboard`, `telegram` or `slack`. An open set, so that a
+     * channel added later is no breaking change: a client shows an unknown value as it is. Absent on
+     * a receipt that predates the field, and a client reads that as `dashboard`.
+     */
+    channel: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,31}$/)
+      .optional(),
   })
   .strict();
 
