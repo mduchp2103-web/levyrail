@@ -68,6 +68,7 @@ class _ProposeGenericActionRequestRequired(TypedDict):
 
 class _ProposeGenericActionRequestOptional(TypedDict, total=False):
     execution_mode: Literal["managed", "delegated"]
+    vat: VatFacts
 
 class ProposeGenericActionRequest(_ProposeGenericActionRequestRequired, _ProposeGenericActionRequestOptional):
     pass
@@ -184,6 +185,23 @@ class SetAnomalySettingsRequest(TypedDict):
     spend_rate: SetAnomalySettingsRequestSpendRate
     failure_burst: SetAnomalySettingsRequestFailureBurst
     overage: SetAnomalySettingsRequestOverage
+
+class _VatFactsRequired(TypedDict):
+    supply_kind: Literal["electronic_service", "other_service", "goods"]
+    supplier_country: str
+    customer_country: str
+    customer_territory: Literal["mainland", "special_territory", "unknown"]
+    single_establishment: bool
+    customer_kind: Literal["business", "consumer"]
+
+class _VatFactsOptional(TypedDict, total=False):
+    customer_vat_id: str
+    small_supplier_threshold: Literal["applies", "does_not_apply", "unknown"]
+    net_amount: str
+    currency: str
+
+class VatFacts(_VatFactsRequired, _VatFactsOptional):
+    pass
 
 class X402Report(TypedDict):
     network: str
@@ -602,6 +620,7 @@ class _ActionReceiptV1Required(TypedDict):
     events: list[ActionReceiptV1Events]
 
 class _ActionReceiptV1Optional(TypedDict, total=False):
+    vat: ReceiptVat | None
     x402: ReceiptX402 | None
 
 class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
@@ -722,6 +741,41 @@ class CostV1(TypedDict):
     currency: str
     lines: list[CostLineV1]
     total: CostTotalV1
+
+class VatInfoCandidateRatesOption0(TypedDict):
+    country: str
+    rate: str
+
+class VatInfoViesOption0(TypedDict):
+    result: str
+    checked_at: str
+    consultation_number: str | None
+
+class VatInfoRatesTable(TypedDict):
+    snapshot_id: str
+    date: str
+
+class VatInfo(TypedDict):
+    version: int
+    outcome: Literal["domestic", "reverse_charge", "taxed_in_customer_country", "taxed_in_supplier_country", "not_checked", "needs_review"]
+    reason: str | None
+    rule_row: int
+    taxed_in: str | None
+    rate: str | None
+    candidate_rates: list[VatInfoCandidateRatesOption0] | None
+    net_amount: str | None
+    currency: str | None
+    tax_exact: str | None
+    tax_display: str | None
+    vies: VatInfoViesOption0 | None
+    rates_table: VatInfoRatesTable
+    as_of: str
+    note: str
+
+class ReceiptVatOption1(TypedDict):
+    status: Literal["pending"]
+
+ReceiptVat = VatInfo | ReceiptVatOption1
 
 class ReceiptX402Limit(TypedDict):
     max_per_payment: str | None

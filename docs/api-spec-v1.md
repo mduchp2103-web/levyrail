@@ -549,6 +549,7 @@ Agent key, scope `actions:write`, `Idempotency-Key` required.
 | `payload`        | object   | Canonical rules below. Its shape depends on `type`.                                                                                                                                     |
 | `estimate`       | object   | `{ "amount_micros": "250000", "currency": "USD" }`. `"0"` is allowed and explicit. Recorded as `customer_estimate`; it sizes the budget hold and is part of what the approver approves. |
 | `expires_at`     | RFC 3339 | End of the approval offer; `now < expires_at ≤ now + 7 days`.                                                                                                                           |
+| `vat`            | object   | Optional, **delegated only**: `levyrail.vat_facts.v1`, see §4.13. Part of the snapshot, so an approval binds it; a managed proposal that carries it is `400 validation_failed`.         |
 
 No `target`, `org_id`, `client_id` or `agent_id` in the body: the adapter derives the target from
 `payload` and the tenant comes from the key (hard rule 2; ADR-008 §2.3). Keys inside `payload` are
@@ -911,6 +912,7 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 | `token`          | receipt, `execution` | `{ issued_at, expires_at, state }`, `state` is `live`, `redeemed`, `expired` or `revoked`; it is `redeemed` once a report exists, also when the token had expired or been revoked (`report.late` says that the report came after the expiry or the revocation); `null` before one |
 | `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                                                                                                        |
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
+| `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1066,6 +1068,37 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF, and is specified with the migration that stores it.
+
+### 4.13 VAT information (`vat`, ADR-012, F7)
+
+Information about the VAT of a sale the action carries, in level 1 only: electronic services, the 27
+Member States, standard rates. It is **not an invoice and not a tax position**: every block says so
+(`note: "not_an_invoice"`). It never influences policy, approval, execution, verification or cost.
+
+**The facts** are an optional top-level `vat` object of the propose body (§4.1), closed (an unknown
+field is `400 validation_failed`): `supply_kind` (`electronic_service`, `other_service`, `goods`),
+`supplier_country` and `customer_country` (two capital letters), `customer_territory` (`mainland`,
+`special_territory`, `unknown`), `single_establishment` (boolean), `customer_kind` (`business`,
+`consumer`), `customer_vat_id` (optional, with its VIES prefix), `small_supplier_threshold` (`applies`,
+`does_not_apply`, `unknown`; default `unknown`) and `net_amount` with `currency` (both or neither; the
+amount in micro-units, an integer string). The tenant, the agent and the action come from the
+credential, never from this object. When `vat` is present it is a key of the snapshot; when it is
+absent the key is absent, so the snapshot hash of an action without facts does not change.
+
+**The receipt** gains one additive field `vat` (§4.9): `null` when the action has no facts or never
+executed; `{ "status": "pending" }` between settlement and the first block (a pending result is never
+shown as a result); otherwise the latest block: `version`, `outcome` (`domestic`, `reverse_charge`,
+`taxed_in_customer_country`, `taxed_in_supplier_country`, `not_checked`, `needs_review`), `reason` (a
+closed code or `null`), `rule_row` (1 to 13), `taxed_in` (a country or `null`), `rate` (an exact
+decimal string or `null`), `candidate_rates` (row 13 only), `net_amount` and `currency` (as given, or
+`null`), `tax_exact` (the tax in micro-units of `currency`, that is `net_amount` × `rate`, exact and never
+rounded in storage; a canonical non-negative string such as `"230000.23"` or `"7/3"`, never
+`"230000.230"`, `"1e3"` or a number) and `tax_display` (rounded once, for people to read only: a client
+never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `null` when VIES was not asked),
+`rates_table` (`snapshot_id`, `date`), `as_of` (the settlement time; a later version keeps it) and
+`note`. A receipt that predates the route that fills `vat` has no such field: a client reads an
+absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
+does not know as "see the dashboard".
 
 ### 4.14 x402 payments and wallet limits (`planned`)
 
