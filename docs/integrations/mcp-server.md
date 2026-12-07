@@ -122,9 +122,7 @@ unapproved action, a managed action and another tenant's id each return the API'
 saw no report; a mutation test per rule (the token in an error text, a random idempotency key per
 call) goes red.
 
-**Open point for the founder (O1):** a second tool, `start_action`, that asks for the token **before**
-the work would make the API's gates bite before the work, but the token lives at most 600 s, so a long
-task would end in `UNKNOWN` (`token_expired`). Recommended: the single tool above.
+**Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no `start_action`. A tool that asked for the token **before** the work would make the API's gates bite earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN` (`token_expired`).
 
 ## Errors and the unknown outcome
 
