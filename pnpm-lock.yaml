@@ -467,6 +467,8 @@ importers:
         specifier: workspace:*
         version: link:../money
 
+  packages/oauth-core: {}
+
   packages/quote-service:
     dependencies:
       '@levyrail/assets':
