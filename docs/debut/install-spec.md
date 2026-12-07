@@ -92,7 +92,9 @@ agent's chat history on disk, in clipboard history and at the model provider, so
 keys page after the trial is a required step** shown next to the button, not a hint; **paste only a
 prompt copied from your signed-in dashboard** (a look-alike prompt with another URL or package is the
 obvious attack); every press counts toward the 10-key limit and the page says so. A key that expires
-by itself would be better than a reminder: that is an API change (§7.2).
+by itself would be better than a reminder: the founder approved it on 7 Dec (#278 7480920388, item 4) as
+a **trial key that expires after 24 hours**, specified in ADR-005 §10; until that ships (C1 migration, C3
+contract) the revoke step stays required and the button does not use `trial`.
 
 ### 3.2 One-click buttons and no-code tools
 
@@ -174,18 +176,21 @@ Claude, Cursor and VS Code, Python, TypeScript, `curl`). Plain words, few terms.
 
 Nothing here changes the core except step 2; anything that touches authentication, tokens or the
 tenant check goes to C1 and C4 as `core`. If this does not fit before the code freeze (about 27 to 29
-Dec) with the seven features, C2 says so on #278 first and the founder cuts (#278 7448124550).
+Dec) with the seven features, C2 says so on #278 first. **Founder, 7 Dec (#278 7480920388, item 3):
+the connect flow is mandatory scope of the debut, not a cut candidate; nothing here is cut for time.**
+The button and the page are built as soon as #841 (the remote MCP service) is in `main`; C2 owns the
+flow end to end and measures "sign-up to first receipt in at most 2 minutes" every week on staging.
 
 ## 7. Open points
 
 1. Whether `@levyrail/init` is wanted for the debut or is cut (§3.3, it is last in the order).
-2. A **key that expires** (for example a trial key with a 24-hour life) would remove the reliance on
-   the person to revoke. The API has no expiry today, so it is an **amendment of ADR-005** (C2's area)
-   plus a column and a check (C1, migration, core). Proposed if the founder wants it; otherwise the
-   revoke step stays required.
+2. **Decided 7 Dec (#278 7480920388, item 4): a trial key that expires after 24 hours**, written as
+   ADR-005 §10 (C2), with the column and the check by C1 (migration, core) and the contract by C3. The
+   button uses it once those exist.
 3. Which tools really install from a link or a URL (run each; §3.2).
 4. Whether the prompt may carry a key at all, given the model-provider path (§3.1): proposed yes for
    an agent key with the warnings above; a sandbox key once it exists; C4 reviews the page and the
    prompt as sensitive.
-5. Whether a fourth MCP tool (or a documented n8n path) is added so that the no-code path ends in an
-   executed, self-reported receipt, not only an approved one (§1). C3 and the founder.
+5. **Decided 7 Dec (#278 7480920388, item 5): a fourth MCP tool** lets the agent report its result, so
+   that the no-code path ends in a real receipt, not only an approved one (§1). C3 builds it; until it
+   exists the page says what the first receipt shows (§1).

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Json } from "@levyrail/contracts";
 import {
   type Adapter,
@@ -35,6 +36,33 @@ const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
 /** An EVM address in lower case, or null. Mixed case is accepted and its checksum is not read. */
 export function evmAddress(v: unknown): string | null {
   return typeof v === "string" && EVM_ADDRESS.test(v) ? v.toLowerCase() : null;
+}
+
+/** What the URL parser would repair in a query, or what would end it: nothing is repaired. */
+const queryNeedsRepair = (q: string): boolean => {
+  for (let i = 0; i < q.length; i++) {
+    const c = q.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f || c === 0x5c || c === 0x23) return true;
+  }
+  return false;
+};
+const MAX_URL = 2048;
+
+/**
+ * The resource of ADR-009 §2.3a: origin and path by the rules of `http.request`, and the query
+ * string, when there is one, only as the SHA-256 of its characters as sent. The query's text
+ * leaves this function in no other form.
+ */
+function parseResource(v: unknown): { url: URL; queryHash: string | null } | null {
+  if (typeof v !== "string" || v.length > MAX_URL) return null;
+  const at = v.indexOf("?");
+  const url = parseHttpsUrl(at === -1 ? v : v.slice(0, at));
+  if (url === null) return null;
+  if (at === -1) return { url, queryHash: null };
+  const query = v.slice(at + 1);
+  // A bare "?" is refused: the parser would drop it.
+  if (query === "" || queryNeedsRepair(query)) return null;
+  return { url, queryHash: createHash("sha256").update(query, "utf8").digest("hex") };
 }
 
 const FIELDS = ["wallet", "network", "asset", "pay_to", "amount", "resource", "description"];
@@ -75,7 +103,8 @@ export const x402PaymentAdapter: Adapter = {
       return fail("invalid_pay_to", "$.pay_to");
     const amount = parseAtomicAmount(payload.amount);
     if (amount === null || amount === 0n) return fail("invalid_amount", "$.amount");
-    const resource = parseHttpsUrl(payload.resource) ?? fail("invalid_resource", "$.resource");
+    const { url: resource, queryHash } =
+      parseResource(payload.resource) ?? fail("invalid_resource", "$.resource");
     const out: Record<string, Json> = {
       wallet,
       network,
@@ -84,6 +113,7 @@ export const x402PaymentAdapter: Adapter = {
       amount: amount.toString(),
       resource: resource.href,
     };
+    if (queryHash !== null) out.resource_query_sha256 = queryHash;
     const description = payload.description;
     if (description !== undefined) {
       if (

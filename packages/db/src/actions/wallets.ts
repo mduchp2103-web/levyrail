@@ -190,6 +190,20 @@ export async function setWalletLimit(
   userId: string,
   input: WalletLimitInput,
 ): Promise<WalletLimit> {
+  return (await putWalletLimit(db, orgId, userId, input)).limit;
+}
+
+/**
+ * {@link setWalletLimit}, and whether this write made the row (`created`) or replaced one: read
+ * from the event the same call appended (`before` is null for a new row), in the same
+ * transaction and under the row lock of the write, so it cannot race another writer.
+ */
+export async function putWalletLimit(
+  db: Db,
+  orgId: string,
+  userId: string,
+  input: WalletLimitInput,
+): Promise<{ limit: WalletLimit; created: boolean }> {
   const num = (v: bigint | null) => (v === null ? null : v.toString());
   const recipients =
     input.allowedRecipients === null
@@ -209,7 +223,15 @@ export async function setWalletLimit(
       if (set === undefined) throw new Error("set_wallet_limit returned no row");
       const [r] = await readLimits(tx, orgId, 1, set);
       if (r === undefined) throw new Error("the wallet limit was not written");
-      return limitOf(r);
+      const [event] = await rowsOf<{ created: boolean }>(
+        tx,
+        sql`select e.before is null as created from wallet_limit_events e
+             where e.org_id = ${orgId}::uuid and e.network = ${set.network}
+               and e.asset = ${set.asset} and e.wallet = ${set.wallet}
+             order by e.recorded_at desc, e.id desc limit 1`,
+      );
+      if (event === undefined) throw new Error("the wallet limit change was not recorded");
+      return { limit: limitOf(r), created: event.created };
     });
   } catch (e) {
     for (const m of messages(e)) {

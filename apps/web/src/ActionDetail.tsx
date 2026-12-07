@@ -4,6 +4,7 @@ import {
   approverLabel,
   evidenceLabel,
   modeLabel,
+  erasedAtOf,
   verificationLabel,
   verifiedHolds,
 } from "./evidence.js";
@@ -231,7 +232,13 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <dt>Execution</dt>
         <dd>{status.status.execution}</dd>
         <dt>Verification</dt>
-        <dd>{verificationLabel(status.status.verification, receipt.verification.results)}</dd>
+        <dd>
+          {verificationLabel(
+            status.status.verification,
+            receipt.verification.results,
+            erasedAtOf(receipt.snapshot),
+          )}
+        </dd>
         <dt>Execution mode</dt>
         <dd>{modeLabel(more.execution_mode)}</dd>
         <dt>Evidence level</dt>
@@ -243,6 +250,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
               status.status.execution,
               status.status.verification,
               receipt.verification.results,
+              erasedAtOf(receipt.snapshot),
             ),
           )}
         </dd>

@@ -14,7 +14,7 @@ vi.mock("../src/app.js", async (importOriginal) => {
     },
   };
 });
-const { main } = await import("../src/main.js");
+const { apiKeyOptions, main } = await import("../src/main.js");
 
 const env = {
   LEVYRAIL_ENV: "development",
@@ -50,5 +50,20 @@ describe("main() wires the daily quota and the key limit to the app (#515)", () 
 
   it("0 is passed as 0 (closed), not as a default", async () => {
     expect((await started({ LEVYRAIL_FREE_DAILY_ACTIONS: "0" })).dailyActionLimit).toBe(0);
+  });
+});
+
+describe("the mode of the keys the app mints (Codex round 4: production minted lr_test_)", () => {
+  it("only production mints live keys; every other runtime env mints test keys", () => {
+    const pepper = "p".repeat(32);
+    expect(apiKeyOptions("production", pepper)).toEqual({ pepper, mode: "live" });
+    for (const e of ["development", "test", "staging", ""])
+      expect(apiKeyOptions(e, pepper)).toEqual({ pepper, mode: "test" });
+  });
+
+  it("main() hands the app the pepper and the mode, not the pepper alone", async () => {
+    const api = await main({ ...env });
+    await api.close();
+    expect(seen[0]?.apiKey).toEqual({ pepper: env.LEVYRAIL_API_KEY_PEPPER, mode: "test" });
   });
 });
