@@ -442,6 +442,13 @@
       "when": 1796603169299,
       "tag": "0062_x402_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796606687430,
+      "tag": "0063_vat_info",
+      "breakpoints": true
     }
   ]
 }
