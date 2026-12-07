@@ -91,7 +91,7 @@ describe("MonthlyReport", () => {
     );
   });
   it("a pending cost has no amount, and a figure has one (never a pending 0)", () => {
-    const withCost = (cost: { amount: unknown }) => ({
+    const withCost = (cost: { state: string; amount: unknown }) => ({
       ...report,
       rows: [
         { ...row, cost: { self_reported_micros: cost.amount === null ? null : "0", ...cost } },
