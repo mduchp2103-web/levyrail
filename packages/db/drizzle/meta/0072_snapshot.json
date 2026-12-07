@@ -6132,19 +6132,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "oauth_flows_session_id_sessions_id_fk": {
-          "name": "oauth_flows_session_id_sessions_id_fk",
-          "tableFrom": "oauth_flows",
-          "tableTo": "sessions",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},

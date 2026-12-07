@@ -35,7 +35,6 @@ ALTER TABLE "magic_link_tokens" ADD COLUMN "identity_subject" text;--> statement
 ALTER TABLE "magic_link_tokens" ADD COLUMN "binding_hash" text;--> statement-breakpoint
 ALTER TABLE "oauth_flows" ADD CONSTRAINT "oauth_flows_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "oauth_flows" ADD CONSTRAINT "oauth_flows_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "oauth_flows" ADD CONSTRAINT "oauth_flows_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "user_identities" ADD CONSTRAINT "user_identities_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "oauth_flows_org_idx" ON "oauth_flows" USING btree ("org_id");--> statement-breakpoint
 CREATE INDEX "oauth_flows_expires_idx" ON "oauth_flows" USING btree ("expires_at");--> statement-breakpoint
@@ -58,8 +57,9 @@ ALTER TABLE "magic_link_tokens" ADD CONSTRAINT "magic_link_tokens_identity" CHEC
 -- * create_magic_link counts e-mailed links only: provider sign-ins of an address do not use up
 --   its three links per hour.
 -- * erasure_apply (body of 0068) also deletes the orgs' flows and the person's identities.
--- Not here: deleting flows 24 hours after expiry (the retention job; it must come before slice 6
--- writes connect rows, whose session_id would otherwise block the deletion of old sessions).
+-- * oauth_flows.session_id has no foreign key: sessions are deleted by the retention job and by
+--   erasure; slice 6 checks the session in the statement that completes a connect flow.
+-- Not here: deleting flows 24 hours after expiry (the retention job).
 REVOKE ALL ON "oauth_flows", "user_identities" FROM PUBLIC;
 --> statement-breakpoint
 ALTER TABLE "oauth_flows" ENABLE ROW LEVEL SECURITY;
@@ -398,7 +398,7 @@ BEGIN
     END LOOP;
   END LOOP;
   c := c || jsonb_build_object('api_keys_revoked', keys);
-  -- 0072 (ADR-011 §2.9): the orgs' OAuth flows (before the sessions they point to), the
+  -- 0072 (ADR-011 §2.9): the orgs' OAuth flows, the
   -- person's provider identities, and with the tokens of the address also the one-time tokens
   -- that carry one of those identities (their address can be another one, §2.3 rule 1).
   DELETE FROM public.oauth_flows f WHERE f.org_id = ANY (p_orgs);

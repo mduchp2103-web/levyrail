@@ -1683,7 +1683,10 @@ export const oauthFlows = pgTable(
     consumedAt: tstz("consumed_at"),
     orgId: uuid("org_id").references(() => organizations.id),
     userId: uuid("user_id").references(() => users.id),
-    sessionId: uuid("session_id").references(() => sessions.id),
+    // No foreign key: sessions are deleted by the retention job and by erasure, and a flow must
+    // not hold one back (nor change what TRUNCATE on sessions answers). The connect callback of
+    // slice 6 checks in its one statement that this session is still live (ADR-011 §2.5).
+    sessionId: uuid("session_id"),
     host: text("host"),
   },
   (t) => [
