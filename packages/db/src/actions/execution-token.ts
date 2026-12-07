@@ -3,6 +3,8 @@
 // caller (the API) builds the token string and its HMAC and passes only sha256(token).
 // Everything runs inside the caller's transaction with the org already set (withOrg), under
 // READ COMMITTED (the kill switch pass requires it) and with no other guarded insert in it.
+// `issueExecutionTokenChecked` keeps that: on a wallet refusal the savepoint of the issue is rolled
+// back (its switch pass and locks go with it) and only the stop to INVALIDATED is written after it.
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { withOrg } from "../tenancy.js";
