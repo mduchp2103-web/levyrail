@@ -231,7 +231,13 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <dt>Execution</dt>
         <dd>{status.status.execution}</dd>
         <dt>Verification</dt>
-        <dd>{verificationLabel(status.status.verification, receipt.verification.results)}</dd>
+        <dd>
+          {verificationLabel(
+            status.status.verification,
+            receipt.verification.results,
+            receipt.snapshot.erased_at,
+          )}
+        </dd>
         <dt>Execution mode</dt>
         <dd>{modeLabel(more.execution_mode)}</dd>
         <dt>Evidence level</dt>
@@ -243,6 +249,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
               status.status.execution,
               status.status.verification,
               receipt.verification.results,
+              receipt.snapshot.erased_at,
             ),
           )}
         </dd>

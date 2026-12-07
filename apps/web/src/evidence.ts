@@ -28,8 +28,9 @@ export function verifiedHolds(
   execution: string,
   verification: string,
   results: readonly Result[],
+  erasedAt?: string | null,
 ): boolean {
-  return execution === "SUCCEEDED" && verification === "VERIFIED" && evidenced(results);
+  return execution === "SUCCEEDED" && verification === "VERIFIED" && evidenced(results, erasedAt);
 }
 
 type Result = { readonly result: string; readonly evidence: unknown };
@@ -47,10 +48,18 @@ function holdsSomething(evidence: unknown): boolean {
 /**
  * The receipt carries results, every one of them passes and every one carries the evidence it
  * stored. A "pass" with no evidence object behind it is a claim, not evidence.
+ *
+ * The one exception is ADR-010 §2.5: when the receipt says the content was erased (`erased_at` is
+ * a time), a `null` evidence means "erased afterwards", the documented exception to rule 6. Without
+ * that time, `null` is no evidence. A failing result never passes through erasure.
  */
-export function evidenced(results: readonly Result[]): boolean {
+export function evidenced(results: readonly Result[], erasedAt?: string | null): boolean {
+  const erased = typeof erasedAt === "string" && erasedAt !== "";
   return (
-    results.length > 0 && results.every((r) => r.result === "pass" && holdsSomething(r.evidence))
+    results.length > 0 &&
+    results.every(
+      (r) => r.result === "pass" && (holdsSomething(r.evidence) || (erased && r.evidence === null)),
+    )
   );
 }
 
@@ -58,8 +67,12 @@ export function evidenced(results: readonly Result[]): boolean {
  * How the verification axis reads (hard rule 6): VERIFIED needs passing stored evidence behind it;
  * a VERIFIED without it is UNKNOWN. Both the action page and the receipt page use this one rule.
  */
-export function verificationLabel(status: string, results: readonly Result[]): string {
-  return status === "VERIFIED" && !evidenced(results)
+export function verificationLabel(
+  status: string,
+  results: readonly Result[],
+  erasedAt?: string | null,
+): string {
+  return status === "VERIFIED" && !evidenced(results, erasedAt)
     ? "UNKNOWN (the receipt says VERIFIED but does not carry passing evidence for every check)"
     : status;
 }
