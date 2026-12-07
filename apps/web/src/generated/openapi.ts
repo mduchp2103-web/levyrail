@@ -1241,6 +1241,7 @@ export interface components {
                 schema: string;
                 hash: string;
                 content: unknown;
+                erased_at?: string | null;
             };
             policy: {
                 version: null;
@@ -1421,6 +1422,15 @@ export interface components {
                         matched_by: ("reported" | "search") | null;
                         error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "unrecognised") | null;
                     };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
+                    evidence: null;
                 } | {
                     /** Format: uuid */
                     result_id: string;
