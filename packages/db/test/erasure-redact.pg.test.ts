@@ -30,7 +30,7 @@ import { type FreshPostgres, describePg, expectDbError, freshPostgres, queryRows
 
 const kek = kekFromBytes(randomBytes(32));
 const NOW = new Date("2027-03-04T10:00:00Z");
-/** table → content columns, as the guard triggers must declare them (0067). */
+/** table → content columns (and the kind of tombstone when it is not the plain one), as `erasure_columns` must list them (0067). */
 const CATALOG: Record<string, string> = {
   action_agents: "name=id",
   action_events: "reason,data",
@@ -219,29 +219,44 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
     await pgx.close();
   });
 
-  it("the guard names the content columns of every table it is on; the fixture fills them", async () => {
+  it("the catalog names the content columns; their tables keep the append-only trigger; the fixture fills them", async () => {
     const rows = await queryRows<{ t: string; args: string }>(
       pgx.admin,
-      sql`select g.tgrelid::regclass::text as t,
-                 replace(rtrim(encode(g.tgargs, 'escape'), '\\000'), '\\000', ',') as args
-          from pg_trigger g where g.tgfoid = 'guard_erasable'::regproc
-            and g.tgtype & 2 > 0 and (g.tgtype & 16 > 0) and (g.tgtype & 8 > 0)
-          order by 1`,
+      sql`select c.tbl as t,
+                 string_agg(c.col || case when c.kind = 'plain' then '' else '=' || c.kind end, ','
+                            order by c.pos) as args
+          from erasure_columns c group by c.tbl order by 1`,
     );
     expect(Object.fromEntries(rows.map((r) => [r.t, r.args]))).toEqual(CATALOG);
-    // The old trigger is gone from those tables: one guard, not two.
-    const old = await queryRows<{ n: string }>(
+    // Each of them still has the one append-only trigger for UPDATE and DELETE, and it is the
+    // function every other ledger uses: the exception lives in that function, not beside it.
+    const guarded = await queryRows<{ t: string }>(
       pgx.admin,
-      sql`select count(*) as n from pg_trigger o
-          where o.tgfoid = 'reject_append_only_change'::regproc and o.tgtype & 16 > 0
-            and o.tgrelid in (select tgrelid from pg_trigger where tgfoid = 'guard_erasable'::regproc)`,
+      sql`select o.tgrelid::regclass::text as t from pg_trigger o
+          where o.tgfoid = 'reject_append_only_change'::regproc
+            and o.tgtype & 1 > 0 and o.tgtype & 2 > 0 and o.tgtype & 16 > 0 and o.tgtype & 8 > 0
+            and o.tgrelid::regclass::text in (select tbl from erasure_columns)
+          order by 1`,
     );
-    expect(old[0]?.n).toBe("0");
+    expect(guarded.map((r) => r.t)).toEqual(Object.keys(CATALOG).sort());
+    // The catalog itself is the owner's and append-only.
+    await expectDbError(
+      withOrg(app, A.org, (tx) => tx.execute(sql`select 1 from erasure_columns`)),
+      /permission denied/,
+    );
+    await expectDbError(
+      pgx.admin.execute(sql`delete from erasure_columns where tbl = 'action_snapshots'`),
+      /append-only/,
+    );
+    await expectDbError(
+      pgx.admin.execute(sql`update erasure_columns set kind = 'plain' where tbl = 'users'`),
+      /append-only/,
+    );
     const before = await leftovers(A.org);
     for (const t of FILLED) expect(before[t], t).toBeGreaterThan(0);
     const fns = await queryRows<{ n: string }>(
       pgx.admin,
-      sql`select count(*) as n from pg_proc p where p.proname in ('guard_erasable', 'erasure_redact')
+      sql`select count(*) as n from pg_proc p where p.proname in ('erasure_change_ok', 'erasure_tombstone', 'erasure_redact')
             and (has_function_privilege('levyrail_app', p.oid, 'execute')
               or has_function_privilege('public', p.oid, 'execute'))`,
     );

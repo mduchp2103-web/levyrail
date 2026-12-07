@@ -45,6 +45,7 @@ export const APPEND_ONLY_REVIEWED = [
   "cost_alerts",
   "cost_entries",
   "cost_events",
+  "erasure_columns",
   "erasure_gates",
   "erasure_holds",
   "erasure_requests",
