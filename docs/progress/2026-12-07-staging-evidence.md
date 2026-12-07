@@ -2,12 +2,12 @@
 
 ```
 Release levyrail-api @ a6a3232 · 2026-12-07 · người chạy C2 · chế độ (A): LEVYRAIL_ENV=staging, email outbox, human check fake
-§1 /health 200 ✅ · /ready 200 ✅ (qua hành trình e2e) · web ⏸ · probe ⏸ · log ⏸ (cần Render Dashboard, C2 không có)
-§2.1 ✅ · 2.2 ⏸ (chế độ B) · 2.3 ✅ (header Set-Cookie, chưa xem DevTools) · 2.4 ✅ · 2.5 ⏸ (chờ 15 phút, chưa chạy)
-§2.6 ✅ (cùng mã, cùng body) · 2.7 ⏸ (cần Turnstile thật) · 2.8 ⚠ (F1) · 2.9 ❌ (F1) · 2.10 ⏸ (cần log Render) · 2.11 ⏸
-§3.1 ⏸ (cần psql/Render Shell) · 3.2 ✅ · 3.3 ✅ phía API, ⏸ phía giao diện · 3.4 ✅ (8 xanh, 1 đỏ do harness: F2, 17 todo)
-§4.1 ✅ · 4.2 ✅ · 4.3 ✅ · 4.4 ✅ · 4.5 ✅ · 4.6 ✅ (thời gian chặn: 0,6 s) · 4.7 ⏸ (cần Restart ở Render) · 4.8 ⏸
-§5 ⏸ · §6 W ⏸ (F1)
+§1 /health 200 ✅ · /ready 200 ✅ (qua hành trình e2e; hb và errors5m chưa ghi) · SHA khớp ⏸ (cần Render Dashboard) · web ⏸ (chưa chạy) · probe ⏸ · log ⏸ (cần Render Dashboard, C2 không có)
+§2.1 ✅ (qua API) · 2.2 ⏸ (chế độ B) · 2.3 ✅ (header Set-Cookie, chưa xem DevTools) · 2.4 ✅ · 2.5 ⏸ (chờ 15 phút, chưa chạy)
+§2.6 ⚠ (mã và body ✅, thời gian chưa đủ mẫu) · 2.7 ⏸ (cần Turnstile thật) · 2.8 ⚠ (F1, #871) · 2.9 ❌ (F1, #871) · 2.10 ⏸ (cần log Render) · 2.11 ⏸ (chờ LEV-006 trên staging)
+§3.1 ⏸ (cần psql/Render Shell) · 3.2 ✅ · 3.3 ⏸ (bước ở dashboard; phía API ✅) · 3.4 ⚠ (8 xanh, 1 đỏ do harness: F2, 17 todo)
+§4.1 ✅ · 4.2 ✅ · 4.3 ✅ · 4.4 ✅ · 4.5 ✅ · 4.6 ✅ · 4.7 ⏸ (cần Restart ở Render) · 4.8 ⏸ (cần giao diện web) · thời gian chặn: 0,6 s
+§5 ⏸ (cần Render Dashboard) · §6 W ⏸ (F1, #871)
 ```
 
 Cách chạy: từ container của C2, qua một proxy chuyển tiếp có sẵn trong sandbox (một địa chỉ ra ngoài
@@ -22,7 +22,7 @@ duy nhất). Không có bí mật nào trong tệp này; địa chỉ email đ�
 - **§2.3.** Cookie phiên `__Host-levyrail_session`: `Path=/; Secure; SameSite=Strict; HttpOnly`, không
   `Domain`. Cookie CSRF `__Host-levyrail_csrf`: cùng thuộc tính, không `HttpOnly`.
 - **§2.7 (chế độ A).** Không gửi `turnstile_token` → `400 validation_failed`; token rỗng → `400
-turnstile_failed`. Với human check `fake`, token bất kỳ khác rỗng đều qua: bước thật cần Turnstile thật.
+turnstile_failed`. Với human check `fake`, chỉ token cố định `fake-human-token` qua (token khác → `400 turnstile_failed`): bước thật cần Turnstile thật.
 - **§3.2/3.3.** Hai org (A, B) từ hai email. Với key của B: `GET /v1/actions/<id của A>`, `…/receipt`,
   `POST …/execution-token` và `POST /v1/approvals/<id của A>/decision` đều `404`, **body giống hệt** một id
   không tồn tại (so cả body, đã che id). Phiên của B đọc action của A → `404`, cũng giống hệt. `GET
@@ -39,16 +39,21 @@ kill_switch_active` (scope `api_key`), key A2 của cùng org → bình thườn
 
 ## Phát hiện
 
-- **F1. Hai giới hạn theo IP không hành xử như cấu hình, và `LEVYRAIL_TRUSTED_PROXY_HOPS=0` không có phép
+- **F1 (issue #871). Hai giới hạn theo IP không hành xử như cấu hình, và `LEVYRAIL_TRUSTED_PROXY_HOPS=0` không có phép
   đo (kiểm tra W chưa xong).** Từ một địa chỉ ra ngoài duy nhất: (a) đăng ký tài khoản mới bị `429
 rate_limited` (`RateLimit-Limit: 3`) chỉ sau ít nhất 8 tài khoản mới trong ngày, trong khi giới hạn là 3; (b) 15 lần
   `POST /v1/auth/magic-link` liên tiếp (mặc định 10 mỗi giờ) không lần nào bị `429`. Cả hai khớp với giả
   thuyết "API đang đếm theo địa chỉ socket của proxy Render, và địa chỉ đó đổi giữa các request" (nhiều
-  proxy phía trước), nên giới hạn không gắn với người dùng thật. Chưa chứng minh: cũng có thể
-  `LEVYRAIL_RL_MAGIC_IP_PER_HOUR` đã được đặt cao ở staging. Việc cần làm ở Render, theo runbook-staging
-  mục W: (1) đọc `LEVYRAIL_RL_MAGIC_IP_PER_HOUR` và `LEVYRAIL_SIGNUPS_PER_IP_DAY` trên `levyrail-api`; (2)
-  đếm số phần tử `X-Forwarded-For` mà API nhận ở đường qua web và đường gọi thẳng; (3) quyết định
-  `LEVYRAIL_TRUSTED_PROXY_HOPS`. Trước khi xong, không dựa vào giới hạn theo IP để chống lạm dụng. Địa chỉ
+  proxy phía trước), nên giới hạn không gắn với người dùng thật. Chưa chứng minh. Lưu ý: giả định ghi
+  trong `render.yaml:88-91` và `docs/lev-005/runbook-staging.md:76` là "hops=0 thì mọi người chung một
+  địa chỉ, giới hạn quá chặt", trái với điều quan sát được; hai chỗ đó cần sửa sau kiểm tra W. Lời giải
+  thích thay thế chỉ áp dụng cho (b): `LEVYRAIL_RL_MAGIC_IP_PER_HOUR` có thể đã đặt cao ở staging; (a)
+  không phải lỗi cấu hình vì phản hồi cho thấy `RateLimit-Limit: 3`. Việc cần làm ở Render, theo
+  runbook-staging mục W: (1) đọc `LEVYRAIL_RL_MAGIC_IP_PER_HOUR` và `LEVYRAIL_SIGNUPS_PER_IP_DAY` trên
+  `levyrail-api`; (2) kiểm tra giả thuyết: địa chỉ socket có đổi giữa các request không. Với hops=0 API
+  bỏ qua và không ghi `X-Forwarded-For`, nên cần bật tạm một dòng log địa chỉ socket và header này, rồi
+  đếm số phần tử ở đường qua web và đường gọi thẳng; (3) quyết định `LEVYRAIL_TRUSTED_PROXY_HOPS`; (4)
+  chạy lại §2.8–§2.9. Trước khi xong, không dựa vào giới hạn theo IP để chống lạm dụng. Địa chỉ
   ra ngoài của C2 hiện bị chặn đăng ký mới đến 00:00 UTC.
 - **F2. Một bước của hành trình e2e đỏ chỉ vì harness.** Test "outbox không có secret / sai secret / địa
   chỉ chưa gửi → 404 như đường lạ" nhận `200`: proxy sandbox gắn secret e2e thật vào mọi request tới máy chủ
