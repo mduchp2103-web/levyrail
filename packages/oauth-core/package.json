@@ -1,0 +1,12 @@
+{
+  "name": "@levyrail/oauth-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The pure part of OAuth sign-in and connect (ADR-011 §2.1): state, PKCE, nonce, the authorize URL, the code exchange, ID token verification, the provider's subject and verified e-mail, Shopify's callback HMAC. No database and no environment; fetch and the clock are injected. No provider SDK.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  }
+}
