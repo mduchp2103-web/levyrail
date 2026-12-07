@@ -6,8 +6,8 @@ Người viết: C5. Yêu cầu: #278 comment 7497789738 (mục 5) và 749870772
 
 Thời gian ước tính: 45–60 phút, phần lâu nhất là chờ DNS.
 
-Thứ tự: (A) đưa tên miền vào Cloudflare nếu chưa có → (B) Resend → (C) Turnstile → (D) tạo dự án
-Pages → (E) kiểm trên `levyrail.pages.dev` và gửi C5/điều phối → **chờ Đức duyệt** → (F) gắn
+Thứ tự: (A) đưa tên miền vào Cloudflare nếu chưa có → (B) Resend → (C) Turnstile → (D) biến môi trường của
+dự án Pages → (E) kiểm trên `levyrail-landing.pages.dev` và gửi C5/điều phối → **chờ Đức duyệt** → (F) gắn
 `levyrail.com` + `www` → (G) dọn Render.
 
 ---
@@ -23,8 +23,12 @@ Pages chỉ gắn được tên miền gốc (`levyrail.com`, không có `www`) 
    nhà đăng ký tên miền hiện tại, nhất là các bản ghi đang trỏ tới Render (`app`, `api`, …) và bản ghi
    thư (MX, TXT/SPF) của `dev@levyrail.com`. Thiếu bản ghi nào thì thêm tay, nếu không staging hoặc hộp
    thư sẽ ngừng chạy.
+   Các bản ghi trỏ tới Render (`app`, `api`, `mcp`, …) đặt **DNS only** (mây xám) trước khi đổi
+   nameserver: để mây cam (Proxied) có thể làm Render không cấp/gia hạn được chứng chỉ HTTPS. Bản ghi
+   MX/SPF/DKIM của hộp thư `dev@` giữ nguyên.
 4. Ở nhà đăng ký tên miền, thay nameserver bằng hai nameserver Cloudflare đưa. Chờ email "levyrail.com
-   is now active" (thường dưới 1 giờ, có khi tới 24 giờ).
+   is now active" (thường dưới 1 giờ, có khi tới 24 giờ). Sau đó mở thử `https://app.levyrail.com` và
+   API staging: phải chạy như trước; gửi một thư tới `dev@levyrail.com`: phải nhận được.
 
 ## B. Resend (gửi thư từ `dev@levyrail.com`)
 
@@ -42,27 +46,29 @@ Pages chỉ gắn được tên miền gốc (`levyrail.com`, không có `www`) 
 ## C. Turnstile (chống bot cho form)
 
 1. Cloudflare dashboard → **Turnstile → Add widget**.
-2. Tên: `levyrail-landing`. Hostnames: `levyrail.com`, `www.levyrail.com`, `levyrail.pages.dev`.
+2. Tên: `levyrail-landing`. Hostnames: `levyrail.com`, `www.levyrail.com`, `levyrail-landing.pages.dev`
+   (Turnstile nhận cả tên con, nên bản preview `*.levyrail-landing.pages.dev` cũng chạy).
    Chế độ: **Managed**. Pre-clearance: **No**.
 3. Lưu → chép **Site Key** (công khai) và **Secret Key** (bí mật, chỉ dán vào Cloudflare ở bước D).
 
-## D. Tạo dự án Pages
+## D. Dự án Pages `levyrail-landing` (Đức đã tạo đêm 7/12, #278 7498813317)
 
-1. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git**.
-2. Kết nối GitHub; khi GitHub hỏi quyền, chọn **Only select repositories** →
-   `mduchp2103-web/levyrail`.
-3. Chọn repo `levyrail` → **Begin setup**, điền:
+1. Cloudflare dashboard → **Workers & Pages** → `levyrail-landing` → **Settings**.
+2. Quyền GitHub của Cloudflare chỉ nên có repo `mduchp2103-web/levyrail` (GitHub → Settings →
+   Applications → Cloudflare Workers and Pages → **Only select repositories**).
+3. Kiểm **Build** đúng như sau (nếu dựng lại từ đầu: **Create → Pages → Connect to Git**, cùng các ô):
 
-   | Ô                             | Giá trị                             |
-   | ----------------------------- | ----------------------------------- |
-   | Project name                  | `levyrail` (→ `levyrail.pages.dev`) |
-   | Production branch             | `main`                              |
-   | Framework preset              | `None`                              |
-   | Build command                 | để trống (nếu bắt buộc: `exit 0`)   |
-   | Build output directory        | `public`                            |
-   | Root directory (mục Advanced) | `infra/landing`                     |
+   | Ô                             | Giá trị                           |
+   | ----------------------------- | --------------------------------- |
+   | Project name                  | `levyrail-landing`                |
+   | Production branch             | `main`                            |
+   | Framework preset              | `None`                            |
+   | Build command                 | để trống (nếu bắt buộc: `exit 0`) |
+   | Build output directory        | `public`                          |
+   | Root directory (mục Advanced) | `infra/landing`                   |
 
-4. Cùng màn hình, **Environment variables (advanced)**, thêm (bấm **Encrypt** cho hai khoá bí mật):
+4. **Settings → Variables and Secrets → Add**, môi trường **Production** (và **Preview** nếu muốn thử form
+   trên bản preview), đúng các tên sau (bấm **Encrypt** cho hai khoá bí mật):
 
    | Tên                    | Giá trị                                      | Loại      |
    | ---------------------- | -------------------------------------------- | --------- |
@@ -72,31 +78,28 @@ Pages chỉ gắn được tên miền gốc (`levyrail.com`, không có `www`) 
    | `EARLY_ACCESS_TO`      | (không bắt buộc) mặc định `dev@levyrail.com` | Text      |
    | `EARLY_ACCESS_FROM`    | (không bắt buộc) mặc định `dev@levyrail.com` | Text      |
 
-5. **Save and Deploy**. Lần đầu mất 1–2 phút.
+5. Biến chỉ có hiệu lực từ lần deploy sau: **Deployments → (bản mới nhất) → ⋯ → Retry deployment**.
 6. Sau khi xong, vào dự án → **Settings**:
    - **Build → Build watch paths**: Include `infra/landing/*` (repo đổi chỗ khác thì không build lại).
-   - **Build → Branch control**: Preview deployments → **None** (chỉ `main` lên trang; tiết kiệm lượt
-     build).
-   - **Variables and Secrets**: kiểm 3 biến trên có ở **Production**.
+   - **Build → Branch control**: production `main`; preview chỉ nhánh `claude/c5-*` (đã đặt).
 7. Dự án → **Metrics → Web Analytics → Enable**. Đây là Cloudflare Web Analytics, không dùng cookie;
    Pages tự chèn đoạn đo vào trang, CSP trong `public/_headers` đã cho phép.
 
-## E. Kiểm trên `https://levyrail.pages.dev` (trước khi gắn tên miền)
+## E. Kiểm trên `https://levyrail-landing.pages.dev` (trước khi gắn tên miền)
 
 Mở trên điện thoại và máy tính:
 
-1. `/` và `/vi/` hiện đúng; nút "Tiếng Việt" / "English" chuyển qua lại; mọi nút "Get early access" /
-   "Đăng ký dùng sớm" mở form.
+1. Trang chủ `/` hiện đúng; mọi nút "Get early access" mở form `/early-access`; mọi link đều mở được.
 2. Form tiếng Anh: nhập email thật của Đức, đánh dấu ô đồng ý, qua Turnstile, gửi → trang "You're on
    the list". Trong 1–2 phút: `dev@levyrail.com` nhận thư "Early access request: …", email đã nhập nhận
-   thư xác nhận. Làm lại với `/vi/early-access` → thư xác nhận tiếng Việt.
+   thư xác nhận.
 3. Gửi form không đánh dấu ô đồng ý (bỏ `required` bằng công cụ trình duyệt nếu cần) → trang "That did
    not go through", không có thư nào.
 4. Một đường dẫn sai, vd `/abc` → trang "Page not found".
 5. Header (trên máy có `curl`):
 
    ```bash
-   curl -sI https://levyrail.pages.dev/ | grep -iE 'content-security-policy|x-robots-tag|set-cookie'
+   curl -sI https://levyrail-landing.pages.dev/ | grep -iE 'content-security-policy|x-robots-tag|set-cookie'
    ```
 
    Phải thấy `content-security-policy` và `x-robots-tag: noindex` (bản `pages.dev` không cho Google
@@ -105,7 +108,7 @@ Mở trên điện thoại và máy tính:
 6. Lỗi form: dự án → **Deployments → (bản mới nhất) → Functions → Real-time logs**, các dòng bắt đầu
    bằng `early-access:` nói thiếu biến hay Resend từ chối.
 
-Xong thì C5 gửi link `levyrail.pages.dev` lên #278. **Đức duyệt nội dung trước khi sang bước F.**
+Xong thì C5 gửi link `levyrail-landing.pages.dev` lên #278. **Đức duyệt nội dung trước khi sang bước F.**
 
 ## F. Gắn `levyrail.com` và `www.levyrail.com`
 
@@ -124,10 +127,10 @@ Xong thì C5 gửi link `levyrail.pages.dev` lên #278. **Đức duyệt nội d
 6. Kiểm lại toàn bộ mục E trên `https://levyrail.com`, thêm:
 
    ```bash
-   curl -sI https://www.levyrail.com/vi/ | grep -iE '^(http|location)'
+   curl -sI https://www.levyrail.com/privacy | grep -iE '^(http|location)'
    ```
 
-   Phải là `301` với `location: https://levyrail.com/vi/`. Trên `levyrail.com` **không** còn
+   Phải là `301` với `location: https://levyrail.com/privacy`. Trên `levyrail.com` **không** còn
    `x-robots-tag: noindex`.
 
 ## G. Dọn Render

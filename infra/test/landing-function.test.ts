@@ -2,7 +2,7 @@
 // form (issue #278, 7497789738 and 7498707721 items 11 and 12) and the middleware that fills in the
 // Turnstile site key. No real call leaves the test: fetch is a fake that records every request.
 // Two-tenant data: N/A (no tenant, nothing stored).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { handleEarlyAccess, type Env } from "../landing/functions/api/early-access.js";
 import { withSiteKey } from "../landing/functions/_middleware.js";
 
@@ -42,7 +42,6 @@ const GOOD = {
   email: "ana@example.com",
   use: "We publish blog posts for clients.",
   consent: "yes",
-  lang: "en",
   "cf-turnstile-response": "tok",
 };
 
@@ -77,13 +76,6 @@ describe("POST /api/early-access", () => {
     expect(confirmation?.subject).toBe("You're on the Levyrail early access list");
     expect(f.calls[1]?.init?.headers).toMatchObject({ Authorization: "Bearer re-key" });
     expect(f.calls).toHaveLength(3);
-  });
-
-  it("answers in Vietnamese for the Vietnamese form", async () => {
-    const f = fakeFetch();
-    const res = await handleEarlyAccess(post({ ...GOOD, lang: "vi" }), ENV, f.impl);
-    expect(res.headers.get("Location")).toBe("https://levyrail.com/vi/thanks");
-    expect(mails(f.calls)[1]?.subject).toBe("Bạn đã có tên trong danh sách dùng sớm Levyrail");
   });
 
   it.each([
@@ -147,6 +139,32 @@ describe("POST /api/early-access", () => {
     expect(f.calls).toHaveLength(1);
   });
 
+  it("a confirmation that fails on the network still thanks the person, without a retry", async () => {
+    const calls: string[] = [];
+    const impl = (url: string): Promise<Response> => {
+      calls.push(url);
+      if (url.includes("turnstile")) return Promise.resolve(Response.json({ success: true }));
+      if (calls.length === 3) return Promise.reject(new Error("network"));
+      return Promise.resolve(new Response("{}"));
+    };
+    const res = await handleEarlyAccess(post(GOOD), ENV, impl);
+    expect(res.headers.get("Location")).toBe("https://levyrail.com/thanks");
+    expect(calls).toHaveLength(3);
+  });
+
+  it("an empty address variable falls back to dev@levyrail.com", async () => {
+    const f = fakeFetch();
+    await handleEarlyAccess(
+      post(GOOD),
+      { ...ENV, EARLY_ACCESS_TO: " ", EARLY_ACCESS_FROM: "" },
+      f.impl,
+    );
+    expect(mails(f.calls)[0]).toMatchObject({
+      to: ["dev@levyrail.com"],
+      from: "Levyrail <dev@levyrail.com>",
+    });
+  });
+
   it("uses the addresses from the environment when they are set", async () => {
     const f = fakeFetch();
     await handleEarlyAccess(
@@ -163,7 +181,9 @@ describe("POST /api/early-access", () => {
   it("keeps the agents answer to 1000 characters", async () => {
     const f = fakeFetch();
     await handleEarlyAccess(post({ ...GOOD, use: "a".repeat(5000) }), ENV, f.impl);
-    expect(String(mails(f.calls)[0]?.text)).not.toContain("a".repeat(1001));
+    const body = String(mails(f.calls)[0]?.text);
+    expect(body).toContain("a".repeat(1000));
+    expect(body).not.toContain("a".repeat(1001));
   });
 });
 
@@ -194,6 +214,17 @@ describe("the middleware", () => {
       r,
     );
     expect(set).toEqual([[".cf-turnstile", "data-sitekey", "0xKEY"]]);
+  });
+
+  it("says in the log when the site key is missing", () => {
+    const { r } = rewriter();
+    const logged: unknown[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
+      logged.push(a[0]);
+    });
+    withSiteKey(new Response("<p>", { headers: { "Content-Type": "text/html" } }), "", r);
+    spy.mockRestore();
+    expect(logged).toEqual(["early-access: TURNSTILE_SITE_KEY is not set"]);
   });
 
   it("leaves every other response alone", () => {

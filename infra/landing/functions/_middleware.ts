@@ -1,4 +1,4 @@
-// Runs only on the routes of public/_routes.json: /api/* and the two early access pages.
+// Runs only on the routes of public/_routes.json: /api/* and the early access page.
 //
 // Puts the Turnstile site key (the public half, environment variable TURNSTILE_SITE_KEY of the
 // Pages project) into the form's widget, so the key lives in Cloudflare and not in the repository.
@@ -20,6 +20,7 @@ export interface MiddlewareEnv {
 export function withSiteKey(response: Response, siteKey: string, rewriter: Rewriter): Response {
   const type = response.headers.get("Content-Type") ?? "";
   if (!type.includes("text/html")) return response;
+  if (siteKey === "") console.error("early-access: TURNSTILE_SITE_KEY is not set");
   return rewriter
     .on(".cf-turnstile", {
       element(el) {

@@ -15,7 +15,6 @@ export interface Env {
 }
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
-type Lang = "en" | "vi";
 
 const TURNSTILE_VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const RESEND_SEND = "https://api.resend.com/emails";
@@ -23,33 +22,18 @@ const DEFAULT_ADDRESS = "dev@levyrail.com";
 // One address, no display name, no line breaks: it goes into a header and a subject.
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 
-const CONFIRM: Record<Lang, { subject: string; text: string }> = {
-  en: {
-    subject: "You're on the Levyrail early access list",
-    text: [
-      "Thank you for your interest in Levyrail.",
-      "",
-      "You are on the early access list. We will write again when your account is ready; Levyrail launches in January 2027, free during launch.",
-      "",
-      "If you did not ask for this, or want to be removed, reply to this email.",
-      "",
-      "Duc — Levyrail, Warsaw, Poland",
-      "https://levyrail.com",
-    ].join("\n"),
-  },
-  vi: {
-    subject: "Bạn đã có tên trong danh sách dùng sớm Levyrail",
-    text: [
-      "Cảm ơn bạn đã quan tâm đến Levyrail.",
-      "",
-      "Bạn đã có tên trong danh sách dùng sớm. Chúng tôi sẽ viết lại khi tài khoản của bạn sẵn sàng; Levyrail ra mắt tháng 1/2027, miễn phí trong giai đoạn ra mắt.",
-      "",
-      "Nếu bạn không đăng ký, hoặc muốn huỷ, chỉ cần trả lời email này.",
-      "",
-      "Duc — Levyrail, Warsaw, Poland",
-      "https://levyrail.com/vi/",
-    ].join("\n"),
-  },
+const CONFIRM = {
+  subject: "You're on the Levyrail early access list",
+  text: [
+    "Thank you for your interest in Levyrail.",
+    "",
+    "You are on the early access list. We will write again when your account is ready; Levyrail launches in January 2027, free during launch.",
+    "",
+    "If you did not ask for this, or want to be removed, reply to this email.",
+    "",
+    "Duc — Levyrail, Warsaw, Poland",
+    "https://levyrail.com",
+  ].join("\n"),
 };
 
 function redirect(request: Request, path: string): Response {
@@ -94,14 +78,12 @@ export async function handleEarlyAccess(
   } catch {
     return redirect(request, "/try-again");
   }
-  const lang: Lang = field(form, "lang") === "vi" ? "vi" : "en";
-  const prefix = lang === "vi" ? "/vi" : "";
-  const fail = () => redirect(request, `${prefix}/try-again`);
+  const fail = () => redirect(request, "/try-again");
 
   const email = field(form, "email");
   const use = field(form, "use").slice(0, 1000);
   const token = field(form, "cf-turnstile-response");
-  if (field(form, "website") !== "") return redirect(request, `${prefix}/thanks`); // a bot: say nothing
+  if (field(form, "website") !== "") return redirect(request, "/thanks"); // a bot: say nothing
   if (email.length > 254 || !EMAIL.test(email)) return fail();
   if (field(form, "consent") !== "yes") return fail();
   if (token === "") return fail();
@@ -113,6 +95,8 @@ export async function handleEarlyAccess(
     return fail();
   }
 
+  const team = env.EARLY_ACCESS_TO?.trim() || DEFAULT_ADDRESS;
+  const from = env.EARLY_ACCESS_FROM?.trim() || DEFAULT_ADDRESS;
   try {
     const check = new FormData();
     check.set("secret", secret);
@@ -123,8 +107,6 @@ export async function handleEarlyAccess(
     const body = (await verdict.json()) as { success?: unknown };
     if (body.success !== true) return fail();
 
-    const team = env.EARLY_ACCESS_TO ?? DEFAULT_ADDRESS;
-    const from = env.EARLY_ACCESS_FROM ?? DEFAULT_ADDRESS;
     const sent = await sendMail(fetchImpl, resendKey, {
       from,
       to: team,
@@ -132,7 +114,6 @@ export async function handleEarlyAccess(
       subject: `Early access request: ${email}`,
       text: [
         `Email: ${email}`,
-        `Language: ${lang}`,
         "Consent: yes",
         "",
         "What do you use agents for?",
@@ -143,20 +124,24 @@ export async function handleEarlyAccess(
       console.error("early-access: the request email was not accepted by Resend");
       return fail();
     }
-    // The request reached us; a lost confirmation does not make the person try again.
-    const confirmed = await sendMail(fetchImpl, resendKey, {
-      from,
-      to: email,
-      replyTo: team,
-      ...CONFIRM[lang],
-    });
-    if (!confirmed)
-      console.error("early-access: the confirmation email was not accepted by Resend");
-    return redirect(request, `${prefix}/thanks`);
   } catch (error) {
     console.error("early-access: outside call failed", error);
     return fail();
   }
+  // The request reached us; a lost confirmation does not make the person try again.
+  try {
+    const confirmed = await sendMail(fetchImpl, resendKey, {
+      from,
+      to: email,
+      replyTo: team,
+      ...CONFIRM,
+    });
+    if (!confirmed)
+      console.error("early-access: the confirmation email was not accepted by Resend");
+  } catch (error) {
+    console.error("early-access: the confirmation email failed", error);
+  }
+  return redirect(request, "/thanks");
 }
 
 export const onRequestPost = (context: { request: Request; env: Env }): Promise<Response> =>
