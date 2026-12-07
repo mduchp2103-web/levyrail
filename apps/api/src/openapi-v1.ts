@@ -807,7 +807,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/wallets/limits",
     id: "listWalletLimits",
-    status: "planned",
+    status: "implemented",
     summary:
       "The org's x402 wallets: their limits and what is held and spent today and this month (session; spec §4.14)",
     credential: "session",
@@ -818,7 +818,7 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/wallets/limits",
     id: "setWalletLimit",
-    status: "planned",
+    status: "implemented",
     summary:
       "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
     credential: "session",
