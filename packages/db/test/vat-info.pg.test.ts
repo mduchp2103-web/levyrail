@@ -110,9 +110,10 @@ describePg("VAT information: job, checks and block versions (real Postgres)", ()
   const settle = async (
     t: DelegatedTenant,
     outcome: "succeeded" | "failed" | "unknown",
-    vat: typeof facts | undefined = facts,
+    /** `null`: a proposal without VAT facts. */
+    vat: typeof facts | null = facts,
   ) => {
-    const action = await propose(t, vat);
+    const action = await propose(t, vat ?? undefined);
     await decide(t, action, "approve");
     const tokenId = crypto.randomUUID();
     const tokenHash = hex(`token:${action}`);
@@ -162,7 +163,7 @@ describePg("VAT information: job, checks and block versions (real Postgres)", ()
       )
     ).map((c) => `${String(c.attempt)}:${c.result}:${c.consultation_number ?? "-"}`),
     blocks: (
-      await queryRows<{ version: number; outcome: string; as_of: Date; rates: string }>(
+      await queryRows<{ version: number; outcome: string; as_of: Date | string; rates: string }>(
         pgx.admin,
         sql`select version, block ->> 'outcome' as outcome, as_of, rates_snapshot_id as rates
             from vat_info_blocks where action_id = ${action}::uuid order by version`,
@@ -170,7 +171,7 @@ describePg("VAT information: job, checks and block versions (real Postgres)", ()
     ).map((b) => ({
       v: b.version,
       outcome: b.outcome,
-      asOf: b.as_of.toISOString(),
+      asOf: new Date(b.as_of).toISOString(),
       rates: b.rates,
     })),
   });
@@ -214,7 +215,7 @@ describePg("VAT information: job, checks and block versions (real Postgres)", ()
     const [a, b] = await pair();
     const ok = await settle(a, "succeeded");
     const failed = await settle(a, "failed");
-    const plain = await settle(a, "succeeded", undefined);
+    const plain = await settle(a, "succeeded", null);
     const ofB = await settle(b, "succeeded");
     expect(await jobsOf(ok)).toEqual(["queued"]);
     expect(await jobsOf(failed)).toEqual(["queued"]);
@@ -392,7 +393,7 @@ describePg("VAT information: job, checks and block versions (real Postgres)", ()
     const done = await settle(a, "succeeded");
     await store(a, await claim(done), { check: { result: "valid" }, block: reverse });
     const waiting = await propose(a, facts);
-    const plain = await settle(a, "succeeded", undefined);
+    const plain = await settle(a, "succeeded", null);
     await withOrg(app, a.org, async (tx) => {
       const sp = async (q: ReturnType<typeof sql>, pattern: RegExp) => {
         await expectDbError(
