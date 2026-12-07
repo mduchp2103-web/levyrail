@@ -666,4 +666,6 @@ function the runtime role can call; (g) the list shows `expires_at` and no secre
 
 **Rejected.** A client-chosen lifetime (a long one defeats the purpose and invites a bug of
 units). A sweep job that revokes (a second writer of `revoked_at`, and a window in which the key
-still works). Making every agent key expire (it breaks long-running n8n and cron setups).
+still works). Making every agent key expire (it breaks long-running n8n and cron setups). Founder decision of
+7/12/2026 (#278, item 2): ordinary agent keys do **not** expire at the debut (the person revokes them);
+a choice of 30 or 90 days may follow after the debut as its own amendment.
