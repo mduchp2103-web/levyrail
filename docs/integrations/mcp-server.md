@@ -82,12 +82,15 @@ Rules:
 2. **One tenant never spends another's allowance.** The per-key bucket is checked first for a keyed
    request; tenant A at its limit leaves tenant B (another key, even from the same address) served.
    Two keys behind one address each get their own per-key allowance, and share only the broad
-   per-address cap.
+   per-address cap. A request is counted only when **every** bucket that applies lets it through: a
+   refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
+   count spends none of the address cap.
 3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`) is the
    number of proxies in front, and the address is the element that many places **from the right** of
    `X-Forwarded-For`; with `0` it is the socket's own address and the header is ignored. Entries to
    the left are never trusted (a client can write them). Something that is not an IP literal is not
-   an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). Behind Render's
+   an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). An IPv6 client is bucketed by its **/64**: one client
+   holds a whole /64, and a bucket per /128 would be 2^64 buckets. Behind Render's
    proxy the right value is `1`: with the default every client is one address and the per-address
    buckets are too strict (they fail closed, refusing people, never open). The Blueprint sets it, as
    for the API's `LEVYRAIL_TRUSTED_PROXY_HOPS` (C2's file: a request to C2 is in the PR).
@@ -100,10 +103,11 @@ Rules:
    dropped entry only forgives an idle caller (its count restarts); it never refuses one. A flood of
    rotating junk keys therefore costs bounded memory, and is stopped by the per-address cap.
 6. **Honest limits.** The buckets are per process: with N instances a caller gets up to N times the
-   allowance. A key the API would refuse still costs one API call until the per-address cap. The
+   allowance. A fixed window lets a caller send up to twice its limit across the edge of two windows.
+   A clock that steps back never holds a caller longer than one window. A key the API would refuse still costs one API call until the per-address cap. The
    API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
    limit after authentication) is the other half of #844 and is not changed here.
-7. **Configuration** is from the environment only; a value that is not a whole number from 1 to
+7. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
    1000000 (hops: 0 to 10) stops the process at start with a message that names the variable and
    never a value.
 

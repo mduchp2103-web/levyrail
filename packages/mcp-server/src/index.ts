@@ -12,6 +12,7 @@ export {
 export type { ConnectionInfo, HandlerOptions, HttpConfig } from "./http.js";
 export {
   DEFAULT_RATE,
+  addressBucket,
   canonicalIp,
   clientAddress,
   createRateLimiter,

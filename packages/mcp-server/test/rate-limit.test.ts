@@ -1,10 +1,12 @@
 // The rate limits of the HTTP entry (docs/integrations/mcp-server.md, "Rate limits of the HTTP
 // entry", #844): by key first, by address second, bounded, and a clock the test moves.
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
 import {
   DEFAULT_RATE,
   ConfigError,
+  addressBucket,
   canonicalIp,
   clientAddress,
   createHttpHandler,
@@ -20,7 +22,6 @@ const IP = "203.0.113.7";
 let mock: MockLevyrail;
 let baseUrl: string;
 let clock = 1_000_000;
-const seen: { body: string; headers: string }[] = [];
 
 beforeAll(async () => {
   mock = new MockLevyrail();
@@ -68,7 +69,6 @@ async function go(
 ) {
   const r = await h(call(key, headers), { remoteAddress: address });
   const body = await r.text();
-  seen.push({ body, headers: JSON.stringify([...r.headers]) });
   return { status: r.status, body, retryAfter: r.headers.get("retry-after") };
 }
 
@@ -107,6 +107,30 @@ describe("a tenant at its limit does not refuse another", () => {
     expect((await go(h, KEY_A, "198.51.100.1")).status).toBe(200);
     expect((await go(h, KEY_A, "198.51.100.1")).status).toBe(429);
     expect((await go(h, KEY_B, "198.51.100.2")).status).toBe(200);
+  });
+  it("a refusal by the address cap does not spend the tenant's own count", async () => {
+    const h = handler({ perKey: 3, perIp: 3 });
+    const noisy = mockKey("agent", 3);
+    for (let i = 0; i < 3; i++) expect((await go(h, noisy)).status).toBe(200); // the address cap is spent
+    for (let i = 0; i < 5; i++) expect((await go(h, KEY_B)).status).toBe(429); // B retries: refused
+    // the same window, another address: B still has all of its own three
+    for (let i = 0; i < 3; i++) expect((await go(h, KEY_B, "198.51.100.9")).status).toBe(200);
+    expect((await go(h, KEY_B, "198.51.100.9")).status).toBe(429);
+  });
+
+  it("an anonymous call refused by its own bucket does not spend the address cap", async () => {
+    const h = handler({ perIpAnonymous: 1, perIp: 2 });
+    expect((await go(h, null)).status).toBe(401);
+    for (let i = 0; i < 5; i++) expect((await go(h, null)).status).toBe(429);
+    expect((await go(h, KEY_A)).status).toBe(200); // the cap's second, not its seventh
+  });
+
+  it("with no proxy (hops 0) the X-Forwarded-For header gives no bucket, through the handler", async () => {
+    const h = handler({ perKey: 100, perIp: 2 }); // hops 0
+    const via = (spoof: string) => go(h, KEY_A, IP, { "x-forwarded-for": spoof });
+    expect((await via("1.1.1.1")).status).toBe(200);
+    expect((await via("2.2.2.2")).status).toBe(200);
+    expect((await via("3.3.3.3")).status).toBe(429);
   });
 });
 
@@ -147,6 +171,15 @@ describe("windows and the least recently used", () => {
     expect((await go(h, KEY_A)).status).toBe(200);
   });
 
+  it("a clock that steps back does not hold a caller longer than one window", () => {
+    const limiter = createRateLimiter(rate({ perKey: 1 }), () => clock);
+    limiter.check({ key: "lr_test_a", address: null });
+    expect(limiter.check({ key: "lr_test_a", address: null })).toBeGreaterThan(0);
+    clock -= 600_000;
+    expect(limiter.check({ key: "lr_test_a", address: null })).toBe(0);
+    clock += 600_000;
+  });
+
   it("Retry-After counts down to the end of the window", () => {
     const limiter = createRateLimiter(rate({ perKey: 1 }), () => clock);
     expect(limiter.check({ key: "lr_test_a", address: null })).toBe(0);
@@ -173,6 +206,19 @@ describe("the address", () => {
     expect(clientAddress("not-an-ip", "9.9.9.9", 1)).toBeNull();
     expect(clientAddress(null, "9.9.9.9", 1)).toBeNull();
     expect(clientAddress("1.1.1.1", "9.9.9.9", 2)).toBeNull();
+  });
+
+  it("buckets an IPv6 client by its /64, so rotating inside one is one bucket", () => {
+    expect(addressBucket("203.0.113.7")).toBe("203.0.113.7");
+    expect(addressBucket("2001:db8:1:2::1")).toBe("2001:0db8:0001:0002::/64");
+    expect(addressBucket("2001:db8:1:2:ffff:ffff:ffff:ffff")).toBe("2001:0db8:0001:0002::/64");
+    expect(addressBucket("2001:db8:1:3::1")).not.toBe(addressBucket("2001:db8:1:2::1"));
+    expect(addressBucket("::1")).toBe("0000:0000:0000:0000::/64");
+    const limiter = createRateLimiter(rate({ perKey: 100, perIp: 3 }), () => clock);
+    const results = Array.from({ length: 10 }, (_, i) =>
+      limiter.check({ key: `lr_test_junk${String(i)}`, address: `2001:db8:1:2::${String(i + 1)}` }),
+    );
+    expect(results.filter((w) => w === 0)).toHaveLength(3);
   });
 
   it("has one text for one client", () => {
@@ -205,12 +251,15 @@ describe("the address", () => {
 });
 
 describe("what a refusal shows", () => {
-  it("contains no key, no hash, no address", () => {
-    const refusals = seen.filter((s) => s.body.includes("rate_limited"));
-    expect(refusals.length).toBeGreaterThan(3);
-    for (const s of refusals)
-      for (const secret of [KEY_A, KEY_B, IP, "10.0.0.1"])
-        expect(s.body + s.headers).not.toContain(secret);
+  it("contains no key, no hash, no address", async () => {
+    const h = handler({ perKey: 1 });
+    await go(h, KEY_A, "10.0.0.1");
+    const r = await h(call(KEY_A), { remoteAddress: "10.0.0.1" });
+    expect(r.status).toBe(429);
+    const shown = (await r.text()) + JSON.stringify([...r.headers]);
+    const hash = (k: string) => createHash("sha256").update(k).digest("hex");
+    for (const secret of [KEY_A, KEY_B, hash(KEY_A), hash(KEY_B), IP, "10.0.0.1"])
+      expect(shown).not.toContain(secret);
   });
 });
 

@@ -112,14 +112,16 @@ class Counters {
     return this.entries.size;
   }
 
-  /** `0` when the request may go on, else the whole seconds to wait. */
-  hit(id: string, now: number): number {
+  /** The live entry of `id`, or a fresh one. A window that ended, or one further ahead than a window
+   * (the clock stepped back), is over. */
+  private current(id: string, now: number): Entry {
     const found = this.entries.get(id);
-    const entry: Entry =
-      found !== undefined && found.resetAt > now
-        ? found
-        : { count: 0, resetAt: now + this.windowMs };
-    entry.count += 1;
+    return found !== undefined && found.resetAt > now && found.resetAt <= now + this.windowMs
+      ? found
+      : { count: 0, resetAt: now + this.windowMs };
+  }
+
+  private touch(id: string, entry: Entry): void {
     // delete then set: the Map's order is the order of last use
     this.entries.delete(id);
     this.entries.set(id, entry);
@@ -127,8 +129,39 @@ class Counters {
       if (this.entries.size <= this.max) break;
       this.entries.delete(oldest);
     }
-    return entry.count > this.limit ? Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) : 0;
   }
+
+  /** `0` when one more request fits, else the whole seconds to wait. Counts nothing. */
+  peek(id: string, now: number): number {
+    const entry = this.current(id, now);
+    this.touch(id, entry);
+    return entry.count + 1 > this.limit ? Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) : 0;
+  }
+
+  /** Counts one request that was let through. */
+  take(id: string, now: number): void {
+    const entry = this.current(id, now);
+    entry.count += 1;
+    this.touch(id, entry);
+  }
+}
+
+/**
+ * The bucket of an address: an IPv4 address as it is, an IPv6 address by its /64, because one client
+ * holds a whole /64 and would otherwise have 2^64 buckets.
+ */
+export function addressBucket(address: string): string {
+  if (!address.includes(":")) return address;
+  const [head = "", tail = ""] = address.split("::");
+  const front = head === "" ? [] : head.split(":");
+  const back = tail === "" ? [] : tail.split(":");
+  const groups = address.includes("::")
+    ? [...front, ...Array<string>(8 - front.length - back.length).fill("0"), ...back]
+    : front;
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.padStart(4, "0"))
+    .join(":")}::/64`;
 }
 
 export interface RateInput {
@@ -153,17 +186,22 @@ export function createRateLimiter(config: RateConfig, now: () => number = Date.n
   return {
     check({ key, address }) {
       const t = now();
-      if (key !== null) {
-        // the tenant's own allowance first: it never draws on another's, and a refusal here does
-        // not spend the shared address cap
-        const wait = perKey.hit(createHash("sha256").update(key).digest("hex"), t);
-        if (wait > 0) return wait;
-      } else {
-        // an address that cannot be read shares one bucket: such a request is a 401 and hurts no tenant
-        const wait = perIpAnonymous.hit(address ?? "-", t);
+      const bucket = address === null ? null : addressBucket(address);
+      // every bucket that applies, the tenant's own first
+      const buckets: [Counters, string][] = [];
+      if (key !== null) buckets.push([perKey, createHash("sha256").update(key).digest("hex")]);
+      // an address that cannot be read shares one anonymous bucket: such a request is a 401 and hurts
+      // no tenant (a keyed request with no address is limited by its key only)
+      else buckets.push([perIpAnonymous, bucket ?? "-"]);
+      if (bucket !== null) buckets.push([perIp, bucket]);
+      // look at all of them before counting in any: a refusal by one spends none of the others, so
+      // neither the address cap nor a tenant's own count is drawn on by a request that never went on
+      for (const [counters, id] of buckets) {
+        const wait = counters.peek(id, t);
         if (wait > 0) return wait;
       }
-      return address === null ? 0 : perIp.hit(address, t);
+      for (const [counters, id] of buckets) counters.take(id, t);
+      return 0;
     },
     sizes: () => ({
       perKey: perKey.size,
