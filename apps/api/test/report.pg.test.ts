@@ -197,7 +197,14 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
     });
     // One figure is known; s2, s3, s4 and the waiting one are still held: a count, not an amount.
     expect(out.cost).toEqual([
-      { currency: "USD", metered_micros: "300", reconciled_micros: "0", pending_actions: 4 },
+      {
+        currency: "USD",
+        metered_micros: "300",
+        self_reported_micros: "300",
+        measured_micros: "0",
+        reconciled_micros: "0",
+        pending_actions: 4,
+      },
     ]);
     expect(
       out.rows.map((r) => [
@@ -209,14 +216,21 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         r.cost,
       ]),
     ).toEqual([
-      [denied.action_id, "DENY", null, null, false, { state: "not_applicable", amount: null }],
+      [
+        denied.action_id,
+        "DENY",
+        null,
+        null,
+        false,
+        { state: "not_applicable", amount: null, self_reported_micros: null },
+      ],
       [
         refused.action_id,
         "REQUIRE_APPROVAL",
         "refused",
         null,
         false,
-        { state: "not_applicable", amount: null },
+        { state: "not_applicable", amount: null, self_reported_micros: null },
       ],
       [
         waiting.action_id,
@@ -224,7 +238,7 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         "waiting",
         null,
         false,
-        { state: "pending", amount: null },
+        { state: "pending", amount: null, self_reported_micros: null },
       ],
       [
         s4.action,
@@ -232,16 +246,23 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         "approved",
         "FAILED",
         true,
-        { state: "pending", amount: null },
+        { state: "pending", amount: null, self_reported_micros: null },
       ],
-      [s3.action, "REQUIRE_APPROVAL", "approved", null, false, { state: "pending", amount: null }],
+      [
+        s3.action,
+        "REQUIRE_APPROVAL",
+        "approved",
+        null,
+        false,
+        { state: "pending", amount: null, self_reported_micros: null },
+      ],
       [
         s2.action,
         "REQUIRE_APPROVAL",
         "approved",
         "SUCCEEDED",
         false,
-        { state: "pending", amount: null },
+        { state: "pending", amount: null, self_reported_micros: null },
       ],
       [
         s1.action,
@@ -249,7 +270,11 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         "approved",
         "SUCCEEDED",
         false,
-        { state: "metered", amount: { amount_micros: "300", currency: "USD" } },
+        {
+          state: "metered",
+          amount: { amount_micros: "300", currency: "USD" },
+          self_reported_micros: "300",
+        },
       ],
     ]);
     expect(out.rows.map((r) => [r.type, r.agent_name, r.evidence_level]).at(-1)).toEqual([
@@ -257,6 +282,7 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
       "writer",
       "self_reported",
     ]);
+    expect(out.x402_payments).toEqual([]);
     expect(out.more).toBe(false);
     const text = JSON.stringify(out);
     expect(text).not.toContain("SETTLENOTE");
@@ -270,7 +296,14 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
     const forB = await report(pb);
     expect(forB.rows.map((r) => r.action_id)).toEqual([sb.action]);
     expect(forB.cost).toEqual([
-      { currency: "USD", metered_micros: "7", reconciled_micros: "0", pending_actions: 0 },
+      {
+        currency: "USD",
+        metered_micros: "7",
+        self_reported_micros: "7",
+        measured_micros: "0",
+        reconciled_micros: "0",
+        pending_actions: 0,
+      },
     ]);
     expect(forB.totals.proposed).toBe(1);
   });
@@ -311,7 +344,14 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
       [two, "metered", "155"],
     ]);
     expect(out.cost).toEqual([
-      { currency: "USD", metered_micros: "195", reconciled_micros: "0", pending_actions: 2 },
+      {
+        currency: "USD",
+        metered_micros: "195",
+        self_reported_micros: "195",
+        measured_micros: "0",
+        reconciled_micros: "0",
+        pending_actions: 2,
+      },
     ]);
     let sum = 0n;
     for (const r of out.rows) {
@@ -348,7 +388,14 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
     expect([last.month, last.budget]).toEqual([LAST, null]);
     expect(last.rows.map((r) => r.action_id)).toEqual([old.action]);
     expect(last.cost).toEqual([
-      { currency: "USD", metered_micros: "450", reconciled_micros: "0", pending_actions: 0 },
+      {
+        currency: "USD",
+        metered_micros: "450",
+        self_reported_micros: "450",
+        measured_micros: "0",
+        reconciled_micros: "0",
+        pending_actions: 0,
+      },
     ]);
     const current = await report(pa);
     expect(current.rows.map((r) => r.action_id)).toEqual([now.action]);
@@ -411,7 +458,14 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
     const out = await report(pa);
     expect([out.rows.length, out.more, out.totals.proposed]).toEqual([500, true, 501]);
     expect(out.cost).toEqual([
-      { currency: "USD", metered_micros: "0", reconciled_micros: "0", pending_actions: 501 },
+      {
+        currency: "USD",
+        metered_micros: "0",
+        self_reported_micros: "0",
+        measured_micros: "0",
+        reconciled_micros: "0",
+        pending_actions: 501,
+      },
     ]);
     const forB = await report(pb);
     expect([forB.rows.length, forB.more, forB.totals.proposed]).toEqual([3, false, 3]);

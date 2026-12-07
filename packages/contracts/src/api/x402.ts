@@ -18,9 +18,9 @@ export type AtomicAmount = z.infer<typeof AtomicAmount>;
 /** An EVM address in a request: `0x` and 40 hex digits, either case (the route lower-cases it). */
 const AddressIn = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 /** The same in an answer: lower-case, as stored. */
-const AddressOut = z.string().regex(/^0x[0-9a-f]{40}$/);
+export const AddressOut = z.string().regex(/^0x[0-9a-f]{40}$/);
 /** CAIP-2 chain id, by shape only; the closed list is the route's (ADR-009 §2.3). */
-const Network = z.string().regex(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/);
+export const Network = z.string().regex(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/);
 const Decimal = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 const Code = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 

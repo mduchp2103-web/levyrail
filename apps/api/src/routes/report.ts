@@ -51,6 +51,8 @@ export function registerReportRoutes(app: Hono<Env>, deps: ApiDeps): void {
       cost: r.cost.map((x) => ({
         currency: x.currency,
         metered_micros: x.meteredMicros.toString(),
+        self_reported_micros: x.selfReportedMicros.toString(),
+        measured_micros: x.measuredMicros.toString(),
         reconciled_micros: x.reconciledMicros.toString(),
         pending_actions: x.pendingActions,
       })),
@@ -68,6 +70,12 @@ export function registerReportRoutes(app: Hono<Env>, deps: ApiDeps): void {
               blocked: b.blockedReason !== null,
               blocked_reason: b.blockedReason,
             },
+      x402_payments: r.x402Payments.map((x) => ({
+        network: x.network,
+        asset: x.asset,
+        amount: x.amount.toString(),
+        payments: x.payments,
+      })),
       rows: r.rows.map((x) => ({
         action_id: x.actionId,
         created_at: x.createdAt.toISOString(),
@@ -87,8 +95,9 @@ export function registerReportRoutes(app: Hono<Env>, deps: ApiDeps): void {
                   amount_micros: x.cost.amountMicros.toString(),
                   currency: x.cost.currency,
                 },
+                self_reported_micros: x.cost.selfReportedMicros.toString(),
               }
-            : { state: x.cost.state, amount: null },
+            : { state: x.cost.state, amount: null, self_reported_micros: null },
       })),
       more: r.more,
     });

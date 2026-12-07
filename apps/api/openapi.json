@@ -9360,6 +9360,14 @@
                   "type": "string",
                   "pattern": "^(0|[1-9][0-9]*)$"
                 },
+                "self_reported_micros": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "measured_micros": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
                 "reconciled_micros": {
                   "type": "string",
                   "pattern": "^(0|[1-9][0-9]*)$"
@@ -9370,7 +9378,14 @@
                   "maximum": 9007199254740991
                 }
               },
-              "required": ["currency", "metered_micros", "reconciled_micros", "pending_actions"]
+              "required": [
+                "currency",
+                "metered_micros",
+                "self_reported_micros",
+                "measured_micros",
+                "reconciled_micros",
+                "pending_actions"
+              ]
             }
           },
           "budget": {
@@ -9442,6 +9457,33 @@
                 "type": "null"
               }
             ]
+          },
+          "x402_payments": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "network": {
+                  "type": "string",
+                  "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$"
+                },
+                "asset": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{40}$"
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]{0,89})$"
+                },
+                "payments": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["network", "asset", "amount", "payments"]
+            }
           },
           "rows": {
             "maxItems": 500,
@@ -9547,9 +9589,20 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "self_reported_micros": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^(0|[1-9][0-9]*)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
-                  "required": ["state", "amount"]
+                  "required": ["state", "amount", "self_reported_micros"]
                 }
               },
               "required": [
@@ -9571,7 +9624,16 @@
             "type": "boolean"
           }
         },
-        "required": ["month", "generated_at", "totals", "cost", "budget", "rows", "more"]
+        "required": [
+          "month",
+          "generated_at",
+          "totals",
+          "cost",
+          "budget",
+          "x402_payments",
+          "rows",
+          "more"
+        ]
       },
       "KillSwitchRecord": {
         "type": "object",
