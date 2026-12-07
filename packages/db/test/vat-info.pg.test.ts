@@ -234,6 +234,15 @@ describePg("VAT information: job, checks and block versions (real Postgres)", ()
     expect(loaded).toMatchObject({ facts, latest: null, attempts: 0 });
     expect(Math.abs((loaded?.asOf.getTime() ?? 0) - Date.now())).toBeLessThan(60_000);
     expect(await withOrg(app, b.org, (tx) => readVatJob(tx, ok))).toBeNull();
+    // The settlement time of A's action is not readable from B's session.
+    const asOfSeenBy = async (t: DelegatedTenant) =>
+      (
+        await withOrg(app, t.org, (tx) =>
+          queryRows<{ t: string | null }>(tx, sql`select vat_as_of(${ok}::uuid)::text as t`),
+        )
+      )[0]?.t;
+    expect(await asOfSeenBy(a)).not.toBeNull();
+    expect(await asOfSeenBy(b)).toBeNull();
     expect(await withOrg(app, a.org, (tx) => readVatJob(tx, plain))).toBeNull();
   });
 
