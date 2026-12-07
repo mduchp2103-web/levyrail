@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   pull-requests: read # the scope step lists the PR's files
+  actions: read # the last step of `check` reads the jobs of this run (infra/ci/wait-shards.sh)
 
 # A new push to the same PR cancels the run still going for the previous one. A push to main gets
 # a group of its own per commit (founder, issue #278 of 30/11 10:00; review of #463 F1): GitHub
@@ -20,6 +21,84 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Sharded run (founder, #278 7466792519 item 1, 7/12/2026): a PR labelled `core` and every push to
+  # main run the WHOLE test suite, tests/critical and tests/adversarial included, on PostgreSQL 17,
+  # in parallel jobs (`tests`, one runner and one PostgreSQL per shard, infra/ci/shards.ts), so the
+  # wall time is that of the slowest shard and C4 does not have to run the suite again by hand.
+  # `plan` decides (infra/ci/shard-plan.sh; docs only or any failure: not sharded, and `check`
+  # then runs the serial full suite as before). `check` below stays the one required status check:
+  # it runs lint and typecheck at the same time and its last step waits for the shards.
+  plan:
+    if: github.event_name == 'push' || github.event.pull_request.draft == false || contains(github.event.pull_request.labels.*.name, 'run-ci')
+    runs-on: ubuntu-latest
+    outputs:
+      sharded: ${{ steps.plan.outputs.sharded }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          CORE: ${{ contains(github.event.pull_request.labels.*.name, 'core') }}
+        run: bash infra/ci/shard-plan.sh >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: plan
+    if: needs.plan.outputs.sharded == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # every failing shard is shown, not only the first
+      matrix:
+        shard: [api, db, worker, rest]
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # Postgres 17, as in `check`: from an image cached between runs (refreshed every month).
+      - id: pgkey
+        run: echo "key=postgres-17-${{ runner.os }}-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/pg-image/postgres-17.tar
+          key: ${{ steps.pgkey.outputs.key }}
+      - run: |
+          mkdir -p ~/pg-image
+          if [ -f ~/pg-image/postgres-17.tar ]; then
+            docker load -i ~/pg-image/postgres-17.tar
+          else
+            docker pull postgres:17
+            docker save postgres:17 -o ~/pg-image/postgres-17.tar
+          fi
+          docker run -d --name postgres -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17 -c max_connections=500
+      - id: pnpmstore
+        run: p=$(pnpm store path --silent) && echo "path=$p" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpmstore.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          for i in $(seq 1 60); do docker exec postgres pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
+          docker exec postgres pg_isready -U postgres
+      # The same packages and the same environment as the serial full step of `check`; the shard
+      # decides which packages (infra/ci/shards.ts), `rest` is everything the named shards leave.
+      - env:
+          SHARD: ${{ matrix.shard }}
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+        run: pnpm -r --if-present $(node infra/ci/shards.ts args "$SHARD") test
+
   # One job, named "check" (the required status check), so a run never bills extra jobs.
   # Drafts skip the job unless labelled "run-ci" (a skipped required check does not block).
   check:
@@ -66,6 +145,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
+          CORE: ${{ contains(github.event.pull_request.labels.*.name, 'core') }}
         run: |
           list="$RUNNER_TEMP/changed.txt"
           out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
@@ -90,13 +170,18 @@ jobs:
           case "$mode" in skip|full|filtered) ;; *) full "the scope gave no usable answer" ;; esac
           if [ "$mode" = skip ]; then out mode skip; out python false; echo "Skipped: $reason."; exit 0; fi
           if [ "$EVENT" = "push" ]; then mode=full; reason="push to main"; fi
+          # A PR labelled `core` runs the whole suite too (founder, #278 7466792519): lint and
+          # typecheck here, the tests in the `tests` shards; the same rule as infra/ci/shard-plan.sh.
+          sharded=false
+          if [ "$EVENT" = "push" ] || [ "$CORE" = "true" ]; then mode=full; reason="${reason}; whole suite in shards"; sharded=true; fi
           code=$(grep -Ev '^(docs/|briefs/)|\.md$' "$list" | grep -v '^$' || true)
           if [ "$EVENT" = "push" ] || printf '%s\n' "$code" | grep -Eq '^(sdks/python/|tests/contract/(vectors|mock)/|apps/api/openapi\.json$|\.github/workflows/ci\.yml$)'; then python=true; else python=false; fi
           out mode "$mode"
+          out sharded "$sharded"
           out python "$python"
           out check_dirs "$(sed -n 's/^check_dirs=//p' "$RUNNER_TEMP/scope.txt")"
           out test_dirs "$(sed -n 's/^test_dirs=//p' "$RUNNER_TEMP/scope.txt")"
-          out pg "$([ "$mode" = full ] && echo true || sed -n 's/^needs_pg=//p' "$RUNNER_TEMP/scope.txt")"
+          out pg "$([ "$sharded" = true ] && echo false || { [ "$mode" = full ] && echo true || sed -n 's/^needs_pg=//p' "$RUNNER_TEMP/scope.txt"; })"
           echo "$mode run ($reason); Python SDK: $python."
       # Postgres 17 for the *.pg.test.ts group, tests/adversarial and tests/critical: started only
       # when a package that runs needs it, from an image cached between runs (refreshed every month).
@@ -161,7 +246,7 @@ jobs:
       # because live code imports them, but their own test suites no longer run in CI.
       # Kept in dependency order on purpose: --no-sort saved ~10% locally but ran the CPU-heavy
       # property tests of packages/db next to other suites and made them time out.
-      - if: steps.scope.outputs.mode == 'full'
+      - if: steps.scope.outputs.mode == 'full' && steps.scope.outputs.sharded != 'true'
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: >-
@@ -196,3 +281,10 @@ jobs:
           mypy
           coverage run -m pytest -q
           coverage report
+      # A sharded run: `check` is the required status check, so it must not be green while a test
+      # shard (job `tests`, infra/ci/shards.ts) is running or has failed. Lint and typecheck above
+      # ran at the same time as the shards; this waits for what is left.
+      - if: steps.scope.outputs.sharded == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash infra/ci/wait-shards.sh

@@ -32,6 +32,10 @@ describe("classifyDelivery: the network", () => {
 });
 
 describe("classifyDelivery: Telegram", () => {
+  it("200 with ok:false is unknown, never failed or retried (rule 5)", () => {
+    for (const body of [{ ok: false }, { ok: false, description: "x" }])
+      expect(classifyDelivery(tg(200, body)).result).toBe("unknown");
+  });
   it("sent, with the message id for the later edit", () => {
     expect(classifyDelivery(tg(200, { ok: true, result: { message_id: 42 } }))).toEqual({
       result: "sent",

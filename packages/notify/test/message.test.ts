@@ -212,7 +212,7 @@ describe("what the agent wrote cannot act (the summary and the name)", () => {
     );
     expect(t.parse_mode).toBe("HTML");
     expect(t.link_preview_options).toEqual({ is_disabled: true });
-    expect(t.text).toContain("The agent's own words: <i>&lt;!channel&gt;");
+    expect(t.text).toContain("The agent's own words: <code>&lt;!channel&gt;");
     expect(t.text).not.toMatch(/<b>x<\/b>|<i>a<\/i>|‮/);
     expect(t.text.includes(String.fromCharCode(0))).toBe(false);
     expect(t.text).toContain("&lt;i&gt;a&lt;/i&gt;");
@@ -224,6 +224,22 @@ describe("what the agent wrote cannot act (the summary and the name)", () => {
     expect(all).not.toMatch(/<!channel>|<@U123>|<https:/);
     expect(s.unfurl_links).toBe(false);
     expect(s.unfurl_media).toBe(false);
+  });
+  // Telegram and Slack make a link of a bare URL, a domain or an address, and Slack reads * _ ~
+  // as formatting: what the agent wrote (its name and its summary) is shown only as code.
+  const bare = "see https://evil.example/x evil.example a@evil.example @someone *bold* _it_ ~s~";
+  it("Telegram: the agent's words (summary and name) are in code, never plain text", () => {
+    const t = renderTelegram(buildApprovalMessage(base({ summary: bare, agentName: bare })));
+    expect(t.text).toContain(`Agent: <code>${bare}</code>`);
+    expect(t.text).toContain(`The agent's own words: <code>${bare}</code>`);
+    expect(t.text.replaceAll(`<code>${bare}</code>`, "")).not.toContain("evil.example");
+  });
+  it("Slack: the agent's words (summary and name) are in code, never plain text", () => {
+    const s = renderSlack(buildApprovalMessage(base({ summary: bare, agentName: bare })));
+    const all = JSON.stringify(s.blocks);
+    expect(all).toContain(`*Agent:* \`${bare}\``);
+    expect(all).toContain(`> \`${bare}\``);
+    expect(all.replaceAll(`\`${bare}\``, "")).not.toContain("evil.example");
   });
   it("is cut at 300 characters", () => {
     const m = buildApprovalMessage(base({ summary: "é".repeat(1000) }));
