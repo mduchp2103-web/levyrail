@@ -50,15 +50,15 @@ describePg("trial API key: expiry after 24 hours (0070)", () => {
       }),
     );
   /** An agent key of tenant k written by the owner, made `age` ago; trial unless `expires` says otherwise. */
-  const aged = async (k: K, age: string, expires = "created_at + interval '24 hours'") => {
+  const aged = async (k: K, age: string, expires = "t.created_at + interval '24 hours'") => {
     const prefix = `lr_test_${randomBytes(4).toString("hex")}`;
     const secret = randomBytes(32).toString("base64url");
     const hash = createHmac("sha256", PEPPER).update(secret, "utf8").digest("hex");
     const rows = await queryRows<{ id: string }>(
       pgx.admin,
       sql`with t as (select statement_timestamp() - ${age}::interval as created_at)
-          insert into api_keys (org_id, prefix, secret_hash, scopes, agent_id, created_at, expires_at)
-          select ${ten[k].org}::uuid, ${prefix}, ${hash}, array['actions:write'], ${ten[k].agent}::uuid,
+          insert into api_keys (id, org_id, prefix, secret_hash, scopes, agent_id, created_at, expires_at)
+          select gen_random_uuid(), ${ten[k].org}::uuid, ${prefix}, ${hash}, array['actions:write'], ${ten[k].agent}::uuid,
                  t.created_at, ${sql.raw(expires)} from t returning id`,
     );
     return { id: rows[0]?.id ?? "", key: `${prefix}_${secret}` };
@@ -66,17 +66,21 @@ describePg("trial API key: expiry after 24 hours (0070)", () => {
   const keyRows = (org: string) =>
     queryRows<{
       id: string;
-      created_at: Date;
-      expires_at: Date | null;
-      revoked_at: Date | null;
+      expires_at: string | null;
+      revoked_at: string | null;
+      /** `expires_at` is exactly 24 hours after `created_at` (null: no expiry). */
+      day: boolean | null;
+      expires_ms: number | null;
     }>(
       pgx.admin,
-      sql`select id, created_at, expires_at, revoked_at from api_keys where org_id = ${org}::uuid order by created_at, id`,
+      sql`select id, expires_at::text, revoked_at::text, expires_at = created_at + interval '24 hours' as day,
+                 trunc(extract(epoch from expires_at) * 1000)::float8 as expires_ms
+          from api_keys where org_id = ${org}::uuid order by created_at, id`,
     );
   const events = (org: string) =>
-    queryRows<{ kind: string; api_key_id: string | null; key_expires_at: Date | null }>(
+    queryRows<{ kind: string; api_key_id: string | null; key_expires_at: string | null }>(
       pgx.admin,
-      sql`select kind, api_key_id, key_expires_at from auth_events where org_id = ${org}::uuid order by occurred_at, kind`,
+      sql`select kind, api_key_id, key_expires_at::text from auth_events where org_id = ${org}::uuid order by occurred_at, kind`,
     );
   const verify = (key: string) => verifyApiKey(app, key, { pepper: PEPPER });
   const reasonOf = async (key: string) => {
@@ -111,20 +115,19 @@ describePg("trial API key: expiry after 24 hours (0070)", () => {
     const other = await byPerson("B", 10);
     const a = new Map((await keyRows(ten.A.org)).map((r) => [r.id, r]));
     const t = a.get(trial.id);
-    expect(t?.expires_at?.getTime()).toBe((t?.created_at.getTime() ?? 0) + DAY_MS);
-    expect(trial.expiresAt?.getTime()).toBe(t?.expires_at?.getTime());
+    expect(t?.day).toBe(true);
+    expect(trial.expiresAt?.getTime()).toBe(t?.expires_ms);
+    expect(Math.abs((t?.expires_ms ?? 0) - Date.now() - DAY_MS)).toBeLessThan(60_000);
     for (const k of [plain, off, human]) {
       expect(a.get(k.id)?.expires_at).toBeNull();
       expect(k.expiresAt).toBeNull();
     }
-    expect(
-      (await events(ten.A.org)).map((e) => [e.api_key_id, e.key_expires_at?.getTime()]),
-    ).toEqual(
+    expect((await events(ten.A.org)).map((e) => [e.api_key_id, e.key_expires_at])).toEqual(
       expect.arrayContaining([
-        [trial.id, t?.expires_at?.getTime()],
-        [plain.id, undefined],
-        [off.id, undefined],
-        [human.id, undefined],
+        [trial.id, t?.expires_at],
+        [plain.id, null],
+        [off.id, null],
+        [human.id, null],
       ]),
     );
     expect(await events(ten.B.org)).toEqual([
@@ -188,8 +191,8 @@ describePg("trial API key: expiry after 24 hours (0070)", () => {
     // The database says the same to any writer, the owner included.
     const insert = (who: Db, principal: string, expires: string) =>
       who.execute(
-        sql`insert into api_keys (org_id, prefix, secret_hash, scopes, ${sql.raw(principal)}, expires_at)
-            values (${ten.A.org}::uuid, ${`lr_test_${randomBytes(4).toString("hex")}`}, ${"0".repeat(64)},
+        sql`insert into api_keys (id, org_id, prefix, secret_hash, scopes, ${sql.raw(principal)}, expires_at)
+            values (gen_random_uuid(), ${ten.A.org}::uuid, ${`lr_test_${randomBytes(4).toString("hex")}`}, ${"0".repeat(64)},
                     array[${principal === "user_id" ? "approvals:decide" : "actions:write"}],
                     ${principal === "user_id" ? ten.A.user : ten.A.agent}::uuid,
                     ${sql.raw(expires)})`,

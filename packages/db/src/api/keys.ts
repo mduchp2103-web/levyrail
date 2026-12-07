@@ -8,7 +8,7 @@ export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 export class ApiKeyError extends Error {
   override readonly name = "ApiKeyError";
   /** Callers answer 401 for every reason; the reason is for logs only (never the key). */
-  constructor(readonly reason: "malformed" | "unknown" | "bad_secret" | "revoked") {
+  constructor(readonly reason: "malformed" | "unknown" | "bad_secret" | "revoked" | "expired") {
     super(`API key rejected: ${reason}`);
   }
 }
@@ -33,6 +33,11 @@ export interface ApiKeyOptions {
    * key (`userId`) must be the creator's own.
    */
   readonly createdBy?: { readonly userId: string; readonly maxLiveKeys: number };
+  /**
+   * A trial key (ADR-005 §10): an agent key that stops working 24 hours after it is made. The
+   * time is the database's and nothing about it is the caller's choice. Agent keys only.
+   */
+  readonly trial?: boolean;
 }
 
 /** The org already has `maxLiveKeys` unrevoked keys (the route answers `409 key_limit_reached`). */
@@ -69,6 +74,8 @@ export interface CreatedApiKey {
   readonly prefix: string;
   /** The full key. Shown once: only its HMAC is stored. */
   readonly key: string;
+  /** Trial keys only (ADR-005 §10): when the key stops working. Null for every other key. */
+  readonly expiresAt: Date | null;
 }
 
 /** Creates a key for `orgId`. Run inside `withOrg` when the connection is the app role. */
@@ -81,6 +88,8 @@ export async function createApiKey(
   const pepper = pepperOf(options);
   const unique = [...new Set(scopes)];
   if (unique.length === 0) throw new RangeError("an API key needs at least one scope");
+  const trial = options?.trial === true;
+  if (trial && options.agentId === undefined) throw new RangeError("a trial key is an agent key");
   const bytes = randomBytes(8);
   const suffix = Array.from(bytes, (b) => BASE36[b % 36]).join("");
   const prefix = `lr_${options?.mode ?? "test"}_${suffix}`;
@@ -94,7 +103,7 @@ export async function createApiKey(
     // Transaction-local: the insert trigger refuses a key with a creator when this is missing.
     await db.execute(sql`select set_config('levyrail.max_live_keys', ${String(max)}, true)`);
   }
-  let row: { id: string } | undefined;
+  let row: { id: string; expiresAt: Date | null } | undefined;
   try {
     [row] = await db
       .insert(apiKeys)
@@ -106,14 +115,17 @@ export async function createApiKey(
         agentId: options?.agentId ?? null,
         userId: options?.userId ?? null,
         createdByUserId: createdBy?.userId ?? null,
+        // `created_at` defaults to now() of the same transaction: exactly 24 hours apart, which
+        // is the only expiry the insert trigger of 0070 lets through.
+        ...(trial ? { expiresAt: sql`now() + interval '24 hours'` } : {}),
       })
-      .returning({ id: apiKeys.id });
+      .returning({ id: apiKeys.id, expiresAt: apiKeys.expiresAt });
   } catch (e) {
     if (hasSqlState(e, KEY_LIMIT_SQLSTATE)) throw new ApiKeyLimitError({ cause: e });
     throw e;
   }
   if (row === undefined) throw new Error("api key insert returned no row");
-  return { id: row.id, prefix, key: `${prefix}_${secret}` };
+  return { id: row.id, prefix, key: `${prefix}_${secret}`, expiresAt: row.expiresAt };
 }
 
 export interface VerifiedApiKey {
@@ -151,7 +163,7 @@ export async function verifyApiKey(
   const m = KEY_RE.exec(presented);
   if (m?.[1] === undefined || m[2] === undefined) throw new ApiKeyError("malformed");
   const result: unknown = await db.execute(
-    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked from find_api_key(${m[1]})`,
+    sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked, expired from find_api_key(${m[1]})`,
   );
   const row = (
     result as {
@@ -164,6 +176,7 @@ export async function verifyApiKey(
         agent_id: string | null;
         user_id: string | null;
         locked: unknown;
+        expired: unknown;
       }[];
     }
   ).rows[0];
@@ -173,6 +186,9 @@ export async function verifyApiKey(
   if (row === undefined) throw new ApiKeyError("unknown");
   if (!equal) throw new ApiKeyError("bad_secret");
   if (row.revoked_at !== null) throw new ApiKeyError("revoked");
+  // A trial key past its 24 hours (ADR-005 §10), by the database clock of the lookup. Anything
+  // but a plain `false` counts as expired: an unreadable answer must not keep a key alive.
+  if (row.expired !== false) throw new ApiKeyError("expired");
   return {
     orgId: row.org_id,
     keyId: row.id,
