@@ -1779,6 +1779,7 @@ export interface components {
             asset: string;
             pay_to: string;
             resource: string;
+            resource_query_sha256?: string | null;
             amount: string;
             amount_display: string;
             asset_symbol: string;

@@ -811,7 +811,7 @@ class ReceiptX402ReportedOption0(TypedDict):
     amount: str
     transaction: str
 
-class ReceiptX402(TypedDict):
+class _ReceiptX402Required(TypedDict):
     wallet: str
     network: str
     asset: str
@@ -826,6 +826,12 @@ class ReceiptX402(TypedDict):
     reported: ReceiptX402ReportedOption0 | None
     mismatch: list[str]
     note: str
+
+class _ReceiptX402Optional(TypedDict, total=False):
+    resource_query_sha256: str | None
+
+class ReceiptX402(_ReceiptX402Required, _ReceiptX402Optional):
+    pass
 
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str

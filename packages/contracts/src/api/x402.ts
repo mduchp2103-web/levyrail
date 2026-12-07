@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AsciiId, OutRfc3339 } from "./common.js";
+import { AsciiId, Hash, OutRfc3339 } from "./common.js";
 
 /**
  * The x402 payment and the wallet limits (ADR-009; docs/debut/f6-x402-wallet-limit-spec.md): the
@@ -83,11 +83,17 @@ export const ReceiptX402 = z
     network: Network,
     asset: AddressOut,
     pay_to: AddressOut,
-    /** The `https` URL that was paid for. */
+    /** The `https` URL that was paid for: origin and path; a query is never stored as text. */
     resource: z
       .string()
       .regex(/^https:\/\//)
       .max(2048),
+    /**
+     * SHA-256 (lower-case hex) of the text after the first `?` of the URL the agent gave, exactly as
+     * sent. Present only when the URL had a query: absent on a receipt that predates it and when
+     * there was none. It binds the approval to the query without storing it (ADR-009 §2.3a).
+     */
+    resource_query_sha256: Hash.nullable().optional(),
     /** What the agent asked to pay: atomic units of `asset`. */
     amount: AtomicAmount,
     /** The same, in the asset's decimals, exact and unrounded; made by the server. */

@@ -1132,10 +1132,21 @@ compare only within one asset.
 fields are refused, `422 invalid_payload`): `wallet` (the paying address), `network` (CAIP-2; version 1:
 `eip155:8453` Base, and `eip155:84532` Base Sepolia for tests), `asset` (the token contract; version 1:
 USDC), `pay_to` (the receiving address), `amount` (atomic string, greater than zero), `resource` (the
-`https` URL paid for, which becomes the snapshot's `target`) and an optional `description` (at most
+`https` URL paid for, with or without a query; its origin and path become the snapshot's `target`, and a query is kept only as `resource_query_sha256`, below) and an optional `description` (at most
 200 characters, shown to an approver, never interpreted). Addresses are `0x` and 40 hex digits and
 are lower-cased by the server. A changed amount, recipient or resource is another snapshot and
 another approval (hard rule 4).
+
+**The resource's query** (ADR-009 §2.3a; founder, #278 7485017170). A paid resource often carries
+its parameters in the query, and a query is also where keys and signed tokens travel, so it is
+**accepted and never stored as text**. The stored `resource` and the snapshot's `target.url` are the
+origin and path without the query. When the URL had a query, the payload and the receipt carry
+`resource_query_sha256`: the SHA-256 in lower-case hex (`^[0-9a-f]{64}$`) of the text after the
+first `?`, exactly as sent. Without a query the key is **absent** (a client reads `null` or absent
+the same way). Both are in the snapshot hash, so an approval of `…/report?month=2026-11` is not an
+approval of `…/report?month=2026-12` (hard rule 4). Policy conditions and the wallet's recipient list
+read origin and path only. A fragment, userinfo or a bare `?` is `invalid_resource`. The SDKs and
+the MCP server never write a URL with its query to a log or an error text; they log no request body.
 
 **At propose** (after the policy decided, before any approval) the org's limits for the wallet are
 checked under a row lock, counting what pending proposals hold. A refusal writes nothing: no action,
@@ -1174,7 +1185,7 @@ shown on the receipt (`mismatch`) and raises an anomaly alert (`x402_report_mism
 
 **The receipt** gains one additive field `x402` (§4.9): `null` for every other type, absent on a
 receipt that predates it (a client reads that as `null`). Otherwise: `wallet`, `network`, `asset`,
-`pay_to`, `resource`, `amount` (atomic string), `amount_display` (the same in the asset's decimals,
+`pay_to`, `resource`, optional `resource_query_sha256`, `amount` (atomic string), `amount_display` (the same in the asset's decimals,
 exact, never rounded; made by the server from the closed list) and `asset_symbol`; `limit`: the
 three limits as they were at the hold (`max_per_payment`, `max_per_day`, `max_per_month`, each an
 atomic string or `null` for none) and `left_today`, `left_this_month` after this hold (`null`
