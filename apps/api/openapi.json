@@ -3227,7 +3227,7 @@
       "get": {
         "operationId": "listWalletLimits",
         "summary": "The org's x402 wallets: their limits and what is held and spent today and this month (session; spec §4.14)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3397,7 +3397,7 @@
       "put": {
         "operationId": "setWalletLimit",
         "summary": "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
