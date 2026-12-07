@@ -5,6 +5,8 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import { ApiKeys } from "./ApiKeys.js";
+import { Install } from "./Install.js";
+import { mcpEndpoint } from "./install-prompt.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
@@ -264,9 +266,15 @@ export function App({ client, humanCheck }: AppProps) {
       <header>
         <Link to="/">Levyrail</Link>
         <nav>
-          <Link to="/start">Get started</Link> <Link to="/">Approvals</Link>{" "}
-          <Link to="/keys">API keys</Link> <Link to="/usage">Usage and kill switch</Link>{" "}
-          <Link to="/budget">Budget</Link> <Link to="/policy">Policy</Link>
+          <Link to="/start">Get started</Link>{" "}
+          {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
+            <>
+              <Link to="/install">Install</Link>{" "}
+            </>
+          )}
+          <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
+          <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
+          <Link to="/policy">Policy</Link>
         </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
@@ -294,6 +302,13 @@ function route(
     PolicyPublishApi,
   session: SignedIn,
 ): ReactNode {
+  if (path === "/install")
+    return (
+      <Install
+        api={api}
+        endpoint={mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined)}
+      />
+    );
   if (path === "/start")
     return <Onboarding api={api} userId={session.user.id} workspace={session.org.name} />;
   if (path === "/") return <ActionQueue api={api} />;

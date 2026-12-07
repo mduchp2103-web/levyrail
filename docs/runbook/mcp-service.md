@@ -17,7 +17,7 @@ setting is the API's public address.
 1. **Create it.** In Render, _Blueprints_ → the Levyrail blueprint → _Manual Sync_ (or _New_ → _Blueprint_
    if it was not synced). Render proposes the new service `levyrail-mcp`. It asks for one value,
    `LEVYRAIL_API_URL`: type the public address of `levyrail-api`, with `https://`, no path, no
-   trailing slash (for example `https://api.<domain>`). A wrong value stops the service at start with
+   trailing slash (on staging: `https://levyrail-api.onrender.com`; later the API's own domain). A wrong value stops the service at start with
    a message in its _Logs_ that names the variable and nothing else.
 2. **Deploy the same commit as the other services** (the one the release uses): _Manual Deploy_ →
    _Deploy specific commit_.
