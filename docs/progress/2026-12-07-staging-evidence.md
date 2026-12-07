@@ -22,26 +22,26 @@ duy nhất). Không có bí mật nào trong tệp này; địa chỉ email đ�
 - **§2.3.** Cookie phiên `__Host-levyrail_session`: `Path=/; Secure; SameSite=Strict; HttpOnly`, không
   `Domain`. Cookie CSRF `__Host-levyrail_csrf`: cùng thuộc tính, không `HttpOnly`.
 - **§2.7 (chế độ A).** Không gửi `turnstile_token` → `400 validation_failed`; token rỗng → `400
-  turnstile_failed`. Với human check `fake`, token bất kỳ khác rỗng đều qua: bước thật cần Turnstile thật.
+turnstile_failed`. Với human check `fake`, token bất kỳ khác rỗng đều qua: bước thật cần Turnstile thật.
 - **§3.2/3.3.** Hai org (A, B) từ hai email. Với key của B: `GET /v1/actions/<id của A>`, `…/receipt`,
   `POST …/execution-token` và `POST /v1/approvals/<id của A>/decision` đều `404`, **body giống hệt** một id
   không tồn tại (so cả body, đã che id). Phiên của B đọc action của A → `404`, cũng giống hệt. `GET
-  /v1/usage` của B không tăng khi A tạo action (A 2, B 0). `GET /v1/policy` và `/v1/kill-switch` của mỗi bên
+/v1/usage` của B không tăng khi A tạo action (A 2, B 0). `GET /v1/policy` và `/v1/kill-switch` của mỗi bên
   không chứa id org của bên kia. `POST /v1/actions` với `org_id` của A trong body, bằng key của B → `400
-  validation_failed` (trường lạ), không tạo gì ở org A. Key agent trước khi được duyệt xin token → `409`.
+validation_failed` (trường lạ), không tạo gì ở org A. Key agent trước khi được duyệt xin token → `409`.
 - **§4.** Chạy bằng phiên của người (có CSRF) và hai key agent của A, một key của B.
   `POST /v1/kill-switch` scope `org` → `201`; ngay sau đó key agent của A đề xuất → `403
-  kill_switch_active` (scope `org`) sau 0,6 s tính từ lúc bấm (gồm cả mạng), usage của A không tăng; key
+kill_switch_active` (scope `org`) sau 0,6 s tính từ lúc bấm (gồm cả mạng), usage của A không tăng; key
   agent của B đề xuất bình thường, `GET /v1/kill-switch` của B → org `off`. Key agent của A tự tắt switch →
   `403 forbidden_scope`, switch vẫn `on`. Tắt org rồi bật switch scope `api_key` cho key A1: A1 → `403
-  kill_switch_active` (scope `api_key`), key A2 của cùng org → bình thường; tắt → cả hai lại đề xuất được,
+kill_switch_active` (scope `api_key`), key A2 của cùng org → bình thường; tắt → cả hai lại đề xuất được,
   `GET` ghi đúng `since`. Cuối cùng **switch org A đang để BẬT** cho bước 4.7.
 
 ## Phát hiện
 
 - **F1. Hai giới hạn theo IP không hành xử như cấu hình, và `LEVYRAIL_TRUSTED_PROXY_HOPS=0` không có phép
   đo (kiểm tra W chưa xong).** Từ một địa chỉ ra ngoài duy nhất: (a) đăng ký tài khoản mới bị `429
-  rate_limited` (`RateLimit-Limit: 3`) chỉ sau ít nhất 8 tài khoản mới trong ngày, trong khi giới hạn là 3; (b) 15 lần
+rate_limited` (`RateLimit-Limit: 3`) chỉ sau ít nhất 8 tài khoản mới trong ngày, trong khi giới hạn là 3; (b) 15 lần
   `POST /v1/auth/magic-link` liên tiếp (mặc định 10 mỗi giờ) không lần nào bị `429`. Cả hai khớp với giả
   thuyết "API đang đếm theo địa chỉ socket của proxy Render, và địa chỉ đó đổi giữa các request" (nhiều
   proxy phía trước), nên giới hạn không gắn với người dùng thật. Chưa chứng minh: cũng có thể
@@ -65,5 +65,5 @@ duy nhất). Không có bí mật nào trong tệp này; địa chỉ email đ�
 ## Còn lại (cần người, không phải C2)
 
 - 4.7 Restart `levyrail-api`, rồi kiểm lại: key agent của org A (thuộc phiên `c2-s3-a-*`) vẫn bị `403
-  kill_switch_active`. Sau đó tắt switch (hoặc bỏ tài khoản thử).
+kill_switch_active`. Sau đó tắt switch (hoặc bỏ tài khoản thử).
 - §1 web, probe, log; §2.2/2.5/2.7/2.10; §3.1 (psql); §5 rollback; W (F1); chế độ (B) thư thật.
