@@ -67,8 +67,7 @@ async function approved(o: Org, key: string, text: string) {
 /** One claim takes every queued dispatch job, of both tenants: they are kept for their turn. */
 const claimed = new Map<string, Awaited<ReturnType<typeof claimJobs>>[number]>();
 async function dispatchJob(actionId: string, now: Date) {
-  for (const j of await claimJobs(t.db, now, 600, 50, ["dispatch"]))
-    if (j.actionId !== null) claimed.set(j.actionId, j);
+  for (const j of await claimJobs(t.db, now, 600, 50, ["dispatch"])) claimed.set(j.actionId, j);
   const job = claimed.get(actionId);
   if (job === undefined) throw new Error("no dispatch job for the action");
   return job;

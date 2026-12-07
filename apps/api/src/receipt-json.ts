@@ -21,6 +21,7 @@ import {
   approvals,
   cmsPostTarget,
   costEntries,
+  contentErasedAt,
   costReservations,
   type Db,
   executionReports,
@@ -605,6 +606,8 @@ function costOf(currency: string, costed: readonly Costed[]): CostV1 {
 /** Text a reader can be shown as it is stored, else null (spec §3.2 rule 9): the contract's own rule. */
 const READABLE = ActionReceiptV1.shape.events.element.shape.reason;
 const readable = (v: string | null) => (READABLE.safeParse(v).success ? v : null);
+/** The tombstone of a text column (ADR-010 §2.1): hidden, never taken as the sign of an erasure. */
+const ERASED_TEXT = "erased";
 const WORDPRESS_CHECKS = ["rest_readback", "public_url"];
 
 /**
@@ -625,6 +628,9 @@ export async function buildReceipt(
     .where(and(eq(actions.orgId, orgId), eq(actions.id, actionId)));
   if (a === undefined) throw new Error("action not found");
   const cms = cmsPostTarget(a);
+  // The marker row of an erased org (ADR-010 §2.1, §2.5), never a stored value: a customer may
+  // have proposed the very JSON a tombstone is.
+  const erasedAt = await contentErasedAt(tx, a.orgId);
   const [snap] = await tx.select().from(actionSnapshots).where(eq(actionSnapshots.actionId, a.id));
   const [ap] = await tx
     .select({ p: approvals, name: users.displayName })
@@ -681,21 +687,46 @@ export async function buildReceipt(
   const citedIds = Array.isArray(cited)
     ? cited.filter((x): x is string => typeof x === "string" && UUID.test(x))
     : [];
+  // After an erasure the citation is gone with the event's data: the rows shown are those of the
+  // latest run (one run records its rows in one transaction, so they share `recorded_at`).
   const rows =
-    citedIds.length === 0
-      ? []
-      : await tx
+    erasedAt !== null
+      ? await tx
           .select()
           .from(verificationResults)
           .where(
             and(
               eq(verificationResults.orgId, a.orgId),
               eq(verificationResults.actionId, a.id),
-              inArray(verificationResults.id, citedIds),
+              sql`${verificationResults.recordedAt} = (select max(v.recorded_at) from verification_results v where v.org_id = ${a.orgId}::uuid and v.action_id = ${a.id}::uuid)`,
             ),
           )
-          .orderBy(asc(verificationResults.check), asc(verificationResults.id));
-  const results = rows.flatMap((r) => verificationItem(r, iso(r.checkedAt)));
+          .orderBy(asc(verificationResults.check), asc(verificationResults.id))
+      : citedIds.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(verificationResults)
+            .where(
+              and(
+                eq(verificationResults.orgId, a.orgId),
+                eq(verificationResults.actionId, a.id),
+                inArray(verificationResults.id, citedIds),
+              ),
+            )
+            .orderBy(asc(verificationResults.check), asc(verificationResults.id));
+  // Of an erased action: what was checked, the result and when; no typed evidence is ever built
+  // from a tombstone (ADR-010 §2.5).
+  const results =
+    erasedAt !== null
+      ? rows.map((r) => ({
+          result_id: r.id,
+          check: r.check,
+          result: r.result,
+          checked_at: iso(r.checkedAt),
+          evidence: null,
+        }))
+      : rows.flatMap((r) => verificationItem(r, iso(r.checkedAt)));
   // A cited row with no evidence type is refused, not dropped (spec §3.2 rule 7): a receipt
   // that left it out would show a status on less evidence than the database holds.
   if (results.length !== rows.length)
@@ -769,7 +800,13 @@ export async function buildReceipt(
             post_id: cms.postId,
             draft_version: cms.draftVersion,
           },
-    snapshot: { schema: a.snapshotSchema, hash: a.snapshotHash, content: snap?.content ?? null },
+    // The hash as stored; the content of an erased action is null, never the tombstone.
+    snapshot: {
+      schema: a.snapshotSchema,
+      hash: a.snapshotHash,
+      content: erasedAt !== null ? null : (snap?.content ?? null),
+      erased_at: erasedAt === null ? null : iso(erasedAt),
+    },
     // What the propose transaction stored (ADR-008 §2.2): the rules that matched, on the action
     // row, and for a DENY of an unreadable document its reason, in the `policy` event.
     policy:
@@ -797,7 +834,10 @@ export async function buildReceipt(
           : {
               decision: ap.p.decision === "reject" ? "reject" : "approve",
               snapshot_hash: ap.p.snapshotHash,
-              approver: { user_id: ap.p.approverUserId, display_name: readable(ap.name) },
+              approver: {
+                user_id: ap.p.approverUserId,
+                display_name: erasedAt !== null ? null : readable(ap.name),
+              },
               decided_at: iso(ap.p.decidedAt),
             },
     },
@@ -851,7 +891,11 @@ export async function buildReceipt(
       to: e.toStatus,
       actor: { kind: e.actorKind, id: e.actorId },
       source: e.source,
-      reason: readable(e.reason),
+      // Text from before the erasure is gone; the system's own word after it is shown.
+      reason:
+        erasedAt !== null && (e.recordedAt <= erasedAt || e.reason === ERASED_TEXT)
+          ? null
+          : readable(e.reason),
       occurred_at: iso(e.occurredAt),
     })),
   };
