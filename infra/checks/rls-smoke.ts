@@ -155,6 +155,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "start_call(uuid)",
   "take_action_quota(integer)",
   "wallet_hold(uuid)",
+  "wallet_recheck(uuid)",
   "worker_heartbeat(text, text)",
 ];
 

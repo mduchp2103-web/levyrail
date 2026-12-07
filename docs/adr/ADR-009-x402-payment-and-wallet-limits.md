@@ -117,9 +117,14 @@ lowered the limit, removed its recipient or closed the wallet. So `wallet_rechec
 inside the transaction of **the approval decision** and of **the token issue**, under the same
 `FOR UPDATE` lock on the limit row, against the **current** row:
 
-- `pay_to` is no longer allowed, or `amount > max_per_payment`, or every limit of the row is zero
-  → the step is refused, the action becomes `INVALIDATED` with the closed reason
-  `wallet_limit_changed`, and the hold gets `RELEASED`, all in that transaction.
+- `pay_to` is no longer allowed, or `amount > max_per_payment`, or **any** limit of the row is zero
+  (a zero limit of any kind means the wallet may pay nothing; amended 7/12 from "every limit")
+  → the action becomes `INVALIDATED` with the closed reason `wallet_limit_changed`, and both holds
+  are released, in that transaction. An approval is still recorded as given and the action is
+  invalidated right after it; a token request is refused (`409 action_not_executable`, detail
+  `wallet_limit_changed`) and the invalidation is committed.
+- A trigger on `execution_tokens` is the last net: no token row is written for an `x402.payment`
+  whose re-check does not pass, or that has no live hold (`wallet_hold_missing`).
 - The day and month totals are not compared again: this amount is already counted in them.
 
 Stated limit: once a token is issued the agent may pay; a limit lowered after that moment cannot

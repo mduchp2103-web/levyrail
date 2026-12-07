@@ -92,6 +92,24 @@ export async function takeWalletHold(tx: Db, actionId: string): Promise<void> {
   await tx.execute(sql`select wallet_hold(${actionId}::uuid)`);
 }
 
+export type WalletRecheckRefusal = "wallet_limit_changed" | "wallet_hold_missing";
+
+/**
+ * ADR-009 §2.4a: the hold of an `x402.payment` action against its wallet's limits as they are
+ * now, under the row lock of the limit row (kept to the end of the caller's transaction). Null
+ * for an action that may go on, and for every other action type.
+ */
+export async function recheckWallet(
+  tx: Db,
+  actionId: string,
+): Promise<WalletRecheckRefusal | null> {
+  const [r] = await rowsOf<{ refusal: WalletRecheckRefusal | null }>(
+    tx,
+    sql`select wallet_recheck(${actionId}::uuid) as refusal`,
+  );
+  return r?.refusal ?? null;
+}
+
 interface LimitRow {
   network: string;
   asset: string;
