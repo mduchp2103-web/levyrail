@@ -421,6 +421,27 @@
       "when": 1796498474203,
       "tag": "0059_connector_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1796600295757,
+      "tag": "0060_wallet_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796602220664,
+      "tag": "0061_wallet_recheck",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796603169299,
+      "tag": "0062_x402_reports",
+      "breakpoints": true
     }
   ]
 }

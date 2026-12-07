@@ -259,7 +259,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
 | `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
-| `POST /v1/policy/preview`                       | session | –                   | `planned`     | C1 · F5 §2, §5 (§4.5a, dashboard)    |
+| `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
@@ -774,12 +774,13 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
   one included; the most restrictive effect wins whatever the order of the rules (`DENY` over
   `REQUIRE_APPROVAL` over `ALLOW`).
 
-### 4.5a `POST /v1/policy/preview` — what a draft would have decided (`planned`)
+### 4.5a `POST /v1/policy/preview` — what a draft would have decided
 
 A person, with a **session** of the dashboard (CSRF as for every write of the dashboard, §6.1), asks what a **draft** policy would have decided
 for the org's own actions of the last 7 or 30 days (docs/debut/f5-sandbox-replay-spec.md §2, §5).
 It is a read: no `Idempotency-Key` (§1.6), nothing written to tenant tables or events, one
-read-only transaction. A key is `403 session_required`.
+read-only transaction. A key is `403 session_required`. It is a `POST`, so it needs the
+`X-CSRF-Token` header even though it writes nothing: missing or wrong is `403 csrf_failed` (§6.1).
 
 Request, closed: `{ "document": PolicyDocument, "period_days": 7 | 30 }`. The document is checked
 exactly as a publish checks it (§4.5), before anything is read: a bad draft is `422 invalid_policy`.

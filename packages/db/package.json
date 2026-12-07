@@ -20,6 +20,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@levyrail/x402-payment": "workspace:*",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11"
   }

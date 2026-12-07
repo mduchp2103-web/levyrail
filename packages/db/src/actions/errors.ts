@@ -19,7 +19,11 @@ export type ActionErrorCode =
   | "invalid_payload"
   | "budget_unavailable"
   | "budget_exceeded"
-  | "budget_blocked";
+  | "budget_blocked"
+  /** An `x402.payment` proposal its wallet's limits refused (ADR-009 §2.7); nothing was written. */
+  | "wallet_not_registered"
+  | "wallet_recipient_not_allowed"
+  | "wallet_limit_exceeded";
 
 export class ActionError extends Error {
   override readonly name = "ActionError";
