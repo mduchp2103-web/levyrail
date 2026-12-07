@@ -208,6 +208,15 @@ Classified here by C1 with the migration, as ADR-009 §5 asks:
   no free text, and the snapshot payload that also names them is already replaced (§2.1). Open
   point 4.
 
+### 2.10 The VAT tables (migration 0063, ADR-012 §2.6)
+
+- `vat_info_blocks.block` repeats facts of the snapshot (the countries, the amount) and the VIES
+  result: it is snapshot-derived and becomes the tombstone with the snapshot, under the same narrow
+  exception as the other append-only content columns (§2.3). `version`, `as_of` and
+  `rates_snapshot_id` are kept.
+- `vat_checks` holds a result, two times and a consultation number, no VAT number and nothing VIES
+  says about the trader: **kept**.
+
 ## 3. Consequences
 
 - One migration (C1): `org_content_erasures` (§2.1), the write guard of §2.8 and the guards of
