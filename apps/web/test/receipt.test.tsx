@@ -129,7 +129,7 @@ describe("private receipt (spec LEV-005 §3.1, §3.4)", () => {
     [
       "a passing result that carries no evidence",
       "SUCCEEDED",
-      [{ ...readback("e1", "pass"), evidence: null } as unknown as Results[number]],
+      [{ ...readback("e1", "pass"), evidence: null }],
     ],
     [
       "a passing result next to one without evidence",

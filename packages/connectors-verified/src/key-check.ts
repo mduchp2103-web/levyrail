@@ -43,7 +43,7 @@ function shopifyScopes(body: unknown): KeyCheckResult {
     if (!isObj(s) || typeof s.handle !== "string") return "refused";
     handles.push(s.handle);
   }
-  if (handles.some((h) => h.startsWith("write_"))) return "can_write";
+  if (handles.some((h) => h.includes("write_"))) return "can_write";
   return handles.includes("read_orders") ? "ok" : "refused";
 }
 

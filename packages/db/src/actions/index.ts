@@ -17,5 +17,6 @@ export * from "./connectors.js";
 export * from "./connector-seal.js";
 export * from "./execution-token.js";
 export * from "./execution-report.js";
+export * from "./policy-preview.js";
 export * from "./wallets.js";
 export * from "./vat.js";

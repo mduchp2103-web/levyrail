@@ -1,0 +1,39 @@
+# Runbook: the remote MCP service (`levyrail-mcp`), after staging
+
+Status: draft by C2, 7 Dec 2026. For the founder. **Not part of the first staging**: do it after
+`docs/runbook/founder-2026-12-07.md` is done and `/ready` of the API answers 200. The install page
+("Copy the install prompt", `docs/debut/install-spec.md` §3.1) ships only once this service answers.
+
+## What it is
+
+One more Render service, `levyrail-mcp`, from the same commit as the others. It lets an agent (Claude
+Code, Cursor, and the like) use the three tools `propose_action`, `check_budget` and `get_receipt`
+over a URL with the agent key in a header, with no install on the person's machine. It holds **no
+key, no database login and no secret**: it forwards the key to the API, which checks it. The only
+setting is the API's public address.
+
+## Steps (FOUNDER, about 10 minutes)
+
+1. **Create it.** In Render, _Blueprints_ → the Levyrail blueprint → _Manual Sync_ (or _New_ → _Blueprint_
+   if it was not synced). Render proposes the new service `levyrail-mcp`. It asks for one value,
+   `LEVYRAIL_API_URL`: type the public address of `levyrail-api`, with `https://`, no path, no
+   trailing slash (for example `https://api.<domain>`). A wrong value stops the service at start with
+   a message in its _Logs_ that names the variable and nothing else.
+2. **Deploy the same commit as the other services** (the one the release uses): _Manual Deploy_ →
+   _Deploy specific commit_.
+3. **Check.** Open `https://<address of levyrail-mcp>/healthz`: the page says `ok`. In _Logs_ the line
+   `levyrail-mcp-http: listening on …` appears, and no other line per request (it logs none).
+4. **Domain.** Add a custom domain to `levyrail-mcp` by hand (for example `mcp.<domain>`), as for the
+   API. The install prompt carries this address; C2 puts it in the page when it exists.
+5. Report on #278: "[Đức] levyrail-mcp /healthz ok, address …".
+
+## What C2 checks after that (not the founder)
+
+A real `custom.hello` through an agent with a key made in the dashboard: proposed, approved by the
+person in the dashboard, receipt read. Evidence goes in `docs/progress/`. A key sent to the service
+must never appear in its logs: C2 searches the log of the test run for the key.
+
+## If it does not start
+
+Delete nothing. Copy the first line of _Logs_ to #278. The API and the worker do not depend on this
+service; stopping it changes nothing for them.
