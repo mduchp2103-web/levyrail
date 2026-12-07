@@ -91,7 +91,7 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
     await pgx.close();
   });
 
-  it("every append-only content table carries the guard, last among its insert triggers", async () => {
+  it("every content table carries the guard, last among its insert triggers", async () => {
     const rows = await queryRows<{ t: string; mode: string; cols: string; last: boolean }>(
       pgx.admin,
       sql`select g.tgrelid::regclass::text as t,
@@ -114,11 +114,16 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       "cost_alerts tombstone data",
       "cost_events tombstone reason,data",
       "execution_reports tombstone usage_result",
+      "idempotency_keys tombstone response_body",
+      "outbox_deliveries tombstone error",
+      // Its own function (0066): the event keeps its id and type.
+      "outbox_events",
       "policies refuse",
       "users refuse",
       "vat_info_blocks tombstone block",
       "verification_results tombstone evidence",
       "wallet_limit_events tombstone before,after",
+      "webhook_endpoints refuse",
     ]);
     // The kill switch has its own guard: it must not take the erasure lock (lock order).
     const ks = await queryRows<{ f: string }>(
