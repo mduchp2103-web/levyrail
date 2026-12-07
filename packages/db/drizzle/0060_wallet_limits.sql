@@ -83,7 +83,7 @@ CREATE UNIQUE INDEX "wallet_spend_events_end_unique" ON "wallet_spend_events" US
 --   no user). Never deleted: a wallet is closed by zero limits.
 -- * wallet_limit_events: one row per call of set_wallet_limit(), before and after; append-only.
 -- * wallet_spend, wallet_spend_events: one row per x402.payment action that passed wallet_hold(),
---   then HELD → at most one of SPENT | RELEASED by wallet_settle(); append-only.
+--   then HELD → at most one of SPENT | RELEASED by the trigger wallet_settle(); append-only.
 -- Amounts are atomic units of the row's asset, numeric(78,0): never cost, never money (rule 1).
 REVOKE ALL ON "wallet_limits", "wallet_limit_events", "wallet_spend", "wallet_spend_events" FROM PUBLIC;
 --> statement-breakpoint
@@ -329,54 +329,50 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
--- Ends the hold of an action (ADR-009 §2.5), in the transaction of the step that ends the action.
--- Nothing for an action without a wallet_spend row, and nothing when the same outcome is already
--- recorded. The outcome must be what the action's own state says, so a caller cannot free or
--- spend a hold the action still needs: RELEASED when the action will not be paid (denied,
--- rejected, expired, cancelled, invalidated, or execution FAILED), SPENT when execution SUCCEEDED.
--- An UNKNOWN execution keeps its hold (hard rule 5). SPENT counts the approved amount.
-CREATE FUNCTION wallet_settle(p_action uuid, p_outcome text) RETURNS boolean
+-- Ends the hold of an action (ADR-009 §2.5): a trigger on the action's events, so that no path
+-- that ends an action (decision, cancel, expiry, result report, resolution, reconcile) can leave
+-- its hold behind or end it early. It runs after action_events_apply (BEFORE INSERT) has written
+-- the new state, in the transaction of the step itself, and reads the outcome from that state:
+-- SPENT when execution SUCCEEDED; RELEASED when the action will not be paid (execution FAILED, or
+-- never started and denied, rejected, expired, cancelled or invalidated). Anything else, an
+-- UNKNOWN execution included, keeps the hold (hard rule 5). SPENT counts the approved amount.
+CREATE FUNCTION wallet_settle() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  o uuid := public.app_current_org_id();
-  a public.actions%ROWTYPE;
   s public.wallet_spend%ROWTYPE;
-  done text;
+  a public.actions%ROWTYPE;
+  v_outcome text;
 BEGIN
-  IF p_outcome IS NULL OR p_outcome NOT IN ('SPENT', 'RELEASED') THEN
-    RAISE EXCEPTION 'wallet settle: the outcome is SPENT or RELEASED' USING ERRCODE = 'check_violation';
-  END IF;
-  SELECT x.* INTO s FROM public.wallet_spend x WHERE x.action_id = p_action AND x.org_id = o
-    FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN false;
-  END IF;
-  SELECT e.kind INTO done FROM public.wallet_spend_events e
-    WHERE e.action_id = s.action_id AND e.kind <> 'HELD';
-  IF done = p_outcome THEN
-    RETURN false;
+  SELECT x.* INTO s FROM public.wallet_spend x WHERE x.action_id = NEW.action_id;
+  IF NOT FOUND OR EXISTS (SELECT 1 FROM public.wallet_spend_events e
+                           WHERE e.action_id = s.action_id AND e.kind <> 'HELD') THEN
+    RETURN NULL;
   END IF;
   SELECT x.* INTO a FROM public.actions x WHERE x.id = s.action_id;
-  IF done IS NOT NULL
-     OR (p_outcome = 'SPENT' AND a.execution_status <> 'SUCCEEDED')
-     OR (p_outcome = 'RELEASED' AND NOT (
-           a.execution_status = 'FAILED'
-           OR (a.execution_status = 'NOT_STARTED'
-               AND a.authorization_status IN ('DENIED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'INVALIDATED')))) THEN
-    RAISE EXCEPTION 'wallet settle: % does not follow from the state of the action', p_outcome
-      USING ERRCODE = 'restrict_violation';
+  v_outcome := CASE
+    WHEN a.execution_status = 'SUCCEEDED' THEN 'SPENT'
+    WHEN a.execution_status = 'FAILED' THEN 'RELEASED'
+    WHEN a.execution_status = 'NOT_STARTED'
+         AND a.authorization_status IN ('DENIED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'INVALIDATED')
+      THEN 'RELEASED'
+  END;
+  IF v_outcome IS NULL THEN
+    RETURN NULL;
   END IF;
   INSERT INTO public.wallet_spend_events (id, org_id, action_id, kind, counted_amount, recorded_at)
-    VALUES (gen_random_uuid(), o, s.action_id, p_outcome,
-      CASE p_outcome WHEN 'SPENT' THEN s.amount END, clock_timestamp());
-  RETURN true;
+    VALUES (gen_random_uuid(), s.org_id, s.action_id, v_outcome,
+      CASE v_outcome WHEN 'SPENT' THEN s.amount END, clock_timestamp());
+  RETURN NULL;
 END
 $$;
 --> statement-breakpoint
+CREATE TRIGGER action_events_wallet_settle AFTER INSERT ON "action_events"
+  FOR EACH ROW EXECUTE FUNCTION wallet_settle();
+--> statement-breakpoint
 REVOKE ALL ON FUNCTION guard_wallet_limit_user(),
   set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[]),
-  wallet_hold(uuid), wallet_settle(uuid, text) FROM PUBLIC;
+  wallet_hold(uuid), wallet_settle() FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION
   set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[]),
-  wallet_hold(uuid), wallet_settle(uuid, text) TO levyrail_app;
+  wallet_hold(uuid) TO levyrail_app;
