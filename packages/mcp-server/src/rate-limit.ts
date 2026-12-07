@@ -1,0 +1,174 @@
+/**
+ * The rate limits of the HTTP entry (docs/integrations/mcp-server.md, "Rate limits of the HTTP
+ * entry"): by the key first, by the client's address second, in memory, bounded. Every request this
+ * entry forwards reaches the API from one egress address, so these limits are what keeps one
+ * tenant's burst, or a flood of key-shaped garbage, from refusing another tenant. A key is only ever
+ * seen here as its SHA-256; nothing here is logged or returned.
+ */
+import { createHash } from "node:crypto";
+import { isIP } from "node:net";
+import { ConfigError } from "./config.js";
+
+export interface RateConfig {
+  readonly windowMs: number;
+  readonly perKey: number;
+  readonly perIpAnonymous: number;
+  readonly perIp: number;
+  readonly maxEntries: number;
+  /** Proxies in front of this process: the address is that element from the right of `X-Forwarded-For`. */
+  readonly trustedProxyHops: number;
+}
+
+export const DEFAULT_RATE: RateConfig = {
+  windowMs: 60_000,
+  perKey: 120,
+  perIpAnonymous: 30,
+  perIp: 600,
+  maxEntries: 10_000,
+  trustedProxyHops: 0,
+};
+
+const WHOLE = /^[1-9][0-9]{0,6}$/;
+
+function whole(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+  fallback: number,
+  min = 1,
+  max = 1_000_000,
+): number {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const n = min === 0 && raw === "0" ? 0 : WHOLE.test(raw) ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(n) || n < min || n > max)
+    // the name, never the value
+    throw new ConfigError(`${name} must be a whole number from ${String(min)} to ${String(max)}`);
+  return n;
+}
+
+export function loadRateConfig(env: Readonly<Record<string, string | undefined>>): RateConfig {
+  const d = DEFAULT_RATE;
+  return {
+    windowMs: whole(env, "LEVYRAIL_MCP_RATE_WINDOW_SECONDS", d.windowMs / 1000) * 1000,
+    perKey: whole(env, "LEVYRAIL_MCP_RATE_PER_KEY", d.perKey),
+    perIpAnonymous: whole(env, "LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS", d.perIpAnonymous),
+    perIp: whole(env, "LEVYRAIL_MCP_RATE_PER_IP", d.perIp),
+    maxEntries: whole(env, "LEVYRAIL_MCP_RATE_MAX_ENTRIES", d.maxEntries),
+    trustedProxyHops: whole(env, "LEVYRAIL_MCP_TRUSTED_PROXY_HOPS", d.trustedProxyHops, 0, 10),
+  };
+}
+
+/**
+ * One text per address, or null when the string is not an IP literal: an IPv4-mapped IPv6 address
+ * is its IPv4 form, IPv6 is lower case with zero runs compressed (the rule of the API's `clientIp`,
+ * so one client has one bucket).
+ */
+export function canonicalIp(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const kind = isIP(raw);
+  if (kind === 4) return raw;
+  if (kind !== 6 || raw.includes("%")) return null;
+  const host = new URL(`http://[${raw}]/`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mapped?.[1] === undefined || mapped[2] === undefined) return host;
+  const hi = Number.parseInt(mapped[1], 16);
+  const lo = Number.parseInt(mapped[2], 16);
+  return `${String(hi >> 8)}.${String(hi & 255)}.${String(lo >> 8)}.${String(lo & 255)}`;
+}
+
+/**
+ * The client's address. With no proxy in front (`hops` 0) it is the socket's own and the header is
+ * ignored; behind `hops` proxies it is that element from the right of `X-Forwarded-For`, never a
+ * left-hand entry (a client can write those). Not an IP, or a chain too short: `null`.
+ */
+export function clientAddress(
+  forwardedFor: string | null,
+  socketAddress: string | undefined,
+  hops: number,
+): string | null {
+  if (hops === 0) return canonicalIp(socketAddress);
+  const chain = (forwardedFor ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  return canonicalIp(chain[chain.length - hops]);
+}
+
+interface Entry {
+  count: number;
+  resetAt: number;
+}
+
+/** A fixed-window counter per id, at most `max` ids: the least recently used is dropped. */
+class Counters {
+  private readonly entries = new Map<string, Entry>();
+  constructor(
+    private readonly limit: number,
+    private readonly windowMs: number,
+    private readonly max: number,
+  ) {}
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  /** `0` when the request may go on, else the whole seconds to wait. */
+  hit(id: string, now: number): number {
+    const found = this.entries.get(id);
+    const entry: Entry =
+      found !== undefined && found.resetAt > now
+        ? found
+        : { count: 0, resetAt: now + this.windowMs };
+    entry.count += 1;
+    // delete then set: the Map's order is the order of last use
+    this.entries.delete(id);
+    this.entries.set(id, entry);
+    for (const oldest of this.entries.keys()) {
+      if (this.entries.size <= this.max) break;
+      this.entries.delete(oldest);
+    }
+    return entry.count > this.limit ? Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) : 0;
+  }
+}
+
+export interface RateInput {
+  /** The bearer key of the accepted shape, or `null` when there is none to forward. */
+  readonly key: string | null;
+  /** The client's address, or `null` when there is no usable one. */
+  readonly address: string | null;
+}
+
+export interface RateLimiter {
+  /** `0` when the request may go on, else the `Retry-After` seconds. */
+  check(input: RateInput): number;
+  /** The number of ids held per bucket, for the bound's test. */
+  readonly sizes: () => { perKey: number; perIpAnonymous: number; perIp: number };
+}
+
+export function createRateLimiter(config: RateConfig, now: () => number = Date.now): RateLimiter {
+  const mk = (limit: number) => new Counters(limit, config.windowMs, config.maxEntries);
+  const perKey = mk(config.perKey);
+  const perIpAnonymous = mk(config.perIpAnonymous);
+  const perIp = mk(config.perIp);
+  return {
+    check({ key, address }) {
+      const t = now();
+      if (key !== null) {
+        // the tenant's own allowance first: it never draws on another's, and a refusal here does
+        // not spend the shared address cap
+        const wait = perKey.hit(createHash("sha256").update(key).digest("hex"), t);
+        if (wait > 0) return wait;
+      } else {
+        // an address that cannot be read shares one bucket: such a request is a 401 and hurts no tenant
+        const wait = perIpAnonymous.hit(address ?? "-", t);
+        if (wait > 0) return wait;
+      }
+      return address === null ? 0 : perIp.hit(address, t);
+    },
+    sizes: () => ({
+      perKey: perKey.size,
+      perIpAnonymous: perIpAnonymous.size,
+      perIp: perIp.size,
+    }),
+  };
+}
