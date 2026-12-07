@@ -3,6 +3,7 @@
 // decision, the events it implies and the budget hold; a DENY takes no hold. TypeScript only: the
 // tables and the reserve step are those of migrations 0024 to 0051.
 import { uuidv7 } from "@levyrail/contracts";
+import type { VatFacts } from "@levyrail/contracts/api";
 import {
   type AdapterRegistry,
   type Estimate,
@@ -12,6 +13,7 @@ import {
   SnapshotError,
   actionSnapshot,
   canonicalPayload,
+  checkedVatFacts,
   evaluateStored,
   proposeFingerprint,
   PayloadError,
@@ -51,6 +53,11 @@ export interface GenericProposalInput {
   readonly dailyActionLimit?: number;
   /** The key of the credential, never the body (ADR-008 §2.5). */
   readonly apiKeyId: string | null;
+  /**
+   * `levyrail.vat_facts.v1` as the client sent it (ADR-012 §2.1): checked here against the closed
+   * contract, stored in the snapshot, bound by its hash. Absent: no `vat` key in the snapshot.
+   */
+  readonly vat?: VatFacts | undefined;
 }
 
 export interface GenericProposed {
@@ -108,11 +115,20 @@ export async function proposeGenericAction(
     }
   };
   const canonical = adapterPayload();
+  // Before the fingerprint: facts that fail the contract are refused whatever the key (ADR-012 §2.1).
+  let vat: VatFacts | undefined;
+  try {
+    vat = checkedVatFacts(input.vat, mode);
+  } catch (e) {
+    if (e instanceof SnapshotError) throw new ActionError("invalid_payload", e.message);
+    throw e;
+  }
   const fingerprint = proposeFingerprint({
     type: input.type,
     execution_mode: mode,
     payload: canonical,
     estimate: input.estimate,
+    ...(vat === undefined ? {} : { vat }),
   });
   const replay = async (): Promise<GenericProposed | undefined> => {
     const [a] = await db
@@ -168,6 +184,7 @@ export async function proposeGenericAction(
       target,
       estimate,
       expires_at: input.expiresAt.toISOString(),
+      ...(vat === undefined ? {} : { vat }),
     });
     plannedChecks = adapter.verification_plan(snapshot.snapshot).map((c) => c.check);
   } catch (e) {
