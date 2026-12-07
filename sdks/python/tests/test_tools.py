@@ -251,3 +251,39 @@ def test_a_value_the_sdk_refuses_is_invalid_request(
     monkeypatch.setattr(c.actions, "receipt", refuse)
     err = first_line(tools.run_tool(c, "get_receipt", {"action_id": ID}))
     assert (err["code"], err["attempts"]) == ("invalid_request", 0)
+
+
+def test_a_reply_with_a_fractional_number_is_still_the_answer(fake: Fake) -> None:
+    # the transport reads numbers as Decimal: the action exists, so this must not raise
+    body = {"action_id": ID, "policy": {"decision": "ALLOW"}, "r": 0.5, "big": 1e30}
+    r = tools.run_tool(client(fake, reply(201, body)), "propose_action", ARGS)
+    assert not r.is_error
+    assert first_line(r)["r"] == 0.5
+    b = tools.run_tool(client(fake, reply(200, {"x": 1.5})), "check_budget", {})
+    assert first_line(b) == {"x": 1.5}
+    g = tools.run_tool(client(fake, reply(200, {"x": 2.25})), "get_receipt", {"action_id": ID})
+    assert first_line(g) == {"x": 2.25}
+
+
+def test_the_answer_is_written_as_the_mcp_server_writes_it(fake: Fake) -> None:
+    r = tools.run_tool(client(fake, reply(200, {"name": "é"})), "check_budget", {})
+    assert r.content == '{"name":"é"}'  # JSON.stringify: no escape, no spaces
+
+
+def test_json_text_nested_past_what_python_reads_is_refused(fake: Fake) -> None:
+    r = tools.run_tool(client(fake), "propose_action", "[" * 100_000)
+    assert first_line(r)["code"] == "invalid_arguments"
+    assert fake.seen == []
+
+
+def test_a_proto_key_in_the_payload_is_refused_as_the_mcp_server_does(fake: Fake) -> None:
+    bad = {**ARGS, "payload": json.loads('{"__proto__": {"x": 1}}')}
+    r = tools.run_tool(client(fake), "propose_action", bad)
+    assert first_line(r)["code"] == "invalid_arguments"
+    assert fake.seen == []
+
+
+def test_a_key_that_is_not_a_string_is_refused(fake: Fake) -> None:
+    r = tools.run_tool(client(fake), "propose_action", {**ARGS, "payload": {1: "a", "1": "b"}})
+    assert first_line(r)["code"] == "invalid_arguments"
+    assert fake.seen == []

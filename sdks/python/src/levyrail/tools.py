@@ -24,6 +24,7 @@ from typing import Any, cast
 from urllib.parse import quote
 
 from levyrail._client import Client
+from levyrail._transport import _dumps
 from levyrail.errors import LevyrailError, LevyrailNetworkError
 
 __all__ = [
@@ -133,6 +134,9 @@ def _check(schema: dict[str, Any], value: object, path: str, out: list[dict[str,
             out.append({"path": path, "message": "must be an object"})
             return
         props: dict[str, Any] = schema.get("properties", {})
+        if not all(isinstance(k, str) for k in value):
+            out.append({"path": path, "message": "keys must be strings"})
+            return
         for name in schema.get("required", []):
             if name not in value:
                 out.append({"path": f"{path}.{name}", "message": "is required"})
@@ -225,7 +229,9 @@ def run_tool(
 
     ``arguments`` is the object the model produced, or its JSON text (as OpenAI gives it); nothing
     is sent until it matches the tool's schema exactly (an extra field is refused). Pass ``api_key``
-    to have the key taken out of every text handed back, in case an answer echoes it.
+    to have the key taken out of every text handed back, in case an answer echoes it (the MCP
+    server always does; here it is off until you pass the key, which the ``Client`` does not give
+    out).
 
     A ``propose_action`` call is made with one ``Idempotency-Key`` the tool makes. When the outcome
     is unknown (a timeout), the failure carries that key; call the tool again with the **same
@@ -247,10 +253,15 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
     elif isinstance(arguments, str):
         try:
             args = json.loads(arguments)
-        except ValueError:
+        except (ValueError, RecursionError):  # not JSON, or nested past what Python reads
             return _fail("invalid_arguments", [{"path": "$", "message": "is not JSON"}])
     errors: list[dict[str, str]] = []
     _check(tool["input_schema"], args, "$", errors)
+    # the one rule `tools.json` cannot say, as the MCP server has it: an own `__proto__` key is no
+    # payload field (a JavaScript object would drop it without a word)
+    payload = args.get("payload") if isinstance(args, dict) else None
+    if isinstance(payload, dict) and "__proto__" in payload:
+        errors.append({"path": "$.payload.__proto__", "message": "is not a payload field"})
     if errors:
         return _fail("invalid_arguments", errors)
     args = cast("dict[str, Any]", args)  # the schema said it is an object
@@ -268,12 +279,12 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
             reply = client.actions.receipt(args["action_id"])
     except Exception as e:
         failure = _failure(e, key)
-        lines = [json.dumps(failure)]
+        lines = [_dumps(failure)]
         if failure["outcome_unknown"] is True and key is not None:
             lines.append(_UNKNOWN_OUTCOME)
         return ToolResult("\n".join(lines), True)
     # received: whatever its shape, it is the answer, never a failure (the action may exist)
-    lines = [json.dumps(reply)]
+    lines = [_dumps(reply)]
     if name == "propose_action":
         lines.append(_decision_note(reply))
     return ToolResult("\n".join(lines), False)

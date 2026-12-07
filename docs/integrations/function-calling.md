@@ -27,6 +27,8 @@ another language; a test of `packages/mcp-server` fails if that file and the MCP
 - **No tool takes a tenant, a client, an agent or a key.** The scope is the key of the `Client` you
   build, and nothing the model writes can change it. Every input refuses extra fields: a model that
   adds `org_id` gets an error and nothing is sent.
+- **One difference from the MCP server:** it takes the key out of every text it hands back by
+  itself; here you pass `api_key` to `run_tool` to get that (see the last section).
 - **Amounts are strings.** `estimate.amount_micros` is whole micro-units as a decimal string
   (`"250000"` is 0.25), never a number.
 
