@@ -128,6 +128,7 @@ describe("what ADR-003 and the deploy spec decided", () => {
     expect(blueprint.services.map((s) => [s.name, s.type, s.runtime ?? ""])).toEqual([
       ["levyrail-api", "web", "docker"],
       ["levyrail-worker", "worker", "docker"],
+      ["levyrail-mcp", "web", "docker"],
       ["levyrail-migrate", "cron", "docker"],
       ["levyrail-probe", "cron", "docker"],
       ["levyrail-backup", "cron", "docker"],
@@ -265,6 +266,7 @@ describe("secrets: none in the file, each one on the service that needs it", () 
     ).toEqual({
       "levyrail-api": "./infra/docker/api.Dockerfile",
       "levyrail-worker": "./infra/docker/worker.Dockerfile",
+      "levyrail-mcp": "./infra/mcp/Dockerfile",
       "levyrail-migrate": "./infra/docker/tools.Dockerfile",
       "levyrail-probe": "./infra/docker/tools.Dockerfile",
       "levyrail-backup": "./infra/backup/Dockerfile",
