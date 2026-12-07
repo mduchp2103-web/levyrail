@@ -28,6 +28,7 @@ const soon = async <T>(p: Promise<T>, ms = 5000): Promise<T> =>
     }),
   ]);
 const ERASED_AT = "2026-12-07T10:00:00.000Z";
+const LATER = "2026-12-09T09:00:00.000Z";
 const SHA = "ab".repeat(32);
 /** The class id of the "passed" mark (0064): an advisory lock a session can also take itself. */
 const MARK_CLASS = 1163018579;
@@ -67,11 +68,11 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
     );
     return r.rows[0]?.id ?? "";
   };
-  const mark = (c: pg.PoolClient | pg.Pool, org: string, req: string) =>
+  const mark = (c: pg.PoolClient | pg.Pool, org: string, req: string, at = ERASED_AT) =>
     c.query(
       `insert into org_content_erasures (org_id, erased_at, erasure_request_id)
        values ($1::uuid, $2::timestamptz, $3::uuid)`,
-      [org, ERASED_AT, req],
+      [org, at, req],
     );
 
   beforeAll(async () => {
@@ -229,14 +230,8 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
     }
   });
 
-  it("a pass and a lock run under READ COMMITTED only and name an org", async () => {
+  it("a lock runs under READ COMMITTED only; a pass and a lock name an org", async () => {
     for (const isolation of ["repeatable read", "serializable"]) {
-      const c = await begin(isolation);
-      try {
-        await expectDbError(pass(c, A), /READ COMMITTED/);
-      } finally {
-        await end(c, "rollback");
-      }
       const d = await begin(isolation);
       try {
         await expectDbError(lock(d, A), /READ COMMITTED/);
@@ -256,6 +251,62 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
     } finally {
       await end(d, "rollback");
     }
+  });
+
+  it("a writer on an older snapshot never misses the marker: it fails to serialize, and sees it when retried", async () => {
+    for (const isolation of ["repeatable read", "serializable"]) {
+      const org = await createOrg(pgx.admin, `S-${isolation}`);
+      const old = await begin(isolation);
+      const eraser = await begin();
+      try {
+        // Its snapshot is taken here, before the erasure; a pass under this level works.
+        expect(await pass(old, B)).toBeNull();
+        await soon(lock(eraser, org));
+        const req = await request(eraser, [org]);
+        await mark(eraser, org, req);
+        await end(eraser);
+        await expectDbError(pass(old, org), /could not serialize access/);
+        await end(old, "rollback");
+        const retried = await begin(isolation);
+        try {
+          expect(await pass(retried, org)).toBe(ERASED_AT);
+          expect(await pass(retried, org)).toBe(ERASED_AT);
+        } finally {
+          await end(retried, "rollback");
+        }
+      } finally {
+        for (const c of [old, eraser]) if (open.includes(c)) await end(c, "rollback");
+      }
+    }
+  });
+
+  it("a marker written without the lock still waits for a writer under way; the hold row changes only once", async () => {
+    const org = await createOrg(pgx.admin, "J");
+    const writer = await begin();
+    const careless = await begin();
+    try {
+      expect(await pass(writer, org)).toBeNull();
+      const req = await request(careless, [org]);
+      const marking = mark(careless, org, req);
+      expect(await pending(marking)).toBe(true);
+      await end(writer);
+      await soon(marking);
+      await end(careless);
+    } finally {
+      for (const c of [writer, careless]) if (open.includes(c)) await end(c, "rollback");
+    }
+    await expectDbError(
+      pgx.admin.execute(sql`update erasure_holds set erased = false where org_id = ${org}::uuid`),
+      /append-only/,
+    );
+    await expectDbError(
+      pgx.admin.execute(sql`update erasure_holds set erased = true where org_id = ${A}::uuid`),
+      /marker|append-only/,
+    );
+    await expectDbError(
+      pgx.admin.execute(sql`delete from erasure_holds where org_id = ${org}::uuid`),
+      /append-only/,
+    );
   });
 
   it("every org has its lock rows from the start; a pass or a lock without them is refused", async () => {
@@ -298,11 +349,11 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
       const latePass = pass(late, org);
       expect(await pending(latePass)).toBe(true);
       const req = await request(eraser, [org]);
-      await mark(eraser, org, req);
+      await mark(eraser, org, req, LATER);
       expect(await pending(latePass)).toBe(true);
       await end(eraser);
-      // The marker was committed after `late` began: its pass still sees it.
-      expect(await soon(latePass)).toBe(ERASED_AT);
+      // The marker was committed after `late` began: its pass still sees it (its own org's).
+      expect(await soon(latePass)).toBe(LATER);
     } finally {
       for (const c of [writer, eraser, late, other]) if (open.includes(c)) await end(c, "rollback");
     }

@@ -1,5 +1,5 @@
 {
-  "id": "0c73669a-5944-496c-8961-ea128c4b48bf",
+  "id": "ec92b587-cd71-4330-b0d3-e921391df197",
   "prevId": "043b2a23-8d7e-4b25-8d9a-d3ad836e49f9",
   "version": "7",
   "dialect": "postgresql",
@@ -3522,6 +3522,13 @@
           "type": "uuid",
           "primaryKey": true,
           "notNull": true
+        },
+        "erased": {
+          "name": "erased",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},

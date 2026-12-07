@@ -3,7 +3,8 @@ CREATE TABLE "erasure_gates" (
 );
 --> statement-breakpoint
 CREATE TABLE "erasure_holds" (
-	"org_id" uuid PRIMARY KEY NOT NULL
+	"org_id" uuid PRIMARY KEY NOT NULL,
+	"erased" boolean DEFAULT false NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "erasure_requests" (
@@ -44,7 +45,7 @@ ALTER TABLE "org_content_erasures" ADD CONSTRAINT "org_content_erasures_erasure_
 --   first would go on. A pass or a lock that finds no row is refused. A writer of content calls erasure_pass(org) (from the write guard
 --   of the next slice): the gate FOR UPDATE inside a subtransaction that is rolled back at once
 --   (it only queued behind an erasure that holds or waits for the gate), then the hold row FOR
---   SHARE to commit, then the marker is read on a fresh snapshot. erasure_lock(org) keeps the
+--   SHARE to commit, reading from that row whether the org is erased. erasure_lock(org) keeps the
 --   gate to commit and takes the hold row FOR UPDATE: it waits only for writers already under
 --   way, whose rows are then visible to the erasure's statements; every later writer waits for
 --   the erasure to commit and then sees the marker.
@@ -96,8 +97,42 @@ CREATE TRIGGER erasure_gates_append_only BEFORE UPDATE OR DELETE ON "erasure_gat
 CREATE TRIGGER erasure_gates_no_truncate BEFORE TRUNCATE ON "erasure_gates"
   FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change();
 --> statement-breakpoint
+-- A hold row is never removed and changes once: `erased` goes from false to true, with the
+-- org's marker row (the trigger below). That change is what makes the marker safe for a writer
+-- under REPEATABLE READ or SERIALIZABLE: when it locks a hold row changed since its snapshot,
+-- PostgreSQL ends it with a serialization failure, so it never goes on with a snapshot that
+-- cannot show the marker.
+CREATE FUNCTION guard_erasure_hold() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.org_id = OLD.org_id AND OLD.erased IS FALSE AND NEW.erased IS TRUE
+     AND EXISTS (SELECT 1 FROM public.org_content_erasures e WHERE e.org_id = NEW.org_id) THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'erasure_holds is append-only: a row only goes from not erased to erased, with its marker row'
+    USING ERRCODE = 'restrict_violation';
+END
+$$;
+--> statement-breakpoint
 CREATE TRIGGER erasure_holds_append_only BEFORE UPDATE OR DELETE ON "erasure_holds"
-  FOR EACH ROW EXECUTE FUNCTION reject_append_only_change();
+  FOR EACH ROW EXECUTE FUNCTION guard_erasure_hold();
+--> statement-breakpoint
+-- The marker and the flag of the hold row are written together. The UPDATE needs the hold row
+-- exclusively, so even a marker inserted without erasure_lock() waits for the writers under way.
+CREATE FUNCTION mark_erasure_hold() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  UPDATE public.erasure_holds h SET erased = true WHERE h.org_id = NEW.org_id AND NOT h.erased;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'erasure: the hold row of % is missing or already marked', NEW.org_id
+      USING ERRCODE = 'internal_error';
+  END IF;
+  RETURN NULL;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER org_content_erasures_mark_hold AFTER INSERT ON "org_content_erasures"
+  FOR EACH ROW EXECUTE FUNCTION mark_erasure_hold();
 --> statement-breakpoint
 CREATE TRIGGER erasure_holds_no_truncate BEFORE TRUNCATE ON "erasure_holds"
   FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change();
@@ -132,25 +167,23 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 $$;
 --> statement-breakpoint
 -- Internal: the pass of a writer of content for one org. Returns when the org was erased, or
--- NULL. READ COMMITTED only: the marker is read after the hold row is locked, and an older
--- snapshot would not show a marker committed meanwhile.
+-- NULL. Whether the org is erased is read from the hold row as it is locked: under READ
+-- COMMITTED that is the row's latest version; under an older snapshot a row marked meanwhile
+-- ends the statement with a serialization failure (the caller retries and then sees the marker).
 CREATE FUNCTION erasure_pass(p_org uuid) RETURNS timestamptz
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   held boolean := false;
+  gone boolean;
   at timestamptz;
 BEGIN
   IF p_org IS NULL THEN
     RAISE EXCEPTION 'erasure: a write of content names its organization' USING ERRCODE = 'check_violation';
   END IF;
-  IF current_setting('transaction_isolation') <> 'read committed' THEN
-    RAISE EXCEPTION 'erasure: content is written under READ COMMITTED only'
-      USING ERRCODE = 'invalid_parameter_value';
-  END IF;
   IF public.erasure_passed(p_org) THEN
     -- A later pass of this transaction: no gate (see the header). The hold row again, so a mark
     -- without a pass behind it gains nothing.
-    PERFORM 1 FROM public.erasure_holds h WHERE h.org_id = p_org FOR SHARE;
+    SELECT h.erased INTO gone FROM public.erasure_holds h WHERE h.org_id = p_org FOR SHARE;
     held := FOUND;
   END IF;
   IF NOT held THEN
@@ -163,7 +196,7 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'LRW00' THEN
       NULL;
     END;
-    PERFORM 1 FROM public.erasure_holds h WHERE h.org_id = p_org FOR SHARE;
+    SELECT h.erased INTO gone FROM public.erasure_holds h WHERE h.org_id = p_org FOR SHARE;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'erasure: the hold row of % is missing', p_org USING ERRCODE = 'internal_error';
     END IF;
@@ -172,7 +205,14 @@ BEGIN
     PERFORM pg_catalog.pg_try_advisory_xact_lock_shared(1163018579,
       pg_catalog.hashtext(pg_catalog.pg_current_xact_id()::text || ':' || p_org::text));
   END IF;
+  IF NOT gone THEN
+    RETURN NULL;
+  END IF;
   SELECT e.erased_at INTO at FROM public.org_content_erasures e WHERE e.org_id = p_org;
+  IF at IS NULL THEN
+    RAISE EXCEPTION 'erasure: the hold row of % is marked and its marker row is missing', p_org
+      USING ERRCODE = 'internal_error';
+  END IF;
   RETURN at;
 END
 $$;
@@ -206,4 +246,5 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION erasure_passed(uuid), erasure_pass(uuid), erasure_lock(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION erasure_passed(uuid), erasure_pass(uuid), erasure_lock(uuid),
+  guard_erasure_hold(), mark_erasure_hold() FROM PUBLIC;
