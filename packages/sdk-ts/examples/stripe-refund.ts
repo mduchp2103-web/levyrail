@@ -76,7 +76,8 @@ try {
   // verified: the read matched. self_reported: it did not conclude (unknown) or it disagreed
   // (FAILED, see `failed`). Never treat the agent's own report as proof.
   for (const r of receipt.verification.results) {
-    if (r.check !== "connector_read") continue;
+    // no evidence: the content of the action was erased (`receipt.snapshot.erased_at`); the verdict stays
+    if (r.check !== "connector_read" || r.evidence === null) continue;
     // a check Levyrail adds later may carry other fields: read the ones you know by name
     const e: Record<string, unknown> = r.evidence;
     console.log("read", r.result, e["object_id"] ?? "-", e["failed"] ?? e["error"] ?? "");

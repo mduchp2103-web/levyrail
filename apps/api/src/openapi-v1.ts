@@ -70,6 +70,14 @@ const open = (node: unknown, path: string): unknown => {
   const out: Json = {};
   for (const [k, v] of Object.entries(node)) {
     if (k === "additionalProperties" && v === false) continue;
+    if (k === "anyOf" && path === RESULTS_ITEMS) {
+      // [the results of the known checks, the result of an erased action (evidence null)]: one flat
+      // union, so that the frozen variants keep their places; the fallback stays the last variant
+      const [known, ...rest] = v as Json[];
+      const flat = (open(known, path) as Json).anyOf as unknown[];
+      out.anyOf = [...flat.slice(0, -1), ...(open(rest, path) as unknown[]), flat.at(-1)];
+      continue;
+    }
     if (k === "oneOf" && path === RESULTS_ITEMS) {
       const known = (v as Json[]).map(
         (x) => ((x.properties as Record<string, Json>).check as Json).const as string,
