@@ -216,21 +216,14 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         r.cost,
       ]),
     ).toEqual([
-      [
-        denied.action_id,
-        "DENY",
-        null,
-        null,
-        false,
-        { state: "not_applicable", amount: null, self_reported_micros: null },
-      ],
+      [denied.action_id, "DENY", null, null, false, { state: "not_applicable", amount: null }],
       [
         refused.action_id,
         "REQUIRE_APPROVAL",
         "refused",
         null,
         false,
-        { state: "not_applicable", amount: null, self_reported_micros: null },
+        { state: "not_applicable", amount: null },
       ],
       [
         waiting.action_id,
@@ -238,7 +231,7 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         "waiting",
         null,
         false,
-        { state: "pending", amount: null, self_reported_micros: null },
+        { state: "pending", amount: null },
       ],
       [
         s4.action,
@@ -246,23 +239,16 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         "approved",
         "FAILED",
         true,
-        { state: "pending", amount: null, self_reported_micros: null },
+        { state: "pending", amount: null },
       ],
-      [
-        s3.action,
-        "REQUIRE_APPROVAL",
-        "approved",
-        null,
-        false,
-        { state: "pending", amount: null, self_reported_micros: null },
-      ],
+      [s3.action, "REQUIRE_APPROVAL", "approved", null, false, { state: "pending", amount: null }],
       [
         s2.action,
         "REQUIRE_APPROVAL",
         "approved",
         "SUCCEEDED",
         false,
-        { state: "pending", amount: null, self_reported_micros: null },
+        { state: "pending", amount: null },
       ],
       [
         s1.action,
@@ -272,8 +258,7 @@ describePg("monthly report route (F3 §4, real Postgres)", () => {
         false,
         {
           state: "metered",
-          amount: { amount_micros: "300", currency: "USD" },
-          self_reported_micros: "300",
+          amount: { amount_micros: "300", currency: "USD", self_reported_micros: "300" },
         },
       ],
     ]);

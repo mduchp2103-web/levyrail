@@ -66,18 +66,16 @@ export const ReportCost = z
 const RowCost = z
   .object({
     state: z.enum(["pending", "metered", "reconciled", "not_applicable"]),
-    amount: z.object({ amount_micros: OutMicros, currency: Currency }).strict().nullable(),
-    /** The self-reported part of `amount` (§2.3); null exactly when `amount` is. */
-    self_reported_micros: OutMicros.nullable(),
+    /** `self_reported_micros`: the self-reported part of `amount_micros` (§2.3), possibly "0". */
+    amount: z
+      .object({ amount_micros: OutMicros, currency: Currency, self_reported_micros: OutMicros })
+      .strict()
+      .nullable(),
   })
   .strict()
   .refine((c) => (c.state === "metered" || c.state === "reconciled") === (c.amount !== null), {
     message: "a figure exists exactly for a metered or reconciled cost",
     path: ["amount"],
-  })
-  .refine((c) => (c.amount === null) === (c.self_reported_micros === null), {
-    message: "a self-reported part exists exactly with a figure",
-    path: ["self_reported_micros"],
   });
 
 /**

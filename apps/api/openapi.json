@@ -9581,20 +9581,13 @@
                             "currency": {
                               "type": "string",
                               "pattern": "^[A-Z]{3}$"
+                            },
+                            "self_reported_micros": {
+                              "type": "string",
+                              "pattern": "^(0|[1-9][0-9]*)$"
                             }
                           },
-                          "required": ["amount_micros", "currency"]
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "self_reported_micros": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "pattern": "^(0|[1-9][0-9]*)$"
+                          "required": ["amount_micros", "currency", "self_reported_micros"]
                         },
                         {
                           "type": "null"
@@ -9602,7 +9595,7 @@
                       ]
                     }
                   },
-                  "required": ["state", "amount", "self_reported_micros"]
+                  "required": ["state", "amount"]
                 }
               },
               "required": [

@@ -94,10 +94,10 @@ export function registerReportRoutes(app: Hono<Env>, deps: ApiDeps): void {
                 amount: {
                   amount_micros: x.cost.amountMicros.toString(),
                   currency: x.cost.currency,
+                  self_reported_micros: x.cost.selfReportedMicros.toString(),
                 },
-                self_reported_micros: x.cost.selfReportedMicros.toString(),
               }
-            : { state: x.cost.state, amount: null, self_reported_micros: null },
+            : { state: x.cost.state, amount: null },
       })),
       more: r.more,
     });

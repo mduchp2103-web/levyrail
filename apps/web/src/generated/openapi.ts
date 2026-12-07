@@ -1124,8 +1124,8 @@ export interface components {
                     amount: {
                         amount_micros: string;
                         currency: string;
+                        self_reported_micros: string;
                     } | null;
-                    self_reported_micros: string | null;
                 };
             }[];
             more: boolean;

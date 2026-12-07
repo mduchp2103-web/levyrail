@@ -25,8 +25,7 @@ const row = {
   settled_by_customer: false,
   cost: {
     state: "metered",
-    amount: { amount_micros: "8634", currency: "USD" },
-    self_reported_micros: "300",
+    amount: { amount_micros: "8634", currency: "USD", self_reported_micros: "300" },
   },
 };
 const line = {
@@ -59,7 +58,10 @@ const report = {
   more: false,
 };
 const withLine = (o: object) => ({ ...report, cost: [{ ...line, ...o }] });
-const withRowCost = (o: object) => ({ ...report, rows: [{ ...row, cost: { ...row.cost, ...o } }] });
+const withRowAmount = (o: object) => ({
+  ...report,
+  rows: [{ ...row, cost: { ...row.cost, amount: { ...row.cost.amount, ...o } } }],
+});
 const withPayment = (o: object) => ({ ...report, x402_payments: [{ ...payment, ...o }] });
 
 describe("MonthlyReport: where a cost comes from", () => {
@@ -75,17 +77,17 @@ describe("MonthlyReport: where a cost comes from", () => {
       expect(ok(withLine({ [field]: "1.5" }))).toBe(false);
     }
   });
-  it("a row's self-reported part exists exactly with a figure", () => {
-    expect(ok(withRowCost({ self_reported_micros: "0" }))).toBe(true);
-    expect(ok(withRowCost({ self_reported_micros: null }))).toBe(false);
-    expect(ok(withRowCost({ self_reported_micros: 300 }))).toBe(false);
-    const noPart = without(row.cost, "self_reported_micros");
-    expect(ok({ ...report, rows: [{ ...row, cost: noPart }] })).toBe(false);
-    const pending = { state: "pending", amount: null, self_reported_micros: null };
+  it("a row's figure carries its self-reported part, an integer string", () => {
+    expect(ok(withRowAmount({ self_reported_micros: "0" }))).toBe(true);
+    expect(ok(withRowAmount({ self_reported_micros: null }))).toBe(false);
+    expect(ok(withRowAmount({ self_reported_micros: 300 }))).toBe(false);
+    expect(ok(withRowAmount({ self_reported_micros: "-1" }))).toBe(false);
+    const noPart = without(row.cost.amount, "self_reported_micros");
+    expect(ok({ ...report, rows: [{ ...row, cost: { ...row.cost, amount: noPart } }] })).toBe(
+      false,
+    );
+    const pending = { state: "pending", amount: null };
     expect(ok({ ...report, rows: [{ ...row, cost: pending }] })).toBe(true);
-    expect(
-      ok({ ...report, rows: [{ ...row, cost: { ...pending, self_reported_micros: "0" } }] }),
-    ).toBe(false);
   });
   it("an x402 amount is an atomic integer string that may pass 2^256 when summed", () => {
     expect(ok(withPayment({ amount: "9".repeat(79) }))).toBe(true);

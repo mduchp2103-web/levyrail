@@ -1086,9 +1086,9 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
   `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
-"currency" } | null, "self_reported_micros": string | null }`, where `amount` is `null` exactly when
-  the state is `pending` or `not_applicable`, and `self_reported_micros` (the self-reported part of
-  `amount`, possibly `"0"`) is `null` exactly when `amount` is. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
+"currency", "self_reported_micros" } | null }`, where `amount` is `null` exactly when the state is
+  `pending` or `not_applicable`, and `self_reported_micros` is the self-reported part of
+  `amount_micros` (possibly `"0"`). The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
   personal data).
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
