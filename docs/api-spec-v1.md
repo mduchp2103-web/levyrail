@@ -261,8 +261,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)    |
-| `GET /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
-| `PUT /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
+| `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
+| `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
@@ -362,6 +362,16 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    (docs/lev-013/spec.md §5).
 8. **The mode shapes the receipt.** A delegated action has no workflow and no dispatch attempts; a
    managed one has no customer report and no token; a CMS target means managed.
+   **Erased content (LEV-010, ADR-010 §2.5).** After an org's content was erased, `snapshot.erased_at`
+   is the RFC 3339 UTC time of the erasure (an old receipt has no such key: read it as `null`); then
+   `snapshot.content` is `null` and every `verification.results[].evidence` is `null`, and nothing
+   else is: `snapshot.hash`, `snapshot.schema`, each result's `result` and `checked_at`, the three
+   statuses and the evidence level stay. `evidence` is `null` **exactly** when `erased_at` is set.
+   A client does **not** recompute the hash when `erased_at` is set: there is no content left to
+   hash. A customer's own JSON that looks like a tombstone is content; only `erased_at` says the
+   content was erased. A reason that lived in a deleted event (`policy_unreadable`) is no longer
+   shown. The plan of a generic action that was read from its content (`planned_checks`) stays as
+   recorded: it is empty or the one `http_check`.
 9. **Events** are each by an actor of kind `user`, `agent` or `system`; an event of a `user` names
    the user. A `reason` and a person's `display_name` are text a reader sees as it is stored (no
    control character, no bidirectional override, not blank). A stored value that is not such text
@@ -1104,7 +1114,7 @@ never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `nul
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
-### 4.14 x402 payments and wallet limits (`planned`)
+### 4.14 x402 payments and wallet limits (`planned`; the two limit routes are `implemented`)
 
 ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
 asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,
@@ -1182,12 +1192,16 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings) and `updated_at`.
+  strings) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
+  `400 validation_failed`; a read needs no CSRF header.
 - `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
   the three limits and `allowed_recipients`; every field required, `null` means no limit of that
   kind): `201` when the wallet had no row, `200` when it replaced one; the body is the `WalletLimit`.
   A recipient listed twice, an address that is not `0x` and 40 hex digits, a network or an asset
-  outside the closed list: `400 validation_failed`. A row is never deleted: a wallet is closed by
+  outside the closed list (an asset is on the list only for its own network): `400
+validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spellings of an address are
+  one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
+  `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
 
 ## 5. Still open
@@ -1390,13 +1404,13 @@ is `422 credential_can_write`). A body over 8 KiB is `400 validation_failed` (41
 
 Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes):
 
-| Code                   | Status | Retryable | Meaning                                                                                   |
-| ---------------------- | ------ | --------- | ----------------------------------------------------------------------------------------- |
-| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored.          |
-| `credential_refused`   | 422    | no        | The provider answered 401 or 403 to the check. Nothing is stored.                         |
-| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                     |
-| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.    |
-| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds). |
+| Code                   | Status | Retryable | Meaning                                                                                                                                                             |
+| ---------------------- | ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored.                                                                                    |
+| `credential_refused`   | 422    | no        | The provider refused the key (a 4xx other than 429) or its answer does not show the read Levyrail needs (Shopify: `read_orders`; Notion: a bot). Nothing is stored. |
+| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                                                                                               |
+| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.                                                                              |
+| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds).                                                                           |
 
 ### 6.7 Problem codes of ADR-005
 

@@ -276,7 +276,7 @@ describe("a managed WordPress action, state by state", () => {
       ["rest_readback", "pass"],
     ]);
     // Evidence times are UTC: the stored +07:00 is the same instant, written with Z.
-    expect(done.receipt.verification.results.map((x) => x.evidence.fetched_at)).toEqual([
+    expect(done.receipt.verification.results.map((x) => x.evidence?.fetched_at)).toEqual([
       "2027-03-04T10:00:05.000Z",
       "2027-03-04T10:00:04.000Z",
     ]);

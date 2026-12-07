@@ -63,8 +63,8 @@ export type ActionReceipt = Omit<
   Schemas["ActionReceipt"],
   "workflow_id" | "target" | "verification" | "cost" | "authorization" | "snapshot"
 > & {
-  /** `erased_at` is a time when the content was erased at the customer's request (ADR-010 §2.5). */
-  snapshot: Schemas["ActionReceipt"]["snapshot"] & { erased_at?: string | null };
+  /** `snapshot.erased_at` comes from the document now (ADR-010 §2.5, spec §3.2). */
+  snapshot: Schemas["ActionReceipt"]["snapshot"];
   workflow_id: string | null;
   authorization: Omit<Schemas["ActionReceipt"]["authorization"], "approval"> & {
     approval: ReceiptApproval | null;
