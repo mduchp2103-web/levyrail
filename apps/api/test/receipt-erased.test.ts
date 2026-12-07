@@ -159,7 +159,7 @@ async function verified(o: Org, actionId: string, reason: string) {
 }
 
 /** The erasure of an org's content, as `erase_account()` does it. Returns the marker's time. */
-async function erase(org: string) {
+async function erase(org: string, redact = true) {
   return t.db.transaction(async (tx) => {
     await tx.execute(sql`select erasure_lock(${org}::uuid)`);
     const r: unknown = await tx.execute(
@@ -169,7 +169,7 @@ async function erase(org: string) {
           insert into org_content_erasures (org_id, erased_at, erasure_request_id)
           select ${org}::uuid, now(), q.id from q returning erased_at`,
     );
-    await tx.execute(sql`select * from erasure_redact(${org}::uuid)`);
+    if (redact) await tx.execute(sql`select * from erasure_redact(${org}::uuid)`);
     const at = (r as { rows: { erased_at: string | Date }[] }).rows[0]?.erased_at;
     if (at === undefined) throw new Error("no marker");
     return new Date(at).toISOString();
@@ -255,4 +255,27 @@ it("the system's own reason, recorded after the erasure, is shown", async () => 
   // The two before the erasure are hidden.
   expect(r.events.map((e) => e.reason)).toEqual([null, null, "content_erased", "content_erased"]);
   expect(r.verification.results).toEqual([]);
+});
+
+it("the marker alone is enough: nothing is shown even where the stored text is still there", async () => {
+  // The marker is what the builder reads (ADR-010 §2.5), never the tombstone's value: a row the
+  // redaction has not reached (here: it did not run) must not be shown either. The verifier's
+  // events carry a worker time (`occurred_at`) later than the erasure; "before the erasure" is
+  // the database's `recorded_at`.
+  const a = await approved(t.A, "a3", "Third post");
+  await succeeded(t.A, a, "Third post");
+  await verified(t.A, a, "seen by Lan");
+  const before = await receipt(t.A, a);
+  expect(before.events.map((e) => e.reason)).toContain("seen by Lan");
+  const erasedAt = await erase(t.A.org, false);
+  expect(T0.toISOString() > erasedAt).toBe(true);
+
+  const after = await receipt(t.A, a);
+  expect(after.snapshot).toMatchObject({ content: null, erased_at: erasedAt });
+  expect(after.authorization.approval.approver.display_name).toBeNull();
+  expect(after.events.map((e) => e.reason)).toEqual(after.events.map(() => null));
+  expect(after.verification.results.length).toBe(before.verification.results.length);
+  for (const x of after.verification.results) expect(x.evidence).toBeNull();
+  expect(after.execution).toEqual(before.execution);
+  expect(JSON.stringify(after)).not.toMatch(/Third post|seen by Lan|a1\.example/);
 });
