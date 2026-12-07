@@ -789,7 +789,8 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
 A person, with a **session** of the dashboard (CSRF as for every write of the dashboard, §6.1), asks what a **draft** policy would have decided
 for the org's own actions of the last 7 or 30 days (docs/debut/f5-sandbox-replay-spec.md §2, §5).
 It is a read: no `Idempotency-Key` (§1.6), nothing written to tenant tables or events, one
-read-only transaction. A key is `403 session_required`.
+read-only transaction. A key is `403 session_required`. It is a `POST`, so it needs the
+`X-CSRF-Token` header even though it writes nothing: missing or wrong is `403 csrf_failed` (§6.1).
 
 Request, closed: `{ "document": PolicyDocument, "period_days": 7 | 30 }`. The document is checked
 exactly as a publish checks it (§4.5), before anything is read: a bad draft is `422 invalid_policy`.
