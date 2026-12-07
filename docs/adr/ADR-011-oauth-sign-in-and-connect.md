@@ -12,6 +12,9 @@
   Turnstile), ADR-005a (the sign-in database role), F1 spec §4 to §5b (read-only credential, the
   sealed secret), `docs/debut/install-spec.md` §3
 - No code before this ADR is accepted (hard rule 8).
+- **Founder, 7/12/2026 (#278, 7485140286): Apple is after the debut.** The debut has Google and
+  GitHub. What this ADR says about Apple is the design for later (slice 7); nothing of it is built
+  or configured before, and `apple` is not a value any route accepts until then.
 
 ## 1. Context
 
@@ -47,8 +50,9 @@ PR of that slice runs the check against the provider and stops if it fails.
   `__Host-levyrail_oauth` = the `state` (`HttpOnly`, `Secure`, `Path=/`, 10 minutes, `SameSite=Lax`;
   `SameSite=None` only for Apple, whose callback is a cross-site form `POST`). `callback` refuses a
   `state` that is not equal to the cookie (constant time) **before** any database read, then
-  clears the cookie. This is the defence against sign-in CSRF and against completing an attacker's
-  flow in a victim's browser.
+  clears the cookie. This stops a callback from being completed in a browser that did not start the
+  flow. The step after the callback is bound to the browser too (§2.2 step 4): without that, the
+  one-time token of an attacker's own flow could be handed to a victim (C4's pre-read, 7485260170).
 - **Table `oauth_flows`** (C1, migration): `id`, `purpose` (`login` | `connect`), `provider`,
   `state_hash` (unique), `ip_hmac`, `created_at`, `expires_at`, `consumed_at`, and for `connect`
   only: `org_id`, `user_id`, `session_id`, `host` (Shopify shop). A check makes the four `connect`
@@ -76,7 +80,7 @@ Routes (C1 writes them in `apps/api/src/auth/**`, C2 confirms: #812 7452701947):
 | `POST /v1/auth/oauth/{provider}/start`                             | none; Turnstile; per-IP limit | stores the flow, sets the binding cookie, `303` to the provider |
 | `GET /v1/auth/oauth/{provider}/callback` (`POST`, form, for Apple) | none; per-IP limit            | below                                                           |
 
-`provider` is `google`, `github` or `apple`. `start` is a form `POST` from the sign-in page with the
+`provider` is `google` or `github` (`apple` after the debut). `start` is a form `POST` from the sign-in page with the
 Turnstile token (`action` = `oauth_start`), counted in the same per-IP bucket as the magic-link
 request and before the human check (ADR-005 §7 amendment 8): the same cost to an abuser as the
 magic link, as C2 asked.
@@ -95,10 +99,22 @@ The callback:
    asked: the display name is the local part, as today), `read:user user:email` (GitHub);
 4. calls one new function of the sign-in role (§2.4) that creates a **one-time sign-in token of the
    magic-link kind** for that address (60 seconds, single use), carrying the pending identity
-   `(provider, subject)`;
+   `(provider, subject)` **and a browser binding**: the callback makes 32 fresh random bytes, sets
+   them as the cookie `__Host-levyrail_oauth` again (`HttpOnly`, `Secure`, `Path=/`, 60 seconds,
+   `SameSite=Lax`) and stores only their `SHA-256` next to the token;
 5. answers `303` to the web's existing callback page with the token in the URL **fragment**
    (`/auth/callback#token=…`: a fragment is not sent to any server and is in no access log). That page
    does what it does today: `POST /v1/auth/magic-link/verify`.
+
+**A token that carries an identity verifies only in the browser of its callback.** `verify` is a
+same-site `POST`, so it carries the binding cookie; the route passes `SHA-256(cookie)` (or nothing)
+to `sign_in_with_magic_link`, which, for a token with a binding, compares it with the stored hash in
+the same statement that would consume the token. No cookie or another cookie: the answer of an
+invalid token, no session, no account, and the token is **not** consumed (so a stranger who learns
+a token cannot burn it either). `verify` then clears the cookie. An attacker who runs their own flow
+to step 5 and sends the victim `…/auth/callback#token=<theirs>` gets nothing: the victim's browser
+does not hold the attacker's cookie. A token of an e-mailed magic link has no binding and works as
+today (it must: the link is often opened in another browser than the one that asked for it).
 
 So the account is provisioned, the lock is checked, the sign-up throttle is applied and the session
 cookies are set by **the one existing path** (`sign_in_with_magic_link`). There is no second way to
@@ -119,10 +135,17 @@ provider)`. Like `people` it is before the tenant: no runtime role has any grant
   2. else a person with that normalised, **verified** address exists → the identity is linked to
      that person (both the magic link and the provider prove the same mailbox);
   3. else a new account is provisioned (`provision_account`, ADR-005 §2.2) and the identity linked.
+- **A second subject of one provider for one person is refused.** If the identity is unknown and
+  the person with that verified address already has an identity of the **same** provider (an
+  address that moved from one GitHub account to another), nothing is linked: `oauth_complete_login`
+  mints no token and the callback redirects with `oauth_failed`; no new person is made and the
+  existing identity is unchanged. The unique `(person_id, provider)` is the backstop inside
+  `sign_in_with_magic_link` (it fails closed: no session). Replacing an identity is a support
+  action after the debut, with unlinking.
 - **No verified address, no sign-in** (`email_not_verified`). We do not make an account from an
   unverified address, and we never link by an unverified one: that is the account-takeover hole of
   "sign in with X".
-- We accept the verified claim of exactly these three providers. Adding a fourth is an amendment.
+- We accept the verified claim of exactly these providers (Google and GitHub at the debut, Apple after). Adding a fourth is an amendment.
 - A person erased under LEV-010 has no identity row left (§2.9), and the tombstoned address matches
   nothing: signing in again with the same provider account makes a **new** account.
 - **Unlinking and "add a second provider from the settings page" are after the debut.** Linking
@@ -134,11 +157,14 @@ All `SECURITY DEFINER`, `search_path` pinned, `REVOKE ALL … FROM PUBLIC` (the 
 `EXECUTE` for **`levyrail_auth` only** (ADR-005a): `levyrail_app` can start or complete no sign-in.
 
 - `oauth_begin_login(provider, state_hash, ip_hmac)`: inserts the flow.
-- `oauth_complete_login(state_hash, provider, subject, email, token_hash)`: consumes the flow
-  (wrong provider, expired or used → the one error), and stores the one-time token with the pending
-  identity. It creates no person and no session.
-- `sign_in_with_magic_link` gains the linking of §2.3 for a token that carries an identity. A token
-  without one (a real magic link) behaves exactly as today; the test of that path is not touched.
+- `oauth_complete_login(state_hash, provider, subject, email, token_hash, binding_hash)`: consumes
+  the flow (wrong provider, expired or used → the one error), refuses the second subject of §2.3,
+  and stores the one-time token with the pending identity and the binding hash of §2.2. It creates
+  no person and no session.
+- `sign_in_with_magic_link` gains one optional argument, the binding hash the request carried, and
+  the linking of §2.3 for a token that carries an identity; such a token is found only when the
+  argument equals its stored hash (§2.2). A token without an identity (a real magic link) ignores
+  the argument and behaves exactly as today; the test of that path is not touched.
 - Connect (§2.5) has its own two functions, executed by `levyrail_app` **as the session's user**,
   like `connect_connector_account` today.
 
@@ -161,8 +187,10 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
   `user_id`, `session_id`). Nothing in the provider's answer chooses or changes the org (hard rule 2).
   The session cookie is `SameSite=Strict` and is not sent on the provider's redirect, so the callback
   identifies the flow by the state and the binding cookie, then checks **in the database** that the
-  session of the flow is still live (not revoked, not expired) and the org is not locked; else the
-  flow is refused and nothing is stored.
+  session of the flow is still live (not revoked, not expired), the org is not locked **and the
+  flow's user still holds a role that may connect an account** (a role lowered between `start` and
+  `callback` ends the flow), all in the one database call that stores the account; else the flow is
+  refused and nothing is stored.
 - **Shopify:** `shop` must match `^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$` before any redirect;
   the callback's `hmac` is verified with the client secret and its `shop` must equal the flow's
   `host`. Scope asked: `read_orders`.
@@ -184,7 +212,8 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
 
 ### 2.6 Shapes for the contract (C3)
 
-- `GET /v1/auth/providers` → `200 { providers: ("google" | "github" | "apple")[] }`.
+- `GET /v1/auth/providers` → `200 { providers: ("google" | "github")[] }` (an open
+  list for the contract: `apple` joins after the debut).
 - `POST /v1/auth/oauth/{provider}/start`: form body `turnstile_token`; `303`; errors as the
   magic-link request (`400`, `404`, `429`, `503`).
 - `GET|POST /v1/auth/oauth/{provider}/callback`: `303` always (to `/auth/callback#token=…` or to
@@ -258,13 +287,17 @@ the completeness test of spec-erasure §8 item 6 lists both. The migration of th
    A second sign-in with the same subject and a **different** e-mail is the same person.
 5. A person who signed up by magic link signs in with Google on the same verified address: one
    person, one identity linked. Then GitHub on the same address: two identities, one person. A
-   subject of another address never reaches that person.
+   subject of another address never reaches that person. A **second GitHub subject** with that same
+   verified address: `oauth_failed`, no token, no new person, the first identity unchanged.
 6. A locked account gets `403 account_locked` through the verify step and no session. The one-time
-   token works once and dies after 60 seconds.
+   token works once and dies after 60 seconds. A good token with **no** binding cookie, or with the
+   cookie of another flow: no session, no account, the token is still unused; then the right
+   browser verifies it once. An e-mailed magic-link token still verifies with no cookie.
 7. `levyrail_app` cannot execute `oauth_begin_login` or `oauth_complete_login`, and has no grant on
    `user_identities` or `oauth_flows`.
 8. Connect, two tenants: A's flow completed in B's browser is refused; a flow whose session was
-   revoked between `start` and `callback` stores nothing; a Shopify grant that lists `write_orders`
+   revoked between `start` and `callback` stores nothing; so does a flow whose user lost the role
+   that may connect in between; a Shopify grant that lists `write_orders`
    is refused and not stored; the `shop` of the callback differs from the flow's: refused; after a
    good flow the worker's port reads A's order with A's token and B has no account.
 9. A provider that is off: `start` is `404`, and it is absent from `GET /v1/auth/providers`.
@@ -282,17 +315,17 @@ the completeness test of spec-erasure §8 item 6 lists both. The migration of th
 | 4   | Contract and OpenAPI of §2.6                                                                                | C3              |
 | 5   | Buttons on the sign-in page, error codes, `docs/runbook/oauth-apps.md`, `render.yaml`                       | C2              |
 | 6   | Connect for Notion and Shopify (routes + functions); tests 8                                                | C1              |
-| 7   | Apple (form `POST` callback, the signed client secret)                                                      | C1              |
+| 7   | **After the debut:** Apple (form `POST` callback, the signed client secret)                                 | C1              |
 
-Apple is last: it needs a paid Apple developer account and a key from the founder, and it is second
-in the cut order of #812.
+Apple is after the debut (founder, 7/12): it needs a paid Apple developer account and a key.
 
 ## 7. Open points
 
 1. **Founder:** Stripe stays "paste a restricted key" for the debut (#812)?
-2. **Founder:** Apple needs the Apple Developer Program (paid, yearly) and a Services ID; wanted for
-   the debut, or after?
-3. **C2:** `start` as a form `POST` with Turnstile (§2.2) means the three buttons sit inside the
-   sign-in form that already renders the widget. Agreed?
+2. ~~Apple for the debut?~~ **Decided 7/12: after the debut** (#278, 7485140286).
+3. ~~C2: `start` as a form `POST` with Turnstile?~~ **Confirmed by C2** (#278, 7485781101), with
+   §2.2 and the variable names of §2.7. C2 declares Google, GitHub, Notion and Shopify in
+   `render.yaml`; a provider with half its pair of variables set stops start-up (the check sits in
+   `loadAuthConfig`, C2's area: C1 writes it in slice 3, C2 confirms).
 4. **To check before the slice that needs it:** PKCE support per provider; whether Notion and Shopify
    issue expiring or refresh tokens to a new app today (§2.5); the exact Notion capability names.
