@@ -342,6 +342,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    **history the database accepted** (rule 15): a receipt whose events tell another one is refused.
 5. **Approver identity** is `{user_id, display_name}` of the person who decided. `display_name`
    is `null` when the stored name is not text a reader can be shown (rule 9).
+   `approval.channel` says where the person decided: `dashboard`, `telegram` or `slack`. It is an open
+   set (a value added later is not a breaking change; a client shows an unknown one as it is), and it
+   is absent on a receipt that predates it, which a client reads as `dashboard`.
 6. **The decision and the person.** `receipt_id` is `rcpt_` and the action id. An action is `DENIED`
    exactly when `policy.decision` is `DENY`; an `ALLOW` or a `DENY` has no approval (it was decided
    without a person); an approval is of **this** snapshot (`approval.snapshot_hash` equals
