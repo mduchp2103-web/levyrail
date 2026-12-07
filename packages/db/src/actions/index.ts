@@ -20,3 +20,4 @@ export * from "./execution-report.js";
 export * from "./policy-preview.js";
 export * from "./wallets.js";
 export * from "./vat.js";
+export * from "./monthly-report.js";

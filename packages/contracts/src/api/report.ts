@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BudgetStatus } from "./budget.js";
 import { Currency, OutMicros, OutRfc3339, Uuid } from "./common.js";
 import { EVIDENCE_LEVELS, POLICY_DECISIONS } from "./delegated.js";
+import { AddressOut, Network } from "./x402.js";
 
 /**
  * The monthly report read, `GET /v1/report?month=YYYY-MM` (docs/api-spec-v1.md §4.9;
@@ -43,6 +44,15 @@ export const ReportCost = z
   .object({
     currency: Currency,
     metered_micros: OutMicros,
+    /**
+     * Where the metered figure comes from (F3 §2.3; founder 7/12, #278 7485017170 item 6), always
+     * `metered = self_reported + measured`: **self-reported** is what the customer's side said (the
+     * agent's result report, or a person who settled an UNKNOWN at the hold), neither measured nor
+     * checked by Levyrail; **measured** is what Levyrail's gateway measured (a workflow's
+     * generation). The **checked** figure is `reconciled_micros`, read from a provider's bill.
+     */
+    self_reported_micros: OutMicros,
+    measured_micros: OutMicros,
     reconciled_micros: OutMicros,
     /** How many actions still wait for a figure: a count, because an unknown amount has no number. */
     pending_actions: Count,
@@ -56,13 +66,32 @@ export const ReportCost = z
 const RowCost = z
   .object({
     state: z.enum(["pending", "metered", "reconciled", "not_applicable"]),
-    amount: z.object({ amount_micros: OutMicros, currency: Currency }).strict().nullable(),
+    /** `self_reported_micros`: the self-reported part of `amount_micros` (§2.3), possibly "0". */
+    amount: z
+      .object({ amount_micros: OutMicros, currency: Currency, self_reported_micros: OutMicros })
+      .strict()
+      .nullable(),
   })
   .strict()
   .refine((c) => (c.state === "metered" || c.state === "reconciled") === (c.amount !== null), {
     message: "a figure exists exactly for a metered or reconciled cost",
     path: ["amount"],
   });
+
+/**
+ * What the agent reported it paid by x402 (ADR-009 §2.6) for the month's actions, from their
+ * `succeeded` reports, per network and asset. An amount in the asset's atomic units: never
+ * converted and never added to a cost (ADR-009 §2.2). Version 1 checks no chain (F6 D3), so every
+ * payment here is **self-reported**. A sum of 256-bit amounts may need more than 78 digits.
+ */
+export const ReportX402Payments = z
+  .object({
+    network: Network,
+    asset: AddressOut,
+    amount: z.string().regex(/^(0|[1-9][0-9]{0,89})$/),
+    payments: z.number().int().positive(),
+  })
+  .strict();
 
 export const ReportRow = z
   .object({
@@ -92,6 +121,8 @@ export const MonthlyReport = z
     cost: z.array(ReportCost).max(50),
     /** The current month only, exactly as `GET /v1/budget` answers; null for a past month. */
     budget: BudgetStatus.nullable(),
+    /** Ordered by network, then asset; empty when the month has none. */
+    x402_payments: z.array(ReportX402Payments).max(100),
     /** Newest first, at most 500; `more` says rows exist beyond them. */
     rows: z.array(ReportRow).max(500),
     more: z.boolean(),
