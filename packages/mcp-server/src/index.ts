@@ -9,4 +9,13 @@ export {
   MAX_BODY_BYTES,
   MCP_PATH,
 } from "./http.js";
-export type { HttpConfig } from "./http.js";
+export type { ConnectionInfo, HandlerOptions, HttpConfig } from "./http.js";
+export {
+  DEFAULT_RATE,
+  addressBucket,
+  canonicalIp,
+  clientAddress,
+  createRateLimiter,
+  loadRateConfig,
+} from "./rate-limit.js";
+export type { RateConfig, RateLimiter } from "./rate-limit.js";
