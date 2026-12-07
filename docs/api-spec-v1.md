@@ -1074,7 +1074,9 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   _self-reported_ is metered from what the customer's side said (the agent's result report, or a
   person who settled an UNKNOWN end at the hold), neither measured nor checked by Levyrail;
   _measured_ is what Levyrail's model gateway measured (a workflow's generation, carried by its
-  first action). The **checked** figure is `reconciled_micros`, read from a provider's bill.
+  first action). The **checked** figure is `reconciled_micros`, read from a provider's bill. Only a
+  metered operation is ever self-reported: on an action still `metered`, the money of an operation
+  already reconciled from a bill is counted in `measured_micros`, whatever reported it.
 - `x402_payments`: what the agent reported it paid by x402 for the month's actions, from their
   `succeeded` result reports, one element per `network` and `asset` (ordered by both): `amount` (the
   sum, an integer string in the asset's atomic units, never converted and never added to a cost;
@@ -1088,7 +1090,8 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
 "currency", "self_reported_micros" } | null }`, where `amount` is `null` exactly when the state is
   `pending` or `not_applicable`, and `self_reported_micros` is the self-reported part of
-  `amount_micros` (possibly `"0"`). The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
+  `amount_micros` (possibly `"0"`). Each row and each total is rounded up to the micro-unit on its
+  own, so the rows of a month can add up to a few micros more than `cost`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
   personal data).
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
