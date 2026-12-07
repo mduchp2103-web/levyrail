@@ -4,7 +4,7 @@
 import { jcs, jcsSha256 } from "@levyrail/contracts";
 import { PolicyDocument, PolicyVersion, PublishPolicyResponse } from "@levyrail/contracts/api";
 import { insertPolicyVersion, latestPolicyVersion, withOrg, withOrgSnapshot } from "@levyrail/db";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { type Env, requireScope, requireScopeFor } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
@@ -16,13 +16,41 @@ const MAX_CANONICAL_BYTES = 64 * 1024;
 // The document is kept as sent: `z.record` would drop an own `__proto__` key, and the contract
 // refuses that key as an unknown one (review of #531, S1). Only "a plain object" is asked here;
 // what it holds is `PolicyDocument`'s to judge.
-const Body = z
-  .object({
-    document: z.custom<Record<string, unknown>>(
-      (v) => typeof v === "object" && v !== null && !Array.isArray(v),
-    ),
-  })
-  .strict();
+export const PlainDocument = z.custom<Record<string, unknown>>(
+  (v) => typeof v === "object" && v !== null && !Array.isArray(v),
+);
+const Body = z.object({ document: PlainDocument }).strict();
+
+/**
+ * The document as a publish accepts it (§4.5), or `422 invalid_policy`. One check for the publish
+ * and for the preview (§4.5a), so a draft the preview takes is a draft a publish takes.
+ */
+export function checkedPolicyDocument(
+  c: Context<Env>,
+  document: unknown,
+): PolicyDocument | Response {
+  const parsed = PolicyDocument.safeParse(document);
+  if (!parsed.success) {
+    // Where and what kind, never a value or a key of the document: a zod message for an
+    // unknown key quotes the key, which may be anything a client sent (review of #531, 1).
+    // Every part is cut short and the whole detail has a ceiling.
+    const part = (v: PropertyKey) =>
+      String(v)
+        .replace(/[^a-z0-9_.-]/gi, "?")
+        .slice(0, 40);
+    const why = parsed.error.issues
+      .slice(0, 10)
+      .map((i) => `${i.path.map(part).join(".") || "document"}: ${i.code}`)
+      .join("; ")
+      .slice(0, 1_000);
+    return problemResponse(c, "invalid_policy", { detail: why });
+  }
+  if (new TextEncoder().encode(jcs(parsed.data)).length > MAX_CANONICAL_BYTES)
+    return problemResponse(c, "invalid_policy", {
+      detail: "the canonical document is over 64 KiB",
+    });
+  return parsed.data;
+}
 
 export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
   app.get("/v1/policy", requireScope(deps, "actions:read"), async (c) => {
@@ -60,33 +88,15 @@ export function registerPolicyRoutes(app: Hono<Env>, deps: ApiDeps): void {
         });
       const body = await parseBody(c, Body);
       if (body instanceof Response) return body;
-      const parsed = PolicyDocument.safeParse(body.document);
-      if (!parsed.success) {
-        // Where and what kind, never a value or a key of the document: a zod message for an
-        // unknown key quotes the key, which may be anything a client sent (review of #531, 1).
-        // Every part is cut short and the whole detail has a ceiling.
-        const part = (v: PropertyKey) =>
-          String(v)
-            .replace(/[^a-z0-9_.-]/gi, "?")
-            .slice(0, 40);
-        const why = parsed.error.issues
-          .slice(0, 10)
-          .map((i) => `${i.path.map(part).join(".") || "document"}: ${i.code}`)
-          .join("; ")
-          .slice(0, 1_000);
-        return problemResponse(c, "invalid_policy", { detail: why });
-      }
-      if (new TextEncoder().encode(jcs(parsed.data)).length > MAX_CANONICAL_BYTES)
-        return problemResponse(c, "invalid_policy", {
-          detail: "the canonical document is over 64 KiB",
-        });
+      const parsed = checkedPolicyDocument(c, body.document);
+      if (parsed instanceof Response) return parsed;
       const orgId = key.orgId;
       const userId = key.userId;
       const row = await withOrg(deps.db, orgId, (tx) =>
         insertPolicyVersion(tx, {
           orgId,
-          document: parsed.data,
-          documentHash: jcsSha256(parsed.data),
+          document: parsed,
+          documentHash: jcsSha256(parsed),
           createdByUserId: userId,
         }),
       );
