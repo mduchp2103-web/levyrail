@@ -1471,7 +1471,15 @@ export const ACTOR_KINDS = ["agent", "user", "system"] as const;
  * `token_expiry` (a delegated action's token ran out or was revoked with no report) and `expire`
  * (an action passed its `expires_at` before a token was issued) arrive with LEV-012 S5 (0052).
  */
-export const JOB_KINDS = ["dispatch", "reconcile", "verify", "token_expiry", "expire"] as const;
+export const JOB_KINDS = [
+  "dispatch",
+  "reconcile",
+  "verify",
+  "token_expiry",
+  "expire",
+  // ADR-012 §2.4: the VAT information of a settled action whose snapshot states VAT facts.
+  "vat.info",
+] as const;
 export const JOB_STATUSES = ["queued", "claimed", "done", "cancelled"] as const;
 export const ATTEMPT_OUTCOMES = ["succeeded", "failed", "unknown"] as const;
 
@@ -3338,5 +3346,76 @@ export const x402Reports = pgTable(
       "x402_reports_mismatch",
       sql`${t.mismatch} <@ ARRAY['network', 'asset', 'payer', 'pay_to', 'amount']`,
     ),
+  ],
+);
+
+/* ---- VAT information on the receipt (ADR-012 §2.3; migration 0063) ---- */
+
+export const VAT_CHECK_RESULTS = [
+  "valid",
+  "invalid",
+  "unavailable",
+  "invalid_format",
+  "not_supported",
+] as const;
+
+/**
+ * One row per VIES attempt for an action; append-only, written only by `vat_info_store()`. Holds
+ * no VAT number (it is in the snapshot only) and nothing VIES says about the trader.
+ */
+export const vatChecks = pgTable(
+  "vat_checks",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    attempt: integer("attempt").notNull(),
+    result: text("result").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    /** Null for a check without a requester (Levyrail has no VAT number). */
+    consultationNumber: text("consultation_number"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("vat_checks_action_id_attempt_key").on(t.actionId, t.attempt),
+    oneOf("vat_checks", t.result, "result", VAT_CHECK_RESULTS),
+    check("vat_checks_attempt_positive", sql`${t.attempt} >= 1`),
+    check(
+      "vat_checks_consultation_number",
+      sql`${t.consultationNumber} IS NULL OR ${t.consultationNumber} ~ '^[\x21-\x7e]{1,64}$'`,
+    ),
+  ],
+);
+
+/**
+ * The VAT information of an action, versioned (1, 2, … per action); append-only, written only by
+ * `vat_info_store()`. Every version of an action has the same `as_of` (its settlement time) and
+ * the same rates snapshot; the receipt reads the highest version.
+ */
+export const vatInfoBlocks = pgTable(
+  "vat_info_blocks",
+  {
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    version: integer("version").notNull(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The `VatInfo` of the contract, as the pure package made it. */
+    block: jsonb("block").notNull(),
+    asOf: tstz("as_of").notNull(),
+    ratesSnapshotId: text("rates_snapshot_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.actionId, t.version] }),
+    check("vat_info_blocks_version_positive", sql`${t.version} >= 1`),
+    check("vat_info_blocks_block_object", sql`jsonb_typeof(${t.block}) = 'object'`),
+    check("vat_info_blocks_rates_snapshot_id", sql`${t.ratesSnapshotId} ~ '^[\x21-\x7e]{1,128}$'`),
   ],
 );
