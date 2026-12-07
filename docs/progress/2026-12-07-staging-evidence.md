@@ -41,7 +41,7 @@ duy nhất). Không có bí mật nào trong tệp này; địa chỉ email đ�
 
 - **F1. Hai giới hạn theo IP không hành xử như cấu hình, và `LEVYRAIL_TRUSTED_PROXY_HOPS=0` không có phép
   đo (kiểm tra W chưa xong).** Từ một địa chỉ ra ngoài duy nhất: (a) đăng ký tài khoản mới bị `429
-  rate_limited` (`RateLimit-Limit: 3`) chỉ ở tài khoản thứ 7 trong ngày, trong khi giới hạn là 3; (b) 15 lần
+  rate_limited` (`RateLimit-Limit: 3`) chỉ sau ít nhất 8 tài khoản mới trong ngày, trong khi giới hạn là 3; (b) 15 lần
   `POST /v1/auth/magic-link` liên tiếp (mặc định 10 mỗi giờ) không lần nào bị `429`. Cả hai khớp với giả
   thuyết "API đang đếm theo địa chỉ socket của proxy Render, và địa chỉ đó đổi giữa các request" (nhiều
   proxy phía trước), nên giới hạn không gắn với người dùng thật. Chưa chứng minh: cũng có thể
