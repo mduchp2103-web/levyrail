@@ -1,7 +1,9 @@
 import { ENDED_TEXT, type ApprovalMessage, SLACK_ACTION_IDS } from "./message.js";
 
 // Slack's escaping: `&`, `<` and `>` only; the rest is mrkdwn. Escaping `<` defuses `<!channel>`,
-// `<@U…>` and link syntax in anything the agent wrote.
+// `<@U…>` and link syntax in anything the agent wrote. What the agent wrote also goes in a code span
+// (its name and its summary): Slack makes a link of a bare URL or a domain anywhere else, and
+// reads `*`, `_` and `~` as formatting.
 const esc = (s: string): string =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const code = (s: string): string => `\`${esc(s).replace(/`/g, "'")}\``;
@@ -28,7 +30,7 @@ export function renderSlack(m: ApprovalMessage): SlackMessage {
   if (m.summary !== null)
     blocks.push({
       type: "section",
-      text: { type: "mrkdwn", text: `_The agent's own words:_\n> ${esc(m.summary)}` },
+      text: { type: "mrkdwn", text: `_The agent's own words:_\n> ${code(m.summary)}` },
     });
   if (m.ended !== null)
     blocks.push({

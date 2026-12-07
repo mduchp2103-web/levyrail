@@ -12,7 +12,7 @@ import {
   SnapshotError,
   actionSnapshot,
   canonicalPayload,
-  evaluatePolicy,
+  evaluateStored,
   proposeFingerprint,
   PayloadError,
 } from "@levyrail/actions-core";
@@ -33,6 +33,7 @@ import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
 import type { AgentPrincipal } from "./principals.js";
 import { transition } from "./transitions.js";
+import { X402_PAYMENT_ACTION_TYPE, takeWalletHold, walletRefusal } from "./wallets.js";
 
 export interface GenericProposalInput {
   readonly idempotencyKey: string;
@@ -87,7 +88,8 @@ class PolicyMoved extends Error {}
  * `expired`), the policy decision, the budget hold. Throws {@link ActionError} (codes
  * `idempotency_conflict`, `unknown_action_type`, `execution_mode_not_allowed`, `invalid_payload`,
  * `expired`, `quota_exceeded`, `budget_unavailable`, `budget_exceeded`, `budget_blocked`,
- * `policy_changed`) or {@link KillSwitchActive}; nothing is written then. Run inside `withOrg`
+ * `policy_changed`; for an `x402.payment` also `WalletRefused`) or {@link KillSwitchActive};
+ * nothing is written then. Run inside `withOrg`
  * (READ COMMITTED).
  */
 export async function proposeGenericAction(
@@ -192,12 +194,12 @@ export async function proposeGenericAction(
       );
       const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
       const dbNow = new Date(Number((rows[0] as { ms: number | string }).ms));
-      const result = evaluatePolicy(version?.document ?? null, {
-        action_type: input.type,
-        estimate: known,
-        target,
-        now: dbNow,
-      });
+      // Decided from the stored snapshot by the function the preview uses (F5 §2).
+      const result = evaluateStored(
+        version?.document ?? null,
+        { kind: "generic", snapshot: snapshot.snapshot },
+        dbNow,
+      );
       // The first write of the savepoint, as in the managed proposal: the unit and the action
       // row commit or roll back together, whatever the decision.
       if (
@@ -246,6 +248,9 @@ export async function proposeGenericAction(
           actionId: id,
           runAfter: input.expiresAt,
         });
+        // ADR-009 §2.4: after the policy, the kill switch and the cost hold; a refusal raises
+        // and the whole proposal rolls back.
+        if (input.type === X402_PAYMENT_ACTION_TYPE) await takeWalletHold(tx, id);
       }
       if (result.decision === "REQUIRE_APPROVAL") return result;
       const data = {
@@ -288,6 +293,8 @@ export async function proposeGenericAction(
     const refusal = reserveRefusal(e);
     if (refusal === "expired") throw new ActionError("expired", "expires_at is too close");
     if (refusal !== null) throw new ActionError(refusal, refusal);
+    const wallet = walletRefusal(e);
+    if (wallet !== null) throw wallet;
     throw e;
   }
   return { actionId: id, created: true, decision: result.decision };
