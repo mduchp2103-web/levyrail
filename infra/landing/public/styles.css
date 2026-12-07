@@ -768,3 +768,69 @@ footer h2 {
   letter-spacing: -0.01em;
   margin: 10px 0 14px;
 }
+
+/* Docs */
+.docs .wrap {
+  max-width: 1100px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 48px;
+  align-items: start;
+}
+.docs-nav {
+  position: sticky;
+  top: 92px;
+}
+.docs-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.docs-nav a {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--muted);
+}
+.docs-nav a[aria-current="page"] {
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  border: 1px solid var(--line);
+}
+.docs article {
+  min-width: 0;
+}
+.docs h1 {
+  font-size: clamp(34px, 4.4vw, 48px);
+}
+pre {
+  background: var(--dark);
+  color: var(--dark-ink);
+  border-radius: 14px;
+  padding: 18px 20px;
+  overflow-x: auto;
+  font: 14px/1.6 var(--mono);
+}
+pre code {
+  font-size: inherit;
+}
+.doc-steps li,
+.doc-list li {
+  margin-bottom: 10px;
+}
+.docs table {
+  min-width: 560px;
+}
+@media (max-width: 900px) {
+  .docs .wrap {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .docs-nav {
+    position: static;
+  }
+}
