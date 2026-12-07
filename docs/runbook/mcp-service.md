@@ -25,11 +25,14 @@ setting is the API's public address.
    `levyrail-mcp-http: listening on …` appears, and no other line per request (it logs none).
 4. **Domain.** Add a custom domain to `levyrail-mcp` by hand (for example `mcp.<domain>`), as for the
    API. The install prompt carries this address.
-5. **Show it in the dashboard.** In `levyrail-web` → _Environment_ add `VITE_MCP_URL` = the origin of
-   `levyrail-mcp` with `https://`, no path, no trailing slash (the dashboard adds `/mcp` itself; a
-   value with a path, a query or `http://` is ignored and the "Copy the install prompt" button stays
-   hidden). Like `VITE_TURNSTILE_SITE_KEY` it is read **at build time**: after saving, _Manual Deploy_
-   → _Deploy specific commit_ on `levyrail-web` (the same commit as the others).
+5. **Show it in the dashboard.** In `levyrail-web` → _Environment_ add `VITE_MCP_URL` = the address
+   of step 4 (`https://mcp.<domain>`) once its domain is verified, otherwise
+   `https://levyrail-mcp.onrender.com`; with `https://` and no path (the dashboard adds `/mcp` itself;
+   a value with a path, a query or `http://` is ignored and the "Copy the install prompt" button and
+   the _Install_ link stay hidden). Like `VITE_TURNSTILE_SITE_KEY` it is read **at build time**: after
+   saving, _Manual Deploy_ → _Deploy specific commit_ on `levyrail-web` (the same commit as the
+   others). Check: the dashboard header shows _Install_, and `/install` shows the button. If the
+   address changes later (for example the custom domain arrives), repeat this step with the new value.
 6. Report on #278: "[Đức] levyrail-mcp /healthz ok, address …, VITE_MCP_URL set".
 
 ## What C2 checks after that (not the founder)

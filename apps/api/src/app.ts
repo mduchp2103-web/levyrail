@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
+import { registerE2eClientAddressRoute } from "./auth/e2e-client-address.js";
 import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
@@ -134,6 +135,16 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     }
   }
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
+  // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
+  if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)
+    registerE2eClientAddressRoute(app, {
+      secret: deps.e2eOutbox.secret,
+      ipHashKey: deps.rateLimit.ipHashKey,
+      trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
+      ...(deps.rateLimit.socketAddress === undefined
+        ? {}
+        : { socketAddress: deps.rateLimit.socketAddress }),
+    });
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
