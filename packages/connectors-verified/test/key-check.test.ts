@@ -71,6 +71,15 @@ describe("checkPastedKey", () => {
     expect(await checkPastedKey(shop, fake(scopes("write_products")).get)).toBe("can_write");
   });
 
+  it("Shopify: a scope that holds write_ anywhere can write (unauthenticated_write_*)", async () => {
+    expect(
+      await checkPastedKey(
+        shop,
+        fake(scopes("read_orders", "unauthenticated_write_checkouts")).get,
+      ),
+    ).toBe("can_write");
+  });
+
   it.each([
     ["no read_orders", scopes("read_products")],
     ["no list", { status: 200, body: {} }],
