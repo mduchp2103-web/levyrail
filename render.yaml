@@ -10,13 +10,13 @@
 # the two role passwords and the database URLs, the WordPress Application Password, the backup
 # key and bucket, the Turnstile and Resend keys, the sender address and the dashboard origin.
 
-# STAGING IS NOT THIS FILE. This file is the PRODUCTION blueprint. The staging services were made by
-# hand and differ in values this file sets: `levyrail-api` here has LEVYRAIL_ENV=production,
+# STAGING IS NOT THIS FILE. This file is the PRODUCTION blueprint. The staging services were first
+# created from it and then changed by hand in the Dashboard, so they differ in values this file sets: `levyrail-api` here has LEVYRAIL_ENV=production,
 # LEVYRAIL_SIGNUPS_ENABLED=false and LEVYRAIL_FREE_DAILY_ACTIONS=20; on staging they are staging,
 # true and 100 (and staging has the outbox e-mail provider and LEVYRAIL_E2E_SECRET, which production
 # refuses). So never run Blueprint Sync against staging: it overwrites those values and the API does
 # not start. Add a new service to staging by hand (docs/runbook/mcp-service.md step 1 shows how).
-# How staging and production are split before the debut is a tracked issue.
+# How staging and production are split before the debut: issue #878.
 
 databases:
   - name: levyrail-db

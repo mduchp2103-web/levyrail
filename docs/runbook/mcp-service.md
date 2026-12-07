@@ -17,16 +17,19 @@ setting is the API's public address.
 1. **Create it BY HAND. Do not use the Blueprint (_Manual Sync_ or _New_ → _Blueprint_).** `render.yaml`
    describes **production**: it sets `levyrail-api` to `LEVYRAIL_ENV=production`,
    `LEVYRAIL_SIGNUPS_ENABLED=false` and `LEVYRAIL_FREE_DAILY_ACTIONS=20`. A sync would overwrite the
-   staging values you set by hand, and the API would then refuse to start (production with the
-   outbox e-mail provider and `LEVYRAIL_E2E_SECRET`). In Render: _New_ → _Web Service_ → connect this
-   repository, then set: _Runtime_ = Docker, _Dockerfile Path_ = `./infra/mcp/Dockerfile`, _Docker
-   Build Context Directory_ = `.`, _Region_ = Frankfurt, _Plan_ = the same as `levyrail-api`, _Health
+   staging values you changed by hand, and the API would then refuse to start (production with the
+   outbox e-mail provider and `LEVYRAIL_E2E_SECRET`). In Render: _New_ → _Web Service_ → _Git Provider_ → pick `levyrail` (it is
+   already listed: Render was given access at E4), then set: _Name_ = `levyrail-mcp` (exactly: Render
+   builds the address `levyrail-mcp.onrender.com` from it; if Render shows another `onrender.com`
+   address, use that one in step 5), _Branch_ = `main`, _Runtime_ = Docker, _Dockerfile Path_ = `./infra/mcp/Dockerfile`, _Docker
+   Build Context Directory_ = `.`, _Region_ = Frankfurt, _Instance Type_ = Starter (the same as `levyrail-api`), _Health
    Check Path_ = `/healthz`, _Auto-Deploy_ = No. Add one variable, `LEVYRAIL_API_URL`: the public
    address of `levyrail-api`, with `https://`, no path, no trailing slash (on staging:
    `https://levyrail-api.onrender.com`; later the API's own domain). A wrong value stops the service
    at start with a message in its _Logs_ that names the variable and nothing else. (The block
    `levyrail-mcp` in `render.yaml` is the reference for the production service; keep the by-hand one
-   equal to it.)
+   equal to it. The form has no field for the shutdown delay of 30 s that block sets: leave the
+   default.)
 2. **Deploy the same commit as the other services** (the one the release uses): _Manual Deploy_ →
    _Deploy specific commit_.
 3. **Check.** Open `https://<address of levyrail-mcp>/healthz`: the page says `ok`. In _Logs_ the line
