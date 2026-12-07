@@ -1,3 +1,4 @@
+import { contentErasedAt } from "./erasure.js";
 import {
   type CmsPost,
   type CmsReader,
@@ -168,6 +169,8 @@ async function beginDispatchWith(
         : a.policyDecision === "REQUIRE_APPROVAL" && ap?.decision === "approve";
     if (!authorized || snap === undefined || site === undefined)
       return stop("INVALIDATED", "approval or snapshot missing");
+    // Erased content never runs (ADR-010 §2.4 point 1): stop here, before the draft is read.
+    if ((await contentErasedAt(tx, a.orgId)) !== null) return stop("INVALIDATED", "content_erased");
     const content = snap.content as {
       title: string;
       content: string;

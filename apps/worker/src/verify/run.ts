@@ -7,6 +7,7 @@ import {
   actionSnapshots,
   actions,
   cmsSites,
+  endVerifyOfErased,
   recordVerification,
   withOrg,
 } from "@levyrail/db";
@@ -59,6 +60,9 @@ export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
       .from(actions)
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
   );
+  // Erased content is not verified (ADR-010 §2.4 point 1): no read, no result, the job ends.
+  const ended = await withOrg(deps.db, job.orgId, (tx) => endVerifyOfErased(tx, job, deps.now()));
+  if (ended !== false) return ended === true ? ("skipped" as const) : ended;
   if (kind?.targetKind === "generic") return runGenericVerify(deps, job);
   const [t] = await withOrg(deps.db, job.orgId, (tx) =>
     tx
