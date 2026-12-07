@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Levyrail: Yên tâm giao việc cho AI agent. Kiểm chứng mọi kết quả.</title>
+    <meta
+      name="description"
+      content="Một chỗ để kiểm soát mọi AI agent bạn dùng: người duyệt trước khi hành động chạy, Levyrail tự kiểm kết quả tại nguồn sau đó, và mỗi hành động có một biên lai. Không cần viết code."
+    />
+    <link rel="canonical" href="https://levyrail.com/vi/" />
+    <link rel="alternate" hreflang="en" href="https://levyrail.com/" />
+    <link rel="alternate" hreflang="vi" href="https://levyrail.com/vi/" />
+    <link rel="alternate" hreflang="x-default" href="https://levyrail.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Levyrail: Trust your agents. Verify their work." />
+    <meta property="og:description" content="Duyệt trước. Kiểm sau." />
+    <meta property="og:url" content="https://levyrail.com/vi/" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="vi_VN" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Bỏ qua, tới nội dung</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/vi/" aria-label="Levyrail, trang chủ"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+        <nav class="nav" aria-label="Các mục">
+          <a href="#how">Cách hoạt động</a>
+          <a href="#demo">Demo</a>
+          <a href="#compare">So sánh</a>
+          <a href="#pricing">Giá</a>
+          <a href="#faq">Hỏi đáp</a>
+        </nav>
+        <div class="top-end">
+          <a class="lang" href="/" hreflang="en" lang="en">English</a>
+          <a class="btn btn-p btn-sm" href="/vi/early-access">Đăng ký dùng sớm</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="wrap hero-grid">
+          <div>
+            <p class="eyebrow">Ra mắt tháng 1/2027</p>
+            <h1>Yên tâm giao việc cho AI agent. Kiểm chứng mọi kết quả.</h1>
+            <p class="sub">Duyệt trước. Kiểm sau.</p>
+            <p class="lead">
+              Một chỗ để kiểm soát mọi AI agent bạn đang dùng. Việc quan trọng thì có người duyệt
+              trước khi chạy. Chạy xong, Levyrail tự kiểm kết quả ngay tại nguồn. Mỗi hành động kết
+              thúc bằng một biên lai, đưa cho khách hàng, sếp hay kiểm toán xem đều được. Kết nối
+              không cần viết code.
+            </p>
+            <div class="actions">
+              <a class="btn btn-p" href="/vi/early-access">Đăng ký dùng sớm</a>
+              <a class="btn btn-s" href="#how">Xem cách hoạt động</a>
+            </div>
+            <p class="note">
+              Miễn phí trong giai đoạn ra mắt: 100 hành động mỗi ngày mỗi tài khoản.
+            </p>
+          </div>
+
+          <figure class="receipt" aria-labelledby="hero-receipt">
+            <div class="receipt-head">
+              <span>Biên lai · cms_post</span>
+              <span class="badge b-ok">ĐÃ KIỂM</span>
+            </div>
+            <p class="r-title" id="hero-receipt">Đã đăng bài blog</p>
+            <dl>
+              <dt>Ai yêu cầu</dt>
+              <dd>agent viết bài</dd>
+              <dt>Chính sách</dt>
+              <dd>Cho phép: bài đăng cần biên tập viên duyệt</dd>
+              <dt>Duyệt</dt>
+              <dd>biên tập viên duyệt trước khi chạy</dd>
+              <dt>Chi phí</dt>
+              <dd>trong trần chi phí hôm nay</dd>
+              <dt>Đã kiểm</dt>
+              <dd>đọc lại từ website: tiêu đề và nội dung khớp</dd>
+            </dl>
+            <figcaption class="illus">Minh hoạ · dữ liệu mẫu, không phải biên lai thật</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="sec white" aria-labelledby="gap">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Khoảng trống</p>
+            <h2 id="gap">
+              Agent làm được việc. Nhưng ít công cụ cho thấy việc gì đã thật sự xảy ra.
+            </h2>
+            <p class="lead">
+              Nhật ký chỉ cho biết một yêu cầu đã được gửi. Nó không nói có ai cho phép không, có
+              vượt ngân sách không, hay kết quả có thật không. Levyrail trả lời cả ba, cho từng hành
+              động.
+            </p>
+          </div>
+          <div class="g3">
+            <div class="card">
+              <h3>Ai cho phép?</h3>
+              <p>
+                Mỗi hành động ghi lại quy tắc đã áp dụng, và nếu cần người duyệt thì ghi ai duyệt,
+                lúc nào. Nội dung đổi sau khi duyệt thì lần duyệt đó mất hiệu lực.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Có thật sự xảy ra không?</h3>
+              <p>
+                Agent báo "đã đăng". Levyrail tự đọc lại từ nguồn và lưu những gì nó thấy, hoặc nói
+                thẳng là chưa kiểm được.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Tốn bao nhiêu?</h3>
+              <p>
+                Chi phí được so với trần mỗi ngày trước khi hành động chạy. Trần là giới hạn thật,
+                không phải bản báo cáo sáng hôm sau mới đọc.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" class="sec dark" aria-labelledby="how-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Cách hoạt động</p>
+            <h2 id="how-h">Năm bước. Một biên lai.</h2>
+            <p class="lead">
+              Agent hỏi Levyrail trước khi làm. Mỗi bước ghi vào cùng một hồ sơ, nên toàn bộ câu
+              chuyện của một hành động nằm ở một chỗ.
+            </p>
+          </div>
+          <ol class="steps">
+            <li>
+              <strong>Chính sách</strong
+              ><span>Cho phép, từ chối hay hỏi người, theo quy tắc của bạn.</span>
+            </li>
+            <li>
+              <strong>Duyệt</strong
+              ><span>Người duyệt đúng hành động đó, một cú bấm, trước khi chạy.</span>
+            </li>
+            <li>
+              <strong>Thực hiện</strong
+              ><span>Hành động chạy đúng một lần, chi phí được so với trần.</span>
+            </li>
+            <li>
+              <strong>Kiểm chứng</strong
+              ><span>Levyrail đọc lại kết quả từ nguồn, ở nơi đọc được.</span>
+            </li>
+            <li>
+              <strong>Biên lai</strong
+              ><span>Ai yêu cầu, ai duyệt, việc gì xảy ra, đã kiểm gì, tốn bao nhiêu.</span>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="demo" class="sec demo" aria-labelledby="demo-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Demo, hai phần</p>
+            <h2 id="demo-h">Duyệt trước. Kiểm sau. Trên việc thật.</h2>
+            <p class="lead">
+              Hai hệ thống thật cho thấy hai nửa. Các biên lai dưới đây là minh hoạ với dữ liệu mẫu;
+              khi ra mắt sẽ thay bằng biên lai thật, đã che dữ liệu riêng.
+            </p>
+          </div>
+          <div class="g2">
+            <article class="card">
+              <p class="tag">Phần 1 · Duyệt trước</p>
+              <h3>Pipeline nội dung của EuroVN</h3>
+              <p>
+                EuroVN tự chạy pipeline nội dung bằng Python, kèm một bot Telegram. Trước khi đăng
+                bài hay gọi một API tốn tiền, pipeline hỏi Levyrail: chính sách quyết định, biên tập
+                viên duyệt, và trần chi phí mỗi ngày giữ giới hạn.
+              </p>
+              <div class="receipt">
+                <div class="receipt-head">
+                  <span>Biên lai · đăng bài</span>
+                  <span class="badge b-self">TỰ BÁO CÁO</span>
+                </div>
+                <dl>
+                  <dt>Duyệt</dt>
+                  <dd>biên tập viên duyệt trước khi chạy</dd>
+                  <dt>Chi phí</dt>
+                  <dd>trong trần mỗi ngày</dd>
+                  <dt>Kết quả</dt>
+                  <dd>pipeline tự báo; Levyrail chưa đọc lại</dd>
+                </dl>
+                <p class="illus">Minh hoạ · dữ liệu mẫu</p>
+              </div>
+            </article>
+            <article class="card">
+              <p class="tag">Phần 2 · Kiểm sau</p>
+              <h3>Một site WordPress demo</h3>
+              <p>
+                Agent đăng bài lên một site WordPress. Sau đó Levyrail tự đọc lại bài từ chính site
+                đó và lưu những gì đọc được, nên biên lai ghi "đã kiểm" kèm bằng chứng.
+              </p>
+              <div class="receipt">
+                <div class="receipt-head">
+                  <span>Biên lai · cms_post</span>
+                  <span class="badge b-ok">ĐÃ KIỂM</span>
+                </div>
+                <dl>
+                  <dt>Duyệt</dt>
+                  <dd>biên tập viên duyệt trước khi chạy</dd>
+                  <dt>Đã kiểm</dt>
+                  <dd>đọc độc lập bài đăng: tiêu đề và nội dung khớp</dd>
+                  <dt>Bằng chứng</dt>
+                  <dd>lưu kèm biên lai</dd>
+                </dl>
+                <p class="illus">Minh hoạ · dữ liệu mẫu</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec white" aria-labelledby="who-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Dành cho ai</p>
+            <h2 id="who-h">Cho bất kỳ ai có agent làm việc thật hoặc tiêu tiền thật.</h2>
+          </div>
+          <div class="g3">
+            <article class="card feature">
+              <p class="tag">Agency và đội không code</p>
+              <h3>Chạy agent cho khách, và chứng minh được agent đã làm gì</h3>
+              <p>
+                Kết nối các công cụ agent bạn đang dùng mà không cần viết code. Biên tập viên duyệt
+                những bài nhạy cảm, khách hàng xem được biên lai của từng hành động.
+              </p>
+              <p class="chips">duyệt · đọc lại · biên lai</p>
+            </article>
+            <article class="card">
+              <p class="tag">Doanh nghiệp</p>
+              <h3>Cho agent làm việc, trong giới hạn bạn đặt</h3>
+              <p>
+                Hoàn tiền, gửi email, gọi API tốn phí: mỗi việc đều qua quy tắc và trần chi phí mỗi
+                ngày trước, và một nút dừng khẩn cấp chặn tất cả ngay lập tức.
+              </p>
+              <p class="chips">chính sách · trần chi phí · nút dừng</p>
+            </article>
+            <article class="card">
+              <p class="tag">Lập trình viên</p>
+              <h3>Thêm lớp kiểm soát bằng vài lệnh gọi</h3>
+              <p>
+                Hỏi trước khi làm, chạy bằng token dùng một lần, báo kết quả. REST API có phiên bản,
+                SDK Python và MCP server có sẵn khi ra mắt.
+              </p>
+              <p class="chips">REST · Python · MCP</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" aria-labelledby="honest-h">
+        <div class="wrap hero-grid">
+          <div>
+            <p class="eyebrow">Biên lai</p>
+            <h2 id="honest-h">Chỉ ghi "đã kiểm" khi thật sự đã kiểm.</h2>
+            <p class="lead">
+              Ở nơi Levyrail tự kiểm được kết quả, biên lai ghi "đã kiểm" và giữ lại những gì đã
+              đọc. Agent trả lời "thành công" thì chưa đủ. Những chỗ khác, biên lai ghi "tự báo
+              cáo", cỡ chữ y như vậy. Kết quả chưa rõ thì ghi "chưa rõ" và chờ người xem lại.
+            </p>
+          </div>
+          <ul class="card legend">
+            <li><span class="badge b-ok">ĐÃ KIỂM</span> Levyrail đọc độc lập kết quả</li>
+            <li><span class="badge b-self">TỰ BÁO CÁO</span> agent nói vậy, chưa kiểm</li>
+            <li><span class="badge b-unk">CHƯA RÕ</span> chưa chắc; có người xem lại</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="compare" class="sec white" aria-labelledby="compare-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">So sánh</p>
+            <h2 id="compare-h">Levyrail đứng ở đâu giữa các công cụ bạn đang có.</h2>
+            <p class="lead">
+              Nhiều đội dùng chung các loại này. Levyrail không thay nhật ký hay công cụ tự động hoá
+              của bạn; nó thêm bước duyệt, bước kiểm và biên lai.
+            </p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <caption>
+                Mỗi loại công cụ thường làm gì
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col"></th>
+                  <th scope="col">Nhật ký, tracing</th>
+                  <th scope="col">Tự động hoá quy trình</th>
+                  <th scope="col">Tiện ích duyệt</th>
+                  <th scope="col">Levyrail</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Có người duyệt trước khi chạy</th>
+                  <td>Không, chỉ ghi lại sau</td>
+                  <td>Nếu bạn tự dựng bước đó</td>
+                  <td>Có</td>
+                  <td class="us">Có, theo chính sách</td>
+                </tr>
+                <tr>
+                  <th scope="row">Kiểm kết quả tại nguồn</th>
+                  <td>Không, chỉ giữ lời agent</td>
+                  <td>Hiếm khi</td>
+                  <td>Không</td>
+                  <td class="us">Có, hoặc ghi "tự báo cáo"</td>
+                </tr>
+                <tr>
+                  <th scope="row">Chặn chi tiêu trước khi chạm trần</th>
+                  <td>Không, báo cáo sau</td>
+                  <td>Hiếm khi</td>
+                  <td>Không</td>
+                  <td class="us">Có, kiểm trước khi chạy</td>
+                </tr>
+                <tr>
+                  <th scope="row">Một biên lai cho mỗi hành động</th>
+                  <td>Rải rác trong trace</td>
+                  <td>Lịch sử lần chạy</td>
+                  <td>Nhật ký duyệt</td>
+                  <td class="us">Có</td>
+                </tr>
+                <tr>
+                  <th scope="row">Dùng được không cần code</th>
+                  <td>Thường phải code</td>
+                  <td>Có</td>
+                  <td>Tuỳ</td>
+                  <td class="us">Có</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="pricing" class="sec" aria-labelledby="pricing-h">
+        <div class="wrap">
+          <div class="card price">
+            <p class="eyebrow">Giá</p>
+            <h2 id="pricing-h">Miễn phí trong giai đoạn ra mắt</h2>
+            <p class="big">100 hành động mỗi ngày mỗi tài khoản</p>
+            <ul>
+              <li>Duyệt trên dashboard</li>
+              <li>Biên lai cho mọi hành động</li>
+              <li>Kiểm chứng ở nơi Levyrail đọc lại được kết quả</li>
+            </ul>
+            <p>Gói trả phí sẽ có sau. Chúng tôi công bố trên trang này trước khi áp dụng.</p>
+            <div class="actions">
+              <a class="btn btn-p" href="/vi/early-access">Đăng ký dùng sớm</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" class="sec white faq" aria-labelledby="faq-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Hỏi đáp</p>
+            <h2 id="faq-h">Câu hỏi thường gặp</h2>
+          </div>
+          <details>
+            <summary>Thế nào là một "hành động"?</summary>
+            <p>
+              Bất cứ việc gì agent làm mà thay đổi thứ có thật hoặc tốn tiền: đăng bài, gửi email,
+              hoàn tiền, gọi một API trả phí.
+            </p>
+          </details>
+          <details>
+            <summary>Tôi có cần biết code không?</summary>
+            <p>
+              Không. Bạn kết nối các công cụ agent đang dùng ngay trên dashboard. Lập trình viên có
+              thể dùng REST API, SDK Python hoặc MCP server.
+            </p>
+          </details>
+          <details>
+            <summary>"Đã kiểm" nghĩa là gì?</summary>
+            <p>
+              Levyrail tự đọc độc lập kết quả tại nguồn, ví dụ đọc lại bài viết từ website, và lưu
+              những gì đã đọc. Agent trả lời "thành công" không được tính. Khi Levyrail không kiểm
+              được, biên lai ghi "tự báo cáo".
+            </p>
+          </details>
+          <details>
+            <summary>Levyrail có giữ tiền của tôi không?</summary>
+            <p>
+              Không. Levyrail không giữ tiền của khách hàng và không đưa ra cam kết nào về thuế, hoá
+              đơn hay tuân thủ. Levyrail ghi lại và kiểm những gì agent của bạn làm.
+            </p>
+          </details>
+          <details>
+            <summary>Khi nào tôi dùng được?</summary>
+            <p>
+              Levyrail ra mắt tháng 1/2027, miễn phí trong giai đoạn ra mắt với 100 hành động mỗi
+              ngày mỗi tài khoản. Đăng ký dùng sớm, chúng tôi sẽ email cho bạn khi tài khoản sẵn
+              sàng.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section class="sec cta" aria-labelledby="cta-h">
+        <div class="wrap">
+          <h2 id="cta-h">Giao việc thật cho agent, và giữ lại biên lai.</h2>
+          <p class="lead">Ra mắt tháng 1/2027. Một email khi tài khoản của bạn sẵn sàng.</p>
+          <div class="actions">
+            <a class="btn btn-p" href="/vi/early-access">Đăng ký dùng sớm</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/vi/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Trust your agents. Verify their work.</p>
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <h2>Sản phẩm</h2>
+          <ul>
+            <li><a href="#how">Cách hoạt động</a></li>
+            <li><a href="#demo">Demo</a></li>
+            <li><a href="#pricing">Giá</a></li>
+            <li><a href="/vi/early-access">Đăng ký dùng sớm</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Công ty</h2>
+          <ul>
+            <li><a href="/vi/privacy">Quyền riêng tư</a></li>
+            <li><a href="mailto:dev@levyrail.com">Liên hệ</a></li>
+            <li><a href="/" hreflang="en" lang="en">English</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail không giữ tiền của khách hàng và không đưa ra cam kết nào về thuế, hoá đơn hay
+          tuân thủ.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

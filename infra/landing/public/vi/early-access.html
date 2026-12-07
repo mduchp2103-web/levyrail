@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Đăng ký dùng sớm · Levyrail</title>
+    <meta
+      name="description"
+      content="Đăng ký dùng sớm Levyrail. Ra mắt tháng 1/2027, miễn phí trong giai đoạn ra mắt."
+    />
+    <link rel="canonical" href="https://levyrail.com/vi/early-access" />
+    <link rel="alternate" hreflang="en" href="https://levyrail.com/early-access" />
+    <link rel="alternate" hreflang="vi" href="https://levyrail.com/vi/early-access" />
+    <meta property="og:title" content="Đăng ký dùng sớm · Levyrail" />
+    <meta
+      property="og:description"
+      content="Đăng ký dùng sớm Levyrail. Ra mắt tháng 1/2027, miễn phí trong giai đoạn ra mắt."
+    />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Bỏ qua, tới nội dung</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/vi/" aria-label="Levyrail, trang chủ"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+        <div class="top-end">
+          <a class="lang" href="/early-access" hreflang="en" lang="en">English</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <p class="eyebrow">Ra mắt tháng 1/2027</p>
+        <h1>Đăng ký dùng sớm</h1>
+        <p class="lead">
+          Để lại email, chúng tôi sẽ báo khi tài khoản của bạn sẵn sàng. Miễn phí trong giai đoạn ra
+          mắt: 100 hành động mỗi ngày mỗi tài khoản.
+        </p>
+        <form class="form" method="post" action="/api/early-access">
+          <input type="hidden" name="lang" value="vi" />
+          <div>
+            <label for="email">Email</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              required
+              maxlength="254"
+              autocomplete="email"
+            />
+          </div>
+          <div>
+            <label for="use"
+              >Bạn dùng agent vào việc gì? <span class="hint">(không bắt buộc)</span></label
+            >
+            <textarea id="use" name="use" maxlength="1000"></textarea>
+          </div>
+          <div class="hp" aria-hidden="true">
+            <label for="website">Để trống ô này</label>
+            <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <div class="check">
+            <input id="consent" name="consent" type="checkbox" value="yes" required />
+            <label for="consent"
+              >Tôi đồng ý để Levyrail dùng địa chỉ này để liên hệ với tôi về việc dùng sớm, như mô
+              tả trong <a href="/vi/privacy#early-access">chính sách quyền riêng tư</a>.</label
+            >
+          </div>
+          <div class="cf-turnstile" data-sitekey="" data-language="vi"></div>
+          <div>
+            <button class="btn btn-p" type="submit">Đăng ký dùng sớm</button>
+          </div>
+        </form>
+        <p class="note">
+          Một email xác nhận ngay bây giờ, một email khi tài khoản sẵn sàng. Muốn huỷ, viết cho
+          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a> bất cứ lúc nào.
+        </p>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/vi/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/vi/">Levyrail</a></li>
+            <li><a href="/vi/early-access">Đăng ký dùng sớm</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/vi/privacy">Quyền riêng tư</a></li>
+            <li><a href="mailto:dev@levyrail.com">Liên hệ</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail không giữ tiền của khách hàng và không đưa ra cam kết nào về thuế, hoá đơn hay
+          tuân thủ.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
