@@ -349,6 +349,8 @@ export async function runJob(deps: WorkerDeps, job: ClaimedJob): Promise<string>
     return withOrg(deps.db, job.orgId, (tx) => runTokenExpiry(tx, job, deps.now()));
   if (job.kind === "expire")
     return withOrg(deps.db, job.orgId, (tx) => runActionExpiry(tx, job, deps.now()));
+  // ADR-012: the job that computes VAT information is not run by this worker yet (never claimed).
+  if (job.kind === "vat.info") return "skipped";
   if (deps.publicCheck === undefined) return "skipped"; // never claimed without the settings
   return runVerify(
     { ...deps, publicCheck: deps.publicCheck, registry: deps.registry ?? DEFAULT_REGISTRY },

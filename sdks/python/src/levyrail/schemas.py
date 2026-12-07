@@ -399,10 +399,16 @@ class _ActionReceiptV1TargetOption1Optional(TypedDict, total=False):
 class ActionReceiptV1TargetOption1(_ActionReceiptV1TargetOption1Required, _ActionReceiptV1TargetOption1Optional):
     pass
 
-class ActionReceiptV1Snapshot(TypedDict):
+class _ActionReceiptV1SnapshotRequired(TypedDict):
     schema: str
     hash: str
     content: Any
+
+class _ActionReceiptV1SnapshotOptional(TypedDict, total=False):
+    erased_at: str | None
+
+class ActionReceiptV1Snapshot(_ActionReceiptV1SnapshotRequired, _ActionReceiptV1SnapshotOptional):
+    pass
 
 class ActionReceiptV1PolicyOption0(TypedDict):
     version: None
@@ -581,14 +587,21 @@ class ActionReceiptV1VerificationResultsOption4(TypedDict):
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
+    evidence: None
+
+class ActionReceiptV1VerificationResultsOption5(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
     evidence: dict[str, Any]
 
-ActionReceiptV1VerificationResultsOption4.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
+ActionReceiptV1VerificationResultsOption5.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
 
 class ActionReceiptV1Verification(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
-    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4]
+    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5]
 
 class ActionReceiptV1EventsActor(TypedDict):
     kind: str
@@ -798,7 +811,7 @@ class ReceiptX402ReportedOption0(TypedDict):
     amount: str
     transaction: str
 
-class ReceiptX402(TypedDict):
+class _ReceiptX402Required(TypedDict):
     wallet: str
     network: str
     asset: str
@@ -813,6 +826,12 @@ class ReceiptX402(TypedDict):
     reported: ReceiptX402ReportedOption0 | None
     mismatch: list[str]
     note: str
+
+class _ReceiptX402Optional(TypedDict, total=False):
+    resource_query_sha256: str | None
+
+class ReceiptX402(_ReceiptX402Required, _ReceiptX402Optional):
+    pass
 
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str

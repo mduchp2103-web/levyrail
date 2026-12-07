@@ -1,8 +1,8 @@
 # Levyrail MCP server (`@levyrail/mcp-server`)
 
-A Model Context Protocol server over stdio that gives an MCP client three tools of the public v1
-API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`, `check_budget` and
-`get_receipt`. The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
+A Model Context Protocol server over stdio that gives an MCP client four tools of the public v1
+API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`, `check_budget`,
+`get_receipt` and `report_result`. The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
 the API's is [`docs/api-spec-v1.md`](../../docs/api-spec-v1.md). Private workspace package: not
 published to npm. Tested with the MCP TypeScript SDK's own client over stdio; other MCP clients are
 expected to work through the same protocol, but have not been tested here.

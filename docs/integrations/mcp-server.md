@@ -1,7 +1,7 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through three tools. It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through four tools. It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -16,15 +16,16 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
   value stops the process at start with a message that never contains the key.
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
   as input, and every tool refuses extra input fields.
-- **Not here, on purpose:** approving or denying (a person does that), the execution token, the
-  result report, the kill switch, policy and usage. An agent that can propose and read must not be
+- **Not here, on purpose:** approving or denying (a person does that), the execution token as a
+  separate step (the tool `report_result` asks for it and uses it inside one call), the kill switch,
+  policy and usage. An agent that can propose and read must not be
   able to approve itself. They are in the SDK and the API; the MCP server does not claim to cover
   them. Resources, prompts and other MCP features are not offered.
 
 ## The HTTP entry (remote MCP, header version)
 
 For a no-code user the agent is given a **URL and a header** instead of an install
-(`docs/debut/install-spec.md` §3.0). The same three tools, over the MCP "streamable HTTP"
+(`docs/debut/install-spec.md` §3.0). The same four tools, over the MCP "streamable HTTP"
 transport, **stateless**: a `POST` carries one JSON-RPC message and the answer is one JSON reply.
 
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
@@ -48,19 +49,78 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   holds none.
 - **The tools are the same three and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
-- The API's own rate limits and quotas apply to the key, not to this entry. This entry has **no
-  per-IP limit of its own**: every refused key is still one API call, so the deployment puts a limit in
-  front of it (the host's, or a proxy's).
+- **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
+  own limits and quotas still apply to the key on top of these.
 - **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
   request that cannot be read is `400`, so no request can stop the process.
 
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same three tools and none that approves; one run of
+no `Authorization` is `401`; `tools/list` returns the same four tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
-## The three tools
+### Rate limits of the HTTP entry (#844)
+
+Every request this entry accepts is one call to the API from **this service's one egress address**, so
+the API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by
+**who is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage,
+must not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
+`LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
+
+| Bucket                               | Counts                                                                                                              | Default                                              | Applies to                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- |
+| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored) | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)         | the tenant's own calls                 |
+| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                              | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`) | what is `401` anyway                   |
+| **per address, every call**          | all requests from that address                                                                                      | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)          | rotating junk keys, one client's flood |
+
+Rules:
+
+1. **A request over a limit is `429`** with `Retry-After` (whole seconds to the end of its window, at
+   least 1) and the body `{"error":"rate_limited"}`. Nothing is read, parsed or forwarded first, and
+   neither the key nor its hash nor the address is in the answer or in any log.
+2. **One tenant never spends another's allowance.** The per-key bucket is checked first for a keyed
+   request; tenant A at its limit leaves tenant B (another key, even from the same address) served.
+   Two keys behind one address each get their own per-key allowance, and share only the broad
+   per-address cap. A request is counted only when **every** bucket that applies lets it through: a
+   refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
+   count spends none of the address cap.
+3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`) is the
+   number of proxies in front, and the address is the element that many places **from the right** of
+   `X-Forwarded-For`; with `0` it is the socket's own address and the header is ignored. Entries to
+   the left are never trusted (a client can write them). Something that is not an IP literal is not
+   an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). An IPv6 client is bucketed by its **/64**: one client
+   holds a whole /64, and a bucket per /128 would be 2^64 buckets. Behind Render's
+   proxy the right value is `1`: with the default every client is one address and the per-address
+   buckets are too strict (they fail closed, refusing people, never open). The Blueprint sets it, as
+   for the API's `LEVYRAIL_TRUSTED_PROXY_HOPS` (C2's file: a request to C2 is in the PR).
+4. **No address is no address bucket for a keyed call.** If the chain is shorter than the hops or
+   holds no IP, a keyed request is limited by its key only, so a proxy that is set up wrong cannot put
+   every tenant in one bucket. A request with no key and no address shares one bucket (it is `401`
+   and hurts no tenant).
+5. **Bounded memory.** Each map holds at most `LEVYRAIL_MCP_RATE_MAX_ENTRIES` (default 10000) entries
+   and drops the **least recently used** when full, and an expired window is dropped when seen. A
+   dropped entry only forgives an idle caller (its count restarts); it never refuses one. A flood of
+   rotating junk keys therefore costs bounded memory, and is stopped by the per-address cap.
+6. **Honest limits.** The buckets are per process: with N instances a caller gets up to N times the
+   allowance. A fixed window lets a caller send up to twice its limit across the edge of two windows.
+   A clock that steps back never holds a caller longer than one window. A key the API would refuse still costs one API call until the per-address cap. The
+   API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
+   limit after authentication) is the other half of #844 and is not changed here.
+7. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
+   1000000 (hops: 0 to 10) stops the process at start with a message that names the variable and
+   never a value.
+
+Tests (`test/rate-limit.test.ts`, a clock the test moves, no real waiting): tenant A at its limit gets
+`429` with `Retry-After` while tenant B (another key, same address) is served, and the mock API saw no
+call for A's refused request; two keys on one address have separate per-key counts; rotating junk
+keys from one address stop at the per-address cap and the maps stay at `MAX_ENTRIES`; a window that
+ends restarts the count; no key, hash or address in any `429` body or header; `X-Forwarded-For`
+entries on the left are ignored, and with hops `0` the header is ignored altogether; a keyed request
+with no usable address is limited by its key only; the least recently used entry is the one dropped;
+bad configuration is refused.
+
+## The tools
 
 | Tool             | Calls                          | Input                                                                                                                               | Result                                                                   |
 | ---------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -79,6 +139,83 @@ Rules for the results:
 3. **API text is data.** Receipt and payload fields are returned as JSON text inside the tool
    result; the server adds no instruction derived from them.
 4. **Size:** a result is the API reply, which the SDK already refuses above 1 MiB.
+
+## The fourth tool: `report_result` (founder 7/12 12:42, install-spec §7.5)
+
+The first three tools stop at an authorized action: the agent proposes, a person approves (or the
+policy allows), and the agent does the work with nothing to record it. For the no-code path to end in a
+real receipt, a fourth tool reports the result. It is built: `tools/list` returns four tools, and the
+function-calling definitions (`sdks/python/src/levyrail/tools.json`, run by `levyrail.tools`) carry the
+same tool (their drift test is the guard). `cost` items take no `usage` field: a report that needs it
+uses the SDK.
+
+| Tool            | Calls                                                                                     | Input                                                                                                                                                                                           | Result                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `report_result` | `POST /v1/actions/{id}/execution-token`, then `POST /v1/actions/{id}/result` (§4.2, §4.3) | `action_id` (UUID), `outcome` (`succeeded`, `failed`, `unknown`), optional `external_action_id`, optional `cost` (see rule 8); no token field and no `ttl_seconds` (the server default applies) | the API's §4.3 reply as JSON, untouched (`execution_status`, `evidence_level`, `late`, `cost`) |
+
+Rules:
+
+1. **The execution token never reaches the agent.** The tool asks for the token and uses it inside
+   one call. The token is not in the input, the result, an error text, a log or a problem `detail`.
+   Code change that makes this true: `redact` takes a list of secrets (the key, and the token once it
+   is known) instead of one, and `failure()` never prints the token. A model never holds a bearer secret
+   it could paste somewhere.
+2. **Retry-safe without state, while the token lives.** The tool derives both idempotency keys from
+   `action_id` (`mcp-token-<action_id>` for §4.2, `mcp-result-<action_id>` for §4.3). A repeat of the
+   same call gets the same token (§4.2 replay) and the same report (§4.3 replay), so an unknown outcome
+   is repaired by calling the tool again with **the same input**. This holds for the life of the token
+   (at most 600 s from the first call). After that the replay returns the stored token as it is now
+   (expired), and a report that was not stored yet is stored with `late: true`: execution moves
+   `DISPATCHING → UNKNOWN` and the evidence level is not raised (§4.3), so a person settles it (§4.7).
+   The tool's description tells the agent to read `late` in the result.
+3. **The first report stands.** `cost` and `external_action_id` are part of the report body. A repeat
+   with another `outcome`, `cost` or `external_action_id` is `409 idempotency_key_mismatch`, and a
+   result already reported under another key is `409 result_already_reported`. The agent must not try
+   to "correct" a report with this tool: only a person changes it (§4.7). A token already issued under
+   another key (the SDK or the `/start` path) is `409 token_already_issued`: the tool cannot report, the
+   action ends `UNKNOWN` (`token_expired`), and the agent tells its user, who settles it. All of these
+   reach the agent as the API's own error, unchanged.
+4. **It does not approve and does not skip a gate.** The token step is the API's: no kill switch, the
+   action `AUTHORIZED` and unexpired, the budget hold able to start. If any of them refuses, the tool
+   returns that error unchanged and reports nothing. The tool never sets `verified`: a verification job
+   may reach `verified` later for a type whose adapter has a plan (§4.3), and a `custom` action stays
+   `self_reported` at most (install-spec §1; spec §4.9). The tool's description says so.
+5. **No TTL race between the work and the report.** The token is requested when the agent reports, so a
+   task longer than the token's lifetime (up to 600 s) cannot expire the permission before the report.
+6. **The honest limit, written in the tool description:** permission is checked at report time, not
+   before the work. The agent must still read the decision of `propose_action` and the receipt
+   (`get_receipt`: the action is authorized) before it acts. If the report is refused afterwards (kill
+   switch, expiry), the work is not recorded and the agent must tell its user that. A person who reads
+   the receipt of an action reported this way sees when the result was **recorded**, not that permission
+   came first: the execution moves to `DISPATCHING` at the report, after the work.
+7. **Errors say which step failed, and the unknown-outcome text is this tool's own.** The text of
+   `propose_action` (repeat with the same `idempotency_key`) does not fit: this tool has no
+   `idempotency_key` input. An unknown outcome of either call reads: "repeat the same call with the
+   same input; do not change `outcome` or `cost`", and the error says whether the token step or the
+   report step failed.
+8. **Input limits (§4.3, hard rule 1).** `cost` is `{state: "unknown"}` or `{state: "reported", items}`
+   with at most 50 items; `amount_micros` is a canonical decimal **string** and the schema refuses a JSON
+   number; `external_action_id` is 1–255 printable ASCII characters with no space. The `x402` block is
+   **not** accepted: an `x402.payment` action cannot report its payment through this tool. Every input
+   refuses extra fields.
+
+Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and
+`sdks/python/tests/test_report_result.py`): `tools/list` returns the four tools
+with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
+returns `execution_status` `SUCCEEDED`; the same call twice returns the same reply, and the mock
+**issued one token and stored one report** (the second pair of requests were replays); the same call
+with another `outcome` or `cost` is the API's `idempotency_key_mismatch`; an expired token gives
+`late: true` in the result; the token appears in no result, error or stderr line, on a success, a
+refusal and a network failure; an unauthorized action, a blocked budget gate (the mock has no kill switch: its
+`budget_blocked` stands for the API's gates), another tenant's id, `token_already_issued` and
+`result_already_reported` each return the API's error, and the mock saw no report (a managed action
+is the API's own test: the mock does not model the mode); a `cost` with a JSON number or an `x402` block is refused before any request; an unknown
+outcome names the failed step; each of three mutations (the token left in an error text, a random
+idempotency key per call, the token passed back to the agent) turns a test red, tried once by hand.
+
+**Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no
+`start_action`. A tool that asked for the token **before** the work would make the API's gates bite
+earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN` (`token_expired`).
 
 ## Errors and the unknown outcome
 
@@ -100,7 +237,7 @@ key, the request body or the URL's credentials.
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the three tools, each with an input schema that refuses extra
+1. `tools/list` returns exactly the four tools, each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with

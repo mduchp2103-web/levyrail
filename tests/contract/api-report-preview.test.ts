@@ -26,7 +26,10 @@ const row = {
   outcome: "SUCCEEDED",
   evidence_level: "verified",
   settled_by_customer: false,
-  cost: { state: "metered", amount: { amount_micros: "250000", currency: "USD" } },
+  cost: {
+    state: "metered",
+    amount: { amount_micros: "250000", currency: "USD", self_reported_micros: "250000" },
+  },
 };
 const report = {
   month: "2026-12",
@@ -42,8 +45,18 @@ const report = {
     in_progress: 1,
     succeeded_by_evidence: { verified: 1, observed: 0, self_reported: 0 },
   },
-  cost: [{ currency: "USD", metered_micros: "250000", reconciled_micros: "0", pending_actions: 1 }],
+  cost: [
+    {
+      currency: "USD",
+      metered_micros: "250000",
+      self_reported_micros: "250000",
+      measured_micros: "0",
+      reconciled_micros: "0",
+      pending_actions: 1,
+    },
+  ],
   budget: null,
+  x402_payments: [],
   rows: [row],
   more: false,
 };
@@ -77,7 +90,18 @@ describe("MonthlyReport", () => {
     );
   });
   it("a pending cost has no amount, and a figure has one (never a pending 0)", () => {
-    const withCost = (cost: object) => ({ ...report, rows: [{ ...row, cost }] });
+    const withCost = (cost: { state: string; amount: object | null }) => ({
+      ...report,
+      rows: [
+        {
+          ...row,
+          cost: {
+            ...cost,
+            amount: cost.amount === null ? null : { self_reported_micros: "0", ...cost.amount },
+          },
+        },
+      ],
+    });
     expect(ok(MonthlyReport, withCost({ state: "pending", amount: null }))).toBe(true);
     expect(ok(MonthlyReport, withCost({ state: "not_applicable", amount: null }))).toBe(true);
     expect(

@@ -70,6 +70,14 @@ const open = (node: unknown, path: string): unknown => {
   const out: Json = {};
   for (const [k, v] of Object.entries(node)) {
     if (k === "additionalProperties" && v === false) continue;
+    if (k === "anyOf" && path === RESULTS_ITEMS) {
+      // [the results of the known checks, the result of an erased action (evidence null)]: one flat
+      // union, so that the frozen variants keep their places; the fallback stays the last variant
+      const [known, ...rest] = v as Json[];
+      const flat = (open(known, path) as Json).anyOf as unknown[];
+      out.anyOf = [...flat.slice(0, -1), ...(open(rest, path) as unknown[]), flat.at(-1)];
+      continue;
+    }
     if (k === "oneOf" && path === RESULTS_ITEMS) {
       const known = (v as Json[]).map(
         (x) => ((x.properties as Record<string, Json>).check as Json).const as string,
@@ -782,7 +790,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/policy/preview",
     id: "previewPolicy",
-    status: "planned",
+    status: "implemented",
     summary:
       "What a draft policy would have decided for the org's recent actions; writes nothing (session; spec §4.5a)",
     credential: "session",
@@ -795,7 +803,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/report",
     id: "getMonthlyReport",
-    status: "planned",
+    status: "implemented",
     summary:
       "The counts, the cost per currency and the rows of one calendar month, counted by the database in one snapshot (spec §4.9)",
     credential: "session",
@@ -807,7 +815,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/wallets/limits",
     id: "listWalletLimits",
-    status: "planned",
+    status: "implemented",
     summary:
       "The org's x402 wallets: their limits and what is held and spent today and this month (session; spec §4.14)",
     credential: "session",
@@ -818,7 +826,7 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/wallets/limits",
     id: "setWalletLimit",
-    status: "planned",
+    status: "implemented",
     summary:
       "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
     credential: "session",

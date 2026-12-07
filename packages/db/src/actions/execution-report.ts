@@ -57,6 +57,21 @@ export interface ExecutionReportInput {
   readonly fingerprint: string;
   /** True when the action's adapter has a check plan: a verify job follows a live `succeeded`. */
   readonly verify?: boolean;
+  /**
+   * Of an `x402.payment` only (ADR-009 §2.6): what the agent says it paid, stored as reported
+   * with the report row. The database refuses the block for any other action.
+   */
+  readonly x402?: X402ReportedPayment;
+}
+
+/** Addresses in either case (stored lower-case); `amount` in atomic units of `asset`. */
+export interface X402ReportedPayment {
+  readonly network: string;
+  readonly asset: string;
+  readonly payer: string;
+  readonly payTo: string;
+  readonly amount: bigint;
+  readonly transaction: string;
 }
 
 export interface UsageItemResult {
@@ -117,8 +132,21 @@ export async function reportExecutionResult(
             amount_micros: i.amountMicros,
           })),
         };
+  const x402 =
+    r.x402 === undefined
+      ? ""
+      : JSON.stringify({
+          network: r.x402.network,
+          asset: r.x402.asset,
+          payer: r.x402.payer,
+          pay_to: r.x402.payTo,
+          amount: r.x402.amount.toString(),
+          transaction: r.x402.transaction,
+        });
   let res: unknown;
   try {
+    // Always set, so a block of an earlier call in this transaction never reaches this report.
+    await tx.execute(sql`select set_config('levyrail.x402_report', ${x402}, true)`);
     res = await tx.execute(
       sql`select * from report_execution_result(${r.actionId}::uuid, ${r.tokenId}::uuid, ${r.tokenHash},
             ${r.apiKeyId}::uuid, ${r.outcome}, ${r.externalActionId}, ${JSON.stringify(cost)}::jsonb,
@@ -139,7 +167,9 @@ export async function reportExecutionResult(
     actionId: row.action_id,
     outcome: row.outcome,
     costState: row.cost_state,
-    usage: row.usage_result.map((u) => ({
+    // The replay of a report stored after the org's content was erased reads the tombstone
+    // (ADR-010 §2.8): there is no usage to show.
+    usage: (Array.isArray(row.usage_result) ? row.usage_result : []).map((u) => ({
       provider: u.provider,
       providerRequestId: u.provider_request_id,
       status: u.status,

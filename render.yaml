@@ -10,6 +10,14 @@
 # the two role passwords and the database URLs, the WordPress Application Password, the backup
 # key and bucket, the Turnstile and Resend keys, the sender address and the dashboard origin.
 
+# STAGING IS NOT THIS FILE. This file is the PRODUCTION blueprint. The staging services were first
+# created from it and then changed by hand in the Dashboard, so they differ in values this file sets: `levyrail-api` here has LEVYRAIL_ENV=production,
+# LEVYRAIL_SIGNUPS_ENABLED=false and LEVYRAIL_FREE_DAILY_ACTIONS=20; on staging they are staging,
+# true and 100 (and staging has the outbox e-mail provider and LEVYRAIL_E2E_SECRET, which production
+# refuses). So never run Blueprint Sync against staging: it overwrites those values and the API does
+# not start. Add a new service to staging by hand (docs/runbook/mcp-service.md step 1 shows how).
+# How staging and production are split before the debut: issue #878.
+
 databases:
   - name: levyrail-db
     databaseName: levyrail
@@ -167,6 +175,10 @@ services:
       # carries the same password.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD
         sync: false
+      # The name of that role, for roles-report (the last step of release.sh): the migration defaults it to
+      # this name, roles-report has no default and would list the real login as a stranger in levyrail_auth.
+      - key: LEVYRAIL_AUTH_RUNTIME_ROLE
+        value: levyrail_auth_runtime
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
       - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)

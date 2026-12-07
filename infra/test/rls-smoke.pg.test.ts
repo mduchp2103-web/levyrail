@@ -329,6 +329,38 @@ describe.skipIf(adminUrl === undefined)("rls-smoke (real PostgreSQL, two seeded 
     });
   });
 
+  describe("guard_erasure_hold() (migration 0064, ADR-010 §2.2)", () => {
+    it("erasure_holds carrying it is append-only and checked", async () => {
+      const row = (await smoke()).find((f) => f.check === "append-only erasure_holds");
+      expect(row).toMatchObject({ ok: true, detail: "triggers enabled, no change privilege" });
+    });
+
+    it("with the guard disabled, or a change privilege for the tenant role, it is a finding", async () => {
+      await breaks(
+        "alter table erasure_holds disable trigger erasure_holds_append_only",
+        "alter table erasure_holds enable trigger erasure_holds_append_only",
+        /append-only erasure_holds: .*UPDATE\/DELETE trigger/,
+      );
+      await breaks(
+        "grant update (erased) on erasure_holds to levyrail_app",
+        "revoke update (erased) on erasure_holds from levyrail_app",
+        /append-only erasure_holds: .*the tenant role has UPDATE, DELETE or TRUNCATE/,
+      );
+    });
+
+    it("the same guard on another append-only table is a finding (action_events)", async () => {
+      await breaks(
+        `drop trigger action_events_append_only on action_events;
+         create trigger action_events_append_only before update or delete on action_events
+           for each row execute function guard_erasure_hold()`,
+        `drop trigger action_events_append_only on action_events;
+         create trigger action_events_append_only before update or delete on action_events
+           for each row execute function reject_append_only_change()`,
+        /append-only action_events: no append-only trigger is installed/,
+      );
+    });
+  });
+
   it("a parent-following policy whose parent has no row-level security is not reviewed", async () => {
     await breaks(
       "alter table parties disable row level security",

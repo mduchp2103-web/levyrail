@@ -259,10 +259,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/anomaly/alerts`                        | human   | `actions:read`      | `implemented` | C1 · LEV-019 §4 (§4.6a)              |
 | `GET /v1/anomaly/settings`                      | human   | `actions:read`      | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
-| `POST /v1/policy/preview`                       | session | –                   | `planned`     | C1 · F5 §2, §5 (§4.5a, dashboard)    |
-| `GET /v1/report`                                | session | –                   | `planned`     | C1 · F3 §2, §4 (§4.12, dashboard)    |
-| `GET /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
-| `PUT /v1/wallets/limits`                        | session | –                   | `planned`     | C1 · ADR-009 §2.7 (§4.14, dashboard) |
+| `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
+| `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
+| `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
@@ -362,6 +362,16 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    (docs/lev-013/spec.md §5).
 8. **The mode shapes the receipt.** A delegated action has no workflow and no dispatch attempts; a
    managed one has no customer report and no token; a CMS target means managed.
+   **Erased content (LEV-010, ADR-010 §2.5).** After an org's content was erased, `snapshot.erased_at`
+   is the RFC 3339 UTC time of the erasure (an old receipt has no such key: read it as `null`); then
+   `snapshot.content` is `null` and every `verification.results[].evidence` is `null`, and nothing
+   else is: `snapshot.hash`, `snapshot.schema`, each result's `result` and `checked_at`, the three
+   statuses and the evidence level stay. `evidence` is `null` **exactly** when `erased_at` is set.
+   A client does **not** recompute the hash when `erased_at` is set: there is no content left to
+   hash. A customer's own JSON that looks like a tombstone is content; only `erased_at` says the
+   content was erased. A reason that lived in a deleted event (`policy_unreadable`) is no longer
+   shown. The plan of a generic action that was read from its content (`planned_checks`) stays as
+   recorded: it is empty or the one `http_check`.
 9. **Events** are each by an actor of kind `user`, `agent` or `system`; an event of a `user` names
    the user. A `reason` and a person's `display_name` are text a reader sees as it is stored (no
    control character, no bidirectional override, not blank). A stored value that is not such text
@@ -774,12 +784,13 @@ A document that fails any of this is `422 invalid_policy` on publish. Only the c
   one included; the most restrictive effect wins whatever the order of the rules (`DENY` over
   `REQUIRE_APPROVAL` over `ALLOW`).
 
-### 4.5a `POST /v1/policy/preview` — what a draft would have decided (`planned`)
+### 4.5a `POST /v1/policy/preview` — what a draft would have decided
 
 A person, with a **session** of the dashboard (CSRF as for every write of the dashboard, §6.1), asks what a **draft** policy would have decided
 for the org's own actions of the last 7 or 30 days (docs/debut/f5-sandbox-replay-spec.md §2, §5).
 It is a read: no `Idempotency-Key` (§1.6), nothing written to tenant tables or events, one
-read-only transaction. A key is `403 session_required`.
+read-only transaction. A key is `403 session_required`. It is a `POST`, so it needs the
+`X-CSRF-Token` header even though it writes nothing: missing or wrong is `403 csrf_failed` (§6.1).
 
 Request, closed: `{ "document": PolicyDocument, "period_days": 7 | 30 }`. The document is checked
 exactly as a publish checks it (§4.5), before anything is read: a bad draft is `422 invalid_policy`.
@@ -1043,7 +1054,7 @@ receipt leaves such a host out (§6.6). The `estimate` is the customer's declare
 `missing_field`, `invalid_method`, `invalid_url`, `invalid_summary`, `invalid_hash` or
 `invalid_verification`.
 
-### 4.12 `GET /v1/report` — the month, counted by the database (`planned`)
+### 4.12 `GET /v1/report` — the month, counted by the database
 
 `GET /v1/report?month=YYYY-MM` (a **session** of a person of the org; a key is `403 session_required`)
 returns one calendar month in UTC, counted by the database in **one snapshot**: the page adds
@@ -1055,18 +1066,29 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 - `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
   `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
   `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
-- `cost`: one element per currency, `metered_micros`, `reconciled_micros` (integer strings) and
-  `pending_actions` (a count). **The cost belongs to the month of the action, not of the entry**, so
-  the total matches the rows and the receipts. A figure that is still unknown is a **count**, never
-  the amount `0` (hard rule 7).
+- `cost`: one element per currency, `metered_micros`, `self_reported_micros`, `measured_micros`,
+  `reconciled_micros` (integer strings) and `pending_actions` (a count). **The cost belongs to the
+  month of the action, not of the entry**, so the total matches the rows and the receipts. A figure
+  that is still unknown is a **count**, never the amount `0` (hard rule 7). Where a figure comes from
+  (F3 §2.3; founder 7/12, #278 7485017170 item 6), always `metered = self_reported + measured`:
+  _self-reported_ is metered from what the customer's side said (the agent's result report, or a
+  person who settled an UNKNOWN end at the hold), neither measured nor checked by Levyrail;
+  _measured_ is what Levyrail's model gateway measured (a workflow's generation, carried by its
+  first action). The **checked** figure is `reconciled_micros`, read from a provider's bill.
+- `x402_payments`: what the agent reported it paid by x402 for the month's actions, from their
+  `succeeded` result reports, one element per `network` and `asset` (ordered by both): `amount` (the
+  sum, an integer string in the asset's atomic units, never converted and never added to a cost;
+  ADR-009 §2.2) and `payments` (a count). Version 1 checks no chain (F6 D3): every one is
+  **self-reported**. `[]` when the month has none.
 - `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
 - `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
   (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
   (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
   `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
-"currency" } | null }`, where `amount` is `null` exactly when the state is `pending` or
-  `not_applicable`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
+"currency", "self_reported_micros" } | null }`, where `amount` is `null` exactly when the state is
+  `pending` or `not_applicable`, and `self_reported_micros` is the self-reported part of
+  `amount_micros` (possibly `"0"`). The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
   personal data).
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
@@ -1103,7 +1125,7 @@ never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `nul
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
-### 4.14 x402 payments and wallet limits (`planned`)
+### 4.14 x402 payments and wallet limits (`planned`; the two limit routes are `implemented`)
 
 ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
 asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,
@@ -1121,10 +1143,21 @@ compare only within one asset.
 fields are refused, `422 invalid_payload`): `wallet` (the paying address), `network` (CAIP-2; version 1:
 `eip155:8453` Base, and `eip155:84532` Base Sepolia for tests), `asset` (the token contract; version 1:
 USDC), `pay_to` (the receiving address), `amount` (atomic string, greater than zero), `resource` (the
-`https` URL paid for, which becomes the snapshot's `target`) and an optional `description` (at most
+`https` URL paid for, with or without a query; its origin and path become the snapshot's `target`, and a query is kept only as `resource_query_sha256`, below) and an optional `description` (at most
 200 characters, shown to an approver, never interpreted). Addresses are `0x` and 40 hex digits and
 are lower-cased by the server. A changed amount, recipient or resource is another snapshot and
 another approval (hard rule 4).
+
+**The resource's query** (ADR-009 §2.3a; founder, #278 7485017170). A paid resource often carries
+its parameters in the query, and a query is also where keys and signed tokens travel, so it is
+**accepted and never stored as text**. The stored `resource` and the snapshot's `target.url` are the
+origin and path without the query. When the URL had a query, the payload and the receipt carry
+`resource_query_sha256`: the SHA-256 in lower-case hex (`^[0-9a-f]{64}$`) of the text after the
+first `?`, exactly as sent. Without a query the key is **absent** (a client reads `null` or absent
+the same way). Both are in the snapshot hash, so an approval of `…/report?month=2026-11` is not an
+approval of `…/report?month=2026-12` (hard rule 4). Policy conditions and the wallet's recipient list
+read origin and path only. A fragment, userinfo or a bare `?` is `invalid_resource`. The SDKs and
+the MCP server never write a URL with its query to a log or an error text; they log no request body.
 
 **At propose** (after the policy decided, before any approval) the org's limits for the wallet are
 checked under a row lock, counting what pending proposals hold. A refusal writes nothing: no action,
@@ -1163,7 +1196,7 @@ shown on the receipt (`mismatch`) and raises an anomaly alert (`x402_report_mism
 
 **The receipt** gains one additive field `x402` (§4.9): `null` for every other type, absent on a
 receipt that predates it (a client reads that as `null`). Otherwise: `wallet`, `network`, `asset`,
-`pay_to`, `resource`, `amount` (atomic string), `amount_display` (the same in the asset's decimals,
+`pay_to`, `resource`, optional `resource_query_sha256`, `amount` (atomic string), `amount_display` (the same in the asset's decimals,
 exact, never rounded; made by the server from the closed list) and `asset_symbol`; `limit`: the
 three limits as they were at the hold (`max_per_payment`, `max_per_day`, `max_per_month`, each an
 atomic string or `null` for none) and `left_today`, `left_this_month` after this hold (`null`
@@ -1181,12 +1214,16 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings) and `updated_at`.
+  strings) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
+  `400 validation_failed`; a read needs no CSRF header.
 - `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
   the three limits and `allowed_recipients`; every field required, `null` means no limit of that
   kind): `201` when the wallet had no row, `200` when it replaced one; the body is the `WalletLimit`.
   A recipient listed twice, an address that is not `0x` and 40 hex digits, a network or an asset
-  outside the closed list: `400 validation_failed`. A row is never deleted: a wallet is closed by
+  outside the closed list (an asset is on the list only for its own network): `400
+validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spellings of an address are
+  one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
+  `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
 
 ## 5. Still open
@@ -1389,13 +1426,13 @@ is `422 credential_can_write`). A body over 8 KiB is `400 validation_failed` (41
 
 Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes):
 
-| Code                   | Status | Retryable | Meaning                                                                                   |
-| ---------------------- | ------ | --------- | ----------------------------------------------------------------------------------------- |
-| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored.          |
-| `credential_refused`   | 422    | no        | The provider answered 401 or 403 to the check. Nothing is stored.                         |
-| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                     |
-| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.    |
-| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds). |
+| Code                   | Status | Retryable | Meaning                                                                                                                                                             |
+| ---------------------- | ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored.                                                                                    |
+| `credential_refused`   | 422    | no        | The provider refused the key (a 4xx other than 429) or its answer does not show the read Levyrail needs (Shopify: `read_orders`; Notion: a bot). Nothing is stored. |
+| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                                                                                               |
+| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.                                                                              |
+| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds).                                                                           |
 
 ### 6.7 Problem codes of ADR-005
 

@@ -133,7 +133,8 @@ describe("x402.payment adapter (ADR-009 §2.3, spec §7.1)", () => {
       [payload({ amount: "1.5" }), "invalid_amount"],
       [payload({ amount: (2n ** 256n).toString() }), "invalid_amount"],
       [payload({ resource: "http://api.example.com/x" }), "invalid_resource"],
-      [payload({ resource: "https://api.example.com/x?key=1" }), "invalid_resource"],
+      // A query is accepted since ADR-009 §2.3a (kept as a hash); a bare "?" is still refused.
+      [payload({ resource: "https://api.example.com/x?" }), "invalid_resource"],
       [payload({ resource: "https://user:pw@api.example.com/x" }), "invalid_resource"],
       [payload({ resource: "https://api.example.com/x#f" }), "invalid_resource"],
       [payload({ description: "" }), "invalid_description"],

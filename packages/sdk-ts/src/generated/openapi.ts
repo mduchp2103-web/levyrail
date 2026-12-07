@@ -1076,6 +1076,8 @@ export interface components {
             cost: {
                 currency: string;
                 metered_micros: string;
+                self_reported_micros: string;
+                measured_micros: string;
                 reconciled_micros: string;
                 pending_actions: number;
             }[];
@@ -1096,6 +1098,12 @@ export interface components {
                 blocked: boolean;
                 blocked_reason: string | null;
             } | null;
+            x402_payments: {
+                network: string;
+                asset: string;
+                amount: string;
+                payments: number;
+            }[];
             rows: {
                 /** Format: uuid */
                 action_id: string;
@@ -1116,6 +1124,7 @@ export interface components {
                     amount: {
                         amount_micros: string;
                         currency: string;
+                        self_reported_micros: string;
                     } | null;
                 };
             }[];
@@ -1241,6 +1250,7 @@ export interface components {
                 schema: string;
                 hash: string;
                 content: unknown;
+                erased_at?: string | null;
             };
             policy: {
                 version: null;
@@ -1421,6 +1431,15 @@ export interface components {
                         matched_by: ("reported" | "search") | null;
                         error: ("no_credential" | "provider_unavailable" | "read_failed" | "account_mismatch" | "invalid_plan" | "list_truncated" | "read_truncated" | "page_not_found" | "pending" | "ambiguous" | "no_match" | "reported_not_in_payment" | "reported_not_in_channel" | "same_second_as_token" | "unrecognised") | null;
                     };
+                } | {
+                    /** Format: uuid */
+                    result_id: string;
+                    check: string;
+                    /** @enum {string} */
+                    result: "pass" | "fail" | "unknown";
+                    /** Format: date-time */
+                    checked_at: string;
+                    evidence: null;
                 } | {
                     /** Format: uuid */
                     result_id: string;
@@ -1769,6 +1788,7 @@ export interface components {
             asset: string;
             pay_to: string;
             resource: string;
+            resource_query_sha256?: string | null;
             amount: string;
             amount_display: string;
             asset_symbol: string;

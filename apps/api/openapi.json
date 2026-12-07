@@ -2820,7 +2820,7 @@
       "post": {
         "operationId": "previewPolicy",
         "summary": "What a draft policy would have decided for the org's recent actions; writes nothing (session; spec §4.5a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3044,7 +3044,7 @@
       "get": {
         "operationId": "getMonthlyReport",
         "summary": "The counts, the cost per currency and the rows of one calendar month, counted by the database in one snapshot (spec §4.9)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3227,7 +3227,7 @@
       "get": {
         "operationId": "listWalletLimits",
         "summary": "The org's x402 wallets: their limits and what is held and spent today and this month (session; spec §4.14)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3397,7 +3397,7 @@
       "put": {
         "operationId": "setWalletLimit",
         "summary": "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -9360,6 +9360,14 @@
                   "type": "string",
                   "pattern": "^(0|[1-9][0-9]*)$"
                 },
+                "self_reported_micros": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
+                "measured_micros": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)$"
+                },
                 "reconciled_micros": {
                   "type": "string",
                   "pattern": "^(0|[1-9][0-9]*)$"
@@ -9370,7 +9378,14 @@
                   "maximum": 9007199254740991
                 }
               },
-              "required": ["currency", "metered_micros", "reconciled_micros", "pending_actions"]
+              "required": [
+                "currency",
+                "metered_micros",
+                "self_reported_micros",
+                "measured_micros",
+                "reconciled_micros",
+                "pending_actions"
+              ]
             }
           },
           "budget": {
@@ -9442,6 +9457,33 @@
                 "type": "null"
               }
             ]
+          },
+          "x402_payments": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "network": {
+                  "type": "string",
+                  "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$"
+                },
+                "asset": {
+                  "type": "string",
+                  "pattern": "^0x[0-9a-f]{40}$"
+                },
+                "amount": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]{0,89})$"
+                },
+                "payments": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["network", "asset", "amount", "payments"]
+            }
           },
           "rows": {
             "maxItems": 500,
@@ -9539,9 +9581,13 @@
                             "currency": {
                               "type": "string",
                               "pattern": "^[A-Z]{3}$"
+                            },
+                            "self_reported_micros": {
+                              "type": "string",
+                              "pattern": "^(0|[1-9][0-9]*)$"
                             }
                           },
-                          "required": ["amount_micros", "currency"]
+                          "required": ["amount_micros", "currency", "self_reported_micros"]
                         },
                         {
                           "type": "null"
@@ -9571,7 +9617,16 @@
             "type": "boolean"
           }
         },
-        "required": ["month", "generated_at", "totals", "cost", "budget", "rows", "more"]
+        "required": [
+          "month",
+          "generated_at",
+          "totals",
+          "cost",
+          "budget",
+          "x402_payments",
+          "rows",
+          "more"
+        ]
       },
       "KillSwitchRecord": {
         "type": "object",
@@ -10069,7 +10124,19 @@
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$"
               },
-              "content": {}
+              "content": {},
+              "erased_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
             },
             "required": ["schema", "hash", "content"]
           },
@@ -11097,6 +11164,33 @@
                             "matched_by",
                             "error"
                           ]
+                        }
+                      },
+                      "required": ["result_id", "check", "result", "checked_at", "evidence"]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "result_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "check": {
+                          "type": "string",
+                          "x-levyrail-open-set": true
+                        },
+                        "result": {
+                          "type": "string",
+                          "enum": ["pass", "fail", "unknown"]
+                        },
+                        "checked_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "evidence": {
+                          "type": "null"
                         }
                       },
                       "required": ["result_id", "check", "result", "checked_at", "evidence"]
@@ -12661,6 +12755,17 @@
             "type": "string",
             "maxLength": 2048,
             "pattern": "^https:\\/\\/"
+          },
+          "resource_query_sha256": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "amount": {
             "type": "string",

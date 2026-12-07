@@ -64,12 +64,37 @@ Payload schema `levyrail.x402_payment.v1`, exactly the fields of the spec §2, v
   other form; refuses a `network` or `asset` outside the closed list (version 1:
   `eip155:8453` with USDC, and `eip155:84532` with its test USDC);
 - canonicalises `resource` with the rules of `http.request` (https only) and sets the snapshot's
-  `target` to it, so `action_type` and `target.hosts` policy conditions work unchanged;
+  `target` to it, so `action_type` and `target.hosts` policy conditions work unchanged (the query
+  string: §2.3a);
 - declares `execution_mode: delegated` only (a managed proposal of this type is refused), no
   `planned_checks` in version 1, and evidence level `self_reported`.
 
 The type is registered in the API registry like the connector types. It is available only in
 `delegated` mode, so the worker never dispatches it.
+
+### 2.3a The resource's query string (founder, 7/12/2026, issue #278)
+
+Many paid resources carry their parameters in the query (`/v1/report?month=2026-11`), and a query
+is also where API keys and signed tokens travel (issue #298). The founder decided: the resource is
+stored and matched by **origin and path**; a query is kept **only as a hash**, never as text.
+
+- The agent sends the URL it will pay for, with or without a query. Userinfo, a fragment, a bare
+  `?` and anything `http.request` would refuse in the part before the `?` stay `invalid_resource`.
+  The query is at most what fits the 2 048 characters of the whole URL and holds no character the
+  URL parser would repair (space, control, backslash, `#`).
+- The stored payload's `resource`, and the snapshot's `target.url`, are the canonical origin and
+  path **without** the query. When the URL had a query, the payload also has
+  `resource_query_sha256`: the SHA-256, in lower-case hex, of the query's characters exactly as
+  sent (the text after the first `?`, UTF-8). Without a query the key is absent, not `null`.
+- Both are in the snapshot hash, so hard rule 4 holds for the whole URL: an approval of
+  `…/report?month=2026-11` is not an approval of `…/report?month=2026-12`. Policy conditions and
+  the wallet's recipient list read origin and path only.
+- The query text is not stored anywhere by this path: not in the snapshot, an event, the
+  idempotency record (a hash of the prepared payload) or a log line. An approver sees origin and
+  path and, when there was a query, that there was one ("with parameters"), not its content.
+- The receipt's `x402.resource` is origin and path. An additive `resource_query_sha256`
+  (`string | null`) on that block is C3's contract to add; until then the receipt omits it.
+- An agent that wants to check what was approved hashes its own query and compares.
 
 ### 2.4 Tables (one migration, C1)
 
@@ -117,9 +142,14 @@ lowered the limit, removed its recipient or closed the wallet. So `wallet_rechec
 inside the transaction of **the approval decision** and of **the token issue**, under the same
 `FOR UPDATE` lock on the limit row, against the **current** row:
 
-- `pay_to` is no longer allowed, or `amount > max_per_payment`, or every limit of the row is zero
-  → the step is refused, the action becomes `INVALIDATED` with the closed reason
-  `wallet_limit_changed`, and the hold gets `RELEASED`, all in that transaction.
+- `pay_to` is no longer allowed, or `amount > max_per_payment`, or **any** limit of the row is zero
+  (a zero limit of any kind means the wallet may pay nothing; amended 7/12 from "every limit")
+  → the action becomes `INVALIDATED` with the closed reason `wallet_limit_changed`, and both holds
+  are released, in that transaction. An approval is still recorded as given and the action is
+  invalidated right after it; a token request is refused (`409 action_not_executable`, detail
+  `wallet_limit_changed`) and the invalidation is committed.
+- A trigger on `execution_tokens` is the last net: no token row is written for an `x402.payment`
+  whose re-check does not pass, or that has no live hold (`wallet_hold_missing`).
 - The day and month totals are not compared again: this amount is already counted in them.
 
 Stated limit: once a token is issued the agent may pay; a limit lowered after that moment cannot
@@ -128,8 +158,11 @@ recall it. The kill switch does not either, for the same reason. Token lifetimes
 
 ### 2.5 When a hold ends
 
-One function, `wallet_settle(action_id, outcome)`, called in the same transaction by each path that
-ends the action; it does nothing for an action without a `wallet_spend` row.
+One function, `wallet_settle()`, a trigger on the action's events: it runs in the transaction of
+each step that changes the action's state and reads the outcome from that state, so no path can
+leave a hold behind and no caller can end one early (amended 7/12 with the migration: it was
+`wallet_settle(action_id, outcome)` called by each path). It does nothing for an action without a
+`wallet_spend` row.
 
 | The action…                                                   | Event                |
 | ------------------------------------------------------------- | -------------------- |
@@ -220,7 +253,8 @@ two how much is held by pending proposals).
    checks on all three tables.
 3. Rule 3: hold, release and spend are written in the transaction of the step that causes them;
    all history is append-only.
-4. Rule 4: amount, recipient, asset, wallet and resource are in the snapshot hash.
+4. Rule 4: amount, recipient, asset, wallet and resource (origin, path and the hash of the query,
+   §2.3a) are in the snapshot hash.
 5. Rule 5: unknown stays held; nothing is resent (Levyrail sends nothing at all).
 6. Rule 6: `self_reported` only; never `VERIFIED`.
 7. Rule 7: the cost block is untouched.

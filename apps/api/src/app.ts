@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
+import { registerE2eClientAddressRoute } from "./auth/e2e-client-address.js";
 import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
 import { registerMagicLinkVerify } from "./auth/magic-link-verify.js";
@@ -20,6 +21,9 @@ import { registerPolicyRoutes } from "./routes/policy.js";
 import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { registerConnectorRoutes } from "./routes/connectors.js";
+import { registerWalletRoutes } from "./routes/wallets.js";
+import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
+import { registerReportRoutes } from "./routes/report.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
 /** The Levyrail HTTP API v1. Every error is `application/problem+json` (RFC 9457). */
@@ -132,6 +136,16 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     }
   }
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
+  // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
+  if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)
+    registerE2eClientAddressRoute(app, {
+      secret: deps.e2eOutbox.secret,
+      ipHashKey: deps.rateLimit.ipHashKey,
+      trustedProxyHops: deps.rateLimit.trustedProxyHops ?? 0,
+      ...(deps.rateLimit.socketAddress === undefined
+        ? {}
+        : { socketAddress: deps.rateLimit.socketAddress }),
+    });
   registerActionWriteRoutes(app, deps);
   registerActionReadRoutes(app, deps);
   registerExecutionTokenRoute(app, deps);
@@ -143,6 +157,9 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerKillSwitchRoutes(app, deps);
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
+  registerWalletRoutes(app, deps);
+  registerPolicyPreviewRoutes(app, deps);
+  registerReportRoutes(app, deps);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
   if (deps.session !== undefined)
     registerApiKeyRoutes(app as unknown as Hono, {
