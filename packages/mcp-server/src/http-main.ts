@@ -6,17 +6,20 @@ import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { ConfigError } from "./config.js";
 import { createHttpHandler, loadHttpConfig, type HttpConfig } from "./http.js";
+import { loadRateConfig, type RateConfig } from "./rate-limit.js";
 
 let config: HttpConfig;
+let rate: RateConfig;
 try {
   config = loadHttpConfig(process.env);
+  rate = loadRateConfig(process.env);
 } catch (e) {
   process.stderr.write(
     `levyrail-mcp-http: ${e instanceof ConfigError ? e.message : "invalid configuration"}\n`,
   );
   process.exit(2);
 }
-const handle = createHttpHandler(config);
+const handle = createHttpHandler(config, { rate });
 
 const server = createServer((incoming, outgoing) => {
   // The whole listener is inside the try: nothing a client sends can throw out of it. Only the
@@ -31,7 +34,7 @@ const server = createServer((incoming, outgoing) => {
         ),
         ...(hasBody ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: "half" } : {}),
       });
-      const response = await handle(request);
+      const response = await handle(request, { remoteAddress: incoming.socket.remoteAddress });
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       outgoing.end(Buffer.from(await response.arrayBuffer()));
     } catch {
