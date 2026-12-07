@@ -178,11 +178,24 @@ describePg("monthly report: the cost of managed actions (F3 §4, real Postgres)"
       [bare.id, { state: "not_applicable" }],
       [held.id, { state: "pending" }],
       [released.id, { state: "not_applicable" }],
-      [metered.id, { state: "metered", amountMicros: 8_334n, currency: "USD" }],
-      [reconciled.id, { state: "reconciled", amountMicros: 8_400n, currency: "USD" }],
+      [
+        metered.id,
+        { state: "metered", amountMicros: 8_334n, selfReportedMicros: 0n, currency: "USD" },
+      ],
+      [
+        reconciled.id,
+        { state: "reconciled", amountMicros: 8_400n, selfReportedMicros: 0n, currency: "USD" },
+      ],
     ]);
     expect(out.cost).toEqual([
-      { currency: "USD", meteredMicros: 8_334n, reconciledMicros: 8_400n, pendingActions: 1 },
+      {
+        currency: "USD",
+        meteredMicros: 8_334n,
+        selfReportedMicros: 0n,
+        measuredMicros: 8_334n,
+        reconciledMicros: 8_400n,
+        pendingActions: 1,
+      },
     ]);
     expect(out.totals.proposed).toBe(6);
     // A managed target is the site's host, never its path.
@@ -192,7 +205,14 @@ describePg("monthly report: the cost of managed actions (F3 §4, real Postgres)"
     const forB = await read(b);
     expect(forB.rows.map((r) => [r.actionId, r.cost.state])).toEqual([[other.id, "metered"]]);
     expect(forB.cost).toEqual([
-      { currency: "USD", meteredMicros: 8_334n, reconciledMicros: 0n, pendingActions: 0 },
+      {
+        currency: "USD",
+        meteredMicros: 8_334n,
+        selfReportedMicros: 0n,
+        measuredMicros: 8_334n,
+        reconciledMicros: 0n,
+        pendingActions: 0,
+      },
     ]);
   });
 

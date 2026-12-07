@@ -18,6 +18,12 @@ import type { Db } from "../db.js";
  *   Any `METERED` among them: `metered`; else `reconciled`. The amount is the exact sum, rounded
  *   **up** to the micro-unit.
  * - The cost belongs to the month of the action, whenever the entry was written.
+ *
+ * Where a figure comes from (F3 §2.3; founder 7/12, #278 7485017170 item 6): the entries of an
+ * operation metered from what the customer's side said — the agent's result report
+ * (`self_reported`) or a person who settled an UNKNOWN at the hold (`operator_charged_at_cap`) —
+ * are **self-reported**: Levyrail neither measured nor checked them. Every other metered figure
+ * was measured by Levyrail's gateway. A reconciled figure was read from a provider's bill.
  */
 export type ReportCostState = "pending" | "metered" | "reconciled" | "not_applicable";
 
@@ -40,8 +46,19 @@ export interface MonthlyReportRow {
     | {
         readonly state: "metered" | "reconciled";
         readonly amountMicros: bigint;
+        /** The part of `amountMicros` that is self-reported; 0 when none is. */
+        readonly selfReportedMicros: bigint;
         readonly currency: string;
       };
+}
+
+/** What the agent reported it paid by x402, per network and asset, in atomic units. */
+export interface MonthlyReportX402 {
+  readonly network: string;
+  readonly asset: string;
+  readonly amount: bigint;
+  /** How many `succeeded` reports carried a payment. */
+  readonly payments: number;
 }
 
 export interface MonthlyReport {
@@ -66,11 +83,19 @@ export interface MonthlyReport {
   readonly cost: readonly {
     readonly currency: string;
     readonly meteredMicros: bigint;
+    /** `meteredMicros` = `selfReportedMicros` + `measuredMicros`, exactly. */
+    readonly selfReportedMicros: bigint;
+    readonly measuredMicros: bigint;
     readonly reconciledMicros: bigint;
     readonly pendingActions: number;
   }[];
   /** The current month only, and only when the org has exactly one budget. */
   readonly budget: BudgetReading | null;
+  /**
+   * The x402 payments of the month's actions as their `succeeded` reports state them, ordered by
+   * network and asset. Version 1 checks no chain (F6 D3): every one of them is self-reported.
+   */
+  readonly x402Payments: readonly MonthlyReportX402[];
   readonly rows: readonly MonthlyReportRow[];
   readonly more: boolean;
 }
@@ -94,7 +119,12 @@ const costed = (m0: string, m1: string) => sql`
     SELECT a.id AS action_id, o.id AS op_id, o.cost_status,
            coalesce(o.currency, pv.currency) AS currency,
            CASE o.cost_status WHEN 'METERED' THEN 'metered' WHEN 'RECONCILED' THEN 'reconciled'
-                              WHEN 'RELEASED' THEN 'adjustment' END AS entry_kind
+                              WHEN 'RELEASED' THEN 'adjustment' END AS entry_kind,
+           (o.cost_status = 'METERED' AND EXISTS (
+             SELECT 1 FROM cost_events ev
+              WHERE ev.operation_id = o.id AND ev.to_status = 'METERED'
+                AND ev.reason IN ('self_reported', 'operator_charged_at_cap')
+           )) AS self_reported
       FROM a
       JOIN model_operations o
         ON (o.kind = 'action' AND o.action_id = a.id)
@@ -116,20 +146,35 @@ const costed = (m0: string, m1: string) => sql`
       FROM known GROUP BY action_id
   ),
   amounts AS (
-    SELECT k.action_id, ce.amount_den AS den, sum(ce.amount_num) AS num
+    SELECT k.action_id, k.self_reported, ce.amount_den AS den, sum(ce.amount_num) AS num
       FROM known k JOIN cost_entries ce ON ce.operation_id = k.op_id AND ce.kind = k.entry_kind
-     GROUP BY k.action_id, ce.amount_den
+     GROUP BY k.action_id, k.self_reported, ce.amount_den
   )`;
+
+/** `[den, num]` parts of the `amounts` rows that pass `filter`, as JSON (NULL-safe: `[]`). */
+const partsOf = (filter: ReturnType<typeof sql>) => sql`
+  coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
+              FROM (SELECT am.den, sum(am.num) AS num FROM amounts am
+                     WHERE ${filter} GROUP BY am.den) z), '[]'::json)`;
 
 type Parts = readonly (readonly [string, string])[];
 /** The exact sum of `[den, num]` parts, rounded up to the micro-unit. Never negative. */
 function micros(parts: Parts): bigint {
+  return roundToScale(exact(parts), 0, "up").num;
+}
+/** A self-reported figure is whole micro-units (the report and the hold are): anything else is a bug. */
+function wholeMicros(parts: Parts): bigint {
+  const total = exact(parts);
+  if (total.den !== 1n) throw new Error("a self-reported cost is not whole micro-units");
+  return total.num;
+}
+function exact(parts: Parts): Rational {
   const total: Rational = parts.reduce(
     (s, [den, num]) => add(s, rational(BigInt(num), BigInt(den))),
     ZERO,
   );
   if (total.num < 0n) throw new Error("a negative cost cannot be shown on a report");
-  return roundToScale(total, 0, "up").num;
+  return total;
 }
 function host(url: string | null): string | null {
   if (url === null) return null;
@@ -183,27 +228,44 @@ export async function readMonthlyReport(
     state: string;
     actions: number;
     parts: Parts;
+    self_parts: Parts;
     currencies: number | string;
   }>(
     await tx.execute(sql`
       WITH ${costed(m0, m1)}
       SELECT st.currency, st.state, count(*)::int AS actions,
-             coalesce((SELECT json_agg(json_build_array(z.den::text, z.num::text))
-                         FROM (SELECT am.den, sum(am.num) AS num
-                                 FROM amounts am JOIN st s2 ON s2.action_id = am.action_id
-                                WHERE s2.currency = st.currency AND s2.state = st.state
-                                GROUP BY am.den) z), '[]'::json) AS parts,
+             ${partsOf(sql`EXISTS (SELECT 1 FROM st s2 WHERE s2.action_id = am.action_id
+                                     AND s2.currency = st.currency AND s2.state = st.state)`)} AS parts,
+             ${partsOf(sql`am.self_reported AND EXISTS (SELECT 1 FROM st s2 WHERE s2.action_id = am.action_id
+                                     AND s2.currency = st.currency AND s2.state = st.state)`)} AS self_parts,
              max(st.currencies) AS currencies
         FROM st WHERE st.state <> 'not_applicable'
        GROUP BY st.currency, st.state ORDER BY st.currency`),
   );
-  const byCurrency = new Map<string, { metered: bigint; reconciled: bigint; pending: number }>();
+  interface Sum {
+    metered: bigint;
+    selfReported: bigint;
+    reconciled: bigint;
+    pending: number;
+  }
+  const byCurrency = new Map<string, Sum>();
   for (const r of money) {
     if (Number(r.currencies) > 1) throw new Error("an action has costs in two currencies");
-    const c = byCurrency.get(r.currency) ?? { metered: 0n, reconciled: 0n, pending: 0 };
+    const c = byCurrency.get(r.currency) ?? {
+      metered: 0n,
+      selfReported: 0n,
+      reconciled: 0n,
+      pending: 0,
+    };
     if (r.state === "pending") c.pending = r.actions;
-    else if (r.state === "metered") c.metered = micros(r.parts);
-    else c.reconciled = micros(r.parts);
+    else if (r.state === "metered") {
+      c.metered = micros(r.parts);
+      c.selfReported = wholeMicros(r.self_parts);
+    } else {
+      c.reconciled = micros(r.parts);
+      // A reconciled action has no metered operation, so nothing of it is self-reported.
+      if (wholeMicros(r.self_parts) !== 0n) throw new Error("a reconciled cost is self-reported");
+    }
     byCurrency.set(r.currency, c);
   }
 
@@ -225,6 +287,7 @@ export async function readMonthlyReport(
     currency: string | null;
     currencies: number | string | null;
     parts: Parts;
+    self_parts: Parts;
   }
   const raw = rowsOf<Raw>(
     await tx.execute(sql`
@@ -240,8 +303,8 @@ export async function readMonthlyReport(
                       WHERE e.action_id = a.id AND e.axis = 'execution' AND e.from_status = 'UNKNOWN'
                         AND e.source = 'operator' AND e.actor_kind = 'user') AS settled,
              st.state, st.currency, st.currencies,
-             coalesce((SELECT json_agg(json_build_array(am.den::text, am.num::text))
-                         FROM amounts am WHERE am.action_id = a.id), '[]'::json) AS parts
+             ${partsOf(sql`am.action_id = a.id`)} AS parts,
+             ${partsOf(sql`am.action_id = a.id AND am.self_reported`)} AS self_parts
         FROM a LEFT JOIN st ON st.action_id = a.id
        ORDER BY a.created_at DESC, a.id DESC
        LIMIT ${input.limit + 1}`),
@@ -253,7 +316,12 @@ export async function readMonthlyReport(
     else {
       if (r.currency === null || Number(r.currencies) > 1)
         throw new Error("an action's cost has no single currency");
-      cost = { state, amountMicros: micros(r.parts), currency: r.currency };
+      cost = {
+        state,
+        amountMicros: micros(r.parts),
+        selfReportedMicros: wholeMicros(r.self_parts),
+        currency: r.currency,
+      };
     }
     const outcome = (["SUCCEEDED", "FAILED", "UNKNOWN"] as const).find(
       (s) => s === r.execution_status,
@@ -280,6 +348,20 @@ export async function readMonthlyReport(
       cost,
     };
   });
+
+  // What the agent reported it paid (x402_reports, RLS: the org's own), summed in the database:
+  // an amount is up to 2^256, never a JS number (hard rule 1).
+  const x402 = rowsOf<{ network: string; asset: string; amount: string; payments: number }>(
+    await tx.execute(sql`
+      SELECT xr.network, xr.asset, sum(xr.amount)::text AS amount, count(*)::int AS payments
+        FROM x402_reports xr
+        JOIN execution_reports er ON er.id = xr.report_id
+        JOIN actions x ON x.id = xr.action_id
+       WHERE x.org_id = nullif(current_setting('app.org_id', true), '')::uuid
+         AND x.created_at >= ${m0}::timestamptz AND x.created_at < ${m1}::timestamptz
+         AND er.outcome = 'succeeded'
+       GROUP BY xr.network, xr.asset ORDER BY xr.network, xr.asset`),
+  );
 
   let budget: BudgetReading | null = null;
   if (t.current === true) {
@@ -308,10 +390,18 @@ export async function readMonthlyReport(
     cost: [...byCurrency.entries()].map(([currency, c]) => ({
       currency,
       meteredMicros: c.metered,
+      selfReportedMicros: c.selfReported,
+      measuredMicros: c.metered - c.selfReported,
       reconciledMicros: c.reconciled,
       pendingActions: c.pending,
     })),
     budget,
+    x402Payments: x402.map((x) => ({
+      network: x.network,
+      asset: x.asset,
+      amount: BigInt(x.amount),
+      payments: x.payments,
+    })),
     rows,
     more: raw.length > input.limit,
   };
