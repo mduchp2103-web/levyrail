@@ -11,10 +11,7 @@
         },
         "execution_mode": {
           "type": "string",
-          "enum": [
-            "managed",
-            "delegated"
-          ]
+          "enum": ["managed", "delegated"]
         },
         "payload": {
           "type": "object",
@@ -34,10 +31,7 @@
               "pattern": "^[A-Z]{3}$"
             }
           },
-          "required": [
-            "amount_micros",
-            "currency"
-          ],
+          "required": ["amount_micros", "currency"],
           "additionalProperties": false,
           "description": "What the action is expected to cost."
         },
@@ -51,12 +45,7 @@
           "pattern": "^[\\x20-\\x7E]{1,255}$"
         }
       },
-      "required": [
-        "type",
-        "payload",
-        "estimate",
-        "expires_at"
-      ],
+      "required": ["type", "payload", "estimate", "expires_at"],
       "additionalProperties": false
     }
   },
@@ -87,9 +76,7 @@
           "description": "The action_id propose_action returned."
         }
       },
-      "required": [
-        "action_id"
-      ],
+      "required": ["action_id"],
       "additionalProperties": false
     }
   }
