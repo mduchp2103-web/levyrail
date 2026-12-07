@@ -1,4 +1,5 @@
 import { type Json, jcsSha256 } from "@levyrail/contracts";
+import { VatFacts } from "@levyrail/contracts/api";
 import { canonicalPayload, canonicalValue } from "./payload.js";
 
 export const ACTION_SNAPSHOT_SCHEMA = "levyrail.action.v1";
@@ -34,6 +35,8 @@ export interface ActionSnapshotInput {
   readonly estimate: Estimate;
   /** RFC 3339, as stored. */
   readonly expires_at: string;
+  /** `levyrail.vat_facts.v1` (ADR-012 §2.1), delegated only. Absent: the snapshot has no such key. */
+  readonly vat?: VatFacts | undefined;
 }
 
 /** What an approver approves for a generic action (ADR-006 §2.8). `client_id` = `org_id`. */
@@ -49,6 +52,8 @@ export interface ActionSnapshot {
   readonly target: ActionTarget | null;
   readonly estimate: Estimate;
   readonly expires_at: string;
+  /** Present only when the proposal stated VAT facts: never null (ADR-012 §2.1). */
+  readonly vat?: VatFacts;
 }
 
 export const SNAPSHOT_ERROR_CODES = [
@@ -111,6 +116,17 @@ const str = (value: string, field: string): string => {
 };
 
 /**
+ * The VAT facts of a proposal, checked against the closed contract and returned with exactly
+ * its own fields; `undefined` when none were given. A managed action carries none (ADR-012 §2.1).
+ */
+export function checkedVatFacts(vat: unknown, mode: ExecutionMode): VatFacts | undefined {
+  if (vat === undefined) return undefined;
+  const parsed = VatFacts.safeParse(vat);
+  if (mode !== "delegated" || !parsed.success) throw new SnapshotError("invalid_field", "vat");
+  return parsed.data;
+}
+
+/**
  * Builds the `levyrail.action.v1` snapshot and its hash: SHA-256 of the RFC 8785 form, lowercase
  * hex. The payload is canonicalised here again, so the hash never depends on the caller having
  * done it. A delegated action carries a known estimate (ADR-007 §2.6).
@@ -148,7 +164,10 @@ export function actionSnapshot(input: ActionSnapshotInput): {
     estimate,
     expires_at: str(input.expires_at, "expires_at"),
   };
-  return { snapshot, hash: jcsSha256(snapshot) };
+  // The key exists only with facts: every snapshot without them hashes as it always did.
+  const vat = checkedVatFacts(input.vat, input.execution_mode);
+  const withVat: ActionSnapshot = vat === undefined ? snapshot : { ...snapshot, vat };
+  return { snapshot: withVat, hash: jcsSha256(withVat) };
 }
 
 /**
@@ -160,11 +179,14 @@ export function proposeFingerprint(input: {
   readonly execution_mode: ExecutionMode;
   readonly payload: unknown;
   readonly estimate: unknown;
+  /** The VAT facts as sent; part of the fingerprint only when given (ADR-012 §2.1). */
+  readonly vat?: unknown;
 }): string {
   return jcsSha256({
     type: input.type,
     execution_mode: input.execution_mode,
     payload: canonicalPayload(input.payload),
     estimate: canonicalValue(input.estimate, "$.estimate"),
+    ...(input.vat === undefined ? {} : { vat: canonicalValue(input.vat, "$.vat") }),
   });
 }

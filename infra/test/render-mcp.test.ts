@@ -49,6 +49,12 @@ describe("levyrail-mcp in render.yaml", () => {
     expect(mcp?.dockerCommand).toBeUndefined();
   });
 
+  it("gives an open request time to finish when the service is replaced", () => {
+    expect((mcp as { maxShutdownDelaySeconds?: number } | undefined)?.maxShutdownDelaySeconds).toBe(
+      30,
+    );
+  });
+
   it("is health-checked on the path the process answers without a key", () => {
     expect(mcp?.healthCheckPath).toBe(HEALTH_PATH);
   });
