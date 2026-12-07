@@ -21,6 +21,17 @@ export const bigNumeric = customType<{ data: bigint; driverData: string }>({
   fromDriver: (value) => numericToBigint(value),
 });
 
+/**
+ * An amount of a token in its atomic unit (ADR-009 §2.2): `numeric(78,0)` <-> TS `bigint`, always
+ * via strings. NOT money in the sense of hard rule 1: never a cost and never through
+ * `packages/money`. Pair with a `>= 0` check.
+ */
+export const atomicNumeric = customType<{ data: bigint; driverData: string }>({
+  dataType: () => "numeric(78,0)",
+  toDriver: (value) => value.toString(),
+  fromDriver: (value) => numericToBigint(value),
+});
+
 export const pk = () => uuid("id").primaryKey().$defaultFn(uuidv7);
 
 export const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });

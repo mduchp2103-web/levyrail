@@ -15,7 +15,9 @@ export function renderTelegram(m: ApprovalMessage): TelegramMessage {
   const lines = [`<b>${html(m.title)}</b>`];
   for (const f of m.fields)
     lines.push(`${html(f.label)}: ${f.code ? `<code>${html(f.value)}</code>` : html(f.value)}`);
-  if (m.summary !== null) lines.push("", `The agent's own words: <i>${html(m.summary)}</i>`);
+  // the agent's words go in a code span: Telegram makes a link of a bare URL, a domain, an address
+  // or a @name anywhere else, and never inside code
+  if (m.summary !== null) lines.push("", `The agent's own words: <code>${html(m.summary)}</code>`);
   if (m.ended !== null) lines.push("", html(ENDED_TEXT[m.ended]));
   else if (!m.buttons)
     lines.push("", "This action must be read in the dashboard: no buttons here.");
