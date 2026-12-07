@@ -142,6 +142,9 @@ All errors are `application/problem+json` with a stable `code`; see
 ## Where to go next
 
 - The full list of routes and their status: [spec §2](../api-spec-v1.md).
+- Connecting a read-only key so receipts can be verified: [connectors](connectors.md).
+- Paying with x402 under a wallet limit ([x402](x402.md), planned) and VAT information on a receipt
+  ([vat](vat.md), planned).
 - Policies (what is allowed without a person) and the kill switch: spec §4.5 and §4.6.
 - SDKs for TypeScript and Python, an MCP server and an n8n node follow the freeze; they wrap
   exactly the calls on this page, including its retry rule.
