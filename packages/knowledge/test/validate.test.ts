@@ -107,6 +107,23 @@ describe("official entries with a path (founder, 7 Dec 2026, www.gov.cy/mof/ onl
     expect(onOfficial(url("https://www.gov.cy/other/../mof/x"), entry)).toBe(true);
   });
 
+  it("an encoded slash, backslash or dot in the path is refused: a server may decode it before it resolves the path", () => {
+    for (const u of [
+      "https://www.gov.cy/mof/..%2fhealth",
+      "https://www.gov.cy/mof/%2e%2e%2fhealth",
+      "https://www.gov.cy/mof/%2E%2E/health",
+      "https://www.gov.cy/mof/a%5c..%5chealth",
+    ])
+      expect(onOfficial(url(u), entry), u).toBe(false);
+  });
+
+  it("only the default port, no userinfo trick, no trailing-dot host", () => {
+    expect(onOfficial(url("https://www.gov.cy:8443/mof/x"), entry)).toBe(false);
+    expect(onOfficial(url("https://www.gov.cy@evil.com/mof/x"), entry)).toBe(false);
+    expect(onOfficial(url("https://www.gov.cy./mof/x"), entry)).toBe(false);
+    expect(onOfficial(url("https://WWW.GOV.CY/mof/x"), entry)).toBe(true);
+  });
+
   it("a plain entry still opens the whole domain and its subdomains, any path", () => {
     expect(onOfficial(url("https://www.podatki.gov.pl/a/b"), "gov.pl")).toBe(true);
     expect(onOfficial(url("https://evilgov.pl/"), "gov.pl")).toBe(false);
@@ -138,6 +155,7 @@ describe("the shape of an official entry", () => {
     "www.gov.cy/mof/./x",
     "www.gov.cy//mof/",
     "www.gov.cy/mof?x=1",
+    "gov.pl/",
     "www.gov.cy/Mof/",
     "/mof/",
   ])("refuses %s", (entry) => {

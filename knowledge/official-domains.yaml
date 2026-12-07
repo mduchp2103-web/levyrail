@@ -1,5 +1,5 @@
 # Official domains per jurisdiction. Tier 1-2 sources must live on one of these (an entry with a path, like
-# www.gov.cy/mof/, opens only that path on that exact host: founder, 7 Dec 2026, issue #278 7485017170)
+# www.gov.cy/mof/, opens only that path on that exact host: founder decision of 7 Dec 2026, posted on issue #278)
 # (suffix match: "gov.pl" accepts www.podatki.gov.pl). Do not add domains without approval.
 EU: [europa.eu]
 PL: [gov.pl, sejm.gov.pl]

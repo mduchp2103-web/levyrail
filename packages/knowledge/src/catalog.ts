@@ -48,7 +48,7 @@ const domainsSchema = z.record(
       z
         .string()
         .regex(
-          /^[a-z0-9.-]+\.[a-z]{2,}(\/[a-z0-9_~-][a-z0-9._~-]*)*\/?$/,
+          /^[a-z0-9.-]+\.[a-z]{2,}(?:(?:\/[a-z0-9_~-][a-z0-9._~-]*)+\/?)?$/,
           "must be a bare domain like gov.pl, or a domain with a path like www.gov.cy/mof/",
         ),
     )
@@ -84,7 +84,9 @@ export const onDomain = (host: string, domain: string): boolean =>
 export const onOfficial = (url: URL, entry: string): boolean => {
   const slash = entry.indexOf("/");
   if (slash === -1) return onDomain(url.hostname, entry);
-  if (url.hostname !== entry.slice(0, slash)) return false;
+  if (url.hostname !== entry.slice(0, slash) || url.port !== "") return false;
+  // A server may decode %2f, %5c or %2e before it resolves the path (`URL` does not): refuse them.
+  if (/%2f|%5c|%2e/i.test(url.pathname)) return false;
   const prefix = entry.slice(slash).replace(/\/+$/, "");
   return url.pathname === prefix || url.pathname.startsWith(`${prefix}/`);
 };
