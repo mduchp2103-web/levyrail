@@ -50,6 +50,8 @@ class _ProblemOptional(TypedDict, total=False):
     remediation: str
     errors: list[ProblemErrors]
     scope: str
+    limit: str
+    held: str
 
 class Problem(_ProblemRequired, _ProblemOptional):
     pass
@@ -66,6 +68,7 @@ class _ProposeGenericActionRequestRequired(TypedDict):
 
 class _ProposeGenericActionRequestOptional(TypedDict, total=False):
     execution_mode: Literal["managed", "delegated"]
+    vat: VatFacts
 
 class ProposeGenericActionRequest(_ProposeGenericActionRequestRequired, _ProposeGenericActionRequestOptional):
     pass
@@ -98,6 +101,7 @@ class _ReportResultRequestRequired(TypedDict):
 
 class _ReportResultRequestOptional(TypedDict, total=False):
     external_action_id: str
+    x402: X402Report
 
 class ReportResultRequest(_ReportResultRequestRequired, _ReportResultRequestOptional):
     pass
@@ -163,6 +167,49 @@ class _SetKillSwitchRequestOptional(TypedDict, total=False):
 
 class SetKillSwitchRequest(_SetKillSwitchRequestRequired, _SetKillSwitchRequestOptional):
     pass
+
+class SetAnomalySettingsRequestSpendRate(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+
+class SetAnomalySettingsRequestFailureBurst(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+
+class SetAnomalySettingsRequestOverage(TypedDict):
+    enabled: bool
+
+class SetAnomalySettingsRequest(TypedDict):
+    spend_rate: SetAnomalySettingsRequestSpendRate
+    failure_burst: SetAnomalySettingsRequestFailureBurst
+    overage: SetAnomalySettingsRequestOverage
+
+class _VatFactsRequired(TypedDict):
+    supply_kind: Literal["electronic_service", "other_service", "goods"]
+    supplier_country: str
+    customer_country: str
+    customer_territory: Literal["mainland", "special_territory", "unknown"]
+    single_establishment: bool
+    customer_kind: Literal["business", "consumer"]
+
+class _VatFactsOptional(TypedDict, total=False):
+    customer_vat_id: str
+    small_supplier_threshold: Literal["applies", "does_not_apply", "unknown"]
+    net_amount: str
+    currency: str
+
+class VatFacts(_VatFactsRequired, _VatFactsOptional):
+    pass
+
+class X402Report(TypedDict):
+    network: str
+    asset: str
+    payer: str
+    pay_to: str
+    amount: str
+    transaction: str
 
 class ProposeGenericActionResponsePolicy(TypedDict):
     version: int | None
@@ -246,14 +293,28 @@ class KillSwitchRecord(TypedDict):
     reason: str
     occurred_at: str
 
-class KillSwitchStatusOrg(TypedDict):
+class _KillSwitchStatusOrgRequired(TypedDict):
     state: Literal["on", "off"]
     since: str | None
 
-class KillSwitchStatusApiKeys(TypedDict):
+class _KillSwitchStatusOrgOptional(TypedDict, total=False):
+    set_by: str | None
+    rule: str | None
+
+class KillSwitchStatusOrg(_KillSwitchStatusOrgRequired, _KillSwitchStatusOrgOptional):
+    pass
+
+class _KillSwitchStatusApiKeysRequired(TypedDict):
     api_key_id: str
     state: Literal["on", "off"]
     since: str
+
+class _KillSwitchStatusApiKeysOptional(TypedDict, total=False):
+    set_by: str | None
+    rule: str | None
+
+class KillSwitchStatusApiKeys(_KillSwitchStatusApiKeysRequired, _KillSwitchStatusApiKeysOptional):
+    pass
 
 class KillSwitchStatusGlobal(TypedDict):
     state: Literal["on", "off"]
@@ -266,6 +327,57 @@ KillSwitchStatus = TypedDict(
         "global": KillSwitchStatusGlobal,
     },
 )
+
+class AnomalyAlertListDataBudgetOption0(TypedDict):
+    budget_id: str
+    currency: str
+
+class AnomalyAlertListDataSpendOption0(TypedDict):
+    observed_micros: str
+    limit_micros: str
+
+class AnomalyAlertListDataKillSwitchOption0(TypedDict):
+    scope: Literal["org", "api_key"]
+    api_key_id: str | None
+
+class AnomalyAlertListData(TypedDict):
+    id: str
+    rule: str
+    recorded_at: str
+    window_start: str
+    window_end: str
+    observed: int
+    threshold: int
+    api_key_id: str | None
+    budget: AnomalyAlertListDataBudgetOption0 | None
+    spend: AnomalyAlertListDataSpendOption0 | None
+    kill_switch: AnomalyAlertListDataKillSwitchOption0 | None
+
+class AnomalyAlertList(TypedDict):
+    data: list[AnomalyAlertListData]
+    more: bool
+
+class AnomalySettingsSpendRate(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+    source: Literal["default", "set"]
+
+class AnomalySettingsFailureBurst(TypedDict):
+    enabled: bool
+    threshold: int
+    auto_switch: Literal["on", "off"]
+    source: Literal["default", "set"]
+
+class AnomalySettingsOverage(TypedDict):
+    enabled: bool
+    source: Literal["default", "set"]
+
+class AnomalySettings(TypedDict):
+    spend_rate: AnomalySettingsSpendRate
+    failure_burst: AnomalySettingsFailureBurst
+    overage: AnomalySettingsOverage
+    updated_at: str | None
 
 class ListActionsResponse(TypedDict):
     data: list[ActionStatusV1]
@@ -315,11 +427,17 @@ class ActionReceiptV1AuthorizationApprovalOption0Approver(TypedDict):
     user_id: str
     display_name: str | None
 
-class ActionReceiptV1AuthorizationApprovalOption0(TypedDict):
+class _ActionReceiptV1AuthorizationApprovalOption0Required(TypedDict):
     decision: Literal["approve", "reject"]
     snapshot_hash: str
     approver: ActionReceiptV1AuthorizationApprovalOption0Approver
     decided_at: str
+
+class _ActionReceiptV1AuthorizationApprovalOption0Optional(TypedDict, total=False):
+    channel: str
+
+class ActionReceiptV1AuthorizationApprovalOption0(_ActionReceiptV1AuthorizationApprovalOption0Required, _ActionReceiptV1AuthorizationApprovalOption0Optional):
+    pass
 
 class ActionReceiptV1Authorization(TypedDict):
     status: Literal["PENDING", "AUTHORIZED", "DENIED", "REJECTED", "EXPIRED", "CANCELLED", "INVALIDATED"]
@@ -435,19 +553,42 @@ class ActionReceiptV1VerificationResultsOption2(TypedDict):
     checked_at: str
     evidence: ActionReceiptV1VerificationResultsOption2Evidence
 
+class ActionReceiptV1VerificationResultsOption3Evidence(TypedDict):
+    fetched_at: str
+    provider: Literal["stripe", "shopify", "notion", "slack"]
+    verdict: Literal["pass", "mismatch", "unknown"]
+    object_id: str | None
+    object_status: str | None
+    amount_minor: str | None
+    currency: str | None
+    created_at: str | None
+    last_edited_time: str | None
+    posted_at: str | None
+    properties_checked: str | None
+    failed: Literal["wrong_parent", "status", "currency", "amount", "object_older_than_token", "object_reused", "text", "properties", "unrecognised"] | None
+    matched_by: Literal["reported", "search"] | None
+    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "unrecognised"] | None
+
 class ActionReceiptV1VerificationResultsOption3(TypedDict):
+    result_id: str
+    check: str
+    result: Literal["pass", "fail", "unknown"]
+    checked_at: str
+    evidence: ActionReceiptV1VerificationResultsOption3Evidence
+
+class ActionReceiptV1VerificationResultsOption4(TypedDict):
     result_id: str
     check: str
     result: Literal["pass", "fail", "unknown"]
     checked_at: str
     evidence: dict[str, Any]
 
-ActionReceiptV1VerificationResultsOption3.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
+ActionReceiptV1VerificationResultsOption4.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
 
 class ActionReceiptV1Verification(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
-    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3]
+    results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4]
 
 class ActionReceiptV1EventsActor(TypedDict):
     kind: str
@@ -467,7 +608,7 @@ ActionReceiptV1Events = TypedDict(
     },
 )
 
-class ActionReceiptV1(TypedDict):
+class _ActionReceiptV1Required(TypedDict):
     schema: Literal["levyrail.receipt.v1"]
     receipt_id: str
     action_id: str
@@ -483,6 +624,13 @@ class ActionReceiptV1(TypedDict):
     verification: ActionReceiptV1Verification
     cost: CostV1
     events: list[ActionReceiptV1Events]
+
+class _ActionReceiptV1Optional(TypedDict, total=False):
+    vat: ReceiptVat | None
+    x402: ReceiptX402 | None
+
+class ActionReceiptV1(_ActionReceiptV1Required, _ActionReceiptV1Optional):
+    pass
 
 class UsageResponseActions(TypedDict):
     limit: int
@@ -599,6 +747,72 @@ class CostV1(TypedDict):
     currency: str
     lines: list[CostLineV1]
     total: CostTotalV1
+
+class VatInfoCandidateRatesOption0(TypedDict):
+    country: str
+    rate: str
+
+class VatInfoViesOption0(TypedDict):
+    result: str
+    checked_at: str
+    consultation_number: str | None
+
+class VatInfoRatesTable(TypedDict):
+    snapshot_id: str
+    date: str
+
+class VatInfo(TypedDict):
+    version: int
+    outcome: Literal["domestic", "reverse_charge", "taxed_in_customer_country", "taxed_in_supplier_country", "not_checked", "needs_review"]
+    reason: str | None
+    rule_row: int
+    taxed_in: str | None
+    rate: str | None
+    candidate_rates: list[VatInfoCandidateRatesOption0] | None
+    net_amount: str | None
+    currency: str | None
+    tax_exact: str | None
+    tax_display: str | None
+    vies: VatInfoViesOption0 | None
+    rates_table: VatInfoRatesTable
+    as_of: str
+    note: str
+
+class ReceiptVatOption1(TypedDict):
+    status: Literal["pending"]
+
+ReceiptVat = VatInfo | ReceiptVatOption1
+
+class ReceiptX402Limit(TypedDict):
+    max_per_payment: str | None
+    max_per_day: str | None
+    max_per_month: str | None
+    left_today: str | None
+    left_this_month: str | None
+
+class ReceiptX402ReportedOption0(TypedDict):
+    network: str
+    asset: str
+    payer: str
+    pay_to: str
+    amount: str
+    transaction: str
+
+class ReceiptX402(TypedDict):
+    wallet: str
+    network: str
+    asset: str
+    pay_to: str
+    resource: str
+    amount: str
+    amount_display: str
+    asset_symbol: str
+    limit: ReceiptX402Limit
+    counted_day: str
+    state: Literal["held", "spent", "released"]
+    reported: ReceiptX402ReportedOption0 | None
+    mismatch: list[str]
+    note: str
 
 class _PolicyDocumentReadRulesWhenEstimatedCostRequired(TypedDict):
     currency: str

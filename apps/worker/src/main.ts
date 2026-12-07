@@ -1,6 +1,12 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { type Db, RoleGuardError, createPinnedPool } from "@levyrail/db";
+import {
+  ConnectorKeyError,
+  type Db,
+  RoleGuardError,
+  connectorKeyFromEnv,
+  createPinnedPool,
+} from "@levyrail/db";
 import * as schema from "@levyrail/db";
 import { RuntimeEnvError } from "@levyrail/contracts";
 import { ConfigError, type WorkerConfig, loadConfig } from "./config.js";
@@ -19,7 +25,9 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof ConfigError ||
     e instanceof RuntimeEnvError ||
     e instanceof CredentialError ||
-    e instanceof RoleGuardError
+    e instanceof RoleGuardError ||
+    // Its messages name the variable and the rule, never a value (connector-seal.ts).
+    e instanceof ConnectorKeyError
   )
     return `${e.name}: ${e.message}`;
   return "worker stopped: unexpected error (details withheld)";
@@ -99,11 +107,14 @@ export async function main(
         writer: cms,
         now: () => new Date(),
         publicCheck: publicCheckSettings(config, env),
+        // Absent key: nothing is decrypted and a connector check ends `no_credential`.
+        connector: { key: connectorKeyFromEnv(env) },
         // Two of the longest deadlines (read + write, or read-back + public page) plus 5 s.
         jobBudgetMs: 2 * config.cmsDeadlineMs + 5_000,
       },
       // The sign-in tables are swept by this process (LEV-006 housekeeping spec §4).
-      { ...config, housekeeping: {} },
+      // and so are the anomaly rules, once a minute (LEV-019 spec §6).
+      { ...config, housekeeping: {}, anomaly: {} },
       stop.signal,
     );
   } finally {

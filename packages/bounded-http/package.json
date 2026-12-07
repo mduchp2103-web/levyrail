@@ -1,0 +1,12 @@
+{
+  "name": "@levyrail/bounded-http",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The one bounded, read-only HTTPS reader: allowed hosts only, public addresses only, time-out, size cap, counted redirects. Used by the worker's verifier and by the API's connector key check (docs/debut/f1-connectors-spec.md §5b).",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  }
+}

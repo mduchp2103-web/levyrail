@@ -34,30 +34,138 @@ export interface StripeRefundReadParams {
   readonly currency: string;
 }
 
-export interface ConnectorReadRequest {
+/**
+ * A Shopify refund as the port normalises it: `amount_minor` is the sum of the refund's `refund`
+ * transactions in the shop currency's minor unit, and `status` is `success` only when every one of
+ * them succeeded (`pending`, `failure` or `error` otherwise). No customer, no address, no line items.
+ */
+export interface ShopifyRefundObject {
+  readonly id: string;
+  readonly order_id: string;
+  readonly amount_minor: string;
+  readonly currency: string;
+  readonly status: string;
+  /** RFC 3339. */
+  readonly created_at: string;
+}
+
+export interface ShopifyRefundReadParams {
+  readonly provider: "shopify";
+  /**
+   * The shop the payload names. The port reads **only** the host of the connected account and
+   * answers `account_mismatch` (sending nothing) when this is another one (spec §5).
+   */
+  readonly shop: string;
+  readonly order: { readonly id: string };
+  readonly amount_minor: string;
+  readonly currency: string;
+}
+
+/** One property as the port normalises it: a plain kind and a decimal string, never a float. */
+export interface NotionPropertyValue {
+  readonly kind: "string" | "number" | "boolean";
+  /**
+   * `string`: the plain text (a title, rich text, select, URL, e-mail, phone or date as its text);
+   * `number`: the canonical decimal string; `boolean`: `"true"` or `"false"`.
+   */
+  readonly value: string;
+}
+
+/**
+ * A Notion page as the port normalises it: **only the properties the plan named** (the rest of the
+ * page is customer content and is never read into Levyrail), each as a kind and a string.
+ */
+export interface NotionPageObject {
+  readonly id: string;
+  /** RFC 3339; Notion rounds it to the minute. */
+  readonly last_edited_time: string;
+  readonly archived: boolean;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+export interface NotionPageReadParams {
+  readonly provider: "notion";
+  readonly page: { readonly id: string };
+  /** What the proposal says each named property must hold; the port returns only these names. */
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/**
+ * A Slack message as the port normalises it: the SHA-256 of its text, never the text, and no user,
+ * no attachment, no thread. `id` is `<channel>:<ts>`, unique in the workspace.
+ */
+export interface SlackMessageObject {
+  readonly id: string;
+  readonly channel: string;
+  /** 64 lower-case hex characters, computed by the port; the text is discarded there. */
+  readonly text_sha256: string;
+  /** RFC 3339 of Slack's `ts`. */
+  readonly posted_at: string;
+}
+
+export interface SlackReadParams {
+  readonly provider: "slack";
+  readonly channel: string;
+  /** The hash of the text the proposal says was posted. */
+  readonly text_sha256: string;
+}
+
+export interface StripeReadRequest {
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
   readonly params: StripeRefundReadParams;
   readonly action_id: string;
 }
+export interface ShopifyReadRequest {
+  readonly provider: "shopify";
+  readonly operation: "refunds_for_order";
+  readonly params: ShopifyRefundReadParams;
+  readonly action_id: string;
+}
+/** `GET /v1/pages/{id}` of `api.notion.com`; the answer is one page, or none when it is not found. */
+export interface NotionReadRequest {
+  readonly provider: "notion";
+  readonly operation: "page";
+  readonly params: NotionPageReadParams;
+  readonly action_id: string;
+}
+/** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
+export interface SlackReadRequest {
+  readonly provider: "slack";
+  readonly operation: "channel_history";
+  readonly params: SlackReadParams;
+  readonly action_id: string;
+}
+export type ConnectorReadRequest =
+  StripeReadRequest | ShopifyReadRequest | NotionReadRequest | SlackReadRequest;
 
-export type ConnectorRead =
+export type ConnectorRead<O = StripeRefundObject> =
   | {
       readonly result: "ok";
       /** From Levyrail's own records of this action, not from the provider. */
       readonly context: {
         /** When the execution token was issued (RFC 3339). */
         readonly token_issued_at: string;
-        /** The object id the agent reported at `/result`, if it did. */
+        /**
+         * The object id the agent reported at `/result`, if it did. A Stripe port also reads that
+         * refund by id and returns it in `objects` even when it belongs to another payment, so the
+         * judge can say `wrong_parent` (spec §4a).
+         */
         readonly reported_object_id: string | null;
       };
-      readonly objects: readonly StripeRefundObject[];
+      readonly objects: readonly O[];
       /** The provider had more than the page the port read. */
       readonly truncated: boolean;
     }
   | { readonly result: "unavailable"; readonly code: ConnectorReadError };
 
-export type ConnectorPort = (req: ConnectorReadRequest) => Promise<ConnectorRead>;
+/** The worker's port: one function, answering each provider's request with that provider's objects. */
+export interface ConnectorPort {
+  (req: StripeReadRequest): Promise<ConnectorRead>;
+  (req: ShopifyReadRequest): Promise<ConnectorRead<ShopifyRefundObject>>;
+  (req: NotionReadRequest): Promise<ConnectorRead<NotionPageObject>>;
+  (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
+}
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */
 export interface ConnectorCheckRead {

@@ -12,5 +12,8 @@ export * from "./api.js";
 export * from "./target.js";
 export * from "./policies.js";
 export * from "./kill-switch.js";
+export * from "./anomaly.js";
+export * from "./connectors.js";
+export * from "./connector-seal.js";
 export * from "./execution-token.js";
 export * from "./execution-report.js";

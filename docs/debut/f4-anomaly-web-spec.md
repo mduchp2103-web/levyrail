@@ -1,10 +1,11 @@
 # LEV-019 (debut feature 4): the web screen for anomaly alerts
 
-Status: **proposal, for review.** Owner: C2 (the screen). The rules, the tables and the worker
-are C1's and are agreed in `docs/debut/f4-anomaly-kill-switch-spec.md` (founder decisions D1 to D3
-in its §8). The routes and their contract are C3's. No code before this spec is agreed, before
-the routes exist in `docs/api-spec-v1.md` and the contract, and not before the staging check of
-7 Dec (founder, #278 7425398621), hard rule 8.
+Status: **contract merged, routes pending.** Owner: C2 (the screen). The rules, the tables and the
+worker are C1's (`docs/debut/f4-anomaly-kill-switch-spec.md`, founder decisions D1 to D3 in its
+§8; tables and reads merged in #793, the worker tick is #798). The routes' contract is C3's and
+is merged (#792, `docs/api-spec-v1.md` §4.6 and §4.6a); the routes themselves are still `planned`
+(C1). §4 below records how the merged contract answers each point of this spec. No code before
+the routes exist and before the staging check of 7 Dec (founder, #278 7425398621), hard rule 8.
 
 ## 1. What the person sees
 
@@ -21,7 +22,7 @@ alerts exist" line; when it does not, no such line):
   key in its selector (`prefix (agent name or human[, revoked])`) when the key is in the page's
   key list; a key id not found there, or a key list that failed to load, prints the raw key id,
   never another label and never nothing; for `spend_rate` and `overage` the budget's **currency**
-  as the alert answer carries it (§4, point 2); a missing or empty currency prints "currency not
+  as the alert answer carries it (§4, point 3); a missing or empty currency prints "currency not
   reported", never a guess;
 - what was counted, as the alert stored it, **at the time it was recorded** (an alert is one row
   per burst, so its count is not a running count): "observed 6 at <recorded_at> UTC, threshold 5,
@@ -34,7 +35,7 @@ alerts exist" line; when it does not, no such line):
 - the outcome, **one sentence by case, and never "nothing was stopped"** (an alert with no switch
   of its own may sit on a scope that is stopped, or on a lock that did not come in time):
   - the alert names a switch it turned on: **"Levyrail turned a kill switch on for <scope>."**
-    where the scope is the switch's scope as the answer carries it (§4, point 4); it points to the
+    where the scope is the switch's scope as the answer carries it (§4, point 3); it points to the
     switch control of this page, where **only a person** turns it off;
   - `overage`: **"The budget is blocked by the ledger because an operation cost more than its
     hold. No switch was turned on."** (backend spec §2, the `overage` row);
@@ -44,14 +45,16 @@ alerts exist" line; when it does not, no such line):
 
 **Settings**, one row per rule: enabled, threshold, and "stop automatically" for the two rules
 that can stop something. The server sends the **effective values** (defaults already applied, and
-whether they are `default` or `set`, §4 point 3); the page holds no default of its own.
+whether they are `default` or `set`, §4 point 4); the page holds no default of its own.
 
 - `failure_burst`: "stop automatically" says it stops **one API key**.
 - `spend_rate`: "stop automatically" says it stops **every key of this workspace**.
 - `overage`: no "stop automatically" control; the row says it never stops anything.
 
-Saved by a person only: a session or a human key with scope `kill_switch:write` (as `POST
-/v1/kill-switch`, which checks that the credential has a user); the web screen runs on a session.
+Read and saved by a person only: a session or a human key (an agent key is `403
+wrong_principal_kind` on all three routes, reads included, api-spec §4.6a); saving needs scope
+`kill_switch:write`, as `POST /v1/kill-switch`. The web screen runs on a session, and a save
+carries its `X-CSRF-Token`.
 
 ## 2. Words that must not appear
 
@@ -82,42 +85,41 @@ Saved by a person only: a session or a human key with scope `kill_switch:write` 
   percentage and `1001` for a count.
 - **The whole settings object (all rules) is sent on Save**, so one person's save never silently
   keeps a stale field of another's; Save is disabled until something differs from the stored
-  values. If C1/C3 add a `version` with a `409` on a mismatch (§4, point 6), the page re-reads and
-  says the settings changed meanwhile.
+  values. The contract has no `version`: two saves race and the last one wins (api-spec §4.6a),
+  and the page says so next to the form ("another person's save made at the same time can be
+  replaced by yours").
 - **After every save, accepted or not, the page reads the settings again** and shows the stored
-  values next to the form as typed. The save message follows the switch screen's rule exactly
-  (`isDefiniteRefusal`): a 4xx answer says "Settings not changed (<code>)"; anything else (a
-  timeout, a 5xx, no answer) says "No clear answer arrived, so the settings may or may not have
-  changed. The values shown are what the server has now." A 503 of the settings route gets the
-  "nothing was changed" wording only if the API spec names its code and says so.
+  values next to the form as typed. The save message: a 4xx answer says "Settings not changed
+  (<code>)", and so does a `503` whose code is `service_unavailable` (api-spec §4.6a: nothing was
+  changed); anything else (a timeout, another 5xx, a 503 without that code, no answer) says "No
+  clear answer arrived, so the settings may or may not have changed. The values shown are what the
+  server has now." The 503 rule is a **new case** next to `isDefiniteRefusal` (which today counts
+  4xx only): it is added in the implementation PR (§6) with its own test, and the switch screen keeps its rule.
 - Turning a switch off is the existing control, unchanged; this feature adds no way to turn one
   off or on from the alert list.
 - Timestamps are shown in UTC, labelled as such.
 
-## 4. Open points for other owners (each is a change to a contract: api-spec first)
+## 4. The merged contract against this spec (#792, api-spec §4.6 and §4.6a)
 
-1. **C3 and C1 (api-spec §4.6, ADR-008 §2.5a):** the status of a switch (`GET /v1/kill-switch`)
-   says **who set it**: `set_by` = `person` or `system`, and for `system` the rule (the fixed
-   `anomaly:<rule>` text the spec stores). Without it the page cannot tell the two apart.
-2. **C3:** the routes, in `docs/api-spec-v1.md` and the contract first:
-   `GET /v1/anomaly/alerts` (newest first, a cap of 100, a `more` flag; it does not wait for the
-   paging of §4.8), `GET /v1/anomaly/settings` and `PUT /v1/anomaly/settings` (a session or a
-   human key, `kill_switch:write`, an agent key `403 wrong_principal_kind`, `X-CSRF-Token` when
-   the credential is a session; idempotent by state). **Who may read** the two GETs is C3's
-   decision and is written down: either a session or a human key only, or an agent key sees only
-   the alerts of its own `api_key_id` (the rule of §4.8), never the org's. Each alert answer
-   carries what the page cannot look up: the **currency** of its budget, and for an alert that
-   turned a switch on the **scope** (and `api_key_id`) of that switch (the status of §4.6 has no
-   switch ids). Money as strings of micro-units.
-3. **C1 (with C3):** `listAnomalyAlerts(tx)` and `readAnomalySettings(tx)` of the agreed spec §9,
-   with the `more` flag; `readAnomalySettings` returns the **effective** values with defaults
-   applied on the server, and per rule a `source` of `default` or `set`.
-4. **C1/C3:** the scope sentence of §1 comes from the switch the alert names, not from the rule.
-5. **C1/C3:** a settings save that cannot take its lock answers a documented code (a `503` like
-   `kill_switch_busy`) with the meaning "nothing was changed", or the page uses the generic
-   wording of §3.
-6. **C1/C3 (optional):** a settings `version` with `409` on a mismatch. Without it the page sends
-   the whole object and the last save wins, which §3 states.
+Checked on 5 Dec against the merged text; nothing here needs a new contract change.
+
+1. **Who set a switch:** `GET /v1/kill-switch` carries `set_by` (`person` or `system`) and, for
+   `system`, `rule`, on `org` and on each `api_keys` entry; absent on an `off` switch that never had a row **and on a row written before LEV-019**. An `on` switch with no `set_by` is shown as on, with no statement of who set it (never "by Levyrail" and never "by a person"); the page does not guess.
+   A value the page does not know is printed as sent (C1's db read can also answer `operator`; the
+   contract says a client ignores what it does not know, and "printed as sent" is not a failure).
+2. **Routes:** `GET /v1/anomaly/alerts` (`{data, more}`, newest first, at most 100, no query
+   parameter), `GET` and `PUT /v1/anomaly/settings`; person only on all three, reads included.
+3. **What an alert carries:** `id`, `rule`, `recorded_at`, `window_start`, `window_end`, `observed`,
+   `threshold`, `api_key_id`, `budget` (`budget_id`, `currency`), `spend` (`observed_micros`,
+   `limit_micros`, integer strings, `spend_rate` only) and `kill_switch` (`scope`, `api_key_id`, or
+   `null`). The currency of §1 is `budget.currency`; the scope sentence of §1 is
+   `kill_switch.scope` (with `kill_switch.api_key_id` written as the key label of §1).
+4. **Settings answer:** the effective values with `source` (`default` or `set`) per rule,
+   `updated_at` (null while all are defaults); `overage` has only `enabled` and `source`.
+5. **Save:** the whole object, `200` with the stored settings, no `version`, `503
+service_unavailable` means nothing was changed (§3).
+6. **Still open (C1):** the three routes exist only in the contract (`planned`); the screen needs
+   them on `main` and in `apps/web/src/generated/openapi.ts` (`pnpm generate`) first.
 
 ## 5. Tests (written first; Vitest and Testing Library, as the other screens)
 
@@ -149,9 +151,10 @@ per org, answering what the contract will.
    control; the two others say what they stop (one key, every key of this workspace).
 8. The threshold table of §3: each rejected value keeps Save disabled with a reason; `1`, `100`
    (percentage) and `1000` (count) are accepted and sent as JSON integers; Save stays disabled
-   until a value differs from the stored one; the whole object is sent.
-9. Save outcomes: a 4xx shows "Settings not changed (<code>)"; a timeout or a 500 shows "No clear
-   answer…", never "not changed"; in both the settings are read again and the stored values show
+   until a value differs from the stored one; the whole object is sent; the note about a concurrent
+   save is shown next to the form; an `on` switch with no `set_by` shows no "who set it" sentence.
+9. Save outcomes: a 4xx and a 503 `service_unavailable` show "Settings not changed (<code>)"; a
+   timeout, a 500 and a 503 with another code show "No clear answer…", never "not changed"; in both the settings are read again and the stored values show
    beside the form as typed. A refusal (`wrong_principal_kind`, `forbidden_scope`,
    `csrf_failed`) shows its code and keeps the form. No request to turn a switch off is ever sent
    by this section.

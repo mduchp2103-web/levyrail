@@ -27,6 +27,7 @@ import {
   jobs,
   modelOperations,
 } from "../schema.js";
+import { connectorAccountMismatch } from "./connectors.js";
 import { ActionError } from "./errors.js";
 import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
@@ -173,6 +174,10 @@ export async function proposeGenericAction(
     throw e;
   }
   if (estimate.state !== "known") throw new ActionError("invalid_payload", "estimate_required");
+  // F1 §5: a payload that names a provider host other than the org's connected account is
+  // refused before anything is stored, so no approval can bind a host the agent chose.
+  if (await connectorAccountMismatch(db, principal.orgId, input.type, snapshot.snapshot.payload))
+    throw new ActionError("invalid_payload", "account_mismatch");
   const known = estimate;
   const id = uuidv7();
   const system = { kind: "system" } as const;

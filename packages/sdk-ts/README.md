@@ -19,6 +19,11 @@ takes the execution token, reports the result and reads the receipt. The mock is
 that only answers what the frozen contract allows; it is **not** the API (one org, in memory, no
 real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at it and use its keys.
 
+[`examples/stripe-refund.ts`](examples/stripe-refund.ts) is the same flow for a connector action
+(`stripe.refund`): the receipt shows the read Levyrail made of the refund
+([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
+`LEVYRAIL_MOCK=1` against the mock.
+
 ```ts
 import { createClient, LevyrailError, LevyrailNetworkError } from "@levyrail/sdk";
 

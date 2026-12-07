@@ -8,6 +8,36 @@ actions and never holds a key that can write: your agent does the write with its
 
 Design: `docs/debut/f1-connectors-spec.md`. This page is the public contract of the payloads.
 
+## Try it against the mock
+
+The mock API (`tests/contract/mock`, the one the SDK tests run against) serves a delegated
+`stripe.refund` end to end and plays the verifier: after your report it reads the refunds it holds
+and the receipt shows that read as a `connector_read` result (`VERIFIED`, `FAILED` or `UNKNOWN`).
+Give it refunds with `POST /__mock/stripe-refunds` (a JSON list of `{id, payment_intent` or
+`charge, amount` (the minor unit as text)`, currency, status, created` (Unix seconds)`}`, 204 on
+success; it replaces the list), or `mock.setStripeRefunds([...])` from TypeScript. The other
+connector types are accepted and validated by the mock but not read back (their receipt stays
+`NOT_CHECKED`). The mock is not Stripe: it only shows what a client will see.
+
+Two runnable examples do the whole `stripe.refund` flow (propose, approve, token, your Stripe call,
+report, read the receipt) against it: [`packages/sdk-ts/examples/stripe-refund.ts`](../../packages/sdk-ts/examples/stripe-refund.ts)
+and [`sdks/python/examples/stripe_refund.py`](../../sdks/python/examples/stripe_refund.py). Start the
+mock (`pnpm exec tsx tests/contract/mock/cli.ts`) and run one with `LEVYRAIL_MOCK=1` (it then
+tells the mock which refund "Stripe" holds, so the receipt is `verified`); without it the mock holds
+no refund and the same run ends `self_reported` / `UNKNOWN`, which is what happens when your agent
+reports a refund that Levyrail cannot see. The mock keeps the refunds it was given until it is
+restarted or given a new list: reset it with `POST /__mock/stripe-refunds` and body `[]` before the
+run without `LEVYRAIL_MOCK`, or the run is judged against the old refund (`UNKNOWN`
+`same_second_as_token`, or `FAILED` `object_older_than_token` later). Against a real deployment leave `LEVYRAIL_MOCK` out.
+
+**From n8n, the MCP server or a template.** A connector action is an ordinary delegated proposal:
+n8n **Propose Action** takes Type `stripe.refund` and the payload above as JSON; the MCP
+`propose_action` tool takes `type: "stripe.refund"`, the same `payload` and `estimate` (a declared
+`0`); the LangChain tool and the Make/Zapier steps do the same with the type and payload in the
+request body. Nothing else changes: the rest of the flow (wait for the approval, the execution
+token, your own call to Stripe, the report with the refund id as `external_action_id`, the receipt)
+is the sample workflow's. Your agent makes the Stripe call, never Levyrail.
+
 ## `stripe.refund`
 
 Propose it like any delegated action (`POST /v1/actions`, `type: "stripe.refund"`):
@@ -46,17 +76,174 @@ a threshold on the refund amount comes with a later policy condition.
 After your agent calls Stripe it reports the refund id as `external_action_id`. Levyrail lists the
 payment's refunds with your read-only key and shows `verified` only if **all** hold: the refund
 belongs to the payment you named; it is `succeeded`; the amount and currency match; it was created
-at or after the moment your execution token was issued (an older refund of the same payment proves
-nothing); and no other action of your org was already verified by that refund.
+after the moment your execution token was issued, compared by the whole second as Stripe stamps it
+(an older refund of the same payment proves nothing; one stamped in the very same second as the
+token cannot be told from an earlier one, so it is not verified); and no other action of your org was already verified by that refund.
 
 Otherwise the action stays `self_reported` with the reason visible and is **never** `verified`:
 
-| What the read showed                                       | Receipt                                                                        |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                       |
-| The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                    |
-| Stripe says `pending`                                      | pending, not passed                                                            |
-| No read-only key connected, Stripe unreachable, a cut list | `no_credential` / `provider_unavailable` / `read_failed`; nothing is concluded |
+| What the read showed                                       | Receipt                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A different amount, currency or status, or an older refund | `mismatch`, with the failing check named                                        |
+| The refund id is already the proof of another action       | `mismatch`, `object_reused`                                                     |
+| Stripe says `pending`                                      | pending, not passed                                                             |
+| The id your agent reported is a refund of ANOTHER payment  | `mismatch`, `wrong_parent` (Stripe only: Shopify has no lookup by refund id)    |
+| The id your agent reported is not a refund of this payment | `reported_not_in_payment`; nothing is concluded                                 |
+| A refund stamped in the same second as the token           | `same_second_as_token`; nothing is concluded (Stripe and Shopify stamp seconds) |
+| No read-only key connected, Stripe unreachable, a cut list | `no_credential` / `provider_unavailable` / `read_failed`; nothing is concluded  |
 
 A contradiction is shown plainly, never softened into a pass, and nothing is resent. The stored
 evidence is ids, statuses, amounts and times only: no card, no customer name, no message body.
+
+If your agent never reported an id (it crashed after the call), Levyrail looks for one refund of the
+payment, with the same amount and currency, made after the token: the evidence then says
+`matched_by: "search"` (a person may have made it by hand). Two such refunds are `ambiguous` and
+conclude nothing.
+
+## `shopify.refund_order`
+
+```json
+{
+  "type": "shopify.refund_order",
+  "payload": {
+    "shop": "acme-store.myshopify.com",
+    "order_id": "450789469",
+    "amount": { "amount_micros": "25500000", "currency": "EUR" },
+    "reason": "Customer returned the item"
+  },
+  "estimate": { "amount_micros": "0", "currency": "EUR" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+| Field      | Rule                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------- |
+| `shop`     | Exactly `<name>.myshopify.com` (lower case, no scheme, port or path). Must be your connected shop. |
+| `order_id` | Plain digits, no leading zero.                                                                     |
+| `amount`   | As for Stripe: a whole minor unit of the currency, never rounded.                                  |
+| `reason`   | Readable text, 1 to 200 characters, no control character.                                          |
+| `account`  | Optional. Your connected Shopify account (UUID); the only one if absent.                           |
+
+A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missing_field`,
+`invalid_shop`, `invalid_order`, `invalid_amount`, `invalid_currency`, `invalid_reason`,
+`invalid_account`. The estimate is `0`, as for Stripe.
+
+**Your read-only token only ever goes to the shop you connected.** The host is taken from your
+connected account, never from the payload: a `shop` that is not your account's is refused at
+propose (`422`, code `account_mismatch`) and again when the read is made, and then nothing is sent.
+
+Levyrail reads the order's refunds and shows `verified` only if the refund belongs to that order,
+every refund transaction succeeded, the transactions add up to the amount and currency, and it was
+created after your token (by the second; the token's own second proves nothing), and no other action already used it. The table above
+applies unchanged; Shopify's `pending` is pending; `failure` and `error` are a `mismatch`.
+
+## `notion.update_page`
+
+```json
+{
+  "type": "notion.update_page",
+  "payload": {
+    "page_id": "59833787-2cf9-4fdf-8782-e53db20768a5",
+    "properties": { "Status": "Done", "Count": 3, "Paid": true }
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+| Field        | Rule                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `page_id`    | A lower-case UUID with hyphens (not a URL, not a path).                                                                                                  |
+| `properties` | 1 to 50 properties. Name: 1 to 100 characters. Value: a string (at most 2000 characters, may be empty), a whole number, or `true`/`false`. Nothing else. |
+| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                                                                                  |
+
+A decimal such as `12.5` goes as the string `"12.5"` and is compared as text: the payload never
+carries a float. A refused payload is `422 invalid_payload` with one of: `unknown_field`,
+`missing_field`, `invalid_page`, `invalid_properties`, `invalid_account`. The estimate is `0`:
+updating a page spends nothing of your AI budget.
+
+Levyrail reads the page with your read-only integration (a "read content" integration, never one that
+can write) and shows `verified` only if the page is the one you named, is not archived, **every
+property you named holds the kind and value you proposed**, and the page was edited at or after the
+minute your token was issued. Values that were already equal prove nothing on a page that was not
+edited since. Notion rounds the edit time to the minute, so an edit earlier in the same minute as the
+token is accepted (one stated minute of doubt); an edit in an earlier minute is a `mismatch`.
+The evidence holds the page id, the edit time, `active` or `archived`, and how many properties were
+checked: never a property name or a value. One edit verifies one action, so two actions cannot both
+claim the same edit (`object_reused`).
+Two honest actions on the same page within one minute therefore end `object_reused` for the second:
+send them a minute apart, or accept `self_reported` for it.
+
+A `date` property is compared as text: the port gives Notion's `start` as the ISO 8601 string,
+without an end and without a time zone change, so send exactly that string (for example
+`"2026-12-05"` or `"2026-12-05T10:00:00.000+00:00"`), or your value will not match.
+
+One limit to know: Notion's edit time belongs to the whole page. If every property you named already
+held your values, and someone edits any other property after your token was issued, the action can
+show `verified` though your agent wrote nothing. A later version will record the values when the
+token is issued and verify only a change.
+
+## `gmail.send_message`
+
+```json
+{
+  "type": "gmail.send_message",
+  "payload": {
+    "to": ["ana@example.com"],
+    "subject": "Your invoice",
+    "body_sha256": "<sha-256 of the body, 64 lower-case hex characters>"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+Levyrail never sees the body: send its SHA-256, and the approver sees the subject and the
+recipients. `to` is 1 to 20 plain addresses (no `Name <a@b>`, no commas, none twice); `subject` is
+1 to 200 characters on one line. A refused payload is `422 invalid_payload` with one of
+`unknown_field`, `missing_field`, `invalid_to`, `invalid_subject`, `invalid_body_hash`.
+
+**At the debut a Gmail action is never `verified`.** There is no read of your mailbox: the receipt
+shows what your agent reported, as `self_reported`. Reading the sent message back comes after
+Google's review of the read scope.
+
+## `slack.post_message`
+
+```json
+{
+  "type": "slack.post_message",
+  "payload": {
+    "channel": "C0123456789",
+    "text_sha256": "<sha-256 of the message text>",
+    "summary": "Weekly report posted"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-06T00:00:00Z"
+}
+```
+
+| Field         | Rule                                                                               |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `channel`     | A Slack conversation id (`C…`, `G…`, `D…`), never a name such as `#general`.       |
+| `text_sha256` | 64 lower-case hex characters: the hash of the text, which Levyrail never receives. |
+| `summary`     | What the approver reads: 1 to 200 characters on one line.                          |
+| `account`     | Optional. Your connected Slack account (UUID); the only one if absent.             |
+
+A refused payload is `422 invalid_payload` with one of `unknown_field`, `missing_field`,
+`invalid_channel`, `invalid_text_hash`, `invalid_summary`, `invalid_account`. The estimate is `0`.
+
+Levyrail reads the channel's recent messages with your read-only token and shows `verified` only if
+a message in that channel carries the hash of your text and was posted at or after your token (compared
+exactly; one posted just before it in its own second might be clock skew and is not verified). The evidence holds the message id and time, never the text. Until a Slack developer account
+exists this read is served by a mock, so a Slack action in the beta shows the mock's answer.
+
+Two things to know about the hash:
+
+- **Which text is hashed.** Slack stores some text rewritten (`&` as `&amp;`, `<` and `>` escaped,
+  links as `<url|label>`, user mentions as `<@U…>`). The port hashes the text **as Slack returns it**,
+  so your agent must hash the text in that stored form (send already-escaped text, or hash the
+  escaped form). If it hashes the raw text the message does not match: the action ends
+  `self_reported` / `text` mismatch. That is the safe side, never a false `verified`.
+- **A short or guessable text can be recovered from its hash.** "ok" or "done" has a known SHA-256, so
+  for such texts the hash hides nothing. Levyrail stores the hash and never the text; do not rely on
+  the hash as a secret for text that can be guessed.

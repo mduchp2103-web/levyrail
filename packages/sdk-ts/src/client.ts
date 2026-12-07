@@ -52,6 +52,9 @@ export function createClient(options: ClientOptions) {
       ...(creates === undefined || creates === true ? {} : { options: creates }),
     });
 
+  /** A state-setting write with no key (idempotent by state, spec §1.6): never sent again by itself. */
+  const put = <T>(path: string, body: unknown) => send<T>({ method: "PUT", path, body });
+
   return {
     actions: {
       /** Propose an action (spec §4.1). The SDK makes the `Idempotency-Key`; give your own to resend by hand. */
@@ -129,6 +132,14 @@ export function createClient(options: ClientOptions) {
     },
     usage: {
       get: () => get<Reply<"getUsage">>("/v1/usage"),
+    },
+    /** A person's key (spec §4.6a): the alerts of the org and the settings of the guard that raises them. */
+    anomaly: {
+      alerts: () => get<Reply<"listAnomalyAlerts">>("/v1/anomaly/alerts"),
+      settings: () => get<Reply<"getAnomalySettings">>("/v1/anomaly/settings"),
+      /** The whole object; the last save wins. A human key with `kill_switch:write`. */
+      setSettings: (body: Body<"setAnomalySettings">) =>
+        put<Reply<"setAnomalySettings">>("/v1/anomaly/settings", body),
     },
   };
 }

@@ -67,7 +67,7 @@ shows `evidence_level` `verified` or `self_reported` and, if a read could not be
 `UNKNOWN` (agent never reported) is left by `observe_result`, the same read (ADR-007 §2.4); a read
 that finds nothing never proves "not written" (ADR-001c).
 
-No new public route in this feature, no change to the frozen v1 shapes: `type` and `payload` are
+No new public route in this flow (the routes that connect an account are in §5b), no change to the frozen v1 shapes: `type` and `payload` are
 already free-form objects there. This spec, the payload schemas (`docs/integrations/connectors.md`)
 and the SDK/MCP/n8n/template examples are the public part.
 
@@ -90,12 +90,24 @@ write probe is not allowed, the person confirms the capability, D2).
 
 An object that the agent names is `VERIFIED` only if **all** of these hold; otherwise the end is
 `self_reported`, reason `mismatch`, with the failing check in the evidence
-(`object_older_than_token`, `wrong_parent`, `object_reused`, `amount`, `currency`, `status`):
+(`object_older_than_token`, `wrong_parent`, `object_reused`, `amount`, `currency`, `status`).
+The evidence also says how the object was found (`matched_by`: `reported`, the id the agent gave, or
+`search`, the single matching refund after the token when none was reported: a person may have made
+it by hand). A reported id that is a refund of **another** payment or order is a `mismatch`
+(`wrong_parent`, F1 §8.2): the Stripe port reads the reported refund by id as well
+(`GET /v1/refunds/{id}`) and returns it in `objects` even when it names another payment. Shopify
+has no lookup of a refund by id alone (REST needs the order), so there a reported id that is not
+among the order's refunds stays `unknown` with the reason `reported_not_in_payment`, as does an id
+that exists nowhere:
 
-1. **Made for this action.** The object was created at or after the moment the execution token was
-   issued (Stripe `created`; Shopify refund `created_at`; Notion `last_edited_time`, which Notion
+1. **Made for this action.** The object was created after the moment the execution token was
+   issued (for Notion the same minute counts, §4a.4; Stripe `created`; Shopify refund `created_at`; Notion `last_edited_time`, which Notion
    rounds to the minute, so the token time is rounded down to the minute for that provider only). An
-   earlier refund of the same payment proves nothing.
+   earlier refund of the same payment proves nothing. Stripe and Shopify stamp a whole second, so
+   both times are compared **by the second** and an object stamped in the very second the token was
+   issued cannot be told from one made just before it: it ends `unknown` / `same_second_as_token`
+   (`self_reported`, never `verified`). Codex round 2 (#771) withdrew the earlier "one-second
+   window" that let it pass; a refund made after the agent got its token takes longer than that.
 2. **Belongs to the payload.** The refund is of the payload's `payment_intent` or `charge`; the
    Shopify refund is of the payload's `order_id`; the Notion page is the payload's `page_id`. The
    amount, currency and status match too (Stripe `succeeded`).
@@ -105,6 +117,51 @@ An object that the agent names is `VERIFIED` only if **all** of these hold; othe
 4. **Notion values.** Properties that already held the proposed values prove nothing without check
    1. Equality is exact: string with string, boolean with boolean, number with number compared as
       its canonical decimal string (no float); any other value type is `invalid_properties` at prepare.
+      Limits (what Notion itself allows): 1 to 50 properties; a name of 1 to 100 characters with no
+      control character; a text value of at most 2000 characters (empty is allowed; a line break
+      and a tab are the only control characters); a number is a safe integer (a decimal such as
+      `12.5` is sent as a string and compared as a string, because the payload is canonical JSON
+      and never carries a float). Notion's `last_edited_time` is rounded to the minute, so the
+      time check is **by the minute**: an edit made earlier in the minute the token was issued
+      passes (a stated one-minute window), an edit in an earlier minute is `mismatch` /
+      `object_older_than_token`. The page must not be archived (`status`), and a named property
+      that is absent, of another kind or of another value is `mismatch` / `properties`.
+5. **Notion evidence and the key.** One page is updated many times, so the evidence key
+   `(org_id, provider, object_id)` of §4a.3 uses `object_id = "<page_id>@<last_edited_time>"`: one
+   edit of a page verifies one action, and a second action naming the same edit ends `mismatch` /
+   `object_reused`. The port returns only the properties the plan names, and the evidence holds the
+   page id, the edit time, the status (`active`/`archived`) and a count of the properties checked:
+   never a property name or value (they are the customer's content).
+   Known limits, stated and not hidden (C4 review of #796): (a) `last_edited_time` is page-level, so
+   values that already matched plus an edit of another property after the token can verify an
+   action that wrote nothing; a later version records the named values when the token is issued
+   and verifies a change only; (b) two honest actions on one page in the same minute end
+   `object_reused` for the second; (c) a `date` property is compared as the text of Notion's
+   `start` (ISO 8601, no end, no time zone change).
+
+### 4b. Gmail and Slack at the debut (D5)
+
+- **`gmail.send_message`** has no live read: no verification plan and no observe or verify
+  capability, so such an action ends `self_reported` and never `VERIFIED`. Payload limits: `to` is
+  1 to 20 plain ASCII addresses (no display name, no list separator, none twice, case-insensitive;
+  an international domain is punycode), `subject` 1 to 200 characters on one line, `body_sha256` 64
+  lower-case hex characters. It takes no `account`: there is no connector account for it yet.
+  Closed codes: `unknown_field`, `missing_field`, `invalid_to`, `invalid_subject`,
+  `invalid_body_hash`. Target `gmail.googleapis.com`.
+- **`slack.post_message`** is verified against the channel history by the port (a mock until a
+  developer account exists). The port returns each message as `{id: "<channel>:<ts>", channel,
+text_sha256, posted_at}`: it hashes the text and discards it. Checks, in order: the message is in
+  the payload's `channel` (`wrong_parent`), carries the payload's `text_sha256` (`text`), and was
+  posted at or after the moment the token was issued (`object_older_than_token`). Slack's `ts` has
+  microseconds, so this is exact; a message just before the token within the token's own second may
+  be clock skew and ends `unknown` / `same_second_as_token`, never a pass. A message posted before the token by the real clock but stamped after it by a fast Slack clock still passes; the window is the skew between the two clocks (NTP, tens of milliseconds), and one Slack message verifies at most one action per org (§4a.3). The agent's reported `<channel>:<ts>` picks the message
+  (`matched_by: "reported"`; one not in the history ends `unknown`, `reported_not_in_channel`);
+  without one, exactly one matching message after the token passes (`matched_by: "search"`), none
+  is `unknown`, two are `ambiguous`. Payload limits: `channel` is a conversation id
+  (`C…`, `G…` or `D…`, never a name), `text_sha256` as above, `summary` 1 to 200 characters on one
+  line, optional `account`. Closed codes: `unknown_field`, `missing_field`, `invalid_channel`,
+  `invalid_text_hash`, `invalid_summary`, `invalid_account`. Target `slack.com`. The evidence holds
+  the message id and time, never the text or its hash.
 
 ## 5. Where the credential lives (needs C1's migration)
 
@@ -122,13 +179,141 @@ per-customer host. An org may connect one account per provider in the beta. An a
 names its account by `payload.account` (optional; the org's only account of that provider if
 absent). Revoking an account makes later verifications `self_reported` with reason `no_credential`.
 
+### 5a. The database shape (C1, migration 0059, issue #789)
+
+Three tables. No runtime role writes any of them directly; each has row-level security by org.
+
+1. **`connector_accounts`**: the columns of §5 plus `revoked_by_user_id`. `provider` is one of
+   `stripe`, `shopify`, `notion`, `gmail`, `slack`. `host` is required for Shopify
+   (`<shop>.myshopify.com`, lower case) and null for every other provider. `credential_ref` is set
+   by the database to `connector/<id>`: a name, never a secret. One live account per org and
+   provider (a partial unique index where `revoked_at` is null); a revoked row stays as history and
+   a new connection is a new row. Writers: `connect_connector_account(...)` and
+   `revoke_connector_account(...)`, both as **a user of exactly the session's org** (an agent key
+   has no user, so it can neither connect nor revoke an account).
+2. **`connector_secrets`**: one row per live account: `account_id`, `org_id`, `key_id`, `nonce`
+   (12 bytes), `ciphertext` (AES-256-GCM, tag appended), `created_at`. Written in the same
+   statement as the account row; **deleted at revoke** (the account row is the history, the
+   ciphertext is gone). The additional authenticated data is
+   `levyrail:connector:v1|<org_id>|<account_id>|<provider>|<host or empty>`, so a ciphertext copied
+   to another org's, account's or host's row does not open. The tenant role has **no** `SELECT` on
+   this table: the only read is `connector_secret_for(provider)`, which answers for the session's
+   org and its live account of that provider, and is called by the worker's port alone. Stated
+   limit: the API and the worker share one database role and the API holds the same key to seal a
+   secret at connect, so "decrypted only in the worker" (D3) is a property of the code (the open
+   function is imported by `apps/worker` only), not of the database. A row whose `key_id` the
+   worker does not hold reads `no_credential`; a rotation re-seals or reconnects.
+3. **`connector_evidence_keys`** (§4a.3): `(org_id, provider, object_id)` is the primary key, with
+   the `action_id` and the `verification_results` row that took it. A trigger on
+   `verification_results` writes it for every `connector_read` row whose result is `pass`: the
+   evidence must name a known `provider` and a non-empty `object_id` (a pass without them is
+   refused), and a key already held by **another** action refuses the row. The verifier's
+   recording step looks first, under a transaction lock on the key, and stores a second action's
+   check as `fail` with `verdict: mismatch`, `failed: object_reused`, so the trigger is the last
+   net and not the normal path. Only a `pass` occupies a key: a `fail` or `unknown` row leaves the
+   object free. The same object id in two orgs is two keys. Assumption, stated: an org has one live
+   account per provider, so an id that is unique inside one provider account (a Slack
+   `<channel>:<ts>` in one workspace, a Shopify refund in one shop) is unique in the key; an org
+   that reconnects to another workspace could in theory meet an old id again and would then see
+   `object_reused` (never a false pass).
+4. **The key in the environment.** `LEVYRAIL_CONNECTOR_SECRET_KEY` (32 bytes, base64) and
+   `LEVYRAIL_CONNECTOR_SECRET_KEY_ID` (default `k1`). A worker without the key still runs a
+   `connector_read` check; it ends `unknown` / `no_credential`.
+5. **At the API.** The five adapters are in the API's registry as in the worker's, so propose
+   stores the plan (`["connector_read"]`, `[]` for Gmail). The shop check of §5 runs at propose,
+   after the adapter accepted the payload and before anything is stored: `422 invalid_payload`
+   with `detail: "account_mismatch"` when the org has a live Shopify account and the payload names
+   another shop. With no live account nothing is refused: no credential exists to send, and the
+   read ends `no_credential`. The receipt builder shows a `connector_read` row by the closed keys
+   of the contract, each by its own pattern; a stored value outside them is `unrecognised` or
+   `null`, and a row with no known provider or verdict has no typed evidence.
+6. **Slack text (stated limit).** Slack returns `&`, `<` and `>` of a message escaped (`&amp;`,
+   `&lt;`, `&gt;`). The port hashes the text as Slack returns it, so a client that hashed the
+   unescaped text of such a message gets a `mismatch` (`failed: text`), never a false pass.
+   `docs/integrations/connectors.md` (C3) should say to hash the escaped form.
+
+### 5b. Connecting an account by pasting a key (C1 routes; amends §3, "no new public route")
+
+Status: **implemented** (`apps/api/src/routes/connectors.ts`; the contract is api-spec §6.6a, which
+wins where this section differs; the check itself is the pure `checkPastedKey` of
+`packages/connectors-verified`). The founder made OAuth the main way to connect (#278 7448642423); that needs its own
+ADR (issue #812). Pasting a read-only key stays as the fallback and is what the worker can read
+today, so it comes first. These three routes are the only new public routes of feature 1.
+
+All three take a **session** of a person of the org (`audience: dashboard`); an agent key is
+`403 wrong_principal_kind`, a human key `403 session_required`; writes need the CSRF header. The org
+comes from the session, never from the body (hard rule 2).
+
+| Operation                             | Does                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `GET /v1/connectors/accounts`         | the org's accounts, live and revoked, newest first                                  |
+| `POST /v1/connectors/accounts`        | checks the key, seals it, stores the account; `201` with the account                |
+| `DELETE /v1/connectors/accounts/{id}` | revokes it and deletes the ciphertext; a revoked account answers the same row again |
+
+An account in an answer is `id`, `provider`, `label`, `host`, `created_at`, `revoked_at`. **No
+answer, log line, event or error ever holds the secret or a part of it**, the `credential_ref`
+name included.
+
+`POST` body, validated strictly (an unknown field is `422`): `provider` (`stripe`, `shopify` or
+`notion`; `slack` and `gmail` are refused at the debut, D5), `label` (1 to 80 characters), `host`
+(Shopify only, `<shop>.myshopify.com` in lower case; refused for the others), `secret`, and
+`read_only_confirmed: true`, the person's statement that the key cannot write (required for every
+provider; for Notion it is the only check, D2).
+
+1. **The secret** is 1 to 4096 bytes of visible ASCII: no space, no CR or LF, no other control
+   character (it is sent in a header; nit 4 of the review of #807). The request body is capped at
+   8 KiB before parsing.
+2. **The check, before anything is stored.** One bounded read with the reader the worker uses
+   (`GET` only, the provider's fixed host or the validated shop host and no other, no redirect,
+   1 MiB, the same time-out), made from the API process. The reader moves from `apps/worker` to a
+   small shared package so there is one implementation.
+   - Stripe: the key must start with `rk_` (a restricted key). A secret key (`sk_`) is refused
+     without any call. Then `GET /v1/refunds?limit=1` must answer 200.
+   - Shopify: `GET /admin/oauth/access_scopes.json` must answer 200, list `read_orders`, and list
+     **no** scope that starts with `write_`.
+   - Notion: `GET /v1/users/me` must answer 200 for a bot.
+3. **What the check cannot prove, stated.** This spec could not confirm that Stripe offers a read
+   of a restricted key's own permissions, and the port never sends anything but `GET`, so for
+   Stripe and Notion "cannot write" rests on the key's kind and the person's confirmation, not on a
+   proof. §4 said "the restricted-key permission listing"; this point replaces that sentence. The
+   worker only ever sends `GET` with the key, so a key that could write is a risk of storage, not
+   of use.
+4. **Answers.** `400 validation_failed` (shape, a body over 8 KiB); `422 credential_can_write` (a
+   Stripe key that is not `rk_`, a `write_` scope, or no confirmation); `422 credential_refused`
+   (the provider answered 401, 403 or another 4xx, or its 200 does not show the read: no
+   `read_orders`, not a Notion bot); `503 provider_unavailable` (time-out, 429, 5xx, a redirect;
+   nothing stored, the person tries again); `409 connector_exists` (the org already has a live
+   account of this provider: revoke first; answered **before** the key is sent to the provider);
+   `503 service_unavailable` when the API has no sealing key (`LEVYRAIL_CONNECTOR_SECRET_KEY`,
+   the worker's: both processes need the same one). A restricted **test** key (`rk_test_`) is
+   accepted: it is a restricted key.
+5. **Storing.** The API seals the secret (`sealConnectorSecret`, §5a.2) with a new account id and
+   calls `connect_connector_account` as the session's user. The plain text lives in the request
+   only. The open function stays imported by `apps/worker` alone.
+6. **Limits.** Ten `POST`s per org per hour (C2's stored rate limit, bucket
+   `connector_post:<org>`), counted before the body is read, refused ones included, so the route
+   is not an oracle for testing stolen keys.
+7. **Tests first** (two tenants): an agent key and a human key are refused; A never lists or revokes
+   B's account (`404`); each answer of point 4, with the fake provider and a count of requests
+   (`GET` only, one host); a secret with CR/LF, a space, 4097 bytes; no secret in any answer, log
+   capture or `connector_accounts` row; after `DELETE` the ciphertext row is gone and a new `POST`
+   succeeds; a Shopify host that is not `*.myshopify.com` makes no request.
+
 ## 6. What the receipt says
 
 `evidence_level` is `verified` only after a stored read that `passed`. Every other end is
 `self_reported`, with the closed reason the verifier already uses (`no_credential`, `read_failed`,
-`mismatch`, `provider_unavailable`). A mismatch (Stripe says the refund is `failed`, or for another
+`mismatch`, `provider_unavailable`). A provider that answers 401 or 403 has refused the key, so that
+read ends `no_credential` like a missing or revoked account (the person reconnects). A mismatch (Stripe says the refund is `failed`, or for another
 amount) is never softened into a pass: the receipt shows the mismatch and a person settles it (§4.7 of
 the API spec); nothing is resent. Pending verification is shown as pending, never as passed.
+
+The receipt shows the read as a `connector_read` result in `verification.results`
+(docs/api-spec-v1.md §4.9 rule 13): the plan of the action is that one check, and the evidence is
+the closed shape of the judges' output (provider, verdict, object id, status, amount and currency,
+times, the failed check or the reason it is unknown), so a receipt of a verified refund is valid
+against the contract and never carries a name, a value, a text or a hash. The unique-key refusal of
+§4a.3 is stored as a mismatch with `failed: "object_reused"`.
 
 ## 7. Ownership and files
 

@@ -50,6 +50,12 @@ importers:
       '@levyrail/actions-core':
         specifier: workspace:*
         version: link:../../packages/actions-core
+      '@levyrail/bounded-http':
+        specifier: workspace:*
+        version: link:../../packages/bounded-http
+      '@levyrail/connectors-verified':
+        specifier: workspace:*
+        version: link:../../packages/connectors-verified
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -149,9 +155,15 @@ importers:
       '@levyrail/actions-core':
         specifier: workspace:*
         version: link:../../packages/actions-core
+      '@levyrail/bounded-http':
+        specifier: workspace:*
+        version: link:../../packages/bounded-http
       '@levyrail/cms-wordpress':
         specifier: workspace:*
         version: link:../../packages/cms-wordpress
+      '@levyrail/connectors-verified':
+        specifier: workspace:*
+        version: link:../../packages/connectors-verified
       '@levyrail/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -224,6 +236,8 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+
+  packages/bounded-http: {}
 
   packages/cms-wordpress:
     dependencies:
@@ -441,6 +455,12 @@ importers:
 
   packages/money: {}
 
+  packages/notify:
+    dependencies:
+      '@levyrail/money':
+        specifier: workspace:*
+        version: link:../money
+
   packages/quote-service:
     dependencies:
       '@levyrail/assets':
@@ -562,6 +582,18 @@ importers:
       viem:
         specifier: 2.58.0
         version: 2.58.0(typescript@6.0.3)(zod@4.6.7)
+
+  packages/x402-payment:
+    dependencies:
+      '@levyrail/actions-core':
+        specifier: workspace:*
+        version: link:../actions-core
+      '@levyrail/assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@levyrail/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   tests/adversarial:
     dependencies:

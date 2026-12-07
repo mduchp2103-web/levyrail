@@ -5,17 +5,16 @@ import {
   type ObserveResult,
   type PlannedCheck,
   ACTION_SNAPSHOT_SCHEMA,
-  SnapshotError,
-  checkedEstimate,
 } from "@levyrail/actions-core";
+import { UUID, type Obj, isObj, zeroCostEstimate } from "./common.js";
 import { isKnownCurrency, microsToMinor } from "./currency.js";
+import { invalidPlan, judgeRefunds } from "./judge.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
   type ConnectorCheckRead,
-  type ConnectorPort,
   type ConnectorRead,
-  type StripeRefundObject,
+  type StripeReadRequest,
   type StripeRefundReadParams,
 } from "./port.js";
 
@@ -39,16 +38,12 @@ const fail = (code: StripeRefundErrorCode, path: string): never => {
   throw new AdapterPayloadError(code, path);
 };
 
-type Obj = { readonly [key: string]: Json };
-const isObj = (v: Json | undefined): v is Obj =>
-  v !== null && typeof v === "object" && !Array.isArray(v);
 function onlyKeys(o: Obj, allowed: readonly string[], path: string): void {
   for (const k of Object.keys(o)) if (!allowed.includes(k)) fail("unknown_field", `${path}.${k}`);
 }
 
 const PAYMENT_INTENT = /^pi_[A-Za-z0-9]{1,64}$/;
 const CHARGE = /^(ch|py)_[A-Za-z0-9]{1,64}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * `stripe.refund` (spec §2): the agent refunds with its own Stripe key; Levyrail reads the refund
@@ -107,17 +102,7 @@ export const stripeRefundAdapter: Adapter = {
       target: { host: STRIPE_HOST, url: `https://${STRIPE_HOST}/v1/refunds` },
     };
   },
-  estimate(_prepared, declared) {
-    if (declared === null) throw new SnapshotError("estimate_required", "estimate");
-    const e = checkedEstimate(declared);
-    if (e.state !== "known") throw new SnapshotError("estimate_required", "estimate");
-    // A refund is the customer's money moving, not Levyrail's cost (spec §2a): the only cost of
-    // the call is the agent's own, and it is declared as 0. Declaring the refund is refused, never
-    // quietly changed, so the LEV-004 budget is never held for it.
-    if (e.amount_micros !== "0")
-      throw new SnapshotError("invalid_estimate", "estimate.amount_micros");
-    return { ...e, basis: "customer_estimate" };
-  },
+  estimate: (_prepared, declared) => zeroCostEstimate(declared),
   verification_plan(snapshot): readonly PlannedCheck[] {
     if (snapshot.schema !== ACTION_SNAPSHOT_SCHEMA) return [];
     if (snapshot.payload_schema !== STRIPE_REFUND_PAYLOAD_SCHEMA) return [];
@@ -151,7 +136,7 @@ export const stripeRefundAdapter: Adapter = {
     const port = ctx.ports[CONNECTOR_READ_PORT];
     if (typeof port !== "function") return { kind: "inconclusive", code: "no_port" };
     const params = planned.params as unknown as StripeRefundReadParams;
-    const read = await (port as ConnectorPort)({
+    const read = await (port as (req: StripeReadRequest) => Promise<ConnectorRead>)({
       provider: "stripe",
       operation: "refunds_for_payment",
       params,
@@ -173,72 +158,25 @@ export const stripeRefundAdapter: Adapter = {
   },
 };
 
-const evidence = (
-  verdict: "pass" | "mismatch" | "unknown",
-  o: StripeRefundObject | null,
-  extra: { failed?: string; error?: string } = {},
-) => ({
-  provider: "stripe",
-  verdict,
-  object_id: o?.id ?? null,
-  object_status: o?.status ?? null,
-  amount_minor: o?.amount_minor ?? null,
-  currency: o?.currency ?? null,
-  created_at: o?.created_at ?? null,
-  failed: extra.failed ?? null,
-  error: extra.error ?? null,
-});
-
-const unknown = (
-  error: string | null,
-  o: StripeRefundObject | null = null,
-): ConnectorCheckRead => ({
-  result: "unknown",
-  evidence: evidence("unknown", o, error === null ? {} : { error }),
-});
-const mismatch = (failed: string, o: StripeRefundObject): ConnectorCheckRead => ({
-  result: "fail",
-  evidence: evidence("mismatch", o, { failed }),
-});
-
-const second = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
-
-/**
- * What a read of the payment's refunds proves about THIS action (spec §4a, hard rule 6): the
- * object belongs to the payment, has the amount and currency, succeeded, and was made at or after
- * the token was issued (compared by the second, as Stripe stamps it). Anything else is a
- * mismatch, never a pass; no answer is `unknown`, never a fail. That one provider object verifies
- * at most one action per org is enforced where the evidence is stored (`object_id` is its key).
- */
+/** Judges a read of the payment's refunds (spec §4a); the checks are shared with the other providers. */
 export function judgeStripeRefund(params: unknown, read: ConnectorRead): ConnectorCheckRead {
   const p = params as Partial<StripeRefundReadParams> | null;
   if (
     p === null || typeof p !== "object" || p.provider !== "stripe" ||
     p.payment === undefined || typeof p.payment.id !== "string" ||
     typeof p.amount_minor !== "string" || typeof p.currency !== "string"
-  ) return unknown("invalid_plan"); // prettier-ignore
-  if (read.result === "unavailable") return unknown(read.code);
-  if (read.truncated) return unknown("list_truncated");
+    ) return invalidPlan("stripe"); // prettier-ignore
   const { kind, id } = p.payment;
-  const issued = second(read.context.token_issued_at);
-
-  const check = (o: StripeRefundObject): ConnectorCheckRead => {
-    if (o[kind] !== id) return mismatch("wrong_parent", o);
-    if (o.status === "pending") return unknown("pending", o);
-    if (o.status !== "succeeded") return mismatch("status", o);
-    if (o.currency !== p.currency) return mismatch("currency", o);
-    if (o.amount_minor !== p.amount_minor) return mismatch("amount", o);
-    if (!(second(o.created_at) >= issued)) return mismatch("object_older_than_token", o);
-    return { result: "pass", evidence: evidence("pass", o) };
-  };
-
-  const reported = read.context.reported_object_id;
-  if (reported !== null) {
-    const o = read.objects.find((x) => x.id === reported);
-    return o === undefined ? unknown(null) : check(o);
-  }
-  // Nothing was reported: only a single refund made after the token that matches can be this one.
-  const passing = read.objects.map(check).filter((r) => r.result === "pass");
-  if (passing.length === 1) return passing[0] as ConnectorCheckRead;
-  return passing.length === 0 ? unknown(null) : unknown("ambiguous");
+  return judgeRefunds(
+    {
+      provider: "stripe",
+      parent: id,
+      amount_minor: p.amount_minor,
+      currency: p.currency,
+      success: "succeeded",
+    },
+    read.result === "ok"
+      ? { ...read, objects: read.objects.map((o) => ({ ...o, parent: o[kind] })) }
+      : read,
+  );
 }

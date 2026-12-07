@@ -30,3 +30,23 @@ SG: [sso.agc.gov.sg, iras.gov.sg]
 JP: [e-gov.go.jp, nta.go.jp]
 IN: [indiacode.nic.in, cbic-gst.gov.in, gov.in]
 KR: [law.go.kr, nts.go.kr]
+# F7 national tax domains: exactly the hostnames the founder approved on 6 Dec 2026 (issue #278, 7460170348 and
+# 7463847956: the five redirect targets), public pages only.
+# Plain requests from one cloud session on 6 Dec 2026 (docs/progress/2026-12-06-tax-domains-check.md):
+# answered 200: CZ (the three gov.cz hosts), LU, PT, SK. Not read: BG, EL, LT, CY (see that note).
+BG: [nra.bg]
+CY: [www.mof.gov.cy, mof.gov.cy, www.tax.gov.cy]
+CZ:
+  [
+    www.financnisprava.cz,
+    www.mfcr.cz,
+    www.e-sbirka.cz,
+    financnisprava.gov.cz,
+    mf.gov.cz,
+    e-sbirka.gov.cz,
+  ]
+EL: [www.aade.gr, www.gov.gr]
+LT: [www.vmi.lt, www.e-tar.lt]
+LU: [aed.public.lu, pfi.public.lu, guichet.public.lu, legilux.public.lu]
+PT: [info.portaldasfinancas.gov.pt, www.portaldasfinancas.gov.pt, diariodarepublica.pt]
+SK: [www.financnasprava.sk, www.slov-lex.sk]

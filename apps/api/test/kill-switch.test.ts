@@ -121,7 +121,7 @@ describe("the org switch", () => {
       reason: "incident 12",
     });
     const own = await status(await t.agentKey(t.A));
-    expect(own.org).toEqual({ state: "on", since: body.occurred_at });
+    expect(own.org).toEqual({ state: "on", since: body.occurred_at, set_by: "person", rule: null });
     expect(own.global).toEqual({ state: "off" });
     // B reads its own: off, nothing of A's. The agency above A sees its own only.
     expect((await status(await t.agentKey(t.B))).org).toEqual({ state: "off", since: null });

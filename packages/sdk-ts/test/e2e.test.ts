@@ -1,9 +1,13 @@
 // The SDK against the strict mock of the public API (tests/contract/mock): the sample workflow end
 // to end over real HTTP, and the retry rule (spec §1.8) against faults it injects.
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MockLevyrail, mockKey } from "../../../tests/contract/mock/server.js";
 import { LevyrailError, LevyrailNetworkError, createClient } from "../src/index.js";
 
+const execFileAsync = promisify(execFile);
 const AGENT = mockKey("agent", 1);
 const OTHER_AGENT = mockKey("agent", 2);
 const HUMAN = mockKey("human", 1);
@@ -132,4 +136,103 @@ describe("the retry rule against injected faults", () => {
     // settled by reading, not by repeating
     expect((await agent.actions.get(p.action_id)).status.authorization).toBe("CANCELLED");
   });
+});
+
+// F1 (docs/debut/f1-connectors-spec.md §8.5): a delegated `stripe.refund` run end to end. The mock
+// plays the verifier: it reads the refunds it was given and the receipt shows that read.
+describe("a connector action: stripe.refund", () => {
+  const refund = {
+    type: "stripe.refund",
+    payload: {
+      payment_intent: "pi_3Abc",
+      amount: { amount_micros: "50000000", currency: "USD" },
+      reason: "requested_by_customer",
+    },
+    // a refund costs Levyrail nothing: the estimate is a declared 0
+    estimate: { amount_micros: "0", currency: "USD" },
+    expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+  };
+  const run = async (
+    refunds: (issuedSecond: number) => Parameters<typeof mock.setStripeRefunds>[0],
+  ) => {
+    const agent = client(AGENT);
+    const p = await agent.actions.propose(refund);
+    await client(HUMAN).actions.decide(p.action_id, {
+      decision: "approve",
+      snapshot_hash: p.snapshot_hash,
+    });
+    const t = await agent.actions.issueExecutionToken(p.action_id);
+    const issued = Math.floor(
+      Date.parse((await agent.actions.receipt(p.action_id)).execution.token?.issued_at ?? "") /
+        1000,
+    );
+    mock.setStripeRefunds(refunds(issued));
+    await agent.actions.reportResult(p.action_id, {
+      execution_token: t.execution_token,
+      outcome: "succeeded",
+      external_action_id: "re_1",
+      cost: { state: "unknown" },
+    });
+    return agent.actions.receipt(p.action_id);
+  };
+  const seed = (issued: number, over: Record<string, unknown> = {}) => ({
+    id: "re_1",
+    payment_intent: "pi_3Abc",
+    amount: "5000",
+    currency: "usd",
+    status: "succeeded" as const,
+    created: issued + 30,
+    ...over,
+  });
+
+  it("is verified by a read of the refund, never by the agent's word", async () => {
+    const r = await run((s) => [seed(s)]);
+    expect(r.verification.status).toBe("VERIFIED");
+    expect(r.evidence_level).toBe("verified");
+    expect(r.verification.planned_checks).toEqual(["connector_read"]);
+    expect(r.verification.results[0]).toMatchObject({
+      check: "connector_read",
+      result: "pass",
+      evidence: { provider: "stripe", object_id: "re_1", amount_minor: "5000", currency: "USD" },
+    });
+  });
+
+  it("shows a refund of another amount as a mismatch, and none found as unknown", async () => {
+    const wrong = await run((s) => [seed(s, { amount: "4999" })]);
+    expect(wrong.verification.status).toBe("FAILED");
+    expect(wrong.evidence_level).toBe("self_reported");
+    expect(wrong.verification.results[0]?.evidence).toMatchObject({ failed: "amount" });
+    const none = await run(() => []);
+    expect(none.verification.status).toBe("UNKNOWN");
+    expect(none.evidence_level).toBe("self_reported");
+    expect(none.verification.results[0]?.evidence).toMatchObject({
+      error: "reported_not_in_payment",
+    });
+  });
+});
+
+// The connector example runs as a script, against this mock, and prints what the receipt says.
+describe("examples/stripe-refund.ts", () => {
+  const run = (agentKey: string, extra: Record<string, string>) =>
+    execFileAsync("pnpm", ["exec", "tsx", "packages/sdk-ts/examples/stripe-refund.ts"], {
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      timeout: 50_000,
+      env: {
+        ...process.env,
+        LEVYRAIL_MOCK: "", // not the shell's: each run says whether it seeds the mock
+        LEVYRAIL_BASE_URL: baseUrl,
+        LEVYRAIL_API_KEY: agentKey,
+        LEVYRAIL_HUMAN_KEY: HUMAN,
+        ...extra,
+      },
+    });
+
+  it("is verified when the refund is there, and only self-reported when it is not", async () => {
+    const seen = await run(mockKey("agent", 7), { LEVYRAIL_MOCK: "1" });
+    expect(seen.stdout).toContain("receipt verified VERIFIED");
+    expect(seen.stdout).toContain("read pass re_1");
+    mock.setStripeRefunds([]);
+    const blind = await run(mockKey("agent", 8), {});
+    expect(blind.stdout).toContain("receipt self_reported UNKNOWN");
+  }, 60_000);
 });

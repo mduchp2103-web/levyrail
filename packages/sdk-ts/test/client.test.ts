@@ -57,6 +57,9 @@ async function callAll(client: LevyrailClient) {
   await client.killSwitch.get();
   await client.killSwitch.set({ scope: "org", state: "on" } as never);
   await client.usage.get();
+  await client.anomaly.alerts();
+  await client.anomaly.settings();
+  await client.anomaly.setSettings({} as never);
 }
 
 describe("routes", () => {
@@ -80,6 +83,9 @@ describe("routes", () => {
       "GET /v1/kill-switch",
       "POST /v1/kill-switch",
       "GET /v1/usage",
+      "GET /v1/anomaly/alerts",
+      "GET /v1/anomaly/settings",
+      "PUT /v1/anomaly/settings",
     ]);
     // an optional body that is left out is not sent as `undefined`
     expect(seen[4]?.body).toBeUndefined();

@@ -15,6 +15,7 @@ const APP_MAY_RUN = new Set([
   "kill_switch_covers(uuid,uuid)",
   "set_kill_switch(text,uuid,text,uuid,text)",
   "kill_switch_state(uuid)",
+  "kill_switch_set_by(uuid)",
 ]);
 /** Every kill switch function of 0037 and 0039. A new one makes this case fail until it is listed. */
 const FUNCTIONS = [
@@ -25,6 +26,7 @@ const FUNCTIONS = [
   "kill_switch_pass",
   "kill_switch_pass_scope",
   "kill_switch_passed",
+  "kill_switch_set_by",
   "kill_switch_state",
   "revoke_tokens_on_kill_switch",
   "set_global_kill_switch",
@@ -82,7 +84,7 @@ describePg("kill switch: no runtime role reaches the locks, the pass or the glob
     expect(out).toEqual([]);
   });
 
-  it("every kill switch function: SECURITY DEFINER with pg_temp last; only the two of a tenant run, by levyrail_app", async () => {
+  it("every kill switch function: SECURITY DEFINER with pg_temp last; only the three of a tenant run, by levyrail_app", async () => {
     const fns = await rows<{
       sig: string;
       name: string;
