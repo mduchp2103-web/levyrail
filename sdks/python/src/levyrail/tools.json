@@ -79,5 +79,68 @@
       "required": ["action_id"],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "report_result",
+    "description": "Report what happened after you did the work for an action (POST /v1/actions/{id}/result). Call it once, after the work, for an action that was allowed or approved; it asks for the permission itself and you never see it. Permission is checked when you report, not before the work: read the decision of propose_action and the receipt before you act. If the report is refused (kill switch, expiry, another report already stored), the work is NOT recorded: tell your user. Read `late` in the result: true means the permission had expired and a person must settle the outcome. This tool never makes a result verified: Levyrail checks it separately, and a custom action stays self-reported. The first report stands: to repeat a call whose outcome was unknown, send the same input; never change outcome or cost.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "action_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "description": "The action_id propose_action returned."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["succeeded", "failed", "unknown"],
+          "description": "What happened. Use unknown when you cannot tell: never guess."
+        },
+        "external_action_id": {
+          "description": "The id the other system gave the thing you did (1 to 255 printable characters).",
+          "type": "string",
+          "pattern": "^[\\x21-\\x7E]{1,255}$"
+        },
+        "cost": {
+          "description": "What the work cost. Leave it out when you do not know: it is then recorded unknown.",
+          "type": "object",
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": ["unknown", "reported"]
+            },
+            "items": {
+              "description": "One item per request to a provider; only with state reported.",
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "provider_id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                  },
+                  "provider_request_id": {
+                    "type": "string",
+                    "pattern": "^[\\x21-\\x7E]{1,255}$"
+                  },
+                  "amount_micros": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,29})$",
+                    "description": "Whole micro-units (1e-6) as a decimal string, never a number."
+                  }
+                },
+                "required": ["provider_id", "provider_request_id", "amount_micros"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["state"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["action_id", "outcome"],
+      "additionalProperties": false
+    }
   }
 ]
