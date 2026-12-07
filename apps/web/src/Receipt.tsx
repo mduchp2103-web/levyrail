@@ -3,6 +3,7 @@ import { isDefiniteRefusal } from "./api.js";
 import { CostTable } from "./CostTable.js";
 import {
   approverLabel,
+  erasedAtOf,
   evidenceLabel,
   modeLabel,
   verificationLabel,
@@ -118,7 +119,7 @@ export function ReceiptPage({
   // VERIFIED rests on the stored evidence behind it (hard rule 6): the receipt must carry results
   // and every one must pass; otherwise the page says UNKNOWN and why.
   const { results } = verification;
-  const erasedAt = receipt.snapshot.erased_at ?? null;
+  const erasedAt = erasedAtOf(receipt.snapshot);
   const verificationShown = verificationLabel(verification.status, results, erasedAt);
   // `verified` is a statement about an executed effect with evidence (ADR-007 §2.8).
   const levelShown = evidenceLabel(

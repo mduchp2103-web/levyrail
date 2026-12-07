@@ -35,6 +35,17 @@ export function verifiedHolds(
 
 type Result = { readonly result: string; readonly evidence: unknown };
 
+/**
+ * When the receipt says its content was erased (ADR-010 §2.5): `erased_at` is a non-empty string
+ * AND `snapshot.content` is `null`. The answer is not validated against a schema, so anything else
+ * (a number, an object, an empty string, a time with the content still there) is "not erased", and
+ * every screen decides "erased" through this one function.
+ */
+export function erasedAtOf(snapshot: { content?: unknown; erased_at?: unknown }): string | null {
+  const at = snapshot.erased_at;
+  return typeof at === "string" && at !== "" && snapshot.content === null ? at : null;
+}
+
 /** An evidence object that holds at least one field; `{}`, an array or a scalar holds nothing. */
 function holdsSomething(evidence: unknown): boolean {
   return (

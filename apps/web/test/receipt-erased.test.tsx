@@ -4,7 +4,8 @@
 // null evidence there is no evidence. Two tenants: the fake holds orgs A and B; only A's is read.
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { evidenced, verificationLabel, verifiedHolds } from "../src/evidence.js";
+import { ActionDetail } from "../src/ActionDetail.js";
+import { erasedAtOf, evidenced, verificationLabel, verifiedHolds } from "../src/evidence.js";
 import { createFakeApi } from "../src/fake-api.js";
 import type { ActionReceipt } from "../src/levyrail-api.js";
 import { ReceiptPage } from "../src/Receipt.js";
@@ -93,5 +94,70 @@ describe("receipt page of an erased action", () => {
     await screen.findByRole("heading", { name: "Receipt" });
     expect(document.body.textContent).not.toMatch(/was erased/);
     region("Verification").getByText(/UNKNOWN/);
+  });
+});
+
+describe("what counts as erased (one rule, erasedAtOf)", () => {
+  it("needs a non-empty string time AND a null content; anything else is not erased", () => {
+    expect(erasedAtOf({ erased_at: ERASED_AT, content: null })).toBe(ERASED_AT);
+    expect(erasedAtOf({ erased_at: ERASED_AT, content: { title: "x" } })).toBeNull();
+    expect(erasedAtOf({ erased_at: ERASED_AT })).toBeNull();
+    expect(erasedAtOf({ erased_at: "", content: null })).toBeNull();
+    expect(erasedAtOf({ erased_at: 123, content: null })).toBeNull();
+    expect(erasedAtOf({ erased_at: {}, content: null })).toBeNull();
+    expect(erasedAtOf({ erased_at: null, content: null })).toBeNull();
+  });
+
+  it.each([
+    ["an empty time", ""],
+    ["a number", 123],
+    ["an object", {}],
+  ])("%s as erased_at reads as not erased: UNKNOWN, no banner, no crash", async (_, bad) => {
+    show(
+      fakeWith((r) => {
+        const v = verifiedWith(ERASED_AT)(r);
+        return { ...v, snapshot: { ...v.snapshot, erased_at: bad } } as unknown as ActionReceipt;
+      }),
+    );
+    await screen.findByRole("heading", { name: "Receipt" });
+    expect(document.body.textContent).not.toMatch(/was erased/);
+    expect(document.body.textContent).not.toMatch(/no longer recomputable/);
+    region("Verification").getByText(/UNKNOWN/);
+    region("Verification").getByText("No evidence is stored for this check.");
+  });
+
+  it("a time with the content still present is not erasure: UNKNOWN, not Verified", async () => {
+    show(
+      fakeWith((r) => {
+        const v = verifiedWith(ERASED_AT)(r);
+        return { ...v, snapshot: { ...v.snapshot, content: { title: "still here" } } };
+      }),
+    );
+    await screen.findByRole("heading", { name: "Receipt" });
+    region("Verification").getByText(/UNKNOWN/);
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
+    expect(document.body.textContent).not.toMatch(/was erased/);
+  });
+});
+
+describe("action detail of an erased action", () => {
+  const detail = (change: (r: ActionReceipt) => ActionReceipt) => {
+    const fake = createFakeApi(twoOrgs());
+    fake.signInAs(ORG_A);
+    return {
+      ...fake,
+      getActionReceipt: async (id: string) => change(await fake.getActionReceipt(id)),
+    };
+  };
+
+  it("keeps VERIFIED for an erased receipt, and UNKNOWN for a null evidence that is not", async () => {
+    const erased = detail(verifiedWith(ERASED_AT));
+    const first = render(<ActionDetail api={erased} id={ACTION_A1} />);
+    await screen.findByText("Verification");
+    expect(first.container.textContent).not.toMatch(/UNKNOWN \(the receipt says VERIFIED/);
+    cleanup();
+    render(<ActionDetail api={detail(verifiedWith(undefined))} id={ACTION_A1} />);
+    await screen.findByText("Verification");
+    expect(document.body.textContent).not.toMatch(/Verified: Levyrail read the result itself/);
   });
 });
