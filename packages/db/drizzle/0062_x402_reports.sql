@@ -24,7 +24,7 @@ ALTER TABLE "anomaly_alerts" DROP CONSTRAINT "anomaly_alerts_no_switch_for_overa
 ALTER TABLE "anomaly_alerts" ADD COLUMN "action_id" uuid;--> statement-breakpoint
 ALTER TABLE "x402_reports" ADD CONSTRAINT "x402_reports_report_id_execution_reports_id_fk" FOREIGN KEY ("report_id") REFERENCES "public"."execution_reports"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "x402_reports" ADD CONSTRAINT "x402_reports_org_id_organizations_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."organizations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "x402_reports" ADD CONSTRAINT "x402_reports_action_id_wallet_spend_action_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."wallet_spend"("action_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "x402_reports" ADD CONSTRAINT "x402_reports_action_id_actions_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."actions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "anomaly_alerts" ADD CONSTRAINT "anomaly_alerts_action_id_actions_id_fk" FOREIGN KEY ("action_id") REFERENCES "public"."actions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "anomaly_alerts" ADD CONSTRAINT "anomaly_alerts_action" CHECK (("anomaly_alerts"."rule" = 'x402_report_mismatch') = ("anomaly_alerts"."action_id" IS NOT NULL));--> statement-breakpoint
 ALTER TABLE "anomaly_alerts" ADD CONSTRAINT "anomaly_alerts_rule_known" CHECK ("anomaly_alerts"."rule" IN ('spend_rate', 'failure_burst', 'overage', 'x402_report_mismatch'));--> statement-breakpoint

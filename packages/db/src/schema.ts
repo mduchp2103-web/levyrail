@@ -3313,7 +3313,7 @@ export const x402Reports = pgTable(
     actionId: uuid("action_id")
       .notNull()
       .unique()
-      .references(() => walletSpend.actionId),
+      .references(() => actions.id),
     network: text("network").notNull(),
     asset: text("asset").notNull(),
     payer: text("payer").notNull(),

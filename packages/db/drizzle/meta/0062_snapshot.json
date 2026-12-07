@@ -11719,15 +11719,15 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "x402_reports_action_id_wallet_spend_action_id_fk": {
-          "name": "x402_reports_action_id_wallet_spend_action_id_fk",
+        "x402_reports_action_id_actions_id_fk": {
+          "name": "x402_reports_action_id_actions_id_fk",
           "tableFrom": "x402_reports",
-          "tableTo": "wallet_spend",
+          "tableTo": "actions",
           "columnsFrom": [
             "action_id"
           ],
           "columnsTo": [
-            "action_id"
+            "id"
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
