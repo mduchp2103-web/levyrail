@@ -20,6 +20,7 @@ import { registerPolicyRoutes } from "./routes/policy.js";
 import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { registerConnectorRoutes } from "./routes/connectors.js";
+import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
@@ -144,6 +145,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerKillSwitchRoutes(app, deps);
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
+  registerWalletRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
   if (deps.session !== undefined)
