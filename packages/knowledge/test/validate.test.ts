@@ -1,4 +1,5 @@
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,7 @@ import {
   loadCatalog,
   loadQuestions,
   onDomain,
+  onOfficial,
   validateKnowledge,
   validateProfile,
 } from "../src/index.js";
@@ -79,6 +81,67 @@ describe("source catalog", () => {
     expect(onDomain("gov.pl", "gov.pl")).toBe(true);
     expect(onDomain("evilgov.pl", "gov.pl")).toBe(false);
     expect(onDomain("gov.pl.evil.com", "gov.pl")).toBe(false);
+  });
+});
+
+describe("official entries with a path (founder, 7 Dec 2026, www.gov.cy/mof/ only)", () => {
+  const entry = "www.gov.cy/mof/";
+  const url = (u: string) => new URL(u);
+
+  it("a path entry opens that path on that host and nothing else", () => {
+    expect(onOfficial(url("https://www.gov.cy/mof/"), entry)).toBe(true);
+    expect(onOfficial(url("https://www.gov.cy/mof"), entry)).toBe(true);
+    expect(onOfficial(url("https://www.gov.cy/mof/en/vat?x=1#y"), entry)).toBe(true);
+    expect(onOfficial(url("https://www.gov.cy/"), entry)).toBe(false);
+    expect(onOfficial(url("https://www.gov.cy/health/"), entry)).toBe(false);
+    // A longer first segment, a look-alike host and a subdomain are not the entry.
+    expect(onOfficial(url("https://www.gov.cy/mofx/page"), entry)).toBe(false);
+    expect(onOfficial(url("https://www.gov.cy.evil.com/mof/"), entry)).toBe(false);
+    expect(onOfficial(url("https://sub.www.gov.cy/mof/"), entry)).toBe(false);
+    expect(onOfficial(url("https://gov.cy/mof/"), entry)).toBe(false);
+  });
+
+  it("a dot segment or an encoded one cannot climb out of the path", () => {
+    expect(onOfficial(url("https://www.gov.cy/mof/../health/"), entry)).toBe(false);
+    expect(onOfficial(url("https://www.gov.cy/mof/%2e%2e/health/"), entry)).toBe(false);
+    expect(onOfficial(url("https://www.gov.cy/other/../mof/x"), entry)).toBe(true);
+  });
+
+  it("a plain entry still opens the whole domain and its subdomains, any path", () => {
+    expect(onOfficial(url("https://www.podatki.gov.pl/a/b"), "gov.pl")).toBe(true);
+    expect(onOfficial(url("https://evilgov.pl/"), "gov.pl")).toBe(false);
+  });
+
+  it("loadCatalog applies it: a tier 1-2 source on the host but outside the path is refused", () => {
+    const { issues } = loadCatalog(fx("catalog/path-entry"), fx("path-domains.yaml"));
+    expect(issues.map((i) => i.field)).toEqual(["sources.1.url"]);
+    expect(messages(issues)).toMatch(/must be on an official XX domain \(gov\.example\/docs\/\)/);
+  });
+});
+
+describe("the shape of an official entry", () => {
+  const write = (entry: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "official-"));
+    const file = join(dir, "domains.yaml");
+    writeFileSync(file, `XX: ["${entry}"]\n`);
+    return loadCatalog(fx("catalog/valid"), file).issues.filter((i) => i.field.startsWith("XX"));
+  };
+  it.each(["gov.pl", "www.gov.cy/mof/", "www.gov.cy/mof", "gov.example/a/b-c_d.e/"])(
+    "accepts %s",
+    (entry) => {
+      expect(write(entry)).toEqual([]);
+    },
+  );
+  it.each([
+    "https://www.gov.cy/mof/",
+    "www.gov.cy/../mof/",
+    "www.gov.cy/mof/./x",
+    "www.gov.cy//mof/",
+    "www.gov.cy/mof?x=1",
+    "www.gov.cy/Mof/",
+    "/mof/",
+  ])("refuses %s", (entry) => {
+    expect(write(entry)).not.toEqual([]);
   });
 });
 

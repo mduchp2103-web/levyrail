@@ -1,0 +1,20 @@
+# FORMAT TEST DATA ONLY: fictional jurisdictions and domains. NOT LAW.
+jurisdiction: XX
+tax_type: vat
+sources:
+  - id: xx-act
+    tier: 1
+    kind: law
+    title: "Fictional source inside the path"
+    url: "https://gov.example/docs/act"
+    language: en
+    format: html
+    frequency: daily
+  - id: xx-guide
+    tier: 2
+    kind: guidance
+    title: "Fictional source on the host but outside the path"
+    url: "https://gov.example/other/guide"
+    language: en
+    format: html
+    frequency: daily
