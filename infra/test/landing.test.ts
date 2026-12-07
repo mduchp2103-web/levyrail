@@ -32,15 +32,36 @@ describe("landing pages", () => {
       expect(html).toMatch(/<title>[^<]{3,}<\/title>/);
       expect(html.match(/<h1[ >]/g)).toHaveLength(1);
       expect(html).not.toMatch(/<script|<form|<iframe|<object|<embed|\sstyle=|\son[a-z]+=/i);
-      // The CSP is default-src 'self': every src, href and url() stays on this site, or is a link out.
-      for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      // The CSP is default-src 'self': every src, href and srcset stays on this site, or is a link out.
+      for (const m of html.matchAll(/(?:src|href|srcset)\s*=\s*["']?([^\s"'>]+)/gi)) {
         const url = m[1] ?? "";
         if (/^(https:\/\/app\.levyrail\.com\/?|mailto:dev@levyrail\.com)$/.test(url)) continue;
-        expect(url, `${page}: ${url}`).toMatch(/^(\/|#|[a-z0-9-]+\.(html|css|svg)(#[a-z-]+)?$)/);
+        expect(url, `${page}: ${url}`).toMatch(
+          /^(\/(?!\/)|#|[a-z0-9-]+\.(html|css|svg)(#[a-z-]+)?$)/,
+        );
       }
       expect(html).not.toMatch(/url\(\s*['"]?https?:/i);
     },
   );
+
+  it("the stylesheet loads nothing from outside, and the link checker would notice if it did", () => {
+    const css = read("styles.css");
+    expect(css).not.toMatch(/@import|url\(\s*['"]?(https?:)?\/\//i);
+    const bad = (html: string) =>
+      [...html.matchAll(/(?:src|href|srcset)\s*=\s*["']?([^\s"'>]+)/gi)].some(
+        (m) => !/^(\/(?!\/)|#|[a-z0-9-]+\.(html|css|svg)(#[a-z-]+)?$)/.test(m[1] ?? ""),
+      );
+    expect(bad('<link href="//cdn.evil.com/x.css">')).toBe(true);
+    expect(bad("<img src='https://evil.example/a.png'>")).toBe(true);
+    expect(bad("<img srcset=https://evil.example/a.png 2x>")).toBe(true);
+    expect(bad('<a href="privacy.html#kept">')).toBe(false);
+  });
+
+  it("every mailto is the one address", () => {
+    for (const page of pages)
+      for (const m of read(page).matchAll(/mailto:([^"'\s>]+)/g))
+        expect(m[1], page).toBe("dev@levyrail.com");
+  });
 
   it("every local link points at a file or an anchor that exists", () => {
     for (const page of pages) {
@@ -74,6 +95,29 @@ describe("landing pages", () => {
     expect(t).toMatch(/100 actions per day/);
     expect(t).toMatch(/self-reported/i);
     expect(t).toMatch(/independent read/i);
+  });
+
+  it("does not present what is still being built as available: no-code connect, client reports, SDK and MCP", () => {
+    const t = text(read("index.html"));
+    expect(t).toMatch(/being built for launch/i);
+    expect(t).not.toMatch(/you copy one prompt/i);
+    expect(t).not.toMatch(/show each client what was done/i);
+    expect(t).toMatch(/at launch/i);
+  });
+
+  it("the privacy page describes only what works today: e-mail sign-in, no provider accounts yet", () => {
+    const t = text(read("privacy.html"));
+    expect(t).not.toMatch(/Google|GitHub|Apple/);
+    expect(t).toMatch(/one-time link/i);
+    expect(t).not.toMatch(/the receipt says so/i);
+  });
+
+  it("has a skip link, a table caption and declares both colour schemes", () => {
+    const html = read("index.html");
+    expect(html).toContain('<meta name="color-scheme" content="light dark"');
+    expect(html).toMatch(/<a class="skip" href="#main">/);
+    expect(html).toMatch(/<main id="main">/);
+    expect(html).toMatch(/<caption>[^<]*Example receipt/);
   });
 
   it("names no paid price and no percentage before the founder says so", () => {
