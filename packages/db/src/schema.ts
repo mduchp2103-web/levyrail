@@ -1613,8 +1613,19 @@ export const magicLinkTokens = pgTable(
     createdAt: tstz("created_at").notNull(),
     expiresAt: tstz("expires_at").notNull(),
     consumedAt: tstz("consumed_at"),
+    /**
+     * ADR-011 §2.2: a token minted by an OAuth callback carries the pending identity and the
+     * SHA-256 of the browser-binding cookie. All three are null for an e-mailed magic link.
+     */
+    identityProvider: text("identity_provider"),
+    identitySubject: text("identity_subject"),
+    bindingHash: text("binding_hash"),
   },
   (t) => [
+    check(
+      "magic_link_tokens_identity",
+      sql`(${t.identityProvider} IS NULL AND ${t.identitySubject} IS NULL AND ${t.bindingHash} IS NULL) OR (${t.identityProvider} IN ('google', 'github') AND ${t.identitySubject} ~ '^[\x21-\x7e]{1,255}$' AND ${t.bindingHash} ~ '^[0-9a-f]{64}$' AND ${t.expiresAt} <= ${t.createdAt} + interval '60 seconds')`,
+    ),
     emailCheck("magic_link_tokens", t.email),
     hexSha256Check("magic_link_tokens", t.tokenHash, "token_hash"),
     hexSha256Check("magic_link_tokens", t.ipHmac, "ip_hmac"),
@@ -1623,6 +1634,71 @@ export const magicLinkTokens = pgTable(
       sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '1 hour' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
     ),
     index("magic_link_tokens_email_idx").on(t.email, t.createdAt),
+  ],
+);
+
+/**
+ * Who a provider says a person is (ADR-011 §2.3): `(provider, subject)`, never the e-mail. Before
+ * the tenant, like `people`: no runtime role has a grant; only the sign-in functions touch it.
+ */
+export const userIdentities = pgTable(
+  "user_identities",
+  {
+    id: pk(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    provider: text("provider").notNull(),
+    subject: text("subject").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    lastUsedAt: tstz("last_used_at").notNull(),
+  },
+  (t) => [
+    unique("user_identities_provider_subject_key").on(t.provider, t.subject),
+    // One identity of a provider per person: a second subject is refused (ADR-011 §2.3).
+    unique("user_identities_person_provider_key").on(t.personId, t.provider),
+    check(
+      "user_identities_shape",
+      sql`${t.provider} IN ('google', 'github') AND ${t.subject} ~ '^[\x21-\x7e]{1,255}$' AND ${t.lastUsedAt} >= ${t.createdAt}`,
+    ),
+  ],
+);
+
+/**
+ * One OAuth authorization flow (ADR-011 §2.1). Only the SHA-256 of the `state` is stored. No
+ * runtime role has a grant: rows are written and consumed by the functions of the ADR's §2.4.
+ * The four tenant columns belong to a `connect` flow (slice 6); a `login` flow is before the
+ * tenant and has none.
+ */
+export const oauthFlows = pgTable(
+  "oauth_flows",
+  {
+    id: pk(),
+    purpose: text("purpose").notNull(),
+    provider: text("provider").notNull(),
+    stateHash: text("state_hash").notNull().unique(),
+    ipHmac: text("ip_hmac").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    consumedAt: tstz("consumed_at"),
+    orgId: uuid("org_id").references(() => organizations.id),
+    userId: uuid("user_id").references(() => users.id),
+    sessionId: uuid("session_id").references(() => sessions.id),
+    host: text("host"),
+  },
+  (t) => [
+    hexSha256Check("oauth_flows", t.stateHash, "state_hash"),
+    hexSha256Check("oauth_flows", t.ipHmac, "ip_hmac"),
+    check(
+      "oauth_flows_purpose",
+      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' ELSE ${t.host} IS NULL END)`,
+    ),
+    check(
+      "oauth_flows_times",
+      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '10 minutes' AND (${t.consumedAt} IS NULL OR ${t.consumedAt} >= ${t.createdAt})`,
+    ),
+    index("oauth_flows_org_idx").on(t.orgId),
+    index("oauth_flows_expires_idx").on(t.expiresAt),
   ],
 );
 

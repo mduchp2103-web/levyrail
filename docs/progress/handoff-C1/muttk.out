@@ -1,0 +1,17 @@
+RED   lookup never expired
+RED   lookup: every trial key expired
+RED   count includes expired
+RED   count skips unexpired trial
+RED   guard lets expires_at change
+RED   human key may expire
+RED   any lifetime
+RED   shorter lifetime allowed
+RED   event without expiry
+RED   no expiry trigger
+RED   lookup left to PUBLIC
+RED   verify ignores expired
+GREEN unreadable keeps alive
+RED   trial human not refused in TS
+RED   trial flag ignored
+RED   expiresAt not returned
+survivors: 1
