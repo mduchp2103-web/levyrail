@@ -83,6 +83,9 @@ export const APPEND_ONLY_REVIEWED = [
   "usage_records",
   "users",
   "verification_results",
+  "wallet_limit_events",
+  "wallet_spend",
+  "wallet_spend_events",
   "webhook_endpoint_events",
   "workflows",
 ] as const;
@@ -146,10 +149,12 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "scan_anomalies()",
   "set_anomaly_settings(uuid, boolean, integer, boolean, boolean, integer, boolean, boolean)",
   "set_kill_switch(text, uuid, text, uuid, text)",
+  "set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[])",
   "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",
   "start_call(uuid)",
   "take_action_quota(integer)",
+  "wallet_hold(uuid)",
   "worker_heartbeat(text, text)",
 ];
 
