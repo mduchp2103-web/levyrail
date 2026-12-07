@@ -14,7 +14,7 @@ import {
 import { x402AssetOf } from "@levyrail/x402-payment";
 import type { Hono } from "hono";
 import type { Env } from "../auth.js";
-import { signedInPerson } from "../auth/person-session.js";
+import { signedInPerson } from "./person-session.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, readBounded } from "./actions.js";

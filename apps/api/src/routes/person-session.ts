@@ -17,7 +17,7 @@ import {
   sessionCookiePresent,
   sessionRequired,
   unauthorized,
-} from "./session.js";
+} from "../auth/session.js";
 
 export type ActiveSession = Extract<SessionState, { kind: "active" }>;
 
