@@ -3470,4 +3470,12 @@ export const orgContentErasures = pgTable("org_content_erasures", {
  * then takes the hold row FOR UPDATE. No privilege for any runtime role; never changed or removed.
  */
 export const erasureGates = pgTable("erasure_gates", { orgId: uuid("org_id").primaryKey() });
-export const erasureHolds = pgTable("erasure_holds", { orgId: uuid("org_id").primaryKey() });
+export const erasureHolds = pgTable("erasure_holds", {
+  orgId: uuid("org_id").primaryKey(),
+  /**
+   * Set once, with the org's marker row. A change of the hold row is what a writer with an older
+   * snapshot (REPEATABLE READ) runs into when it locks the row: a serialization failure, never
+   * a marker it cannot see.
+   */
+  erased: boolean("erased").notNull().default(false),
+});
