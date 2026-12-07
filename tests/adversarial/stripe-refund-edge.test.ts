@@ -45,7 +45,10 @@ const judge = (objects: readonly StripeRefundObject[]) =>
   });
 
 it("binds the named refund to the charge even when another refund of the right charge is present", () => {
-  expect(judge([refund])).toMatchObject({ result: "pass", evidence: { object_id: refund.id } });
+  expect(judge([refund])).toMatchObject({
+    result: "unknown",
+    evidence: { error: "same_second_as_token", object_id: refund.id },
+  });
   const unrelated = { ...refund, charge: "ch_other" };
   const sibling = { ...refund, id: "re_sibling" };
   expect(judge([sibling, unrelated])).toMatchObject({
@@ -55,10 +58,21 @@ it("binds the named refund to the charge even when another refund of the right c
 });
 
 it("distinguishes an older named refund from one created at the exact token second", () => {
-  expect(judge([refund]).result).toBe("pass");
+  expect(judge([refund])).toMatchObject({
+    result: "unknown",
+    evidence: { error: "same_second_as_token" },
+  });
   expect(judge([{ ...refund, created_at: "2026-12-05T11:59:59.000Z" }])).toMatchObject({
     result: "fail",
     evidence: { failed: "object_older_than_token" },
+  });
+});
+
+it("accepts the matching refund created one second after the token", () => {
+  const later = { ...refund, created_at: "2026-12-05T12:00:01.000Z" };
+  expect(judge([later])).toMatchObject({
+    result: "pass",
+    evidence: { object_id: refund.id, matched_by: "reported" },
   });
 });
 
