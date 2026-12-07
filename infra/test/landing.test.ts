@@ -54,6 +54,9 @@ describe("landing pages: structure", () => {
       "thanks.html",
       "try-again.html",
       "privacy.html",
+      "terms.html",
+      "status.html",
+      "contact.html",
     ]) {
       expect(pages).toContain(p);
     }
@@ -319,6 +322,27 @@ describe("landing pages: what the page may and may not say", () => {
     expect(en).toMatch(/Resend/);
     expect(en).not.toMatch(/Google|GitHub|Apple/);
     expect(read("privacy.html")).toContain('id="early-access"');
+  });
+
+  it("the terms are a DRAFT under Polish law, the free service is provided as is (#278 7498707721 item 14)", () => {
+    const t = text(read("terms.html"));
+    expect(t).toContain("DRAFT");
+    expect(t).toMatch(/governed by Polish law/);
+    expect(t).toMatch(/provided "as is"/);
+    expect(t).toMatch(/does not hold customer funds and makes no tax, invoice or compliance claim/);
+    expect(t).toMatch(/self-reported/);
+  });
+
+  it("the status page says it comes at launch, and claims no uptime it cannot read (item 9)", () => {
+    const t = text(read("status.html"));
+    expect(t).toContain("Status page coming at launch.");
+    expect(t).not.toMatch(/operational|all systems|uptime \d/i);
+  });
+
+  it("the footer of every page reaches privacy, terms, status and contact", () => {
+    for (const page of pages)
+      for (const href of ["/privacy", "/terms", "/status", "/contact"])
+        expect(read(page), `${page}: ${href}`).toContain(`href="${href}"`);
   });
 
   it("the home page has a skip link, a table caption and the light colour scheme", () => {
