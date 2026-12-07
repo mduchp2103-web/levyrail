@@ -127,6 +127,14 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
       "outbox_events erasure_guard_outbox_event() update=false",
       "webhook_endpoints erasure_guard(refuse) update=false",
     ]);
+    const grants = await queryRows<{ n: string }>(
+      pgx.admin,
+      sql`select count(*) as n from pg_proc p
+          where p.proname = 'erasure_guard_outbox_event'
+            and (has_function_privilege('levyrail_app', p.oid, 'execute')
+              or has_function_privilege('public', p.oid, 'execute'))`,
+    );
+    expect(grants[0]?.n).toBe("0");
   });
 
   it("a response stored after the erasure is the tombstone, on insert and on completion; tenant B's is whole", async () => {
@@ -144,6 +152,23 @@ describePg("erasure write guard, mutable content (0066, real Postgres)", () => {
     expect(await bodies(B)).toEqual([
       { key: "before", response_body: { said: "words of B" } },
       { key: "open", response_body: { said: "late words of B" } },
+    ]);
+    // A row that arrives with its response already in it (no product path does this today).
+    for (const org of [A, B]) {
+      await pgx.admin.execute(
+        sql`insert into idempotency_keys (org_id, key, method, path, fingerprint, state, response_status, response_body, expires_at)
+            select k.org_id, 'whole', k.method, k.path, k.fingerprint, 'completed', 200, '{"said":"in one write"}'::jsonb, k.expires_at
+            from idempotency_keys k where k.org_id = ${org}::uuid and k.key = 'before'`,
+      );
+    }
+    const whole = await queryRows<{ org_id: string; response_body: unknown }>(
+      pgx.admin,
+      sql`select org_id, response_body from idempotency_keys where key = 'whole'
+          order by (org_id = ${A}::uuid) desc`,
+    );
+    expect(whole).toEqual([
+      { org_id: A, response_body: TOMB },
+      { org_id: B, response_body: { said: "in one write" } },
     ]);
     // A replay still answers.
     const again = await begin(A, "after");
