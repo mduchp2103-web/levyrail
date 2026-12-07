@@ -36,7 +36,8 @@ export interface VerificationResult {
   check: string;
   result: string;
   checked_at: string;
-  evidence: Readonly<Record<string, unknown>>;
+  /** `null` only on the receipt of an erased action (ADR-010 §2.5); see `evidenced`. */
+  evidence: Readonly<Record<string, unknown>> | null;
 }
 export interface ReceiptCost {
   currency: string;
@@ -60,8 +61,10 @@ export interface ReceiptApproval {
 }
 export type ActionReceipt = Omit<
   Schemas["ActionReceipt"],
-  "workflow_id" | "target" | "verification" | "cost" | "authorization"
+  "workflow_id" | "target" | "verification" | "cost" | "authorization" | "snapshot"
 > & {
+  /** `snapshot.erased_at` comes from the document now (ADR-010 §2.5, spec §3.2). */
+  snapshot: Schemas["ActionReceipt"]["snapshot"];
   workflow_id: string | null;
   authorization: Omit<Schemas["ActionReceipt"]["authorization"], "approval"> & {
     approval: ReceiptApproval | null;

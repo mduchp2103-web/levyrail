@@ -237,6 +237,18 @@ export interface RunningApi {
 }
 
 /**
+ * The key options the app is given: `live` keys (`lr_live_`) only when the process runs as
+ * production, `lr_test_` everywhere else (install-spec; ADR-005 §2.9). Before this was named, `main()`
+ * passed the pepper alone and production minted `lr_test_` keys.
+ */
+export function apiKeyOptions(
+  runtimeEnv: string,
+  pepper: string,
+): { pepper: string; mode: "live" | "test" } {
+  return { pepper, mode: runtimeEnv === "production" ? "live" : "test" };
+}
+
+/**
  * Process entry. Order: environment check and configuration, then the pool (which connects
  * lazily), then the port. Nothing is opened when the configuration is refused.
  */
@@ -299,7 +311,7 @@ export async function main(
       : null;
   const app = createApp({
     db,
-    apiKey: { pepper: config.apiKeyPepper },
+    apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
     costCurrency: config.costCurrency,
     timeoutMs: config.requestTimeoutMs,
     killSwitchWaitMs: config.killSwitchWaitMs,

@@ -106,6 +106,9 @@ def main() -> int:
         for r in receipt["verification"]["results"]:
             if r["check"] == "connector_read":
                 evidence = r["evidence"]
+                if evidence is None:  # the content of the action was erased: the verdict stays
+                    print("read", r["result"], "(content erased: no evidence)")
+                    continue
                 why = evidence.get("failed") or evidence.get("error")
                 print("read", r["result"], evidence.get("object_id"), why)
     except LevyrailError as e:  # an answer: branch on the code

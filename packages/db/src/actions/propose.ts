@@ -6,12 +6,7 @@ import {
   normalizeText,
 } from "@levyrail/contracts";
 import { type CmsPost, uuidv7 } from "@levyrail/contracts";
-import {
-  type ActionTarget,
-  type PolicyDecision,
-  type PolicyResult,
-  evaluatePolicy,
-} from "@levyrail/actions-core";
+import { type PolicyDecision, type PolicyResult, evaluateStored } from "@levyrail/actions-core";
 import { and, eq, sql } from "drizzle-orm";
 import { takeActionQuota } from "../api/limits.js";
 import type { Db } from "../db.js";
@@ -80,19 +75,6 @@ function isStalePolicy(e: unknown): boolean {
     )
       return true;
   return false;
-}
-
-/**
- * The target a policy sees for a managed CMS action: the stored site's base URL
- * (spec-policy-wiring §2, §6.1), never a request field. A base URL that does not parse gives
- * `null`: every target condition is then read against the caller.
- */
-function siteTarget(baseUrl: string): ActionTarget | null {
-  try {
-    return { host: new URL(baseUrl).host, url: baseUrl };
-  } catch {
-    return null;
-  }
 }
 
 type WorkflowRow = {
@@ -310,12 +292,13 @@ export async function commitProposal(
       );
       const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
       const dbNow = new Date(Number((rows[0] as { ms: number | string }).ms));
-      const result = evaluatePolicy(version?.document ?? null, {
-        action_type: "cms.publish_post",
-        estimate: { state: "not_applicable", note: "no_per_publish_fee" },
-        target: siteTarget(w.baseUrl),
-        now: dbNow,
-      });
+      // The target a policy sees is the stored site's base URL (spec-policy-wiring §2, §6.1),
+      // rebuilt by the function the preview uses (F5 §2).
+      const result = evaluateStored(
+        version?.document ?? null,
+        { kind: "managed_cms", site_base_url: w.baseUrl },
+        dbNow,
+      );
       // The first write of the savepoint, immediately before the insert (ADR-005 §2.10; packages/db/
       // src/api/limits.ts): the unit and the action row commit or roll back together, whatever the
       // decision (a DENY is created, so it counts).
