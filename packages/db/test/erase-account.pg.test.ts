@@ -128,6 +128,9 @@ describePg("erase_account (0068, real Postgres)", () => {
     await pgx.admin.execute(
       sql`update organizations set name = ${`${word}'s account`} where id = ${t.org}::uuid`,
     );
+    await pgx.admin.execute(
+      sql`insert into users (id, org_id, display_name) values (gen_random_uuid(), ${child}::uuid, ${`${word} clerk`})`,
+    );
     const ids = await queryRows<{ person: string; user_id: string; session: string; k: string }>(
       pgx.admin,
       sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`owner@${word}.example`}) returning id),
@@ -265,6 +268,9 @@ describePg("erase_account (0068, real Postgres)", () => {
   /** The agent reports the action that was under way, and the worker runs what is queued. */
   const settle = async (t: Account) => {
     await reportDelegated(app, t.started, "failed");
+    await drain();
+  };
+  const drain = async () => {
     const at = new Date(Date.now() + 24 * 3_600_000);
     for (const j of await claimJobs(app, at, 600, 100, ["token_expiry"]))
       await withOrg(app, j.orgId, (tx) => runTokenExpiry(tx, j, at));
@@ -321,18 +327,34 @@ describePg("erase_account (0068, real Postgres)", () => {
       /erase_account: requested_by and reason/,
     );
     await expectDbError(erase(A.person, false), /erase_account: account_not_locked/);
+    await settle(A);
+    await settle(B);
+    // A hold that has ended does not stop a request.
+    await pgx.admin.execute(
+      sql`insert into legal_holds (id, org_id, subject_key_id, reason, held_from, held_until)
+          values (gen_random_uuid(), ${A.child}::uuid, ${A.piiKey}::uuid, 'court order, lifted',
+                  now() - interval '2 days', now() - interval '1 day')`,
+    );
     // An action under way (its token is out), or any job still queued: the request waits.
     const F = await account("foxtrot");
     await lock(F);
     await expectDbError(erase(F.person, false), /erase_account: refused_active_actions/);
     await expectDbError(erase(F.person, true), /erase_account: refused_active_actions/);
+    // Its token was revoked by the lock and the worker has closed the job: the outcome is
+    // unknown, and an unknown outcome is never erased (hard rule 5).
+    await drain();
+    expect(
+      await queryRows(
+        pgx.admin,
+        sql`select 1 from jobs where org_id = ${F.org}::uuid and status in ('queued', 'claimed')`,
+      ),
+    ).toEqual([]);
+    await expectDbError(erase(F.person, false), /erase_account: refused_active_actions/);
     // Reported, but its token_expiry job has not run yet.
     const G = await account("golf");
     await reportDelegated(app, G.started, "failed");
     await lock(G);
     await expectDbError(erase(G.person, false), /erase_account: refused_active_actions/);
-    await settle(A);
-    await settle(B);
     await lock(A);
     await lock(B);
     const locked = await sums();
@@ -340,6 +362,10 @@ describePg("erase_account (0068, real Postgres)", () => {
     // A legal hold on a subject of the client org stops the whole request (Art. 17(3)).
     const E = await account("echo");
     await settle(E);
+    await lock(E);
+    // A client org created after the lock is not locked: the account is not locked as a whole.
+    await createOrg(pgx.admin, "echo late client", "seller", E.org);
+    await expectDbError(erase(E.person, false), /erase_account: account_not_locked/);
     await lock(E);
     await pgx.admin.execute(
       sql`insert into legal_holds (id, org_id, subject_key_id, reason, held_from)
@@ -388,7 +414,7 @@ describePg("erase_account (0068, real Postgres)", () => {
       "content:action_snapshots": 1,
       "content:policies": 1,
       "content:cost_alerts": 1,
-      "content:users": 2,
+      "content:users": 3,
     });
     expect(counts.idempotency_keys_deleted).toBeGreaterThan(0);
     expect(counts.pii_subjects_shredded).toBeGreaterThan(1);
@@ -494,6 +520,40 @@ describePg("erase_account (0068, real Postgres)", () => {
     );
   });
 
+  it("the exception of the two guarded mutable tables needs the marker too", async () => {
+    const on = "select set_config('levyrail.erasure', 'on', true)";
+    for (const stmt of [
+      `update webhook_endpoints set url = 'https://erased.invalid/' || id::text, active = false where org_id = '${B.org}'`,
+      `update connector_accounts set label = 'erased', host = 'erased-' || id::text || '.myshopify.com',
+         revoked_at = now(), revoked_by_user_id = created_by_user_id where org_id = '${B.org}'`,
+    ]) {
+      const c = await pgx.adminPool.connect();
+      try {
+        await c.query("begin");
+        await c.query(on);
+        await expectDbError(c.query(stmt), /the only (allowed )?change is/);
+      } finally {
+        await c.query("rollback");
+        c.release();
+      }
+    }
+    // With the marker and the setting, still nothing but the tombstone.
+    const c = await pgx.adminPool.connect();
+    try {
+      await c.query("begin");
+      await c.query(on);
+      await expectDbError(
+        c.query(
+          `update webhook_endpoints set url = 'https://elsewhere.example/h' where org_id = '${A.org}'`,
+        ),
+        /the only allowed change is/,
+      );
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
   it("a second run returns the stored counts and writes nothing", async () => {
     const before = await sums();
     const stored = (await requests())[0]?.counts;
@@ -530,8 +590,41 @@ describePg("erase_account (0068, real Postgres)", () => {
       await expectDbError(run, /erase_account: account_not_locked/);
       expect(Object.keys(await mentions("delta")).length).toBeGreaterThan(8);
 
-      // 2. The erasure has not committed: a content write of the org and an unlock both wait.
+      // 1b. A write of the org is under way: the erasure waits for it before it changes
+      // anything, and so erases what that write stored.
       await lock(C);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      let inside: () => void = () => undefined;
+      const entered = new Promise<void>((r) => {
+        inside = r;
+      });
+      const early = withOrg(app, C.org, async (tx) => {
+        await beginIdempotent(tx, C.org, "early", "POST", "/v1/x", hex("early"), NOW);
+        await completeIdempotent(tx, C.org, "early", 201, { said: "early delta response" });
+        inside();
+        await gate;
+      });
+      await entered;
+      let erased = false;
+      const waiting = e
+        .query<{ class: string; rows: string }>(
+          "select * from erase_account($1::uuid, 'operator one', 'request', true)",
+          [C.person],
+        )
+        .finally(() => {
+          erased = true;
+        });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(erased).toBe(false);
+      release();
+      await early;
+      const seen = await waiting;
+      expect(Number(seen.rows.find((x) => x.class === "idempotency_keys_deleted")?.rows)).toBe(2);
+
+      // 2. The erasure has not committed: a content write of the org and an unlock both wait.
       await e.query("begin");
       await e.query("select * from erase_account($1::uuid, 'operator one', 'request', false)", [
         C.person,
