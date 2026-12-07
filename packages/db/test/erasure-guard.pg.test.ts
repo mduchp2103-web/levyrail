@@ -227,7 +227,7 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
     expect(first.executionStatus).toBe("FAILED");
     // The replay reads the stored row: it answers, with no usage to show.
     const replay = await reportDelegated(app, started.a4, "failed");
-    expect(replay).toMatchObject({ replay: true, usage: [] });
+    expect(replay).toMatchObject({ replayed: true, usage: [] });
     expect(await ledger(started.a4)).toEqual([
       { t: "event", reason: null, data: TOMB },
       { t: "report", reason: null, data: TOMB },
@@ -251,7 +251,8 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
     );
     const alerts = await queryRows<{ org_id: string; data: unknown }>(
       pgx.admin,
-      sql`select org_id, data from cost_alerts where kind = 'usage_mismatch' order by created_at`,
+      sql`select org_id, data from cost_alerts where kind = 'usage_mismatch'
+          order by (org_id = ${A.org}::uuid) desc`,
     );
     expect(alerts).toEqual([
       { org_id: A.org, data: TOMB },
@@ -292,7 +293,9 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
         ),
       draft: () =>
         withOrg(app, t.org, (tx) =>
-          tx.insert(cmsDrafts).values({ orgId: t.org, siteId: t.site, postId: `9${tag}` }),
+          tx
+            .insert(cmsDrafts)
+            .values({ orgId: t.org, siteId: t.site, postId: tag === "ea" ? "901" : "902" }),
         ),
       policy: () =>
         withOrg(pgx.admin, t.org, (tx) =>

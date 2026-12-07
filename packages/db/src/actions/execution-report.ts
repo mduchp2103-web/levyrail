@@ -167,7 +167,9 @@ export async function reportExecutionResult(
     actionId: row.action_id,
     outcome: row.outcome,
     costState: row.cost_state,
-    usage: row.usage_result.map((u) => ({
+    // The replay of a report stored after the org's content was erased reads the tombstone
+    // (ADR-010 §2.8): there is no usage to show.
+    usage: (Array.isArray(row.usage_result) ? row.usage_result : []).map((u) => ({
       provider: u.provider,
       providerRequestId: u.provider_request_id,
       status: u.status,

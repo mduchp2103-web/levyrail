@@ -456,6 +456,13 @@
       "when": 1796618713851,
       "tag": "0064_erasure_marker",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796620725256,
+      "tag": "0065_erasure_guard",
+      "breakpoints": true
     }
   ]
 }
