@@ -217,6 +217,14 @@ describe("landing pages: Cloudflare Pages configuration", () => {
     });
   });
 
+  it("every page and function is covered by these checks: no subfolder of pages, two functions", () => {
+    const sub = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory());
+    expect(sub.map((e) => e.name)).toEqual([]);
+    const fn = resolve(dir, "../functions");
+    expect(readdirSync(fn).sort()).toEqual(["_middleware.ts", "api"]);
+    expect(readdirSync(resolve(fn, "api"))).toEqual(["early-access.ts"]);
+  });
+
   it("sets no cookie anywhere", () => {
     const fn = resolve(dir, "../functions");
     const sources = [
@@ -269,6 +277,7 @@ describe("landing pages: what the page may and may not say", () => {
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
     expect(t).not.toMatch(/No code needed/i);
+    expect(read("index.html")).not.toMatch(/No code needed/i); // meta description and previews too
     // Every "Works without code"-style claim on the page says when.
     expect(t).toMatch(/Works without code Usually needs code Yes Varies Yes, at launch/);
   });

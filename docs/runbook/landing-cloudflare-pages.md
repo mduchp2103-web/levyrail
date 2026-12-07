@@ -90,7 +90,7 @@ Pages chỉ gắn được tên miền gốc (`levyrail.com`, không có `www`) 
 Mở trên điện thoại và máy tính:
 
 1. Trang chủ `/` hiện đúng; mọi nút "Get early access" mở form `/early-access`; mọi link đều mở được.
-2. Form tiếng Anh: nhập email thật của Đức, đánh dấu ô đồng ý, qua Turnstile, gửi → trang "You're on
+2. Form: nhập email thật của Đức, đánh dấu ô đồng ý, qua Turnstile, gửi → trang "You're on
    the list". Trong 1–2 phút: `dev@levyrail.com` nhận thư "Early access request: …", email đã nhập nhận
    thư xác nhận.
 3. Gửi form không đánh dấu ô đồng ý (bỏ `required` bằng công cụ trình duyệt nếu cần) → trang "That did
@@ -115,7 +115,7 @@ Xong thì C5 gửi link `levyrail-landing.pages.dev` lên #278. **Đức duyệt
 1. Nếu `levyrail.com` đang gắn ở Render (dịch vụ `levyrail-landing`): Render dashboard →
    `levyrail-landing` → **Settings → Custom Domains** → xoá `levyrail.com` và `www.levyrail.com` trước.
    Không đụng `app.levyrail.com` hay tên miền của API.
-2. Pages → dự án `levyrail` → **Custom domains → Set up a custom domain** → `levyrail.com` →
+2. Pages → dự án `levyrail-landing` → **Custom domains → Set up a custom domain** → `levyrail.com` →
    **Activate domain**. Cloudflare tự sửa bản ghi DNS gốc (nó sẽ hỏi thay bản ghi cũ trỏ Render: đồng ý).
 3. Lặp lại với `www.levyrail.com`.
 4. Chuyển `www` về tên miền gốc: Cloudflare → `levyrail.com` → **Rules → Redirect Rules → Create rule**
