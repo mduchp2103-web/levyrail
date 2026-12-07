@@ -144,6 +144,8 @@ All errors are `application/problem+json` with a stable `code`; see
 ## Where to go next
 
 - The full list of routes and their status: [spec §2](../api-spec-v1.md).
+- Giving a model the tools to propose and read (Anthropic, OpenAI):
+  [function calling](function-calling.md).
 - Connecting a read-only key so receipts can be verified: [connectors](connectors.md).
 - Paying with x402 under a wallet limit ([x402](x402.md), planned) and VAT information on a receipt
   ([vat](vat.md), planned).

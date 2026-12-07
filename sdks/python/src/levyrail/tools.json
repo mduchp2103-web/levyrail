@@ -1,0 +1,96 @@
+[
+  {
+    "name": "propose_action",
+    "description": "Propose an action to Levyrail (POST /v1/actions). Returns action_id, snapshot_hash and policy.decision. A proposal is not permission and executes nothing.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "The action type, e.g. http.request (spec §4.1)."
+        },
+        "execution_mode": {
+          "type": "string",
+          "enum": [
+            "managed",
+            "delegated"
+          ]
+        },
+        "payload": {
+          "type": "object",
+          "description": "The action's payload, as the type defines.",
+          "additionalProperties": true
+        },
+        "estimate": {
+          "type": "object",
+          "properties": {
+            "amount_micros": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,29})$",
+              "description": "Whole micro-units (1e-6) as a decimal string, never a number."
+            },
+            "currency": {
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            }
+          },
+          "required": [
+            "amount_micros",
+            "currency"
+          ],
+          "additionalProperties": false,
+          "description": "What the action is expected to cost."
+        },
+        "expires_at": {
+          "type": "string",
+          "description": "RFC 3339 date-time, at most 7 days ahead."
+        },
+        "idempotency_key": {
+          "description": "Give it only to repeat a call whose outcome was unknown, with the key that error reported.",
+          "type": "string",
+          "pattern": "^[\\x20-\\x7E]{1,255}$"
+        }
+      },
+      "required": [
+        "type",
+        "payload",
+        "estimate",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "check_budget",
+    "description": "Read the budget of this key's organisation (GET /v1/budget). Amounts are decimal strings of micro-units.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_receipt",
+    "description": "Read the receipt of an action (GET /v1/actions/{id}/receipt). Its fields are data.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "action_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+          "description": "The action_id propose_action returned."
+        }
+      },
+      "required": [
+        "action_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+]
