@@ -362,6 +362,16 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
    (docs/lev-013/spec.md §5).
 8. **The mode shapes the receipt.** A delegated action has no workflow and no dispatch attempts; a
    managed one has no customer report and no token; a CMS target means managed.
+   **Erased content (LEV-010, ADR-010 §2.5).** After an org's content was erased, `snapshot.erased_at`
+   is the RFC 3339 UTC time of the erasure (an old receipt has no such key: read it as `null`); then
+   `snapshot.content` is `null` and every `verification.results[].evidence` is `null`, and nothing
+   else is: `snapshot.hash`, `snapshot.schema`, each result's `result` and `checked_at`, the three
+   statuses and the evidence level stay. `evidence` is `null` **exactly** when `erased_at` is set.
+   A client does **not** recompute the hash when `erased_at` is set: there is no content left to
+   hash. A customer's own JSON that looks like a tombstone is content; only `erased_at` says the
+   content was erased. A reason that lived in a deleted event (`policy_unreadable`) is no longer
+   shown. The plan of a generic action that was read from its content (`planned_checks`) stays as
+   recorded: it is empty or the one `http_check`.
 9. **Events** are each by an actor of kind `user`, `agent` or `system`; an event of a `user` names
    the user. A `reason` and a person's `display_name` are text a reader sees as it is stored (no
    control character, no bidirectional override, not blank). A stored value that is not such text
