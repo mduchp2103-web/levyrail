@@ -7,9 +7,9 @@ import type { Db } from "../db.js";
  * content to act asks this first and stops (ADR-010 §2.4 point 1). Run inside `withOrg`.
  */
 export async function contentErasedAt(db: Db, orgId: string): Promise<Date | null> {
-  const r = (await db.execute(
+  const r: unknown = await db.execute(
     sql`select erased_at from org_content_erasures where org_id = ${orgId}::uuid`,
-  )) as unknown as { rows: { erased_at: string | Date }[] };
-  const at = r.rows[0]?.erased_at;
+  );
+  const at = (r as { rows: { erased_at: string | Date }[] }).rows[0]?.erased_at;
   return at === undefined ? null : new Date(at);
 }

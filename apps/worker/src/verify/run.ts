@@ -11,7 +11,7 @@ import {
   recordVerification,
   withOrg,
 } from "@levyrail/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { checkConnector } from "./connector-check.js";
 import { type ConnectorReadDeps, connectorReadPort } from "./connector-read.js";
 import { checkHttp } from "./http-check.js";
@@ -56,13 +56,18 @@ export const connectorPortFor = (
 export async function runVerify(deps: VerifyDeps, job: ClaimedJob) {
   const [kind] = await withOrg(deps.db, job.orgId, (tx) =>
     tx
-      .select({ targetKind: actions.targetKind })
+      .select({
+        targetKind: actions.targetKind,
+        erased: sql<boolean>`exists (select 1 from org_content_erasures e where e.org_id = ${actions.orgId})`,
+      })
       .from(actions)
       .where(and(eq(actions.orgId, job.orgId), eq(actions.id, job.actionId))),
   );
   // Erased content is not verified (ADR-010 §2.4 point 1): no read, no result, the job ends.
-  const ended = await withOrg(deps.db, job.orgId, (tx) => endVerifyOfErased(tx, job, deps.now()));
-  if (ended !== false) return ended === true ? ("skipped" as const) : ended;
+  if (kind?.erased === true) {
+    const ended = await withOrg(deps.db, job.orgId, (tx) => endVerifyOfErased(tx, job, deps.now()));
+    if (ended !== false) return ended === true ? ("skipped" as const) : ended;
+  }
   if (kind?.targetKind === "generic") return runGenericVerify(deps, job);
   const [t] = await withOrg(deps.db, job.orgId, (tx) =>
     tx
