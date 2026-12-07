@@ -1,7 +1,7 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through three tools. It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through three tools today (a fourth, `report_result`, is planned below). It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -16,8 +16,9 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
   value stops the process at start with a message that never contains the key.
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
   as input, and every tool refuses extra input fields.
-- **Not here, on purpose:** approving or denying (a person does that), the execution token, the
-  result report, the kill switch, policy and usage. An agent that can propose and read must not be
+- **Not here, on purpose:** approving or denying (a person does that), the execution token as a
+  separate step, the kill switch, policy and usage (the result report arrives as one tool, `report_result`,
+  **planned**, below). An agent that can propose and read must not be
   able to approve itself. They are in the SDK and the API; the MCP server does not claim to cover
   them. Resources, prompts and other MCP features are not offered.
 
@@ -82,47 +83,78 @@ Rules for the results:
 
 ## The fourth tool: `report_result` (`planned`; founder 7/12 12:42, install-spec §7.5)
 
-Today the three tools stop at an approved receipt: the agent proposes, a person approves, and the
-agent does the work with nothing to record it. For the no-code path to end in a real receipt
-(`self_reported`, never `VERIFIED` by this tool), a fourth tool reports the result. It is **planned**:
-no code exists, `tools/list` still returns three tools, and `packages/mcp-server/tools.json` and the
-function-calling definitions change in the same PR as the code (their drift test is the guard).
+Today the three tools stop at an authorized action: the agent proposes, a person approves (or the
+policy allows), and the agent does the work with nothing to record it. For the no-code path to end in a
+real receipt, a fourth tool reports the result. It is **planned**: no code exists, `tools/list` still
+returns three tools, and `packages/mcp-server/tools.json` and the function-calling definitions change in
+the same PR as the code (their drift test is the guard). When it ships, the words "three tools" on this
+page become "four", and install-spec §7.5 is closed by that PR.
 
-| Tool            | Calls                                                                                     | Input                                                                                                                                                                              | Result                                                                                         |
-| --------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `report_result` | `POST /v1/actions/{id}/execution-token`, then `POST /v1/actions/{id}/result` (§4.2, §4.3) | `action_id` (UUID), `outcome` (`succeeded`, `failed`, `unknown`), optional `external_action_id`, optional `cost` (`{state: "unknown"}` or reported items, as §4.3); no token field | the API's §4.3 reply as JSON, untouched (`execution_status`, `evidence_level`, `late`, `cost`) |
+| Tool            | Calls                                                                                     | Input                                                                                                                                                                                           | Result                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `report_result` | `POST /v1/actions/{id}/execution-token`, then `POST /v1/actions/{id}/result` (§4.2, §4.3) | `action_id` (UUID), `outcome` (`succeeded`, `failed`, `unknown`), optional `external_action_id`, optional `cost` (see rule 8); no token field and no `ttl_seconds` (the server default applies) | the API's §4.3 reply as JSON, untouched (`execution_status`, `evidence_level`, `late`, `cost`) |
 
 Rules:
 
 1. **The execution token never reaches the agent.** The tool asks for the token and uses it inside
-   one call; the token is not in the input, the result or an error text (the redaction covers it as it
-   covers the key). A model never holds a bearer secret it could paste somewhere.
-2. **Retry-safe without state.** The tool derives both idempotency keys from `action_id`
-   (`mcp-token-<action_id>` for §4.2, `mcp-result-<action_id>` for §4.3). A repeat of the same call
-   gets the same token (§4.2 replay) and the same report (§4.3 replay), so an unknown outcome is
-   repaired by calling the tool again with the same input. A repeat with another `outcome` is
-   `409 idempotency_key_mismatch`, and a result already reported under another key is
-   `409 result_already_reported`: both reach the agent as the API's own error.
-3. **It does not approve and does not skip a gate.** The token step is the API's: no kill switch, the
-   action `AUTHORIZED` and unexpired, the budget hold able to start. If any of them refuses, the
-   tool returns that error unchanged and reports nothing. A `custom` action never reaches `VERIFIED`
-   (install-spec §1; spec §4.9): the receipt says `self_reported`, and the tool's description says so.
-4. **No TTL race.** The token is requested when the agent reports, so a task longer than the token's
-   lifetime (up to 600 s) cannot expire the permission between the work and the report.
-5. **The honest limit, written in the tool description:** permission is checked at report time, not
+   one call. The token is not in the input, the result, an error text, a log or a problem `detail`.
+   Code change that makes this true: `redact` takes a list of secrets (the key, and the token once it
+   is known) instead of one, and `failure()` never prints the token. A model never holds a bearer secret
+   it could paste somewhere.
+2. **Retry-safe without state, while the token lives.** The tool derives both idempotency keys from
+   `action_id` (`mcp-token-<action_id>` for §4.2, `mcp-result-<action_id>` for §4.3). A repeat of the
+   same call gets the same token (§4.2 replay) and the same report (§4.3 replay), so an unknown outcome
+   is repaired by calling the tool again with **the same input**. This holds for the life of the token
+   (at most 600 s from the first call). After that the replay returns the stored token as it is now
+   (expired), and a report that was not stored yet is stored with `late: true`: execution moves
+   `DISPATCHING → UNKNOWN` and the evidence level is not raised (§4.3), so a person settles it (§4.7).
+   The tool's description tells the agent to read `late` in the result.
+3. **The first report stands.** `cost` and `external_action_id` are part of the report body. A repeat
+   with another `outcome`, `cost` or `external_action_id` is `409 idempotency_key_mismatch`, and a
+   result already reported under another key is `409 result_already_reported`. The agent must not try
+   to "correct" a report with this tool: only a person changes it (§4.7). A token already issued under
+   another key (the SDK or the `/start` path) is `409 token_already_issued`: the tool cannot report, the
+   action ends `UNKNOWN` (`token_expired`), and the agent tells its user, who settles it. All of these
+   reach the agent as the API's own error, unchanged.
+4. **It does not approve and does not skip a gate.** The token step is the API's: no kill switch, the
+   action `AUTHORIZED` and unexpired, the budget hold able to start. If any of them refuses, the tool
+   returns that error unchanged and reports nothing. The tool never sets `verified`: a verification job
+   may reach `verified` later for a type whose adapter has a plan (§4.3), and a `custom` action stays
+   `self_reported` at most (install-spec §1; spec §4.9). The tool's description says so.
+5. **No TTL race between the work and the report.** The token is requested when the agent reports, so a
+   task longer than the token's lifetime (up to 600 s) cannot expire the permission before the report.
+6. **The honest limit, written in the tool description:** permission is checked at report time, not
    before the work. The agent must still read the decision of `propose_action` and the receipt
-   (`get_receipt`: approved) before it acts; if the report is refused afterwards (kill switch, expiry),
-   the work is not recorded and the agent must tell its user that.
+   (`get_receipt`: the action is authorized) before it acts. If the report is refused afterwards (kill
+   switch, expiry), the work is not recorded and the agent must tell its user that. A person who reads
+   the receipt of an action reported this way sees when the result was **recorded**, not that permission
+   came first: the execution moves to `DISPATCHING` at the report, after the work.
+7. **Errors say which step failed, and the unknown-outcome text is this tool's own.** The text of
+   `propose_action` (repeat with the same `idempotency_key`) does not fit: this tool has no
+   `idempotency_key` input. An unknown outcome of either call reads: "repeat the same call with the
+   same input; do not change `outcome` or `cost`", and the error says whether the token step or the
+   report step failed.
+8. **Input limits (§4.3, hard rule 1).** `cost` is `{state: "unknown"}` or `{state: "reported", items}`
+   with at most 50 items; `amount_micros` is a canonical decimal **string** and the schema refuses a JSON
+   number; `external_action_id` is 1–255 printable ASCII characters with no space. The `x402` block is
+   **not** accepted: an `x402.payment` action cannot report its payment through this tool. Every input
+   refuses extra fields.
 
-Tests that define done (in process, SDK mock API, real MCP client): `tools/list` returns the four
-tools with strict inputs and no `execution_token` field; a report after an approved action returns
-`execution_status` `SUCCEEDED`; the same call twice returns the same reply and the mock saw one token
-request and one report; the token appears in no result, error or stderr line; a kill switch, an
-unapproved action, a managed action and another tenant's id each return the API's error and the mock
-saw no report; a mutation test per rule (the token in an error text, a random idempotency key per
-call) goes red.
+Tests that define done (in process, SDK mock API, real MCP client): `tools/list` returns the four tools
+with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
+returns `execution_status` `SUCCEEDED`; the same call twice returns the same reply, and the mock
+**issued one token and stored one report** (the second pair of requests were replays); the same call
+with another `outcome` or `cost` is the API's `idempotency_key_mismatch`; an expired token gives
+`late: true` in the result; the token appears in no result, error or stderr line, on a success, a
+refusal and a network failure; a kill switch, an unauthorized action, a managed action, another tenant's
+id, `token_already_issued` and `result_already_reported` each return the API's error, and the mock saw
+no report; a `cost` with a JSON number or an `x402` block is refused before any request; an unknown
+outcome names the failed step; a mutation test per rule (the token in an error text, a random
+idempotency key per call, the token passed back to the agent) goes red.
 
-**Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no `start_action`. A tool that asked for the token **before** the work would make the API's gates bite earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN` (`token_expired`).
+**Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no
+`start_action`. A tool that asked for the token **before** the work would make the API's gates bite
+earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN` (`token_expired`).
 
 ## Errors and the unknown outcome
 
