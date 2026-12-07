@@ -64,21 +64,22 @@ Verification reads the provider with a key **you** connect. The routes are `impl
   lower case; the other two refuse a `host`. `slack` and `gmail` are not connectable at the debut.
 - `secret` is the key you paste: 1 to 4096 visible ASCII characters. `read_only_confirmed` must be
   `true`: it is your statement that the key cannot write.
-- Levyrail makes one bounded `GET` to the provider with the key, and only if it passes seals and stores it.
+- Levyrail makes at most one bounded `GET` to the provider with the key, and only if it passes seals and stores it.
   The answer, a log line or an error never holds the secret or any part of it.
 - One live account per provider: a second `POST` is `409 connector_exists`; revoke the first.
 - At most ten `POST`s per org per hour, refused ones included (`429 rate_limited`, `Retry-After` in seconds).
 
-| Code                   | Status | Meaning                                                                               |
-| ---------------------- | ------ | ------------------------------------------------------------------------------------- |
-| `credential_can_write` | 422    | A secret key, a `write_` scope, or no confirmation. Nothing is stored.                |
-| `credential_refused`   | 422    | The provider answered 401 or 403 to the check. Nothing is stored.                     |
-| `connector_exists`     | 409    | The org already has a live account of this provider.                                  |
-| `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it. |
-| `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.      |
+| Code                   | Status | Meaning                                                                                                                                                        |
+| ---------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | A secret key, a `write_` scope, or no confirmation. Nothing is stored.                                                                                         |
+| `credential_refused`   | 422    | The provider refused the key (a 4xx other than 429) or its answer does not show the read Levyrail needs (Shopify: the `read_orders` scope). Nothing is stored. |
+| `connector_exists`     | 409    | The org already has a live account of this provider.                                                                                                           |
+| `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it.                                                                          |
+| `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.                                                                               |
 
-A pasted key is what the debut offers for Stripe. A connect-by-login flow for Shopify and Notion is
-**planned**; it will use the same account object and the same read-only rule.
+Today you connect any of the three by pasting a read-only key. Connecting by signing in to the
+provider (OAuth) is **planned** and needs its own decision first; it will use the same account
+object and the same read-only rule.
 
 ## `stripe.refund`
 

@@ -1,7 +1,8 @@
 # VAT information on a receipt
 
 > **Status: planned.** The contract is frozen (OpenAPI v1, spec §4.13), but the route work is not
-> done: today `POST /v1/actions` does not read a `vat` object and no receipt carries a `vat` block.
+> done: today a delegated proposal that carries `vat` is accepted, but the object is ignored (not
+> stored, not part of the approved snapshot) and no receipt carries a `vat` block. Do not rely on it.
 > This page says what the feature will do and how a client should read it. It changes to "live"
 > only when the spec's endpoint index (§2) shows the work as `implemented`.
 
@@ -15,7 +16,7 @@ makes no tax or compliance claim.
 
 ## Send the facts
 
-An optional top-level `vat` object in the propose body (`POST /v1/actions`). It is closed: an
+An optional top-level `vat` object in the propose body (`POST /v1/actions`), for **delegated** proposals only (a managed proposal that carries it is `400 validation_failed`). It is closed: an
 unknown field is `400 validation_failed`.
 
 ```json
@@ -66,7 +67,7 @@ without `vat` keeps the snapshot hash it always had.
   never shown as a result; show "being worked out", not a rate.
 - A block, the latest version: `outcome` (`domestic`, `reverse_charge`,
   `taxed_in_customer_country`, `taxed_in_supplier_country`, `not_checked`, `needs_review`),
-  `reason`, `rule_row` (1 to 13), `taxed_in`, `rate`, `candidate_rates` (row 13 only),
+  `version`, `reason`, `rule_row` (1 to 13), `taxed_in`, `rate`, `candidate_rates` (row 13 only),
   `net_amount`, `currency`, `tax_exact`, `tax_display`, `vies`, `rates_table`, `as_of`, `note`.
 
 Client rules:
