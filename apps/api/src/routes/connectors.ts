@@ -16,7 +16,6 @@ import {
 import { type BoundedGetOptions, boundedGet } from "@levyrail/bounded-http";
 import {
   ActionError,
-  ApiKeyError,
   type ConnectorAccount,
   ConnectorAccountExists,
   ConnectorAccountInvalid,
@@ -29,27 +28,15 @@ import {
   revokeConnectorAccount,
   sealConnectorSecret,
   uuidv7,
-  verifyApiKey,
   withOrg,
 } from "@levyrail/db";
-import type { Context, Hono } from "hono";
+import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import { tooMany } from "../auth/rate-limit.js";
-import {
-  type SessionState,
-  accountLocked,
-  ambiguousCredentials,
-  csrfFailed,
-  csrfOk,
-  expectedSessionMismatch,
-  readSession,
-  sessionCookiePresent,
-  sessionRequired,
-  unauthorized,
-} from "../auth/session.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { checkBody, notFound, readBounded } from "./actions.js";
+import { signedInGate } from "./signed-in.js";
 
 /** What the routes need beyond the session (spec §5b). */
 export interface ConnectorRouteDeps {
@@ -106,8 +93,6 @@ function defaultDeps(): ConnectorRouteDeps {
   };
 }
 
-type Active = Extract<SessionState, { kind: "active" }>;
-
 function body(a: ConnectorAccount): ConnectorAccountBody {
   const out = ConnectorAccountBody.safeParse({
     id: a.id,
@@ -123,42 +108,10 @@ function body(a: ConnectorAccount): ConnectorAccountBody {
 }
 
 export function registerConnectorRoutes(app: Hono<Env>, deps: ApiDeps): void {
-  // Without the session dependency nobody can be signed in: the routes exist and refuse everyone.
-  const sessions =
-    deps.session === undefined ? null : { db: deps.db, sessionSecret: deps.session.sessionSecret };
   const connectors = deps.connectors ?? defaultDeps();
   const clock = connectors.clock ?? (() => new Date());
 
-  /**
-   * The session of the request, or the answer that refuses it. A key is never enough: an agent
-   * key is `wrong_principal_kind`, a person's key `session_required` (§6.6a), and a key that is
-   * not one is `401` like anywhere else. CSRF is asked of every method, the list too.
-   */
-  const signedIn = async (c: Context<Env>): Promise<Active | Response> => {
-    const authorization = c.req.header("Authorization");
-    if (authorization !== undefined) {
-      if (sessions !== null && sessionCookiePresent(c)) return ambiguousCredentials();
-      const m = /^Bearer (\S+)$/.exec(authorization);
-      const bearer = () => problemResponse(c, "unauthorized", {}, { "WWW-Authenticate": "Bearer" });
-      if (m?.[1] === undefined) return bearer();
-      try {
-        const key = await verifyApiKey(deps.db, m[1], deps.apiKey);
-        if (key.locked !== undefined) return accountLocked();
-        return key.userId === undefined
-          ? problemResponse(c, "wrong_principal_kind", { detail: "needs a signed-in person" })
-          : sessionRequired();
-      } catch (e) {
-        if (e instanceof ApiKeyError) return bearer();
-        throw e;
-      }
-    }
-    if (sessions === null) return unauthorized({ kind: "none" });
-    const state = await readSession(sessions, c);
-    if (state.kind !== "active") return unauthorized(state);
-    const changed = expectedSessionMismatch(sessions, c, state.sessionId);
-    if (changed !== null) return changed;
-    return csrfOk(sessions, c, state.sessionId) ? state : csrfFailed();
-  };
+  const signedIn = signedInGate(deps);
 
   app.get("/v1/connectors/accounts", async (c) => {
     const state = await signedIn(c);

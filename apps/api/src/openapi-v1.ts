@@ -782,7 +782,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/policy/preview",
     id: "previewPolicy",
-    status: "planned",
+    status: "implemented",
     summary:
       "What a draft policy would have decided for the org's recent actions; writes nothing (session; spec §4.5a)",
     credential: "session",
