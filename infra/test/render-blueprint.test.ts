@@ -128,6 +128,7 @@ describe("what ADR-003 and the deploy spec decided", () => {
     expect(blueprint.services.map((s) => [s.name, s.type, s.runtime ?? ""])).toEqual([
       ["levyrail-api", "web", "docker"],
       ["levyrail-worker", "worker", "docker"],
+      ["levyrail-mcp", "web", "docker"],
       ["levyrail-migrate", "cron", "docker"],
       ["levyrail-probe", "cron", "docker"],
       ["levyrail-backup", "cron", "docker"],
@@ -137,9 +138,7 @@ describe("what ADR-003 and the deploy spec decided", () => {
     expect(service("levyrail-api").healthCheckPath).toBe("/ready");
     // The migration job never fires by itself: 31 February.
     expect(service("levyrail-migrate").schedule).toBe("0 0 31 2 *");
-    expect(service("levyrail-migrate").dockerCommand).toBe(
-      'sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts && tsx infra/checks/roles-report.ts"',
-    );
+    expect(service("levyrail-migrate").dockerCommand).toBe("sh infra/ops/release.sh");
     expect(service("levyrail-probe").schedule).toBe("*/5 * * * *");
     expect(service("levyrail-probe").dockerCommand).toBe("tsx infra/alerts/probe.ts");
     expect(service("levyrail-backup").schedule).toBe("17 2 * * *");
@@ -267,6 +266,7 @@ describe("secrets: none in the file, each one on the service that needs it", () 
     ).toEqual({
       "levyrail-api": "./infra/docker/api.Dockerfile",
       "levyrail-worker": "./infra/docker/worker.Dockerfile",
+      "levyrail-mcp": "./infra/mcp/Dockerfile",
       "levyrail-migrate": "./infra/docker/tools.Dockerfile",
       "levyrail-probe": "./infra/docker/tools.Dockerfile",
       "levyrail-backup": "./infra/backup/Dockerfile",

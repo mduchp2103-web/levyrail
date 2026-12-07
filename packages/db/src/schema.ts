@@ -19,6 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import {
+  atomicNumeric,
   bigNumeric,
   createdAt,
   hexSha256Check,
@@ -1470,7 +1471,15 @@ export const ACTOR_KINDS = ["agent", "user", "system"] as const;
  * `token_expiry` (a delegated action's token ran out or was revoked with no report) and `expire`
  * (an action passed its `expires_at` before a token was issued) arrive with LEV-012 S5 (0052).
  */
-export const JOB_KINDS = ["dispatch", "reconcile", "verify", "token_expiry", "expire"] as const;
+export const JOB_KINDS = [
+  "dispatch",
+  "reconcile",
+  "verify",
+  "token_expiry",
+  "expire",
+  // ADR-012 §2.4: the VAT information of a settled action whose snapshot states VAT facts.
+  "vat.info",
+] as const;
 export const JOB_STATUSES = ["queued", "claimed", "done", "cancelled"] as const;
 export const ATTEMPT_OUTCOMES = ["succeeded", "failed", "unknown"] as const;
 
@@ -2863,7 +2872,13 @@ export const actionObservations = pgTable(
 );
 
 // LEV-019 (docs/debut/f4-anomaly-kill-switch-spec.md; ADR-008 §2.5a): migration 0058.
-export const ANOMALY_RULES = ["spend_rate", "failure_burst", "overage"] as const;
+export const ANOMALY_RULES = [
+  "spend_rate",
+  "failure_burst",
+  "overage",
+  /** ADR-009 §2.6 (migration 0062): alert only, written with the report; never turns a switch on. */
+  "x402_report_mismatch",
+] as const;
 export type AnomalyRule = (typeof ANOMALY_RULES)[number];
 
 /**
@@ -2931,8 +2946,10 @@ export const anomalyAlerts = pgTable(
       .notNull()
       .references(() => organizations.id),
     rule: text("rule").notNull(),
-    /** The subject of `failure_burst`. */
+    /** The subject of `failure_burst`; for `x402_report_mismatch` the key that sent the report. */
     apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    /** `x402_report_mismatch` only: the action whose report named another party or asset. */
+    actionId: uuid("action_id").references(() => actions.id),
     /** The subject of `spend_rate` and `overage`. */
     budgetId: uuid("budget_id").references(() => budgets.id),
     windowStart: tstz("window_start").notNull(),
@@ -2961,7 +2978,12 @@ export const anomalyAlerts = pgTable(
       "anomaly_alerts_subject",
       sql`CASE ${t.rule}
         WHEN 'failure_burst' THEN ${t.apiKeyId} IS NOT NULL AND ${t.budgetId} IS NULL
+        WHEN 'x402_report_mismatch' THEN ${t.apiKeyId} IS NOT NULL AND ${t.budgetId} IS NULL
         ELSE ${t.apiKeyId} IS NULL AND ${t.budgetId} IS NOT NULL END`,
+    ),
+    check(
+      "anomaly_alerts_action",
+      sql`(${t.rule} = 'x402_report_mismatch') = (${t.actionId} IS NOT NULL)`,
     ),
     check(
       "anomaly_alerts_micros",
@@ -2980,7 +3002,7 @@ export const anomalyAlerts = pgTable(
     ),
     check(
       "anomaly_alerts_no_switch_for_overage",
-      sql`${t.rule} <> 'overage' OR ${t.killSwitchId} IS NULL`,
+      sql`${t.rule} NOT IN ('overage', 'x402_report_mismatch') OR ${t.killSwitchId} IS NULL`,
     ),
   ],
 );
@@ -3107,5 +3129,293 @@ export const connectorEvidenceKeys = pgTable(
       "connector_evidence_keys_object",
       sql`char_length(${t.objectId}) BETWEEN 1 AND 300 AND ${t.objectId} !~ '[[:cntrl:]]'`,
     ),
+  ],
+);
+
+// x402 wallet limits (ADR-009 §2.4; docs/debut/f6-x402-wallet-limit-spec.md): migration 0060.
+// Amounts are atomic units of the row's asset (`atomicNumeric`), never cost and never money.
+export const WALLET_SPEND_EVENT_KINDS = ["HELD", "SPENT", "RELEASED"] as const;
+export type WalletSpendEventKind = (typeof WALLET_SPEND_EVENT_KINDS)[number];
+
+const EVM = "'^0x[0-9a-f]{40}$'";
+const walletKeyChecks = (
+  table: string,
+  t: { network: AnyPgColumn; asset: AnyPgColumn; wallet: AnyPgColumn },
+) => [
+  check(`${table}_network`, sql`${t.network} ~ '^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$'`),
+  check(`${table}_asset`, sql`${t.asset} ~ ${sql.raw(EVM)}`),
+  check(`${table}_wallet`, sql`${t.wallet} ~ ${sql.raw(EVM)}`),
+];
+
+/**
+ * What a person allowed one wallet to pay, per (org, network, asset, wallet). Written only by
+ * `set_wallet_limit()` as a user of exactly the org; never deleted (a wallet is closed by zero
+ * limits). A null limit is "no limit of that kind"; null recipients is "any recipient".
+ */
+export const walletLimits = pgTable(
+  "wallet_limits",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    network: text("network").notNull(),
+    asset: text("asset").notNull(),
+    wallet: text("wallet").notNull(),
+    maxPerPayment: atomicNumeric("max_per_payment"),
+    maxPerDay: atomicNumeric("max_per_day"),
+    maxPerMonth: atomicNumeric("max_per_month"),
+    allowedRecipients: text("allowed_recipients").array(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id")
+      .notNull()
+      .references(() => users.id),
+  },
+  (t) => [
+    primaryKey({ name: "wallet_limits_pk", columns: [t.orgId, t.network, t.asset, t.wallet] }),
+    ...walletKeyChecks("wallet_limits", t),
+    check(
+      "wallet_limits_not_negative",
+      sql`coalesce(${t.maxPerPayment}, 0) >= 0 AND coalesce(${t.maxPerDay}, 0) >= 0 AND coalesce(${t.maxPerMonth}, 0) >= 0`,
+    ),
+    check(
+      "wallet_limits_recipients",
+      sql`${t.allowedRecipients} IS NULL OR cardinality(${t.allowedRecipients}) = 0
+        OR (cardinality(${t.allowedRecipients}) <= 100 AND array_ndims(${t.allowedRecipients}) = 1
+          AND array_to_string(${t.allowedRecipients}, ',', '?') ~ '^0x[0-9a-f]{40}(,0x[0-9a-f]{40})*$')`,
+    ),
+  ],
+);
+
+/** One row per call of `set_wallet_limit()`, with the values before and after; append-only. */
+export const walletLimitEvents = pgTable(
+  "wallet_limit_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    network: text("network").notNull(),
+    asset: text("asset").notNull(),
+    wallet: text("wallet").notNull(),
+    /** A user of exactly `org_id`. */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    /** Null the first time a wallet gets limits. */
+    before: jsonb("before"),
+    after: jsonb("after").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("wallet_limit_events_wallet_idx").on(t.orgId, t.network, t.asset, t.wallet, t.recordedAt),
+    foreignKey({
+      name: "wallet_limit_events_wallet_fk",
+      columns: [t.orgId, t.network, t.asset, t.wallet],
+      foreignColumns: [
+        walletLimits.orgId,
+        walletLimits.network,
+        walletLimits.asset,
+        walletLimits.wallet,
+      ],
+    }),
+    check(
+      "wallet_limit_events_objects",
+      sql`jsonb_typeof(${t.after}) = 'object' AND (${t.before} IS NULL OR jsonb_typeof(${t.before}) = 'object')`,
+    ),
+  ],
+);
+
+/**
+ * One row per `x402.payment` action that passed the check of `wallet_hold()`; append-only. The
+ * amount counts in `counted_day` (the UTC day of the hold, database clock) and never moves. Its
+ * state is in `wallet_spend_events`.
+ */
+export const walletSpend = pgTable(
+  "wallet_spend",
+  {
+    actionId: uuid("action_id")
+      .primaryKey()
+      .references(() => actions.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    network: text("network").notNull(),
+    asset: text("asset").notNull(),
+    wallet: text("wallet").notNull(),
+    payTo: text("pay_to").notNull(),
+    /** The approved amount, greater than zero. */
+    amount: atomicNumeric("amount").notNull(),
+    countedDay: date("counted_day").notNull(),
+    /** The three limits at the hold and what was left of the day and month after it. */
+    limitSnapshot: jsonb("limit_snapshot").notNull(),
+    heldAt: tstz("held_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("wallet_spend_wallet_day_idx").on(t.orgId, t.network, t.asset, t.wallet, t.countedDay),
+    foreignKey({
+      name: "wallet_spend_wallet_fk",
+      columns: [t.orgId, t.network, t.asset, t.wallet],
+      foreignColumns: [
+        walletLimits.orgId,
+        walletLimits.network,
+        walletLimits.asset,
+        walletLimits.wallet,
+      ],
+    }),
+    ...walletKeyChecks("wallet_spend", t),
+    check("wallet_spend_pay_to", sql`${t.payTo} ~ ${sql.raw(EVM)}`),
+    check("wallet_spend_amount_positive", sql`${t.amount} > 0`),
+    check("wallet_spend_snapshot_object", sql`jsonb_typeof(${t.limitSnapshot}) = 'object'`),
+  ],
+);
+
+/**
+ * `HELD` with the row, then at most one of `SPENT` (with `counted_amount`, never below the
+ * approved amount) or `RELEASED`; append-only, written only by `wallet_hold()` and the trigger
+ * `wallet_settle()` on the action's events.
+ */
+export const walletSpendEvents = pgTable(
+  "wallet_spend_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => walletSpend.actionId),
+    kind: text("kind").notNull(),
+    countedAmount: atomicNumeric("counted_amount"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    uniqueIndex("wallet_spend_events_held_unique")
+      .on(t.actionId)
+      .where(sql`${t.kind} = 'HELD'`),
+    uniqueIndex("wallet_spend_events_end_unique")
+      .on(t.actionId)
+      .where(sql`${t.kind} <> 'HELD'`),
+    oneOf("wallet_spend_events", t.kind, "kind", WALLET_SPEND_EVENT_KINDS),
+    check(
+      "wallet_spend_events_counted",
+      sql`(${t.kind} = 'SPENT') = (${t.countedAmount} IS NOT NULL) AND coalesce(${t.countedAmount}, 1) > 0`,
+    ),
+  ],
+);
+
+/**
+ * What the agent said it paid (ADR-009 §2.6), one row per result report of an `x402.payment`
+ * that carried the block; append-only, written only by the trigger of `execution_reports`.
+ * Stored as reported: the network and the asset may be outside the closed list. `mismatch` names
+ * the fields that differ from the approved payment.
+ */
+export const x402Reports = pgTable(
+  "x402_reports",
+  {
+    reportId: uuid("report_id")
+      .primaryKey()
+      .references(() => executionReports.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .unique()
+      .references(() => actions.id),
+    network: text("network").notNull(),
+    asset: text("asset").notNull(),
+    payer: text("payer").notNull(),
+    payTo: text("pay_to").notNull(),
+    amount: atomicNumeric("amount").notNull(),
+    transaction: text("transaction").notNull(),
+    mismatch: text("mismatch").array().notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    check("x402_reports_network", sql`${t.network} ~ '^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$'`),
+    check(
+      "x402_reports_addresses",
+      sql`${t.asset} ~ ${sql.raw(EVM)} AND ${t.payer} ~ ${sql.raw(EVM)} AND ${t.payTo} ~ ${sql.raw(EVM)}`,
+    ),
+    check(
+      "x402_reports_amount",
+      sql`${t.amount} >= 0 AND ${t.amount} <= 115792089237316195423570985008687907853269984665640564039457584007913129639935`,
+    ),
+    check("x402_reports_transaction", sql`${t.transaction} ~ '^[\x21-\x7e]{1,255}$'`),
+    check(
+      "x402_reports_mismatch",
+      sql`${t.mismatch} <@ ARRAY['network', 'asset', 'payer', 'pay_to', 'amount']`,
+    ),
+  ],
+);
+
+/* ---- VAT information on the receipt (ADR-012 §2.3; migration 0063) ---- */
+
+export const VAT_CHECK_RESULTS = [
+  "valid",
+  "invalid",
+  "unavailable",
+  "invalid_format",
+  "not_supported",
+] as const;
+
+/**
+ * One row per VIES attempt for an action; append-only, written only by `vat_info_store()`. Holds
+ * no VAT number (it is in the snapshot only) and nothing VIES says about the trader.
+ */
+export const vatChecks = pgTable(
+  "vat_checks",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    attempt: integer("attempt").notNull(),
+    result: text("result").notNull(),
+    checkedAt: tstz("checked_at").notNull(),
+    /** Null for a check without a requester (Levyrail has no VAT number). */
+    consultationNumber: text("consultation_number"),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("vat_checks_action_id_attempt_key").on(t.actionId, t.attempt),
+    oneOf("vat_checks", t.result, "result", VAT_CHECK_RESULTS),
+    check("vat_checks_attempt_positive", sql`${t.attempt} >= 1`),
+    check(
+      "vat_checks_consultation_number",
+      sql`${t.consultationNumber} IS NULL OR ${t.consultationNumber} ~ '^[\x21-\x7e]{1,64}$'`,
+    ),
+  ],
+);
+
+/**
+ * The VAT information of an action, versioned (1, 2, … per action); append-only, written only by
+ * `vat_info_store()`. Every version of an action has the same `as_of` (its settlement time) and
+ * the same rates snapshot; the receipt reads the highest version.
+ */
+export const vatInfoBlocks = pgTable(
+  "vat_info_blocks",
+  {
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    version: integer("version").notNull(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** The `VatInfo` of the contract, as the pure package made it. */
+    block: jsonb("block").notNull(),
+    asOf: tstz("as_of").notNull(),
+    ratesSnapshotId: text("rates_snapshot_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.actionId, t.version] }),
+    check("vat_info_blocks_version_positive", sql`${t.version} >= 1`),
+    check("vat_info_blocks_block_object", sql`jsonb_typeof(${t.block}) = 'object'`),
+    check("vat_info_blocks_rates_snapshot_id", sql`${t.ratesSnapshotId} ~ '^[\x21-\x7e]{1,128}$'`),
   ],
 );

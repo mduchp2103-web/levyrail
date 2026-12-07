@@ -3,6 +3,7 @@
 // decision, the events it implies and the budget hold; a DENY takes no hold. TypeScript only: the
 // tables and the reserve step are those of migrations 0024 to 0051.
 import { uuidv7 } from "@levyrail/contracts";
+import type { VatFacts } from "@levyrail/contracts/api";
 import {
   type AdapterRegistry,
   type Estimate,
@@ -12,6 +13,7 @@ import {
   SnapshotError,
   actionSnapshot,
   canonicalPayload,
+  checkedVatFacts,
   evaluateStored,
   proposeFingerprint,
   PayloadError,
@@ -33,6 +35,7 @@ import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
 import type { AgentPrincipal } from "./principals.js";
 import { transition } from "./transitions.js";
+import { X402_PAYMENT_ACTION_TYPE, takeWalletHold, walletRefusal } from "./wallets.js";
 
 export interface GenericProposalInput {
   readonly idempotencyKey: string;
@@ -50,6 +53,11 @@ export interface GenericProposalInput {
   readonly dailyActionLimit?: number;
   /** The key of the credential, never the body (ADR-008 §2.5). */
   readonly apiKeyId: string | null;
+  /**
+   * `levyrail.vat_facts.v1` as the client sent it (ADR-012 §2.1): checked here against the closed
+   * contract, stored in the snapshot, bound by its hash. Absent: no `vat` key in the snapshot.
+   */
+  readonly vat?: VatFacts | undefined;
 }
 
 export interface GenericProposed {
@@ -87,7 +95,8 @@ class PolicyMoved extends Error {}
  * `expired`), the policy decision, the budget hold. Throws {@link ActionError} (codes
  * `idempotency_conflict`, `unknown_action_type`, `execution_mode_not_allowed`, `invalid_payload`,
  * `expired`, `quota_exceeded`, `budget_unavailable`, `budget_exceeded`, `budget_blocked`,
- * `policy_changed`) or {@link KillSwitchActive}; nothing is written then. Run inside `withOrg`
+ * `policy_changed`; for an `x402.payment` also `WalletRefused`) or {@link KillSwitchActive};
+ * nothing is written then. Run inside `withOrg`
  * (READ COMMITTED).
  */
 export async function proposeGenericAction(
@@ -106,11 +115,20 @@ export async function proposeGenericAction(
     }
   };
   const canonical = adapterPayload();
+  // Before the fingerprint: facts that fail the contract are refused whatever the key (ADR-012 §2.1).
+  let vat: VatFacts | undefined;
+  try {
+    vat = checkedVatFacts(input.vat, mode);
+  } catch (e) {
+    if (e instanceof SnapshotError) throw new ActionError("invalid_payload", e.message);
+    throw e;
+  }
   const fingerprint = proposeFingerprint({
     type: input.type,
     execution_mode: mode,
     payload: canonical,
     estimate: input.estimate,
+    ...(vat === undefined ? {} : { vat }),
   });
   const replay = async (): Promise<GenericProposed | undefined> => {
     const [a] = await db
@@ -166,6 +184,7 @@ export async function proposeGenericAction(
       target,
       estimate,
       expires_at: input.expiresAt.toISOString(),
+      ...(vat === undefined ? {} : { vat }),
     });
     plannedChecks = adapter.verification_plan(snapshot.snapshot).map((c) => c.check);
   } catch (e) {
@@ -246,6 +265,9 @@ export async function proposeGenericAction(
           actionId: id,
           runAfter: input.expiresAt,
         });
+        // ADR-009 §2.4: after the policy, the kill switch and the cost hold; a refusal raises
+        // and the whole proposal rolls back.
+        if (input.type === X402_PAYMENT_ACTION_TYPE) await takeWalletHold(tx, id);
       }
       if (result.decision === "REQUIRE_APPROVAL") return result;
       const data = {
@@ -288,6 +310,8 @@ export async function proposeGenericAction(
     const refusal = reserveRefusal(e);
     if (refusal === "expired") throw new ActionError("expired", "expires_at is too close");
     if (refusal !== null) throw new ActionError(refusal, refusal);
+    const wallet = walletRefusal(e);
+    if (wallet !== null) throw wallet;
     throw e;
   }
   return { actionId: id, created: true, decision: result.decision };

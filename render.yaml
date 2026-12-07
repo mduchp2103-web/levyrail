@@ -114,6 +114,29 @@ services:
       - key: LEVYRAIL_CRED_WP_EUROVN_BLOG
         sync: false
 
+  # ------------------------------------------------------------------ the remote MCP
+  # Install spec §3.0 (docs/debut/install-spec.md): the MCP tools over HTTP, so that a person who
+  # does not code can paste one prompt into an agent. It receives an agent key in the
+  # Authorization header and FORWARDS it to the API, which verifies it; it holds no key, no database
+  # login and no secret, and builds no client that outlives a request. So the Blueprint gives it the
+  # API address and nothing else. LEVYRAIL_MCP_ALLOWED_ORIGINS is left unset on purpose: no browser
+  # page may call it (an agent is not a browser, and an Origin header is refused unless listed).
+  # Public address: the founder adds the domain by hand (see the runbook), as for the API.
+  - type: web
+    name: levyrail-mcp
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    dockerfilePath: ./infra/mcp/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 30
+    envVars:
+      # The public address of levyrail-api, https, no path or query (e.g. https://api.<domain>).
+      - key: LEVYRAIL_API_URL
+        sync: false
+
   # ------------------------------------------------------------------ the release job
   # A cron service that never fires by itself (31 February): the founder triggers a run per release
   # ("Trigger Run", spec §7). Never press it twice: Render CANCELS the run in progress when a new
@@ -128,7 +151,7 @@ services:
     schedule: "0 0 31 2 *"
     dockerfilePath: ./infra/docker/tools.Dockerfile
     dockerContext: .
-    dockerCommand: sh -c "tsx apps/migrate/src/main.ts && tsx infra/seed/seed.ts && tsx infra/checks/roles-report.ts"
+    dockerCommand: sh infra/ops/release.sh
     autoDeployTrigger: "off"
     envVars:
       - key: LEVYRAIL_ENV
@@ -144,6 +167,10 @@ services:
       # carries the same password.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD
         sync: false
+      # The name of that role, for roles-report (the last step of release.sh): the migration defaults it to
+      # this name, roles-report has no default and would list the real login as a stranger in levyrail_auth.
+      - key: LEVYRAIL_AUTH_RUNTIME_ROLE
+        value: levyrail_auth_runtime
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
       - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)

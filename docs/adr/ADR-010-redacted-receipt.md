@@ -193,6 +193,30 @@ The rule:
    stored with the tombstone, **never with plaintext**, and a text dump of the org finds none (real
    PostgreSQL, two tenants; tenant B's concurrent writes are unaffected).
 
+### 2.9 The wallet tables (migration 0060, ADR-009 §5)
+
+A wallet address is pseudonymous data of the customer; a recipient address is a third party's.
+Classified here by C1 with the migration, as ADR-009 §5 asks:
+
+- `wallet_limits`: the row is never deleted (ADR-009 §2.4). At erasure every limit becomes zero and
+  `allowed_recipients` becomes the empty list, so the wallet is closed and its list of recipients is
+  gone. The key (`network`, `asset`, `wallet`) is **kept**: it is what the ledger rows refer to.
+- `wallet_limit_events.before` / `.after` (limits and recipient lists as a person set them): become
+  the tombstone, under the same narrow exception as the other append-only content columns (§2.3).
+- `wallet_spend` and `wallet_spend_events` (wallet, `pay_to`, amounts, day, state): **kept** by
+  default. They are the ledger a receipt's `x402` block reads, they hold addresses and integers and
+  no free text, and the snapshot payload that also names them is already replaced (§2.1). Open
+  point 4.
+
+### 2.10 The VAT tables (migration 0063, ADR-012 §2.6)
+
+- `vat_info_blocks.block` repeats facts of the snapshot (the countries, the amount) and the VIES
+  result: it is snapshot-derived and becomes the tombstone with the snapshot, under the same narrow
+  exception as the other append-only content columns (§2.3). `version`, `as_of` and
+  `rates_snapshot_id` are kept.
+- `vat_checks` holds a result, two times and a consultation number, no VAT number and nothing VIES
+  says about the trader: **kept**.
+
 ## 3. Consequences
 
 - One migration (C1): `org_content_erasures` (§2.1), the write guard of §2.8 and the guards of
@@ -222,3 +246,7 @@ C1 read this ADR at `10f37de8` and agrees with §2 with the three corrections no
 3. **`refused_active_actions`: settled** as "any unfinished job, or an action `IN_PROGRESS` or
    `UNKNOWN`" (§2.4 point 2). If the founder prefers erasure to proceed over an `UNKNOWN` action,
    hard rule 5 must be restated instead; this ADR recommends the refusal.
+4. **Addresses in the wallet ledger** (`wallet`, `pay_to` in `wallet_spend`, the key of
+   `wallet_limits`; §2.9): kept by default, as the provider object ids of point 2. An address on a
+   public chain can be tied to a person, so the founder decides whether erasure replaces them by
+   their hash; the ledger's totals do not need the address itself.
