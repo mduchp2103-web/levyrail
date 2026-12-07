@@ -1393,13 +1393,13 @@ is `422 credential_can_write`). A body over 8 KiB is `400 validation_failed` (41
 
 Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes):
 
-| Code                   | Status | Retryable | Meaning                                                                                   |
-| ---------------------- | ------ | --------- | ----------------------------------------------------------------------------------------- |
-| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored.          |
-| `credential_refused`   | 422    | no        | The provider answered 401 or 403 to the check. Nothing is stored.                         |
-| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                     |
-| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.    |
-| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds). |
+| Code                   | Status | Retryable | Meaning                                                                                                                                                             |
+| ---------------------- | ------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | no        | A secret key, a `write_` scope, or no read-only confirmation. Nothing is stored.                                                                                    |
+| `credential_refused`   | 422    | no        | The provider refused the key (a 4xx other than 429) or its answer does not show the read Levyrail needs (Shopify: `read_orders`; Notion: a bot). Nothing is stored. |
+| `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                                                                                               |
+| `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.                                                                              |
+| `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds).                                                                           |
 
 ### 6.7 Problem codes of ADR-005
 
