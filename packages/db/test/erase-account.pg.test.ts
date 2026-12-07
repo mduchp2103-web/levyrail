@@ -9,11 +9,13 @@ import {
   type Db,
   actionSnapshots,
   beginIdempotent,
+  claimJobs,
   completeIdempotent,
   costAlerts,
   kekFromBytes,
   policies,
   registerWebhookEndpoint,
+  runTokenExpiry,
   setKillSwitch,
   setWalletLimit,
   withOrg,
@@ -138,13 +140,28 @@ describePg("erase_account (0068, real Postgres)", () => {
                      values (gen_random_uuid(), ${`owner@${word}.example`}, ${hex(`m:${word}`)}, ${hex(`ip:${word}`)},
                              now(), now() + interval '10 minutes')),
                k as (insert into pii_subject_keys (id, org_id, subject_ref, wrapped_dek, kek_id)
-                     values (gen_random_uuid(), ${child}::uuid, ${`subject of ${word}`}, '\\x0102'::bytea, 'kek-1') returning id)
+                     values (gen_random_uuid(), ${child}::uuid, ${`party:${t.user}`}, '\\x0102'::bytea, 'kek-1') returning id)
           select u.person_id as person, u.id as user_id, s.id as session, k.id as k from u, s, k`,
     );
     const row = ids[0];
     if (!row) throw new Error("fixture: no account rows");
     const done = await startDelegated(app, t, t.keys[0]);
     await reportDelegated(app, done, "failed");
+    // The customer's own switch, on and off again (its reasons are content).
+    await setKillSwitch(app, t.org, {
+      userId: t.user,
+      scope: "org",
+      apiKeyId: null,
+      state: "on",
+      reason: `${word} says stop`,
+    });
+    await setKillSwitch(app, t.org, {
+      userId: t.user,
+      scope: "org",
+      apiKeyId: null,
+      state: "off",
+      reason: `${word} says go`,
+    });
     // Under way when the request comes in: it is reported before the erasure may run.
     const started = await startDelegated(app, t, t.keys[1]);
     await withOrg(pgx.admin, t.org, async (tx) => {
@@ -182,13 +199,6 @@ describePg("erase_account (0068, real Postgres)", () => {
         sql`select connect_connector_account(gen_random_uuid(), ${t.user}::uuid, 'shopify', ${`${word} shop`},
               ${`${word}-shop.myshopify.com`}, 'key-1', '\\x000102030405060708090a0b'::bytea, decode(repeat('0a', 20), 'hex'))`,
       );
-    });
-    await setKillSwitch(app, t.org, {
-      userId: t.user,
-      scope: "org",
-      apiKeyId: null,
-      state: "on",
-      reason: `${word} says stop`,
     });
     return {
       ...t,
@@ -252,6 +262,13 @@ describePg("erase_account (0068, real Postgres)", () => {
     pgx.adminPool.query("select lock_account($1::uuid, 'operator one', 'erasure request')", [
       t.org,
     ]);
+  /** The agent reports the action that was under way, and the worker runs what is queued. */
+  const settle = async (t: Account) => {
+    await reportDelegated(app, t.started, "failed");
+    const at = new Date(Date.now() + 24 * 3_600_000);
+    for (const j of await claimJobs(app, at, 600, 100, ["token_expiry"]))
+      await withOrg(app, j.orgId, (tx) => runTokenExpiry(tx, j, at));
+  };
   const requests = () =>
     queryRows<{ person_id: string; org_ids: string[]; email_sha256: string; counts: unknown }>(
       pgx.admin,
@@ -304,18 +321,26 @@ describePg("erase_account (0068, real Postgres)", () => {
       /erase_account: requested_by and reason/,
     );
     await expectDbError(erase(A.person, false), /erase_account: account_not_locked/);
+    // An action under way (its token is out), or any job still queued: the request waits.
+    const F = await account("foxtrot");
+    await lock(F);
+    await expectDbError(erase(F.person, false), /erase_account: refused_active_actions/);
+    await expectDbError(erase(F.person, true), /erase_account: refused_active_actions/);
+    // Reported, but its token_expiry job has not run yet.
+    const G = await account("golf");
+    await reportDelegated(app, G.started, "failed");
+    await lock(G);
+    await expectDbError(erase(G.person, false), /erase_account: refused_active_actions/);
+    await settle(A);
+    await settle(B);
     await lock(A);
     await lock(B);
     const locked = await sums();
-    await expectDbError(erase(A.person, false), /erase_account: refused_active_actions/);
-    await expectDbError(erase(A.person, true), /erase_account: refused_active_actions/);
-    await reportDelegated(app, A.started, "failed");
-    await reportDelegated(app, B.started, "failed");
 
     // A legal hold on a subject of the client org stops the whole request (Art. 17(3)).
     const E = await account("echo");
+    await settle(E);
     await lock(E);
-    await reportDelegated(app, E.started, "failed");
     await pgx.admin.execute(
       sql`insert into legal_holds (id, org_id, subject_key_id, reason, held_from)
           values (gen_random_uuid(), ${E.child}::uuid, ${E.piiKey}::uuid, 'court order', now() - interval '1 day')`,
@@ -377,7 +402,6 @@ describePg("erase_account (0068, real Postgres)", () => {
       pgx.admin,
       sql`select 'actions' as k, md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) as v from actions a where a.org_id = ${A.org}::uuid
           union all select 'approvals', md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) from approvals a where a.org_id = ${A.org}::uuid
-          union all select 'auth_events', md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) from auth_events a where a.org_id = ${A.org}::uuid
           union all select 'cost_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from cost_events a where a.org_id = ${A.org}::uuid
           union all select 'action_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from action_events a where a.org_id = ${A.org}::uuid
           union all select 'snapshot hashes', md5(string_agg(a.hash, '|' order by a.hash)) from action_snapshots a where a.org_id = ${A.org}::uuid
@@ -385,8 +409,24 @@ describePg("erase_account (0068, real Postgres)", () => {
     );
     expect(Object.keys(await mentions("alpha")).length).toBeGreaterThan(8);
 
+    const authBefore = await queryRows<{ row: string }>(
+      pgx.admin,
+      sql`select to_jsonb(a)::text as row from auth_events a where a.org_id = ${A.org}::uuid order by 1`,
+    );
+
     const counts = await erase(A.person, false);
     expect(counts).toEqual(dry);
+
+    // The auth log keeps every row it had; the revoke path appends its own (opaque ids only).
+    const authAfter = await queryRows<{ row: string; kind: string }>(
+      pgx.admin,
+      sql`select to_jsonb(a)::text as row, a.kind from auth_events a where a.org_id = ${A.org}::uuid order by 1`,
+    );
+    const had = new Set(authBefore.map((r) => r.row));
+    expect(authAfter.filter((r) => had.has(r.row))).toHaveLength(authBefore.length);
+    expect([...new Set(authAfter.filter((r) => !had.has(r.row)).map((r) => r.kind))]).toEqual([
+      "api_key_revoked",
+    ]);
 
     expect(await mentions("alpha")).toEqual({});
     expect(await mentions("bravo")).toEqual(bWords);
@@ -395,7 +435,6 @@ describePg("erase_account (0068, real Postgres)", () => {
       pgx.admin,
       sql`select 'actions' as k, md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) as v from actions a where a.org_id = ${A.org}::uuid
           union all select 'approvals', md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) from approvals a where a.org_id = ${A.org}::uuid
-          union all select 'auth_events', md5(string_agg(to_jsonb(a)::text, '|' order by a.id)) from auth_events a where a.org_id = ${A.org}::uuid
           union all select 'cost_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from cost_events a where a.org_id = ${A.org}::uuid
           union all select 'action_events', md5(string_agg((to_jsonb(a) - 'reason' - 'data')::text, '|' order by a.id)) from action_events a where a.org_id = ${A.org}::uuid
           union all select 'snapshot hashes', md5(string_agg(a.hash, '|' order by a.hash)) from action_snapshots a where a.org_id = ${A.org}::uuid
@@ -467,8 +506,8 @@ describePg("erase_account (0068, real Postgres)", () => {
     // Bravo is locked and has no action under way; charlie's user row is in its client org, so
     // it is erased through a fresh account instead.
     const C = await account("delta");
+    await settle(C);
     await lock(C);
-    await reportDelegated(app, C.started, "failed");
 
     // 1. unlock_account has not committed: erase_account waits for it, then refuses.
     const u = await pgx.adminPool.connect();
@@ -498,16 +537,10 @@ describePg("erase_account (0068, real Postgres)", () => {
         C.person,
       ]);
       let wrote = false;
-      const write = withOrg(app, C.org, (tx) =>
-        tx
-          .insert(costAlerts)
-          .values({
-            orgId: C.org,
-            operationId: C.started.op,
-            kind: "usage_mismatch",
-            data: { late: "delta" },
-          }),
-      ).finally(() => {
+      const write = withOrg(app, C.org, async (tx) => {
+        await beginIdempotent(tx, C.org, "late", "POST", "/v1/x", hex("late"), NOW);
+        await completeIdempotent(tx, C.org, "late", 201, { said: "late delta response" });
+      }).finally(() => {
         wrote = true;
       });
       let unlocked = false;
