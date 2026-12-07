@@ -14,7 +14,7 @@ import {
   actionSnapshot,
   canonicalPayload,
   checkedVatFacts,
-  evaluatePolicy,
+  evaluateStored,
   proposeFingerprint,
   PayloadError,
 } from "@levyrail/actions-core";
@@ -211,12 +211,12 @@ export async function proposeGenericAction(
       );
       const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
       const dbNow = new Date(Number((rows[0] as { ms: number | string }).ms));
-      const result = evaluatePolicy(version?.document ?? null, {
-        action_type: input.type,
-        estimate: known,
-        target,
-        now: dbNow,
-      });
+      // Decided from the stored snapshot by the function the preview uses (F5 §2).
+      const result = evaluateStored(
+        version?.document ?? null,
+        { kind: "generic", snapshot: snapshot.snapshot },
+        dbNow,
+      );
       // The first write of the savepoint, as in the managed proposal: the unit and the action
       // row commit or roll back together, whatever the decision.
       if (

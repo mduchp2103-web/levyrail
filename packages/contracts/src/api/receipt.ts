@@ -334,6 +334,21 @@ const VerificationResult = z.discriminatedUnion("check", [
   httpCheckResult,
   connectorReadResult,
 ]);
+/**
+ * A result whose evidence was erased with the action's content (LEV-010, ADR-010 §2.5): the verdict
+ * of any check stays, the evidence is `null`. It is a variant of its own, so that the frozen results
+ * keep their shapes (spec §1.9: only a union with a fallback may gain a variant). A result is of this
+ * kind exactly when `snapshot.erased_at` is set; the receipt's rules say so.
+ */
+const ErasedResult = z
+  .object({
+    result_id: Uuid,
+    check: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
+    result: RESULT,
+    checked_at: OutRfc3339,
+    evidence: z.null(),
+  })
+  .strict();
 
 /** An id as a CMS gives it: printable ASCII with no space, so nothing in it hides or reorders. */
 const Printable = z.string().regex(/^[\x21-\x7e]{1,255}$/);
@@ -720,7 +735,14 @@ export const ActionReceiptV1 = z
       .object({
         schema: z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/),
         hash: Hash,
+        // null when the content was erased (`erased_at`, ADR-010 §2.5); the hash stays
         content: BoundedJson,
+        /**
+         * When the org's content was erased (spec §3.2); an absent key is read as null. Then `content`
+         * is null and every result's `evidence` is null; the hash, the verdicts and the statuses stay.
+         * Only this key says "erased": a JSON the customer sent that looks like a tombstone is content.
+         */
+        erased_at: OutRfc3339.nullable().optional(),
       })
       .strict(),
     policy: Policy,
@@ -783,7 +805,7 @@ export const ActionReceiptV1 = z
           .max(8)
           .refine((c) => new Set(c).size === c.length, { message: "a check is planned once" }),
         /** The rows the latest verification cites, by check then result id; empty before one. */
-        results: z.array(VerificationResult).max(50),
+        results: z.array(z.union([VerificationResult, ErasedResult])).max(50),
       })
       .strict(),
     cost: CostV1,
@@ -997,6 +1019,20 @@ export const ActionReceiptV1 = z
     if (status === "UNKNOWN" && results.some((x) => x.result === "fail"))
       fail(["verification", "results"], "a failing result makes it FAILED, not UNKNOWN");
 
+    // Erased content (ADR-010 §2.5): no content and no evidence, together, and nothing in between.
+    const erased = r.snapshot.erased_at != null;
+    if (erased && r.snapshot.content !== null)
+      fail(["snapshot", "content"], "an erased action shows no content");
+    results.forEach((x, i) => {
+      if (erased !== (x.evidence === null))
+        fail(
+          ["verification", "results", i, "evidence"],
+          erased
+            ? "the content was erased: a result keeps its verdict and no evidence"
+            : "evidence is null only when the content was erased",
+        );
+    });
+
     // What was planned is what the action is (hard rule 6, docs/lev-013/spec.md §5a): a managed
     // WordPress action is verified by the two WordPress reads, both, and by nothing else, so a
     // receipt cannot be VERIFIED on a plan that never read the post back.
@@ -1030,9 +1066,13 @@ export const ActionReceiptV1 = z
         );
     } else if (
       r.target.kind === "generic" &&
-      !(declared === null
-        ? planned_checks.length === 0
-        : planned_checks.length === 1 && planned_checks[0] === "http_check")
+      !(erased
+        ? // the declared check was in the content that is gone: the plan is still at most that one check
+          planned_checks.length === 0 ||
+          (planned_checks.length === 1 && planned_checks[0] === "http_check")
+        : declared === null
+          ? planned_checks.length === 0
+          : planned_checks.length === 1 && planned_checks[0] === "http_check")
     )
       fail(
         ["verification", "planned_checks"],
@@ -1041,7 +1081,7 @@ export const ActionReceiptV1 = z
     // A connector read is evidence of the provider the action's type is read from, and only of a
     // connector action (Gmail has no read: it is never verified, F1 §4b).
     results.forEach((x, i) => {
-      if (x.check !== "connector_read") return;
+      if (x.check !== "connector_read" || x.evidence === null) return;
       if (provider === undefined || x.evidence.provider !== provider)
         fail(
           ["verification", "results", i, "evidence", "provider"],
@@ -1051,7 +1091,7 @@ export const ActionReceiptV1 = z
     // An `http_check` is evidence only of the check that was approved: the URL and the
     // expectations the snapshot declared, not those of another read.
     results.forEach((x, i) => {
-      if (x.check !== "http_check" || x.result === "unknown") return;
+      if (x.check !== "http_check" || x.result === "unknown" || x.evidence === null) return;
       const e = x.evidence;
       if (declared === null || e.url !== declared.url)
         fail(
@@ -1072,7 +1112,7 @@ export const ActionReceiptV1 = z
     // The WordPress read-back passes only for this post, published, with the approved content (the
     // worker computes the three checks from exactly these values).
     results.forEach((x, i) => {
-      if (x.check !== "rest_readback" || x.result !== "pass") return;
+      if (x.check !== "rest_readback" || x.result !== "pass" || x.evidence === null) return;
       const e = x.evidence;
       if (
         r.target.kind !== "cms_post" ||

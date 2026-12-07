@@ -34,6 +34,9 @@ Payload (`levyrail.x402_payment.v1`), all from the `402` answer the agent receiv
 | `resource`    | The `https` URL being paid for (the adapter's `target`: host and URL).     |
 | `description` | Optional, at most 200 characters; shown to an approver, never interpreted. |
 
+A query string on `resource` is accepted but never stored as text: the resource is kept and
+matched by origin and path, the query only as its SHA-256 (ADR-009 §2.3a; founder, 7/12).
+
 The adapter canonicalises addresses and the URL, refuses an unknown network or asset, and sets
 the snapshot's `target` to the resource, so the existing policy conditions (`action_type`,
 `target.hosts`) apply unchanged. The approval binds the snapshot hash: a changed amount,

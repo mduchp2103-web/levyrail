@@ -75,7 +75,9 @@ curl -sS -X POST "$LEVYRAIL/actions/$ACTION_ID/execution-token" \
   -H "Authorization: Bearer $KEY" -H "Idempotency-Key: \"$(uuidgen)\""
 ```
 
-The answer holds `execution_token` and `expires_at` (ten minutes at most). The token is a bearer
+The answer holds `execution_token` and `expires_at` (ten minutes at most). A deployment may lower that
+cap (`LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`, 1 to 600) and never raise it; an optional body
+`{ "ttl_seconds": 1 to 600 }` asks for less, and the server gives the smaller of the two. The token is a bearer
 secret for one report: keep it out of logs. The amount held at proposal now starts to count as
 pending against your budget; `GET $LEVYRAIL/budget` shows what is left. If the token expires
 before you report, the action becomes `UNKNOWN`: Levyrail never guesses that it failed.
@@ -142,6 +144,11 @@ All errors are `application/problem+json` with a stable `code`; see
 ## Where to go next
 
 - The full list of routes and their status: [spec §2](../api-spec-v1.md).
+- Giving a model the tools to propose and read (Anthropic, OpenAI):
+  [function calling](function-calling.md).
+- Connecting a read-only key so receipts can be verified: [connectors](connectors.md).
+- Paying with x402 under a wallet limit ([x402](x402.md), planned) and VAT information on a receipt
+  ([vat](vat.md), planned).
 - Policies (what is allowed without a person) and the kill switch: spec §4.5 and §4.6.
 - SDKs for TypeScript and Python, an MCP server and an n8n node follow the freeze; they wrap
   exactly the calls on this page, including its retry rule.

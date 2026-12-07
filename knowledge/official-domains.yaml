@@ -1,4 +1,5 @@
-# Official domains per jurisdiction. Tier 1-2 sources must live on one of these
+# Official domains per jurisdiction. Tier 1-2 sources must live on one of these (an entry with a path, like
+# www.gov.cy/mof/, opens only that path on that exact host: founder decision of 7 Dec 2026, posted on issue #278)
 # (suffix match: "gov.pl" accepts www.podatki.gov.pl). Do not add domains without approval.
 EU: [europa.eu]
 PL: [gov.pl, sejm.gov.pl]
@@ -35,7 +36,7 @@ KR: [law.go.kr, nts.go.kr]
 # Plain requests from one cloud session on 6 Dec 2026 (docs/progress/2026-12-06-tax-domains-check.md):
 # answered 200: CZ (the three gov.cz hosts), LU, PT, SK. Not read: BG, EL, LT, CY (see that note).
 BG: [nra.bg]
-CY: [www.mof.gov.cy, mof.gov.cy, www.tax.gov.cy]
+CY: [www.mof.gov.cy, mof.gov.cy, www.tax.gov.cy, www.gov.cy/mof/]
 CZ:
   [
     www.financnisprava.cz,

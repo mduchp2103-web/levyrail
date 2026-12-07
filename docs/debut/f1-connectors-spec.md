@@ -270,8 +270,11 @@ provider; for Notion it is the only check, D2).
    - Stripe: the key must start with `rk_` (a restricted key). A secret key (`sk_`) is refused
      without any call. Then `GET /v1/refunds?limit=1` must answer 200.
    - Shopify: `GET /admin/oauth/access_scopes.json` must answer 200, list `read_orders`, and list
-     **no** scope that starts with `write_`.
+     **no** scope whose handle contains `write_` (so `unauthenticated_write_*` is refused too).
    - Notion: `GET /v1/users/me` must answer 200 for a bot.
+   - **Not yet checked against the providers' documentation:** the three paths above and the
+     shape of their answers were written from memory. Codex compares them with the current
+     provider documentation (handoff of #826); this note stays until that is done.
 3. **What the check cannot prove, stated.** This spec could not confirm that Stripe offers a read
    of a restricted key's own permissions, and the port never sends anything but `GET`, so for
    Stripe and Notion "cannot write" rests on the key's kind and the person's confirmation, not on a
