@@ -613,3 +613,109 @@ answer for no gain. An `Expected-Org` request header: two sessions of the same o
 on one machine, or the same person signing in again) would not be told apart. Binding the CSRF
 token harder: the dashboard has to read it from the cookie after a reload, which is exactly the
 value that changed.
+
+## 10. Amendment of 7/12/2026: a trial agent key that expires after 24 hours
+
+**Problem.** The install prompt (`docs/debut/install-spec.md` §3.1) puts an agent key into the
+user-level configuration of an agent, which also copies it into chat history, clipboard history and
+the model provider's logs. §2.9 gives keys no expiry, so the safety of that path depends on the
+person remembering to revoke the key. Founder decision, 7/12/2026 (#278 7480920388, item 4): a
+trial key that expires after 24 hours is **approved**; this ADR is the amendment the spec asked for
+(install spec §7.2). Where §2.9 and this section differ, this section is right for trial keys only.
+
+**Decision.**
+
+1. **Request.** `POST /v1/api-keys` accepts an optional `trial: true` with `kind: "agent"`. With
+   `kind: "human"`, or with `trial` present but not a boolean, the answer is `400 validation_failed`
+   and no key is made. Without `trial`, or with `trial: false`, nothing changes from §2.9: no expiry.
+2. **Lifetime.** A trial key's `expires_at` is `created_at + 24 hours`, set by the server from its
+   own clock in the same transaction that inserts the key. The client chooses nothing about the
+   time. `expires_at` never changes after the insert (the same rule as `revoked_at`, one function
+   writes it: the create function). There is no "extend": a person who needs the key longer makes an
+   ordinary agent key on purpose.
+3. **Check.** `verifyApiKey` treats a key with `expires_at <= now()` exactly like a revoked key: the
+   same `401`, the same body, on every request, no cache (§2.9 revocation rule). The comparison uses
+   the database clock of the statement that reads the key, never the API process's clock. A key that
+   expired is **not** revoked in the table; nothing sweeps it. `revoked_at` stays what the person did.
+4. **Same powers.** A trial key has the scopes of an agent key (§2.9) and is in the same rate-limit
+   bucket class (`key:<id>`, §2.5). It is not a sandbox key and says so nowhere else: the expiry is
+   its only difference. A trial key can be revoked early like any key.
+5. **The limit.** An expired key does **not** count toward `LEVYRAIL_FREE_MAX_KEYS`: the count is
+   "unrevoked and not expired", so a person who presses the install button each day never reaches
+   `409 key_limit_reached` through trial keys they no longer use.
+6. **List.** `GET /v1/api-keys` returns `expires_at` (`null` for a key with none), and the dashboard
+   shows "expires in …" or "expired". Never a secret or hash, as before.
+7. **Audit.** The `auth_events` row written by create carries `trial: true` and `expires_at`, in the
+   same transaction (hard rule 3). Expiry writes no event: no event is written by the clock.
+8. **Tenant.** Nothing here reads a tenant from the request: the org still comes from the session
+   (§2.9), and an expired key of one org changes nothing for another.
+
+**Order of work.** C1 (migration, core): a nullable `api_keys.expires_at timestamptz` with
+`CHECK (expires_at IS NULL OR expires_at > created_at)`, immutable after insert, the create function
+taking the trial flag, `verify` treating `expires_at <= now()` as not found, and the key count
+excluding expired keys. C3: the contract (`trial` on the request, `expires_at` on `ApiKey`, OpenAPI,
+additive). C2: the route, the list, the dashboard text. C4 reviews every step as `core`.
+
+**Acceptance tests (C2, with C1).** Two tenants, two sites: (a) a trial key works at 23 h 59 min
+and answers `401` at 24 h 00 min on a controlled clock, with the body identical to a revoked key's;
+(b) org B's keys and quota are unchanged while org A's trial key expires; (c) an ordinary key and a
+human key have `expires_at = null` and never expire; (d) `trial: true` with `kind: "human"` or with a
+non-boolean → `400`, no row, no `auth_events` row; (e) with the limit at N, N expired trial keys
+leave room for a new key, and an unexpired one counts; (f) `expires_at` cannot be changed by any
+function the runtime role can call; (g) the list shows `expires_at` and no secret.
+
+**Rejected.** A client-chosen lifetime (a long one defeats the purpose and invites a bug of
+units). A sweep job that revokes (a second writer of `revoked_at`, and a window in which the key
+still works). Making every agent key expire (it breaks long-running n8n and cron setups). Founder decision of
+7/12/2026 (#278, item 2): ordinary agent keys do **not** expire at the debut (the person revokes them);
+a choice of 30 or 90 days may follow after the debut as its own amendment.
+
+## 11. Amendment of 7/12/2026: a client-address check for staging (issue #871)
+
+**Problem.** On staging (7/12/2026) both per-IP limits of §2.5 did not hold from one outside
+address: the sign-up throttle of 3 a day let in 8 accounts, and 15 magic-link requests in a row
+(limit 10 an hour) were all accepted. With `LEVYRAIL_TRUSTED_PROXY_HOPS=0` the limits count the
+socket address, which behind Render is a proxy's. Whether that address is stable, and how many
+entries `X-Forwarded-For` holds on the path through the web service and on the direct path, is
+the founder's check W (`docs/lev-005/runbook-staging.md`). With hops at 0 the API neither reads nor
+logs the header, so today the check needs a log edit on Render. Nothing in the code shows what
+the limits would count.
+
+**Decision.**
+
+1. **One more internal route**, next to §8 item 1: `GET /internal/e2e/client-address` with
+   `Authorization: Bearer <LEVYRAIL_E2E_SECRET>`. A missing or wrong secret is the same `404` as an
+   unknown path (compared in constant time, as the outbox route). Not part of API v1, not in the
+   OpenAPI document, `GET` only, `Cache-Control: no-store`.
+2. **Where it may run.** Exactly where the outbox route runs (§8 item 1: `LEVYRAIL_ENV` development
+   or staging, provider `outbox`), and only when the per-IP limit settings exist. No new start-up
+   rule, no new variable.
+3. **Answer** `200`:
+   `{ hops, socket, forwarded_for_count, forwarded_for_tags, counted_tag }`.
+   `hops` is `LEVYRAIL_TRUSTED_PROXY_HOPS` as the limits read it; `socket` is the peer address of
+   the connection (the proxy's, or the caller's on a direct path); `forwarded_for_count` is the
+   number of non-empty `X-Forwarded-For` entries; `forwarded_for_tags` is one tag per entry, in
+   order; `counted_tag` is the tag of the address the limits count with `hops` (`null` when the
+   chain is shorter than `hops`, the case in which the limits answer `503`).
+4. **Tags.** A tag is the first 8 hex characters of an HMAC of the address under
+   `LEVYRAIL_IP_HASH_KEY` with its own prefix, so it is not a limit bucket key and cannot be turned
+   back into an address; equal tags mean equal addresses. An `X-Forwarded-For` entry is **never**
+   returned in clear (it is whatever the caller sent). An entry that is not an address has a `null`
+   tag; an IPv4-mapped IPv6 address has the tag of its IPv4 form (as `canonicalIp`).
+5. **Use.** Send a few requests on each path and compare: one `socket` value or several; the
+   `forwarded_for_count` of each path; whether `counted_tag` differs between two requests from the
+   same machine. That decides `LEVYRAIL_TRUSTED_PROXY_HOPS`; then §2.8 and §2.9 of
+   `docs/runbook/staging-verification.md` are run again.
+6. **Tenant.** Nothing reads a tenant, a user or a key; no table is read or written.
+
+**Acceptance tests (C2).** The answer has exactly the five fields; no `X-Forwarded-For` entry in
+clear; with 0 hops the header is ignored and another socket address gives another `counted_tag`;
+with N hops `counted_tag` is the tag of the entry N from the right and `null` when the chain is
+shorter; a non-address entry and a mapped IPv6 entry; another key gives other tags; a wrong or
+missing secret, any other method and a missing outbox are the unknown-path `404`; registered only
+with the outbox and the limit settings; absent from the OpenAPI document. Two tenants: N/A (no
+tenant data).
+
+**Rejected.** A log line of the headers (it prints client addresses into logs, and needs a deploy
+for every look). A public route (it would tell anyone the proxy layout). Returning the entries of
+`X-Forwarded-For` (the caller's own text is not worth echoing; tags answer the only question).

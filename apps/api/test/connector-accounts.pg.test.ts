@@ -296,6 +296,26 @@ describePg("connector account routes (F1 §5b, real Postgres)", () => {
     await created(pa, { ...STRIPE, secret: `rk_${"a".repeat(4093)}` });
   });
 
+  it("a Content-Length that is not a number does not lift the cap: the body is still measured", async () => {
+    const { a, pa } = await pair();
+    const post = (raw: string) =>
+      app.request(PATH, {
+        method: "POST",
+        headers: {
+          Cookie: pa.cookie,
+          "X-CSRF-Token": pa.csrf,
+          "Content-Type": "application/json",
+          "Content-Length": "abc",
+        },
+        body: raw,
+      });
+    const big = await problemOf(await post(JSON.stringify({ ...STRIPE, label: "x".repeat(9000) })));
+    expect([big.status, big.code]).toEqual([400, "validation_failed"]);
+    expect(asked).toEqual([]);
+    expect(await stored(a)).toEqual({ accounts: "0", secrets: "0" });
+    expect((await post(JSON.stringify(STRIPE))).status).toBe(201);
+  });
+
   it("one live account per provider; revoke deletes the ciphertext; then a new one connects", async () => {
     const { a, b, pa, pb } = await pair();
     const first = await created(pa, STRIPE);

@@ -25,6 +25,11 @@ real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at i
 ([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
 `LEVYRAIL_MOCK=1` against the mock.
 
+**Function calling.** `levyrail.tools` gives a model that calls functions the three tools of the MCP
+server (`propose_action`, `check_budget`, `get_receipt`) as Anthropic or OpenAI tool definitions, and
+`run_tool` runs the call the model made, with strict inputs and the same answers; see
+[`docs/integrations/function-calling.md`](../../docs/integrations/function-calling.md).
+
 **Generated class names.** The receipt's `verification.results` gained a typed variant
 (`connector_read`, with #800). In `levyrail.schemas` the name `ActionReceiptV1VerificationResultsOption3`
 now means that variant, and the open fallback (a check the document does not name yet, evidence
