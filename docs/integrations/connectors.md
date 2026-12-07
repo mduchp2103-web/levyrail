@@ -38,6 +38,48 @@ request body. Nothing else changes: the rest of the flow (wait for the approval,
 token, your own call to Stripe, the report with the refund id as `external_action_id`, the receipt)
 is the sample workflow's. Your agent makes the Stripe call, never Levyrail.
 
+## Connect your read-only key
+
+Verification reads the provider with a key **you** connect. The routes are `implemented` (spec
+[§6.6a](../api-spec-v1.md)) and are for a signed-in person of the org: they need a **session** and the
+`X-CSRF-Token` header. An agent key gets `403 wrong_principal_kind`; a human API key
+`403 session_required`. The dashboard calls them for you; this is what it sends.
+
+| Call                                  | What it does                                                                                     |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET /v1/connectors/accounts`         | The org's accounts, live and revoked, newest first, at most 100 (`more` says there are others).  |
+| `POST /v1/connectors/accounts`        | Connects one. `201` with the account.                                                            |
+| `DELETE /v1/connectors/accounts/{id}` | Revokes it and deletes the stored secret. `200` with `revoked_at`; the same call again is `200`. |
+
+```json
+{
+  "provider": "stripe",
+  "label": "Main Stripe, read only",
+  "secret": "rk_live_…",
+  "read_only_confirmed": true
+}
+```
+
+- `provider` is `stripe`, `shopify` or `notion`. Shopify also needs `host`: `<shop>.myshopify.com`,
+  lower case; the other two refuse a `host`. `slack` and `gmail` are not connectable at the debut.
+- `secret` is the key you paste: 1 to 4096 visible ASCII characters. `read_only_confirmed` must be
+  `true`: it is your statement that the key cannot write.
+- Levyrail makes one bounded `GET` to the provider with the key, and only if it passes seals and stores it.
+  The answer, a log line or an error never holds the secret or any part of it.
+- One live account per provider: a second `POST` is `409 connector_exists`; revoke the first.
+- At most ten `POST`s per org per hour, refused ones included (`429 rate_limited`, `Retry-After` in seconds).
+
+| Code                   | Status | Meaning                                                                               |
+| ---------------------- | ------ | ------------------------------------------------------------------------------------- |
+| `credential_can_write` | 422    | A secret key, a `write_` scope, or no confirmation. Nothing is stored.                |
+| `credential_refused`   | 422    | The provider answered 401 or 403 to the check. Nothing is stored.                     |
+| `connector_exists`     | 409    | The org already has a live account of this provider.                                  |
+| `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it. |
+| `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.      |
+
+A pasted key is what the debut offers for Stripe. A connect-by-login flow for Shopify and Notion is
+**planned**; it will use the same account object and the same read-only rule.
+
 ## `stripe.refund`
 
 Propose it like any delegated action (`POST /v1/actions`, `type: "stripe.refund"`):
