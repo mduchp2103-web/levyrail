@@ -5,6 +5,9 @@ import { ActionError } from "./errors.js";
 import { releaseActionHold } from "./hold-release.js";
 import type { UserPrincipal } from "./principals.js";
 import { stopBeforeDispatch, transition } from "./transitions.js";
+import { X402_PAYMENT_ACTION_TYPE, recheckWallet } from "./wallets.js";
+
+const SYSTEM = { kind: "system" } as const;
 
 export interface Decision {
   readonly decision: "approve" | "reject";
@@ -87,7 +90,14 @@ export async function decideApproval(
       now,
     );
     // The agent executes a delegated action itself: approval queues nothing (ADR-007 §2.2).
-    if (a.executionMode === "delegated") return;
+    if (a.executionMode === "delegated") {
+      // ADR-009 §2.4a: the approval is recorded, and a payment its wallet's limits no longer
+      // allow is invalidated in the same transaction (both holds go back).
+      const refusal = a.type === X402_PAYMENT_ACTION_TYPE ? await recheckWallet(tx, a.id) : null;
+      if (refusal !== null)
+        await stopBeforeDispatch(tx, a.orgId, a.id, "INVALIDATED", SYSTEM, "wallet", now, refusal);
+      return;
+    }
     await transition(
       tx,
       a.orgId,

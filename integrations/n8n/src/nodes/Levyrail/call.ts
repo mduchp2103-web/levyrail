@@ -195,7 +195,9 @@ function build(ctx: IExecuteFunctions, client: LevyrailClient, i: number): Call 
         ...(external === "" ? {} : { external_action_id: external }),
         cost,
       } as ResultBody;
-      const key = newKey(actionId); // the server keeps no fingerprint of this body (spec 4.2)
+      // a result is kept once: the same key with another body is 409 idempotency_key_mismatch, and
+      // another key after one was accepted is 409 result_already_reported (spec 4.3)
+      const key = newKey(actionId);
       return {
         key,
         run: () => client.actions.reportResult(actionId, body, { idempotencyKey: key }),

@@ -77,7 +77,7 @@ paths in the transaction of the step that causes it (hard rule 3):
   the web screen say how much of the limit is held by pending proposals.
 - **Checked again at approval and at the token** (ADR-009 §2.4a), against the limit row as it
   is then: a recipient no longer allowed, an amount above the per-payment limit, or a wallet
-  closed (every limit zero) refuses the step, invalidates the action and releases the hold.
+  closed (a limit of zero) refuses the step, invalidates the action and releases the hold.
 - **Released** when the action ends without a payment: rejected, cancelled, expired, or the
   report says `failed`.
 - **Spent** when the report says `succeeded`.
