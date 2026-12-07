@@ -88,6 +88,7 @@ export const APPEND_ONLY_REVIEWED = [
   "wallet_spend_events",
   "webhook_endpoint_events",
   "workflows",
+  "x402_reports",
 ] as const;
 
 /**
@@ -155,6 +156,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "start_call(uuid)",
   "take_action_quota(integer)",
   "wallet_hold(uuid)",
+  "wallet_recheck(uuid)",
   "worker_heartbeat(text, text)",
 ];
 

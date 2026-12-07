@@ -154,7 +154,8 @@ export function buildApprovalMessage(input: ApprovalMessageInput): ApprovalMessa
   const expires = Date.parse(input.expiresAt);
   const fields: MessageField[] = [
     { label: "Action", value: type, code: true },
-    { label: "Agent", value: cleanText(input.agentName, 80) || "(unnamed)", code: false },
+    // the agent's own text: shown as code so no chat app links it or reads it as formatting
+    { label: "Agent", value: cleanText(input.agentName, 80) || "(unnamed)", code: true },
     // an estimate that cannot be formatted is said so: never shown as 0
     { label: "Estimate", value: estimate ?? "unavailable", code: estimate !== null },
     {
