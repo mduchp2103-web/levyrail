@@ -1076,6 +1076,8 @@ export interface components {
             cost: {
                 currency: string;
                 metered_micros: string;
+                self_reported_micros: string;
+                measured_micros: string;
                 reconciled_micros: string;
                 pending_actions: number;
             }[];
@@ -1096,6 +1098,12 @@ export interface components {
                 blocked: boolean;
                 blocked_reason: string | null;
             } | null;
+            x402_payments: {
+                network: string;
+                asset: string;
+                amount: string;
+                payments: number;
+            }[];
             rows: {
                 /** Format: uuid */
                 action_id: string;
@@ -1117,6 +1125,7 @@ export interface components {
                         amount_micros: string;
                         currency: string;
                     } | null;
+                    self_reported_micros: string | null;
                 };
             }[];
             more: boolean;
