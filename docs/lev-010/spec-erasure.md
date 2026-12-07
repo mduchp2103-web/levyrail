@@ -126,7 +126,11 @@ Steps, in one transaction (`READ COMMITTED`, `lock_timeout 20s`), all or nothing
    error, never the e-mail). Already erased (`deleted_at` not null) → return the stored counts
    (idempotent, no new row).
 2. `FOR UPDATE` the person row, the account org, and the child orgs (fixed order: people, then orgs
-   by id) so no concurrent propose or session can start; lock the account (§2.4 function).
+   by id) so no concurrent propose or session can start. The account must **already be locked**
+   by a committed transaction (the script of §6 calls `lock_account()` first): the function takes
+   the erasure lock of each org (`erasure_lock`, migration 0064), then the kill-switch hold row
+   `FOR SHARE`, then reads the lock state; not locked → raise `account_not_locked`, nothing
+   changed (ADR-010 §2.8 point 1 as amended 7/12: the function does not lock the account itself).
 3. Dry run: count only and **roll back**. The counts go to the operator, nothing is written.
 4. Real run: classes of §3 in this order: revoke keys and sessions → delete sign-in rows → redact
    append-only content (guarded bypass) → tombstone mutable content → tombstone identity → insert
