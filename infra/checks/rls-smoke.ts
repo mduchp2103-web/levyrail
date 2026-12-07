@@ -82,6 +82,8 @@ export const APPEND_ONLY_REVIEWED = [
   "tax_settings",
   "usage_records",
   "users",
+  "vat_checks",
+  "vat_info_blocks",
   "verification_results",
   "wallet_limit_events",
   "wallet_spend",
@@ -156,6 +158,8 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "start_call(uuid)",
   "take_action_quota(integer)",
   "wallet_hold(uuid)",
+  "vat_as_of(uuid)",
+  "vat_info_store(uuid, uuid, uuid, text, timestamp with time zone, text, jsonb, text, timestamp with time zone)",
   "wallet_recheck(uuid)",
   "worker_heartbeat(text, text)",
 ];
