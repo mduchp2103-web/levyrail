@@ -3419,3 +3419,63 @@ export const vatInfoBlocks = pgTable(
     check("vat_info_blocks_rates_snapshot_id", sql`${t.ratesSnapshotId} ~ '^[\x21-\x7e]{1,128}$'`),
   ],
 );
+
+/**
+ * The operator's record of an erasure (docs/lev-010/spec-erasure.md §5): who asked, for which
+ * person and orgs, and the counts per class. Append-only, written only by `erase_account()`; no
+ * runtime role has any grant, so no tenant reads it. Holds a hash of the address, never the address.
+ */
+export const erasureRequests = pgTable(
+  "erasure_requests",
+  {
+    id: pk(),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => people.id),
+    orgIds: uuid("org_ids").array().notNull(),
+    emailSha256: text("email_sha256").notNull(),
+    requestedBy: text("requested_by").notNull(),
+    reason: text("reason").notNull(),
+    counts: jsonb("counts").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("erasure_requests_org_ids", sql`cardinality(${t.orgIds}) >= 1`),
+    check("erasure_requests_email_sha256", sql`${t.emailSha256} ~ '^[0-9a-f]{64}$'`),
+    check("erasure_requests_requested_by", sql`kill_switch_note_ok(${t.requestedBy}, 200)`),
+    check("erasure_requests_reason", sql`kill_switch_note_ok(${t.reason}, 200)`),
+    check("erasure_requests_counts", sql`jsonb_typeof(${t.counts}) = 'object'`),
+  ],
+);
+
+/**
+ * The marker of an erased org (ADR-010 §2.1): one row per org whose content was erased. The
+ * tombstone value is not a marker (a customer can propose it); this row is. Insert-only, written
+ * only by `erase_account()`; a tenant reads its own row (the receipt's `erased_at`).
+ */
+export const orgContentErasures = pgTable("org_content_erasures", {
+  orgId: uuid("org_id")
+    .primaryKey()
+    .references(() => organizations.id),
+  erasedAt: tstz("erased_at").notNull(),
+  erasureRequestId: uuid("erasure_request_id")
+    .notNull()
+    .references(() => erasureRequests.id),
+});
+
+/**
+ * Erasure lock rows (ADR-010 §2.8 point 1, the pattern of ADR-008 §2.5): one gate row and one
+ * hold row per org, created with the org. A writer of content passes the gate (FOR UPDATE,
+ * released at once) and keeps the hold row FOR SHARE to commit; `erasure_lock()` keeps the gate,
+ * then takes the hold row FOR UPDATE. No privilege for any runtime role; never changed or removed.
+ */
+export const erasureGates = pgTable("erasure_gates", { orgId: uuid("org_id").primaryKey() });
+export const erasureHolds = pgTable("erasure_holds", {
+  orgId: uuid("org_id").primaryKey(),
+  /**
+   * Set once, with the org's marker row. A change of the hold row is what a writer with an older
+   * snapshot (REPEATABLE READ) runs into when it locks the row: a serialization failure, never
+   * a marker it cannot see.
+   */
+  erased: boolean("erased").notNull().default(false),
+});

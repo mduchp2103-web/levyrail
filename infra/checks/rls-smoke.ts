@@ -45,6 +45,9 @@ export const APPEND_ONLY_REVIEWED = [
   "cost_alerts",
   "cost_entries",
   "cost_events",
+  "erasure_gates",
+  "erasure_holds",
+  "erasure_requests",
   "evidence",
   "execution_reports",
   "facts_snapshots",
@@ -57,6 +60,7 @@ export const APPEND_ONLY_REVIEWED = [
   "legal_holds",
   "model_limits",
   "observations",
+  "org_content_erasures",
   "outbox_deliveries",
   "outbox_events",
   "party_tax_ids",
@@ -766,6 +770,9 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
   // One exception, by name and by table: `auth_events` may carry `auth_events_guard()` (migration
   // 0049, ADR-005 §2.8), which refuses every UPDATE and DELETE except the DELETE of an event older
   // than 90 days. The same function on any other table is not append-only and is not accepted.
+  // A second one, the same way: `erasure_holds` carries `guard_erasure_hold()` (migration 0064,
+  // ADR-010 §2.2), which refuses every UPDATE and DELETE except the one change of `erased` from
+  // false to true while the org's marker row exists.
   const appendOnly = await c.query<{
     tbl: string;
     rows_ok: boolean;
@@ -786,8 +793,9 @@ export async function rlsSmoke(c: pg.ClientBase, manifest: Manifest): Promise<Fi
                                   and (t.tgtype & 32) = 32 as is_truncate) k(full_row, is_truncate)
       where not t.tgisinternal
         and (p.proname = 'reject_append_only_change'
-             or (p.proname = 'auth_events_guard' and c.relname = 'auth_events'
-                 and p.pronamespace = 'public'::regnamespace))
+             or (p.pronamespace = 'public'::regnamespace
+                 and (p.proname, c.relname) in (('auth_events_guard', 'auth_events'),
+                                                ('guard_erasure_hold', 'erasure_holds'))))
       group by c.oid, c.relname
      having bool_or(full_row) order by 1`,
   );
