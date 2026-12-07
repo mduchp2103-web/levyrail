@@ -4,29 +4,161 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>Levyrail</title>
-    <style>
-      body {
-        font:
-          16px/1.5 system-ui,
-          sans-serif;
-        margin: 0;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        background: #0f172a;
-        color: #e2e8f0;
-      }
-      main {
-        max-width: 32rem;
-        padding: 1.5rem;
-      }
-    </style>
+    <meta
+      name="description"
+      content="Levyrail sits between your AI agents and the systems they act on: a person approves before, an independent read verifies after, and every action ends in one receipt."
+    />
+    <title>Levyrail: Trust your agents. Verify their work.</title>
+    <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main>
-      <h1>Levyrail</h1>
-      <p>Action and cost control for AI agents. Open beta in December 2026.</p>
-    </main>
+    <div class="wrap">
+      <header class="top">
+        <strong>Levyrail</strong>
+        <nav>
+          <a href="#how">How it works</a>
+          <a href="#receipt">The receipt</a>
+          <a href="#pricing">Pricing</a>
+          <a href="privacy.html">Privacy</a>
+        </nav>
+      </header>
+
+      <main>
+        <div class="hero">
+          <h1>Trust your agents. Verify their work.</h1>
+          <p class="sub">Approve before. Verify after.</p>
+          <p class="lead">
+            Levyrail sits between the AI agents you use and the systems they act on. A person
+            approves each action before it runs. After it runs, Levyrail reads the result back on
+            its own and keeps one receipt that shows what was asked, who approved it, what happened,
+            what was checked and what it cost.
+          </p>
+          <p class="lead">
+            You do not need to write code to connect an agent: you copy one prompt from your
+            dashboard and paste it into the agent you already use.
+          </p>
+          <p>
+            <a class="button" href="https://app.levyrail.com">Start free</a>
+            <a class="button secondary" href="#how">See how it works</a>
+          </p>
+        </div>
+
+        <section id="how">
+          <h2>How it works</h2>
+          <ol class="steps">
+            <li><strong>Policy.</strong> You decide what an agent may ask for.</li>
+            <li>
+              <strong>Approval.</strong> A person approves the exact action. Change anything and the
+              approval no longer applies.
+            </li>
+            <li>
+              <strong>Execution.</strong> The action runs, with its cost recorded as it happens.
+            </li>
+            <li>
+              <strong>Verification.</strong> Levyrail reads the result back independently. A reply
+              of "OK" from the executor is not verification.
+            </li>
+            <li>
+              <strong>Receipt.</strong> One record ties all of it together, and you can read it
+              later.
+            </li>
+          </ol>
+        </section>
+
+        <section id="who">
+          <h2>Who it is for</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Agencies and no-code teams</h3>
+              <p>
+                Let agents work on your clients' sites and accounts without handing them the keys to
+                everything. Connect without code, approve from the dashboard, and show each client
+                what was done.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Developers</h3>
+              <p>
+                A small API, an MCP server and SDKs. Your agent proposes, a person approves,
+                Levyrail records the outcome.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Teams running agents for the business</h3>
+              <p>
+                Spending limits, a kill switch and a receipt for every action, so a surprise is
+                something you can find and explain.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section id="verified">
+          <h2>What "verified" means here</h2>
+          <p>
+            A result is <strong>verified</strong> only when Levyrail has stored evidence from an
+            independent read of the system the action changed. When the agent reports its own result
+            and nothing else can be checked, the receipt says <strong>self-reported</strong>. When
+            the outcome is not known, it says <strong>unknown</strong> and asks a person to look. It
+            is never shown as done on a guess.
+          </p>
+        </section>
+
+        <section id="receipt">
+          <h2>The receipt</h2>
+          <p class="note">Example receipt. Sample data, not a real customer.</p>
+          <table class="receipt">
+            <tbody>
+              <tr>
+                <th>Action</th>
+                <td>Publish a draft post to the blog</td>
+              </tr>
+              <tr>
+                <th>Authorization</th>
+                <td>Approved by a named person</td>
+              </tr>
+              <tr>
+                <th>Execution</th>
+                <td>Succeeded</td>
+              </tr>
+              <tr>
+                <th>Verification</th>
+                <td>Verified: the post was read back and its content matched</td>
+              </tr>
+              <tr>
+                <th>Cost</th>
+                <td>Shown as estimated, reserved and actual, never as zero while pending</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="pricing">
+          <h2>Pricing</h2>
+          <p>
+            <strong>Free during launch.</strong> 100 actions per day per account. No card needed.
+          </p>
+        </section>
+
+        <section id="contact">
+          <h2>Talk to us</h2>
+          <p>
+            Questions, bugs, security reports and requests to delete your data:
+            <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>.
+          </p>
+        </section>
+      </main>
+
+      <footer>
+        <p>
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim. It
+          records what happened; what to do about it stays with you.
+        </p>
+        <p>
+          Duc — Warsaw, Poland · <a href="privacy.html">Privacy</a> ·
+          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>
+        </p>
+      </footer>
+    </div>
   </body>
 </html>
