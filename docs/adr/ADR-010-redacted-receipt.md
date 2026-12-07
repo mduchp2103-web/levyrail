@@ -175,10 +175,21 @@ The rule:
    **before** its check for unfinished work, then waits only for inserts already under way; every
    writer of a content column (§3 of the spec) passes the gate, takes the hold shared and **then**
    decides. So when `erase_account` goes on to its `UPDATE`s, every write that took the hold has
-   committed and is seen by them, and every later write sees the marker. Lock order is fixed:
-   kill-switch rows (the account lock, which `erase_account` takes first) and then the erasure rows,
-   for writers and for `erase_account` alike, so the two cannot deadlock; C1 checks this against
-   `lock_account()`.
+   committed and is seen by them, and every later write sees the marker. Lock order is fixed
+   (amended 7/12 after C1's check against `lock_account()` and the dispatch path; agreed by C2 and
+   C4 on issue #278): **erasure rows first, kill-switch rows after**, for writers and for
+   `erase_account` alike. Dispatch inserts an action event (content: an erasure pass) before its
+   guarded attempt insert (a kill-switch pass), so the opposite order would deadlock with it.
+   Therefore `erase_account` does **not** lock the account itself. The operator script calls
+   `lock_account()` first, in its own committed transaction; `erase_account` takes the erasure lock
+   of each org, then the kill-switch hold row `FOR SHARE` (the order of a writer; `unlock_account`
+   takes that row `FOR UPDATE` and so waits for the erasure to commit), and only then, in a later
+   statement, reads whether the account is locked. Not locked → it refuses `account_not_locked` and
+   changes nothing. `erase_account` makes no guarded insert (`kill_switch_pass`): the guard would
+   refuse it on a locked account, and a second pass in one transaction is forbidden (migration
+   0039); what it records, it records in tables without that guard. The lock rows of an org exist
+   from the org's creation (migration 0064), and a transaction that writes many content rows goes
+   to the gate once per org and re-takes only the hold for the rest.
 2. **The check is a trigger on the content tables, not a call in each writer**, so a writer added
    later cannot forget it. A `BEFORE INSERT` trigger on each table of the content class (and of
    spec-erasure §3's mutable class) does step 1 and then looks up the org's row in

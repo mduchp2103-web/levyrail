@@ -177,13 +177,15 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
     await mark(pgx.adminPool, C, req);
     const seen = (org: string) =>
       withOrg(app, org, (tx) =>
-        queryRows<{ org_id: string; erased_at: Date }>(
+        queryRows<{ org_id: string; erased_at: string }>(
           tx,
           sql`select org_id, erased_at from org_content_erasures`,
         ),
       );
     const own = await seen(C);
-    expect(own.map((r) => [r.org_id, r.erased_at.toISOString()])).toEqual([[C, ERASED_AT]]);
+    expect(own.map((r) => [r.org_id, new Date(r.erased_at).toISOString()])).toEqual([
+      [C, ERASED_AT],
+    ]);
     expect(await seen(A)).toEqual([]);
     expect(await seen(B)).toEqual([]);
 
@@ -256,6 +258,28 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
     }
   });
 
+  it("every org has its lock rows from the start; a pass or a lock without them is refused", async () => {
+    const rows = await pgx.adminPool.query<{ n: string }>(
+      `select count(*) as n from organizations o
+       where not exists (select 1 from erasure_gates g where g.org_id = o.id)
+          or not exists (select 1 from erasure_holds h where h.org_id = o.id)`,
+    );
+    expect(rows.rows[0]?.n).toBe("0");
+    const nobody = "00000000-0000-4000-8000-00000000dead";
+    const c = await begin();
+    try {
+      await expectDbError(pass(c, nobody), /gate row of .* is missing/);
+    } finally {
+      await end(c, "rollback");
+    }
+    const d = await begin();
+    try {
+      await expectDbError(lock(d, nobody), /gate row of .* is missing/);
+    } finally {
+      await end(d, "rollback");
+    }
+  });
+
   it("the erasure waits for a writer under way; a writer that comes later waits and sees the marker", async () => {
     const org = await createOrg(pgx.admin, "D");
     const writer = await begin();
@@ -289,13 +313,22 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
     const writer = await begin();
     const eraser = await begin();
     const newcomer = await begin();
+    const second = await begin();
+    const elsewhere = await begin();
     try {
       expect(await pass(writer, org)).toBeNull();
+      // Writers of one org do not wait for each other.
+      expect(await soon(pass(second, org))).toBeNull();
+      await end(second);
+      expect(await pass(elsewhere, B)).toBeNull();
       const locking = lock(eraser, org);
       expect(await pending(locking)).toBe(true);
       // A first pass of another transaction must not overtake the waiting erasure.
       const queued = pass(newcomer, org);
       expect(await pending(queued)).toBe(true);
+      // Nor one that has passed for another org only: the mark is per org.
+      const crossing = pass(elsewhere, org);
+      expect(await pending(crossing)).toBe(true);
       // The writer under way writes more content: no wait behind the erasure (that would be a
       // cycle: the erasure waits for this very transaction).
       expect(await soon(pass(writer, org))).toBeNull();
@@ -307,8 +340,11 @@ describePg("erasure marker, record and gate (0064, real Postgres)", () => {
       await end(eraser, "rollback");
       // The erasure gave up: nothing was erased.
       expect(await soon(queued)).toBeNull();
+      expect(await soon(crossing)).toBeNull();
     } finally {
-      for (const c of [writer, eraser, newcomer]) if (open.includes(c)) await end(c, "rollback");
+      for (const c of [writer, eraser, newcomer, second, elsewhere]) {
+        if (open.includes(c)) await end(c, "rollback");
+      }
     }
   });
 
