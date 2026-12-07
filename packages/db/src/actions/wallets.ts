@@ -222,3 +222,114 @@ export async function setWalletLimit(
     throw e;
   }
 }
+
+/** The limit that applied at the hold and what was left after it; `null` is "no limit of that kind". */
+export interface X402AppliedLimit {
+  readonly maxPerPayment: bigint | null;
+  readonly maxPerDay: bigint | null;
+  readonly maxPerMonth: bigint | null;
+  readonly leftToday: bigint | null;
+  readonly leftThisMonth: bigint | null;
+}
+
+/** What the receipt's `x402` block is made of (ADR-009 §2.7), as the ledger holds it. */
+export interface X402Receipt {
+  readonly wallet: string;
+  readonly network: string;
+  readonly asset: string;
+  readonly payTo: string;
+  /** What the agent asked to pay: atomic units of `asset`. */
+  readonly amount: bigint;
+  /** From the snapshot taken at the hold: a later change of the limit does not change it. */
+  readonly limit: X402AppliedLimit;
+  /** The UTC day the amount counts in (`YYYY-MM-DD`): the day of the hold, not of the payment. */
+  readonly countedDay: string;
+  readonly state: "held" | "spent" | "released";
+  /** Of `spent`: what counts against the day and the month (never below `amount`). */
+  readonly countedAmount: bigint | null;
+  /** What the agent said it paid, as stored (lower-case addresses); null without a report block. */
+  readonly reported: {
+    readonly network: string;
+    readonly asset: string;
+    readonly payer: string;
+    readonly payTo: string;
+    readonly amount: bigint;
+    readonly transaction: string;
+  } | null;
+  /** Names of the reported fields that differ from the approved payment; empty when equal. */
+  readonly mismatch: readonly string[];
+}
+
+/**
+ * The wallet hold of an action of the session's org with its outcome and its report, or null
+ * when the action has none (every other type, another tenant's action, an unknown id). Run
+ * inside `withOrg`. Nothing here is evidence of a payment: the report is what the agent said.
+ */
+export async function readX402Receipt(tx: Db, actionId: string): Promise<X402Receipt | null> {
+  const [r] = await rowsOf<{
+    wallet: string;
+    network: string;
+    asset: string;
+    pay_to: string;
+    amount: string;
+    counted_day: string;
+    snap: Record<string, string | null>;
+    kind: "SPENT" | "RELEASED" | null;
+    counted_amount: string | null;
+    r_network: string | null;
+    r_asset: string | null;
+    r_payer: string | null;
+    r_pay_to: string | null;
+    r_amount: string | null;
+    r_transaction: string | null;
+    mismatch: string[] | null;
+  }>(
+    tx,
+    sql`select s.wallet, s.network, s.asset, s.pay_to, s.amount::text as amount,
+               s.counted_day::text as counted_day, s.limit_snapshot as snap,
+               e.kind, e.counted_amount::text as counted_amount,
+               r.network as r_network, r.asset as r_asset, r.payer as r_payer,
+               r.pay_to as r_pay_to, r.amount::text as r_amount, r.transaction as r_transaction,
+               r.mismatch
+          from wallet_spend s
+          left join wallet_spend_events e on e.action_id = s.action_id and e.kind <> 'HELD'
+          left join x402_reports r on r.action_id = s.action_id
+         where s.action_id = ${actionId}::uuid and s.org_id = app_current_org_id()`,
+  );
+  if (r === undefined) return null;
+  const snap = (k: string): bigint | null => big(r.snap[k] ?? null);
+  return {
+    wallet: r.wallet,
+    network: r.network,
+    asset: r.asset,
+    payTo: r.pay_to,
+    amount: BigInt(r.amount),
+    limit: {
+      maxPerPayment: snap("max_per_payment"),
+      maxPerDay: snap("max_per_day"),
+      maxPerMonth: snap("max_per_month"),
+      leftToday: snap("left_today"),
+      leftThisMonth: snap("left_this_month"),
+    },
+    countedDay: r.counted_day,
+    state: r.kind === null ? "held" : r.kind === "SPENT" ? "spent" : "released",
+    countedAmount: big(r.counted_amount),
+    reported:
+      r.r_network === null ||
+      r.r_asset === null ||
+      r.r_payer === null ||
+      r.r_pay_to === null ||
+      r.r_amount === null ||
+      r.r_transaction === null
+        ? null
+        : {
+            network: r.r_network,
+            asset: r.r_asset,
+            payer: r.r_payer,
+            payTo: r.r_pay_to,
+            amount: BigInt(r.r_amount),
+            transaction: r.r_transaction,
+          },
+    mismatch: r.mismatch ?? [],
+  };
+}

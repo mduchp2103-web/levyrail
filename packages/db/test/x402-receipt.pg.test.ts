@@ -18,7 +18,7 @@ import {
   withOrg,
 } from "../src/index.js";
 import { hex } from "./action-fixtures.js";
-import { type DelegatedTenant, delegatedTenant, startDelegated } from "./delegated-fixtures.js";
+import { type DelegatedTenant, delegatedTenant } from "./delegated-fixtures.js";
 import { type FreshPostgres, describePg, freshPostgres } from "./pg.js";
 
 const BASE = "eip155:8453";
