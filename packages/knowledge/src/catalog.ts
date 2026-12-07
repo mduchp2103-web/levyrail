@@ -43,7 +43,16 @@ const sourceFileSchema = z.strictObject({
 
 const domainsSchema = z.record(
   z.string().regex(/^[A-Z]{2}(-[A-Z0-9]+)*$/),
-  z.array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "must be a bare domain like gov.pl")).min(1),
+  z
+    .array(
+      z
+        .string()
+        .regex(
+          /^[a-z0-9.-]+\.[a-z]{2,}(?:(?:\/[a-z0-9_~-][a-z0-9._~-]*)+\/?)?$/,
+          "must be a bare domain like gov.pl, or a domain with a path like www.gov.cy/mof/",
+        ),
+    )
+    .min(1),
 );
 
 export type Source = z.output<typeof sourceSchema> & { jurisdiction: string };
@@ -65,6 +74,22 @@ export interface Catalog {
 /** True when `host` is `domain` or a subdomain of it. */
 export const onDomain = (host: string, domain: string): boolean =>
   host === domain || host.endsWith(`.${domain}`);
+
+/**
+ * True when `url` is on an official entry. A plain entry (`gov.pl`) opens the domain and its
+ * subdomains, any path. An entry with a path (`www.gov.cy/mof/`) opens that path on that exact host
+ * and nothing else (founder, 7 Dec 2026): no subdomain, and a dot segment cannot leave the path
+ * (`URL` resolves `..` and `%2e%2e` before the path is read).
+ */
+export const onOfficial = (url: URL, entry: string): boolean => {
+  const slash = entry.indexOf("/");
+  if (slash === -1) return onDomain(url.hostname, entry);
+  if (url.hostname !== entry.slice(0, slash) || url.port !== "") return false;
+  // A server may decode %2f, %5c or %2e before it resolves the path (`URL` does not): refuse them.
+  if (/%2f|%5c|%2e/i.test(url.pathname)) return false;
+  const prefix = entry.slice(slash).replace(/\/+$/, "");
+  return url.pathname === prefix || url.pathname.startsWith(`${prefix}/`);
+};
 
 /** Loads knowledge/sources/*.yaml and checks it against official-domains.yaml. */
 export function loadCatalog(
@@ -102,14 +127,15 @@ export function loadCatalog(
         catalog.sources.set(s.id, { ...s, jurisdiction: jur });
       }
       if (s.tier <= 2) {
-        const host = new URL(s.url).hostname;
+        const parsed = new URL(s.url);
+        const host = parsed.hostname;
         if (official === undefined) {
           issues.push({
             file,
             field: `${field}.url`,
             message: `no official domains listed for ${jur} in official-domains.yaml`,
           });
-        } else if (!official.some((d) => onDomain(host, d))) {
+        } else if (!official.some((d) => onOfficial(parsed, d))) {
           issues.push({
             file,
             field: `${field}.url`,

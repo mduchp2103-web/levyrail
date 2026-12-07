@@ -167,6 +167,10 @@ services:
       # carries the same password.
       - key: LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD
         sync: false
+      # The name of that role, for roles-report (the last step of release.sh): the migration defaults it to
+      # this name, roles-report has no default and would list the real login as a stranger in levyrail_auth.
+      - key: LEVYRAIL_AUTH_RUNTIME_ROLE
+        value: levyrail_auth_runtime
       - key: LEVYRAIL_SEED_DEMO
         value: "true"
       - key: LEVYRAIL_DEMO_BLOG_URL # the public demo blog, https://… (FOUNDER: domain and WordPress)
