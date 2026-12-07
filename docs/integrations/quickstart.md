@@ -75,7 +75,9 @@ curl -sS -X POST "$LEVYRAIL/actions/$ACTION_ID/execution-token" \
   -H "Authorization: Bearer $KEY" -H "Idempotency-Key: \"$(uuidgen)\""
 ```
 
-The answer holds `execution_token` and `expires_at` (ten minutes at most). The token is a bearer
+The answer holds `execution_token` and `expires_at` (ten minutes at most). A deployment may lower that
+cap (`LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS`, 1 to 600) and never raise it; an optional body
+`{ "ttl_seconds": 1 to 600 }` asks for less, and the server gives the smaller of the two. The token is a bearer
 secret for one report: keep it out of logs. The amount held at proposal now starts to count as
 pending against your budget; `GET $LEVYRAIL/budget` shows what is left. If the token expires
 before you report, the action becomes `UNKNOWN`: Levyrail never guesses that it failed.
