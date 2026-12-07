@@ -8,7 +8,7 @@ import {
   WalletLimitInvalid,
   type WalletLimit as StoredWalletLimit,
   listWalletLimits,
-  setWalletLimit,
+  putWalletLimit,
   withOrg,
 } from "@levyrail/db";
 import { x402AssetOf } from "@levyrail/x402-payment";
@@ -87,20 +87,17 @@ export function registerWalletRoutes(app: Hono<Env>, deps: ApiDeps): void {
     const key = { network: input.network, asset, wallet: input.wallet.toLowerCase() };
     const limit = (v: string | null): bigint | null => (v === null ? null : BigInt(v));
 
-    // 201 for the first row of a wallet, 200 for a replacement (§4.14).
-    const before = await withOrg(deps.db, orgId, (tx) => listWalletLimits(tx, orgId, LIST_MAX + 1));
-    const existed = before.data.some(
-      (w) => w.network === key.network && w.asset === key.asset && w.wallet === key.wallet,
-    );
     try {
-      const set = await setWalletLimit(deps.db, orgId, userId, {
+      // `created` comes from the event of this very write (201 for the first row of a wallet, 200
+      // for a replacement; §4.14): no read before it, so no race and no limit of 100 wallets.
+      const { limit: set, created } = await putWalletLimit(deps.db, orgId, userId, {
         ...key,
         maxPerPayment: limit(input.max_per_payment),
         maxPerDay: limit(input.max_per_day),
         maxPerMonth: limit(input.max_per_month),
         allowedRecipients: input.allowed_recipients?.map((a) => a.toLowerCase()) ?? null,
       });
-      return c.json(body(set), existed ? 200 : 201);
+      return c.json(body(set), created ? 201 : 200);
     } catch (e) {
       if (e instanceof WalletLimitInvalid)
         return problemResponse(c, "validation_failed", { detail: e.reason });

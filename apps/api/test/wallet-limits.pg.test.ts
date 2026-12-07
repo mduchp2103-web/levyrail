@@ -322,5 +322,15 @@ describePg("wallet limit routes (ADR-009 §2.7, real Postgres)", () => {
     expect(all.more).toBe(true);
     expect(all.data).toHaveLength(100);
     expect(all.data.map((w) => w.wallet)).toEqual(all.data.map((w) => w.wallet).sort());
+    // The 101st wallet is past the first page and still replaces, not creates (200).
+    const last = all.data.at(-1)?.wallet ?? "";
+    const again = `0x${(100).toString(16).padStart(40, "0")}`;
+    expect(
+      await queryRows(pgx.admin, sql`select 1 from wallet_limits where wallet = ${again}`),
+    ).toHaveLength(1);
+    expect(last).not.toBe(again);
+    expect((await send(pa, "PUT", PATH, limits({ wallet: again, max_per_day: "9" }))).status).toBe(
+      200,
+    );
   });
 });
