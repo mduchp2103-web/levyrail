@@ -1066,18 +1066,29 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 - `totals`: plain integers: `proposed`, `approved_by_person`, `refused_by_person`, `refused_by_policy`,
   `succeeded`, `failed`, `unknown` (the ledger's end states, never merged), `in_progress`, and
   `succeeded_by_evidence` (`verified`, `observed`, `self_reported`).
-- `cost`: one element per currency, `metered_micros`, `reconciled_micros` (integer strings) and
-  `pending_actions` (a count). **The cost belongs to the month of the action, not of the entry**, so
-  the total matches the rows and the receipts. A figure that is still unknown is a **count**, never
-  the amount `0` (hard rule 7).
+- `cost`: one element per currency, `metered_micros`, `self_reported_micros`, `measured_micros`,
+  `reconciled_micros` (integer strings) and `pending_actions` (a count). **The cost belongs to the
+  month of the action, not of the entry**, so the total matches the rows and the receipts. A figure
+  that is still unknown is a **count**, never the amount `0` (hard rule 7). Where a figure comes from
+  (F3 §2.3; founder 7/12, #278 7485017170 item 6), always `metered = self_reported + measured`:
+  _self-reported_ is metered from what the customer's side said (the agent's result report, or a
+  person who settled an UNKNOWN end at the hold), neither measured nor checked by Levyrail;
+  _measured_ is what Levyrail's model gateway measured (a workflow's generation, carried by its
+  first action). The **checked** figure is `reconciled_micros`, read from a provider's bill.
+- `x402_payments`: what the agent reported it paid by x402 for the month's actions, from their
+  `succeeded` result reports, one element per `network` and `asset` (ordered by both): `amount` (the
+  sum, an integer string in the asset's atomic units, never converted and never added to a cost;
+  ADR-009 §2.2) and `payments` (a count). Version 1 checks no chain (F6 D3): every one is
+  **self-reported**. `[]` when the month has none.
 - `budget`: for the current month exactly the body of `GET /v1/budget` (§4.4); `null` for a past one.
 - `rows` and `more`: newest first, at most 500. A row has `action_id`, `created_at`, `type`, `target`
   (a host or a site name, no path or query, or `null`), `agent_name`, `policy_decision`, `approval`
   (`approved`, `refused`, `waiting` or `null` when no person was needed), `outcome` (`SUCCEEDED`,
   `FAILED`, `UNKNOWN` or `null`), `evidence_level` (or `null`), `settled_by_customer` and `cost`:
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
-"currency" } | null }`, where `amount` is `null` exactly when the state is `pending` or
-  `not_applicable`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
+"currency" } | null, "self_reported_micros": string | null }`, where `amount` is `null` exactly when
+  the state is `pending` or `not_applicable`, and `self_reported_micros` (the self-reported part of
+  `amount`, possibly `"0"`) is `null` exactly when `amount` is. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
   personal data).
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
