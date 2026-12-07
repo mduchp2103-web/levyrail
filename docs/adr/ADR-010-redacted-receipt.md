@@ -145,8 +145,9 @@ values:
   latest verification event cited: the builder shows the rows of the **latest run** instead (one
   run records its rows in one transaction, so they share `recorded_at`; the rows of the action with
   the greatest `recorded_at`), which is the same set, since a run cites exactly the rows it wrote;
-  (2) the `outcome` of each dispatch attempt: `null` (the execution status still says how the action
-  ended); (3) the reason `policy_unreadable` of a DENY: not shown. "Recorded before the erasure" is
+  (2) the `outcome` of the dispatch attempt: read from the kept transition instead (the dispatch's
+  own event that left `DISPATCHING` ends in `SUCCEEDED`, `FAILED` or `UNKNOWN`; a managed action
+  has one attempt at most), which is what the receipt contract replays too; (3) the reason `policy_unreadable` of a DENY: not shown. "Recorded before the erasure" is
   `action_events.recorded_at <= erased_at`, both on the database clock, never the worker's
   `occurred_at`. An event after it shows its reason unless the value is the text tombstone (the
   write guard of §2.8 stores it for anything but the system's own word): hidden, and that is the one

@@ -209,6 +209,7 @@ it("an erased org's receipt keeps what happened and shows no content; the other 
   const erasedAt = await erase(t.A.org);
 
   const afterA = await receipt(t.A, a);
+  expect(beforeA.execution.attempts.map((x) => x.outcome)).toEqual(["succeeded"]);
   expect(afterA).toEqual({
     ...beforeA,
     snapshot: { ...beforeA.snapshot, content: null, erased_at: erasedAt },
@@ -219,11 +220,9 @@ it("an erased org's receipt keeps what happened and shows no content; the other 
         approver: { ...beforeA.authorization.approval.approver, display_name: null },
       },
     },
-    execution: {
-      ...beforeA.execution,
-      // (the outcome of an attempt was in the data of its event, which is erased)
-      attempts: beforeA.execution.attempts.map((x) => ({ ...x, outcome: null })),
-    },
+    // The attempt's outcome was in the data of its event, which is erased; the builder reads it
+    // from the kept transition instead, so the execution block does not change.
+    execution: beforeA.execution,
     verification: {
       ...beforeA.verification,
       // the same rows of the latest run: check, result, id and time; no evidence
@@ -252,6 +251,8 @@ it("the system's own reason, recorded after the erasure, is shown", async () => 
   const r = await receipt(t.A, a);
   expect(r.snapshot).toMatchObject({ content: null, erased_at: erasedAt });
   expect(r.events.at(-1)).toMatchObject({ to: "INVALIDATED", reason: "content_erased" });
-  expect(r.events.slice(0, -1).map((e) => e.reason)).toEqual(r.events.slice(0, -1).map(() => null));
+  // Both events of the refused dispatch are the system's own, after the erasure: both are shown.
+  // The two before the erasure are hidden.
+  expect(r.events.map((e) => e.reason)).toEqual([null, null, "content_erased", "content_erased"]);
   expect(r.verification.results).toEqual([]);
 });

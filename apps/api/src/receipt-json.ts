@@ -677,6 +677,18 @@ export async function buildReceipt(
     )
       outcomeOf.set(d.attempt_no, d.outcome as "succeeded" | "failed" | "unknown");
   }
+  // After an erasure the event's data is gone, but the transition is kept: the dispatch's own
+  // event that left DISPATCHING still says how the attempt ended (the contract replays the same).
+  // A managed action has one attempt at most (hard rule 5: never a second).
+  if (erasedAt !== null && outcomeOf.size === 0) {
+    const left = events.find(
+      (e) => e.axis === "execution" && e.fromStatus === "DISPATCHING" && e.source === "dispatch",
+    );
+    const first = attempts[0];
+    const ended = { SUCCEEDED: "succeeded", FAILED: "failed", UNKNOWN: "unknown" } as const;
+    if (left !== undefined && first !== undefined && Object.hasOwn(ended, left.toStatus))
+      outcomeOf.set(first.attemptNo, ended[left.toStatus as keyof typeof ended]);
+  }
   // Verification results: the rows cited by the latest verification event (LEV-003 §3), i.e.
   // the evidence behind the current verification status, rebuilt by verificationItem().
   const lastVerification = events.filter((e) => e.axis === "verification").at(-1);
