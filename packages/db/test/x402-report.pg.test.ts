@@ -7,12 +7,14 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type Db,
+  ExecutionReportError,
   type X402ReportedPayment,
   actions,
   decideApproval,
   issueExecutionTokenChecked,
   proposeGenericAction,
   reportExecutionResult,
+  setKillSwitch,
   setWalletLimit,
   transition,
   withOrg,
@@ -222,7 +224,8 @@ describePg("the x402 block of a result report (0062, real Postgres)", () => {
       "succeeded",
       paid({ asset: upper(USDC), payer: upper(W1), payTo: upper(SHOP) }),
     );
-    await report(sb, "succeeded");
+    // B says "succeeded" and nothing about what it paid: refused (ADR-009 §2.6, #845 item 1).
+    await expectDbError(report(sb, "succeeded"), /report_invalid/);
     expect(await stored(s.action)).toEqual({
       reports: [
         { network: BASE, asset: USDC, payer: W1, pay_to: SHOP, amount: "40", mismatch: [] },
@@ -230,10 +233,108 @@ describePg("the x402 block of a result report (0062, real Postgres)", () => {
       spend: ["HELD", "SPENT:40"],
       alerts: [],
     });
-    // No block: the approved amount, and no row.
-    expect(await stored(sb.action)).toEqual({
+    // No block: no report, no row, and the hold is still held.
+    expect(await stored(sb.action)).toEqual({ reports: [], spend: ["HELD"], alerts: [] });
+  });
+
+  it("a succeeded report without the block is refused for either tenant, live or late, and stores nothing; the agent can report again with it", async () => {
+    const [a, b] = await pair();
+    const count = async (t: DelegatedTenant) =>
+      (
+        await queryRows<{ n: number }>(
+          pgx.admin,
+          sql`select count(*)::int as n from execution_reports where org_id = ${t.org}::uuid`,
+        )
+      )[0]?.n;
+    for (const t of [a, b]) {
+      const s = await start(t);
+      const before = await count(t);
+      let caught: unknown;
+      try {
+        await report(s, "succeeded");
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(ExecutionReportError);
+      expect((caught as ExecutionReportError).code).toBe("report_invalid");
+      // The setting set by hand to "no block" is the same report.
+      await expectDbError(report(s, "succeeded", undefined, "r1", ""), /report_invalid/);
+      expect(await count(t)).toBe(before);
+      expect(await stored(s.action)).toEqual({ reports: [], spend: ["HELD"], alerts: [] });
+      const [row] = await queryRows<{ execution_status: string }>(
+        pgx.admin,
+        sql`select execution_status from actions where id = ${s.action}::uuid`,
+      );
+      expect(row?.execution_status).toBe("DISPATCHING");
+      // The same action, now with the block: accepted and counted.
+      await report(s, "succeeded", paid({ amount: 45n }), "r2");
+      expect((await stored(s.action)).spend).toEqual(["HELD", "SPENT:45"]);
+    }
+    // Late (a kill switch revoked the token): still refused, never stored as a report that
+    // counts nothing. With the block the late report is stored, and the execution is UNKNOWN.
+    const [c] = await pair();
+    const late = await start(c);
+    await setKillSwitch(app, c.org, {
+      userId: c.user,
+      scope: "org",
+      apiKeyId: null,
+      state: "on",
+      reason: "test",
+    });
+    await expectDbError(report(late, "succeeded"), /report_invalid/);
+    expect(await stored(late.action)).toEqual({ reports: [], spend: ["HELD"], alerts: [] });
+    expect(await report(late, "succeeded", paid(), "r2")).toMatchObject({
+      late: true,
+      executionStatus: "UNKNOWN",
+    });
+    expect((await stored(late.action)).spend).toEqual(["HELD"]);
+    // Another type's succeeded report needs no block, as before.
+    const http = await startDelegated(app, a, a.keys[0]);
+    await withOrg(app, a.org, (tx) =>
+      reportExecutionResult(tx, {
+        actionId: http.action,
+        tokenId: http.tokenId,
+        tokenHash: http.tokenHash,
+        apiKeyId: a.keys[0],
+        outcome: "succeeded",
+        externalActionId: null,
+        cost: { state: "unknown" },
+        idempotencyKey: "plain",
+        fingerprint: hex("plain"),
+      }),
+    );
+  });
+
+  it("failed and unknown need no block; a person's resolution spends the approved amount with nothing reported", async () => {
+    const [a] = await pair();
+    const failed = await start(a, 30n);
+    const unknown = await start(a, 30n, W2);
+    await report(failed, "failed");
+    await report(unknown, "unknown");
+    expect(await stored(failed.action)).toEqual({
       reports: [],
-      spend: ["HELD", "SPENT:40"],
+      spend: ["HELD", "RELEASED"],
+      alerts: [],
+    });
+    expect((await stored(unknown.action)).spend).toEqual(["HELD"]);
+    await withOrg(app, a.org, (tx) =>
+      transition(
+        tx,
+        a.org,
+        unknown.action,
+        "execution",
+        "UNKNOWN",
+        "SUCCEEDED",
+        { kind: "user", id: a.user },
+        "operator",
+        new Date(),
+        "confirmed_executed",
+        { note: "checked" },
+      ),
+    );
+    expect(await stored(unknown.action)).toEqual({
+      reports: [],
+      spend: ["HELD", "SPENT:30"],
       alerts: [],
     });
   });
