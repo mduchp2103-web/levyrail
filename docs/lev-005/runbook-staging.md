@@ -1,5 +1,7 @@
 # Runbook deploy — staging và production trên Render (LEV-005, C7)
 
+> **Từ 7/12:** staging đã được đổi tay nhiều biến so với `render.yaml` (xem đầu file đó). **Không chạy Manual Sync trên staging**; thêm dịch vụ mới bằng tay (`docs/runbook/mcp-service.md` bước 1). Mọi chỗ dưới đây bảo Manual Sync chỉ áp dụng cho production; trên staging sửa tay ô tương ứng trong Dashboard của dịch vụ. Tách hẳn hai môi trường: issue #878.
+
 Dành cho người vận hành (founder). Cấu hình nằm ở `render.yaml`; lý do mọi lựa chọn ở
 `docs/lev-005/deploy-spec.md` (ADR-003, ADR-005a). Staging và production dùng **cùng một `render.yaml`**
 (file ghi `LEVYRAIL_ENV=production`): staging chỉ là một workspace/Blueprint thứ hai trỏ tới cùng
