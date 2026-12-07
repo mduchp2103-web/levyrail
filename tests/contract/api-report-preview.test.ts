@@ -28,8 +28,7 @@ const row = {
   settled_by_customer: false,
   cost: {
     state: "metered",
-    amount: { amount_micros: "250000", currency: "USD" },
-    self_reported_micros: "250000",
+    amount: { amount_micros: "250000", currency: "USD", self_reported_micros: "250000" },
   },
 };
 const report = {
@@ -91,10 +90,16 @@ describe("MonthlyReport", () => {
     );
   });
   it("a pending cost has no amount, and a figure has one (never a pending 0)", () => {
-    const withCost = (cost: { state: string; amount: unknown }) => ({
+    const withCost = (cost: { state: string; amount: object | null }) => ({
       ...report,
       rows: [
-        { ...row, cost: { self_reported_micros: cost.amount === null ? null : "0", ...cost } },
+        {
+          ...row,
+          cost: {
+            ...cost,
+            amount: cost.amount === null ? null : { self_reported_micros: "0", ...cost.amount },
+          },
+        },
       ],
     });
     expect(ok(MonthlyReport, withCost({ state: "pending", amount: null }))).toBe(true);
