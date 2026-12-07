@@ -25,14 +25,16 @@ bao giờ dựng địa chỉ này từ yêu cầu đến: nó lấy từ `LEVYR
 
 ## 1. Google (đăng nhập)
 
-- [ ] **1.1.** Google Cloud Console → tạo project `levyrail` (hoặc dùng project có sẵn) → _APIs &
-      Services → OAuth consent screen_: User type **External**, tên ứng dụng `Levyrail`, email hỗ
-      trợ, miền `levyrail.com`. **Scopes: chỉ `openid` và `email`** (không thêm `profile` hay
-      scope nào khác). Trạng thái _Testing_ chỉ cho tối đa 100 người dùng thử đã khai báo: để
-      trạng thái **In production** trước khi mở cho người ngoài (với hai scope này Google không
-      đòi kiểm duyệt dài).
-- [ ] **1.2.** _Credentials → Create credentials → OAuth client ID_ → Application type **Web
-      application** → _Authorized redirect URIs_: dán địa chỉ Google ở bảng trên → _Create_.
+- [ ] **1.1.** Google Cloud Console → tạo project `levyrail` (hoặc dùng project có sẵn) → **Google
+      Auth Platform** (menu cũ: _APIs & Services → OAuth consent screen_). Làm lần lượt các tab:
+      _Branding_: tên ứng dụng `Levyrail`, email hỗ trợ, và ở _Authorized domains_ thêm
+      `levyrail.com`. _Audience_: **External**; khi sẵn sàng mở cho người ngoài bấm **Publish app**
+      (để _Testing_ thì chỉ tối đa 100 người dùng thử đã khai báo đăng nhập được; với hai scope dưới
+      đây Google không đòi kiểm duyệt dài). _Data Access_ (menu cũ: _Scopes_): **chỉ `openid` và
+      `email`** (không thêm `profile` hay scope nào khác).
+- [ ] **1.2.** Tab _Clients_ (menu cũ: _Credentials → Create credentials → OAuth client ID_) →
+      _Create client_ → Application type **Web application** → _Authorized redirect URIs_: dán địa
+      chỉ Google ở bảng trên → _Create_. Chép Client ID và Client secret ngay.
 - [ ] **1.3.** Render → `levyrail-api` → _Environment_: thêm `LEVYRAIL_OAUTH_GOOGLE_CLIENT_ID` và
       `LEVYRAIL_OAUTH_GOOGLE_CLIENT_SECRET` (hai giá trị Google vừa hiện). _Save_ **một lần** cho cả
       hai: API không khởi động nếu chỉ có một trong hai, log nêu tên biến.
@@ -42,17 +44,20 @@ bao giờ dựng địa chỉ này từ yêu cầu đến: nó lấy từ `LEVYR
 - [ ] **2.1.** GitHub → _Settings → Developer settings → OAuth Apps → New OAuth App_ (một OAuth App,
       **không phải** GitHub App): Application name `Levyrail`, Homepage URL `https://levyrail.com`,
       Authorization callback URL: địa chỉ GitHub ở bảng trên.
-- [ ] **2.2.** _Generate a new client secret_. Quyền xin lúc đăng nhập là `read:user user:email`
-      (mã tự xin, không cấu hình ở đây).
+- [ ] **2.2.** _Generate a new client secret_ và **chép ngay vào trình quản lý mật khẩu**: GitHub
+      chỉ hiện nó một lần, đóng trang là mất (khi đó tạo secret mới). Quyền xin lúc đăng nhập là
+      `read:user user:email` (mã tự xin, không cấu hình ở đây).
 - [ ] **2.3.** Render → `levyrail-api` → thêm `LEVYRAIL_OAUTH_GITHUB_CLIENT_ID` và
       `LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET`. _Save_ một lần.
 
 ## 3. Notion (kết nối chỉ-đọc)
 
 - [ ] **3.1.** Notion → _Settings → Connections → Develop or manage integrations → New
-      integration_: loại **Public**. _Capabilities_: chỉ **Read content** (bỏ chọn _Update content_,
-      _Insert content_, và đừng bật quyền đọc email nếu không cần). Mã còn kiểm lại quyền trên
-      token nhận được và từ chối một khoản kết nối có quyền ghi.
+      integration_: loại **Public**. _Capabilities_ (tên mục có thể khác đôi chút): chỉ bật **Read
+      content**; bỏ _Update content_, _Insert content_ và _Insert comments_ (cũng không cần _Read
+      comments_); _User capabilities_: chọn **No user information**. **Đây là chốt chặn duy nhất**:
+      Notion không cho mã thử quyền ghi (ADR-011 §2.5 theo F1 §5b), nên kiểm lại hai lần trước khi
+      lưu. Nếu sau này anh đổi capabilities, báo ở #278.
 - [ ] **3.2.** _Redirect URIs_: địa chỉ Notion ở bảng trên. Điền các trường bắt buộc (tên công ty,
       trang chính sách riêng tư, điều khoản: dùng trang của `levyrail.com`).
 - [ ] **3.3.** Render → `levyrail-api` → thêm `LEVYRAIL_OAUTH_NOTION_CLIENT_ID` và
@@ -60,16 +65,26 @@ bao giờ dựng địa chỉ này từ yêu cầu đến: nó lấy từ `LEVYR
 
 ## 4. Shopify (kết nối chỉ-đọc)
 
-- [ ] **4.1.** Shopify Partners → _Apps → Create app → Create app manually_ (tên `Levyrail`).
-- [ ] **4.2.** _Configuration_: _App URL_ `https://levyrail.com`; _Allowed redirection URL(s)_: địa
-      chỉ Shopify ở bảng trên. **Scope: chỉ `read_orders`** (không thêm bất kỳ scope `write_*`;
-      mã từ chối khoản kết nối có scope ghi).
+- [ ] **4.1.** Shopify: vào **dev.shopify.com** (Dev Dashboard; từ _Partners → Apps_ cũng được đưa
+      sang đó) → _Create app_, tên `Levyrail`. Màn hình Shopify hay đổi: tới bước này, chụp màn hình
+      (che khoá) nếu thấy khác mô tả, hỏi ở #278.
+- [ ] **4.2.** _App URL_ `https://levyrail.com`; **tắt** "Embed app in Shopify admin" (bật thì sau
+      khi cài Shopify mở App URL trong khung nhúng). _Allowed redirection URL(s)_: địa chỉ Shopify
+      ở bảng trên. Scope đặt trong một **phiên bản** của app (_Versions → Access scopes_): **chỉ
+      `read_orders`** (không thêm bất kỳ scope `write_*`; mã kiểm lại trên token nhận được và từ
+      chối khoản kết nối có scope ghi). Đơn hàng có dữ liệu khách nên Shopify đòi khai báo
+      _Protected customer data access_ (ít nhất mức 1) trước khi app đọc đơn của cửa hàng ngoài;
+      và khi chưa chọn _Distribution_ (public/unlisted hoặc custom) app chỉ cài được trên cửa hàng
+      phát triển. Ghi ở #278 mục nào Shopify đang chặn, C2 sẽ hướng dẫn tiếp.
 - [ ] **4.3.** Render → `levyrail-api` → thêm `LEVYRAIL_OAUTH_SHOPIFY_CLIENT_ID` và
       `LEVYRAIL_OAUTH_SHOPIFY_CLIENT_SECRET` (_Client ID / Client secret_ của app). _Save_ một lần.
 
 ## Sau khi lưu
 
-Mở `https://levyrail-api.onrender.com/ready` → 200. Báo ở #278 "[Đức] OAuth: Google/GitHub/Notion/
-Shopify xong, giờ …"; C2 thử đăng nhập bằng từng nhà cung cấp và ghi kết quả. Không có nút nào hiện
-ra cho một nhà cung cấp chưa đủ cặp biến (`GET /v1/auth/providers` chỉ liệt kê nhà cung cấp đã cấu
-hình). Đổi hay mất Client Secret: tạo lại ở nhà cung cấp, thay giá trị trong Render, _Save_.
+Render → `levyrail-api` → _Events_: lần deploy mới nhất phải là **Live** (nếu thất bại, Render giữ
+bản cũ chạy và `/ready` vẫn 200 dù biến chưa có hiệu lực; log nêu tên biến sai). Rồi mở
+`https://levyrail-api.onrender.com/ready` → 200. Báo ở #278 "[Đức] OAuth: Google/GitHub/Notion/
+Shopify xong, giờ …"; C2 thử đăng nhập bằng từng nhà cung cấp và ghi kết quả. Nút đăng nhập Google
+và GitHub chỉ hiện khi cặp biến của nhà cung cấp đó đã đặt (`GET /v1/auth/providers`); Notion và
+Shopify chưa đặt thì nút kết nối báo lỗi 404. Đặt nửa cặp (chỉ ID hoặc chỉ secret) thì API không
+khởi động. Đổi hay mất Client Secret: tạo lại ở nhà cung cấp, thay giá trị trong Render, _Save_.
