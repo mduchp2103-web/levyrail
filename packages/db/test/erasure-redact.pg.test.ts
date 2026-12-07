@@ -309,6 +309,17 @@ describePg("erasure: the narrow exception to append-only (0067, real Postgres)",
       asOwner([on, `update action_snapshots set content = ${tomb} where org_id = '${B.org}'`]),
       /append-only/,
     );
+    // A value that was never there stays absent.
+    for (const [t, c, v] of [
+      ["outbox_deliveries", "error", "'erased'"],
+      ["action_events", "reason", "'erased'"],
+      ["wallet_limit_events", "before", tomb],
+    ] as const) {
+      await expectDbError(
+        asOwner([on, `update ${t} set ${c} = ${v} where org_id = '${A.org}' and ${c} is null`]),
+        /append-only/,
+      );
+    }
     // Delete, with the setting.
     await expectDbError(
       asOwner([on, `delete from action_snapshots where org_id = '${A.org}'`]),
