@@ -31,6 +31,10 @@ const urls = (html: string) => [
   ),
 ];
 
+// The first <tag>…</tag> of a page, so a check is not satisfied by text elsewhere on it.
+const part = (html: string, tag: string) =>
+  new RegExp(`<${tag}[\\s>][\\s\\S]*?</${tag}>`).exec(html)?.[0] ?? "";
+
 // Where a root-relative link lands on Cloudflare Pages: "/" is index.html,
 // "/early-access" is early-access.html. Returns the file, or undefined if there is none.
 const target = (path: string): string | undefined => {
@@ -325,12 +329,15 @@ describe("landing pages: what the page may and may not say", () => {
   });
 
   it("the terms are a DRAFT under Polish law, the free service is provided as is (#278 7498707721 item 14)", () => {
-    const t = text(read("terms.html"));
+    const t = text(part(read("terms.html"), "main"));
     expect(t).toContain("DRAFT");
     expect(t).toMatch(/governed by Polish law/);
     expect(t).toMatch(/provided "as is"/);
     expect(t).toMatch(/does not hold customer funds and makes no tax, invoice or compliance claim/);
     expect(t).toMatch(/self-reported/);
+    // A consumer is never moved to a paid plan by notice alone; lost-data exclusion is for businesses.
+    expect(t).toMatch(/becomes paid unless you choose a paid plan/);
+    expect(t).toMatch(/not liable to business users for indirect loss/);
   });
 
   it("the status page says it comes at launch, and claims no uptime it cannot read (item 9)", () => {
@@ -342,7 +349,7 @@ describe("landing pages: what the page may and may not say", () => {
   it("the footer of every page reaches privacy, terms, status and contact", () => {
     for (const page of pages)
       for (const href of ["/privacy", "/terms", "/status", "/contact"])
-        expect(read(page), `${page}: ${href}`).toContain(`href="${href}"`);
+        expect(part(read(page), "footer"), `${page}: ${href}`).toContain(`href="${href}"`);
   });
 
   it("the home page has a skip link, a table caption and the light colour scheme", () => {
