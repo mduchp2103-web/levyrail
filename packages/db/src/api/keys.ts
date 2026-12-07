@@ -186,9 +186,10 @@ export async function verifyApiKey(
   if (row === undefined) throw new ApiKeyError("unknown");
   if (!equal) throw new ApiKeyError("bad_secret");
   if (row.revoked_at !== null) throw new ApiKeyError("revoked");
-  // A trial key past its 24 hours (ADR-005 §10), by the database clock of the lookup. Anything
-  // but a plain `false` counts as expired: an unreadable answer must not keep a key alive.
-  if (row.expired !== false) throw new ApiKeyError("expired");
+  // A trial key past its 24 hours (ADR-005 §10), by the database clock of the lookup. The
+  // function always answers a boolean (never null); a lookup without the column is one before
+  // migration 0070, where no key expires.
+  if (row.expired === true) throw new ApiKeyError("expired");
   return {
     orgId: row.org_id,
     keyId: row.id,
