@@ -9,6 +9,8 @@ const T = "2026-12-10T10:00:00.000Z";
 const BASE = "eip155:8453";
 const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const ok = (v: unknown): boolean => MonthlyReport.safeParse(v).success;
+const without = (o: object, field: string): object =>
+  Object.fromEntries(Object.entries(o).filter(([k]) => k !== field));
 
 const row = {
   action_id: "01900000-0000-7000-8000-000000000000",
@@ -67,8 +69,7 @@ describe("MonthlyReport: where a cost comes from", () => {
   });
   it("needs both parts of the metered figure, as integer strings", () => {
     for (const field of ["self_reported_micros", "measured_micros"]) {
-      const { [field as keyof typeof line]: _drop, ...rest } = line;
-      expect(ok({ ...report, cost: [rest] })).toBe(false);
+      expect(ok({ ...report, cost: [without(line, field)] })).toBe(false);
       expect(ok(withLine({ [field]: 300 }))).toBe(false);
       expect(ok(withLine({ [field]: "-1" }))).toBe(false);
       expect(ok(withLine({ [field]: "1.5" }))).toBe(false);
@@ -78,7 +79,7 @@ describe("MonthlyReport: where a cost comes from", () => {
     expect(ok(withRowCost({ self_reported_micros: "0" }))).toBe(true);
     expect(ok(withRowCost({ self_reported_micros: null }))).toBe(false);
     expect(ok(withRowCost({ self_reported_micros: 300 }))).toBe(false);
-    const { self_reported_micros: _drop, ...noPart } = row.cost;
+    const noPart = without(row.cost, "self_reported_micros");
     expect(ok({ ...report, rows: [{ ...row, cost: noPart }] })).toBe(false);
     const pending = { state: "pending", amount: null, self_reported_micros: null };
     expect(ok({ ...report, rows: [{ ...row, cost: pending }] })).toBe(true);
@@ -98,7 +99,6 @@ describe("MonthlyReport: where a cost comes from", () => {
     expect(ok(withPayment({ asset: USDC.toUpperCase().replace("0X", "0x") }))).toBe(false);
     expect(ok(withPayment({ network: "base" }))).toBe(false);
     expect(ok(withPayment({ currency: "USD" }))).toBe(false);
-    const { x402_payments: _drop, ...noBlock } = report;
-    expect(ok(noBlock)).toBe(false);
+    expect(ok(without(report, "x402_payments"))).toBe(false);
   });
 });
