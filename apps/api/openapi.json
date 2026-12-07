@@ -2820,7 +2820,7 @@
       "post": {
         "operationId": "previewPolicy",
         "summary": "What a draft policy would have decided for the org's recent actions; writes nothing (session; spec §4.5a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
