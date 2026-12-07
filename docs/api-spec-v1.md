@@ -1204,6 +1204,56 @@ validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spell
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
 
+### 4.15 Chat approval and alert settings (F2, `planned`)
+
+docs/debut/f2-chat-approval-spec.md (§2 linking, §5 settings, §7 routes; founder decisions D1–D5).
+Every route here is a **session** of a person of the org (`audience: dashboard`, CSRF on writes):
+an agent key is `403 wrong_principal_kind`, a human key `403 session_required` (§6.4). The user
+comes from the session, never from the body (hard rule 2). Unknown fields are refused,
+`400 validation_failed`.
+
+**Linking (§2).**
+
+- `POST /v1/chat/links` `{ "provider": "telegram" | "slack" }` → `201`
+  `{ "code", "expires_at" }`. `code` is 10 characters of Crockford's base-32 alphabet
+  `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (upper case; no `I`, `L`, `O`, `U`; about 2^50), single use,
+  valid 10 minutes; it is shown once and stored only as an HMAC. A fourth open code of the same
+  user is `409 too_many_open_codes`.
+- `GET /v1/chat/identities` → `200 { "identities": [ ChatIdentity ] }` (the caller's own, at most 20,
+  newest first). `ChatIdentity` is `{ "id", "provider", "destination_label", "state": "pending" |
+  "live" | "revoked", "linked_at", "revoked_at" | null }`; `destination_label` is the provider's
+  handle as the dashboard shows it (at most 64 characters of plain text), never a token.
+- `POST /v1/chat/identities/{id}/confirm` → `200 ChatIdentity` (now `live`). Not the caller's, not
+  pending, or unknown: the generic `404 not_found`. A live identity already held for the same
+  `(provider, external id)` or `(user, provider)`: `409 identity_conflict`.
+- `DELETE /v1/chat/identities/{id}` → `200 ChatIdentity` (now `revoked`); a second call answers the
+  same body (idempotent by state). Not the caller's or unknown: `404 not_found`.
+
+**Settings (§5, D1).** `GET /v1/notifications/settings` → `200 NotificationSettings`;
+`PUT /v1/notifications/settings` (the whole object; the `kill_switch:write` rule of feature 4: a
+person of the org) → `200 NotificationSettings`.
+
+- `NotificationSettings` is `{ "chat_enabled": boolean, "chat_ceiling": { "amount_micros", "currency" }
+  | null, "destinations": [ { "id", "channel": "telegram" | "slack" | "email", "destination",
+  "events": [ "anomaly_alert" | "kill_switch_on" | "verification_mismatch" ], "enabled": boolean } ] }`.
+  Chat delivery is **off** by default; `chat_ceiling` `null` means no ceiling (D1). The ceiling bounds
+  the declared estimate only.
+- The request has the same fields without `id`; at most 20 destinations; `events` non-empty, each
+  once; `amount_micros` an integer string (hard rule 1). A `telegram` destination is the id of one of
+  the caller's org's **live** identities' chats, a `slack` destination a channel of the org's own
+  installation, an `email` destination an address verified below; anything else is
+  `400 validation_failed` (the same answer whatever the reason). `approval_pending` is not an event
+  of a destination: approval prompts go to linked identities only (§3).
+
+**E-mail check (§5).** `POST /v1/notifications/email-checks` `{ "email" }` → `202
+{ "expires_at" }` and a link is sent to that address. `GET /v1/notifications/email-checks/{token}`
+(the token is in the path, single use) → `200 { "state": "verified" }`; any other token is the
+generic `404 not_found`.
+
+**Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
+this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
+by the provider's vouching (F2 §4.1).
+
 ## 5. Still open
 
 ### 5.1 From C1
