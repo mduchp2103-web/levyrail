@@ -1,6 +1,6 @@
 {
-  "id": "b1f043c5-7028-4373-8285-a9db78da8673",
-  "prevId": "0c73669a-5944-496c-8961-ea128c4b48bf",
+  "id": "ebd3d9ab-4c4c-4ccd-b485-96c402c0797e",
+  "prevId": "ec92b587-cd71-4330-b0d3-e921391df197",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3522,6 +3522,13 @@
           "type": "uuid",
           "primaryKey": true,
           "notNull": true
+        },
+        "erased": {
+          "name": "erased",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},

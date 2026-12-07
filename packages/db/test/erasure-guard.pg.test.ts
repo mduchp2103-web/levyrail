@@ -126,11 +126,11 @@ describePg("erasure write guard, append-only content (0065, real Postgres)", () 
       sql`select tgfoid::regproc::text as f from pg_trigger
           where tgrelid = 'kill_switches'::regclass and tgname = 'zz_erasure_guard_reason'`,
     );
-    expect(ks.map((r) => r.f)).toEqual(["erasure_guard_kill_switch"]);
+    expect(ks.map((r) => r.f)).toEqual(["erasure_guard_switch_reason"]);
     const grants = await queryRows<{ n: string }>(
       pgx.admin,
       sql`select count(*) as n from pg_proc p
-          where p.proname in ('erasure_guard', 'erasure_guard_kill_switch')
+          where p.proname in ('erasure_guard', 'erasure_guard_switch_reason')
             and (has_function_privilege('levyrail_app', p.oid, 'execute')
               or has_function_privilege('public', p.oid, 'execute'))`,
     );

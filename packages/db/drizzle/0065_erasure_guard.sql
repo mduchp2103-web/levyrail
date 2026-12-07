@@ -54,7 +54,7 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-CREATE FUNCTION erasure_guard_kill_switch() RETURNS trigger
+CREATE FUNCTION erasure_guard_switch_reason() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   -- A person's own words only: an operator's reason and the system's fixed reason are not the
@@ -67,10 +67,10 @@ BEGIN
 END
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION erasure_guard(), erasure_guard_kill_switch() FROM PUBLIC;
+REVOKE ALL ON FUNCTION erasure_guard(), erasure_guard_switch_reason() FROM PUBLIC;
 --> statement-breakpoint
 CREATE TRIGGER zz_erasure_guard_reason BEFORE INSERT ON "kill_switches"
-  FOR EACH ROW EXECUTE FUNCTION erasure_guard_kill_switch();
+  FOR EACH ROW EXECUTE FUNCTION erasure_guard_switch_reason();
 --> statement-breakpoint
 CREATE TRIGGER zz_erasure_guard BEFORE INSERT ON "action_events"
   FOR EACH ROW EXECUTE FUNCTION erasure_guard('tombstone', 'reason','data');
