@@ -94,10 +94,13 @@ for rows of the org being erased, only inside its own transaction (a transaction
 does in migration 0010; any role can `SET LOCAL` the setting, so the safety is **no UPDATE grant for
 runtime roles plus the setting check plus owner-only EXECUTE**, not secrecy of the setting), and write
 one `erasure_requests` row in the same transaction (hard rule 3). Everything else stays
-append-only. `reject_append_only_change()` (migration 0002) has no hook, so the migration replaces
-the trigger of **each** table in the content class with a guard that allows only the change to the
-named columns (value equals the tombstone, other columns unchanged) while the setting is on, and
-lists those tables in its header.
+append-only. As built (migration 0067, slice L3a): the exception is made inside
+`reject_append_only_change()` itself and not by a replacement trigger per table, because the deploy
+check (`infra/checks/rls-smoke.ts`) recognises an append-only table by that function. The named
+columns are the rows of the catalog table `erasure_columns`; the function lets an UPDATE through
+only while the setting is on, **and** the row's org has its marker row, **and** every other column
+is unchanged, **and** each named column is unchanged or (if it held a value) equals its tombstone.
+For a table with no row in the catalog nothing changes.
 
 **Alternative (not chosen: the founder decided redaction, D1 in §9)**: encrypt content per org from now on
 (envelope key per org, destroyed on erasure). It gives real "unreadable but present" semantics and

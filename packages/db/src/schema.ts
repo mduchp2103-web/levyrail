@@ -3479,3 +3479,25 @@ export const erasureHolds = pgTable("erasure_holds", {
    */
   erased: boolean("erased").notNull().default(false),
 });
+
+/**
+ * The content columns erasure may replace by their tombstone (ADR-010 §2.1, §2.3): the one
+ * catalog both `reject_append_only_change()` (what change it lets through) and
+ * `erasure_redact()` (what it replaces) read. `kind`: `plain` (`{"erased":true}` or `erased`),
+ * or a tombstone a constraint of the column needs (`id`, `url`, `name`, `event`). Written by
+ * migrations only; append-only; no runtime role has any grant.
+ */
+export const erasureColumns = pgTable(
+  "erasure_columns",
+  {
+    tbl: text("tbl").notNull(),
+    col: text("col").notNull(),
+    kind: text("kind").notNull().default("plain"),
+    /** Order of the column within its table, for a stable listing. */
+    pos: integer("pos").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tbl, t.col] }),
+    check("erasure_columns_kind_known", sql`${t.kind} IN ('plain', 'id', 'url', 'name', 'event')`),
+  ],
+);

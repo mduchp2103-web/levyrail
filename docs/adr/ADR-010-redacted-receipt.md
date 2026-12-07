@@ -39,6 +39,12 @@ told something false.
   by `{"erased":true}`, text columns by the text `erased`. The tombstone is **not** a marker. A
   customer can propose that exact JSON, so no reader or verifier may conclude "erased" from the
   value.
+- Four columns cannot take that tombstone because of a constraint they already have, and take one
+  of the same kind, fixed by the row's own id and by nothing of the customer's (migration 0067):
+  `action_agents.name` (unique per org) becomes `erased:<row id>`; `cms_sites.base_url` (unique per
+  org, must be https) becomes `https://erased.invalid/<row id>`; `users.display_name` becomes
+  `Erased account` (spec-erasure §3); `outbox_events.event` keeps its `id` and `type` and becomes
+  `{"erased":true,"id":…,"type":…}` (the same shape the write guard of §2.8 stores, migration 0066).
 - The marker is a row in a new table `org_content_erasures` (`org_id` primary key, `erased_at`,
   `erasure_request_id`): **one row per erased org**, insert-only (append-only trigger like the other
   ledgers, no guarded bypass), RLS (a tenant may **read** its own row; no role but `erase_account`
@@ -71,8 +77,10 @@ re-computed from erased content.
 (Spec-erasure §4 has the mechanism; this is the meaning.) The only change the append-only
 triggers allow is "this named column of this row of the org being erased now equals its
 tombstone" inside `erase_account`'s transaction. Every other UPDATE or DELETE is still refused
-for every role. A later migration that adds a content column must list it in the function's class
-list (the completeness test of spec-erasure §8 item 6 fails otherwise). Hard rule 3 is amended
+for every role. The named columns are the rows of one catalog table, `erasure_columns` (migration
+0067, append-only, no grant): the append-only guard and the function that replaces the content
+both read it, so they cannot disagree. A later migration that adds a content column adds its row
+there (the completeness test of spec-erasure §8 item 6 fails otherwise). Hard rule 3 is amended
 only by this sentence and the section above; it is not weakened for any other purpose.
 
 ### 2.4 What the system does with an erased action
