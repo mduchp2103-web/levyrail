@@ -2864,7 +2864,13 @@ export const actionObservations = pgTable(
 );
 
 // LEV-019 (docs/debut/f4-anomaly-kill-switch-spec.md; ADR-008 §2.5a): migration 0058.
-export const ANOMALY_RULES = ["spend_rate", "failure_burst", "overage"] as const;
+export const ANOMALY_RULES = [
+  "spend_rate",
+  "failure_burst",
+  "overage",
+  /** ADR-009 §2.6 (migration 0062): alert only, written with the report; never turns a switch on. */
+  "x402_report_mismatch",
+] as const;
 export type AnomalyRule = (typeof ANOMALY_RULES)[number];
 
 /**
@@ -2932,8 +2938,10 @@ export const anomalyAlerts = pgTable(
       .notNull()
       .references(() => organizations.id),
     rule: text("rule").notNull(),
-    /** The subject of `failure_burst`. */
+    /** The subject of `failure_burst`; for `x402_report_mismatch` the key that sent the report. */
     apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
+    /** `x402_report_mismatch` only: the action whose report named another party or asset. */
+    actionId: uuid("action_id").references(() => actions.id),
     /** The subject of `spend_rate` and `overage`. */
     budgetId: uuid("budget_id").references(() => budgets.id),
     windowStart: tstz("window_start").notNull(),
@@ -2962,7 +2970,12 @@ export const anomalyAlerts = pgTable(
       "anomaly_alerts_subject",
       sql`CASE ${t.rule}
         WHEN 'failure_burst' THEN ${t.apiKeyId} IS NOT NULL AND ${t.budgetId} IS NULL
+        WHEN 'x402_report_mismatch' THEN ${t.apiKeyId} IS NOT NULL AND ${t.budgetId} IS NULL
         ELSE ${t.apiKeyId} IS NULL AND ${t.budgetId} IS NOT NULL END`,
+    ),
+    check(
+      "anomaly_alerts_action",
+      sql`(${t.rule} = 'x402_report_mismatch') = (${t.actionId} IS NOT NULL)`,
     ),
     check(
       "anomaly_alerts_micros",
@@ -2981,7 +2994,7 @@ export const anomalyAlerts = pgTable(
     ),
     check(
       "anomaly_alerts_no_switch_for_overage",
-      sql`${t.rule} <> 'overage' OR ${t.killSwitchId} IS NULL`,
+      sql`${t.rule} NOT IN ('overage', 'x402_report_mismatch') OR ${t.killSwitchId} IS NULL`,
     ),
   ],
 );
@@ -3278,6 +3291,52 @@ export const walletSpendEvents = pgTable(
     check(
       "wallet_spend_events_counted",
       sql`(${t.kind} = 'SPENT') = (${t.countedAmount} IS NOT NULL) AND coalesce(${t.countedAmount}, 1) > 0`,
+    ),
+  ],
+);
+
+/**
+ * What the agent said it paid (ADR-009 §2.6), one row per result report of an `x402.payment`
+ * that carried the block; append-only, written only by the trigger of `execution_reports`.
+ * Stored as reported: the network and the asset may be outside the closed list. `mismatch` names
+ * the fields that differ from the approved payment.
+ */
+export const x402Reports = pgTable(
+  "x402_reports",
+  {
+    reportId: uuid("report_id")
+      .primaryKey()
+      .references(() => executionReports.id),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .unique()
+      .references(() => actions.id),
+    network: text("network").notNull(),
+    asset: text("asset").notNull(),
+    payer: text("payer").notNull(),
+    payTo: text("pay_to").notNull(),
+    amount: atomicNumeric("amount").notNull(),
+    transaction: text("transaction").notNull(),
+    mismatch: text("mismatch").array().notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    check("x402_reports_network", sql`${t.network} ~ '^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$'`),
+    check(
+      "x402_reports_addresses",
+      sql`${t.asset} ~ ${sql.raw(EVM)} AND ${t.payer} ~ ${sql.raw(EVM)} AND ${t.payTo} ~ ${sql.raw(EVM)}`,
+    ),
+    check(
+      "x402_reports_amount",
+      sql`${t.amount} >= 0 AND ${t.amount} <= 115792089237316195423570985008687907853269984665640564039457584007913129639935`,
+    ),
+    check("x402_reports_transaction", sql`${t.transaction} ~ '^[\x21-\x7e]{1,255}$'`),
+    check(
+      "x402_reports_mismatch",
+      sql`${t.mismatch} <@ ARRAY['network', 'asset', 'payer', 'pay_to', 'amount']`,
     ),
   ],
 );

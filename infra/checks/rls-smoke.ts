@@ -88,6 +88,7 @@ export const APPEND_ONLY_REVIEWED = [
   "wallet_spend_events",
   "webhook_endpoint_events",
   "workflows",
+  "x402_reports",
 ] as const;
 
 /**
