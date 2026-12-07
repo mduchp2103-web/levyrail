@@ -5,6 +5,8 @@
 // READ COMMITTED (the kill switch pass requires it) and with no other guarded insert in it.
 import { sql } from "drizzle-orm";
 import type { Db } from "../db.js";
+import { withOrg } from "../tenancy.js";
+import { stopBeforeDispatch } from "./transitions.js";
 
 export const EXECUTION_TOKEN_ERROR_CODES = [
   /** Unknown action, another tenant's, or a key that is not an agent key of the action's agent. */
@@ -163,4 +165,49 @@ export async function issueExecutionToken(
   } catch (e) {
     throw asTokenError(e);
   }
+}
+
+/** The token was refused and the action is now `INVALIDATED` with this reason (ADR-009 §2.4a). */
+export interface ExecutionTokenRefused {
+  readonly refused: "wallet_limit_changed";
+}
+
+/**
+ * {@link issueExecutionToken} in its own transaction of `orgId`, for callers that serve
+ * `x402.payment` actions: when the wallet's limits no longer allow the payment, the token is not
+ * written, the action becomes `INVALIDATED` (both holds go back) and that is committed; the
+ * caller answers `409 action_not_executable` with detail `wallet_limit_changed`. Every other
+ * refusal throws {@link ExecutionTokenError} as before and nothing is written.
+ */
+export async function issueExecutionTokenChecked(
+  db: Db,
+  orgId: string,
+  input: IssueExecutionTokenInput,
+  now: Date,
+): Promise<IssuedExecutionToken | ExecutionTokenRefused> {
+  return withOrg(db, orgId, async (tx) => {
+    try {
+      // A savepoint: the refusal of the database's own check leaves the transaction usable.
+      return await tx.transaction((sp) => issueExecutionToken(sp, input));
+    } catch (e) {
+      if (
+        !(e instanceof ExecutionTokenError) ||
+        e.code !== "action_not_executable" ||
+        e.detail !== "wallet_limit_changed"
+      )
+        throw e;
+      const stopped = await stopBeforeDispatch(
+        tx,
+        orgId,
+        input.actionId,
+        "INVALIDATED",
+        { kind: "system" },
+        "wallet",
+        now,
+        e.detail,
+      );
+      if (!stopped) throw e;
+      return { refused: "wallet_limit_changed" };
+    }
+  });
 }

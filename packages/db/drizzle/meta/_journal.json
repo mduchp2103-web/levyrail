@@ -428,6 +428,13 @@
       "when": 1796600295757,
       "tag": "0060_wallet_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796602220664,
+      "tag": "0061_wallet_recheck",
+      "breakpoints": true
     }
   ]
 }
