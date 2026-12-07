@@ -3250,8 +3250,8 @@ export const walletSpend = pgTable(
 
 /**
  * `HELD` with the row, then at most one of `SPENT` (with `counted_amount`, never below the
- * approved amount) or `RELEASED`; append-only, written only by `wallet_hold()` and
- * `wallet_settle()`.
+ * approved amount) or `RELEASED`; append-only, written only by `wallet_hold()` and the trigger
+ * `wallet_settle()` on the action's events.
  */
 export const walletSpendEvents = pgTable(
   "wallet_spend_events",

@@ -17,7 +17,6 @@ import {
   issueExecutionToken,
   listWalletLimits,
   proposeGenericAction,
-  settleWalletHold,
   setWalletLimit,
   withOrg,
 } from "../src/index.js";
@@ -162,8 +161,9 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
     t: DelegatedTenant,
     action: string,
     outcome: "succeeded" | "failed" | "unknown",
+    approve = true,
   ) => {
-    await decide(t, action, "approve");
+    if (approve) await decide(t, action, "approve");
     const tokenId = crypto.randomUUID();
     const tokenHash = hex(`token:${action}`);
     await withOrg(app, t.org, (tx) =>
@@ -183,9 +183,6 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
       outcome,
     );
   };
-  const settle = (t: DelegatedTenant, action: string, outcome: "SPENT" | "RELEASED") =>
-    withOrg(app, t.org, (tx) => settleWalletHold(tx, action, outcome));
-
   it("refuses a wallet nobody set limits for, and writes nothing; A's row never admits B", async () => {
     const [a, b] = await pair();
     const before = await written(a.org);
@@ -393,41 +390,29 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
     const paid = (await pay(a, 20n)).actionId;
     const unknown = (await pay(a, 20n)).actionId;
     const ofB = (await pay(b, 20n)).actionId;
+    const waiting = (await pay(b, 20n)).actionId;
     expect((await refused(pay(a, 1n))).held).toBe(100n);
-
-    // A hold the action still needs cannot be ended, whatever the caller says.
-    for (const outcome of ["SPENT", "RELEASED"] as const)
-      await expectDbError(settle(a, paid, outcome), /does not follow from the state of the action/);
 
     await decide(a, rejected, "reject");
     await withOrg(app, a.org, (tx) =>
       cancelAction(tx, { orgId: a.org, agentId: a.agent }, cancelled, new Date()),
     );
-    await run(a, failed, "failed");
+    // Approved and with its token, the amount is still only held.
+    await decide(a, failed, "approve");
+    expect(await states(failed)).toEqual(["HELD"]);
+    await run(a, failed, "failed", false);
     await run(a, paid, "succeeded");
     await run(a, unknown, "unknown");
     await run(b, ofB, "succeeded");
-
-    await expectDbError(settle(a, rejected, "SPENT"), /does not follow/);
-    await expectDbError(settle(a, paid, "RELEASED"), /does not follow/);
-    for (const outcome of ["SPENT", "RELEASED"] as const)
-      await expectDbError(settle(a, unknown, outcome), /does not follow/);
-    expect(await settle(a, rejected, "RELEASED")).toBe(true);
-    expect(await settle(a, cancelled, "RELEASED")).toBe(true);
-    expect(await settle(a, failed, "RELEASED")).toBe(true);
-    expect(await settle(a, paid, "SPENT")).toBe(true);
-    // Tenant A cannot end B's hold: for A's session the action has none.
-    expect(await settle(a, ofB, "SPENT")).toBe(false);
-    expect(await states(ofB)).toEqual(["HELD"]);
-    // The same outcome again changes nothing; the other outcome is refused.
-    expect(await settle(a, paid, "SPENT")).toBe(false);
-    await expectDbError(settle(a, failed, "SPENT"), /does not follow/);
 
     expect(await states(rejected)).toEqual(["HELD", "RELEASED"]);
     expect(await states(cancelled)).toEqual(["HELD", "RELEASED"]);
     expect(await states(failed)).toEqual(["HELD", "RELEASED"]);
     expect(await states(paid)).toEqual(["HELD", "SPENT:20"]);
     expect(await states(unknown)).toEqual(["HELD"]);
+    // Nothing of A's ended B's holds.
+    expect(await states(ofB)).toEqual(["HELD", "SPENT:20"]);
+    expect(await states(waiting)).toEqual(["HELD"]);
     // Three amounts came back; the spent one and the unknown one still count.
     const [w] = (await withOrg(app, a.org, (tx) => listWalletLimits(tx, a.org))).data;
     expect(w?.totals).toEqual({
@@ -438,8 +423,11 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
     });
     await pay(a, 60n);
     expect((await refused(pay(a, 1n))).held).toBe(80n);
-    // An action of another type has no wallet hold: nothing to settle.
-    expect(await settle(a, crypto.randomUUID(), "RELEASED")).toBe(false);
+    // No runtime role ends a hold by hand: the function is the trigger's only.
+    await expectDbError(
+      withOrg(app, a.org, (tx) => tx.execute(sql`select wallet_settle()`)),
+      /permission denied|trigger/,
+    );
   });
 
   it("only a user of exactly the org sets a limit; every change is appended", async () => {

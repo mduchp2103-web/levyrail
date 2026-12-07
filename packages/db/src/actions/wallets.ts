@@ -92,22 +92,6 @@ export async function takeWalletHold(tx: Db, actionId: string): Promise<void> {
   await tx.execute(sql`select wallet_hold(${actionId}::uuid)`);
 }
 
-/**
- * Ends the wallet hold of an action in the caller's transaction, after the transition that ends
- * the action. False for an action without a hold or with this outcome already recorded.
- */
-export async function settleWalletHold(
-  tx: Db,
-  actionId: string,
-  outcome: "SPENT" | "RELEASED",
-): Promise<boolean> {
-  const [r] = await rowsOf<{ done: boolean }>(
-    tx,
-    sql`select wallet_settle(${actionId}::uuid, ${outcome}) as done`,
-  );
-  return r?.done === true;
-}
-
 interface LimitRow {
   network: string;
   asset: string;

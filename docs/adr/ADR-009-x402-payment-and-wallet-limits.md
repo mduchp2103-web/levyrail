@@ -128,8 +128,11 @@ recall it. The kill switch does not either, for the same reason. Token lifetimes
 
 ### 2.5 When a hold ends
 
-One function, `wallet_settle(action_id, outcome)`, called in the same transaction by each path that
-ends the action; it does nothing for an action without a `wallet_spend` row.
+One function, `wallet_settle()`, a trigger on the action's events: it runs in the transaction of
+each step that changes the action's state and reads the outcome from that state, so no path can
+leave a hold behind and no caller can end one early (amended 7/12 with the migration: it was
+`wallet_settle(action_id, outcome)` called by each path). It does nothing for an action without a
+`wallet_spend` row.
 
 | The action…                                                   | Event                |
 | ------------------------------------------------------------- | -------------------- |
