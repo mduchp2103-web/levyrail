@@ -15,7 +15,7 @@
 1. Route x402 và VAT là của C3 trên từng slice của C1 (Điều phối 7466792519 mục 2; PR core → C4). C1 báo một dòng (tên hàm, chữ ký) khi slice vào `main`; #833 (lát 2, migration 0060) chưa vào. Chưa đăng ký `x402PaymentAdapter` trước lát 3. Route VAT phải đưa `vat` vào dấu vân tay idempotency; hash snapshot cũ không đổi khi không có `vat`. Hiện `POST /v1/actions` nhận `vat` rồi bỏ qua (trang `vat.md` đã ghi).
 2. Spec §6.6a: `credential_refused` rộng hơn "401 hoặc 403" (mọi 4xx trừ 429, và câu trả lời 200 không chứng minh được quyền đọc, ví dụ Shopify thiếu `read_orders`). Sửa trong thay đổi spec kế tiếp (file của C3, PR core).
 3. Nit n8n `reportResult`; template n8n "agent đăng, chờ duyệt Telegram" sau route F2 lõi của C1.
-4. SDK Python + function-calling definitions; docs `LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS` (đã có ở spec §4.2; thêm vào quickstart bước 3).
+4. SDK Python + function-calling definitions. (Docs `LEVYRAIL_EXECUTION_TOKEN_TTL_SECONDS` đã thêm vào quickstart bước 3 trong PR này.)
 5. Fixtures S4c trước 10/1/2027. Code F3/F5 phía C3 chỉ sau khi C2 báo staging xong; hợp đồng sandbox F5 chỉ khi C1 có ADR.
 6. Phát hành `@levyrail/sdk` và `@levyrail/mcp-server` qua `publish.yml` cần Đức (`.github/**`).
 
