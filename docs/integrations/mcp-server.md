@@ -49,9 +49,8 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   holds none.
 - **The tools are the same three and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
-- The API's own rate limits and quotas apply to the key, not to this entry. This entry has **no
-  per-IP limit of its own**: every refused key is still one API call, so the deployment puts a limit in
-  front of it (the host's, or a proxy's).
+- **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
+  own limits and quotas still apply to the key on top of these.
 - **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
   request that cannot be read is `400`, so no request can stop the process.
 
@@ -60,6 +59,66 @@ two keys in one process see only their own data; the key appears in no response 
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
 no `Authorization` is `401`; `tools/list` returns the same four tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
+
+### Rate limits of the HTTP entry (#844)
+
+Every request this entry accepts is one call to the API from **this service's one egress address**, so
+the API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by
+**who is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage,
+must not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
+`LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
+
+| Bucket                               | Counts                                                                                                              | Default                                              | Applies to                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- |
+| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored) | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)         | the tenant's own calls                 |
+| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                              | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`) | what is `401` anyway                   |
+| **per address, every call**          | all requests from that address                                                                                      | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)          | rotating junk keys, one client's flood |
+
+Rules:
+
+1. **A request over a limit is `429`** with `Retry-After` (whole seconds to the end of its window, at
+   least 1) and the body `{"error":"rate_limited"}`. Nothing is read, parsed or forwarded first, and
+   neither the key nor its hash nor the address is in the answer or in any log.
+2. **One tenant never spends another's allowance.** The per-key bucket is checked first for a keyed
+   request; tenant A at its limit leaves tenant B (another key, even from the same address) served.
+   Two keys behind one address each get their own per-key allowance, and share only the broad
+   per-address cap. A request is counted only when **every** bucket that applies lets it through: a
+   refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
+   count spends none of the address cap.
+3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`) is the
+   number of proxies in front, and the address is the element that many places **from the right** of
+   `X-Forwarded-For`; with `0` it is the socket's own address and the header is ignored. Entries to
+   the left are never trusted (a client can write them). Something that is not an IP literal is not
+   an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). An IPv6 client is bucketed by its **/64**: one client
+   holds a whole /64, and a bucket per /128 would be 2^64 buckets. Behind Render's
+   proxy the right value is `1`: with the default every client is one address and the per-address
+   buckets are too strict (they fail closed, refusing people, never open). The Blueprint sets it, as
+   for the API's `LEVYRAIL_TRUSTED_PROXY_HOPS` (C2's file: a request to C2 is in the PR).
+4. **No address is no address bucket for a keyed call.** If the chain is shorter than the hops or
+   holds no IP, a keyed request is limited by its key only, so a proxy that is set up wrong cannot put
+   every tenant in one bucket. A request with no key and no address shares one bucket (it is `401`
+   and hurts no tenant).
+5. **Bounded memory.** Each map holds at most `LEVYRAIL_MCP_RATE_MAX_ENTRIES` (default 10000) entries
+   and drops the **least recently used** when full, and an expired window is dropped when seen. A
+   dropped entry only forgives an idle caller (its count restarts); it never refuses one. A flood of
+   rotating junk keys therefore costs bounded memory, and is stopped by the per-address cap.
+6. **Honest limits.** The buckets are per process: with N instances a caller gets up to N times the
+   allowance. A fixed window lets a caller send up to twice its limit across the edge of two windows.
+   A clock that steps back never holds a caller longer than one window. A key the API would refuse still costs one API call until the per-address cap. The
+   API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
+   limit after authentication) is the other half of #844 and is not changed here.
+7. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
+   1000000 (hops: 0 to 10) stops the process at start with a message that names the variable and
+   never a value.
+
+Tests (`test/rate-limit.test.ts`, a clock the test moves, no real waiting): tenant A at its limit gets
+`429` with `Retry-After` while tenant B (another key, same address) is served, and the mock API saw no
+call for A's refused request; two keys on one address have separate per-key counts; rotating junk
+keys from one address stop at the per-address cap and the maps stay at `MAX_ENTRIES`; a window that
+ends restarts the count; no key, hash or address in any `429` body or header; `X-Forwarded-For`
+entries on the left are ignored, and with hops `0` the header is ignored altogether; a keyed request
+with no usable address is limited by its key only; the least recently used entry is the one dropped;
+bad configuration is refused.
 
 ## The tools
 
