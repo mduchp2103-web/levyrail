@@ -381,8 +381,9 @@ describe("limits and first-week values (ADR-005 §2.5, §2.10, spec §10)", () =
     expect(Number(api("LEVYRAIL_FREE_MAX_KEYS"))).toBeLessThan(10); // default 10
     expect(Number(api("LEVYRAIL_SIGNUPS_PER_IP_DAY"))).toBeLessThan(5); // default 5
     expect(api("LEVYRAIL_COST_CURRENCY")).toMatch(/^[A-Z]{3}$/);
-    // Until the number of proxies is measured on staging (check W), the socket address is used.
-    expect(api("LEVYRAIL_TRUSTED_PROXY_HOPS")).toBe("0");
+    // Measured on staging (check W, issue #871): X-Forwarded-For is [client, Render edge], so the
+    // client is the second entry from the right. 0 would count the changing socket, 1 the edge.
+    expect(api("LEVYRAIL_TRUSTED_PROXY_HOPS")).toBe("2");
   });
 
   it("the connection pools fit the database (a conservative budget until max_connections is measured)", () => {
@@ -509,7 +510,7 @@ describe("the services' own configuration loaders accept what render.yaml gives 
     // start with sign-up on and only the development senders, so it is off until there is one.
     // Sessions and rate limits stay live.
     expect(auth.signIn).toBeNull();
-    expect(auth.trustedProxyHops).toBe(0);
+    expect(auth.trustedProxyHops).toBe(2); // measured on staging, check W (#871)
     expect(auth.limits.ipPerMinute).toBeGreaterThan(0);
   });
 

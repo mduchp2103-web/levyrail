@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Get early access · Levyrail</title>
+    <meta
+      name="description"
+      content="Join the Levyrail early access list. Launching January 2027, free during launch."
+    />
+    <link rel="canonical" href="https://levyrail.com/early-access" />
+    <meta property="og:title" content="Get early access · Levyrail" />
+    <meta
+      property="og:description"
+      content="Join the Levyrail early access list. Launching January 2027, free during launch."
+    />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <p class="eyebrow">Launching January 2027</p>
+        <h1>Get early access</h1>
+        <p class="lead">
+          Leave your email and we will write to you when your account is ready. Free during launch:
+          100 actions per day per account.
+        </p>
+        <form class="form" method="post" action="/api/early-access">
+          <div>
+            <label for="email">Email</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              required
+              maxlength="254"
+              autocomplete="email"
+            />
+          </div>
+          <div>
+            <label for="use"
+              >What do you use agents for? <span class="hint">(optional)</span></label
+            >
+            <textarea id="use" name="use" maxlength="1000"></textarea>
+          </div>
+          <div class="hp" aria-hidden="true">
+            <label for="website">Leave this empty</label>
+            <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <div class="check">
+            <input id="consent" name="consent" type="checkbox" value="yes" required />
+            <label for="consent"
+              >I agree that Levyrail may use this address to write to me about early access, as
+              described in the <a href="/privacy#early-access">privacy notice</a>.</label
+            >
+          </div>
+          <div class="cf-turnstile" data-sitekey="" data-language="en"></div>
+          <div>
+            <button class="btn btn-p" type="submit">Get early access</button>
+          </div>
+        </form>
+        <p class="note">
+          One confirmation email now, one when your account is ready. Write to
+          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a> to be removed at any time.
+        </p>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

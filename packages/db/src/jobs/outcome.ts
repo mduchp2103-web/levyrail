@@ -2,6 +2,7 @@ import { type CmsPost, type CmsWriteResult, cmsContentHash } from "@levyrail/con
 import { and, count, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, jobs } from "../schema.js";
+import { contentErasedAt } from "../actions/erasure.js";
 import { type ClaimRef, lockAction, transition } from "../actions/transitions.js";
 
 /** The job a worker holds (claim_jobs row) — every write below re-asserts it (ADR-001a §2). */
@@ -122,6 +123,12 @@ export async function recordReconcile(
     if (a?.exec !== "UNKNOWN") {
       await finish(tx, job);
       return "not_unknown" as const;
+    }
+    // Erased content is not compared with the outside (ADR-010 §2.4 point 1): the outcome stays
+    // UNKNOWN for a person to settle, and nothing more is scheduled.
+    if ((await contentErasedAt(tx, job.orgId)) !== null) {
+      await finish(tx, job);
+      return "manual_check" as const;
     }
     const snap = a.snap as { title: string; content: string };
     if (

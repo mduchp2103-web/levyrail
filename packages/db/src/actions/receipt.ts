@@ -8,6 +8,7 @@ import {
   publishAttempts,
   workflows,
 } from "../schema.js";
+import { contentErasedAt } from "./erasure.js";
 import { ActionError } from "./errors.js";
 
 export interface ActionReceipt {
@@ -25,7 +26,13 @@ export interface ActionReceipt {
     readonly verification: string;
     readonly closedAt: string | null;
   };
-  readonly snapshot: { readonly schema: string; readonly hash: string; readonly content: unknown };
+  /** `content` is null and `erasedAt` is set once the org's content was erased (ADR-010 §2.5). */
+  readonly snapshot: {
+    readonly schema: string;
+    readonly hash: string;
+    readonly content: unknown;
+    readonly erasedAt: string | null;
+  };
   readonly approval: {
     readonly decision: string;
     readonly approverUserId: string;
@@ -64,6 +71,7 @@ export async function readReceipt(db: Db, orgId: string, actionId: string): Prom
   const { siteId, postId, draftVersion } = a.a;
   if (siteId === null || postId === null || draftVersion === null)
     throw new ActionError("not_found", "action not found");
+  const erasedAt = await contentErasedAt(db, a.a.orgId);
   const [snap] = await db
     .select()
     .from(actionSnapshots)
@@ -93,7 +101,8 @@ export async function readReceipt(db: Db, orgId: string, actionId: string): Prom
     snapshot: {
       schema: a.a.snapshotSchema,
       hash: a.a.snapshotHash,
-      content: snap?.content ?? null,
+      content: erasedAt !== null ? null : (snap?.content ?? null),
+      erasedAt: erasedAt?.toISOString() ?? null,
     },
     approval:
       ap === undefined
@@ -115,7 +124,8 @@ export async function readReceipt(db: Db, orgId: string, actionId: string): Prom
       to: e.toStatus,
       actor: { kind: e.actorKind, id: e.actorId },
       source: e.source,
-      reason: e.reason,
+      reason:
+        erasedAt !== null && (e.recordedAt <= erasedAt || e.reason === "erased") ? null : e.reason,
       occurredAt: e.occurredAt.toISOString(),
     })),
   };

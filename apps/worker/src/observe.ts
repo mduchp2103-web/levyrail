@@ -16,7 +16,7 @@ import {
   recordObservation,
   withOrg,
 } from "@levyrail/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   CONNECTOR_READ_PORT,
   type ConnectorRead,
@@ -51,6 +51,7 @@ export async function runObserve(deps: ObserveDeps, job: ClaimedJob) {
         mode: actions.executionMode,
         planned: actions.plannedChecks,
         snapshot: actionSnapshots.content,
+        erased: sql<boolean>`exists (select 1 from org_content_erasures e where e.org_id = ${actions.orgId})`,
       })
       .from(actions)
       .leftJoin(actionSnapshots, eq(actionSnapshots.actionId, actions.id))
@@ -60,7 +61,8 @@ export async function runObserve(deps: ObserveDeps, job: ClaimedJob) {
   const record = (seen: Observation | null) =>
     withOrg(deps.db, job.orgId, (tx) => recordObservation(tx, job, seen, deps.now()));
   const adapter = deps.registry.resolve(t.type, t.mode === "managed" ? "managed" : "delegated");
-  if (t.mode !== "delegated" || t.snapshot === null) return record(null);
+  // Erased content is not observed (ADR-010 §2.4 point 1): the job ends with nothing stored.
+  if (t.mode !== "delegated" || t.snapshot === null || t.erased) return record(null);
   if ("refused" in adapter || adapter.observe_result === undefined) return record(null);
   const snapshot = t.snapshot as AnySnapshot;
   const names = adapter.verification_plan(snapshot).map((c) => c.check);

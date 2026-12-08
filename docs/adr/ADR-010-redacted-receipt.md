@@ -140,6 +140,19 @@ values:
   allows `null` there in the same contract PR; the builder is `apps/api/src/receipt-json.ts` and
   `packages/db/src/actions/receipt.ts`, C1, which reads the marker row with the snapshot) with the receipt-level `snapshot.erased_at` as the reason; the builder does
   not build a typed evidence object from a tombstone.
+- **As built (slice L4b; what the builder can still know).** The data of an event is erased with
+  its reason, and three things the builder read from it go with it: (1) which result rows the
+  latest verification event cited: the builder shows the rows of the **latest run** instead (one
+  run records its rows in one transaction, so they share `recorded_at`; the rows of the action with
+  the greatest `recorded_at`), which is the same set, since a run cites exactly the rows it wrote;
+  (2) the `outcome` of the dispatch attempt: read from the kept transition instead (the dispatch's
+  own event that left `DISPATCHING` ends in `SUCCEEDED`, `FAILED` or `UNKNOWN`; a managed action
+  has one attempt at most), which is what the receipt contract replays too; (3) the reason `policy_unreadable` of a DENY: not shown. "Recorded before the erasure" is
+  `action_events.recorded_at <= erased_at`, both on the database clock, never the worker's
+  `occurred_at`. An event after it shows its reason unless the value is the text tombstone (the
+  write guard of §2.8 stores it for anything but the system's own word): hidden, and that is the one
+  place a value is compared, in the direction of showing less. The approver's `display_name` is
+  `null` (its stored value is the tombstone `Erased account`).
 - The receipt text shown to people (web, quickstart output) says: "The content of this action was
   erased at <time> at the customer's request. The record of what happened is kept."
 - The SDKs and the MCP server already treat `snapshot.content` as nullable; an older client is covered by
