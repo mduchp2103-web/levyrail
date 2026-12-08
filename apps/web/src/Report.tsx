@@ -1,7 +1,7 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import { formatMicros } from "./money.js";
-import { MONTH, type MonthlyReport, type ReportApi, type ReportRow } from "./report.js";
+import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
 
 export const REPORT_PATH = "/report";
@@ -20,7 +20,7 @@ function rowCost(cost: ReportRow["cost"]): string {
   if (cost.state === "not_applicable" || cost.amount === null) return "none";
   const { amount_micros, currency, self_reported_micros } = cost.amount;
   const total = money(amount_micros, currency);
-  if (cost.state === "reconciled") return `${total}, checked against the bill`;
+  if (cost.state === "reconciled") return `${total}, checked against a provider's bill`;
   return self_reported_micros === "0"
     ? `${total}, metered`
     : `${total}, metered (${money(self_reported_micros, currency)} self-reported)`;
@@ -45,8 +45,19 @@ const COUNTS: readonly (readonly [
  * nothing up. Self-reported figures (what the customer's side said) stay apart from what Levyrail
  * measured or checked against a provider's bill, and x402 payments are never added to a cost.
  */
+/** The current UTC month and the 11 before it, newest first (F3 spec §2: a list of the last 12). */
+export function lastMonths(now: Date): string[] {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  return Array.from({ length: 12 }, (_, k) => {
+    const d = new Date(Date.UTC(year, month - k, 1));
+    return `${String(d.getUTCFullYear()).padStart(4, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+}
+
 export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: () => Date }) {
-  const [month, setMonth] = useState(() => now().toISOString().slice(0, 7));
+  const [months] = useState(() => lastMonths(now()));
+  const [month, setMonth] = useState(months[0] ?? "");
   const [state, setState] = useState<State>({ kind: "loading" });
   const latest = useRef(0);
 
@@ -71,35 +82,30 @@ export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: 
     },
     [api],
   );
-  const first = useRef(month);
   useEffect(() => {
-    void read(first.current);
-  }, [read]);
-
-  function choose(e: SyntheticEvent) {
-    e.preventDefault();
-    if (MONTH.test(month)) void read(month);
-    else setState({ kind: "bad-month" });
-  }
+    void read(month);
+  }, [read, month]);
 
   return (
     <section aria-labelledby="report-title">
       <h1 id="report-title">Monthly report</h1>
-      <form onSubmit={choose}>
-        <label>
-          Month (UTC){" "}
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => {
-              setMonth(e.target.value);
-            }}
-          />
-        </label>{" "}
-        <button type="submit">Show</button>
-      </form>
+      <label>
+        Month (UTC){" "}
+        <select
+          value={month}
+          onChange={(e) => {
+            setMonth(e.target.value);
+          }}
+        >
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
       {state.kind === "loading" && <p role="status">Loading the report…</p>}
-      {state.kind === "bad-month" && <p role="alert">Choose a month, such as 2026-12.</p>}
+      {state.kind === "bad-month" && <p role="alert">This month cannot be shown.</p>}
       {state.kind === "failed" && (
         <p role="alert">
           Could not load the report.{" "}
@@ -120,8 +126,8 @@ function ReportBody({ report }: { report: MonthlyReport }) {
       <p>
         {report.month}, counted at {report.generated_at}.
       </p>
-      <h2 id="report-actions">Actions</h2>
-      <dl aria-labelledby="report-actions">
+      <h2>Actions</h2>
+      <dl>
         {COUNTS.map(([key, label]) => (
           <div key={key}>
             <dt>{label}</dt>
@@ -147,9 +153,9 @@ function ReportBody({ report }: { report: MonthlyReport }) {
             <tr>
               <th scope="col">Currency</th>
               <th scope="col">Checked against a provider&apos;s bill</th>
-              <th scope="col">Metered</th>
-              <th scope="col">of which self-reported</th>
-              <th scope="col">of which measured by Levyrail</th>
+              <th scope="col">Metered, not yet checked</th>
+              <th scope="col">of the metered: self-reported</th>
+              <th scope="col">of the metered: not self-reported</th>
               <th scope="col">Actions with cost still pending</th>
             </tr>
           </thead>
@@ -168,9 +174,15 @@ function ReportBody({ report }: { report: MonthlyReport }) {
         </table>
       )}
       <p>
+        The checked and the metered figures cover different actions: neither is part of the other.
         Self-reported: what your agent reported, or a person who settled an unknown outcome;
         Levyrail did not measure or check it. A cost still pending is counted as an action, not as
         zero.
+      </p>
+      <p>
+        Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read and
+        stored the evidence; <em>observed</em> means Levyrail saw it through a read-only check;{" "}
+        <em>self-reported</em> means the customer said so and Levyrail did not check.
       </p>
 
       <h2 id="report-x402">Payments made by your agent (x402)</h2>
@@ -209,13 +221,19 @@ function ReportBody({ report }: { report: MonthlyReport }) {
 
       {budget !== null && (
         <>
-          <h2>Budget this month</h2>
+          <h2 id="report-budget">Budget this month</h2>
           <p>
-            Limit {money(budget.limit_micros, budget.currency)}, spent{" "}
-            {money(budget.spent_micros, budget.currency)}, held{" "}
-            {money(budget.held_micros, budget.currency)}, available{" "}
+            Limit {money(budget.limit_micros, budget.currency)}; spent (metered so far){" "}
+            {money(budget.spent_micros, budget.currency)}; held (reserved by actions in flight, not
+            spent) {money(budget.held_micros, budget.currency)}; available{" "}
             {money(budget.available_micros, budget.currency)}.
           </p>
+          {budget.blocked && (
+            <p role="alert">
+              New proposals are refused for this budget
+              {budget.blocked_reason === null ? "." : `: ${budget.blocked_reason}.`}
+            </p>
+          )}
         </>
       )}
 
@@ -224,7 +242,7 @@ function ReportBody({ report }: { report: MonthlyReport }) {
         <p>No actions this month.</p>
       ) : (
         <>
-          {report.more && <p>Showing the newest 500 actions of the month.</p>}
+          {report.more && <p>Showing the newest actions only: more exist this month.</p>}
           <table aria-labelledby="report-rows">
             <thead>
               <tr>
@@ -252,7 +270,7 @@ function ReportBody({ report }: { report: MonthlyReport }) {
                   <td>{r.approval ?? "not needed"}</td>
                   <td>
                     {r.outcome ?? "not ended"}
-                    {r.settled_by_customer && " (settled by a person)"}
+                    {r.settled_by_customer && " (settled by the customer, self-reported)"}
                   </td>
                   <td>{r.evidence_level?.replace("_", "-") ?? "none"}</td>
                   <td>{rowCost(r.cost)}</td>

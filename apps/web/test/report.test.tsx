@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { App } from "../src/App.js";
 import { ApiProblem, createApiClient } from "../src/api.js";
-import { Report } from "../src/Report.js";
+import { Report, lastMonths } from "../src/Report.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "../src/report.js";
 
 afterEach(cleanup);
@@ -108,6 +108,10 @@ function fake(org: "a" | "b", change: Partial<ReportApi> = {}) {
 }
 const DEC_8 = () => new Date("2026-12-08T23:30:00Z");
 const text = () => document.body.textContent;
+const choose = (month: string) => {
+  fireEvent.change(screen.getByLabelText("Month (UTC)"), { target: { value: month } });
+};
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("monthly report (api-spec §4.12, F3)", () => {
   it("asks for the current UTC month and shows the database's counts", async () => {
@@ -151,7 +155,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
       "pending",
       "none",
       "1.50 EUR, metered (0.000001 EUR self-reported)",
-      "1.00 EUR, checked against the bill",
+      "1.00 EUR, checked against a provider's bill",
     ]);
   });
 
@@ -170,55 +174,8 @@ describe("monthly report (api-spec §4.12, F3)", () => {
     expect(text()).toContain("not ended");
   });
 
-  it("another month is asked by its name; a past month has no budget", async () => {
-    const { api, asked } = fake("a");
-    render(<Report api={api} now={DEC_8} />);
-    await screen.findByText("Budget this month");
-    fireEvent.change(screen.getByLabelText("Month (UTC)"), { target: { value: "2026-11" } });
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
-    await screen.findByText("2026-11, counted at 2026-11-28T12:00:00Z.");
-    expect(asked).toEqual(["2026-12", "2026-11"]);
-    expect(screen.queryByText("Budget this month")).toBeNull();
-  });
-
-  it("an empty month field asks nothing", async () => {
-    const { api, asked } = fake("a");
-    render(<Report api={api} now={DEC_8} />);
-    await screen.findByText("Budget this month");
-    fireEvent.change(screen.getByLabelText("Month (UTC)"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Choose a month, such as 2026-12.");
-    expect(asked).toEqual(["2026-12"]);
-  });
-
-  it("a month answered after a later choice is not shown", async () => {
-    let release: () => void = () => undefined;
-    const { api } = fake("a");
-    render(
-      <Report
-        now={DEC_8}
-        api={{
-          getReport: (m) =>
-            m === "2026-12"
-              ? new Promise((resolve) => {
-                  release = () => {
-                    resolve(report("2026-12", "a"));
-                  };
-                })
-              : api.getReport(m),
-        }}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText("Month (UTC)"), { target: { value: "2026-10" } });
-    fireEvent.click(screen.getByRole("button", { name: "Show" }));
-    await screen.findByText("2026-10, counted at 2026-10-28T12:00:00Z.");
-    release();
-    await Promise.resolve();
-    expect(text()).not.toContain("2026-12, counted");
-  });
-
   it.each([
-    [new ApiProblem({ status: 400, code: "validation_failed" }), "Choose a month"],
+    [new ApiProblem({ status: 400, code: "validation_failed" }), "This month cannot be shown."],
     [new TypeError("network"), "Could not load the report."],
   ])("a failed read says so (%s)", async (err, message) => {
     render(<Report api={{ getReport: () => Promise.reject(err) }} now={DEC_8} />);
@@ -233,7 +190,7 @@ describe("monthly report (api-spec §4.12, F3)", () => {
         api={{ getReport: (m) => api.getReport(m).then((r) => ({ ...r, more: true })) }}
       />,
     );
-    await screen.findByText("Showing the newest 500 actions of the month.");
+    await screen.findByText("Showing the newest actions only: more exist this month.");
   });
 
   it("is reached from the navigation, over the real client", async () => {
@@ -266,5 +223,207 @@ describe("monthly report (api-spec §4.12, F3)", () => {
     await screen.findByText("Budget this month");
     expect(window.location.pathname).toBe("/report");
     expect(seen.some((p) => /^\/v1\/report\?month=[0-9]{4}-[0-9]{2}$/.test(p))).toBe(true);
+  });
+
+  describe("the month list is in UTC, whatever the browser's time zone", () => {
+    const tz = process.env.TZ;
+    beforeAll(() => {
+      process.env.TZ = "Pacific/Kiritimati"; // UTC+14: already 1 February there
+    });
+    afterAll(() => {
+      process.env.TZ = tz;
+    });
+    it("the last 12 months, newest first, from the UTC month", async () => {
+      const late = new Date("2027-01-31T23:30:00Z");
+      expect(late.getMonth()).toBe(1); // the local month is February
+      expect(lastMonths(late)).toEqual([
+        "2027-01",
+        "2026-12",
+        "2026-11",
+        "2026-10",
+        "2026-09",
+        "2026-08",
+        "2026-07",
+        "2026-06",
+        "2026-05",
+        "2026-04",
+        "2026-03",
+        "2026-02",
+      ]);
+      const { api, asked } = fake("a");
+      render(<Report api={api} now={() => late} />);
+      await screen.findByText("2027-01, counted at 2027-01-28T12:00:00Z.");
+      expect(asked).toEqual(["2027-01"]);
+    });
+  });
+
+  it("another month is read as soon as it is chosen; a past month has no budget", async () => {
+    const { api, asked } = fake("a");
+    render(<Report api={api} now={DEC_8} />);
+    await screen.findByText("Budget this month");
+    choose("2026-11");
+    await screen.findByText("2026-11, counted at 2026-11-28T12:00:00Z.");
+    expect(asked).toEqual(["2026-12", "2026-11"]);
+    expect(screen.queryByText("Budget this month")).toBeNull();
+  });
+
+  it("while another month loads, the figures of the last one are gone", async () => {
+    const { api } = fake("a");
+    render(
+      <Report
+        now={DEC_8}
+        api={{
+          getReport: (m) => (m === "2026-11" ? new Promise(() => undefined) : api.getReport(m)),
+        }}
+      />,
+    );
+    await screen.findByText("Budget this month");
+    choose("2026-11");
+    expect(screen.getByRole("status").textContent).toBe("Loading the report…");
+    expect(text()).not.toContain("2026-12, counted");
+    expect(text()).not.toContain("agent-a");
+  });
+
+  it.each([
+    [
+      "an answer",
+      (resolve: (r: MonthlyReport) => void) => {
+        resolve(report("2026-12", "a"));
+      },
+    ],
+    [
+      "a failure",
+      (_: unknown, reject: (e: unknown) => void) => {
+        reject(new TypeError("late"));
+      },
+    ],
+  ])("%s for a month chosen earlier is not shown", async (_name, settle) => {
+    let late: () => void = () => undefined;
+    const { api } = fake("a");
+    render(
+      <Report
+        now={DEC_8}
+        api={{
+          getReport: (m) =>
+            m === "2026-12"
+              ? new Promise((resolve, reject) => {
+                  late = () => {
+                    settle(resolve, reject);
+                  };
+                })
+              : api.getReport(m),
+        }}
+      />,
+    );
+    choose("2026-10");
+    await screen.findByText("2026-10, counted at 2026-10-28T12:00:00Z.");
+    late();
+    await tick();
+    await tick();
+    expect(text()).toContain("2026-10, counted at 2026-10-28T12:00:00Z.");
+    expect(text()).not.toContain("2026-12, counted");
+    expect(text()).not.toContain("Could not load");
+  });
+
+  it("Try again reads the month again", async () => {
+    let fail = true;
+    const { api, asked } = fake("a");
+    render(
+      <Report
+        now={DEC_8}
+        api={{
+          getReport: (m) => {
+            if (fail) {
+              fail = false;
+              return Promise.reject(new TypeError("network"));
+            }
+            return api.getReport(m);
+          },
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByText("2026-12, counted at 2026-12-28T12:00:00Z.");
+    expect(asked).toEqual(["2026-12"]);
+  });
+
+  it("all the actions of the month shown: no line about more", async () => {
+    render(<Report api={fake("a").api} now={DEC_8} />);
+    await screen.findByText("Budget this month");
+    expect(text()).not.toContain("more exist");
+  });
+
+  it("a settled outcome says it is self-reported; a self-reported success never reads verified", async () => {
+    const { api } = fake("a");
+    render(
+      <Report
+        now={DEC_8}
+        api={{
+          getReport: (m) =>
+            api.getReport(m).then((r) => ({
+              ...r,
+              rows: [
+                row(
+                  8,
+                  "agent-a",
+                  { state: "pending", amount: null },
+                  {
+                    outcome: "SUCCEEDED",
+                    settled_by_customer: true,
+                  },
+                ),
+              ],
+            })),
+        }}
+      />,
+    );
+    const link = await screen.findByRole("link", { name: "http.request" });
+    const cells = [...(link.closest("tr")?.querySelectorAll("td") ?? [])].map(
+      (td) => td.textContent,
+    );
+    expect(cells[6]).toBe("SUCCEEDED (settled by the customer, self-reported)");
+    expect(cells[7]).toBe("self-reported");
+    expect(link.closest("tr")?.textContent).not.toContain("verified");
+  });
+
+  it("names the cost columns so the checked and the metered figures are not read as nested", async () => {
+    render(<Report api={fake("a").api} now={DEC_8} />);
+    await screen.findByText("Budget this month");
+    const heads = screen
+      .getAllByRole("columnheader")
+      .slice(0, 6)
+      .map((h) => h.textContent);
+    expect(heads).toEqual([
+      "Currency",
+      "Checked against a provider's bill",
+      "Metered, not yet checked",
+      "of the metered: self-reported",
+      "of the metered: not self-reported",
+      "Actions with cost still pending",
+    ]);
+    expect(text()).toContain("The checked and the metered figures cover different actions");
+    expect(text()).toContain("observed means Levyrail saw it through a read-only check");
+  });
+
+  it("a blocked budget says so, as the Budget screen does", async () => {
+    const { api } = fake("a");
+    render(
+      <Report
+        now={DEC_8}
+        api={{
+          getReport: (m) =>
+            api
+              .getReport(m)
+              .then((r) =>
+                r.budget === null
+                  ? r
+                  : { ...r, budget: { ...r.budget, blocked: true, blocked_reason: "overdrawn" } },
+              ),
+        }}
+      />,
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "New proposals are refused for this budget: overdrawn.",
+    );
   });
 });

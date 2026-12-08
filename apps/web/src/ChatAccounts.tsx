@@ -39,6 +39,7 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
       },
       (err: unknown) => {
         if (mine !== latest.current) return;
+        setRevoking(null); // a question about a list that cannot be shown goes with it
         // A planned route that is not wired yet answers 404.
         setLoad(err instanceof ApiProblem && err.problem.status === 404 ? "unavailable" : "failed");
       },
@@ -193,8 +194,9 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
               title.current?.focus();
             }}
           >
-            Discard this code
-          </button>
+            Hide this code
+          </button>{" "}
+          (hiding it does not cancel it: it works until it expires)
         </div>
       )}
       {load === "failed" && (

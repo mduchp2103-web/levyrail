@@ -17,9 +17,6 @@ export interface ReportApi {
 /** A path template that must exist in the OpenAPI document. */
 const route = <P extends keyof paths>(path: P): P => path;
 
-/** `YYYY-MM` with a real month, as the API accepts it. */
-export const MONTH = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
-
 export function createReportApi(client: ApiClient): ReportApi {
   return {
     getReport: (month) =>

@@ -39,7 +39,7 @@ describe("chat accounts: focus, discarding a code, stale answers", () => {
     });
   });
 
-  it("a code can be discarded without saying it was sent; another can then be made", async () => {
+  it("a code can be hidden without saying it was sent; another can then be made", async () => {
     let lists = 0;
     render(
       <ChatAccounts
@@ -54,7 +54,11 @@ describe("chat accounts: focus, discarding a code, stale answers", () => {
     await screen.findByText("Telegram @ben_tg");
     click("Link a Telegram account");
     await screen.findByTestId("chat-code");
-    click("Discard this code");
+    expect(document.body.textContent).toContain(
+      "hiding it does not cancel it: it works until it expires",
+    );
+    click("Hide this code");
+    expect(document.body.textContent).not.toContain("does not cancel it");
     expect(screen.queryByTestId("chat-code")).toBeNull();
     expect(lists).toBe(1);
     expect(
@@ -137,5 +141,28 @@ describe("chat accounts: focus, discarding a code, stale answers", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(document.body.textContent).toContain("@new_answer");
     expect(document.body.textContent).not.toContain("@old_answer");
+  });
+
+  it("a revoke question does not come back after the list failed and loaded again", async () => {
+    let down = false;
+    render(
+      <ChatAccounts
+        api={api({
+          listChatIdentities: () =>
+            down
+              ? Promise.reject(new TypeError("network"))
+              : Promise.resolve({ identities: [live(1, "@ben_tg")] }),
+        })}
+      />,
+    );
+    await screen.findByText("Telegram @ben_tg");
+    click("Revoke @ben_tg");
+    down = true;
+    click("Refresh the list");
+    await screen.findByText(/Could not load your chat accounts/);
+    down = false;
+    click("Try again");
+    await screen.findByText("Telegram @ben_tg");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 });
