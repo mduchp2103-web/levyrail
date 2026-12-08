@@ -5,6 +5,7 @@ import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
 import { ApiKeys } from "./ApiKeys.js";
+import { EmailCheck, createEmailCheckApi, type EmailCheckApi } from "./EmailCheck.js";
 import { Install } from "./Install.js";
 import { mcpEndpoint } from "./install-prompt.js";
 import { Onboarding } from "./Onboarding.js";
@@ -89,6 +90,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createBudgetApi(api),
       ...createResolutionApi(api),
       ...createPolicyApi(api),
+      ...createEmailCheckApi(api),
     }),
     [api, planned],
   );
@@ -299,7 +301,8 @@ function route(
     BudgetApi &
     ResolutionApi &
     PolicyApi &
-    PolicyPublishApi,
+    PolicyPublishApi &
+    EmailCheckApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -316,6 +319,7 @@ function route(
   if (path === "/usage") return <UsageAndSwitch api={api} />;
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
+  if (path === "/settings/notifications/email") return <EmailCheck api={api} />;
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
