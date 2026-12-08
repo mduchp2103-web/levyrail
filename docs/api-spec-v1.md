@@ -1251,7 +1251,13 @@ one it does not know as "see the dashboard").
 or `wrong_principal_kind`; a write needs the CSRF header, §6.1); an agent key can never raise its
 own limit.
 
-- `GET /v1/wallets/limits` → `200 { "data": [WalletLimit], "more" }`, at most 100 wallets. A
+- `GET /v1/wallets/limits` → `200 { "data": [WalletLimit], "more", "assets" }`, at most 100 wallets.
+  `assets` is the closed list of ADR-009 §2.3 that `PUT` accepts, so that a client can offer only
+  those and show an atomic amount (here, on the receipt or in `x402_payments` of the report) in the
+  asset's decimals: each `{ "network", "asset", "symbol", "decimals", "testnet" }` (`asset`
+  lower-case, `decimals` an integer 0 to 36, `testnet` true for a test network's token, which is not
+  real money), ordered by network and asset, the same for every org. Absent from a server that
+  predates it (a client reads that as "unknown", never as an empty list). A
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic

@@ -21,7 +21,10 @@ const AddressIn = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 export const AddressOut = z.string().regex(/^0x[0-9a-f]{40}$/);
 /** CAIP-2 chain id, by shape only; the closed list is the route's (ADR-009 §2.3). */
 export const Network = z.string().regex(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/);
+/** An exact decimal string made by the server from atomic units; never rounded. */
 const Decimal = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
+/** A symbol of the closed list of assets (`USDC`); an open set. */
+const AssetSymbol = z.string().regex(/^[A-Za-z0-9]{1,16}$/);
 const Code = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 
 /**
@@ -99,7 +102,7 @@ export const ReceiptX402 = z
     /** The same, in the asset's decimals, exact and unrounded; made by the server. */
     amount_display: Decimal,
     /** From the closed list of assets (`USDC`); an open set. */
-    asset_symbol: z.string().regex(/^[A-Za-z0-9]{1,16}$/),
+    asset_symbol: AssetSymbol,
     limit: AppliedLimit,
     /**
      * The UTC day this amount counts in: the day of the hold, not of the payment. A payment held at
@@ -168,8 +171,29 @@ export const WalletLimit = z
   .strict();
 export type WalletLimit = z.infer<typeof WalletLimit>;
 
-/** `GET /v1/wallets/limits`: the org's wallets, at most 100. */
+/** One asset of the closed list (ADR-009 §2.3): what `PUT /v1/wallets/limits` accepts. */
+export const X402ListedAsset = z
+  .object({
+    network: Network,
+    asset: AddressOut,
+    symbol: AssetSymbol,
+    /** Decimals of the atomic unit, for display only. */
+    decimals: z.number().int().min(0).max(36),
+    /** A test network's token: not real money. */
+    testnet: z.boolean(),
+  })
+  .strict();
+export type X402ListedAsset = z.infer<typeof X402ListedAsset>;
+
+/**
+ * `GET /v1/wallets/limits`: the org's wallets, at most 100, and the closed list of assets.
+ * `assets` is absent from a server that predates it.
+ */
 export const WalletLimitList = z
-  .object({ data: z.array(WalletLimit).max(100), more: z.boolean() })
+  .object({
+    data: z.array(WalletLimit).max(100),
+    more: z.boolean(),
+    assets: z.array(X402ListedAsset).max(100).optional(),
+  })
   .strict();
 export type WalletLimitList = z.infer<typeof WalletLimitList>;

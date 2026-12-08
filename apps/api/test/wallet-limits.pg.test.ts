@@ -256,6 +256,20 @@ describePg("wallet limit routes (ADR-009 §2.7, real Postgres)", () => {
     });
   });
 
+  it("the list shows the closed list of assets, the same for every org, each one accepted by PUT", async () => {
+    const { pa, pb } = await pair();
+    const listed = (await list(pa)).assets;
+    expect(listed).toEqual([
+      { network: BASE, asset: USDC_BASE, symbol: "USDC", decimals: 6, testnet: false },
+      { network: SEPOLIA, asset: USDC_SEPOLIA, symbol: "USDC", decimals: 6, testnet: true },
+    ]);
+    expect((await list(pb)).assets).toEqual(listed);
+    for (const x of listed ?? []) {
+      const r = await send(pa, "PUT", PATH, limits({ network: x.network, asset: x.asset }));
+      expect(r.status).toBe(201);
+    }
+  });
+
   it("both networks are accepted, and an asset must be the one of its own network", async () => {
     const { pa } = await pair();
     expect(

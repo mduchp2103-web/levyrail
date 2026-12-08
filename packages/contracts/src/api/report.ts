@@ -5,7 +5,7 @@ import { EVIDENCE_LEVELS, POLICY_DECISIONS } from "./delegated.js";
 import { AddressOut, Network } from "./x402.js";
 
 /**
- * The monthly report read, `GET /v1/report?month=YYYY-MM` (docs/api-spec-v1.md §4.9;
+ * The monthly report read, `GET /v1/report?month=YYYY-MM` (docs/api-spec-v1.md §4.12;
  * docs/debut/f3-whitelabel-report-spec.md §2, §4; C1's shape in issue #810). Every number is
  * counted by the database in one snapshot; the page never adds. A count is a plain integer, money
  * is an integer string of micro-units (hard rule 1), and a pending cost is **never** `"0"`: it has

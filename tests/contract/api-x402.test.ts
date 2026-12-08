@@ -208,6 +208,37 @@ describe("the limits of a wallet", () => {
     ])
       expect(ok(WalletLimit, { ...wallet, ...bad }), JSON.stringify(bad)).toBe(false);
   });
+
+  it("the wallet list may carry the closed list of assets: exact fields, absent from an older server", () => {
+    const usdc = {
+      network: "eip155:8453",
+      asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      symbol: "USDC",
+      decimals: 6,
+      testnet: false,
+    };
+    expect(ok(WalletLimitList, { data: [], more: false, assets: [usdc] })).toBe(true);
+    expect(ok(WalletLimitList, { data: [], more: false, assets: [] })).toBe(true);
+    expect(ok(WalletLimitList, { data: [], more: false })).toBe(true);
+    for (const bad of [
+      { asset: usdc.asset.toUpperCase().replace("0X", "0x") },
+      { decimals: 6.5 },
+      { decimals: 37 },
+      { decimals: "6" },
+      { symbol: "US DC" },
+      { testnet: "no" },
+      { network: "base" },
+      { extra: 1 },
+    ])
+      expect(
+        ok(WalletLimitList, { data: [], more: false, assets: [{ ...usdc, ...bad }] }),
+        JSON.stringify(bad),
+      ).toBe(false);
+    const noTestnet: Partial<typeof usdc> = { ...usdc };
+    delete noTestnet.testnet;
+    expect(ok(WalletLimitList, { data: [], more: false, assets: [noTestnet] })).toBe(false);
+    expect(ok(WalletLimitList, { data: [], more: false, assets: null })).toBe(false);
+  });
 });
 
 describe("the three wallet problems", () => {

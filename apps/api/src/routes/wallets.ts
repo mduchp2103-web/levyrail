@@ -11,7 +11,7 @@ import {
   putWalletLimit,
   withOrg,
 } from "@levyrail/db";
-import { x402AssetOf } from "@levyrail/x402-payment";
+import { x402AssetList, x402AssetOf } from "@levyrail/x402-payment";
 import type { Hono } from "hono";
 import type { Env } from "../auth.js";
 import { signedInPerson } from "./person-session.js";
@@ -55,7 +55,15 @@ export function registerWalletRoutes(app: Hono<Env>, deps: ApiDeps): void {
       return problemResponse(c, "validation_failed", { detail: "unknown query parameter" });
     const { orgId } = state.session;
     const rows = await withOrg(deps.db, orgId, (tx) => listWalletLimits(tx, orgId, LIST_MAX));
-    const out = WalletLimitList.safeParse({ data: rows.data.map(body), more: rows.more });
+    // The closed list `PUT` accepts, so a client offers only those and shows amounts in decimals.
+    const assets = x402AssetList().map((x) => ({
+      network: x.network,
+      asset: x.asset,
+      symbol: x.symbol,
+      decimals: x.decimals,
+      testnet: x.testnet,
+    }));
+    const out = WalletLimitList.safeParse({ data: rows.data.map(body), more: rows.more, assets });
     if (!out.success) throw new Error("the wallet limits do not match their contract");
     return c.json(out.data, 200);
   });

@@ -2,7 +2,7 @@
 // Sepolia. A closed list: an unknown network or asset is refused, never guessed. No contract
 // address and no decimals are written here: both come from the asset registry
 // (`@levyrail/assets`, each entry with its source), so there is one place to check them.
-import { findByChainAndAddress } from "@levyrail/assets";
+import { assetRegistry, findByChainAndAddress, parseAssetId } from "@levyrail/assets";
 
 /** The CAIP-2 chains of version 1: Base, and Base Sepolia for tests. */
 export const X402_NETWORKS = ["eip155:8453", "eip155:84532"] as const;
@@ -27,4 +27,32 @@ export function x402AssetOf(network: string, asset: string): X402Asset | null {
   const found = findByChainAndAddress(network, asset);
   if (found === undefined || found.symbol !== SYMBOL || found.kind !== KIND) return null;
   return { symbol: found.symbol, decimals: found.decimals, testnet: found.testnet };
+}
+
+/** An asset of the closed list, with the key a wallet limit uses. */
+export interface X402ListedAsset extends X402Asset {
+  /** CAIP-2 chain id, one of `X402_NETWORKS`. */
+  readonly network: string;
+  /** The token's contract address, lower case. */
+  readonly asset: string;
+}
+
+/**
+ * Every asset `x402AssetOf` accepts, ordered by network and asset: the registry's entries on the
+ * networks of version 1, kept only when `x402AssetOf` itself says yes, so the list and the check
+ * can never disagree.
+ */
+export function x402AssetList(): X402ListedAsset[] {
+  const out: X402ListedAsset[] = [];
+  for (const entry of assetRegistry().registry.assets) {
+    if (!isX402Network(entry.chain_id)) continue;
+    const id = parseAssetId(entry.asset_id);
+    if (id.assetNamespace !== "erc20") continue;
+    const asset = id.assetReference.toLowerCase();
+    const known = x402AssetOf(entry.chain_id, asset);
+    if (known !== null) out.push({ network: entry.chain_id, asset, ...known });
+  }
+  return out.sort((a, b) =>
+    a.network === b.network ? (a.asset < b.asset ? -1 : 1) : a.network < b.network ? -1 : 1,
+  );
 }
