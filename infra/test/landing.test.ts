@@ -387,7 +387,7 @@ describe("landing pages: what the page may and may not say", () => {
     expect(text(read("docs-api.html"))).toContain("https://api.levyrail.com/v1");
   });
 
-  it("the body of the API sample is a valid proposal under the OpenAPI schema, with a date that never goes stale", () => {
+  it("the API sample body has the fields and estimate the OpenAPI schema asks for, and an expiry that never goes stale", () => {
     const openapi = JSON.parse(
       readFileSync(resolve(dir, "../../../apps/api/openapi.json"), "utf8"),
     ) as {
@@ -414,7 +414,7 @@ describe("landing pages: what the page may and may not say", () => {
       .replace(/&gt;/g, ">")
       .replace(/&amp;/g, "&");
     const raw = /-d '(\{[\s\S]*\})'\s*$/.exec(sample)?.[1] ?? "";
-    const dynamic = `"'"$(date -u -d "+1 day" +%Y-%m-%dT%H:%M:%SZ)"'"`;
+    const dynamic = `"'"$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) + d.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"'"`;
     expect(raw).toContain(dynamic);
     const body = JSON.parse(raw.replace(dynamic, '"2030-01-01T00:00:00Z"')) as Record<
       string,

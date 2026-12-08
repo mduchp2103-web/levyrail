@@ -15,6 +15,7 @@
   --dark-accent: #ff8a4c;
   --ok: #166534;
   --warn: #92400e;
+  --info: #1e40af;
   --sans:
     system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
@@ -419,6 +420,9 @@ h3 {
 }
 .b-unk {
   color: var(--muted);
+}
+.b-obs {
+  color: var(--info);
 }
 
 /* Demo */
@@ -833,7 +837,4 @@ pre code {
   .docs-nav {
     position: static;
   }
-}
-.b-obs {
-  color: #1e40af;
 }
