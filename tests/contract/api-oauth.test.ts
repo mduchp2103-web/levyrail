@@ -53,13 +53,15 @@ describe("POST /v1/connectors/oauth/{provider}/start", () => {
   it("takes a Shopify shop of the one allowed form, or nothing", () => {
     expect(ok(ConnectorOAuthStartRequest, {})).toBe(true);
     expect(ok(ConnectorOAuthStartRequest, { shop: "acme-store.myshopify.com" })).toBe(true);
+    expect(ok(ConnectorOAuthStartRequest, { shop: `${"a".repeat(60)}.myshopify.com` })).toBe(true);
     for (const shop of [
       "acme.example.com",
       "https://acme.myshopify.com",
       "acme.myshopify.com/admin",
       "-acme.myshopify.com",
       "ACME.myshopify.com",
-      `${"a".repeat(62)}.myshopify.com`,
+      // 61 characters: the database (0072, `oauth_flows`) allows 60 (review of #904, F1)
+      `${"a".repeat(61)}.myshopify.com`,
     ])
       expect(ok(ConnectorOAuthStartRequest, { shop }), shop).toBe(false);
     // the org is the session's (hard rule 2)
