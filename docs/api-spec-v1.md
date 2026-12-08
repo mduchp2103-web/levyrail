@@ -488,7 +488,9 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
       and `QUEUED → DISPATCHING` (source `dispatch`) only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
 UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was lost).
     - _execution, delegated._ `NOT_STARTED → DISPATCHING` by source `token` only while
-      `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report`, or
+      `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report` (a `failed`
+      report of an `x402.payment` that names a transaction goes `→ UNKNOWN`, reason
+      `failed_with_transaction`, §4.14), or
       `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report) or by a late
       `report`. The
       source names `token`, `report` and `token_expiry` are confirmed by C1 (slice S4 writes them).
@@ -716,11 +718,12 @@ clears it.
 
 What a report does to execution (ADR-007 §2.5), while the token is live:
 
-| `outcome`   | Execution                                                                    |
-| ----------- | ---------------------------------------------------------------------------- |
-| `succeeded` | `DISPATCHING → SUCCEEDED`; a verification job runs if the adapter has a plan |
-| `failed`    | `DISPATCHING → FAILED`, final; a retry is a new proposal                     |
-| `unknown`   | `DISPATCHING → UNKNOWN`; leaves it only by observation or §4.7               |
+| `outcome`                                          | Execution                                                                                                         |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `succeeded`                                        | `DISPATCHING → SUCCEEDED`; a verification job runs if the adapter has a plan                                      |
+| `failed`                                           | `DISPATCHING → FAILED`, final; a retry is a new proposal                                                          |
+| `failed` of an `x402.payment` naming a transaction | `DISPATCHING → UNKNOWN`, reason `failed_with_transaction` (§4.14); the answer shows `execution_status: "UNKNOWN"` |
+| `unknown`                                          | `DISPATCHING → UNKNOWN`; leaves it only by observation or §4.7                                                    |
 
 | Status    | Code                                                                                       |
 | --------- | ------------------------------------------------------------------------------------------ |
@@ -1220,6 +1223,17 @@ and stored as reported, even when it names an asset or a network Levyrail does n
 `transaction` is also the `external_action_id` (a report that also sends `external_action_id` sends
 the same value; another is `400 validation_failed`, as is the block on any other type). A report that differs from the approved snapshot is
 shown on the receipt (`mismatch`) and raises an anomaly alert (`x402_report_mismatch`).
+
+A `failed` report of an `x402.payment` that **names a transaction** (the stored report has a
+non-null `external_action_id`, which the block's `transaction` always fills) is not a release
+(ADR-009 §2.5, amendment of 8/12/2026): it is stored as reported and the execution goes
+`DISPATCHING → UNKNOWN` (source `report`, closed reason `failed_with_transaction`) instead of
+`FAILED`. The answer is the usual `201` with `execution_status: "UNKNOWN"`. The hold stays `HELD`
+(`x402.state: "held"` on the receipt, beside `report.outcome: "failed"`) and the cost hold follows
+§4.7 for `UNKNOWN`, until a person resolves it by §4.7: `confirmed_not_written` releases it;
+`confirmed_executed` spends it, counting the reported amount by the rules of ADR-009 §2.6 when the
+block was sent, else the approved amount. Nothing is retried or released automatically (hard rule
+5). A `failed` report with no transaction releases as before.
 
 **The receipt** gains one additive field `x402` (§4.9): `null` for every other type, absent on a
 receipt that predates it (a client reads that as `null`). Otherwise: `wallet`, `network`, `asset`,
