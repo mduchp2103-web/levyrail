@@ -167,13 +167,24 @@ leave a hold behind and no caller can end one early (amended 7/12 with the migra
 | The action…                                                   | Event                |
 | ------------------------------------------------------------- | -------------------- |
 | is rejected, cancelled, invalidated or expires before a token | `RELEASED`           |
-| reports `failed`                                              | `RELEASED`           |
+| reports `failed` with no `transaction`                        | `RELEASED`           |
+| reports `failed` with a `transaction`                         | none: stays `HELD`   |
 | reports `succeeded`                                           | `SPENT`              |
 | reports `unknown`, or its token expires with no report        | none: stays `HELD`   |
 | is resolved by a person as succeeded / as failed              | `SPENT` / `RELEASED` |
 
 Unknown is never assumed unpaid (hard rule 5). A held amount keeps counting in its `counted_day`
 only.
+
+**A `failed` report that names a transaction is not a release** (amendment of 8/12/2026, issue #845
+item 2). A `transaction` (in the `x402` block, or as `external_action_id`) says something was sent
+on-chain, so the money may have left whatever the agent calls the outcome. Such a report is stored
+as reported, and the execution becomes `UNKNOWN` instead of `FAILED`, with the transaction kept: the
+hold stays `HELD` and a person resolves it by the path of `unknown` (`POST
+/v1/actions/{id}/resolution`, api-spec §4.7: `confirmed_executed` → `SPENT`, `confirmed_not_written`
+→ `RELEASED`). Nothing is retried and nothing is released automatically (hard rule 5). The receipt
+shows the reported outcome and the transaction. A `failed` report with no transaction releases as
+before.
 
 ### 2.6 The report
 
