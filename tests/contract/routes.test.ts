@@ -101,6 +101,14 @@ describe("the routes of the app, every dependency wired", () => {
         "setActionPublication",
         "setWalletLimit",
         "verifyMagicLink",
+        "createChatLink",
+        "listChatIdentities",
+        "confirmChatIdentity",
+        "revokeChatIdentity",
+        "getNotificationSettings",
+        "setNotificationSettings",
+        "createEmailCheck",
+        "confirmEmailCheck",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)
