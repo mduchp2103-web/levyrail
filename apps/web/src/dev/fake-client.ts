@@ -54,17 +54,12 @@ function delegatedUnknown(): FakeAction {
   return action;
 }
 
-/** The closed list of tokens as the API answers it (sample: USDC on Base and Base Sepolia). */
-const BASE_SEPOLIA_USDC = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+// A fictional testnet token: the asset registry is the only source of real
+// addresses and decimals, so the fake copies neither.
+const TEST_TOKEN = `0x${"0".repeat(36)}0de5`;
+/** The closed list of tokens as the API answers it (one fictional testnet token). */
 const WALLET_ASSETS: NonNullable<WalletLimitList["assets"]> = [
-  {
-    network: "eip155:8453",
-    asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-    symbol: "USDC",
-    decimals: 6,
-    testnet: false,
-  },
-  { network: "eip155:84532", asset: BASE_SEPOLIA_USDC, symbol: "USDC", decimals: 6, testnet: true },
+  { network: "eip155:84532", asset: TEST_TOKEN, symbol: "TESTUSD", decimals: 6, testnet: true },
 ];
 const NO_TOTALS = {
   held_today: "0",
@@ -125,7 +120,7 @@ export function createFakeClient(): ApiClient {
   let wallets: WalletLimit[] = [
     {
       network: "eip155:84532",
-      asset: BASE_SEPOLIA_USDC,
+      asset: TEST_TOKEN,
       wallet: `0x${"d".repeat(40)}`,
       max_per_payment: "1000000",
       max_per_day: "5000000",

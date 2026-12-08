@@ -19,14 +19,14 @@ describe("the Wallets route", () => {
     await screen.findByRole("heading", { level: 1, name: "Wallet limits" });
     expect(window.location.pathname).toBe("/wallets");
     await screen.findByText(`0x${"d".repeat(40)}`);
-    expect(screen.getByText("1 USDC")).toBeTruthy();
+    expect(screen.getByText("1 TESTUSD")).toBeTruthy();
     expect(document.body.textContent).toContain("(test network: not real money)");
   });
 
   it("the fake keeps a saved wallet, lower-cased, with its earlier totals", async () => {
     const client = createFakeClient();
     const wallet = `0x${"D".repeat(40)}`;
-    const asset = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+    const asset = `0x${"0".repeat(36)}0de5`;
     const saved = await client.request("PUT", "/v1/wallets/limits", {
       network: "eip155:84532",
       asset,
