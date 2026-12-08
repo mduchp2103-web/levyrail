@@ -52,7 +52,9 @@ interface Grant {
 /** The fake Google and GitHub: one RSA key, one JWKS, codes registered by the test. */
 const provider = () => {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwks = { keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig", alg: "RS256" }] };
+  const jwks = {
+    keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig", alg: "RS256" }],
+  };
   const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const sign = (claims: Record<string, unknown>) => {
     const input = `${enc({ alg: "RS256", typ: "JWT", kid: "k1" })}.${enc(claims)}`;
@@ -67,7 +69,10 @@ const provider = () => {
     const form = new URLSearchParams(init.body ?? "");
     const code = form.get("code") ?? "";
     const grant = codes.get(code);
-    if (url === "https://oauth2.googleapis.com/token" || url === "https://github.com/login/oauth/access_token") {
+    if (
+      url === "https://oauth2.googleapis.com/token" ||
+      url === "https://github.com/login/oauth/access_token"
+    ) {
       // The code is the provider's own, and PKCE proves this flow started it.
       if (grant === undefined || form.get("code_verifier") !== pkceVerifier(SECRET, grant.state))
         return json({ error: "invalid_grant" }, url.includes("github") ? 200 : 400);
@@ -91,7 +96,8 @@ const provider = () => {
     const bearer = init.headers.authorization?.replace(/^Bearer gh-/, "") ?? "";
     const gh = codes.get(bearer);
     if (gh === undefined) return json({ message: "Bad credentials" }, 401);
-    if (url === "https://api.github.com/user") return json({ id: Number(gh.subject), login: "octo" });
+    if (url === "https://api.github.com/user")
+      return json({ id: Number(gh.subject), login: "octo" });
     if (url === "https://api.github.com/user/emails")
       return json([
         { email: "noise@example.net", primary: false, verified: true },
@@ -167,7 +173,9 @@ describePg("GET /v1/auth/oauth/{provider}/callback then verify, on real Postgres
       body: "turnstile_token=fake-human-token",
     });
     expect(r.status).toBe(303);
-    const m = new RegExp(`^${OAUTH_COOKIE}=([A-Za-z0-9_-]{43});`).exec(r.headers.get("Set-Cookie") ?? "");
+    const m = new RegExp(`^${OAUTH_COOKIE}=([A-Za-z0-9_-]{43});`).exec(
+      r.headers.get("Set-Cookie") ?? "",
+    );
     return m?.[1] ?? "";
   };
   /** The provider sends the browser back; `cookie` is what that browser holds. */
@@ -220,7 +228,7 @@ describePg("GET /v1/auth/oauth/{provider}/callback then verify, on real Postgres
     });
   const orgOf = async (r: Response) => {
     expect(r.status).toBe(200);
-    return ((await r.clone().json()) as { org: { id: string }; user: { id: string } });
+    return (await r.clone().json()) as { org: { id: string }; user: { id: string } };
   };
   const consumed = async (token: string) =>
     (
@@ -290,15 +298,19 @@ describePg("GET /v1/auth/oauth/{provider}/callback then verify, on real Postgres
     app.current = build();
     const [t, p, i] = [await tokens(), await people(), await identities()];
     const s0 = await start("google");
-    refusedWith(await callback("google", { error: "access_denied", state: s0 }, s0), "oauth_denied");
-    const s1 = await start("google");
     refusedWith(
-      await callback("google", { error: "server_error", state: s1 }, s1),
-      "oauth_failed",
+      await callback("google", { error: "access_denied", state: s0 }, s0),
+      "oauth_denied",
     );
+    const s1 = await start("google");
+    refusedWith(await callback("google", { error: "server_error", state: s1 }, s1), "oauth_failed");
     const s2 = await start("google");
     refusedWith(
-      await callback("google", { code: grant(s2, "g-unverified", email("unv"), false), state: s2 }, s2),
+      await callback(
+        "google",
+        { code: grant(s2, "g-unverified", email("unv"), false), state: s2 },
+        s2,
+      ),
       "email_not_verified",
     );
     const s3 = await start("github");
@@ -421,7 +433,10 @@ describePg("GET /v1/auth/oauth/{provider}/callback then verify, on real Postgres
           sql`select parent_org_id as id from organizations where id = ${org.id}::uuid`,
         )
       )[0]?.id ?? "";
-    await queryRows(pgx.admin, sql`select org_id from lock_account(${account}::uuid, ${LABEL}, 'test')`);
+    await queryRows(
+      pgx.admin,
+      sql`select org_id from lock_account(${account}::uuid, ${LABEL}, 'test')`,
+    );
     try {
       const s = await sessions();
       const again = await signedInAtProvider("google", "g-sub-fay", fay);
