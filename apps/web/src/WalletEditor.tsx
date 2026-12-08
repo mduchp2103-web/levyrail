@@ -145,7 +145,9 @@ export function WalletEditor({
   const sending = useRef(false);
   const asset = assets.find((a) => tokenOf(a) === form.token);
   const set = (change: Partial<WalletForm>) => {
-    setForm((f) => ({ ...f, ...change }));
+    // A tick for "no limit of any kind" holds only for the state it confirmed.
+    const reopens = ["perPayment", "perDay", "perMonth", "recipients"].some((k) => k in change);
+    setForm((f) => ({ ...f, ...(reopens ? { confirmOpen: false } : {}), ...change }));
     setError(null);
     onEdit();
   };
@@ -344,6 +346,7 @@ export function WalletEditor({
                 onChange={(e) => {
                   setReplaceOk(e.target.checked);
                   setError(null);
+                  onEdit();
                 }}
               />{" "}
               Replace its limits if it has some

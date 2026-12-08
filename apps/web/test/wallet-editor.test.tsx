@@ -419,4 +419,20 @@ describe("setting a wallet's limits on /wallets", () => {
     const r = toRequest(form({ recipients: "only", recipientList: blob }), [TOKEN]);
     expect("error" in r && r.error.length < 120).toBe(true);
   });
+
+  it("the 'No limit of any kind' tick is dropped once the form has a limit again", async () => {
+    const { api, puts } = fake([]);
+    render(<WalletLimits api={api} />);
+    const scope = await editor();
+    type(scope, "Wallet address", addr("a"));
+    fireEvent.click(within(scope).getByLabelText("No limit of any kind"));
+    type(scope, "Per payment, in TUSD", "1");
+    type(scope, "Per payment, in TUSD", "");
+    expect(within(scope).getByLabelText<HTMLInputElement>("No limit of any kind").checked).toBe(
+      false,
+    );
+    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
+    await within(scope).findByText(/no limit of any kind/);
+    expect(puts).toEqual([]);
+  });
 });
