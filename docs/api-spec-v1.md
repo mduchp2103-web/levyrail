@@ -1260,7 +1260,8 @@ an agent key is `403 wrong_principal_kind`, a human key `403 session_required` (
 comes from the session, never from the body (hard rule 2). Unknown fields are refused,
 `400 validation_failed`.
 
-**Linking (§2).**
+**Linking (§2).** The four routes below exist only when the HMAC key of link codes
+(`LEVYRAIL_CHAT_CODE_KEY`, at least 32 bytes) is wired; they stay `planned` until it is.
 
 - `POST /v1/chat/links` `{ "provider": "telegram" | "slack" }` → `201`
   `{ "code", "expires_at" }`. `code` is 10 characters of Crockford's base-32 alphabet
