@@ -95,6 +95,10 @@ describe("landing pages: structure", () => {
         expect(forms, page).toEqual([
           '<form class="form" method="post" action="/api/early-access">',
         ]);
+      } else if (page === "index.html") {
+        // structured data only (founder, #278 7516092610): a data block, never run
+        expect(scripts, page).toEqual(['<script type="application/ld+json">']);
+        expect(forms, page).toEqual([]);
       } else {
         expect(scripts, page).toEqual([]);
         expect(forms, page).toEqual([]);
@@ -283,6 +287,8 @@ describe("landing pages: what the page may and may not say", () => {
   });
 
   it("does not present what is still being built as available: no-code connect, client reports", () => {
+    for (const page of pages)
+      expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
     expect(t).toMatch(/being built for launch/i);
     expect(t).toMatch(/at launch/i);
@@ -417,8 +423,114 @@ describe("landing pages: what the page may and may not say", () => {
     );
     expect(t).not.toMatch(/encrypt/i);
     expect(t).not.toMatch(/backup/i);
-    for (const page of pages.filter((p) => p !== "security.html"))
+    for (const page of pages.filter((p) => !["security.html", "faq.html"].includes(p)))
       expect(text(read(page)), page).not.toMatch(/Frankfurt|Author-only|keyed hash/);
+  });
+
+  it("About and FAQ carry the founder's text (#278 7516092610), with only the confirmed facts", () => {
+    const faq = text(read("faq.html"));
+    const about = text(read("about.html"));
+    const one =
+      "Levyrail lets you approve what your AI agents do before they act, and gives you verified proof of what they actually did after.";
+    expect(about).toContain(one);
+    expect(faq).toContain(one);
+    expect(read("faq.html").match(/<h2 /g)).toHaveLength(9);
+    // the founder's nine answers, word for word except the six changes listed in PR #932
+    const answers: [string, string][] = [
+      [
+        "What is Levyrail?",
+        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself and issues a receipt that says whether the work was verified or only reported by the agent.",
+      ],
+      [
+        "Who is it for?",
+        "Teams and agencies that let AI agents act on live systems for themselves or their clients, and need to show what the agents did.",
+      ],
+      [
+        "How is it different from other agent approval tools?",
+        "Most tools stop at “approve before”. Levyrail also verifies after: it reads back the outcome itself and marks each receipt as verified or self-reported, so you are not relying on the agent's own word.",
+      ],
+      [
+        "How does it work?",
+        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch stops all agents of an organisation at once.",
+      ],
+      [
+        "Where is my data?",
+        "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. WordPress access uses a dedicated Author-only account you can revoke at any time. At launch, you can ask for your account and its data to be deleted.",
+      ],
+      [
+        "How much does it cost?",
+        "Free during launch, with a daily action limit. Paid plans follow after launch.",
+      ],
+      [
+        "Who built Levyrail?",
+        "Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.",
+      ],
+      [
+        "How was it built?",
+        "Levyrail is built by a solo founder running a team of AI coding agents under the same rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before it merges, tested by an independent tester, and the whole system is audited before release. Every design decision is recorded as an architecture decision record.",
+      ],
+      [
+        "Is it hard to build something like this?",
+        "The hard parts are the ones users never see: making approvals impossible to bypass, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester.",
+      ],
+    ];
+    for (const [q, x] of answers) {
+      expect(faq, q).toContain(q);
+      expect(faq, q).toContain(x);
+    }
+    for (const q of [
+      "Who built Levyrail?",
+      "How was it built?",
+      "Is it hard to build something like this?",
+    ]) {
+      expect(about).toContain(q);
+      expect(faq).toContain(q);
+    }
+    expect(about).toContain(
+      "Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.",
+    );
+    expect(faq).toContain(
+      "Free during launch, with a daily action limit. Paid plans follow after launch.",
+    );
+    // what C2 ruled out (7503387485) and channels not running yet (integrations: coming soon)
+    for (const t of [faq, about]) {
+      expect(t).not.toMatch(
+        /write-capable|read-only access|Telegram|Slack|never leave|within the EU/i,
+      );
+      expect(t).not.toMatch(
+        /(?<!At launch, )you can ask for your account and its data to be deleted/,
+      );
+    }
+    expect(faq).toContain(
+      "WordPress access uses a dedicated Author-only account you can revoke at any time.",
+    );
+  });
+
+  it("the home page describes Levyrail and its founder as structured data, and nothing else runs", () => {
+    const block =
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(read("index.html"))?.[1] ??
+      "";
+    const ld = JSON.parse(block) as { "@graph": Record<string, unknown>[] };
+    const org = ld["@graph"].find((n) => n["@type"] === "Organization");
+    const app = ld["@graph"].find((n) => n["@type"] === "SoftwareApplication");
+    expect(org).toMatchObject({
+      name: "Levyrail",
+      url: "https://levyrail.com",
+      logo: "https://levyrail.com/apple-touch-icon.png",
+      founder: { "@type": "Person", name: "Duc Do", alternateName: "Đỗ Minh Đức" },
+      address: { addressLocality: "Warsaw", addressCountry: "PL" },
+    });
+    expect(org).not.toHaveProperty("sameAs"); // no LinkedIn until Đức sends it
+    expect(app).toMatchObject({ name: "Levyrail", url: "https://levyrail.com" });
+    expect(app).not.toHaveProperty("offers");
+    for (const page of ["about", "faq"]) {
+      expect(read("sitemap.xml")).toContain(`<loc>https://levyrail.com/${page}</loc>`);
+      expect(part(read("index.html"), "nav").concat(part(read("index.html"), "footer"))).toContain(
+        `href="/${page}"`,
+      );
+    }
+    expect(readdirSync(dir)).not.toContain("llms.txt");
+    expect(read("index.html").match(/More questions and answers/g)).toHaveLength(1);
   });
 
   it("the footer of every page reaches security, privacy, terms, status and contact", () => {

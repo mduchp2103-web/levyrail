@@ -24,6 +24,42 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://levyrail.com/#org",
+            "name": "Levyrail",
+            "url": "https://levyrail.com",
+            "logo": "https://levyrail.com/apple-touch-icon.png",
+            "email": "dev@levyrail.com",
+            "founder": {
+              "@type": "Person",
+              "name": "Duc Do",
+              "alternateName": "Đỗ Minh Đức"
+            },
+            "address": {
+              "@type": "PostalAddress",
+              "addressLocality": "Warsaw",
+              "addressCountry": "PL"
+            }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Levyrail",
+            "url": "https://levyrail.com",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Web",
+            "description": "Levyrail lets you approve what your AI agents do before they act, and gives you verified proof of what they actually did after.",
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -38,6 +74,7 @@
           <a href="#compare">Compare</a>
           <a href="#pricing">Pricing</a>
           <a href="#faq">FAQ</a>
+          <a href="/about">About</a>
           <a href="/docs">Docs</a>
         </nav>
         <div class="top-end">
@@ -413,6 +450,7 @@
               ready.
             </p>
           </details>
+          <p><a href="/faq">More questions and answers</a></p>
         </div>
       </section>
 
@@ -442,6 +480,8 @@
             <li><a href="#how">How it works</a></li>
             <li><a href="#demo">Demo</a></li>
             <li><a href="#pricing">Pricing</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
             <li><a href="/docs">Docs</a></li>
             <li><a href="/integrations">Integrations</a></li>
             <li><a href="/early-access">Get early access</a></li>
