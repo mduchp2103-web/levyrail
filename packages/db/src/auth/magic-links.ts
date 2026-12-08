@@ -6,6 +6,15 @@ const rows = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> => {
   return Array.isArray(result) ? (result as T[]) : (result as { rows: T[] }).rows;
 };
 
+/** The SQLSTATE of a database error, through Drizzle's wrapping; undefined when there is none. */
+const sqlstateOf = (e: unknown): string | undefined => {
+  for (let x: unknown = e; x instanceof Error; x = x.cause) {
+    const code = (x as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return undefined;
+};
+
 export interface NewMagicLink {
   /** Normalised address (ADR-005 §2.1 step 3); the database refuses any other form. */
   readonly email: string;
@@ -69,6 +78,12 @@ export interface SignInInput {
   /** `LEVYRAIL_FREE_BUDGET_MICROS`: limit of the sample budget, integer micro-units. */
   readonly budgetLimitMicros: bigint;
   readonly budgetCurrency: string;
+  /**
+   * Hex SHA-256 of the cookie `__Host-levyrail_oauth` the verify request carried, when it carried
+   * one (ADR-011 §2.2). A token that carries a provider identity is found only when this equals
+   * the hash stored at its callback; a token of an e-mailed magic link ignores it.
+   */
+  readonly bindingHash?: string;
 }
 
 export interface SignedIn {
@@ -88,11 +103,19 @@ export const SIGNUP_THROTTLED = "LRS01";
  * `403 account_locked` with no session; nothing was written and the token is kept.
  */
 export const ACCOUNT_LOCKED = "LRS02";
+/**
+ * SQLSTATE of "the token's provider identity cannot be linked to the person" (ADR-011 §2.3: the
+ * person already has another subject of that provider, or the subject belongs to someone else).
+ * Nothing was written and the token is kept; `signInWithMagicLink` answers `null` for it.
+ */
+const IDENTITY_CONFLICT = "LRS03";
 
 /**
  * The one sign-in step (ADR-005 §2.1–§2.3, ADR-005a): consumes the magic-link token, creates the
  * account and its sample workspace when the address is new, and creates the session, in one
- * transaction. `null` means the token is unknown, expired or used, or the person was deleted:
+ * transaction. `null` means the token is unknown, expired or used, or the person was deleted, or
+ * (ADR-011 §2.2, §2.3) the token carries a provider identity and `bindingHash` is missing or not
+ * the one of its callback (the token is then NOT consumed), or that identity cannot be linked:
  * answer `400 invalid_token` for all of them.
  *
  * Call it as its own statement on the auth pool (`levyrail_auth`, READ COMMITTED), never the
@@ -107,20 +130,28 @@ export async function signInWithMagicLink(db: Db, input: SignInInput): Promise<S
   if (!Number.isInteger(input.sessionTtlSeconds) || !Number.isInteger(input.signupsPerIpDay)) {
     throw new RangeError("sessionTtlSeconds and signupsPerIpDay are integers");
   }
-  const [r] = await rows<{
+  type Row = {
     session_id: string;
     org_id: string;
     user_id: string;
     person_id: string;
     created: boolean;
     expires_at: Date | string;
-  }>(
-    db,
-    sql`select session_id, org_id, user_id, person_id, created, expires_at
-        from sign_in_with_magic_link(${input.tokenHash}, ${input.sessionSecretHash}, ${input.ipHmac},
-          make_interval(secs => ${input.sessionTtlSeconds}), ${input.signupsPerIpDay},
-          ${input.budgetLimitMicros.toString()}::numeric, ${input.budgetCurrency})`,
-  );
+  };
+  let r: Row | undefined;
+  try {
+    [r] = await rows<Row>(
+      db,
+      sql`select session_id, org_id, user_id, person_id, created, expires_at
+          from sign_in_with_magic_link(${input.tokenHash}, ${input.sessionSecretHash}, ${input.ipHmac},
+            make_interval(secs => ${input.sessionTtlSeconds}), ${input.signupsPerIpDay},
+            ${input.budgetLimitMicros.toString()}::numeric, ${input.budgetCurrency},
+            ${input.bindingHash ?? null}::text)`,
+    );
+  } catch (e) {
+    if (sqlstateOf(e) === IDENTITY_CONFLICT) return null;
+    throw e;
+  }
   if (r === undefined) return null;
   const expiresAt = new Date(r.expires_at);
   if (Number.isNaN(expiresAt.getTime())) throw new Error("sign-in returned an unreadable row");
