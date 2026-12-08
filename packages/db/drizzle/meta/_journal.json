@@ -477,6 +477,20 @@
       "when": 1796630085085,
       "tag": "0067_erasure_redact",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796634446086,
+      "tag": "0068_erasure_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1796639981765,
+      "tag": "0069_erasure_system_reason",
+      "breakpoints": true
     }
   ]
 }

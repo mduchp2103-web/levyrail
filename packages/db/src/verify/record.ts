@@ -3,7 +3,8 @@ import type { Db } from "../db.js";
 import { actions, verificationResults } from "../schema.js";
 import { settleConnectorObjects } from "../actions/connectors.js";
 import { lockAction, transition } from "../actions/transitions.js";
-import type { HeldJob } from "../jobs/outcome.js";
+import { contentErasedAt } from "../actions/erasure.js";
+import { type HeldJob, finish } from "../jobs/outcome.js";
 
 /** One check of one verifier run (LEV-003 spec §1.3, §3). */
 export interface CheckOutcome {
@@ -101,6 +102,32 @@ export async function recordVerification(
       );
       await tx.execute(sql`select finish_job(${job.jobId}::uuid, 'done', ${job.claimToken}::uuid)`);
       return to;
+    });
+  } catch (e) {
+    for (let x: unknown = e; x instanceof Error; x = x.cause)
+      if (x.message.includes("not a live")) return "claim_lost";
+    throw e;
+  }
+}
+
+/**
+ * Ends the verify job of an action whose content was erased, with nothing read and nothing
+ * stored (ADR-010 §2.4 point 1): verification stays as it is. Returns false when the org is not
+ * erased (nothing done) and "claim_lost" when the claim is no longer this worker's.
+ */
+export async function endVerifyOfErased(
+  db: Db,
+  job: HeldJob,
+  now: Date,
+): Promise<boolean | "claim_lost"> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select assert_job_claim(${job.jobId}::uuid, ${job.claimToken}::uuid, 'verify', ${job.actionId}::uuid, ${job.orgId}::uuid, ${now.toISOString()}::timestamptz)`,
+      );
+      if ((await contentErasedAt(tx, job.orgId)) === null) return false;
+      await finish(tx, job);
+      return true;
     });
   } catch (e) {
     for (let x: unknown = e; x instanceof Error; x = x.cause)
