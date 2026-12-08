@@ -27,6 +27,7 @@ import {
   secondsToQuotaReset,
   withOrg,
 } from "@levyrail/db";
+import { buildApprovalMessage } from "@levyrail/notify";
 import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import type { Env } from "../auth.js";
@@ -56,6 +57,29 @@ export function isGenericProposal(json: unknown): boolean {
     !("workflow_id" in json) &&
     "type" in json
   );
+}
+
+/**
+ * ADR-013 §2.1: may a chat prompt of this proposal carry the approve and reject buttons? The one
+ * definition is `buildApprovalMessage(...).buttons` of `packages/notify`: a type of the table
+ * whose decisive fields can all be shown in full. Only the type and the payload decide it; the
+ * other inputs are placeholders, and a renderer that throws means no buttons.
+ */
+export function chatButtonsFor(body: ProposeGenericActionRequest): boolean {
+  try {
+    return buildApprovalMessage({
+      promptId: "00000000-0000-4000-8000-000000000000",
+      actionType: body.type,
+      agentName: "",
+      estimate: body.estimate,
+      expiresAt: body.expires_at,
+      summary: null,
+      payload: body.payload,
+      dashboardUrl: "https://dashboard.invalid/",
+    }).buttons;
+  } catch {
+    return false;
+  }
 }
 
 const fail = (c: Context<Env>, code: ProblemCode, detail?: string) =>
@@ -99,6 +123,7 @@ export async function proposeDelegated(
           refuseUnderKillSwitch: true,
           dailyActionLimit: opts.dailyActionLimit,
           apiKeyId: key.keyId,
+          chatButtons: chatButtonsFor(body),
         },
         opts.now,
       );

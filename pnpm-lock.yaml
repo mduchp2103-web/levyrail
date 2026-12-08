@@ -65,6 +65,9 @@ importers:
       '@levyrail/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@levyrail/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       '@levyrail/oauth-core':
         specifier: workspace:*
         version: link:../../packages/oauth-core
