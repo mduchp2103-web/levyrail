@@ -530,6 +530,7 @@ describe("landing pages: what the page may and may not say", () => {
       );
     }
     expect(readdirSync(dir)).not.toContain("llms.txt");
+    expect(read("index.html").match(/href="\/faq"/g)).toHaveLength(1);
   });
 
   it("the footer of every page reaches security, privacy, terms, status and contact", () => {
