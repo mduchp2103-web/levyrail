@@ -1253,8 +1253,8 @@ comes from the session, never from the body (hard rule 2). Unknown fields are re
   valid 10 minutes; it is shown once and stored only as an HMAC. A fourth open code of the same
   user is `409 too_many_open_codes`.
 - `GET /v1/chat/identities` → `200 { "identities": [ ChatIdentity ] }` (the caller's own, at most 20,
-  newest first). `ChatIdentity` is `{ "id", "provider", "destination_label", "state": "pending" |
-  "live" | "revoked", "linked_at", "revoked_at" | null }`; `destination_label` is the provider's
+  newest first). `ChatIdentity` has `id`, `provider`, `destination_label`, `state` (`pending`,
+  `live` or `revoked`), `linked_at` and `revoked_at` (or `null`); `destination_label` is the provider's
   handle as the dashboard shows it (at most 64 characters of plain text), never a token.
 - `POST /v1/chat/identities/{id}/confirm` → `200 ChatIdentity` (now `live`). Not the caller's, not
   pending, or unknown: the generic `404 not_found`. A live identity already held for the same
@@ -1266,9 +1266,10 @@ comes from the session, never from the body (hard rule 2). Unknown fields are re
 `PUT /v1/notifications/settings` (the whole object; the `kill_switch:write` rule of feature 4: a
 person of the org) → `200 NotificationSettings`.
 
-- `NotificationSettings` is `{ "chat_enabled": boolean, "chat_ceiling": { "amount_micros", "currency" }
-  | null, "destinations": [ { "id", "channel": "telegram" | "slack" | "email", "destination",
-  "events": [ "anomaly_alert" | "kill_switch_on" | "verification_mismatch" ], "enabled": boolean } ] }`.
+- `NotificationSettings` has `chat_enabled` (a boolean), `chat_ceiling` (`amount_micros` and
+  `currency`, or `null`) and `destinations`: each has `id`, `channel` (`telegram`, `slack` or
+  `email`), `destination`, `events` (of `anomaly_alert`, `kill_switch_on`, `verification_mismatch`)
+  and `enabled` (a boolean).
   Chat delivery is **off** by default; `chat_ceiling` `null` means no ceiling (D1). The ceiling bounds
   the declared estimate only, and only in its own currency: an estimate in another currency is
   treated as above the ceiling (the prompt is not sent to chat; amounts of two currencies are never
