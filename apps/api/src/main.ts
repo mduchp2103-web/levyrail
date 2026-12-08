@@ -331,6 +331,8 @@ export async function main(
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
+    // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.
+    ...(auth.oauth === null || signIn === null ? {} : { oauthLogin: auth.oauth }),
     // The Telegram webhook (F2 spec §6): the secret Telegram sends back; the route also needs `chat`.
     ...(auth.telegramWebhookSecret === null
       ? {}

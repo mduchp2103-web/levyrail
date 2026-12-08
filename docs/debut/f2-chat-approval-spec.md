@@ -191,15 +191,15 @@ installed_by, revoked_at)` and sealed like the connector secrets of feature 1 (D
 All are **session** (`audience: dashboard`); an agent key is `403 wrong_principal_kind` and a human
 key is `403 session_required`. Status `planned` until implemented.
 
-| Operation                                              | Does                                                                                                                        |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v1/chat/links`                                  | start a link, returns the code (§2)                                                                                         |
-| `POST /v1/chat/identities/{id}/confirm`                | make a pending identity live (§2.4)                                                                                         |
-| `GET /v1/chat/identities`                              | the caller's identities                                                                                                     |
-| `DELETE /v1/chat/identities/{id}`                      | revoke one                                                                                                                  |
-| `GET`/`PUT /v1/notifications/settings`                 | destinations, events, chat on/off, the D1 ceiling                                                                           |
-| `POST /v1/notifications/email-checks`, `GET …/{token}` | verify an address (§5)                                                                                                      |
-| `POST /internal/chat/telegram`, `/internal/chat/slack` | the provider's webhook: **not** in the public OpenAPI or the SDKs (like `/internal/e2e/outbox`, ADR-005); no credential, §4 |
+| Operation                                               | Does                                                                                                                        |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/chat/links`                                   | start a link, returns the code (§2)                                                                                         |
+| `POST /v1/chat/identities/{id}/confirm`                 | make a pending identity live (§2.4)                                                                                         |
+| `GET /v1/chat/identities`                               | the caller's identities                                                                                                     |
+| `DELETE /v1/chat/identities/{id}`                       | revoke one                                                                                                                  |
+| `GET`/`PUT /v1/notifications/settings`                  | destinations, events, chat on/off, the D1 ceiling                                                                           |
+| `POST /v1/notifications/email-checks`, `POST …/confirm` | verify an address (§5)                                                                                                      |
+| `POST /internal/chat/telegram`, `/internal/chat/slack`  | the provider's webhook: **not** in the public OpenAPI or the SDKs (like `/internal/e2e/outbox`, ADR-005); no credential, §4 |
 
 ## 8. Tests (written first; real PostgreSQL where there is state; tenants A and B)
 

@@ -1282,7 +1282,8 @@ comes from the session, never from the body (hard rule 2). Unknown fields are re
   `{ "code", "expires_at" }`. `code` is 10 characters of Crockford's base-32 alphabet
   `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (upper case; no `I`, `L`, `O`, `U`; about 2^50), single use,
   valid 10 minutes; it is shown once and stored only as an HMAC. A fourth open code of the same
-  user is `409 too_many_open_codes`.
+  user is `409 too_many_open_codes`. Where a person types it back (Telegram's `/start <code>`), case
+  is ignored, `O` reads as `0`, `I` and `L` as `1`, and hyphens and spaces are dropped (Crockford).
 - `GET /v1/chat/identities` → `200 { "identities": [ ChatIdentity ] }` (the caller's own, at most 20,
   newest first). `ChatIdentity` has `id`, `provider`, `destination_label`, `state` (`pending`,
   `live` or `revoked`), `linked_at` and `revoked_at` (or `null`); `destination_label` is the provider's
