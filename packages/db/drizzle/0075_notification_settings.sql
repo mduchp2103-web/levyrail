@@ -58,7 +58,8 @@ CREATE INDEX "notification_settings_events_org_idx" ON "notification_settings_ev
 --   notification_settings_events; nobody but the functions below touches email_checks. Every
 --   write goes through a function, as a user of the org of the session.
 -- * notification_settings_events is append-only and holds no chat id or address: a destination
---   is its id and the SHA-256 of its text, so the table is kept when an account is erased.
+--   is its random id only (no text and no hash of it, which could be guessed back), and the
+--   erasure deletes the destination row the id named, so the table is kept.
 -- * erasure_apply (body of 0074) also deletes the orgs' destinations and e-mail checks.
 REVOKE ALL ON notification_settings, notification_destinations, notification_settings_events, email_checks FROM PUBLIC;
 --> statement-breakpoint
@@ -106,7 +107,7 @@ CREATE TRIGGER notification_settings_events_stamp BEFORE INSERT ON "notification
   FOR EACH ROW EXECUTE FUNCTION stamp_notification_settings_event();
 --> statement-breakpoint
 -- Internal: the settings of one org as the event records them. Money is a string of an integer
--- (hard rule 1); a destination is named by id and hash only.
+-- (hard rule 1); a destination is named by its id only.
 CREATE FUNCTION notification_settings_snapshot(p_org uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT jsonb_build_object(
@@ -117,7 +118,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
                        WHERE s.org_id = p_org AND s.chat_ceiling_micros IS NOT NULL),
     'destinations', coalesce((SELECT jsonb_agg(jsonb_build_object(
                                   'id', d.id, 'channel', d.channel,
-                                  'destination_sha256', encode(sha256(convert_to(d.destination, 'UTF8')), 'hex'),
                                   'events', to_jsonb(d.events), 'enabled', d.enabled)
                                 ORDER BY d.created_at, d.id)
                               FROM public.notification_destinations d WHERE d.org_id = p_org), '[]'::jsonb))

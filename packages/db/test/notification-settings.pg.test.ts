@@ -1,6 +1,5 @@
 // REAL POSTGRES: notification settings, alert destinations and the e-mail check (migration 0075,
 // f2 spec §5, api-spec §4.15) under role levyrail_app. Two tenants, two users each.
-import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -110,7 +109,6 @@ describePg("notification settings and e-mail checks (real Postgres)", () => {
     ).toBe("live");
     return identityId;
   };
-  const sha = (s: string) => createHash("sha256").update(s).digest("hex");
   const tg = (destination: string, over: Partial<Dest> = {}): Dest => ({
     channel: "telegram",
     destination,
@@ -184,20 +182,25 @@ describePg("notification settings and e-mail checks (real Postgres)", () => {
           {
             id: set.destinations[0]?.id,
             channel: "telegram",
-            destination_sha256: sha("7001"),
             events: ["anomaly_alert", "verification_mismatch"],
             enabled: true,
           },
           {
             id: set.destinations[1]?.id,
             channel: "email",
-            destination_sha256: sha("ops@a.example"),
             events: ["anomaly_alert"],
             enabled: false,
           },
         ],
       },
     });
+    // Not the text and not a hash of it (a hash of an address can be guessed back): the id only,
+    // which names nothing once the destination row is gone.
+    const after = (log[0]?.after as { destinations: object[] }).destinations;
+    expect(after.map((d) => Object.keys(d).sort())).toEqual([
+      ["channel", "enabled", "events", "id"],
+      ["channel", "enabled", "events", "id"],
+    ]);
     expect(JSON.stringify(log)).not.toContain("ops@a.example");
     expect(JSON.stringify(log)).not.toContain('"7001"');
 

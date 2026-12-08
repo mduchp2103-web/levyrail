@@ -3803,9 +3803,9 @@ export const notificationDestinations = pgTable(
 
 /**
  * Every successful write of the notification settings, append-only (api-spec §4.15): who, when,
- * and the settings before and after. A destination appears as its id, channel, events, enabled
- * and the SHA-256 of its destination, never the chat id or the address itself, so the rows stay
- * when the account's content is erased.
+ * and the settings before and after. A destination appears as its random id, channel, events and
+ * enabled: never the chat id or the address, nor a hash of it (guessable). The erasure deletes
+ * the destination row the id named, so these rows stay.
  */
 export const notificationSettingsEvents = pgTable(
   "notification_settings_events",
