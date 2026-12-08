@@ -146,6 +146,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "rate_limit_hit(text, integer, integer)",
   "record_provider_rejection(uuid, integer, text)",
   "record_usage(uuid, text, integer, integer)",
+  "record_verification_mismatch(uuid, text[], integer)",
   "release_hold(uuid, text)",
   "report_execution_result(uuid, uuid, text, uuid, text, text, jsonb, text, text, boolean)",
   "resolve_session(uuid, text)",
