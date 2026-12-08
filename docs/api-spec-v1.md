@@ -274,7 +274,7 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
-| `GET /v1/auth/providers`                        | none    | –                   | `planned`     | C1 · ADR-011 §2.6 (§6.2a, dashboard) |
+| `GET /v1/auth/providers`                        | none    | –                   | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard) |
 | `POST /v1/auth/oauth/{provider}/start`          | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
@@ -1398,10 +1398,12 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
-### 6.2a Sign-in with a provider (ADR-011 §2.2, §2.6; `planned`)
+### 6.2a Sign-in with a provider (ADR-011 §2.2, §2.6; `GET /v1/auth/providers` `implemented`, the rest `planned`)
 
 `GET /v1/auth/providers` → `200 { "providers": [...] }`: the providers whose sign-in is configured
-(`google`, `github`; an open list, `apple` joins after the debut), each once.
+(`google`, `github`; an open list, `apple` joins after the debut), each once; empty when sign-in is
+not wired or switched off. `start` exists only where sign-in and a provider's app are wired
+(`planned` until then, like the magic link's routes).
 
 `POST /v1/auth/oauth/{provider}/start` is an HTML **form** (`application/x-www-form-urlencoded`)
 with `turnstile_token` only, counted in the per-IP bucket of the magic-link request. `303` to the

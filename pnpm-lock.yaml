@@ -65,6 +65,9 @@ importers:
       '@levyrail/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@levyrail/oauth-core':
+        specifier: workspace:*
+        version: link:../../packages/oauth-core
       '@levyrail/x402-payment':
         specifier: workspace:*
         version: link:../../packages/x402-payment

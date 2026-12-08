@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import type { Env } from "./auth.js";
 import { ipRateLimit } from "./auth/rate-limit.js";
 import { registerE2eOutboxRoute } from "./auth/e2e-outbox.js";
+import { providersOn, registerAuthProviders, registerOAuthLoginStart } from "./auth/oauth-login.js";
 import { registerE2eClientAddressRoute } from "./auth/e2e-client-address.js";
 import { registerSessionRoutes, sessionTagOnAnswers } from "./auth/session.js";
 import { registerMagicLinkRequest, registerSignInDisabled } from "./auth/magic-link.js";
@@ -138,6 +139,14 @@ export function createApp(deps: ApiDeps): Hono<Env> {
       }
     }
   }
+  // Sign-in with a provider (ADR-011 §2.2): only beside the magic link, which ends every sign-in.
+  const signIn =
+    deps.auth !== undefined && !("disabled" in deps.auth) && deps.session !== undefined
+      ? { auth: deps.auth, secret: deps.session.sessionSecret }
+      : undefined;
+  registerAuthProviders(app as unknown as Hono, signIn ? providersOn(deps.oauthLogin) : []);
+  if (signIn !== undefined && deps.oauthLogin !== undefined)
+    registerOAuthLoginStart(app as unknown as Hono, signIn.auth, deps.oauthLogin, signIn.secret);
   if (deps.e2eOutbox !== undefined) registerE2eOutboxRoute(app, deps.e2eOutbox);
   // The same secret and the same gate as the outbox; it also needs the per-IP settings it reports on.
   if (deps.e2eOutbox !== undefined && deps.rateLimit !== undefined)

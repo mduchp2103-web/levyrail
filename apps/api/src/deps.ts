@@ -7,6 +7,7 @@ import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
+import type { OAuthLoginDeps } from "./auth/oauth-login.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
@@ -98,6 +99,11 @@ export interface ApiDeps {
    * decoded at wiring). Absent → the chat routes are not registered.
    */
   readonly chat?: ChatRouteDeps;
+  /**
+   * Sign-in with Google or GitHub (ADR-011 §2.2, §2.7): the providers that are on. Used only with
+   * the sign-in routes (`auth`, not switched off) and the session secret; absent → none is on.
+   */
+  readonly oauthLogin?: OAuthLoginDeps;
   /**
    * E-mail checks of alert destinations (spec §4.15): the sender and the dashboard origin of the
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
