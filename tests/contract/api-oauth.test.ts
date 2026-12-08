@@ -93,17 +93,19 @@ describe("the OpenAPI document", () => {
         }
       | undefined;
 
-  it("has the five routes, planned, for the dashboard", () => {
-    for (const [path, method, kind] of [
-      ["/v1/auth/providers", "get", "none"],
-      ["/v1/auth/oauth/{provider}/start", "post", "none"],
-      ["/v1/auth/oauth/{provider}/callback", "get", "none"],
-      ["/v1/connectors/oauth/{provider}/start", "post", "session"],
-      ["/v1/connectors/oauth/{provider}/callback", "get", "none"],
+  it("has the five routes for the dashboard, planned until they run", () => {
+    // `GET /v1/auth/providers` runs since ADR-011 slice 3 (planned → implemented, the one change
+    // the freeze allows); the other four stay planned until their slices.
+    for (const [path, method, kind, status] of [
+      ["/v1/auth/providers", "get", "none", "implemented"],
+      ["/v1/auth/oauth/{provider}/start", "post", "none", "planned"],
+      ["/v1/auth/oauth/{provider}/callback", "get", "none", "planned"],
+      ["/v1/connectors/oauth/{provider}/start", "post", "session", "planned"],
+      ["/v1/connectors/oauth/{provider}/callback", "get", "none", "planned"],
     ] as const) {
       const o = op(path, method);
       expect(o, `${method} ${path}`).toBeDefined();
-      expect(o?.["x-levyrail-status"]).toBe("planned");
+      expect(o?.["x-levyrail-status"]).toBe(status);
       expect(o?.["x-levyrail-kind"]).toBe(kind);
     }
   });

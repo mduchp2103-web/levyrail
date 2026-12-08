@@ -19,6 +19,12 @@ const app = createApp({
   },
   chat: { codeKey: new Uint8Array(32) },
   emailChecks: { emailSender: {} as never, appOrigin: "https://app.example.test" },
+  oauthLogin: {
+    providers: {
+      google: { clientId: "g", clientSecret: "g" },
+      github: { clientId: "h", clientSecret: "h" },
+    },
+  },
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */
@@ -42,6 +48,7 @@ describe("the routes of the app, every dependency wired", () => {
       "DELETE /v1/session",
       "POST /v1/chat/links",
       "POST /v1/notifications/email-checks",
+      "POST /v1/auth/oauth/{provider}/start",
     ])
       expect(routes, route).toContain(route);
   });
@@ -88,6 +95,8 @@ describe("the routes of the app, every dependency wired", () => {
       ...["POST /v1/notifications/email-checks", "POST /v1/notifications/email-checks/confirm"].map(
         (r): [string, string] => [r, "the route needs a wired dependency"],
       ),
+      // sign-in with a provider (§6.2a) exists only with sign-in and a provider's app wired
+      ["POST /v1/auth/oauth/{provider}/start", "the route needs a wired dependency"],
     ]);
     const planned = documented
       .filter((o) => (o.op as { "x-levyrail-status"?: string })["x-levyrail-status"] === "planned")
