@@ -23,6 +23,7 @@ import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { registerConnectorRoutes } from "./routes/connectors.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
+import { registerTelegramWebhook } from "./routes/telegram-webhook.js";
 import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
@@ -163,6 +164,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerWalletRoutes(app, deps);
   // Chat linking exists only with its code key (spec §4.15), as the session routes with theirs.
   if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
+  if (deps.chat !== undefined && deps.telegram !== undefined)
+    registerTelegramWebhook(app, deps, deps.chat, deps.telegram);
   registerNotificationSettingsRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
