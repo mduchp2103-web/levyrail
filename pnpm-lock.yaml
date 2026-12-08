@@ -65,6 +65,9 @@ importers:
       '@levyrail/money':
         specifier: workspace:*
         version: link:../../packages/money
+      '@levyrail/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       '@levyrail/x402-payment':
         specifier: workspace:*
         version: link:../../packages/x402-payment

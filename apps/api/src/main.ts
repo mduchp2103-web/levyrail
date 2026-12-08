@@ -309,6 +309,8 @@ export async function main(
     outbox !== null && signIn?.email.provider === "outbox"
       ? { outbox, secret: signIn.email.e2eSecret }
       : null;
+  // One sender for the sign-in message and the address check of the notification settings.
+  const mailSender = signIn === null ? null : (outbox ?? emailSender(signIn.email));
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -329,11 +331,17 @@ export async function main(
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
+    // The address check of the notification settings (F2 spec §4.15) mails through the sender of
+    // the sign-in message and opens the dashboard at its origin; without sign-in settings the
+    // routes are not registered.
+    ...(mailSender === null || signIn === null
+      ? {}
+      : { emailChecks: { emailSender: mailSender, appOrigin: signIn.appOrigin } }),
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
     maxLiveKeys: auth.limits.maxLiveKeys,
     dailyActionLimit: auth.limits.freeDailyActions,
     auth:
-      signIn === null || authPool === null
+      signIn === null || authPool === null || mailSender === null
         ? { disabled: true }
         : {
             authDb: drizzle(authPool, { schema }) as unknown as Db,
@@ -345,7 +353,7 @@ export async function main(
                     secret: signIn.humanCheck.secret,
                     hostname: signIn.humanCheck.hostname,
                   }),
-            emailSender: outbox ?? emailSender(signIn.email),
+            emailSender: mailSender,
             ipHashKey: auth.ipHashKey,
             appOrigin: signIn.appOrigin,
             trustedProxyHops: auth.trustedProxyHops,

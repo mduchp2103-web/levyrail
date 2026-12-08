@@ -19,6 +19,7 @@ export * from "./actions/index.js";
 export * from "./jobs/index.js";
 export * from "./verify/index.js";
 export * from "./chat/link.js";
+export * from "./chat/deliveries.js";
 export * from "./chat/prompts.js";
 export * from "./chat/settings.js";
 export * from "./health.js";

@@ -86,3 +86,29 @@ describe("main() wires the chat link key to the app (F2 spec §4.15)", () => {
     expect(seen[0]).not.toHaveProperty("chat");
   });
 });
+
+describe("main() wires the e-mail check routes to the sign-in sender (F2 spec §4.15)", () => {
+  const signInOn = {
+    LEVYRAIL_SIGNUPS_ENABLED: "true",
+    LEVYRAIL_APP_ORIGIN: "http://localhost:5173",
+    LEVYRAIL_EMAIL_PROVIDER: "fake",
+    LEVYRAIL_HUMAN_CHECK: "fake",
+  };
+
+  it("sign-in on: createApp gets emailChecks with the sender of the sign-in message and its origin", async () => {
+    const api = await main({ ...env, ...signInOn });
+    await api.close();
+    const checks = seen[0]?.emailChecks as { emailSender: unknown; appOrigin: string } | undefined;
+    expect(checks?.appOrigin).toBe("http://localhost:5173");
+    const auth = seen[0]?.auth as { emailSender: unknown; appOrigin: string };
+    // the same sender object: a check mail leaves by the route the sign-in mail takes
+    expect(checks?.emailSender).toBe(auth.emailSender);
+    expect(auth.appOrigin).toBe(checks?.appOrigin);
+  });
+
+  it("sign-in off: no emailChecks, so the routes are not registered", async () => {
+    const api = await main({ ...env });
+    await api.close();
+    expect(seen[0]).not.toHaveProperty("emailChecks");
+  });
+});
