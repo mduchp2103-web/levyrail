@@ -193,7 +193,14 @@ it is stored as reported. `transaction` is also the `external_action_id`.
 - A report whose `pay_to`, `network`, `asset` or `payer` differs from the approved snapshot also
   records an anomaly alert through the path of feature 4 (rule code `x402_report_mismatch`), in
   the same transaction: money that went elsewhere is not only a list entry on a receipt.
-- A `succeeded` report without the block counts the approved amount.
+- **A `succeeded` report always carries the block** (amendment of 7/12/2026, issue #845 item 1,
+  from C4's review of #840). Without it the count would be the approved amount on the agent's
+  word alone: an agent that paid more and left the block out would be under-counted. The database
+  refuses such a report (`report_invalid`), whoever the caller is, live or late; nothing is
+  stored and the hold stays `HELD`, so the agent can report again with the block. A `failed` or
+  `unknown` report needs no block. The one way to `SPENT` without a block is a person: a report
+  `unknown` (or a token that expired) leaves the execution `UNKNOWN`, and the resolution
+  `confirmed_executed` counts the approved amount, with `reported: null` on the receipt.
 
 ### 2.7 The receipt and the read routes
 

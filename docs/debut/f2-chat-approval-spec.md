@@ -164,8 +164,9 @@ enabled)`; `events` are `approval_pending`, `anomaly_alert`, `kill_switch_on` (a
   `kill_switch:write` scope of feature 4, never by an agent key. An alert carries the rule, the
   figures (formatted by `packages/money`) and a link, never a payload.
 - **E-mail** uses the ADR-005 sender, after the address is verified once by a link sent to it
-  (`POST /v1/notifications/email-checks`, `GET /v1/notifications/email-checks/{token}` with the
-  token in a path, single use).
+  (`POST /v1/notifications/email-checks`; the link carries a single-use token in its fragment and
+  opens a page whose button sends `POST /v1/notifications/email-checks/confirm { token }`: opening
+  the link verifies nothing, C4 7500446683; limits in api-spec §4.15).
 
 ## 6. Secrets, installations and what a third party sees
 
