@@ -7,6 +7,7 @@ import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
+import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
@@ -98,6 +99,12 @@ export interface ApiDeps {
    * decoded at wiring). Absent → the chat routes are not registered.
    */
   readonly chat?: ChatRouteDeps;
+  /**
+   * The Telegram webhook (F2 §2, §4 step 1; not in the public OpenAPI): the webhook secret
+   * (`LEVYRAIL_TELEGRAM_WEBHOOK_SECRET`). Registered only together with `chat`, whose key the
+   * codes are checked with.
+   */
+  readonly telegram?: TelegramWebhookDeps;
   /**
    * E-mail checks of alert destinations (spec §4.15): the sender and the dashboard origin of the
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
