@@ -14,7 +14,12 @@ import {
 } from "./EmailCheck.js";
 import { Install } from "./Install.js";
 import { NOTIFICATIONS_PATH, NotificationSettings } from "./NotificationSettings.js";
-import { createNotificationsApi, type NotificationsApi } from "./notifications.js";
+import {
+  createChatApi,
+  createNotificationsApi,
+  type ChatApi,
+  type NotificationsApi,
+} from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
@@ -109,6 +114,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createPolicyApi(api),
       ...createEmailCheckApi(api),
       ...createNotificationsApi(api),
+      ...createChatApi(api),
     }),
     [api, planned],
   );
@@ -339,7 +345,8 @@ function route(
     PolicyApi &
     PolicyPublishApi &
     EmailCheckApi &
-    NotificationsApi,
+    NotificationsApi &
+    ChatApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -357,7 +364,16 @@ function route(
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
-  if (path === NOTIFICATIONS_PATH) return <NotificationSettings api={api} />;
+  if (path === NOTIFICATIONS_PATH)
+    return (
+      <NotificationSettings
+        api={api}
+        chat={api}
+        // Optional, public: the Levyrail bot's Telegram username (no "@"), set at build time; a
+        // value that is not a Telegram username is not used.
+        bot={import.meta.env.VITE_TELEGRAM_BOT as string | undefined}
+      />
+    );
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
