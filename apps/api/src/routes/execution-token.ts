@@ -7,7 +7,7 @@ import { TokenKeyError, mintExecutionToken } from "@levyrail/actions-core";
 import {
   ExecutionTokenError,
   findOwnedAction,
-  issueExecutionToken,
+  issueExecutionTokenChecked,
   readExecutionTokenBinding,
   withOrg,
 } from "@levyrail/db";
@@ -50,7 +50,11 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
       return fail(c, "service_unavailable", "execution tokens are not configured");
     const agentId = key.agentId;
     try {
-      const out = await withOrg(deps.db, key.orgId, async (tx) => {
+      // Read first, then issue in its own transaction: `issueExecutionTokenChecked` commits the
+      // stop to INVALIDATED when the wallet's limits no longer allow an `x402.payment` (ADR-009
+      // §2.4a). The binding's four values are immutable, so reading them before the issue's locks
+      // is safe (packages/db readExecutionTokenBinding).
+      const read = await withOrg(deps.db, key.orgId, async (tx) => {
         // The agent's own action only (api-spec §1.4): the same 404 as an unknown id.
         const owned = await findOwnedAction(tx, { orgId: key.orgId, agentId }, id);
         if (owned === undefined) return null;
@@ -62,21 +66,27 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
           sql`select floor(extract(epoch from clock_timestamp()))::bigint as s`,
         );
         const rows = Array.isArray(clock) ? clock : (clock as { rows: unknown[] }).rows;
-        const nowSeconds = Number((rows[0] as { s: string | number }).s);
-        // The deployment's cap (ADR-007 §2.3) only lowers what a request may ask for.
-        const cap = Math.min(deps.tokenTtlSeconds ?? MAX_TTL_SECONDS, MAX_TTL_SECONDS);
-        const ttl = Math.min(body.ttl_seconds ?? MAX_TTL_SECONDS, cap);
-        const expiresAtSeconds = nowSeconds + Math.max(ttl, MIN_EXPIRY_OFFSET_SECONDS);
-        const tokenId = uuidv7();
-        const fresh = mintExecutionToken(keys, {
-          tokenId,
-          actionId: id,
-          orgId: binding.orgId,
-          snapshotHash: binding.snapshotHash,
-          reservationId: binding.reservationId,
-          expiresAtSeconds,
-        });
-        const row = await issueExecutionToken(tx, {
+        return { binding, nowSeconds: Number((rows[0] as { s: string | number }).s) };
+      });
+      if (read === null) return notFound();
+      const { binding, nowSeconds } = read;
+      // The deployment's cap (ADR-007 §2.3) only lowers what a request may ask for.
+      const cap = Math.min(deps.tokenTtlSeconds ?? MAX_TTL_SECONDS, MAX_TTL_SECONDS);
+      const ttl = Math.min(body.ttl_seconds ?? MAX_TTL_SECONDS, cap);
+      const expiresAtSeconds = nowSeconds + Math.max(ttl, MIN_EXPIRY_OFFSET_SECONDS);
+      const tokenId = uuidv7();
+      const fresh = mintExecutionToken(keys, {
+        tokenId,
+        actionId: id,
+        orgId: binding.orgId,
+        snapshotHash: binding.snapshotHash,
+        reservationId: binding.reservationId,
+        expiresAtSeconds,
+      });
+      const row = await issueExecutionTokenChecked(
+        deps.db,
+        key.orgId,
+        {
           actionId: id,
           tokenId,
           apiKeyId: keyId,
@@ -84,25 +94,30 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
           tokenHash: fresh.tokenHash,
           expiresAt: new Date(expiresAtSeconds * 1000),
           idempotencyKey: idem.key,
-        });
-        if (!row.replayed) return { token: fresh.token, row };
-        // A replay: the stored row decides (token id, expiry and, after a key rotation, the kid
-        // it was signed with), never the new request or the active key.
-        const again = mintExecutionToken(
-          keys,
-          {
-            tokenId: row.tokenId,
-            actionId: row.actionId,
-            orgId: row.orgId,
-            snapshotHash: row.snapshotHash,
-            reservationId: row.reservationId,
-            expiresAtSeconds: Math.floor(row.expiresAt.getTime() / 1000),
-          },
-          row.kid,
-        );
-        return { token: again.token, row };
-      });
-      if (out === null) return notFound();
+        },
+        (deps.now ?? (() => new Date()))(),
+      );
+      // The wallet refused: the action is INVALIDATED and both holds are back, committed.
+      if ("refused" in row) return fail(c, "action_not_executable", row.refused);
+      // A replay: the stored row decides (token id, expiry and, after a key rotation, the kid
+      // it was signed with), never the new request or the active key.
+      const out = !row.replayed
+        ? { token: fresh.token, row }
+        : {
+            token: mintExecutionToken(
+              keys,
+              {
+                tokenId: row.tokenId,
+                actionId: row.actionId,
+                orgId: row.orgId,
+                snapshotHash: row.snapshotHash,
+                reservationId: row.reservationId,
+                expiresAtSeconds: Math.floor(row.expiresAt.getTime() / 1000),
+              },
+              row.kid,
+            ).token,
+            row,
+          };
       const res: ExecutionTokenResponse = {
         action_id: id,
         execution_token: out.token,
