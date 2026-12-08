@@ -1687,6 +1687,12 @@ export interface components {
                     checked_at: string;
                     evidence: Record<string, never>;
                 })[];
+                mismatch?: {
+                    /** @enum {string} */
+                    claimed_by: "report" | "dispatch";
+                    /** Format: date-time */
+                    recorded_at: string;
+                } | null;
             };
             cost: components["schemas"]["CostV1"];
             vat?: components["schemas"]["ReceiptVat"] | null;
