@@ -34,6 +34,15 @@ export const ChatIdentity = z
     id: Uuid,
     provider: Provider,
     destination_label: z.string().min(1).max(64),
+    /**
+     * The chat the provider delivers to (for Telegram the private chat id, what a `telegram`
+     * alert destination takes once live). The caller's own identities only; absent from a server
+     * that predates it.
+     */
+    destination: z
+      .string()
+      .regex(/^[!-~]{1,128}$/)
+      .optional(),
     state: z.enum(["pending", "live", "revoked"]),
     linked_at: OutRfc3339,
     revoked_at: OutRfc3339.nullable(),
