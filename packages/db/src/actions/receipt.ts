@@ -8,7 +8,7 @@ import {
   publishAttempts,
   workflows,
 } from "../schema.js";
-import { contentErasedAt } from "./erasure.js";
+import { ERASED_TEXT, contentErasedAt } from "./erasure.js";
 import { ActionError } from "./errors.js";
 
 export interface ActionReceipt {
@@ -125,7 +125,9 @@ export async function readReceipt(db: Db, orgId: string, actionId: string): Prom
       actor: { kind: e.actorKind, id: e.actorId },
       source: e.source,
       reason:
-        erasedAt !== null && (e.recordedAt <= erasedAt || e.reason === "erased") ? null : e.reason,
+        erasedAt !== null && (e.recordedAt <= erasedAt || e.reason === ERASED_TEXT)
+          ? null
+          : e.reason,
       occurredAt: e.occurredAt.toISOString(),
     })),
   };
