@@ -1,5 +1,5 @@
 import { ActionReceiptV1, ActionStatusV1, ExecutionTokenResponse } from "@levyrail/contracts/api";
-import { createApiKey, ExecutionTokenError, issueExecutionToken } from "@levyrail/db";
+import { createApiKey, ExecutionTokenError, issueExecutionTokenChecked } from "@levyrail/db";
 import { expect, it, vi } from "vitest";
 import { createApp } from "../../apps/api/src/app.js";
 import { ApiConfigError, loadApiConfig } from "../../apps/api/src/main.js";
@@ -99,8 +99,10 @@ describePg("delegated route boundaries with the runtime database role", () => {
     const f = fixture();
     await delegatedWorld(f);
     const id = await proposeDelegated(f, "A", "retryable-window");
-    // Inject only the database domain error. The retry uses the real database and its live hold.
-    vi.mocked(issueExecutionToken).mockRejectedValueOnce(
+    // Inject only the database domain error, at the function the route calls: since #919 that is
+    // issueExecutionTokenChecked, which reaches issueExecutionToken inside @levyrail/db where a spy
+    // on the export does not apply. The retry uses the real database and its live hold.
+    vi.mocked(issueExecutionTokenChecked).mockRejectedValueOnce(
       new ExecutionTokenError("token_lifetime", "fixture"),
     );
     const refused = await requestToken(f, "A", id, "retry-token");
