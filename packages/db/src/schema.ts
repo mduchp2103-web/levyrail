@@ -3630,3 +3630,110 @@ export const verificationMismatches = pgTable(
     check("verification_mismatches_failed_checks_some", sql`cardinality(${t.failedChecks}) >= 1`),
   ],
 );
+
+// Feature 2 slice a (docs/debut/f2-chat-approval-spec.md §2): migration 0074.
+export const CHAT_PROVIDERS = ["telegram", "slack"] as const;
+export const CHAT_IDENTITY_STATES = ["pending", "live", "revoked"] as const;
+
+/**
+ * One code a signed-in person asked for to link a chat account (f2 §2 step 1). Only the HMAC of
+ * the code is stored; single use; at most 10 minutes. No runtime role has a grant: rows are
+ * written by `start_chat_link()` and used up by `redeem_chat_link_code()`.
+ */
+export const chatLinkCodes = pgTable(
+  "chat_link_codes",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    provider: text("provider").notNull(),
+    codeHmac: text("code_hmac").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    usedAt: tstz("used_at"),
+  },
+  (t) => [
+    unique("chat_link_codes_code_hmac_key").on(t.codeHmac),
+    index("chat_link_codes_user_idx").on(t.userId, t.expiresAt),
+    oneOf("chat_link_codes", t.provider, "provider", CHAT_PROVIDERS),
+    check(
+      "chat_link_codes_shape",
+      sql`${t.codeHmac} ~ '^[0-9a-f]{64}$' AND ${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '10 minutes'`,
+    ),
+  ],
+);
+
+/**
+ * A chat account of a provider linked to one user of one org (f2 §2 steps 4 and 5). `pending`
+ * after the code was redeemed in the chat, `live` only after the person confirmed it in the
+ * dashboard, `revoked` for good. One live identity per (provider, external id) in the whole
+ * system and one per (user, provider). Tenants read their rows; every change goes through the
+ * functions of migration 0074.
+ */
+export const chatIdentities = pgTable(
+  "chat_identities",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    provider: text("provider").notNull(),
+    /** The provider's own id of the account, from the provider's update (never from text). */
+    externalId: text("external_id").notNull(),
+    /** Where a private message goes (Telegram: the private chat id). */
+    destination: text("destination").notNull(),
+    /** The handle the dashboard shows; plain text, never a token. */
+    destinationLabel: text("destination_label").notNull(),
+    state: text("state").notNull(),
+    linkedAt: tstz("linked_at").notNull(),
+    confirmedAt: tstz("confirmed_at"),
+    revokedAt: tstz("revoked_at"),
+  },
+  (t) => [
+    uniqueIndex("chat_identities_one_live_per_external")
+      .on(t.provider, t.externalId)
+      .where(sql`${t.state} = 'live'`),
+    uniqueIndex("chat_identities_one_live_per_user")
+      .on(t.userId, t.provider)
+      .where(sql`${t.state} = 'live'`),
+    index("chat_identities_user_idx").on(t.userId, t.linkedAt),
+    oneOf("chat_identities", t.provider, "provider", CHAT_PROVIDERS),
+    oneOf("chat_identities", t.state, "state", CHAT_IDENTITY_STATES),
+    check(
+      "chat_identities_shape",
+      sql`${t.externalId} ~ '^[\x21-\x7e]{1,128}$' AND ${t.destination} ~ '^[\x21-\x7e]{1,128}$' AND char_length(${t.destinationLabel}) BETWEEN 1 AND 64 AND ${t.destinationLabel} !~ '[[:cntrl:]]'`,
+    ),
+    check(
+      "chat_identities_state_times",
+      sql`(${t.state} = 'pending' AND ${t.confirmedAt} IS NULL AND ${t.revokedAt} IS NULL) OR (${t.state} = 'live' AND ${t.confirmedAt} IS NOT NULL AND ${t.revokedAt} IS NULL) OR (${t.state} = 'revoked' AND ${t.revokedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * Wrong link codes per hour (f2 §2 step 3): one row per (scope, hour), where the scope is
+ * `global` or the SHA-256 of one provider account. Bounded by the global limit itself. No
+ * tenant, no grant.
+ */
+export const chatLinkThrottle = pgTable(
+  "chat_link_throttle",
+  {
+    scope: text("scope").notNull(),
+    hour: tstz("hour").notNull(),
+    wrong: integer("wrong").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.scope, t.hour] }),
+    check(
+      "chat_link_throttle_shape",
+      sql`${t.wrong} >= 1 AND (${t.scope} = 'global' OR ${t.scope} ~ '^[0-9a-f]{64}$')`,
+    ),
+  ],
+);
