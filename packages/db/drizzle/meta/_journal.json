@@ -526,6 +526,13 @@
       "when": 1796698896943,
       "tag": "0074_chat_link",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1796700600998,
+      "tag": "0075_notification_settings",
+      "breakpoints": true
     }
   ]
 }
