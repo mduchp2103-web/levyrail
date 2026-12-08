@@ -1207,8 +1207,17 @@ export const apiKeys = pgTable(
     createdByUserId: uuid("created_by_user_id").references((): AnyPgColumn => users.id),
     /** The person who revoked it. Null while live, and for a revocation with no person. */
     revokedByUserId: uuid("revoked_by_user_id").references((): AnyPgColumn => users.id),
+    /**
+     * Trial agent keys only (ADR-005 §10): 24 hours after `created_at`, never changed. From then
+     * on the key answers like a revoked one; `revoked_at` stays what a person did.
+     */
+    expiresAt: tstz("expires_at"),
   },
   (t) => [
+    check(
+      "api_keys_expiry_after_creation",
+      sql`${t.expiresAt} IS NULL OR ${t.expiresAt} > ${t.createdAt}`,
+    ),
     check(
       "api_keys_revoker_needs_revocation",
       sql`${t.revokedByUserId} IS NULL OR ${t.revokedAt} IS NOT NULL`,
@@ -1684,9 +1693,15 @@ export const authEvents = pgTable(
     userId: uuid("user_id").references(() => users.id),
     apiKeyId: uuid("api_key_id").references(() => apiKeys.id),
     occurredAt: tstz("occurred_at").notNull(),
+    /** On `api_key_created` of a trial key (ADR-005 §10 point 7): when the key expires. */
+    keyExpiresAt: tstz("key_expires_at"),
   },
   (t) => [
     oneOf("auth_events", t.kind, "kind", AUTH_EVENT_KINDS),
+    check(
+      "auth_events_key_expiry_on_create",
+      sql`${t.keyExpiresAt} IS NULL OR ${t.kind} = 'api_key_created'`,
+    ),
     // An event can be attributed: a sign-in or sign-out names its user, a key event its key.
     check(
       "auth_events_kind_refs",
