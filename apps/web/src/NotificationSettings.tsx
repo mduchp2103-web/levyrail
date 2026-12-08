@@ -111,6 +111,7 @@ export function NotificationSettings({
   const edit = (change: (d: Draft) => Draft) => {
     setDraft((d) => (d === null ? d : change(d)));
     setMessage(null);
+    setChatNote(null);
   };
   const editDestination = (i: number, change: (d: Destination) => Destination) => {
     edit((d) => ({ ...d, destinations: d.destinations.map((x, j) => (j === i ? change(x) : x)) }));
@@ -135,6 +136,7 @@ export function NotificationSettings({
     }
     setBusy(true);
     setMessage(null);
+    setChatNote(null);
     try {
       const saved = await api.putNotificationSettings({
         chat_enabled: draft.chatEnabled,
@@ -479,7 +481,7 @@ export function NotificationSettings({
                 {mine === undefined ? null : addable.length === 0 ? (
                   <p>
                     {mine === null
-                      ? "Your chat accounts could not be loaded, so no chat can be added now."
+                      ? 'No chat can be added now: see "Your chat accounts" below.'
                       : chats.length > 0
                         ? "Your linked Telegram chats are destinations already."
                         : mine.some((i) => i.provider === "telegram" && i.state === "live")
@@ -525,6 +527,7 @@ export function NotificationSettings({
             disabled={busy}
             onClick={() => {
               setMessage(null);
+              setChatNote(null);
               void reload().then(() => title.current?.focus());
             }}
           >

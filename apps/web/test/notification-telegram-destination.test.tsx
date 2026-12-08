@@ -212,9 +212,7 @@ describe("a linked Telegram chat as an alert destination (api-spec §4.15)", () 
     });
     render(<NotificationSettings api={fail.api} chat={fail.chat} />);
     let form = await addForm();
-    await within(form).findByText(
-      "Your chat accounts could not be loaded, so no chat can be added now.",
-    );
+    await within(form).findByText('No chat can be added now: see "Your chat accounts" below.');
     expect(form.textContent).not.toContain("No linked Telegram account");
     cleanup();
 
@@ -256,5 +254,28 @@ describe("a linked Telegram chat as an alert destination (api-spec §4.15)", () 
     });
     expect(add.disabled).toBe(true);
     expect(form.textContent).toContain("At most 20 destinations.");
+  });
+
+  it("the 'Added' note goes once the draft moves on: remove, discard or save", async () => {
+    const { api, chat } = fake("a");
+    render(<NotificationSettings api={api} chat={chat} />);
+    const added = "Added @ana_tg. Save to keep it.";
+    const add = async () => {
+      const form = await addForm();
+      fireEvent.click(await within(form).findByRole("button", { name: "Add this chat" }));
+      await screen.findByText(added);
+    };
+    await add();
+    fireEvent.click(screen.getByRole("button", { name: "Remove @ana_tg" }));
+    expect(screen.queryByText(added)).toBeNull();
+    await add();
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => {
+      expect(screen.queryByText(added)).toBeNull();
+    });
+    await add();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved.");
+    expect(screen.queryByText(added)).toBeNull();
   });
 });
