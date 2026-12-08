@@ -287,6 +287,8 @@ describe("landing pages: what the page may and may not say", () => {
   });
 
   it("does not present what is still being built as available: no-code connect, client reports", () => {
+    for (const page of pages)
+      expect(text(read(page)), page).not.toMatch(/each client a report|report of the agents/i);
     const t = text(read("index.html"));
     expect(t).toMatch(/being built for launch/i);
     expect(t).toMatch(/at launch/i);
@@ -433,6 +435,49 @@ describe("landing pages: what the page may and may not say", () => {
     expect(about).toContain(one);
     expect(faq).toContain(one);
     expect(read("faq.html").match(/<h2 /g)).toHaveLength(9);
+    // the founder's nine answers, word for word except the six changes listed in PR #932
+    const answers: [string, string][] = [
+      [
+        "What is Levyrail?",
+        "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself and issues a receipt that says whether the work was verified or only reported by the agent.",
+      ],
+      [
+        "Who is it for?",
+        "Teams and agencies that let AI agents act on live systems for themselves or their clients, and need to show what the agents did.",
+      ],
+      [
+        "How is it different from other agent approval tools?",
+        "Most tools stop at “approve before”. Levyrail also verifies after: it reads back the outcome itself and marks each receipt as verified or self-reported, so you are not relying on the agent's own word.",
+      ],
+      [
+        "How does it work?",
+        "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch stops all agents of an organisation at once.",
+      ],
+      [
+        "Where is my data?",
+        "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. WordPress access uses a dedicated Author-only account you can revoke at any time. At launch, you can ask for your account and its data to be deleted.",
+      ],
+      [
+        "How much does it cost?",
+        "Free during launch, with a daily action limit. Paid plans follow after launch.",
+      ],
+      [
+        "Who built Levyrail?",
+        "Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.",
+      ],
+      [
+        "How was it built?",
+        "Levyrail is built by a solo founder running a team of AI coding agents under the same rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before it merges, tested by an independent tester, and the whole system is audited before release. Every design decision is recorded as an architecture decision record.",
+      ],
+      [
+        "Is it hard to build something like this?",
+        "The hard parts are the ones users never see: making approvals impossible to bypass, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester.",
+      ],
+    ];
+    for (const [q, x] of answers) {
+      expect(faq, q).toContain(q);
+      expect(faq, q).toContain(x);
+    }
     for (const q of [
       "Who built Levyrail?",
       "How was it built?",
@@ -471,7 +516,7 @@ describe("landing pages: what the page may and may not say", () => {
     expect(org).toMatchObject({
       name: "Levyrail",
       url: "https://levyrail.com",
-      logo: "https://levyrail.com/logo.svg",
+      logo: "https://levyrail.com/apple-touch-icon.png",
       founder: { "@type": "Person", name: "Duc Do", alternateName: "Đỗ Minh Đức" },
       address: { addressLocality: "Warsaw", addressCountry: "PL" },
     });
