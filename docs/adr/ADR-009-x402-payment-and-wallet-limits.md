@@ -8,6 +8,8 @@
   fixes the names, the tables, the value type and the changes to public shapes, so that code can
   start (hard rule 8). Where the two differ, the spec says what, this ADR says how.
 - Amends: ADR-006 (one more registered type), ADR-007 §2.3 (a typed block on the result report),
+  ADR-007 §2.5 (for `x402.payment` only, a live `failed` report that names a transaction goes
+  `DISPATCHING → UNKNOWN`, §2.5 below; amendment of 8/12/2026, #845 item 2),
   the receipt (one additive block), `docs/api-spec-v1.md` (new routes and three Problem codes;
   public shapes belong to C3)
 - Also amends: `docs/debut/f4-anomaly-kill-switch-spec.md` (one more alert rule,
@@ -167,13 +169,34 @@ leave a hold behind and no caller can end one early (amended 7/12 with the migra
 | The action…                                                   | Event                |
 | ------------------------------------------------------------- | -------------------- |
 | is rejected, cancelled, invalidated or expires before a token | `RELEASED`           |
-| reports `failed`                                              | `RELEASED`           |
+| reports `failed` with no `transaction`                        | `RELEASED`           |
+| reports `failed` with a `transaction`                         | none: stays `HELD`   |
 | reports `succeeded`                                           | `SPENT`              |
 | reports `unknown`, or its token expires with no report        | none: stays `HELD`   |
 | is resolved by a person as succeeded / as failed              | `SPENT` / `RELEASED` |
 
 Unknown is never assumed unpaid (hard rule 5). A held amount keeps counting in its `counted_day`
 only.
+
+**A `failed` report that names a transaction is not a release** (amendment of 8/12/2026, issue #845
+item 2; for `x402.payment` only, every other type keeps ADR-007 §2.5). "Names a transaction" means
+the stored report has a non-null `external_action_id`: the block's `transaction` is required and is
+always copied to it (§2.6), and a report without the block may still carry one. A transaction says
+something was sent on-chain, so the money may have left whatever the agent calls the outcome. Such a
+report is stored as reported, and the execution goes `DISPATCHING → UNKNOWN` (source `report`,
+reason `failed_with_transaction`, a closed code) instead of `FAILED`; the answer to the report shows
+`execution_status: "UNKNOWN"`. The hold stays `HELD` and a person resolves it by the path of
+`unknown` (`POST /v1/actions/{id}/resolution`, api-spec §4.7): `confirmed_not_written` → `RELEASED`;
+`confirmed_executed` → `SPENT`, counting by the rules of §2.6 when the report carried the block
+(`max` within one network, asset and payer, else the approved amount), and the approved amount when
+it did not. Nothing is retried and nothing is released automatically (hard rule 5). The cost hold
+follows api-spec §4.7 for `UNKNOWN`. The receipt shows `report.outcome: "failed"`,
+`report.external_action_id`, `x402.reported` when the block was sent, and `x402.state: "held"` until
+the resolution. A `failed` report with no transaction releases as before.
+
+Follow-ups of this amendment: api-spec §4.3 and §4.14 (C3) and
+`docs/debut/f6-x402-wallet-limit-spec.md` §4 and test 5 say the same in their PRs; the database
+change is C1's.
 
 ### 2.6 The report
 
