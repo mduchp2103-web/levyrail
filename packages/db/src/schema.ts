@@ -3865,3 +3865,135 @@ export const emailChecks = pgTable(
     ),
   ],
 );
+
+export const CHAT_PRESS_OUTCOMES = [
+  "approved",
+  "rejected",
+  "not_pending",
+  "snapshot_mismatch",
+  "action_expired",
+] as const;
+export type ChatPressOutcome = (typeof CHAT_PRESS_OUTCOMES)[number];
+
+/**
+ * One approval message offered to one live chat identity when an action became `PENDING` (f2 §3,
+ * ADR-013 §2.1 and §2.4). Written by `offer_chat_approval()` in the transaction of the proposal,
+ * with the snapshot hash of that moment: a press decides with this hash, never a newer one. The
+ * id is random and is all a button carries. `with_buttons` is what the renderer decided; a press
+ * on a prompt without buttons is refused like an unknown prompt. `used_at` and `outcome`: the
+ * first press that ended it. Deleted with the account, before the identity it refers to.
+ */
+export const approvalPrompts = pgTable(
+  "approval_prompts",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    identityId: uuid("identity_id")
+      .notNull()
+      .references(() => chatIdentities.id),
+    provider: text("provider").notNull(),
+    snapshotHash: text("snapshot_hash").notNull(),
+    withButtons: boolean("with_buttons").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    /** The action's `expires_at` when the prompt was made. */
+    expiresAt: tstz("expires_at").notNull(),
+    usedAt: tstz("used_at"),
+    outcome: text("outcome"),
+  },
+  (t) => [
+    unique("approval_prompts_action_identity_key").on(t.actionId, t.identityId),
+    index("approval_prompts_org_idx").on(t.orgId, t.createdAt),
+    oneOf("approval_prompts", t.provider, "provider", CHAT_PROVIDERS),
+    check("approval_prompts_hash", sql`${t.snapshotHash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "approval_prompts_used",
+      sql`(${t.usedAt} IS NULL AND ${t.outcome} IS NULL) OR (${t.usedAt} IS NOT NULL AND ${t.outcome} IN ('approved', 'rejected', 'not_pending', 'snapshot_mismatch', 'action_expired') AND ${t.withButtons})`,
+    ),
+  ],
+);
+
+export const CHAT_DELIVERY_KINDS = [
+  "approval_pending",
+  "anomaly_alert",
+  "kill_switch_on",
+  "verification_mismatch",
+] as const;
+export type ChatDeliveryKind = (typeof CHAT_DELIVERY_KINDS)[number];
+export const CHAT_DELIVERY_STATUSES = ["pending", "sent", "retry", "failed", "unknown"] as const;
+export type ChatDeliveryStatus = (typeof CHAT_DELIVERY_STATUSES)[number];
+
+/**
+ * One message to one destination for one cause (f2 §5): written in the transaction of its cause,
+ * sent by the worker. `unknown` (a timeout, a cut answer) is never sent again (hard rule 5).
+ * `source_id` is the cause: the prompt for `approval_pending`. The destination is a chat id or
+ * an address: deleted with the account (LEV-010). No tenant grant: the worker's functions and
+ * the dashboard's read function are the only way in.
+ */
+export const chatDeliveries = pgTable(
+  "chat_deliveries",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    kind: text("kind").notNull(),
+    channel: text("channel").notNull(),
+    destination: text("destination").notNull(),
+    sourceId: uuid("source_id").notNull(),
+    promptId: uuid("prompt_id").references(() => approvalPrompts.id),
+    status: text("status").notNull(),
+    attempt: integer("attempt").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    /** Not sent after this (a prompt: the action's expiry; an alert: an hour after it). */
+    expiresAt: tstz("expires_at").notNull(),
+    nextAttemptAt: tstz("next_attempt_at").notNull(),
+    claimedAt: tstz("claimed_at"),
+    /** The provider's id of the sent message (an edit needs it). */
+    providerMessageId: text("provider_message_id"),
+    failureReason: text("failure_reason"),
+    finishedAt: tstz("finished_at"),
+  },
+  (t) => [
+    unique("chat_deliveries_cause_destination_key").on(
+      t.kind,
+      t.sourceId,
+      t.channel,
+      t.destination,
+    ),
+    index("chat_deliveries_due_idx")
+      .on(t.nextAttemptAt)
+      .where(sql`${t.status} IN ('pending', 'retry')`),
+    index("chat_deliveries_org_idx").on(t.orgId, t.createdAt),
+    oneOf("chat_deliveries", t.kind, "kind", CHAT_DELIVERY_KINDS),
+    oneOf("chat_deliveries", t.channel, "channel", NOTIFICATION_CHANNELS),
+    oneOf("chat_deliveries", t.status, "status", CHAT_DELIVERY_STATUSES),
+    check(
+      "chat_deliveries_shape",
+      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND ${t.attempt} BETWEEN 0 AND 5 AND ((${t.kind} = 'approval_pending') = (${t.promptId} IS NOT NULL)) AND (${t.promptId} IS NULL OR ${t.promptId} = ${t.sourceId})`,
+    ),
+  ],
+);
+
+/**
+ * Presses refused because the prompt is not the presser's (f2 §4 step 2): one counter row per
+ * (org, hour), so an outsider in a shared chat cannot make rows grow. No tenant grant.
+ */
+export const chatPressRefusals = pgTable(
+  "chat_press_refusals",
+  {
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    hour: tstz("hour").notNull(),
+    refused: integer("refused").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.hour] }),
+    check("chat_press_refusals_positive", sql`${t.refused} >= 1`),
+  ],
+);
