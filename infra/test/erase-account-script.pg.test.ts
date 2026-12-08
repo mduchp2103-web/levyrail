@@ -304,6 +304,23 @@ cat > /dev/null
         expect(line, secret).not.toContain(secret);
   });
 
+  it("without ?sslmode= a remote host gets sslmode=require, this machine keeps the libpq default", () => {
+    const args = ["--person", id, "--by", "ops:me", "--reason", "why"];
+    const ssl = (u: string) => {
+      const r = call(args, u);
+      expect(r.code, r.err).toBe(0);
+      return /ssl=(.*)\n/.exec(seen())?.[1];
+    };
+    expect(ssl("postgresql://u:pw@db.example.com:5432/app")).toBe("require");
+    expect(ssl("postgresql://u:pw@10.0.0.5/app")).toBe("require");
+    expect(ssl("postgresql://u:pw@localhost/app")).toBe("unset");
+    expect(ssl("postgresql://u:pw@127.0.0.1:5432/app")).toBe("unset");
+    expect(ssl("postgresql://u:pw@[::1]:5432/app")).toBe("unset");
+    // what the URL says always wins, remote or not
+    expect(ssl("postgresql://u:pw@db.example.com/app?sslmode=verify-full")).toBe("verify-full");
+    expect(ssl("postgresql://u:pw@localhost/app?sslmode=disable")).toBe("disable");
+  });
+
   it("passes the address to psql in the environment, never on argv", () => {
     const address = "someone.private@example.test";
     const r = call(["--find-email", address], url);
