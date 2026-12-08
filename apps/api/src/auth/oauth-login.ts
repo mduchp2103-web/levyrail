@@ -154,7 +154,7 @@ export function registerOAuthLoginStart(
       return problemJson("service_unavailable", "try again later");
     }
     if (!hit.allowed) return tooMany(hit, new Date(), HOUR);
-    if (!(await auth.humanCheck.verify(humanToken, ip)))
+    if (!(await auth.humanCheck.verify(humanToken, ip, "oauth_start")))
       return new Response(TURNSTILE_FAILED, {
         status: 400,
         headers: { "Content-Type": PROBLEM_CONTENT_TYPE, "Cache-Control": "no-store" },
