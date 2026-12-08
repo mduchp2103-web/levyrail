@@ -28,7 +28,7 @@ Nếu anh không muốn quản máy, chọn B nhưng **làm bước 6 và chạy
 
 1. **Tạo VPS.** Hetzner Cloud → project mới → Server: vị trí Falkenstein (hoặc Nuremberg), hình ảnh Ubuntu 24.04,
    loại rẻ nhất hiện có dùng CPU x86 chia sẻ (cỡ 2 vCPU, 4 GB), bật IPv4, thêm khoá SSH của anh, **không** bật mật khẩu root.
-   Bật Backups nếu muốn (thêm tiền).
+   Bật Backups (tôi đề xuất bật; thêm khoảng 20% giá; xem cuối file).
 2. **Tên miền.** Ở nơi quản `levyrail.com` thêm bản ghi `A`: `demo` → địa chỉ IPv4 của VPS. (Đừng dùng Cloudflare
    proxy cho bản ghi này: để "DNS only", để Let's Encrypt cấp chứng chỉ trực tiếp.)
 3. **Cài Docker** trên VPS (theo trang chính thức của Docker cho Ubuntu), đặt tường lửa chỉ mở cổng 22, 80, 443 (Hetzner Cloud Firewall trong Dashboard là dễ nhất).
