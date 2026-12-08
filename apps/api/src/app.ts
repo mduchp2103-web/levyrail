@@ -23,6 +23,7 @@ import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { registerConnectorRoutes } from "./routes/connectors.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
+import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerReportRoutes } from "./routes/report.js";
@@ -165,6 +166,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerNotificationSettingsRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
+  // E-mail checks send mail: they exist only with a sender and the dashboard origin (§4.15).
+  if (deps.emailChecks !== undefined) registerEmailCheckRoutes(app, deps, deps.emailChecks);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
   if (deps.session !== undefined)
     registerApiKeyRoutes(app as unknown as Hono, {

@@ -18,6 +18,7 @@ const app = createApp({
     appOrigin: "https://app.example.test",
   },
   chat: { codeKey: new Uint8Array(32) },
+  emailChecks: { emailSender: {} as never, appOrigin: "https://app.example.test" },
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */
@@ -40,6 +41,7 @@ describe("the routes of the app, every dependency wired", () => {
       "GET /v1/session",
       "DELETE /v1/session",
       "POST /v1/chat/links",
+      "POST /v1/notifications/email-checks",
     ])
       expect(routes, route).toContain(route);
   });
@@ -82,6 +84,10 @@ describe("the routes of the app, every dependency wired", () => {
         "POST /v1/chat/identities/{id}/confirm",
         "DELETE /v1/chat/identities/{id}",
       ].map((r): [string, string] => [r, "the route needs a wired dependency"]),
+      // the e-mail check routes (§4.15) exist only with an e-mail sender wired
+      ...["POST /v1/notifications/email-checks", "POST /v1/notifications/email-checks/confirm"].map(
+        (r): [string, string] => [r, "the route needs a wired dependency"],
+      ),
     ]);
     const planned = documented
       .filter((o) => (o.op as { "x-levyrail-status"?: string })["x-levyrail-status"] === "planned")
