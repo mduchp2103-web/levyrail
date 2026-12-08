@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FAQ · Levyrail</title>
+    <meta
+      name="description"
+      content="Nine short answers about Levyrail: what it is, who it is for, how it works, where your data is."
+    />
+    <link rel="canonical" href="https://levyrail.com/faq" />
+    <meta property="og:title" content="FAQ · Levyrail" />
+    <meta
+      property="og:description"
+      content="Nine short answers about Levyrail: what it is, who it is for, how it works, where your data is."
+    />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Frequently asked questions</h1>
+        <p class="lead">
+          Levyrail lets you approve what your AI agents do before they act, and gives you verified
+          proof of what they actually did after.
+        </p>
+        <h2 id="q1">What is Levyrail?</h2>
+        <p>
+          Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing
+          a post, issuing a refund, paying for an API), Levyrail checks it against your rules and,
+          when needed, asks a person to approve. After the action, Levyrail checks the result itself
+          and issues a receipt that says whether the work was verified or only reported by the
+          agent.
+        </p>
+        <h2 id="q2">Who is it for?</h2>
+        <p>
+          Teams and agencies that let AI agents act on live systems for themselves or their clients,
+          and need to show what the agents did.
+        </p>
+        <h2 id="q3">How is it different from other agent approval tools?</h2>
+        <p>
+          Most tools stop at “approve before”. Levyrail also verifies after: it reads back the
+          outcome itself and marks each receipt as verified or self-reported, so you are not relying
+          on the agent's own word.
+        </p>
+        <h2 id="q4">How does it work?</h2>
+        <p>
+          Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail,
+          checked against your policy and spending limits, approved in the dashboard when needed,
+          executed with a short-lived token, then verified. A kill switch stops all agents of an
+          organisation at once.
+        </p>
+        <h2 id="q5">Where is my data?</h2>
+        <p>
+          The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed
+          hashes. WordPress access uses a dedicated Author-only account you can revoke at any time.
+          At launch, you can ask for your account and its data to be deleted.
+        </p>
+        <h2 id="q6">How much does it cost?</h2>
+        <p>Free during launch, with a daily action limit. Paid plans follow after launch.</p>
+        <h2 id="q7">Who built Levyrail?</h2>
+        <p>Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.</p>
+        <h2 id="q8">How was it built?</h2>
+        <p>
+          Levyrail is built by a solo founder running a team of AI coding agents under the same
+          rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before
+          it merges, tested by an independent tester, and the whole system is audited before
+          release. Every design decision is recorded as an architecture decision record.
+        </p>
+        <h2 id="q9">Is it hard to build something like this?</h2>
+        <p>
+          The hard parts are the ones users never see: making approvals impossible to bypass,
+          keeping each customer's data isolated at the database level, handling payments and
+          spending limits safely, and verifying results instead of trusting them. Levyrail has
+          hundreds of tests that try to break these protections, including tests written by an
+          independent tester.
+        </p>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/about">About Levyrail</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
