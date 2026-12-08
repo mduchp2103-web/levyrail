@@ -15,23 +15,23 @@ của demo là **một site WordPress riêng**, rẻ và ổn định, khoảng 
 
 ## Hai cách, và cái tôi đề xuất
 
-| Cách                                                                                      | Giá (xem lại trang giá của nhà cung cấp: các bài so sánh tôi đọc lệch nhau, và giá đã tăng trong 2026) | Ưu                                                                 | Nhược                                                                                                                                                 |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A. VPS nhỏ ở EU (Hetzner Cloud, Falkenstein), WordPress + Caddy bằng Docker** (đề xuất) | khoảng 5–6 EUR/tháng chưa VAT, đã gồm IPv4 (cần kiểm trên trang giá)                                   | Không bị chặn REST từ IP trung tâm dữ liệu; giá không nhảy; có SSH | Anh tự cập nhật hệ điều hành và WordPress (khoảng 15 phút/tháng); chỉ có sao lưu nếu bật (thêm khoảng 20% giá)                                        |
-| B. Gói "managed WordPress" giá rẻ (Hostinger, Raidboxes, v.v.)                            | từ khoảng 3 USD (năm đầu) đến 8–11 EUR/tháng; giá gia hạn thường cao gấp nhiều lần                     | Không phải quản máy                                                | Nhiều nhà cung cấp rẻ có tường lửa chặn hoặc giới hạn gọi REST không qua trình duyệt, nên có thể làm hỏng demo; khó biết trước; gia hạn đắt hơn nhiều |
+| Cách                                                                                      | Giá (xem lại trang giá của nhà cung cấp: các bài so sánh tôi đọc lệch nhau, và giá có thể đã đổi trong 2026) | Ưu                                                                | Nhược                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. VPS nhỏ ở EU (Hetzner Cloud, Falkenstein), WordPress + Caddy bằng Docker** (đề xuất) | khoảng 5–6 EUR/tháng chưa VAT, đã gồm IPv4 (cần kiểm trên trang giá)                                         | Không có tường lửa của host chen vào REST; giá không nhảy; có SSH | Anh tự cập nhật hệ điều hành và WordPress (khoảng 15 phút/tháng); chỉ có sao lưu nếu bật (thêm khoảng 20% giá)                                        |
+| B. Gói "managed WordPress" giá rẻ (Hostinger, Raidboxes, v.v.)                            | từ khoảng 3 USD (năm đầu) đến 8–11 EUR/tháng; giá gia hạn thường cao gấp nhiều lần                           | Không phải quản máy                                               | Nhiều nhà cung cấp rẻ có tường lửa chặn hoặc giới hạn gọi REST không qua trình duyệt, nên có thể làm hỏng demo; khó biết trước; gia hạn đắt hơn nhiều |
 
 Lý do đề xuất A: demo này sống bằng việc worker/verifier **đọc và ghi qua REST từ Render**. Một tường lửa của host
-rẻ chặn nhầm là cách làm demo hỏng đúng lúc quay video, và không có cách sửa. Trên VPS anh kiểm soát hết.
-Nếu anh không muốn quản máy, chọn B nhưng **kiểm bước 6 trước khi trả tiền cả năm** (nhiều nơi cho hoàn tiền 30 ngày).
+rẻ chặn nhầm là cách làm demo hỏng đúng lúc quay video, và khó sửa vì phải nhờ hỗ trợ của host. Trên VPS anh kiểm soát hết.
+Nếu anh không muốn quản máy, chọn B nhưng **làm bước 6 và chạy seed (bước 7) trước khi trả tiền cả năm** (nhiều nơi cho hoàn tiền 30 ngày).
 
 ## Các bước (cách A, khoảng 45 phút, FOUNDER)
 
 1. **Tạo VPS.** Hetzner Cloud → project mới → Server: vị trí Falkenstein (hoặc Nuremberg), hình ảnh Ubuntu 24.04,
-   loại nhỏ nhất dùng CPU chia sẻ (2 vCPU, 4 GB), bật IPv4, thêm khoá SSH của anh, **không** bật mật khẩu root.
+   loại rẻ nhất hiện có dùng CPU x86 chia sẻ (cỡ 2 vCPU, 4 GB), bật IPv4, thêm khoá SSH của anh, **không** bật mật khẩu root.
    Bật Backups nếu muốn (thêm tiền).
 2. **Tên miền.** Ở nơi quản `levyrail.com` thêm bản ghi `A`: `demo` → địa chỉ IPv4 của VPS. (Đừng dùng Cloudflare
    proxy cho bản ghi này: để "DNS only", để Let's Encrypt cấp chứng chỉ trực tiếp.)
-3. **Cài Docker** trên VPS (theo trang chính thức của Docker cho Ubuntu), bật tường lửa chỉ mở cổng 22, 80, 443.
+3. **Cài Docker** trên VPS (theo trang chính thức của Docker cho Ubuntu), đặt tường lửa chỉ mở cổng 22, 80, 443 (Hetzner Cloud Firewall trong Dashboard là dễ nhất).
 4. **Dựng WordPress.** Tạo thư mục `/opt/demo` với hai file dưới, rồi `docker compose up -d`. Caddy tự xin chứng chỉ
    Let's Encrypt cho `demo.levyrail.com`. Thay `<MẬT-KHẨU-DB>` và `<MẬT-KHẨU-ROOT-DB>` bằng chuỗi ngẫu nhiên
    (`openssl rand -hex 24`), cất vào trình quản lý mật khẩu, **không** gửi cho tôi.
@@ -60,7 +60,6 @@ Nếu anh không muốn quản máy, chọn B nhưng **kiểm bước 6 trước
          WORDPRESS_DB_PASSWORD: <MẬT-KHẨU-DB>
          WORDPRESS_CONFIG_EXTRA: |
            define('FORCE_SSL_ADMIN', true);
-           $_SERVER['HTTPS'] = 'on';
            define('DISALLOW_FILE_EDIT', true);
            define('WP_AUTO_UPDATE_CORE', 'minor');
        volumes: [wp:/var/www/html]
@@ -74,22 +73,28 @@ Nếu anh không muốn quản máy, chọn B nhưng **kiểm bước 6 trước
 
    `Caddyfile`:
 
-   ```
+   ```caddyfile
    demo.levyrail.com {
+       respond /xmlrpc.php 403
        reverse_proxy wordpress:80
    }
    ```
 
+   (Dòng `respond /xmlrpc.php 403` tắt XML-RPC. Caddy báo cho WordPress biết kết nối là HTTPS qua header
+   `X-Forwarded-Proto`, và ảnh WordPress chính thức đọc header đó.)
+
 5. **Cài WordPress.** Mở `https://demo.levyrail.com`, chạy trình cài đặt (tên site "Levyrail demo", user quản trị
-   riêng, mật khẩu mạnh). Rồi trong wp-admin:
-   - Settings → Permalinks → "Post name". Settings → Discussion → tắt bình luận. Appearance → chọn Twenty Twenty-Five.
-   - Users → Add New → `levyrail-bot`, vai trò **Author**. Mở user đó → _Application Passwords_ → tên `levyrail`
-     → Add → **chép mật khẩu hiện ra một lần** (cất trong trình quản lý mật khẩu).
-   - Tắt XML-RPC bằng plugin nhỏ (ví dụ "Disable XML-RPC") hoặc bằng quy tắc trên Caddy.
-6. **Kiểm từ Render** (việc này tôi làm được khi anh báo đã xong bước 5, không cần mật khẩu): tôi gọi
-   `https://demo.levyrail.com/wp-json/` từ bên trong hạ tầng Render (job một lần
-   `tsx infra/checks/outbound.ts https://demo.levyrail.com/wp-json/`, như `docs/lev-005/runbook-staging.md` mục 4)
-   và kiểm bài công khai có lớp `postid-<n>`. Nếu đạt thì mới đặt Application Password vào Render.
+   riêng, mật khẩu mạnh). Rồi trong wp-admin: Settings → Permalinks → "Post name"; Settings → Discussion → tắt bình
+   luận; Appearance → chọn Twenty Twenty-Five; **Posts → Add New → viết một bài thử và bấm Publish** (bước 6 cần
+   một bài đã đăng). Sau đó làm bước 1–2 của mục "C1 — site WordPress demo cho worker" trong
+   `docs/runbook/founder-2026-12-07.md` (user `levyrail-bot`, vai trò Author, Application Password; nếu không thấy
+   mục Application Passwords thì dừng và ghi lên #278).
+6. **Kiểm từ Render** (tôi làm khi anh báo xong bước 5; không cần mật khẩu): chạy một lần
+   `tsx infra/checks/outbound.ts https://demo.levyrail.com/wp-json/` trên Render (như
+   `docs/lev-005/runbook-staging.md` mục 4) và đọc bài thử công khai tìm lớp `postid-<n>`. **Lưu ý:** lệnh kiểm
+   chỉ chứng minh TLS hợp lệ; nó báo "đạt" cả khi site trả 403. Tôi chỉ coi là đạt khi trạng thái là **200**. Lần
+   gọi có xác thực (đọc bài nháp bằng Application Password) chỉ xảy ra ở lần chạy seed đầu của bước 7; nếu lần đó
+   báo lỗi 401/403 thì nghĩa là tường lửa hoặc mật khẩu, và tôi báo trên #278.
 7. **Đặt vào Render và tạo bài nháp:** làm đúng mục "C1 — site WordPress demo cho worker" của
    `docs/runbook/founder-2026-12-07.md` (bước 3: bài nháp thuộc `levyrail-bot`; bước 4: ba biến
    `LEVYRAIL_CRED_WP_EUROVN_BLOG`, `LEVYRAIL_DEMO_BLOG_URL`, `LEVYRAIL_DEMO_BLOG_DRAFTS`, điền cả ba trong một lần).
@@ -98,10 +103,14 @@ Nếu anh không muốn quản máy, chọn B nhưng **kiểm bước 6 trước
 
 ## Hằng tháng (khoảng 15 phút)
 
-`apt update && apt upgrade`, `docker compose pull && docker compose up -d`, mở wp-admin xem có cập nhật plugin/giao
+Đăng nhập SSH, `sudo apt update && sudo apt upgrade`, rồi `cd /opt/demo && sudo docker compose pull && sudo docker compose up -d`, mở wp-admin xem có cập nhật plugin/giao
 diện (nên giữ **không** cài plugin nào ngoài cái tắt XML-RPC). Gia hạn tên miền. Không dùng site này cho nội dung thật.
 
 ## Chưa chắc / cần Đức quyết
 
-- Hai cách A/B và có bật Backups không (site chỉ là demo, nội dung dựng lại được: tôi nghiêng về **không** bật).
-- Tôi **chưa** chạy thử file compose ở trên trên máy thật; lần đầu chạy nếu có lỗi, dán dòng lỗi đầu tiên lên #278.
+- Hai cách A/B.
+- **Lệch spec cần Đức duyệt:** `docs/lev-005/spec.md` §2 đòi "giới hạn đăng nhập admin" và "sao lưu bởi host". Tôi đề
+  xuất **bật Hetzner Backups** (đúng spec, thêm khoảng 20% giá). Giới hạn đăng nhập: bản này **chưa có** (cần
+  plugin, mà tôi muốn giữ site không plugin); thay bằng mật khẩu admin dài ngẫu nhiên và không chia sẻ. Nếu anh
+  muốn đúng spec, tôi thêm một plugin giới hạn đăng nhập vào bước 5.
+- Tôi **chưa** chạy thử file compose ở trên trên máy thật. Nếu lần đầu có lỗi, dán dòng lỗi đầu tiên lên #278.
