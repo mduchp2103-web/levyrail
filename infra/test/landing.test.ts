@@ -95,6 +95,10 @@ describe("landing pages: structure", () => {
         expect(forms, page).toEqual([
           '<form class="form" method="post" action="/api/early-access">',
         ]);
+      } else if (page === "index.html") {
+        // structured data only (founder, #278 7516092610): a data block, never run
+        expect(scripts, page).toEqual(['<script type="application/ld+json">']);
+        expect(forms, page).toEqual([]);
       } else {
         expect(scripts, page).toEqual([]);
         expect(forms, page).toEqual([]);
@@ -417,8 +421,70 @@ describe("landing pages: what the page may and may not say", () => {
     );
     expect(t).not.toMatch(/encrypt/i);
     expect(t).not.toMatch(/backup/i);
-    for (const page of pages.filter((p) => p !== "security.html"))
+    for (const page of pages.filter((p) => !["security.html", "faq.html"].includes(p)))
       expect(text(read(page)), page).not.toMatch(/Frankfurt|Author-only|keyed hash/);
+  });
+
+  it("About and FAQ carry the founder's text (#278 7516092610), with only the confirmed facts", () => {
+    const faq = text(read("faq.html"));
+    const about = text(read("about.html"));
+    const one =
+      "Levyrail lets you approve what your AI agents do before they act, and gives you verified proof of what they actually did after.";
+    expect(about).toContain(one);
+    expect(faq).toContain(one);
+    expect(read("faq.html").match(/<h2 /g)).toHaveLength(9);
+    for (const q of [
+      "Who built Levyrail?",
+      "How was it built?",
+      "Is it hard to build something like this?",
+    ]) {
+      expect(about).toContain(q);
+      expect(faq).toContain(q);
+    }
+    expect(about).toContain(
+      "Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.",
+    );
+    expect(faq).toContain(
+      "Free during launch, with a daily action limit. Paid plans follow after launch.",
+    );
+    // what C2 ruled out (7503387485) and channels not running yet (integrations: coming soon)
+    for (const t of [faq, about]) {
+      expect(t).not.toMatch(
+        /write-capable|read-only access|Telegram|Slack|never leave|within the EU/i,
+      );
+      expect(t).not.toMatch(
+        /(?<!At launch, )you can ask for your account and its data to be deleted/,
+      );
+    }
+    expect(faq).toContain(
+      "WordPress access uses a dedicated Author-only account you can revoke at any time.",
+    );
+  });
+
+  it("the home page describes Levyrail and its founder as structured data, and nothing else runs", () => {
+    const block =
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(read("index.html"))?.[1] ??
+      "";
+    const ld = JSON.parse(block) as { "@graph": Record<string, unknown>[] };
+    const org = ld["@graph"].find((n) => n["@type"] === "Organization");
+    const app = ld["@graph"].find((n) => n["@type"] === "SoftwareApplication");
+    expect(org).toMatchObject({
+      name: "Levyrail",
+      url: "https://levyrail.com",
+      logo: "https://levyrail.com/logo.svg",
+      founder: { "@type": "Person", name: "Duc Do", alternateName: "Đỗ Minh Đức" },
+      address: { addressLocality: "Warsaw", addressCountry: "PL" },
+    });
+    expect(org).not.toHaveProperty("sameAs"); // no LinkedIn until Đức sends it
+    expect(app).toMatchObject({ name: "Levyrail", url: "https://levyrail.com" });
+    expect(app).not.toHaveProperty("offers");
+    for (const page of ["about", "faq"]) {
+      expect(read("sitemap.xml")).toContain(`<loc>https://levyrail.com/${page}</loc>`);
+      expect(part(read("index.html"), "nav").concat(part(read("index.html"), "footer"))).toContain(
+        `href="/${page}"`,
+      );
+    }
+    expect(readdirSync(dir)).not.toContain("llms.txt");
   });
 
   it("the footer of every page reaches security, privacy, terms, status and contact", () => {
