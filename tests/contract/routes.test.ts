@@ -25,6 +25,7 @@ const app = createApp({
       github: { clientId: "h", clientSecret: "h" },
     },
   },
+  telegram: { webhookSecret: "w".repeat(32) },
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */
@@ -38,6 +39,11 @@ const documented = operations(doc, { legacy: false });
 const key = (o: { method: string; path: string }) => `${o.method} ${o.path}`;
 /** Probes of the deployment, not the public contract. */
 const PROBES = new Set(["GET /ready"]);
+/**
+ * Called by a provider or a test harness, not by a customer (F2 spec §7, §8 item 7; agreed with C4,
+ * #278 7512575289): under `/internal/`, never in the public document or the SDKs.
+ */
+const internal = (r: string) => r.split(" ")[1]?.startsWith("/internal/") === true;
 
 describe("the routes of the app, every dependency wired", () => {
   it("include the routes that exist only behind an optional dependency", () => {
@@ -49,14 +55,21 @@ describe("the routes of the app, every dependency wired", () => {
       "POST /v1/chat/links",
       "POST /v1/notifications/email-checks",
       "POST /v1/auth/oauth/{provider}/start",
+      "POST /internal/chat/telegram",
     ])
       expect(routes, route).toContain(route);
   });
 
   it("are all in the OpenAPI document (a route that is not documented is not a contract)", () => {
     const inDoc = new Set(documented.map(key));
-    const missing = [...routes].filter((r) => !PROBES.has(r) && !inDoc.has(r)).sort();
+    const missing = [...routes]
+      .filter((r) => !PROBES.has(r) && !internal(r) && !inDoc.has(r))
+      .sort();
     expect(missing).toEqual([]);
+  });
+
+  it("never put an internal path in the document", () => {
+    expect(documented.map(key).filter(internal)).toEqual([]);
   });
 
   it("include every operation the document says is implemented", () => {
