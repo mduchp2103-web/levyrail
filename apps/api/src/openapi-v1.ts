@@ -803,7 +803,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/report",
     id: "getMonthlyReport",
-    status: "planned",
+    status: "implemented",
     summary:
       "The counts, the cost per currency and the rows of one calendar month, counted by the database in one snapshot (spec §4.9)",
     credential: "session",

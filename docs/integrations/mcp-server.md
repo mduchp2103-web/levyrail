@@ -1,7 +1,7 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through three tools today (a fourth, `report_result`, is planned below). It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through four tools. It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -17,15 +17,15 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
   as input, and every tool refuses extra input fields.
 - **Not here, on purpose:** approving or denying (a person does that), the execution token as a
-  separate step, the kill switch, policy and usage (the result report arrives as one tool, `report_result`,
-  **planned**, below). An agent that can propose and read must not be
+  separate step (the tool `report_result` asks for it and uses it inside one call), the kill switch,
+  policy and usage. An agent that can propose and read must not be
   able to approve itself. They are in the SDK and the API; the MCP server does not claim to cover
   them. Resources, prompts and other MCP features are not offered.
 
 ## The HTTP entry (remote MCP, header version)
 
 For a no-code user the agent is given a **URL and a header** instead of an install
-(`docs/debut/install-spec.md` §3.0). The same three tools, over the MCP "streamable HTTP"
+(`docs/debut/install-spec.md` §3.0). The same four tools, over the MCP "streamable HTTP"
 transport, **stateless**: a `POST` carries one JSON-RPC message and the answer is one JSON reply.
 
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
@@ -57,7 +57,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same three tools and none that approves; one run of
+no `Authorization` is `401`; `tools/list` returns the same four tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
 ### Rate limits of the HTTP entry (#844)
@@ -120,7 +120,7 @@ entries on the left are ignored, and with hops `0` the header is ignored altoget
 with no usable address is limited by its key only; the least recently used entry is the one dropped;
 bad configuration is refused.
 
-## The three tools
+## The tools
 
 | Tool             | Calls                          | Input                                                                                                                               | Result                                                                   |
 | ---------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -140,14 +140,14 @@ Rules for the results:
    result; the server adds no instruction derived from them.
 4. **Size:** a result is the API reply, which the SDK already refuses above 1 MiB.
 
-## The fourth tool: `report_result` (`planned`; founder 7/12 12:42, install-spec §7.5)
+## The fourth tool: `report_result` (founder 7/12 12:42, install-spec §7.5)
 
-Today the three tools stop at an authorized action: the agent proposes, a person approves (or the
+The first three tools stop at an authorized action: the agent proposes, a person approves (or the
 policy allows), and the agent does the work with nothing to record it. For the no-code path to end in a
-real receipt, a fourth tool reports the result. It is **planned**: no code exists, `tools/list` still
-returns three tools, and `packages/mcp-server/tools.json` and the function-calling definitions change in
-the same PR as the code (their drift test is the guard). When it ships, the words "three tools" on this
-page become "four", and install-spec §7.5 is closed by that PR.
+real receipt, a fourth tool reports the result. It is built: `tools/list` returns four tools, and the
+function-calling definitions (`sdks/python/src/levyrail/tools.json`, run by `levyrail.tools`) carry the
+same tool (their drift test is the guard). `cost` items take no `usage` field: a report that needs it
+uses the SDK.
 
 | Tool            | Calls                                                                                     | Input                                                                                                                                                                                           | Result                                                                                         |
 | --------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -199,17 +199,19 @@ Rules:
    **not** accepted: an `x402.payment` action cannot report its payment through this tool. Every input
    refuses extra fields.
 
-Tests that define done (in process, SDK mock API, real MCP client): `tools/list` returns the four tools
+Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and
+`sdks/python/tests/test_report_result.py`): `tools/list` returns the four tools
 with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
 returns `execution_status` `SUCCEEDED`; the same call twice returns the same reply, and the mock
 **issued one token and stored one report** (the second pair of requests were replays); the same call
 with another `outcome` or `cost` is the API's `idempotency_key_mismatch`; an expired token gives
 `late: true` in the result; the token appears in no result, error or stderr line, on a success, a
-refusal and a network failure; a kill switch, an unauthorized action, a managed action, another tenant's
-id, `token_already_issued` and `result_already_reported` each return the API's error, and the mock saw
-no report; a `cost` with a JSON number or an `x402` block is refused before any request; an unknown
-outcome names the failed step; a mutation test per rule (the token in an error text, a random
-idempotency key per call, the token passed back to the agent) goes red.
+refusal and a network failure; an unauthorized action, a blocked budget gate (the mock has no kill switch: its
+`budget_blocked` stands for the API's gates), another tenant's id, `token_already_issued` and
+`result_already_reported` each return the API's error, and the mock saw no report (a managed action
+is the API's own test: the mock does not model the mode); a `cost` with a JSON number or an `x402` block is refused before any request; an unknown
+outcome names the failed step; each of three mutations (the token left in an error text, a random
+idempotency key per call, the token passed back to the agent) turns a test red, tried once by hand.
 
 **Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no
 `start_action`. A tool that asked for the token **before** the work would make the API's gates bite
@@ -235,7 +237,7 @@ key, the request body or the URL's credentials.
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the three tools, each with an input schema that refuses extra
+1. `tools/list` returns exactly the four tools, each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with

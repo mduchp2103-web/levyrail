@@ -27,6 +27,7 @@ import {
   type Db,
   actionSnapshots,
   actions,
+  beginDispatch,
   beginDispatchWithRead,
   claimJobs,
   cmsSites,
@@ -114,6 +115,8 @@ interface Target {
   readonly type: string;
   /** Null when the action has no snapshot row: the database checks then decide, as before. */
   readonly snapshot: AnySnapshot | null;
+  /** The org's content was erased (ADR-010 §2.4 point 1): nothing is read from or sent outside. */
+  readonly erased: boolean;
 }
 
 async function target(deps: Pick<WorkerDeps, "db">, job: ClaimedJob): Promise<Target | null> {
@@ -126,6 +129,7 @@ async function target(deps: Pick<WorkerDeps, "db">, job: ClaimedJob): Promise<Ta
         baseUrl: cmsSites.baseUrl,
         credentialRef: cmsSites.credentialRef,
         snapshot: actionSnapshots.content,
+        erased: sql<boolean>`exists (select 1 from org_content_erasures e where e.org_id = ${actions.orgId})`,
       })
       .from(actions)
       .innerJoin(cmsSites, eq(cmsSites.id, actions.siteId))
@@ -141,6 +145,7 @@ async function target(deps: Pick<WorkerDeps, "db">, job: ClaimedJob): Promise<Ta
         postId: r.postId,
         type: r.type,
         snapshot: (r.snapshot as AnySnapshot | null) ?? null,
+        erased: r.erased,
       };
 }
 
@@ -235,6 +240,10 @@ async function claimIsLive(deps: WorkerDeps, job: ClaimedJob): Promise<boolean> 
   }
 }
 
+const NO_READ: CmsReader = {
+  readPost: () => Promise.reject(new Error("erased content: the draft is not read")),
+};
+
 /** D1 read → T1 attempt (committed) → claim re-check → D3 one write → T2 outcome. */
 export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<DispatchRun> {
   const t = await target(deps, job);
@@ -242,6 +251,14 @@ export async function runDispatch(deps: WorkerDeps, job: ClaimedJob): Promise<Di
   // No adapter that can execute this type: nothing is read, recorded or sent.
   const adapter = managedAdapter(deps, t.type);
   if (adapter?.execute === undefined) return "skipped";
+  if (t.erased) {
+    // The dispatch check stops at the marker before it would read the draft: the reader given
+    // here is never called.
+    const stopped = await withOrg(deps.db, job.orgId, (tx) =>
+      beginDispatch(tx, NO_READ, job, deps.now()),
+    );
+    return stopped.outcome === "dispatch" ? "skipped" : stopped.outcome;
+  }
   let draft: CmsPost;
   try {
     draft = await deps.reader.readPost(t.site, t.postId);
@@ -319,7 +336,7 @@ export async function runReconcile(
   // The adapter's read-back; `detail` is the post as the CMS returned it. No writer is passed.
   // Without a snapshot nothing is read: recordReconcile ends the job as before.
   let read: CmsPost | null = null;
-  if (t.snapshot !== null) {
+  if (t.snapshot !== null && !t.erased) {
     try {
       const seen = await adapter.observe_result(
         context({ reader: deps.reader }, job, t, t.snapshot),
