@@ -98,7 +98,7 @@ export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: 
             setMonth(e.target.value);
           }}
         >
-          {months.map((m) => (
+          {(months.includes(month) ? months : [...months, month]).map((m) => (
             <option key={m} value={m}>
               {m}
             </option>

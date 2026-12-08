@@ -128,7 +128,14 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
     <button
       type="button"
       disabled={busy}
-      onClick={() => void reload().then(() => title.current?.focus())}
+      onClick={(e) => {
+        const button = e.currentTarget;
+        // Only move the focus if it was lost (the button went away or got disabled and blurred).
+        void reload().then(() => {
+          if (!button.isConnected || document.activeElement === document.body)
+            title.current?.focus();
+        });
+      }}
     >
       Refresh the list
     </button>

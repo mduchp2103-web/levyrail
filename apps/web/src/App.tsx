@@ -311,7 +311,9 @@ export function App({ client, humanCheck }: AppProps) {
   return (
     <>
       <header>
-        <Link to="/">Levyrail</Link>
+        <Link to="/" current={false}>
+          Levyrail
+        </Link>
         <nav>
           <Link to="/start">Get started</Link>{" "}
           {mcpEndpoint(import.meta.env.VITE_MCP_URL as string | undefined) !== null && (
