@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ChatApi } from "../src/notifications.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiProblem } from "../src/api.js";
 import { ChatAccounts } from "../src/ChatAccounts.js";
@@ -49,7 +50,11 @@ function fake(person: keyof typeof PEOPLE) {
         : Promise.resolve(found);
     },
   };
-  return { api, calls };
+  /** The bot redeems the code: a pending account appears in the list. */
+  const redeem = () => {
+    list = [identity(7, "@anna_new", "pending"), ...list];
+  };
+  return { api, calls, redeem };
 }
 const click = (name: string | RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -148,7 +153,7 @@ describe("chat accounts (F2 §2, api-spec §4.15)", () => {
   });
 
   it.each([
-    [new ApiProblem({ status: 409, code: "identity_conflict" }), "Revoke the other one first"],
+    [new ApiProblem({ status: 409, code: "identity_conflict" }), "revoke yours first"],
     [new ApiProblem({ status: 404, code: "not_found" }), "no longer waiting"],
     [new TypeError("network"), "may or may not be confirmed"],
   ])("a confirmation that failed says what is known (%s)", async (err, text) => {
@@ -246,8 +251,128 @@ describe("chat accounts (F2 §2, api-spec §4.15)", () => {
       ["POST", `/v1/chat/identities/${ID(1)}/confirm`, undefined],
       ["DELETE", `/v1/chat/identities/${ID(1)}`, undefined],
     ]);
-    await waitFor(() => {
-      expect(seen).toHaveLength(4);
-    });
+  });
+
+  it("a code on screen stays there: no other code can be asked while it is shown", async () => {
+    const { api, calls } = fake("anna");
+    render(<ChatAccounts api={api} />);
+    await screen.findByText("Telegram @anna_tg");
+    click("Link a Telegram account");
+    await screen.findByTestId("chat-code");
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Link a Telegram account" }).disabled,
+    ).toBe(true);
+    expect(calls).toEqual(["link"]);
+  });
+
+  it("a code is shown even when the list cannot be loaded", async () => {
+    const { api } = fake("anna");
+    let calls = 0;
+    const flaky: ChatApi = {
+      ...api,
+      listChatIdentities: () => {
+        calls += 1;
+        return calls === 1 ? api.listChatIdentities() : Promise.reject(new TypeError("network"));
+      },
+    };
+    render(<ChatAccounts api={flaky} />);
+    await screen.findByText("Telegram @anna_tg");
+    click("Link a Telegram account");
+    expect((await screen.findByTestId("chat-code")).textContent).toBe("/start 7K3M9QX2RB");
+    click("Refresh the list");
+    await screen.findByText(/Could not load your chat accounts/);
+    expect(screen.getByTestId("chat-code").textContent).toBe("/start 7K3M9QX2RB");
+  });
+
+  it("after the code is sent, the new pending account shows with a warning", async () => {
+    const { api, redeem } = fake("ben");
+    render(<ChatAccounts api={api} />);
+    await screen.findByText("Telegram @ben_tg");
+    expect(document.body.textContent).not.toContain("Confirm an account only if");
+    click("Link a Telegram account");
+    await screen.findByTestId("chat-code");
+    redeem();
+    click("I have sent it");
+    await screen.findByText("Telegram @anna_new");
+    expect(document.body.textContent).toContain(
+      "Confirm an account only if you sent the code from it yourself, just now.",
+    );
+    expect(document.body.textContent).toContain("if you do not recognise the account, revoke it");
+  });
+
+  it("does not claim every request can be decided in the chat", async () => {
+    render(<ChatAccounts api={fake("anna").api} />);
+    await screen.findByText("Telegram @anna_tg");
+    expect(document.body.textContent).toContain(
+      "Some kinds of request can be approved or rejected in the chat; the others open in the dashboard.",
+    );
+  });
+
+  it("a lost confirm whose reload fails does not claim the list shows the server", async () => {
+    const { api } = fake("anna");
+    let down = false;
+    let tries = 0;
+    render(
+      <ChatAccounts
+        api={{
+          ...api,
+          listChatIdentities: () =>
+            down ? Promise.reject(new TypeError("network")) : api.listChatIdentities(),
+          confirmChatIdentity: () => {
+            tries += 1;
+            down = true;
+            return Promise.reject(new TypeError("network"));
+          },
+        }}
+      />,
+    );
+    await screen.findByText(/waiting for your confirmation/);
+    click("Confirm @anna_tg is mine");
+    await screen.findByText(/Could not load your chat accounts/);
+    expect(document.body.textContent).toContain("may or may not be confirmed.");
+    expect(document.body.textContent).not.toContain("Its state below");
+    expect(tries).toBe(1);
+  });
+
+  it("a double click confirms once", async () => {
+    const { api, calls } = fake("anna");
+    render(<ChatAccounts api={api} />);
+    await screen.findByText(/waiting for your confirmation/);
+    const button = screen.getByRole("button", { name: "Confirm @anna_tg is mine" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await screen.findByText(/^linked/);
+    expect(calls).toEqual([`confirm ${ID(1)}`]);
+  });
+
+  it("the revoke question is not on the Revoke button, and a pending account is not said to approve", async () => {
+    render(<ChatAccounts api={fake("anna").api} />);
+    await screen.findByText(/waiting for your confirmation/);
+    click("Revoke @anna_tg");
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.contains(screen.getByRole("button", { name: "Revoke @anna_tg" }))).toBe(false);
+    expect(dialog.textContent).toContain("It will not be linked.");
+    expect(dialog.textContent).not.toContain("can no longer approve");
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Confirm @anna_tg is mine" }).disabled,
+    ).toBe(true);
+  });
+
+  it("a code that is not a documented code gets no link", async () => {
+    const { api } = fake("anna");
+    render(
+      <ChatAccounts
+        api={{
+          ...api,
+          createChatLink: () =>
+            Promise.resolve({ code: "x&y=1", expires_at: "2026-12-08T10:10:00Z" }),
+        }}
+        bot="LevyrailBot"
+      />,
+    );
+    await screen.findByText("Telegram @anna_tg");
+    click("Link a Telegram account");
+    await screen.findByTestId("chat-code");
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

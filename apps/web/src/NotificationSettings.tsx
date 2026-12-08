@@ -228,7 +228,7 @@ export function NotificationSettings({
         <>
           <form id="notification-settings" noValidate onSubmit={(e) => void save(e)}>
             {/* Nothing is edited while a save is on its way: its answer replaces the page. */}
-            <fieldset disabled={busy} aria-labelledby="notifications-title">
+            <fieldset disabled={busy} aria-label="Notification settings">
               <h2>Approval requests in chat</h2>
               <label>
                 <input

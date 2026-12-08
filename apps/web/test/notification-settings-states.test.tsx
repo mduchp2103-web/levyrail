@@ -120,7 +120,7 @@ describe("notification settings: states and limits", () => {
   it("the settings group has a name", async () => {
     render(<NotificationSettings api={api(ORG_A)} />);
     await loaded();
-    expect(screen.getByRole("group", { name: "Notifications" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Notification settings" })).toBeTruthy();
   });
 
   it("a refused save also names an invalid address as a cause", async () => {
@@ -137,14 +137,24 @@ describe("notification settings: states and limits", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("be a valid address");
   });
 
-  it("shows the caller's chat accounts under the settings, of the right org only", async () => {
+  it("shows the chat accounts it is given under the settings, and nothing of another org", async () => {
     render(<NotificationSettings api={api(ORG_A)} chat={chat} />);
     await screen.findByText("Telegram @anna_tg");
     expect(screen.getByText("E-mail ops@a.example")).toBeTruthy();
     cleanup();
+    const chatB: ChatApi = {
+      ...chat,
+      listChatIdentities: () => Promise.resolve({ identities: [] }),
+    };
+    render(<NotificationSettings api={api(ORG_B)} chat={chatB} />);
+    await screen.findByText("No chat accounts linked.");
+    expect(document.body.textContent).not.toContain("ops@a.example");
+    expect(document.body.textContent).not.toContain("@anna_tg");
+  });
+
+  it("without chat accounts given, the section is not shown", async () => {
     render(<NotificationSettings api={api(ORG_B)} />);
     await loaded();
     expect(screen.queryByText("Your chat accounts")).toBeNull();
-    expect(document.body.textContent).not.toContain("ops@a.example");
   });
 });

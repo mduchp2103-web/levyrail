@@ -369,6 +369,8 @@ function route(
       <NotificationSettings
         api={api}
         chat={api}
+        // Optional, public: the Levyrail bot's Telegram username (no "@"), set at build time; a
+        // value that is not a Telegram username is not used.
         bot={import.meta.env.VITE_TELEGRAM_BOT as string | undefined}
       />
     );
