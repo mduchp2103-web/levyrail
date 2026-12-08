@@ -6,13 +6,13 @@
     <title>Security · Levyrail</title>
     <meta
       name="description"
-      content="Where Levyrail runs, how it keeps your keys, and how to report a weakness."
+      content="Where Levyrail runs, how it keeps your API keys, and how to report a weakness."
     />
     <link rel="canonical" href="https://levyrail.com/security" />
     <meta property="og:title" content="Security · Levyrail" />
     <meta
       property="og:description"
-      content="Where Levyrail runs, how it keeps your keys, and how to report a weakness."
+      content="Where Levyrail runs, how it keeps your API keys, and how to report a weakness."
     />
     <meta property="og:image" content="https://levyrail.com/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -35,10 +35,7 @@
     <main id="main" class="page">
       <div class="wrap">
         <h1>Security</h1>
-        <p class="lead">
-          What we can say today, before launch. Each line below is true of the service as it is
-          built now; we will not add one until it is.
-        </p>
+        <p class="lead">What we can say today, before launch.</p>
         <h2 id="where">Where it runs</h2>
         <p>
           Our API, worker and database run in Frankfurt, Germany. Some services we use, such as
@@ -47,22 +44,22 @@
         </p>
         <h2 id="keys">Your API keys</h2>
         <p>
-          We do not store your API keys. We keep only the first characters, so you can tell keys
-          apart, and a keyed hash to check a key when it is used. A key is shown to you once, when
-          you create it; you can revoke it at any time.
+          We do not store your Levyrail API keys. We keep only the first characters, so you can tell
+          keys apart, and a keyed hash to check a key when it is used. A key is shown to you once,
+          when you create it; you can revoke it at any time.
         </p>
         <h2 id="wordpress">Access to your WordPress site</h2>
         <p>WordPress access uses a dedicated Author-only account you can revoke at any time.</p>
         <h2 id="deletion">Deleting your data</h2>
         <p>
           At launch: on request by email, we delete your account and its data. Write to
-          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a> from the address on the account.
+          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>.
         </p>
         <h2 id="report">Report a weakness</h2>
         <p>
           If you find a security problem, tell us at
           <a href="mailto:dev@levyrail.com">dev@levyrail.com</a> before you tell anyone else. A
-          person reads it, and we will reply.
+          person reads it.
         </p>
         <div class="actions">
           <a class="btn btn-p" href="/early-access">Get early access</a>

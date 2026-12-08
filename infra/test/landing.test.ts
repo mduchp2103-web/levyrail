@@ -395,7 +395,7 @@ describe("landing pages: what the page may and may not say", () => {
       );
   });
 
-  it("the security page says only what C2 confirmed, in C2's words (#278 7503387485)", () => {
+  it("the security page says only what C2 confirmed (#278 7503387485)", () => {
     const t = text(read("security.html"));
     expect(t).toContain("Our API, worker and database run in Frankfurt, Germany.");
     expect(t).toContain(
@@ -404,8 +404,18 @@ describe("landing pages: what the page may and may not say", () => {
     expect(t).toContain("At launch: on request by email, we delete your account and its data.");
     expect(t).toMatch(/keyed hash/);
     // not confirmed: data staying in the EU, holding no write-capable keys, anything about backups or model providers' copies
-    expect(t).not.toMatch(/never leaves|stays in the EU|only in the EU|EU only|EU-only/i);
-    expect(t).not.toMatch(/write-capable|no write access|read-only access/i);
+    expect(t).not.toMatch(
+      /never leave|stays? in the EU|remains? in the EU|within the EU|only in the EU|EU[ -]only|European Union/i,
+    );
+    expect(t).not.toMatch(
+      /write-capable|no write access|read-only access|hold no keys|no keys that can write/i,
+    );
+    expect(t).not.toMatch(/model providers?[^.]*(delete|remove|erase)/i);
+    expect(t).not.toMatch(/we will reply|we will not add/i);
+    expect(t).toContain(
+      "We do not store your Levyrail API keys. We keep only the first characters, so you can tell keys apart, and a keyed hash to check a key when it is used.",
+    );
+    expect(t).not.toMatch(/encrypt/i);
     expect(t).not.toMatch(/backup/i);
     for (const page of pages.filter((p) => p !== "security.html"))
       expect(text(read(page)), page).not.toMatch(/Frankfurt|Author-only|keyed hash/);
