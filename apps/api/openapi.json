@@ -15532,6 +15532,10 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "destination": {
+            "type": "string",
+            "pattern": "^[!-~]{1,128}$"
+          },
           "state": {
             "type": "string",
             "enum": ["pending", "live", "revoked"]
@@ -15578,6 +15582,10 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64
+                },
+                "destination": {
+                  "type": "string",
+                  "pattern": "^[!-~]{1,128}$"
                 },
                 "state": {
                   "type": "string",

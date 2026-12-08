@@ -95,6 +95,8 @@ export interface ChatIdentity {
   readonly id: string;
   readonly provider: ChatProvider;
   readonly destinationLabel: string;
+  /** Where the provider delivers: for Telegram the private chat id. */
+  readonly destination: string;
   readonly state: ChatIdentityState;
   readonly linkedAt: Date;
   readonly revokedAt: Date | null;
@@ -110,6 +112,7 @@ export async function listChatIdentities(
       id: chatIdentities.id,
       provider: chatIdentities.provider,
       destinationLabel: chatIdentities.destinationLabel,
+      destination: chatIdentities.destination,
       state: chatIdentities.state,
       linkedAt: chatIdentities.linkedAt,
       revokedAt: chatIdentities.revokedAt,

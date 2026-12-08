@@ -1288,6 +1288,10 @@ comes from the session, never from the body (hard rule 2). Unknown fields are re
   newest first). `ChatIdentity` has `id`, `provider`, `destination_label`, `state` (`pending`,
   `live` or `revoked`), `linked_at` and `revoked_at` (or `null`); `destination_label` is the provider's
   handle as the dashboard shows it (at most 64 characters of plain text), never a token.
+  `destination` is the chat the provider delivers to for this identity (1 to 128 printable ASCII
+  characters; for Telegram the private chat id, which a `telegram` destination of
+  `PUT /v1/notifications/settings` takes once the identity is `live`). It is shown only to the
+  identity's own person, as every route here is. Absent from a server that predates it.
 - `POST /v1/chat/identities/{id}/confirm` → `200 ChatIdentity` (now `live`). Not the caller's, not
   pending, or unknown: the generic `404 not_found`. A live identity already held for the same
   `(provider, external id)` or `(user, provider)`: `409 identity_conflict`.
