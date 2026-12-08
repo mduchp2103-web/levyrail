@@ -8344,7 +8344,7 @@
       "get": {
         "operationId": "getNotificationSettings",
         "summary": "Whether approvals go to chat, their ceiling, and where alerts go (spec §4.15; F2 §5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -8514,7 +8514,7 @@
       "put": {
         "operationId": "setNotificationSettings",
         "summary": "Replace the settings, the whole object; recorded as a settings event (session, a person of the org; spec §4.15; F2 §5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
