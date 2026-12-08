@@ -973,7 +973,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/auth/providers",
     id: "listAuthProviders",
-    status: "planned",
+    status: "implemented",
     summary: "The providers a person can sign in with here (ADR-011 §2.6)",
     credential: "none",
     audience: "dashboard",
