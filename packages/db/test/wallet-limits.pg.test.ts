@@ -9,6 +9,7 @@ import {
   ActionError,
   type Db,
   type WalletLimitInput,
+  type X402ReportedPayment,
   WalletLimitInvalid,
   WalletRefused,
   actions,
@@ -17,6 +18,7 @@ import {
   issueExecutionToken,
   listWalletLimits,
   proposeGenericAction,
+  reportExecutionResult,
   setWalletLimit,
   withOrg,
 } from "../src/index.js";
@@ -162,6 +164,7 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
     action: string,
     outcome: "succeeded" | "failed" | "unknown",
     approve = true,
+    x402?: X402ReportedPayment,
   ) => {
     if (approve) await decide(t, action, "approve");
     const tokenId = crypto.randomUUID();
@@ -177,12 +180,39 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
         idempotencyKey: `issue:${action}`,
       }),
     );
+    if (x402 !== undefined) {
+      // 0071: a succeeded report of an x402.payment carries the block (ADR-009 §2.6).
+      await withOrg(app, t.org, (tx) =>
+        reportExecutionResult(tx, {
+          actionId: action,
+          tokenId,
+          tokenHash,
+          apiKeyId: t.keys[0],
+          outcome,
+          externalActionId: x402.transaction,
+          cost: { state: "unknown" },
+          idempotencyKey: `report:${action}`,
+          fingerprint: hex(`body:${action}`),
+          x402,
+        }),
+      );
+      return;
+    }
     await reportDelegated(
       app,
       { org: t.org, key: t.keys[0], action, op: "", tokenId, tokenHash },
       outcome,
     );
   };
+  /** What the agent says it paid: the approved payment of `amount` from W1. */
+  const paidBlock = (amount: bigint): X402ReportedPayment => ({
+    network: BASE,
+    asset: USDC,
+    payer: W1,
+    payTo: SHOP,
+    amount,
+    transaction: `0x${"ab".repeat(32)}`,
+  });
   it("refuses a wallet nobody set limits for, and writes nothing; A's row never admits B", async () => {
     const [a, b] = await pair();
     const before = await written(a.org);
@@ -401,9 +431,9 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
     await decide(a, failed, "approve");
     expect(await states(failed)).toEqual(["HELD"]);
     await run(a, failed, "failed", false);
-    await run(a, paid, "succeeded");
+    await run(a, paid, "succeeded", true, paidBlock(20n));
     await run(a, unknown, "unknown");
-    await run(b, ofB, "succeeded");
+    await run(b, ofB, "succeeded", true, paidBlock(20n));
 
     expect(await states(rejected)).toEqual(["HELD", "RELEASED"]);
     expect(await states(cancelled)).toEqual(["HELD", "RELEASED"]);

@@ -47,6 +47,7 @@ interface Account extends DelegatedTenant {
 const HANDLED = [
   // sign-in and credentials
   "api_keys",
+  "oauth_flows",
   "sessions",
   // mutable tenant content
   "connector_accounts",
@@ -148,6 +149,21 @@ describePg("erase_account (0068, real Postgres)", () => {
     );
     const row = ids[0];
     if (!row) throw new Error("fixture: no account rows");
+    // ADR-011 §2.9 (0072): a provider identity of the person, a one-time token that carries it
+    // under ANOTHER address (§2.3 rule 1), and a connect flow of the org that points to the session.
+    await pgx.admin.execute(
+      sql`with i as (insert into user_identities (id, person_id, provider, subject, created_at, last_used_at)
+                     values (gen_random_uuid(), ${row.person}::uuid, 'github', ${`gh-${word}`}, now(), now())),
+               m as (insert into magic_link_tokens (id, email, token_hash, ip_hmac, created_at, expires_at,
+                                                    identity_provider, identity_subject, binding_hash)
+                     values (gen_random_uuid(), ${`moved@${word}.example`}, ${hex(`mi:${word}`)}, ${hex(`ip:${word}`)},
+                             now(), now() + interval '60 seconds', 'github', ${`gh-${word}`}, ${hex(`b:${word}`)}))
+          insert into oauth_flows (id, purpose, provider, state_hash, ip_hmac, created_at, expires_at,
+                                   org_id, user_id, session_id, host)
+          values (gen_random_uuid(), 'connect', 'shopify', ${hex(`st:${word}`)}, ${hex(`ip:${word}`)}, now(),
+                  now() + interval '10 minutes', ${t.org}::uuid, ${row.user_id}::uuid, ${row.session}::uuid,
+                  ${`${word}-shop.myshopify.com`})`,
+    );
     const done = await startDelegated(app, t, t.keys[0]);
     await reportDelegated(app, done, "failed");
     // The customer's own switch, on and off again (its reasons are content).
@@ -404,7 +420,9 @@ describePg("erase_account (0068, real Postgres)", () => {
     expect(counts).toMatchObject({
       api_keys_revoked: 2,
       sessions_deleted: 1,
-      magic_links_deleted: 1,
+      magic_links_deleted: 2,
+      oauth_flows_deleted: 1,
+      user_identities_deleted: 1,
       webhook_endpoints_closed: 1,
       connector_accounts_closed: 1,
       connector_secrets_deleted: 1,
@@ -456,6 +474,23 @@ describePg("erase_account (0068, real Postgres)", () => {
 
     expect(await mentions("alpha")).toEqual({});
     expect(await mentions("bravo")).toEqual(bWords);
+    // ADR-011 §5 test 11: no identity of the person and no flow of the org is left; bravo's stay.
+    expect(
+      await queryRows<{ t: string; who: string }>(
+        pgx.admin,
+        sql`select 'user_identities' as t, person_id::text as who from user_identities
+              where person_id in (${A.person}::uuid, ${B.person}::uuid)
+            union all select 'oauth_flows', org_id::text from oauth_flows
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'magic_link_tokens', identity_subject from magic_link_tokens
+              where identity_subject in ('gh-alpha', 'gh-bravo')
+            order by 1`,
+      ),
+    ).toEqual([
+      { t: "magic_link_tokens", who: "gh-bravo" },
+      { t: "oauth_flows", who: B.org },
+      { t: "user_identities", who: B.person },
+    ]);
     expect(await sums([B.org, B.child])).toEqual(bBefore);
     const keptAfter = await queryRows<{ k: string; v: string }>(
       pgx.admin,
@@ -634,10 +669,13 @@ describePg("erase_account (0068, real Postgres)", () => {
         .finally(() => {
           settled = true;
         });
+      // The refusal is awaited from now on: it can arrive before the await of the commit below
+      // returns, and a rejection nobody listens to yet is an unhandled one.
+      const refused = expectDbError(run, /erase_account: account_not_locked/);
       await new Promise((r) => setTimeout(r, 400));
       expect(settled).toBe(false);
       await u.query("commit");
-      await expectDbError(run, /erase_account: account_not_locked/);
+      await refused;
       expect(Object.keys(await mentions("delta")).length).toBeGreaterThan(8);
 
       // 1b. A write of the org is under way: the erasure waits for it before it changes

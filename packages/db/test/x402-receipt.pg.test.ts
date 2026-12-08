@@ -15,6 +15,7 @@ import {
   readX402Receipt,
   reportExecutionResult,
   setWalletLimit,
+  transition,
   withOrg,
 } from "../src/index.js";
 import { hex } from "./action-fixtures.js";
@@ -140,7 +141,11 @@ describePg("the x402 block of a receipt (real Postgres)", () => {
     transaction: `0x${"ab".repeat(32)}`,
     ...over,
   });
-  const report = (s: Started, outcome: "succeeded" | "failed", x402?: X402ReportedPayment) =>
+  const report = (
+    s: Started,
+    outcome: "succeeded" | "failed" | "unknown",
+    x402?: X402ReportedPayment,
+  ) =>
     withOrg(app, s.t.org, (tx) =>
       reportExecutionResult(tx, {
         actionId: s.action,
@@ -225,7 +230,25 @@ describePg("the x402 block of a receipt (real Postgres)", () => {
       paid({ asset: upper(USDC), payer: upper(W1), payTo: upper(SHOP), transaction: tx1 }),
     );
     await report(differs, "succeeded", paid({ payer: W2, payTo: OTHER, amount: 70n }));
-    await report(silent, "succeeded");
+    // "succeeded" without the block is refused (ADR-009 §2.6, #845 item 1); the one way to a
+    // spent hold with nothing reported is a person resolving an unknown outcome.
+    await expect(report(silent, "succeeded")).rejects.toMatchObject({ code: "report_invalid" });
+    await report(silent, "unknown");
+    await withOrg(app, b.org, (tx) =>
+      transition(
+        tx,
+        b.org,
+        silent.action,
+        "execution",
+        "UNKNOWN",
+        "SUCCEEDED",
+        { kind: "user", id: b.user },
+        "operator",
+        new Date(),
+        "confirmed_executed",
+        { note: "checked" },
+      ),
+    );
     expect(await read(a, equal.action)).toMatchObject({
       state: "spent",
       countedAmount: 40n,
@@ -248,7 +271,7 @@ describePg("the x402 block of a receipt (real Postgres)", () => {
       reported: { payer: W2, payTo: OTHER, amount: 70n },
       mismatch: ["pay_to", "amount"],
     });
-    // No block in the report: spent on the approved amount, nothing reported.
+    // Resolved by a person: spent on the approved amount, nothing reported.
     expect(await read(b, silent.action)).toMatchObject({
       state: "spent",
       countedAmount: 40n,
