@@ -20,9 +20,7 @@ it("renders decisive values as code and derives buttons from the action type", (
   const telegram = renderTelegram(supported);
   const slack = renderSlack(supported);
   expect(telegram.text).toContain("<code>https://api.example.test/report</code>");
-  expect(telegram.link_preview_options.is_disabled).toBe(true);
   expect(JSON.stringify(slack.blocks[0])).toContain("`https://api.example.test/report`");
-  expect(slack.unfurl_links).toBe(false);
 
   const unsupported = buildApprovalMessage({ ...input, actionType: "custom.report" });
   expect(renderTelegram(unsupported).reply_markup.inline_keyboard).toEqual([

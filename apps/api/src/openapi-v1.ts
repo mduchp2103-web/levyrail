@@ -1242,7 +1242,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/notifications/settings",
     id: "getNotificationSettings",
-    status: "planned",
+    status: "implemented",
     summary: "Whether approvals go to chat, their ceiling, and where alerts go (spec §4.15; F2 §5)",
     credential: "session",
     audience: "dashboard",
@@ -1252,7 +1252,7 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/notifications/settings",
     id: "setNotificationSettings",
-    status: "planned",
+    status: "implemented",
     summary:
       "Replace the settings, the whole object; recorded as a settings event (session, a person of the org; spec §4.15; F2 §5)",
     credential: "session",

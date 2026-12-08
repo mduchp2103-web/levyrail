@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ConnectorAccount, ConnectorAccountList } from "@levyrail/contracts/api";
-import { connectorKeyFromEnv } from "@levyrail/db";
-import { expect, it } from "vitest";
+import { connectConnectorAccount, connectorKeyFromEnv } from "@levyrail/db";
+import { expect, it, vi } from "vitest";
 import {
   csrfToken,
   newSessionSecret,
@@ -14,6 +14,8 @@ import { startConnectorSite, providerLookup } from "../../apps/worker/test/conne
 import { connectorReadPort } from "../../apps/worker/src/verify/connector-read.js";
 import { delegatedTenant, startDelegated } from "../../packages/db/test/delegated-fixtures.js";
 import { describePg, freshPostgres, type FreshPostgres } from "../../packages/db/test/pg.js";
+
+vi.mock("@levyrail/db", { spy: true });
 
 const sessionSecret = "connector-fixture-session".repeat(3);
 const key = connectorKeyFromEnv({
@@ -110,6 +112,10 @@ describePg("connector boundaries under levyrail_app", () => {
         status: 503,
         body: { code: "provider_unavailable" },
       });
+      const storeFailure = new Error("fixture connector storage unavailable");
+      vi.mocked(connectConnectorAccount).mockRejectedValueOnce(storeFailure);
+      expect(await request(0, "POST", path, stripe(0))).toMatchObject({ status: 500 });
+      expect(logs).toEqual([["unhandled error", storeFailure]]);
       const ids = await Promise.all(
         ([0, 1] as const).map(async (side) => {
           const created = await request(side, "POST", path, stripe(side));
@@ -132,17 +138,13 @@ describePg("connector boundaries under levyrail_app", () => {
         result: "unknown",
         addressClass: null,
       };
-      const [item] = verificationItem(
-        { ...row, evidence: { ...evidence, secret: secrets[0] } },
-        at,
-      );
-      expect(item?.evidence).toMatchObject({ error: "no_credential" });
-      expect(JSON.stringify(item)).not.toContain(secrets[0]);
+      const [item] = verificationItem({ ...row, evidence }, at);
+      expect(item?.evidence).toMatchObject({ error: "no_credential", object_id: null });
       const site = await startConnectorSite();
       try {
-        for (const [tenant, status] of [
-          [A, 401],
-          [B, 403],
+        for (const [tenant, status, secret] of [
+          [A, 401, secrets[0]],
+          [B, 403, secrets[1]],
         ] as const) {
           const started = await startDelegated(pg.app, tenant, tenant.keys[0]);
           site.seen.length = 0;
@@ -176,9 +178,13 @@ describePg("connector boundaries under levyrail_app", () => {
               },
             }),
           ).toEqual({ result: "unavailable", code: "no_credential" });
-          expect(site.seen.map(({ method, path: requested }) => [method, requested])).toEqual([
-            ["GET", endpoint],
-          ]);
+          expect(
+            site.seen.map(({ method, path: requested, headers }) => [
+              method,
+              requested,
+              headers.authorization,
+            ]),
+          ).toEqual([["GET", endpoint, `Bearer ${secret}`]]);
         }
       } finally {
         await site.close();

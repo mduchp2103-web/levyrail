@@ -292,6 +292,7 @@ describe("secrets: none in the file, each one on the service that needs it", () 
       "LEVYRAIL_API_KEY_PEPPER",
       "LEVYRAIL_SESSION_SECRET",
       "LEVYRAIL_IP_HASH_KEY",
+      "LEVYRAIL_CHAT_CODE_KEY",
     ])
       expect(vars("levyrail-api").find((v) => v.key === key)?.generateValue).toBe(true);
   });

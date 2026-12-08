@@ -8,7 +8,9 @@ export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 export class ApiKeyError extends Error {
   override readonly name = "ApiKeyError";
   /** Callers answer 401 for every reason; the reason is for logs only (never the key). */
-  constructor(readonly reason: "malformed" | "unknown" | "bad_secret" | "revoked" | "expired") {
+  constructor(
+    readonly reason: "malformed" | "unknown" | "wrong_mode" | "bad_secret" | "revoked" | "expired",
+  ) {
     super(`API key rejected: ${reason}`);
   }
 }
@@ -162,6 +164,11 @@ export async function verifyApiKey(
   const pepper = pepperOf(options);
   const m = KEY_RE.exec(presented);
   if (m?.[1] === undefined || m[2] === undefined) throw new ApiKeyError("malformed");
+  // A process that knows its environment takes only its own keys (issue #849; ADR-005 §2.9): a
+  // `lr_test_` key does not pass in production, nor a `lr_live_` key elsewhere. The word is the
+  // public prefix, so the refusal reveals nothing; no mode given keeps the check by prefix only.
+  if (options?.mode !== undefined && !m[1].startsWith(`lr_${options.mode}_`))
+    throw new ApiKeyError("wrong_mode");
   const result: unknown = await db.execute(
     sql`select id, org_id, secret_hash, scopes, revoked_at, agent_id, user_id, locked, expired from find_api_key(${m[1]})`,
   );

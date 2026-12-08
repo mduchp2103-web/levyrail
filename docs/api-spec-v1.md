@@ -267,8 +267,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/chat/identities`                       | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
 | `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
 | `DELETE /v1/chat/identities/{id}`               | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
-| `GET /v1/notifications/settings`                | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
-| `PUT /v1/notifications/settings`                | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `GET /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
+| `PUT /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `POST /v1/notifications/email-checks`           | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
 | `POST /v1/notifications/email-checks/confirm`   | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
@@ -1217,7 +1217,8 @@ caller gets (proposal: C1 confirms it on the route PR, a different answer change
 `x402`: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for
 form only (CAIP-2 id, addresses, atomic string, `transaction` 1–255 printable ASCII characters)
 and stored as reported, even when it names an asset or a network Levyrail does not list;
-`transaction` is also the `external_action_id`. A report that differs from the approved snapshot is
+`transaction` is also the `external_action_id` (a report that also sends `external_action_id` sends
+the same value; another is `400 validation_failed`, as is the block on any other type). A report that differs from the approved snapshot is
 shown on the receipt (`mismatch`) and raises an anomaly alert (`x402_report_mismatch`).
 
 **The receipt** gains one additive field `x402` (§4.9): `null` for every other type, absent on a
@@ -1302,14 +1303,15 @@ person of the org) → `200 NotificationSettings`.
 
 **E-mail check (§5).** `POST /v1/notifications/email-checks` `{ "email" }` → `202
 { "expires_at" }` (valid 24 hours) and a link is sent to that address. The link opens a dashboard
-page with the token in the URL **fragment** (`#token=…`, never sent to a server, so never in a
-log); **opening it verifies nothing** (mail scanners and link previews open links on their own).
+page, `/settings/notifications/email#token=…`, with the token in the URL **fragment** (never sent
+to a server, so never in a log); **opening it verifies nothing** (mail scanners and link previews open links on their own).
 The page shows a button that sends `POST /v1/notifications/email-checks/confirm` `{ "token" }` →
 `200 { "state": "verified" }`; the token is single use, and an unknown, expired, used or other
 org's token is the generic `404 not_found`. Neither the token nor a path that holds it is ever
 logged. Because the first route sends mail to any address, it is limited before it exists: at most
 5 per user per hour and 20 per org per day (`429 rate_limited`, `Retry-After`), and a fourth open
-check of the same user is `409 too_many_open_checks`.
+check of the same user is `409 too_many_open_checks`. Both routes exist only when an e-mail sender and the
+dashboard origin are wired; they stay `planned` until they are.
 
 **Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
