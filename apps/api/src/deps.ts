@@ -8,6 +8,7 @@ import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
+import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
 
 export interface ApiDeps {
   readonly db: Db;
@@ -97,6 +98,11 @@ export interface ApiDeps {
    * decoded at wiring). Absent → the chat routes are not registered.
    */
   readonly chat?: ChatRouteDeps;
+  /**
+   * E-mail checks of alert destinations (spec §4.15): the sender and the dashboard origin of the
+   * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
+   */
+  readonly emailChecks?: EmailCheckRouteDeps;
   /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   readonly maxLiveKeys?: number;
 }

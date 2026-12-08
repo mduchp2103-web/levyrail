@@ -1303,14 +1303,15 @@ person of the org) → `200 NotificationSettings`.
 
 **E-mail check (§5).** `POST /v1/notifications/email-checks` `{ "email" }` → `202
 { "expires_at" }` (valid 24 hours) and a link is sent to that address. The link opens a dashboard
-page with the token in the URL **fragment** (`#token=…`, never sent to a server, so never in a
-log); **opening it verifies nothing** (mail scanners and link previews open links on their own).
+page, `/settings/notifications/email#token=…`, with the token in the URL **fragment** (never sent
+to a server, so never in a log); **opening it verifies nothing** (mail scanners and link previews open links on their own).
 The page shows a button that sends `POST /v1/notifications/email-checks/confirm` `{ "token" }` →
 `200 { "state": "verified" }`; the token is single use, and an unknown, expired, used or other
 org's token is the generic `404 not_found`. Neither the token nor a path that holds it is ever
 logged. Because the first route sends mail to any address, it is limited before it exists: at most
 5 per user per hour and 20 per org per day (`429 rate_limited`, `Retry-After`), and a fourth open
-check of the same user is `409 too_many_open_checks`.
+check of the same user is `409 too_many_open_checks`. Both routes exist only when an e-mail sender and the
+dashboard origin are wired; they stay `planned` until they are.
 
 **Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
