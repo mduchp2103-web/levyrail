@@ -494,6 +494,16 @@ UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was 
     - _verification._ `→ VERIFIED | FAILED | UNKNOWN` only while execution is `SUCCEEDED`.
     - _closed._ Once execution is `SUCCEEDED` or `FAILED`, or the action ended before it started
       (rule 11), only verification events follow.
+16. **"Reported done, but the read-back does not see it"** (LEV-021,
+    docs/debut/f8-verification-mismatch-spec.md §5). `verification.mismatch` is
+    `{ claimed_by, recorded_at }` or `null`; it is additive, so a receipt without it reads as `null`.
+    It is set only while the latest verification is `FAILED` on an execution that `SUCCEEDED`, and
+    it names the claim the receipt shows: `report` when the customer's report says `succeeded`,
+    `dispatch` when Levyrail's own dispatch moved the execution to `SUCCEEDED`. `recorded_at` is
+    when the mismatch was first recorded. A later run that is not `FAILED` makes it `null` again;
+    the stored row stays as history, and a run that fails again shows it with the same `recorded_at`.
+    It holds no check names, no evidence and no address: those are in `verification.results` and
+    in the webhook `action.verification_mismatch`.
 
 Additions for delegated mode (`execution_mode`, `evidence_level`, `policy`, the four cost
 values, nullable site and post) are in §4.9.
