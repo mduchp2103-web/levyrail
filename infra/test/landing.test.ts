@@ -363,7 +363,18 @@ describe("landing pages: what the page may and may not say", () => {
       "WordPress check",
     ])
       expect(atLaunch, name).toContain(name);
-    expect(atLaunch).toContain("will be published on PyPI and npm at launch");
+    expect(atLaunch).toContain(
+      "the Python SDK will be on PyPI at launch, and the TypeScript SDK will come to npm later",
+    );
+    expect(atLaunch).toContain("not tested inside a LangChain agent");
+    expect(
+      html
+        .split('id="at-launch"')[1]
+        ?.split('id="coming-soon"')[0]
+        ?.match(/<th scope="row">/g),
+    ).toHaveLength(6);
+    expect(soon).toContain("Not available at launch.");
+    expect(soon).not.toMatch(/not built/i);
     expect(atLaunch).toContain("not tested inside those tools");
     for (const name of ["n8n", "Shopify", "Notion", "Stripe", "Gmail", "Slack", "Telegram"]) {
       expect(soon, name).toContain(name);
