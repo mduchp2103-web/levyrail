@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AsciiId, OutRfc3339 } from "./common.js";
+import { AsciiId, Hash, OutRfc3339 } from "./common.js";
 
 /**
  * The x402 payment and the wallet limits (ADR-009; docs/debut/f6-x402-wallet-limit-spec.md): the
@@ -18,9 +18,9 @@ export type AtomicAmount = z.infer<typeof AtomicAmount>;
 /** An EVM address in a request: `0x` and 40 hex digits, either case (the route lower-cases it). */
 const AddressIn = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 /** The same in an answer: lower-case, as stored. */
-const AddressOut = z.string().regex(/^0x[0-9a-f]{40}$/);
+export const AddressOut = z.string().regex(/^0x[0-9a-f]{40}$/);
 /** CAIP-2 chain id, by shape only; the closed list is the route's (ADR-009 §2.3). */
-const Network = z.string().regex(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/);
+export const Network = z.string().regex(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/);
 const Decimal = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]+)?$/);
 const Code = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 
@@ -83,11 +83,17 @@ export const ReceiptX402 = z
     network: Network,
     asset: AddressOut,
     pay_to: AddressOut,
-    /** The `https` URL that was paid for. */
+    /** The `https` URL that was paid for: origin and path; a query is never stored as text. */
     resource: z
       .string()
       .regex(/^https:\/\//)
       .max(2048),
+    /**
+     * SHA-256 (lower-case hex) of the text after the first `?` of the URL the agent gave, exactly as
+     * sent. Present only when the URL had a query: absent on a receipt that predates it and when
+     * there was none. It binds the approval to the query without storing it (ADR-009 §2.3a).
+     */
+    resource_query_sha256: Hash.nullable().optional(),
     /** What the agent asked to pay: atomic units of `asset`. */
     amount: AtomicAmount,
     /** The same, in the asset's decimals, exact and unrounded; made by the server. */

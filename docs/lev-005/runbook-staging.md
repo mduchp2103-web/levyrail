@@ -1,5 +1,7 @@
 # Runbook deploy — staging và production trên Render (LEV-005, C7)
 
+> **Từ 7/12:** staging đã được đổi tay nhiều biến so với `render.yaml` (xem đầu file đó). **Không chạy Manual Sync trên staging**; thêm dịch vụ mới bằng tay (`docs/runbook/mcp-service.md` bước 1). Mọi chỗ dưới đây bảo Manual Sync chỉ áp dụng cho production; trên staging sửa tay ô tương ứng trong Dashboard của dịch vụ. Tách hẳn hai môi trường: issue #878.
+
 Dành cho người vận hành (founder). Cấu hình nằm ở `render.yaml`; lý do mọi lựa chọn ở
 `docs/lev-005/deploy-spec.md` (ADR-003, ADR-005a). Staging và production dùng **cùng một `render.yaml`**
 (file ghi `LEVYRAIL_ENV=production`): staging chỉ là một workspace/Blueprint thứ hai trỏ tới cùng
@@ -73,7 +75,7 @@ Một release là **một SHA của `main` có CI xanh**. Không dịch vụ nà
 
 ## 4. Địa chỉ API và web
 
-`levyrail-web` rewrite `/v1/*` và `/public/*` tới `https://levyrail-api.onrender.com` (một địa chỉ cố định trong `render.yaml`; Render không đảm bảo API nhận đúng tên đó: xem bước 6 của §1, **bắt buộc**). Gắn tên miền riêng cho API thì sửa hai dòng `destination` (và `LEVYRAIL_PROBE_API_URL`), rồi Manual Sync. Kiểm tra W sau lần deploy đầu (§5): POST và cookie đi xuyên qua rewrite; đo số proxy chèn vào `X-Forwarded-For` để đặt `LEVYRAIL_TRUSTED_PROXY_HOPS`. Giá trị hiện tại `0` nghĩa là API dùng địa chỉ socket, tức là địa chỉ **proxy của Render**: khi mã giới hạn theo IP của C2 chạy, mọi người dùng chung một địa chỉ (3 đăng ký mỗi ngày cho **tất cả**). Đó là hướng an toàn nhưng chặn quá tay, nên kiểm tra W là điều kiện để mở onboarding.
+`levyrail-web` rewrite `/v1/*` và `/public/*` tới `https://levyrail-api.onrender.com` (một địa chỉ cố định trong `render.yaml`; Render không đảm bảo API nhận đúng tên đó: xem bước 6 của §1, **bắt buộc**). Gắn tên miền riêng cho API thì sửa hai dòng `destination` (và `LEVYRAIL_PROBE_API_URL`), rồi Manual Sync. Kiểm tra W đã đo trên staging ngày 7/12 (issue #871): `GET /internal/e2e/client-address` (Bearer `LEVYRAIL_E2E_SECRET`) cho thấy `X-Forwarded-For` luôn có **hai** mục, `[client, cạnh Render]`; mục cuối và địa chỉ `socket` (các địa chỉ 10.x của proxy Render) **đổi** giữa các request, mục client ổn định, và `X-Forwarded-For` giả của khách chỉ thêm mục bên trái. Vì vậy `LEVYRAIL_TRUSTED_PROXY_HOPS=2` (API đếm từ bên phải). Giá trị `0` không làm mọi người chung một địa chỉ như từng ghi: nó chia giới hạn theo từng proxy (nhiều địa chỉ), nên giới hạn theo IP yếu đi chứ không chặt thêm. Staging đặt tay trong Dashboard của `levyrail-api` (không Manual Sync). Đo lại khi API có tên miền riêng hoặc thêm proxy phía trước.
 
 ## 5. Kiểm tra trước khách đầu tiên (ADR-003) — chạy trên staging 18–21/12
 

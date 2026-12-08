@@ -3,167 +3,462 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <meta name="color-scheme" content="light dark" />
+    <title>Levyrail: Trust your agents. Verify their work.</title>
     <meta
       name="description"
-      content="Levyrail sits between your AI agents and the systems they act on: a person approves before, an independent read verifies after, and every action ends in one receipt."
+      content="One place to control the AI agents you use: a person approves before an action runs, Levyrail checks the result at the source after, and every action ends in one receipt. No-code connection at launch."
     />
-    <title>Levyrail: Trust your agents. Verify their work.</title>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="canonical" href="https://levyrail.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Levyrail: Trust your agents. Verify their work." />
+    <meta property="og:description" content="Approve before. Verify after." />
+    <meta property="og:url" content="https://levyrail.com/" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_GB" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <div class="wrap">
-      <header class="top">
-        <strong>Levyrail</strong>
-        <nav>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+        <nav class="nav" aria-label="Sections">
           <a href="#how">How it works</a>
-          <a href="#receipt">The receipt</a>
+          <a href="#demo">Demo</a>
+          <a href="#compare">Compare</a>
           <a href="#pricing">Pricing</a>
-          <a href="privacy.html">Privacy</a>
+          <a href="#faq">FAQ</a>
+          <a href="/docs">Docs</a>
         </nav>
-      </header>
-
-      <main id="main">
-        <div class="hero">
-          <h1>Trust your agents. Verify their work.</h1>
-          <p class="sub">Approve before. Verify after.</p>
-          <p class="lead">
-            Levyrail sits between the AI agents you use and the systems they act on. A person
-            approves each action before it runs. After it runs, Levyrail reads the result back on
-            its own and keeps one receipt that shows what was asked, who approved it, what happened,
-            what was checked and what it cost.
-          </p>
-          <p class="lead">
-            Connecting an agent without writing code is being built for launch: you will copy one
-            prompt from your dashboard and paste it into the agent you already use.
-          </p>
-          <p>
-            <a class="button" href="https://app.levyrail.com">Start free</a>
-            <a class="button secondary" href="#how">See how it works</a>
-          </p>
+        <div class="top-end">
+          <a class="btn btn-p btn-sm" href="/early-access">Get early access</a>
         </div>
+      </div>
+    </header>
 
-        <section id="how">
-          <h2>How it works</h2>
-          <ol class="steps">
-            <li><strong>Policy.</strong> You decide what an agent may ask for.</li>
-            <li>
-              <strong>Approval.</strong> A person approves the exact action. Change anything and the
-              approval no longer applies.
-            </li>
-            <li>
-              <strong>Execution.</strong> The action runs, with its cost recorded as it happens.
-            </li>
-            <li>
-              <strong>Verification.</strong> Levyrail reads the result back independently. A reply
-              of "OK" from the executor is not verification.
-            </li>
-            <li>
-              <strong>Receipt.</strong> One record ties all of it together, and you can read it
-              later.
-            </li>
-          </ol>
-        </section>
+    <main id="main">
+      <section class="hero">
+        <div class="wrap hero-grid">
+          <div>
+            <p class="eyebrow">Launching January 2027</p>
+            <h1>Trust your agents. Verify their work.</h1>
+            <p class="sub">Approve before. Verify after.</p>
+            <p class="lead">
+              One place to control every AI agent you use. A person approves what matters before it
+              runs. After it runs, Levyrail checks the result at the source, on its own. Every
+              action ends in one receipt you can show a client, a manager or an auditor. Connecting
+              your agents without code is being built for launch.
+            </p>
+            <div class="actions">
+              <a class="btn btn-p" href="/early-access">Get early access</a>
+              <a class="btn btn-s" href="#how">See how it works</a>
+            </div>
+            <p class="note">Free during launch: 100 actions per day per account.</p>
+          </div>
 
-        <section id="who">
-          <h2>Who it is for</h2>
-          <div class="grid">
+          <figure class="receipt" aria-labelledby="hero-receipt">
+            <div class="receipt-head">
+              <span>Receipt · cms_post</span>
+              <span class="badge b-ok">VERIFIED</span>
+            </div>
+            <p class="r-title" id="hero-receipt">Blog post published</p>
+            <dl>
+              <dt>Asked by</dt>
+              <dd>content agent</dd>
+              <dt>Policy</dt>
+              <dd>Allowed: posts need an editor</dd>
+              <dt>Approved</dt>
+              <dd>by an editor, before it ran</dd>
+              <dt>Cost</dt>
+              <dd>within the cost cap</dd>
+              <dt>Checked</dt>
+              <dd>read back from the site: title and text match</dd>
+            </dl>
+            <figcaption class="illus">Illustration · sample data, not a real receipt</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="sec white" aria-labelledby="gap">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">The gap</p>
+            <h2 id="gap">Agents can act. Few tools can show what really happened.</h2>
+            <p class="lead">
+              A log tells you a request was sent. It does not tell you a person allowed it, that it
+              stayed inside the budget, or that the result exists. Levyrail answers all three, for
+              every action.
+            </p>
+          </div>
+          <div class="g3">
             <div class="card">
-              <h3>Agencies and no-code teams</h3>
+              <h3>Who allowed it?</h3>
               <p>
-                Let agents work on your clients' sites and accounts without handing them the keys to
-                everything: a person approves each action and every action leaves a receipt.
-                Connecting without code and a report for each client are being built for launch.
+                Every action carries the rule that matched and, when a person had to say yes, who
+                approved it and when. Change the content after approval and the approval no longer
+                applies.
               </p>
             </div>
             <div class="card">
-              <h3>Developers</h3>
+              <h3>Did it really happen?</h3>
               <p>
-                A small API now; an MCP server and SDKs at launch. Your agent proposes, a person
-                approves, Levyrail records the outcome.
+                An agent says "published". Levyrail reads it back from the source and keeps what it
+                found, or says plainly that it could not check.
               </p>
             </div>
             <div class="card">
-              <h3>Teams running agents for the business</h3>
+              <h3>What did it cost?</h3>
               <p>
-                Spending limits, a kill switch and a receipt for every action, so a surprise is
-                something you can find and explain.
+                The cost is checked against your cost cap before the action runs, so a cap is a
+                limit, not a report you read the next morning.
               </p>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        <section id="verified">
-          <h2>What "verified" means here</h2>
-          <p>
-            A result is <strong>verified</strong> only when Levyrail has stored evidence from an
-            independent read of the system the action changed. When the agent reports its own result
-            and nothing else can be checked, the receipt says <strong>self-reported</strong>. When
-            the outcome is not known, it says <strong>unknown</strong> and asks a person to look. It
-            is never shown as done on a guess.
-          </p>
-        </section>
+      <section id="how" class="sec dark" aria-labelledby="how-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">How it works</p>
+            <h2 id="how-h">Five steps. One receipt.</h2>
+            <p class="lead">
+              Your agent asks Levyrail before it acts. Each step writes to the same record, so the
+              whole story of an action is in one place.
+            </p>
+          </div>
+          <ol class="steps">
+            <li>
+              <strong>Policy</strong><span>Allow, refuse or ask a person, by your own rules.</span>
+            </li>
+            <li>
+              <strong>Approval</strong
+              ><span>A person approves the exact action, in one click, before it runs.</span>
+            </li>
+            <li>
+              <strong>Execution</strong
+              ><span>The action runs once, with its cost checked against your cap.</span>
+            </li>
+            <li>
+              <strong>Verification</strong
+              ><span>Levyrail reads the result back from the source where it can.</span>
+            </li>
+            <li>
+              <strong>Receipt</strong
+              ><span>Who asked, who approved, what happened, what was checked, what it cost.</span>
+            </li>
+          </ol>
+        </div>
+      </section>
 
-        <section id="receipt">
-          <h2>The receipt</h2>
-          <p class="note">Example receipt. Sample data, not a real customer.</p>
-          <table class="receipt">
-            <caption>
-              Example receipt (sample data)
-            </caption>
-            <tbody>
-              <tr>
-                <th>Action</th>
-                <td>Publish a draft post to the blog</td>
-              </tr>
-              <tr>
-                <th>Authorization</th>
-                <td>Approved by a named person</td>
-              </tr>
-              <tr>
-                <th>Execution</th>
-                <td>Succeeded</td>
-              </tr>
-              <tr>
-                <th>Verification</th>
-                <td>Verified: the post was read back and its content matched</td>
-              </tr>
-              <tr>
-                <th>Cost</th>
-                <td>Shown as estimated, reserved and actual, never as zero while pending</td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
+      <section id="demo" class="sec demo" aria-labelledby="demo-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Demo, in two parts</p>
+            <h2 id="demo-h">Approve before. Verify after. On real work.</h2>
+            <p class="lead">
+              Two setups are being connected for launch to show both halves. The receipts below are
+              illustrations with sample data; real receipts, with private data hidden, replace them
+              at launch.
+            </p>
+          </div>
+          <div class="g2">
+            <article class="card">
+              <p class="tag">Part 1 · Approve before</p>
+              <h3>EuroVN's content pipeline</h3>
+              <p>
+                EuroVN runs its own content pipeline in Python, with a Telegram bot. Before it
+                publishes an article or calls a paid API, it asks Levyrail: the policy decides, an
+                editor approves, and a cost cap holds.
+              </p>
+              <div class="receipt">
+                <div class="receipt-head">
+                  <span>Receipt · publish article</span>
+                  <span class="badge b-self">SELF-REPORTED</span>
+                </div>
+                <dl>
+                  <dt>Approved</dt>
+                  <dd>by an editor, before it ran</dd>
+                  <dt>Cost</dt>
+                  <dd>within the cost cap</dd>
+                  <dt>Result</dt>
+                  <dd>reported by the pipeline; Levyrail did not read it back</dd>
+                </dl>
+                <p class="illus">Illustration · sample data</p>
+              </div>
+            </article>
+            <article class="card">
+              <p class="tag">Part 2 · Verify after</p>
+              <h3>A demo WordPress site</h3>
+              <p>
+                An agent publishes a post on a WordPress site. Levyrail then reads the post back
+                from the site itself and stores what it read, so the receipt can say verified, with
+                the evidence.
+              </p>
+              <div class="receipt">
+                <div class="receipt-head">
+                  <span>Receipt · cms_post</span>
+                  <span class="badge b-ok">VERIFIED</span>
+                </div>
+                <dl>
+                  <dt>Approved</dt>
+                  <dd>by an editor, before it ran</dd>
+                  <dt>Checked</dt>
+                  <dd>independent read of the post: title and text match</dd>
+                  <dt>Evidence</dt>
+                  <dd>stored with the receipt</dd>
+                </dl>
+                <p class="illus">Illustration · sample data</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
 
-        <section id="pricing">
-          <h2>Pricing</h2>
-          <p>
-            <strong>Free during launch.</strong> 100 actions per day per account. No card needed.
-          </p>
-        </section>
+      <section class="sec white" aria-labelledby="who-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Who it's for</p>
+            <h2 id="who-h">Anyone whose agents change something real or spend money.</h2>
+          </div>
+          <div class="g3">
+            <article class="card feature">
+              <p class="tag">Agencies and no-code teams</p>
+              <h3>Run agents for clients, and prove what they did</h3>
+              <p>
+                At launch you connect the agent tools you already use without writing code. Your
+                editor approves the sensitive posts, and you can share the receipt of each action
+                with the client.
+              </p>
+              <p class="chips">approval · read-back · receipts</p>
+            </article>
+            <article class="card">
+              <p class="tag">Businesses</p>
+              <h3>Let agents act, inside limits you set</h3>
+              <p>
+                Refunds, emails, paid API calls: each one passes your rules and your cost cap first,
+                and a kill switch stops everything at once.
+              </p>
+              <p class="chips">policy · cost cap · kill switch</p>
+            </article>
+            <article class="card">
+              <p class="tag">Developers</p>
+              <h3>Add a control layer with a few calls</h3>
+              <p>
+                Ask before the action, run it with a one-time token, report the result. A versioned
+                REST API, a Python SDK and an MCP server come at launch.
+              </p>
+              <p class="chips">REST · Python · MCP</p>
+            </article>
+          </div>
+        </div>
+      </section>
 
-        <section id="contact">
-          <h2>Talk to us</h2>
-          <p>
-            Questions, bugs, security reports and requests to delete your data:
-            <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>.
-          </p>
-        </section>
-      </main>
+      <section class="sec" aria-labelledby="honest-h">
+        <div class="wrap hero-grid">
+          <div>
+            <p class="eyebrow">Receipts</p>
+            <h2 id="honest-h">Verified only when it was.</h2>
+            <p class="lead">
+              Where Levyrail can check the result itself, the receipt says verified and keeps what
+              it read. A success reply from the agent is not enough. Everywhere else the receipt
+              says self-reported, in the same size type. If the outcome is unclear, it says unknown
+              and waits for a person.
+            </p>
+          </div>
+          <ul class="card legend">
+            <li><span class="badge b-ok">VERIFIED</span> an independent read of the result</li>
+            <li><span class="badge b-self">SELF-REPORTED</span> what the agent said, unchecked</li>
+            <li><span class="badge b-unk">UNKNOWN</span> not clear yet; a person reviews it</li>
+          </ul>
+        </div>
+      </section>
 
-      <footer>
-        <p>
-          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim. It
-          records what happened; what to do about it stays with you.
+      <section id="compare" class="sec white" aria-labelledby="compare-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">Compare</p>
+            <h2 id="compare-h">Where Levyrail fits next to the tools you have.</h2>
+            <p class="lead">
+              Many teams use these together. Levyrail does not replace your logs or your automation
+              tool; it adds the approval, the check and the receipt.
+            </p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <caption>
+                What each type of tool usually does
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col"></th>
+                  <th scope="col">Logs and tracing</th>
+                  <th scope="col">Workflow automation</th>
+                  <th scope="col">Approval add-ons</th>
+                  <th scope="col">Levyrail</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">A person approves before it runs</th>
+                  <td>No, it records afterwards</td>
+                  <td>If you build that step</td>
+                  <td>Yes</td>
+                  <td class="us">Yes, by policy</td>
+                </tr>
+                <tr>
+                  <th scope="row">Checks the result at the source</th>
+                  <td>No, it keeps what the agent said</td>
+                  <td>Rarely</td>
+                  <td>No</td>
+                  <td class="us">Yes, or says self-reported</td>
+                </tr>
+                <tr>
+                  <th scope="row">Stops spending before the cap</th>
+                  <td>No, it reports afterwards</td>
+                  <td>Rarely</td>
+                  <td>No</td>
+                  <td class="us">Yes, checked before the action</td>
+                </tr>
+                <tr>
+                  <th scope="row">One receipt per action</th>
+                  <td>Spread across traces</td>
+                  <td>Run history</td>
+                  <td>Approval log</td>
+                  <td class="us">Yes</td>
+                </tr>
+                <tr>
+                  <th scope="row">Works without code</th>
+                  <td>Usually needs code</td>
+                  <td>Yes</td>
+                  <td>Varies</td>
+                  <td class="us">Yes, at launch</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="pricing" class="sec" aria-labelledby="pricing-h">
+        <div class="wrap">
+          <div class="card price">
+            <p class="eyebrow">Pricing</p>
+            <h2 id="pricing-h">Free during launch</h2>
+            <p class="big">100 actions per day per account</p>
+            <ul>
+              <li>Approvals in the dashboard</li>
+              <li>A receipt for every action</li>
+              <li>Verification where Levyrail can read the result back</li>
+            </ul>
+            <p>Paid plans come later. They will be announced on this page before they apply.</p>
+            <div class="actions">
+              <a class="btn btn-p" href="/early-access">Get early access</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" class="sec white faq" aria-labelledby="faq-h">
+        <div class="wrap">
+          <div class="sec-head">
+            <p class="eyebrow">FAQ</p>
+            <h2 id="faq-h">Questions</h2>
+          </div>
+          <details>
+            <summary>What counts as an action?</summary>
+            <p>
+              Anything your agent does that changes something real or costs money: publishing a
+              post, sending an email, a refund, a call to a paid API.
+            </p>
+          </details>
+          <details>
+            <summary>Do I need to write code?</summary>
+            <p>
+              No. At launch you connect the agent tools you already use from your dashboard; that is
+              being built now. Developers can use the REST API, the Python SDK or the MCP server
+              instead.
+            </p>
+          </details>
+          <details>
+            <summary>What does "verified" mean?</summary>
+            <p>
+              Levyrail made its own independent read of the result at the source, for example read
+              the post back from the website, and stored what it read. A success reply from the
+              agent does not count. When Levyrail cannot check, the receipt says self-reported.
+            </p>
+          </details>
+          <details>
+            <summary>Does Levyrail hold my money?</summary>
+            <p>
+              No. Levyrail does not hold customer funds and makes no tax, invoice or compliance
+              claim. It records and checks what your agents do.
+            </p>
+          </details>
+          <details>
+            <summary>When can I use it?</summary>
+            <p>
+              Levyrail launches in January 2027, free during launch with 100 actions per day per
+              account. Join the early access list and we will write to you when your account is
+              ready.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section class="sec cta" aria-labelledby="cta-h">
+        <div class="wrap">
+          <h2 id="cta-h">Give your agents real work, and keep the receipts.</h2>
+          <p class="lead">Launching January 2027. One email when your account is ready.</p>
+          <div class="actions">
+            <a class="btn btn-p" href="/early-access">Get early access</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Trust your agents. Verify their work.</p>
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <h2>Product</h2>
+          <ul>
+            <li><a href="#how">How it works</a></li>
+            <li><a href="#demo">Demo</a></li>
+            <li><a href="#pricing">Pricing</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Company</h2>
+          <ul>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
         </p>
-        <p>
-          Duc — Warsaw, Poland · <a href="privacy.html">Privacy</a> ·
-          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>
-        </p>
-      </footer>
-    </div>
+      </div>
+    </footer>
   </body>
 </html>

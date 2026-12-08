@@ -10,6 +10,14 @@
 # the two role passwords and the database URLs, the WordPress Application Password, the backup
 # key and bucket, the Turnstile and Resend keys, the sender address and the dashboard origin.
 
+# STAGING IS NOT THIS FILE. This file is the PRODUCTION blueprint. The staging services were first
+# created from it and then changed by hand in the Dashboard, so they differ in values this file sets: `levyrail-api` here has LEVYRAIL_ENV=production,
+# LEVYRAIL_SIGNUPS_ENABLED=false and LEVYRAIL_FREE_DAILY_ACTIONS=20; on staging they are staging,
+# true and 100 (and staging has the outbox e-mail provider and LEVYRAIL_E2E_SECRET, which production
+# refuses). So never run Blueprint Sync against staging: it overwrites those values and the API does
+# not start. Add a new service to staging by hand (docs/runbook/mcp-service.md step 1 shows how).
+# How staging and production are split before the debut: issue #878.
+
 databases:
   - name: levyrail-db
     databaseName: levyrail
@@ -85,12 +93,16 @@ services:
         sync: false
       - key: LEVYRAIL_EMAIL_FROM # Levyrail <login@mail.<domain>>: an address of the domain verified at Resend
         sync: false
-      # How many proxies in front of the API add to X-Forwarded-For. 0 (use the socket address, ignore
-      # the header) until it is measured on staging (spec §8, check W). On Render the socket address is
-      # Render's proxy, so with 0 every client is ONE address for the per-IP limits (fails closed, too
-      # strict): check W must set the real number before onboarding.
+      # How many proxies in front of the API add to X-Forwarded-For (the API counts the address that
+      # many entries from the right). Measured on staging, 7/12 (issue #871, check W): the header
+      # always has TWO entries, [client, Render edge]; the last one and the socket address change
+      # from request to request (several edge/proxy addresses), the client entry stays the same and a
+      # forged X-Forwarded-For from the caller only adds entries on the left. So 2 counts the client;
+      # 1 would count the changing edge address, and 0 the changing socket (limits split per proxy,
+      # not one shared address: that was the earlier, wrong, comment). Re-measure when the API gets
+      # its own domain or another proxy in front: GET /internal/e2e/client-address.
       - key: LEVYRAIL_TRUSTED_PROXY_HOPS
-        value: "0"
+        value: "2"
 
   # ------------------------------------------------------------------ the worker
   - type: worker
