@@ -331,6 +331,10 @@ export async function main(
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
+    // The Telegram webhook (F2 spec §6): the secret Telegram sends back; the route also needs `chat`.
+    ...(auth.telegramWebhookSecret === null
+      ? {}
+      : { telegram: { webhookSecret: auth.telegramWebhookSecret } }),
     // The address check of the notification settings (F2 spec §4.15) mails through the sender of
     // the sign-in message and opens the dashboard at its origin; without sign-in settings the
     // routes are not registered.
