@@ -322,6 +322,23 @@ describe("secrets: none in the file, each one on the service that needs it", () 
         expect(names(s.name)).not.toContain("LEVYRAIL_TELEGRAM_WEBHOOK_SECRET");
   });
 
+  it("the worker's Telegram bot token is typed by the founder, never generated, and only the worker has it; the origin is the API's", () => {
+    // The bot token is a secret of the worker alone (the API never calls Telegram, it only answers).
+    expect(vars("levyrail-worker").find((v) => v.key === "LEVYRAIL_TELEGRAM_BOT_TOKEN")).toEqual({
+      key: "LEVYRAIL_TELEGRAM_BOT_TOKEN",
+      sync: false,
+    });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-worker")
+        expect(names(s.name)).not.toContain("LEVYRAIL_TELEGRAM_BOT_TOKEN");
+    // The same dashboard origin as the API, typed once more by hand (no cross-service reference).
+    for (const name of ["levyrail-api", "levyrail-worker"])
+      expect(vars(name).find((v) => v.key === "LEVYRAIL_APP_ORIGIN")).toEqual({
+        key: "LEVYRAIL_APP_ORIGIN",
+        sync: false,
+      });
+  });
+
   it("the backup job reads the database through references, over TLS, and names no URL", () => {
     const backup = vars("levyrail-backup");
     for (const key of ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD"])
@@ -551,7 +568,13 @@ describe("the services' own configuration loaders accept what render.yaml gives 
   });
 
   it("the worker starts", () => {
-    const config = loadWorkerConfig(envOf("levyrail-worker"));
+    // The bot token and the dashboard origin are typed by the founder: values in the shape the
+    // worker accepts, as for the database URL above.
+    const config = loadWorkerConfig({
+      ...envOf("levyrail-worker"),
+      LEVYRAIL_TELEGRAM_BOT_TOKEN: "123456789:AAH-placeholder_0123456789abcdefghijklmn",
+      LEVYRAIL_APP_ORIGIN: "https://app.example.com",
+    });
     expect(config.env).toBe("production");
   });
 

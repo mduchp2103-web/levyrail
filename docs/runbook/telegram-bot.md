@@ -1,6 +1,6 @@
 # Bot Telegram của Levyrail: tạo bot và nối webhook (F2, bước liên kết)
 
-Dành cho Đức (hoặc người vận hành). Bước này chỉ làm **một lần cho mỗi môi trường** (staging, production). Bản đầu của bot chỉ **liên kết tài khoản**: người dùng tạo mã trên dashboard rồi gửi `/start <mã>` cho bot. Bot trả lời ngay trong phản hồi của webhook nên **Levyrail chưa cần token của bot**; token chỉ dùng một lần ở máy anh để gọi `setWebhook`, **không** đưa vào Render, không commit, không dán vào chat hay issue.
+Dành cho Đức (hoặc người vận hành). Bước này chỉ làm **một lần cho mỗi môi trường** (staging, production). Bản đầu của bot chỉ **liên kết tài khoản**: người dùng tạo mã trên dashboard rồi gửi `/start <mã>` cho bot. Bot trả lời `/start` ngay trong phản hồi của webhook nên **API không cần token của bot**; token dùng ở máy anh để gọi `setWebhook` (bước 4) và, để bot **gửi lời mời duyệt** tới chat đã liên kết, ở biến của `levyrail-worker` (bước 6). Không commit, không dán vào chat hay issue.
 
 Cần: tài khoản Telegram của anh, `levyrail-api` đã chạy với `LEVYRAIL_CHAT_CODE_KEY` (xem `docs/lev-005/runbook-staging.md` §1 bước 4), và địa chỉ HTTPS công khai của API (staging: `https://levyrail-api.onrender.com`, production: địa chỉ `api.<tên miền>`).
 
@@ -54,8 +54,20 @@ Telegram trả `{"ok":true,"result":true,"description":"Webhook was set"}`. Xem 
 3. Bot trả lời "This Telegram account is linked. Confirm it in the Levyrail dashboard…". Quay lại dashboard xác nhận danh tính.
 4. Gửi `/start` không mã hoặc mã sai: bot hướng dẫn / báo mã không hợp lệ; gửi quá nhiều mã sai thì bot im lặng một lúc (có chủ ý).
 
+## 6. Cho bot gửi lời mời duyệt (worker, sau khi PR nối dây của worker đã deploy)
+
+Chỉ cần khi anh muốn Telegram **đẩy** lời mời duyệt tới chat đã liên kết (không có bước này thì lời mời vẫn hiện trên dashboard, bộ gửi của worker chỉ tắt, không lỗi).
+
+1. Render → `levyrail-worker` → Environment, thêm hai biến (`sync: false` nên Blueprint **không** tự thêm cho dịch vụ đã có, phải gõ tay):
+   - `LEVYRAIL_TELEGRAM_BOT_TOKEN` = token của bot (cùng token đã dùng ở bước 4, đúng môi trường). **Khác** `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET`.
+   - `LEVYRAIL_APP_ORIGIN` = địa chỉ dashboard, `https://…`, **không** có `/` cuối, đúng giá trị của `levyrail-api`. Có token mà thiếu hoặc sai origin thì worker **không khởi động** (có chủ ý: link trong lời mời sẽ hỏng).
+2. Save, **Restart** worker.
+3. Thử: tạo một hành động cần duyệt cho tenant đã liên kết Telegram → bot gửi một tin có nút Approve/Reject trong vài giây. Không tới: xem log worker (không có token hay URL trong log) và `docs/lev-005/runbook-staging.md`.
+
+Telegram trả lỗi rõ ràng "chưa nhận" (429, không nối được) thì worker tự gửi lại; mọi trường hợp không rõ kết quả (hết giờ, 5xx) **không** gửi lại: anh duyệt trên dashboard (quy tắc 5).
+
 ## Đổi hoặc thu hồi
 
 - **Đổi bí mật**: sinh giá trị mới → đổi biến trên Render → Restart → chạy lại `setWebhook` (bước 4) với giá trị mới. Giữa hai việc đó webhook bị từ chối (401), không mất tài khoản đã liên kết.
-- **Lộ token bot**: BotFather `/revoke` để lấy token mới, rồi chạy lại bước 4. Lộ bí mật webhook: làm như đổi bí mật.
+- **Lộ token bot**: BotFather `/revoke` để lấy token mới, rồi chạy lại bước 4 và đổi biến của worker (bước 6) + Restart. Lộ bí mật webhook: làm như đổi bí mật.
 - **Tắt hẳn**: xoá biến `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET` + Restart (route trả 404) và gọi `deleteWebhook`.

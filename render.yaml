@@ -143,6 +143,16 @@ services:
       # credential_ref WP_EUROVN_BLOG of infra/seed/demo.json). Internal demo only.
       - key: LEVYRAIL_CRED_WP_EUROVN_BLOG
         sync: false
+      # The one Levyrail bot's token (BotFather, docs/runbook/telegram-bot.md): the worker sends the
+      # approval invitations to linked Telegram chats with it (F2 spec §6). Typed, a different value
+      # from LEVYRAIL_TELEGRAM_WEBHOOK_SECRET. Unset: the sender is off and the worker starts anyway.
+      - key: LEVYRAIL_TELEGRAM_BOT_TOKEN
+        sync: false
+      # Where the dashboard is (https://app.<domain>, no trailing slash): the link in the invitation.
+      # The same value as on levyrail-api. Required when the token is set (the worker refuses to start
+      # without it); harmless otherwise.
+      - key: LEVYRAIL_APP_ORIGIN
+        sync: false
 
   # ------------------------------------------------------------------ the remote MCP
   # Install spec §3.0 (docs/debut/install-spec.md): the MCP tools over HTTP, so that a person who

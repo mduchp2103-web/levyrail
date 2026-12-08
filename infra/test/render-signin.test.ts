@@ -63,7 +63,12 @@ describe("render.yaml and sign-up (ADR-005 §8 item 6)", () => {
     for (const key of SIGN_IN) {
       expect(vars("levyrail-api").find((v) => v.key === key)).toEqual({ key, sync: false });
       for (const s of blueprint.services)
-        if (s.name !== "levyrail-api")
+        // The dashboard origin is also on the worker, for the link in a Telegram invitation (F2
+        // spec §6, C1 on #935): the same typed value, no other sign-in variable.
+        if (
+          s.name !== "levyrail-api" &&
+          !(key === "LEVYRAIL_APP_ORIGIN" && s.name === "levyrail-worker")
+        )
           expect([s.name, (s.envVars ?? []).map((v) => v.key)]).toEqual([
             s.name,
             expect.not.arrayContaining([key]),
