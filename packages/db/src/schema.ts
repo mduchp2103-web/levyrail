@@ -3737,3 +3737,131 @@ export const chatLinkThrottle = pgTable(
     ),
   ],
 );
+
+export const NOTIFICATION_CHANNELS = ["telegram", "slack", "email"] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+/** Events a destination can receive. `approval_pending` is not one: prompts go to identities. */
+export const ALERT_EVENTS = ["anomaly_alert", "kill_switch_on", "verification_mismatch"] as const;
+export type AlertEvent = (typeof ALERT_EVENTS)[number];
+
+/**
+ * Chat delivery of an org (f2 §5 and §6, D1): one mutable row, written only by
+ * `set_notification_settings()` as a user of the org. An org without a row has chat delivery off
+ * and no ceiling. The ceiling is an amount of ONE currency (hard rule 1); 0 is a ceiling: only an
+ * action whose estimate is 0 is offered in chat.
+ */
+export const notificationSettings = pgTable(
+  "notification_settings",
+  {
+    orgId: uuid("org_id")
+      .primaryKey()
+      .references(() => organizations.id),
+    chatEnabled: boolean("chat_enabled").notNull().default(false),
+    chatCeilingMicros: bigint("chat_ceiling_micros", { mode: "bigint" }),
+    chatCeilingCurrency: text("chat_ceiling_currency"),
+    updatedAt: tstz("updated_at").notNull(),
+  },
+  (t) => [
+    check(
+      "notification_settings_ceiling",
+      sql`(${t.chatCeilingMicros} IS NULL AND ${t.chatCeilingCurrency} IS NULL) OR (${t.chatCeilingMicros} >= 0 AND ${t.chatCeilingCurrency} ~ '^[A-Z]{3}$')`,
+    ),
+  ],
+);
+
+/**
+ * Where the alerts of an org go (f2 §5): at most 20 rows per org, replaced as a whole by
+ * `set_notification_settings()`; a row keeps its id while its (channel, destination) stays. The
+ * destination is a chat id or an address: deleted with the account (LEV-010).
+ */
+export const notificationDestinations = pgTable(
+  "notification_destinations",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    channel: text("channel").notNull(),
+    destination: text("destination").notNull(),
+    events: text("events").array().notNull(),
+    enabled: boolean("enabled").notNull(),
+    createdAt: tstz("created_at").notNull(),
+  },
+  (t) => [
+    unique("notification_destinations_org_channel_destination_key").on(
+      t.orgId,
+      t.channel,
+      t.destination,
+    ),
+    oneOf("notification_destinations", t.channel, "channel", NOTIFICATION_CHANNELS),
+    check(
+      "notification_destinations_shape",
+      sql`${t.destination} ~ '^[\x21-\x7e]{1,254}$' AND cardinality(${t.events}) BETWEEN 1 AND 3 AND ${t.events} <@ ARRAY['anomaly_alert', 'kill_switch_on', 'verification_mismatch']::text[]`,
+    ),
+  ],
+);
+
+/**
+ * Every successful write of the notification settings, append-only (api-spec §4.15): who, when,
+ * and the settings before and after. A destination appears as its id, channel, events, enabled
+ * and the SHA-256 of its destination, never the chat id or the address itself, so the rows stay
+ * when the account's content is erased.
+ */
+export const notificationSettingsEvents = pgTable(
+  "notification_settings_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    /** A user of exactly `org_id`. */
+    actorUserId: uuid("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    before: jsonb("before").notNull(),
+    after: jsonb("after").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    index("notification_settings_events_org_idx").on(t.orgId, t.recordedAt),
+    check(
+      "notification_settings_events_objects",
+      sql`jsonb_typeof(${t.before}) = 'object' AND jsonb_typeof(${t.after}) = 'object'`,
+    ),
+  ],
+);
+
+/**
+ * An address a person of the org asked to verify (f2 §5, api-spec §4.15): the token reaches the
+ * database only as its SHA-256, is single use and lives 24 hours at most. A used row is what
+ * makes the address a valid e-mail destination of the org. The rows are also the counters of the
+ * limits (5 per user per hour, 20 per org per day, 3 open per user). No grant: only the functions
+ * of migration 0075 touch it.
+ */
+export const emailChecks = pgTable(
+  "email_checks",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    /** Lower case. */
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: tstz("created_at").notNull(),
+    expiresAt: tstz("expires_at").notNull(),
+    usedAt: tstz("used_at"),
+  },
+  (t) => [
+    unique("email_checks_token_hash_key").on(t.tokenHash),
+    index("email_checks_user_idx").on(t.userId, t.createdAt),
+    index("email_checks_org_idx").on(t.orgId, t.createdAt),
+    check(
+      "email_checks_shape",
+      sql`${t.tokenHash} ~ '^[0-9a-f]{64}$' AND ${t.email} = lower(${t.email}) AND ${t.email} ~ '^[\x21-\x7e]{3,254}$' AND position('@' in ${t.email}) > 1 AND ${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + interval '24 hours'`,
+    ),
+  ],
+);
