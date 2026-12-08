@@ -145,6 +145,34 @@ address, `requested_by`, `reason`, `counts jsonb`, `dry_run=false` only, `create
 role has any grant. Forward-only migration (C1's), with a `need-migration` issue holding the exact
 columns once this spec is agreed.
 
+**As built (migration 0068, slice L3b; where it differs from the steps above, this paragraph
+wins):**
+
+- Step 0 and every other refusal **raise and change nothing**: `no_such_person`,
+  `account_not_locked`, `refused_shared_account` (another person has a user row in one of the
+  orgs: the request of one person is not the erasure of two), `refused_legal_hold` (an active
+  `legal_holds` row of any of the orgs), `refused_active_actions`. A row written before a raise is
+  rolled back with it, so the function cannot log a refused attempt; the operator script (§6)
+  records it.
+- Step 2: the erasure lock of each org first (in id order), then the person and org rows
+  `FOR NO KEY UPDATE` (not `FOR UPDATE`: a writer waiting at the erasure gate holds `FOR KEY SHARE`
+  on its org row and the two would deadlock), then the kill-switch hold rows `FOR SHARE`, then the
+  checks. The account is locked only if **every** org of it is.
+- "Active" (ADR-010 §2.4 point 2) is: a job `queued` or `claimed`, or an action whose execution
+  is `QUEUED`, `DISPATCHING` or `UNKNOWN` (the schema has no `IN_PROGRESS`). A `token_expiry` job
+  stays queued until the token's expiry even after the agent has reported; the operator waits for
+  the worker to run it.
+- Steps 3 and 4: the function runs the erasure once inside a block that is rolled back, to count;
+  a dry run returns those counts. A real run then runs it again and stores the counts in
+  `erasure_requests`; the two passes must agree or the function fails. Order inside a pass: revoke
+  keys, delete sessions and magic links → delete `idempotency_keys` and `connector_secrets`, close
+  `wallet_limits` → insert `erasure_requests` and the markers → `erasure_redact` (§4) → close
+  `webhook_endpoints` and `connector_accounts` (their own guards allow exactly that change under
+  the same setting and marker) → shred the vault subjects → tombstone `people` and
+  `organizations`.
+- §3 "Mutable tenant content": `outbox_events` and `outbox_deliveries` are append-only and go
+  through the catalog of §4; `idempotency_keys` rows are deleted.
+
 **Fail closed:** any table with an `org_id` column that the function does not list is a bug. A test
 (§8, item 6) walks `information_schema.columns` for `org_id` and fails when a new table is neither
 in the function's class list nor in an explicit allow-list ("kept: no personal data"), so a later
