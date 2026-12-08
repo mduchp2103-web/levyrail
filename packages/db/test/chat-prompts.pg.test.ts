@@ -582,5 +582,32 @@ describePg("approval prompts in chat and their buttons (real Postgres)", () => {
       ),
       /identity_id/,
     );
+    // The other tenant, holding the id: it reads nothing of a used prompt and ends no open one.
+    const asB = (q: ReturnType<typeof sql>) =>
+      withOrg(app, ten.B.org, (tx) => queryRows<Record<string, unknown>>(tx, q));
+    expect(
+      await asB(
+        sql`select state, action_id, snapshot_hash, outcome from begin_chat_press(${o.prompt}::uuid, ${ten.B.user}::uuid)`,
+      ),
+    ).toEqual([{ state: "not_found", action_id: null, snapshot_hash: null, outcome: null }]);
+    const open = await offered("A");
+    await expectDbError(
+      asB(sql`select finish_chat_press(${open.prompt}::uuid, 'rejected')`),
+      /no open prompt/,
+    );
+    expect(await press("A", open.prompt, "approve")).toEqual({ outcome: "approved", first: true });
+    // No prompt is born used, even from the owner.
+    const born = await propose("A");
+    await pgx.admin.execute(
+      sql`delete from chat_deliveries where prompt_id in (select id from approval_prompts where action_id = ${born}::uuid)`,
+    );
+    await pgx.admin.execute(sql`delete from approval_prompts where action_id = ${born}::uuid`);
+    await expectDbError(
+      pgx.admin.execute(
+        sql`insert into approval_prompts (id, org_id, action_id, identity_id, provider, snapshot_hash, with_buttons, created_at, expires_at, used_at, outcome)
+            values (gen_random_uuid(), ${ten.A.org}::uuid, ${born}::uuid, ${identity.A}::uuid, 'telegram', ${o.hash}, true, now(), now() + interval '1 hour', now(), 'approved')`,
+      ),
+      /born unused/,
+    );
   });
 });
