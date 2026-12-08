@@ -669,10 +669,13 @@ describePg("erase_account (0068, real Postgres)", () => {
         .finally(() => {
           settled = true;
         });
+      // The refusal is awaited from now on: it can arrive before the await of the commit below
+      // returns, and a rejection nobody listens to yet is an unhandled one.
+      const refused = expectDbError(run, /erase_account: account_not_locked/);
       await new Promise((r) => setTimeout(r, 400));
       expect(settled).toBe(false);
       await u.query("commit");
-      await expectDbError(run, /erase_account: account_not_locked/);
+      await refused;
       expect(Object.keys(await mentions("delta")).length).toBeGreaterThan(8);
 
       // 1b. A write of the org is under way: the erasure waits for it before it changes
