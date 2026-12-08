@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Source of public/og.png (1200x630) and public/apple-touch-icon.png (180x180).
+     Rebuild (from the repository root, with the pre-installed Playwright):
+     node -e "const{chromium}=require('playwright');(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1200,height:900}});await p.goto('file://'+process.cwd()+'/infra/landing/og/og.html');await p.locator('#og').screenshot({path:'infra/landing/public/og.png'});await p.locator('#icon').screenshot({path:'infra/landing/public/apple-touch-icon.png'});await b.close()})()" -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Levyrail OG image</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      .og {
+        width: 1200px;
+        height: 630px;
+        box-sizing: border-box;
+        padding: 80px 88px;
+        background: #f5f4f0;
+        color: #111;
+        font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        font-size: 40px;
+        font-weight: 700;
+      }
+      .brand img {
+        width: 72px;
+        height: 72px;
+      }
+      h1 {
+        font-size: 76px;
+        line-height: 1.04;
+        letter-spacing: -0.03em;
+        margin: 0;
+        max-width: 980px;
+      }
+      .sub {
+        font-size: 40px;
+        font-weight: 600;
+        color: #b23a0a;
+        margin: 20px 0 0;
+      }
+      .foot {
+        font:
+          600 22px/1 ui-monospace,
+          Menlo,
+          monospace;
+        letter-spacing: 0.1em;
+        color: #4a4944;
+      }
+      .icon {
+        width: 180px;
+        height: 180px;
+        background: #f5f4f0;
+        display: grid;
+        place-items: center;
+      }
+      .icon img {
+        width: 150px;
+        height: 150px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="og" id="og">
+      <div class="brand"><img src="../public/logo.svg" alt="" />Levyrail</div>
+      <div>
+        <h1>Trust your agents. Verify their work.</h1>
+        <p class="sub">Approve before. Verify after.</p>
+      </div>
+      <div class="foot">LEVYRAIL.COM · LAUNCHING JANUARY 2027</div>
+    </div>
+    <div class="icon" id="icon"><img src="../public/logo.svg" alt="" /></div>
+  </body>
+</html>
