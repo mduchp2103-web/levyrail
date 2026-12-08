@@ -1,5 +1,5 @@
-// The Telegram webhook, slice 1: linking (docs/debut/f2-chat-approval-spec.md §2 step 2, §4 step 1,
-// §7). `POST /internal/chat/telegram` is called by Telegram, not by a customer: it is not in the
+// The Telegram webhook: linking (slice 1) and button presses (slice 2) (docs/debut/
+// f2-chat-approval-spec.md §2 step 2, §4, §7). `POST /internal/chat/telegram` is called by Telegram, not by a customer: it is not in the
 // public OpenAPI document or the SDKs, and it carries no credential. What it trusts, in order:
 //
 // 1. `X-Telegram-Bot-Api-Secret-Token`, compared in constant time with the webhook secret. A bad or
@@ -8,13 +8,31 @@
 //    chat `message.chat.id`. Only `/start <code>` in a private chat with that same account links;
 //    a group, a channel, a bot or any other message writes nothing.
 //
+// A press (`callback_query`) is decided as in §4: the button's data names the prompt only; whose
+// prompt it is comes from `resolve_chat_press` with the pressing account (`callback_query.from.id`),
+// never from the body; the decision runs in that org as that user, in one transaction that locks
+// the prompt first, with the hash stored with the prompt. The answer is Telegram's
+// `answerCallbackQuery` with one text of the closed list; the message itself is edited by the
+// worker when the action ends (§3).
+//
 // The code is redeemed by the database (`redeem_chat_link_code`, no org context: the code is the
 // only thing that names the user), as an HMAC under the server's key; a wrong code is counted there
 // and, past the limits, the bot answers nothing. The answer is always 200 so that Telegram never
 // replays an update; the bot's reply rides in the webhook answer (Telegram's "method in the
 // response"), so this route makes no outbound call and needs no bot token.
-import { redeemChatLinkCode } from "@levyrail/db";
-import { verifyTelegramSecret } from "@levyrail/notify";
+import {
+  type ChatPressOutcomeName,
+  decideByChatPress,
+  redeemChatLinkCode,
+  resolveChatPress,
+  withOrg,
+} from "@levyrail/db";
+import {
+  PRESS_ANSWERS,
+  type PressResult,
+  parseTelegramCallbackData,
+  verifyTelegramSecret,
+} from "@levyrail/notify";
 import type { Context, Hono } from "hono";
 import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
@@ -67,6 +85,27 @@ const reply = (c: Context<Env>, chatId: number, text: string) =>
     link_preview_options: { is_disabled: true },
   });
 const nothing = (c: Context<Env>) => c.body(null, 200);
+const answer = (c: Context<Env>, queryId: string, result: PressResult) =>
+  c.json({
+    method: "answerCallbackQuery",
+    callback_query_id: queryId,
+    text: PRESS_ANSWERS[result],
+  });
+
+/**
+ * The answer to a press (§4 steps 5, 6). A later press of either button answers the first
+ * outcome: `already_decided` after a decision here, else the same refusal (expired, no longer
+ * pending, changed).
+ */
+export function pressResult(outcome: ChatPressOutcomeName, first: boolean): PressResult {
+  if (!first && (outcome === "approved" || outcome === "rejected")) return "already_decided";
+  // The identity died between the two steps: as for a press of someone else.
+  return outcome === "identity_not_live" ? "not_allowed" : outcome;
+}
+
+/** A Telegram account id: a positive safe integer. */
+const accountId = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
 export function registerTelegramWebhook(
   app: Hono<Env>,
@@ -86,6 +125,39 @@ export function registerTelegramWebhook(
       update = JSON.parse(raw);
     } catch {
       return nothing(c);
+    }
+    const press = obj(obj(update)?.["callback_query"]);
+    if (press !== undefined) {
+      const presser = obj(press["from"]);
+      const queryId = press["id"];
+      const button = parseTelegramCallbackData(press["data"]);
+      // Not one of our buttons, or not a person: not answered.
+      if (
+        presser === undefined ||
+        presser["is_bot"] === true ||
+        !accountId(presser["id"]) ||
+        typeof queryId !== "string" ||
+        queryId === "" ||
+        queryId.length > 64 ||
+        button === null
+      )
+        return nothing(c);
+      const whose = await resolveChatPress(deps.db, {
+        promptId: button.promptId,
+        provider: "telegram",
+        externalId: String(presser["id"]),
+      });
+      if (whose === null) return answer(c, queryId, "not_allowed");
+      const decided = await withOrg(deps.db, whose.orgId, (tx) =>
+        decideByChatPress(tx, {
+          promptId: button.promptId,
+          userId: whose.userId,
+          decision: button.decision,
+          channel: "telegram",
+          now: (deps.now ?? (() => new Date()))(),
+        }),
+      );
+      return answer(c, queryId, pressResult(decided.outcome, decided.first));
     }
     const message = obj(obj(update)?.["message"]);
     const from = obj(message?.["from"]);
