@@ -16,7 +16,19 @@ const CODE = /^[0-9A-HJKMNP-TV-Z]{10}$/;
  * only; it is replaced only by a new code, never by a failed request. No call is repeated by the
  * page: an answer that was lost is followed by a reload of the list, and the person decides.
  */
-export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefined }) {
+export function ChatAccounts({
+  api,
+  bot,
+  onList,
+}: {
+  api: ChatApi;
+  bot?: string | undefined;
+  /**
+   * Told the list each time it loads (`null` when it could not be loaded), so the page can offer
+   * the linked chats as destinations.
+   */
+  onList?: (list: readonly ChatIdentity[] | null) => void;
+}) {
   const [load, setLoad] = useState<Load>("loading");
   const [identities, setIdentities] = useState<readonly ChatIdentity[]>([]);
   const [code, setCode] = useState<ChatLink | null>(null);
@@ -28,6 +40,10 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
   const dialog = useRef<HTMLDivElement>(null);
   const codeTitle = useRef<HTMLHeadingElement>(null);
   const botName = bot !== undefined && BOT.test(bot) ? bot : null;
+  const told = useRef(onList);
+  useEffect(() => {
+    told.current = onList;
+  }, [onList]);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -36,10 +52,12 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
         if (mine !== latest.current) return;
         setIdentities(list);
         setLoad("ready");
+        told.current?.(list);
       },
       (err: unknown) => {
         if (mine !== latest.current) return;
         setRevoking(null); // a question about a list that cannot be shown goes with it
+        told.current?.(null);
         // A planned route that is not wired yet answers 404.
         setLoad(err instanceof ApiProblem && err.problem.status === 404 ? "unavailable" : "failed");
       },
