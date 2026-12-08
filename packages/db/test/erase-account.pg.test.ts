@@ -562,6 +562,56 @@ describePg("erase_account (0068, real Postgres)", () => {
     expect(await sums()).toEqual(before);
   });
 
+  it("a kill-switch setter under way on a CLIENT org holds the erasure back until it commits", async () => {
+    // C4's nit on #876: erasure_guard_switch_reason relies on the erasure holding the switch's
+    // hold row of EVERY erased org, the client orgs included, not only the account's.
+    const H = await account("hotel");
+    await settle(H);
+    await lock(H);
+    const setter = await pgx.adminPool.connect();
+    let running: Promise<Record<string, number>>;
+    try {
+      await setter.query("begin");
+      // What a setter on the client org holds until it commits (0039).
+      const held = await setter.query(
+        "select 1 from kill_switch_locks where scope_key = $1 for update",
+        [`org:${H.child}`],
+      );
+      expect(held.rowCount).toBe(1);
+      running = erase(H.person, false);
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        const w = await queryRows<{ n: string }>(
+          pgx.admin,
+          sql`select count(*)::text as n from pg_stat_activity
+              where wait_event_type = 'Lock' and query like '%erase_account%' and pid <> pg_backend_pid()`,
+        );
+        waiting = w[0]?.n !== "0";
+        if (!waiting) await new Promise((r) => setTimeout(r, 50));
+      }
+      expect(waiting).toBe(true);
+      // Nothing of the erasure is visible while the setter runs.
+      const during = await queryRows<{ gone: boolean; markers: number }>(
+        pgx.admin,
+        sql`select (select deleted_at is not null from people where id = ${H.person}::uuid) as gone,
+                   (select count(*)::int from org_content_erasures
+                     where org_id in (${H.org}::uuid, ${H.child}::uuid)) as markers`,
+      );
+      expect(during).toEqual([{ gone: false, markers: 0 }]);
+      await setter.query("commit");
+    } finally {
+      setter.release();
+    }
+    await running;
+    const after = await queryRows<{ gone: boolean; markers: number }>(
+      pgx.admin,
+      sql`select (select deleted_at is not null from people where id = ${H.person}::uuid) as gone,
+                 (select count(*)::int from org_content_erasures
+                   where org_id in (${H.org}::uuid, ${H.child}::uuid)) as markers`,
+    );
+    expect(after).toEqual([{ gone: true, markers: 2 }]);
+  });
+
   it("an unlock under way decides before the erasure reads the lock; a content write waits for the erasure and is stored erased", async () => {
     // Bravo is locked and has no action under way; charlie's user row is in its client org, so
     // it is erased through a fresh account instead.
