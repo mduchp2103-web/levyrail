@@ -54,11 +54,12 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
     // Resolves to whether the list loaded.
     return api.listWalletLimits().then(
       (list) => {
-        if (mine === latest.current) setState({ kind: "ready", list });
+        if (mine !== latest.current) return false;
+        setState({ kind: "ready", list });
         return true;
       },
       (err: unknown) => {
-        if (mine !== latest.current) return;
+        if (mine !== latest.current) return false;
         // Only the API's own word means the route is not served; a 404 from anything in between
         // (a proxy, the static site) can be tried again.
         const apis404 =
@@ -115,6 +116,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
                 return;
               }
               setRound((r) => r + 1);
+              const more = state.list.more;
               // Saved or unknown: show what the server has now. An unknown save is not sent again
               // (hard rule 5).
               void reload().then((loaded) => {
@@ -125,7 +127,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
                     : {
                         alert: true,
                         text: loaded
-                          ? `${unknown} The table shows what the server has now: check the wallet before you save again.`
+                          ? `${unknown} The table shows what the server has now: check the wallet before you save again${more ? " (a wallet beyond the 100 shown cannot be checked here)" : ""}.`
                           : `${unknown} The limits could not be reloaded: load them again and check the wallet before you save again.`,
                       },
                 );
