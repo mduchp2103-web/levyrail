@@ -540,6 +540,13 @@
       "when": 1796703573849,
       "tag": "0076_key_expiry_recheck",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1796709139994,
+      "tag": "0077_approval_prompts",
+      "breakpoints": true
     }
   ]
 }
