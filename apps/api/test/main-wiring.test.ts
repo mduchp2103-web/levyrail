@@ -113,6 +113,44 @@ describe("main() wires the e-mail check routes to the sign-in sender (F2 spec §
   });
 });
 
+describe("main() wires the login providers to the app (ADR-011 §2.7)", () => {
+  const signInOn = {
+    LEVYRAIL_SIGNUPS_ENABLED: "true",
+    LEVYRAIL_APP_ORIGIN: "http://localhost:5173",
+    LEVYRAIL_EMAIL_PROVIDER: "fake",
+    LEVYRAIL_HUMAN_CHECK: "fake",
+  };
+  const github = {
+    LEVYRAIL_OAUTH_GITHUB_CLIENT_ID: "Iv1.0123456789abcdef",
+    LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET: "gh-secret-0123456789abcdef0123456789abcdef",
+  };
+
+  it("with sign-in on and a pair set, createApp gets oauthLogin with that provider", async () => {
+    const api = await main({ ...env, ...signInOn, ...github });
+    await api.close();
+    expect(seen[0]?.oauthLogin).toEqual({
+      providers: {
+        github: {
+          clientId: github.LEVYRAIL_OAUTH_GITHUB_CLIENT_ID,
+          clientSecret: github.LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET,
+        },
+      },
+    });
+  });
+
+  it("no pair set: no oauthLogin property", async () => {
+    const api = await main({ ...env, ...signInOn });
+    await api.close();
+    expect(seen[0]).not.toHaveProperty("oauthLogin");
+  });
+
+  it("sign-in off: a pair set is not passed (the routes need the sign-in ones)", async () => {
+    const api = await main({ ...env, ...github });
+    await api.close();
+    expect(seen[0]).not.toHaveProperty("oauthLogin");
+  });
+});
+
 describe("main() wires the Telegram webhook secret to the app (F2 spec §6)", () => {
   const secret = "ab".repeat(32);
   const chat = { LEVYRAIL_CHAT_CODE_KEY: Buffer.alloc(32, 0x21).toString("base64") };
