@@ -11,6 +11,7 @@ import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
 import type { PolicyDocument, PolicyVersion } from "../policy.js";
+import type { SetWalletLimit, WalletLimit, WalletLimitList } from "../wallets.js";
 
 const ORG = "00000000-0000-4000-8000-00000000000a";
 const USER = { id: "00000000-0000-4000-8000-0000000000aa", display_name: "dev" };
@@ -52,6 +53,30 @@ function delegatedUnknown(): FakeAction {
   } as ActionStatus;
   return action;
 }
+
+/** The closed list of tokens as the API answers it (sample: USDC on Base and Base Sepolia). */
+const WALLET_ASSETS: NonNullable<WalletLimitList["assets"]> = [
+  {
+    network: "eip155:8453",
+    asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    symbol: "USDC",
+    decimals: 6,
+    testnet: false,
+  },
+  {
+    network: "eip155:84532",
+    asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+    symbol: "USDC",
+    decimals: 6,
+    testnet: true,
+  },
+];
+const NO_TOTALS = {
+  held_today: "0",
+  spent_today: "0",
+  held_this_month: "0",
+  spent_this_month: "0",
+};
 
 /** Shown above every screen while the fake answers. */
 export const FAKE_NOTICE = "FAKE DATA: local development, nothing here is real.";
@@ -101,6 +126,20 @@ export function createFakeClient(): ApiClient {
   );
   actions.signInAs(ORG);
   account.signInAs(ORG);
+
+  let wallets: WalletLimit[] = [
+    {
+      network: "eip155:84532",
+      asset: WALLET_ASSETS[1]?.asset ?? "",
+      wallet: `0x${"d".repeat(40)}`,
+      max_per_payment: "1000000",
+      max_per_day: "5000000",
+      max_per_month: null,
+      allowed_recipients: null,
+      totals: { ...NO_TOTALS, held_today: "250000", spent_this_month: "1500000" },
+      updated_at: "2026-12-01T10:00:00.000Z",
+    },
+  ];
 
   let policy: PolicyVersion = {
     version: 1,
@@ -189,6 +228,31 @@ export function createFakeClient(): ApiClient {
       },
     ],
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
+    [
+      "GET",
+      /^\/v1\/wallets\/limits$/,
+      () => Promise.resolve({ data: structuredClone(wallets), more: false, assets: WALLET_ASSETS }),
+    ],
+    [
+      "PUT",
+      /^\/v1\/wallets\/limits$/,
+      (_, body) => {
+        // The real server validates the whole object (api-spec §4.14); the fake stores what it gets.
+        const b = body as SetWalletLimit;
+        const key = (w: { network: string; asset: string; wallet: string }) =>
+          `${w.network} ${w.asset.toLowerCase()} ${w.wallet.toLowerCase()}`;
+        const row: WalletLimit = {
+          ...b,
+          asset: b.asset.toLowerCase(),
+          wallet: b.wallet.toLowerCase(),
+          allowed_recipients: b.allowed_recipients?.map((a) => a.toLowerCase()) ?? null,
+          totals: wallets.find((w) => key(w) === key(b))?.totals ?? NO_TOTALS,
+          updated_at: new Date().toISOString(),
+        };
+        wallets = [...wallets.filter((w) => key(w) !== key(b)), row];
+        return Promise.resolve(row);
+      },
+    ],
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
   ];
 
