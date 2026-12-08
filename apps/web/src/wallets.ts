@@ -61,8 +61,11 @@ export function decimalToAtomic(text: string, decimals: number): string | null {
   const m = /^([0-9]+)(?:\.([0-9]+))?$/.exec(text.trim());
   if (m === null) return null;
   const whole = (m[1] ?? "").replace(/^0+/, "");
-  const fraction = (m[2] ?? "").replace(/0+$/, ""); // zeros past the precision change nothing
-  if (fraction.length > decimals || whole.length + decimals > 78) return null;
+  const digits = m[2] ?? "";
+  // Zeros past the precision change nothing; another digit there is refused. Cut by position: a
+  // /0+$/ regex is quadratic on a long run of zeros.
+  if (/[1-9]/.test(digits.slice(decimals)) || whole.length + decimals > 78) return null;
+  const fraction = digits.slice(0, decimals);
   const atomic = `${whole}${fraction.padEnd(decimals, "0")}`.replace(/^0+/, "") || "0";
   return ATOMIC.test(atomic) ? atomic : null;
 }

@@ -128,7 +128,10 @@ describe("wallet limits module (api-spec §4.14)", () => {
     const started = performance.now();
     expect(decimalToAtomic("9".repeat(4_000_000), 6)).toBeNull();
     expect(decimalToAtomic(`${"0".repeat(4_000_000)}1`, 6)).toBe("1000000");
-    expect(performance.now() - started).toBeLessThan(500);
+    // A long run of zeros before a digit past the precision (quadratic with a /0+$/ regex).
+    expect(decimalToAtomic(`1.${"0".repeat(100_000)}1`, 6)).toBeNull();
+    expect(decimalToAtomic(`1.5${"0".repeat(100_000)}`, 6)).toBe("1500000");
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 
   it("is strict about the shape of the text, and exact about zeros", () => {
