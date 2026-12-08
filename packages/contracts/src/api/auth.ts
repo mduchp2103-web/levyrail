@@ -313,3 +313,60 @@ export const PublicReceiptV1 = z
   })
   .strict();
 export type PublicReceiptV1 = z.infer<typeof PublicReceiptV1>;
+
+/**
+ * Sign-in with a provider and the read-only connect buttons (ADR-011 §2.6). The routes answer
+ * `303` redirects; these are the bodies and queries around them. Who the user and the org are comes
+ * from the flow the server stored, never from a body or a query (hard rule 2).
+ */
+const ProviderName = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
+
+/** `GET /v1/auth/providers`: the providers whose sign-in is configured. An open list. */
+export const AuthProvidersResponse = z
+  .object({
+    providers: z
+      .array(ProviderName)
+      .max(8)
+      .refine((p) => new Set(p).size === p.length, { message: "a provider is listed once" }),
+  })
+  .strict();
+export type AuthProvidersResponse = z.infer<typeof AuthProvidersResponse>;
+
+/**
+ * The form of `POST /v1/auth/oauth/{provider}/start`: the human check's token, as for the magic
+ * link (any string; the check answers `400 turnstile_failed`). Where to land after sign-in is not a
+ * field: it is always the web's own callback page, so there is no open redirect.
+ */
+export const OAuthStartForm = z.object({ turnstile_token: z.string() }).strict();
+export type OAuthStartForm = z.infer<typeof OAuthStartForm>;
+
+/**
+ * The query a provider sends back to a callback. Only `code`, `state` and `error` are read; a
+ * provider's other parameters (Google's `scope`, Shopify's `hmac`, `shop`, `host`, `timestamp`)
+ * pass through to the checks of the route. Every failure is the same `303` to the error page.
+ */
+export const OAuthCallbackQuery = z
+  .object({
+    code: z.string().min(1).max(2048).optional(),
+    state: z.string().min(1).max(512).optional(),
+    error: z.string().min(1).max(256).optional(),
+  })
+  .loose();
+export type OAuthCallbackQuery = z.infer<typeof OAuthCallbackQuery>;
+
+/** `POST /v1/connectors/oauth/{provider}/start`: `shop` for Shopify only, of the one form. */
+export const ConnectorOAuthStartRequest = z
+  .object({
+    shop: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/)
+      .optional(),
+  })
+  .strict();
+export type ConnectorOAuthStartRequest = z.infer<typeof ConnectorOAuthStartRequest>;
+
+/** The provider's consent page, for the dashboard to open. */
+export const ConnectorOAuthStartResponse = z
+  .object({ authorize_url: z.string().regex(/^https:\/\/[^\s]{1,2040}$/) })
+  .strict();
+export type ConnectorOAuthStartResponse = z.infer<typeof ConnectorOAuthStartResponse>;

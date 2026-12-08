@@ -146,6 +146,8 @@ const REQUESTS = {
   SetWalletLimitRequest: api.SetWalletLimitRequest,
   X402Report: api.X402Report,
   CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
+  OAuthStartForm: api.OAuthStartForm,
+  ConnectorOAuthStartRequest: api.ConnectorOAuthStartRequest,
   CreateChatLinkRequest: api.CreateChatLinkRequest,
   PutNotificationSettingsRequest: api.PutNotificationSettingsRequest,
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
@@ -188,6 +190,8 @@ const RESPONSES = {
   WalletLimit: api.WalletLimit,
   WalletLimitList: api.WalletLimitList,
   ReceiptX402: api.ReceiptX402,
+  AuthProvidersResponse: api.AuthProvidersResponse,
+  ConnectorOAuthStartResponse: api.ConnectorOAuthStartResponse,
   ChatLink: api.ChatLink,
   ChatIdentity: api.ChatIdentity,
   ChatIdentityList: api.ChatIdentityList,
@@ -200,6 +204,7 @@ const QUERIES = {
   ListActionsQuery: api.ListActionsQuery,
   ListApiKeysQuery: api.ListApiKeysQuery,
   ReportQuery: api.ReportQuery,
+  OAuthCallbackQuery: api.OAuthCallbackQuery,
 };
 
 /**
@@ -454,6 +459,8 @@ interface Def {
   readonly request?: string | readonly string[];
   /** The body may be left out (every member of it is optional). */
   readonly optionalBody?: boolean;
+  /** The body is an HTML form (`application/x-www-form-urlencoded`), not JSON. */
+  readonly form?: boolean;
   readonly idempotent?: boolean;
   /** The success answer sets the session cookie, so it carries the tag of the new session (ADR-005 §9). */
   readonly setsSession?: boolean;
@@ -588,7 +595,17 @@ const operation = (d: Def): Json => {
     ...(d.request === undefined
       ? {}
       : {
-          requestBody: { required: d.optionalBody !== true, content: json(d.request, "request") },
+          requestBody: {
+            required: d.optionalBody !== true,
+            content:
+              d.form === true
+                ? {
+                    "application/x-www-form-urlencoded": json(d.request, "request")[
+                      "application/json"
+                    ],
+                  }
+                : json(d.request, "request"),
+          },
         }),
     responses,
   };
@@ -596,6 +613,11 @@ const operation = (d: Def): Json => {
 
 const ACTION_ID = pathParam("id");
 const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
+const PROVIDER = (which: string) =>
+  pathParam("provider", { type: "string", pattern: "^[a-z][a-z0-9_]{0,31}$" }, which);
+const LOCATION = (where: string) => ({
+  Location: { description: where, required: true, schema: { type: "string" } },
+});
 const CHAT_IDENTITY_ID = pathParam(
   "id",
   undefined,
@@ -941,6 +963,99 @@ const DEFS: readonly Def[] = [
       "400": "validation_failed or turnstile_failed",
       "503": "service_unavailable (sign-in is not available now; Retry-After says when to try)",
     },
+  },
+  {
+    method: "get",
+    path: "/v1/auth/providers",
+    id: "listAuthProviders",
+    status: "planned",
+    summary: "The providers a person can sign in with here (ADR-011 §2.6)",
+    credential: "none",
+    audience: "dashboard",
+    ok: [["200", "The providers", "AuthProvidersResponse"]],
+  },
+  {
+    method: "post",
+    path: "/v1/auth/oauth/{provider}/start",
+    id: "startOAuthSignIn",
+    status: "planned",
+    summary:
+      "Start sign-in with a provider: an HTML form with the human check; redirects to the provider (ADR-011 §2.2, §2.6)",
+    credential: "none",
+    audience: "dashboard",
+    params: [PROVIDER("`google` or `github` (`apple` after the debut); any other is 404.")],
+    request: "OAuthStartForm",
+    form: true,
+    ok: [
+      [
+        "303",
+        "To the provider's consent page; sets the binding cookie `__Host-levyrail_oauth`",
+        undefined,
+        LOCATION("The provider's authorization address."),
+      ],
+    ],
+    errors: {
+      "400": "validation_failed or turnstile_failed",
+      "503": "service_unavailable (sign-in is not available now; Retry-After says when to try)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/auth/oauth/{provider}/callback",
+    id: "completeOAuthSignIn",
+    status: "planned",
+    summary:
+      "Where the provider sends the browser back; every case is a 303, to the web's callback page with a one-time token in the fragment or to the sign-in page with an error code (ADR-011 §2.2)",
+    credential: "none",
+    audience: "dashboard",
+    params: [PROVIDER("The provider of the flow.")],
+    query: "OAuthCallbackQuery",
+    ok: [
+      [
+        "303",
+        "To `/auth/callback#token=…` or to `/sign-in?error=<code>`",
+        undefined,
+        LOCATION("The web's callback page, or its sign-in page with an error code."),
+      ],
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/connectors/oauth/{provider}/start",
+    id: "startConnectorOAuth",
+    status: "planned",
+    summary:
+      "Start a read-only connect: stores the flow for this session's org and answers the provider's consent page (ADR-011 §2.5, §2.6)",
+    credential: "session",
+    audience: "dashboard",
+    params: [PROVIDER("`notion` or `shopify`; any other is 404.")],
+    request: "ConnectorOAuthStartRequest",
+    optionalBody: true,
+    ok: [["200", "The address to open", "ConnectorOAuthStartResponse"]],
+    errors: {
+      "409": "connector_exists (the org already has a live account of this provider: revoke first)",
+      "503": "service_unavailable (connecting is not available now)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/connectors/oauth/{provider}/callback",
+    id: "completeConnectorOAuth",
+    status: "planned",
+    summary:
+      "Where the provider sends the browser back; identified by the flow, never by a cookie of the session; every case is a 303 to the connectors page (ADR-011 §2.5)",
+    credential: "none",
+    audience: "dashboard",
+    params: [PROVIDER("The provider of the flow.")],
+    query: "OAuthCallbackQuery",
+    ok: [
+      [
+        "303",
+        "To `/connectors?connected=<provider>` or `/connectors?error=<code>`",
+        undefined,
+        LOCATION("The web's connectors page."),
+      ],
+    ],
   },
   {
     method: "post",
