@@ -94,7 +94,16 @@ PGPASSWORD=$(unpct "${BASH_REMATCH[4]}")
 PGHOST=$host
 PGPORT=${BASH_REMATCH[7]:-5432}
 PGDATABASE=$(unpct "${BASH_REMATCH[8]}")
-if [[ -n ${BASH_REMATCH[10]} ]]; then PGSSLMODE=${BASH_REMATCH[10]}; else unset PGSSLMODE; fi
+# No ?sslmode= in the URL: a host on this machine keeps libpq's own default, any other host must
+# use TLS (the owner password and the customer's data travel over it).
+if [[ -n ${BASH_REMATCH[10]} ]]; then
+  PGSSLMODE=${BASH_REMATCH[10]}
+else
+  case $PGHOST in
+    localhost | 127.0.0.1 | ::1) unset PGSSLMODE ;;
+    *) PGSSLMODE=require ;;
+  esac
+fi
 unset MIGRATION_DATABASE_URL
 
 PSQL=(psql -X -q -t -A -F ' ' --no-password -v ON_ERROR_STOP=1 -v VERBOSITY=terse)
