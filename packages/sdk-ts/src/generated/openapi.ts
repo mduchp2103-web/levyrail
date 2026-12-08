@@ -2024,6 +2024,13 @@ export interface components {
                 updated_at: string;
             }[];
             more: boolean;
+            assets?: {
+                network: string;
+                asset: string;
+                symbol: string;
+                decimals: number;
+                testnet: boolean;
+            }[];
         };
         ReceiptX402: {
             wallet: string;
