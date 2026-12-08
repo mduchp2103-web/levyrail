@@ -37,6 +37,7 @@ it("keeps concurrent MCP requests bound to their bearer and exports only agent t
       "check_budget",
       "get_receipt",
       "propose_action",
+      "report_result",
     ]);
     expect((await call("check_budget", {}, "lr_test_unknown_fixture")).isError).toBe(true);
     const proposed = await call(

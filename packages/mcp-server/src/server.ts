@@ -1,9 +1,10 @@
 /**
- * The three tools of docs/integrations/mcp-server.md over the SDK. The server adds no rule of its
+ * The four tools of docs/integrations/mcp-server.md over the SDK. The server adds no rule of its
  * own: each result is the API's reply as JSON text, untouched (amounts stay strings of micro-units,
  * pending figures stay as the API states them), and the SDK's retry rule applies (spec §1.8). No
- * tool takes a tenant or a key: the scope is the key's alone, and every input refuses extra fields.
- * Approving, the execution token, the result report, the kill switch, policy and usage are not here.
+ * tool takes a tenant, a key or a token: the scope is the key's alone, and every input refuses extra
+ * fields. `report_result` asks for the execution token and uses it inside one call, so the token
+ * never reaches the agent. Approving, the kill switch, policy and usage are not here.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { LevyrailError, LevyrailNetworkError, type LevyrailClient } from "@levyrail/sdk";
@@ -58,6 +59,49 @@ const receiptInput = z.strictObject({
   action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
 });
 
+const AMOUNT = /^(0|[1-9][0-9]{0,29})$/;
+const MAX_REQUEST_MICROS = 9223372036854775807n;
+const reportInput = z.strictObject({
+  action_id: z.string().regex(UUID).describe("The action_id propose_action returned."),
+  outcome: z
+    .enum(["succeeded", "failed", "unknown"])
+    .describe("What happened. Use unknown when you cannot tell: never guess."),
+  external_action_id: z
+    .string()
+    .regex(/^[\x21-\x7E]{1,255}$/)
+    .optional()
+    .describe("The id the other system gave the thing you did (1 to 255 printable characters)."),
+  cost: z
+    .strictObject({
+      state: z.enum(["unknown", "reported"]),
+      items: z
+        .array(
+          z.strictObject({
+            provider_id: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/),
+            provider_request_id: z.string().regex(/^[\x21-\x7E]{1,255}$/),
+            amount_micros: z
+              .string()
+              .regex(AMOUNT)
+              .describe("Whole micro-units (1e-6) as a decimal string, never a number."),
+          }),
+        )
+        .max(50)
+        .optional()
+        .describe("One item per request to a provider; only with state reported."),
+    })
+    .superRefine((c, ctx) => {
+      if ((c.state === "reported") !== (c.items !== undefined))
+        ctx.addIssue({ code: "custom", message: "items go with state reported, and only with it" });
+      for (const i of c.items ?? [])
+        if (AMOUNT.test(i.amount_micros) && BigInt(i.amount_micros) > MAX_REQUEST_MICROS)
+          ctx.addIssue({ code: "custom", message: "amount_micros is at most 9223372036854775807" });
+    })
+    .optional()
+    .describe(
+      "What the work cost. Leave it out when you do not know: it is then recorded unknown.",
+    ),
+});
+
 const DECISION_NOTE: Readonly<Record<string, string>> = {
   ALLOW: "ALLOW: policy allows this action. Nothing has been executed.",
   REQUIRE_APPROVAL:
@@ -67,6 +111,10 @@ const DECISION_NOTE: Readonly<Record<string, string>> = {
 const UNKNOWN_OUTCOME =
   "The outcome is unknown: the action may have been created. Repeat the same call with the same " +
   "idempotency_key (it is safe and returns the stored action). Do not make a new proposal with a new key.";
+
+const REPORT_UNKNOWN_OUTCOME =
+  "Repeat the same call with the same input (it is safe: it returns what was stored). Do not " +
+  "change outcome or cost, and do not do the work again.";
 
 const NO_DECISION =
   "The reply is not the expected shape: no decision known: treat as not allowed. Nothing has been executed.";
@@ -86,16 +134,19 @@ function decisionNote(reply: unknown): string {
 }
 
 /**
- * The text with the key taken out, in every form an answer may write it: as it is, as a JSON
- * pointer token (`~0`, `~1`) and URL-encoded, each also JSON-escaped.
+ * The text with every secret taken out (the key, and the execution token once it is known), each in
+ * every form an answer may write it: as it is, as a JSON pointer token (`~0`, `~1`) and
+ * URL-encoded, each also JSON-escaped.
  */
-export function redact(text: string, apiKey: string): string {
-  const pointer = apiKey.replaceAll("~", "~0").replaceAll("/", "~1");
+export function redact(text: string, secrets: string | readonly string[]): string {
   const forms = new Set(
-    [apiKey, pointer, encodeURIComponent(apiKey)].flatMap((f) => [
-      f,
-      JSON.stringify(f).slice(1, -1),
-    ]),
+    (typeof secrets === "string" ? [secrets] : secrets).flatMap((secret) => {
+      const pointer = secret.replaceAll("~", "~0").replaceAll("/", "~1");
+      return [secret, pointer, encodeURIComponent(secret)].flatMap((f) => [
+        f,
+        JSON.stringify(f).slice(1, -1),
+      ]);
+    }),
   );
   forms.delete("");
   // the longest first, so a form inside another is not left half-done
@@ -151,7 +202,10 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
 }
 
 export function createServer(client: LevyrailClient, options: ServerOptions): McpServer {
-  const text = (t: string): Text => ({ type: "text", text: redact(t, options.apiKey) });
+  const text = (t: string, extra: readonly string[] = []): Text => ({
+    type: "text",
+    text: redact(t, [options.apiKey, ...extra]),
+  });
   /** One call: the reply as JSON text, or the failure as JSON text with `isError`. */
   async function run<T>(
     call: () => Promise<T>,
@@ -166,12 +220,14 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
       const unknown = f.outcome_unknown === true && idempotencyKey !== null;
       return {
         isError: true,
-        content: [JSON.stringify(f), ...(unknown ? [UNKNOWN_OUTCOME] : [])].map(text),
+        content: [JSON.stringify(f), ...(unknown ? [UNKNOWN_OUTCOME] : [])].map((t) => text(t)),
       };
     }
     // received: whatever its shape, it is the answer, never a failure (the action may exist)
     return {
-      content: [(JSON.stringify(reply) as string | undefined) ?? "null", ...note(reply)].map(text),
+      content: [(JSON.stringify(reply) as string | undefined) ?? "null", ...note(reply)].map((t) =>
+        text(t),
+      ),
     };
   }
 
@@ -223,6 +279,81 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
         () => client.actions.receipt(action_id),
         () => [],
       ),
+  );
+  server.registerTool(
+    "report_result",
+    {
+      description:
+        "Report what happened after you did the work for an action (POST /v1/actions/{id}/result). " +
+        "Call it once, after the work, for an action that was allowed or approved; it asks for the " +
+        "permission itself and you never see it. Permission is checked when you report, not before " +
+        "the work: read the decision of propose_action and the receipt before you act. If the report " +
+        "is refused (kill switch, expiry, another report already stored), the work is NOT recorded: " +
+        "tell your user. Read `late` in the result: true means the permission had expired and a " +
+        "person must settle the outcome. This tool never makes a result verified: Levyrail checks it " +
+        "separately, and a custom action stays self-reported. The first report stands: to repeat a " +
+        "call whose outcome was unknown, send the same input; never change outcome or cost.",
+      inputSchema: reportInput,
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    },
+    async ({ action_id, outcome, external_action_id, cost }) => {
+      // both keys come from the action, so a repeat of the same call is a replay (spec §4.2, §4.3)
+      const id = action_id.toLowerCase();
+      const tokenKey = `mcp-token-${id}`;
+      const resultKey = `mcp-result-${id}`;
+      const fail = (
+        e: unknown,
+        step: "token" | "report",
+        key: string,
+        secrets: readonly string[],
+      ): ToolResult => {
+        const f: Record<string, unknown> = { ...failure(e, key), step };
+        // a refusal before anything was sent has no unknown outcome, whatever the key
+        const unknown = f.outcome_unknown === true;
+        return {
+          isError: true,
+          content: [
+            JSON.stringify(f),
+            ...(unknown
+              ? [`The outcome of the ${step} step is unknown. ${REPORT_UNKNOWN_OUTCOME}`]
+              : []),
+          ].map((t) => text(t, secrets)),
+        };
+      };
+      let token: string;
+      try {
+        const issued = await client.actions.issueExecutionToken(id, undefined, {
+          idempotencyKey: tokenKey,
+        });
+        const t = isRecord(issued) ? issued.execution_token : undefined;
+        if (typeof t !== "string" || t === "") throw new Error("no token in the reply");
+        token = t;
+      } catch (e) {
+        return fail(e, "token", tokenKey, []);
+      }
+      try {
+        const reply = await client.actions.reportResult(
+          id,
+          {
+            execution_token: token,
+            outcome,
+            ...(external_action_id === undefined ? {} : { external_action_id }),
+            cost:
+              cost?.state === "reported"
+                ? { state: "reported", items: cost.items ?? [] }
+                : { state: "unknown" },
+          },
+          { idempotencyKey: resultKey },
+        );
+        // JSON.stringify(undefined) is undefined at run time, whatever its declared type
+        const body = JSON.stringify(reply) as string | undefined;
+        return {
+          content: [text(body ?? "null", [token])],
+        };
+      } catch (e) {
+        return fail(e, "report", resultKey, [token]);
+      }
+    },
   );
   return server;
 }
