@@ -13,6 +13,8 @@ import {
   type EmailCheckApi,
 } from "./EmailCheck.js";
 import { Install } from "./Install.js";
+import { NOTIFICATIONS_PATH, NotificationSettings } from "./NotificationSettings.js";
+import { createNotificationsApi, type NotificationsApi } from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
@@ -106,6 +108,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createResolutionApi(api),
       ...createPolicyApi(api),
       ...createEmailCheckApi(api),
+      ...createNotificationsApi(api),
     }),
     [api, planned],
   );
@@ -309,7 +312,7 @@ export function App({ client, humanCheck }: AppProps) {
           )}
           <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
           <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
-          <Link to="/policy">Policy</Link>
+          <Link to="/policy">Policy</Link> <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
         </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
@@ -335,7 +338,8 @@ function route(
     ResolutionApi &
     PolicyApi &
     PolicyPublishApi &
-    EmailCheckApi,
+    EmailCheckApi &
+    NotificationsApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -353,6 +357,7 @@ function route(
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
+  if (path === NOTIFICATIONS_PATH) return <NotificationSettings api={api} />;
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {
