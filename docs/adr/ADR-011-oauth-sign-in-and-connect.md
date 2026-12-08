@@ -219,7 +219,7 @@ against OAuth for new platforms and reserve `read_only` for extensions: #812; fo
 - `GET|POST /v1/auth/oauth/{provider}/callback`: `303` always (to `/auth/callback#token=…` or to
   `/sign-in?error=<code>`).
 - `POST /v1/connectors/oauth/{provider}/start`: `{ shop?: string }` → `200 { authorize_url }`;
-  `400 validation_error`, `404`, `409 already_connected`, `503 service_unavailable` (no sealing key).
+  `400 validation_failed`, `404`, `409 connector_exists`, `503 service_unavailable` (no sealing key).
 - `GET /v1/connectors/oauth/{provider}/callback`: `303` always (to `/connectors?connected=<provider>`
   or `/connectors?error=<code>`).
 

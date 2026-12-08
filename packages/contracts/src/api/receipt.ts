@@ -806,6 +806,18 @@ export const ActionReceiptV1 = z
           .refine((c) => new Set(c).size === c.length, { message: "a check is planned once" }),
         /** The rows the latest verification cites, by check then result id; empty before one. */
         results: z.array(z.union([VerificationResult, ErasedResult])).max(50),
+        /**
+         * "Reported done, but the read-back does not see it" (LEV-021, f8 spec §5): who claimed the
+         * success (`report`: the customer's result report; `dispatch`: Levyrail's own executor) and
+         * when the mismatch was first recorded. Set only while the latest verification is `FAILED`
+         * on an execution that `SUCCEEDED`; a later run that is not `FAILED` makes it null again
+         * (the stored row stays as history). Additive: absent on an older receipt, read as null.
+         */
+        mismatch: z
+          .object({ claimed_by: z.enum(["report", "dispatch"]), recorded_at: OutRfc3339 })
+          .strict()
+          .nullable()
+          .optional(),
       })
       .strict(),
     cost: CostV1,
@@ -1018,6 +1030,28 @@ export const ActionReceiptV1 = z
       fail(["verification", "results"], "FAILED rests on a failing result");
     if (status === "UNKNOWN" && results.some((x) => x.result === "fail"))
       fail(["verification", "results"], "a failing result makes it FAILED, not UNKNOWN");
+
+    // The mismatch of LEV-021 (f8 §5): only on a FAILED read of a SUCCEEDED execution, and it
+    // names the claim this receipt shows: a report of success, or Levyrail's own dispatch.
+    const mismatch = r.verification.mismatch ?? null;
+    if (mismatch !== null) {
+      if (status !== "FAILED" || exec !== "SUCCEEDED")
+        fail(
+          ["verification", "mismatch"],
+          "a mismatch is shown only while the latest verification is FAILED on an execution that SUCCEEDED",
+        );
+      const claimed =
+        mismatch.claimed_by === "report"
+          ? report?.outcome === "succeeded"
+          : r.events.some(
+              (e) => e.axis === "execution" && e.to === "SUCCEEDED" && e.source === "dispatch",
+            );
+      if (!claimed)
+        fail(
+          ["verification", "mismatch", "claimed_by"],
+          "the claim is a report of success, or a dispatch that succeeded",
+        );
+    }
 
     // Erased content (ADR-010 §2.5): no content and no evidence, together, and nothing in between.
     const erased = r.snapshot.erased_at != null;
