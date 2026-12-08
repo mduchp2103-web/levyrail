@@ -66,7 +66,8 @@ count that is not an integer string). Before that addition a receipt would show 
    collection id, so the parent rests on the path alone:
    the port reads only the payload's `collection_id` and `item_id`, a `404` is `unknown` /
    `item_not_found` (never a pass, never `fail`), and the answer's `id` must equal `item_id`
-   (`wrong_parent`). The read is of the default (primary) locale (to check); a field written only in another locale is not read, a stated limit of the debut. It is
+   (`wrong_parent`). The read is of the default (primary) locale (to check); a field written only
+   in another locale is not read, a stated limit of the debut. It is
    neither a draft nor archived (`isDraft`, `isArchived` → `status`); `lastPublished` is not null
    (null is `unknown` / `not_published`) and is after the token (`object_older_than_token`;
    Webflow stamps milliseconds (to check), so the comparison is exact, as Slack's `ts`); every named field of `fields` equals the live
