@@ -328,6 +328,7 @@ export async function main(
     },
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
+    ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
     ...(e2eOutbox === null ? {} : { e2eOutbox }),
     maxLiveKeys: auth.limits.maxLiveKeys,
     dailyActionLimit: auth.limits.freeDailyActions,
