@@ -23,8 +23,11 @@ export function ChatAccounts({
 }: {
   api: ChatApi;
   bot?: string | undefined;
-  /** Told the list each time it loads, so the page can offer the linked chats as destinations. */
-  onList?: (list: readonly ChatIdentity[]) => void;
+  /**
+   * Told the list each time it loads (`null` when it could not be loaded), so the page can offer
+   * the linked chats as destinations.
+   */
+  onList?: (list: readonly ChatIdentity[] | null) => void;
 }) {
   const [load, setLoad] = useState<Load>("loading");
   const [identities, setIdentities] = useState<readonly ChatIdentity[]>([]);
@@ -38,7 +41,9 @@ export function ChatAccounts({
   const codeTitle = useRef<HTMLHeadingElement>(null);
   const botName = bot !== undefined && BOT.test(bot) ? bot : null;
   const told = useRef(onList);
-  told.current = onList;
+  useEffect(() => {
+    told.current = onList;
+  }, [onList]);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -52,6 +57,7 @@ export function ChatAccounts({
       (err: unknown) => {
         if (mine !== latest.current) return;
         setRevoking(null); // a question about a list that cannot be shown goes with it
+        told.current?.(null);
         // A planned route that is not wired yet answers 404.
         setLoad(err instanceof ApiProblem && err.problem.status === 404 ? "unavailable" : "failed");
       },

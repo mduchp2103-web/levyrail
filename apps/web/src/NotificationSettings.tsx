@@ -67,17 +67,26 @@ export function NotificationSettings({
   } | null>(null);
   const [email, setEmail] = useState("");
   const [emailNote, setEmailNote] = useState<{ alert: boolean; text: string } | null>(null);
-  // The caller's own Telegram chats that alerts can go to: live, and with the chat id the API
-  // shows (a server that predates `destination` offers none).
-  const [chats, setChats] = useState<readonly ChatIdentity[]>([]);
+  // The caller's own chat accounts as the section below last loaded them: `undefined` while it
+  // loads, `null` when it could not.
+  const [mine, setMine] = useState<readonly ChatIdentity[] | null | undefined>(undefined);
   const [chatPick, setChatPick] = useState("");
-  const onList = useCallback((list: readonly ChatIdentity[]) => {
-    setChats(
-      list.filter(
-        (i) => i.provider === "telegram" && i.state === "live" && i.destination !== undefined,
-      ),
-    );
+  const [chatNote, setChatNote] = useState<string | null>(null);
+  const [added, setAdded] = useState(0);
+  const alertsTitle = useRef<HTMLHeadingElement>(null);
+  const onList = useCallback((list: readonly ChatIdentity[] | null) => {
+    setMine(list);
+    setChatNote(null); // an "Added" note may no longer be true of the new list
   }, []);
+  useEffect(() => {
+    // The form that held the focus is replaced once the chat is added: go to the list it joined.
+    if (added > 0) alertsTitle.current?.focus();
+  }, [added]);
+  // The chats alerts can go to: live Telegram ones with the chat id the API shows (a server that
+  // predates `destination` shows none).
+  const chats = (mine ?? []).filter(
+    (i) => i.provider === "telegram" && i.state === "live" && i.destination !== undefined,
+  );
   const latest = useRef(0);
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -244,14 +253,26 @@ export function NotificationSettings({
       ],
     }));
     setChatPick("");
-    setMessage({ alert: false, text: `Added ${picked.destination_label}. Save to keep it.` });
+    setChatNote(`Added ${picked.destination_label}. Save to keep it.`);
+    setAdded((n) => n + 1);
   }
 
-  /** How a destination is named on the page: a linked chat by its handle, the rest as stored. */
+  /** The caller's own account for a Telegram destination, a live one first. */
+  const ownOf = (d: Destination) => {
+    if (d.channel !== "telegram") return undefined;
+    const same = (mine ?? []).filter(
+      (i) => i.provider === "telegram" && i.destination === d.destination,
+    );
+    return same.find((i) => i.state === "live") ?? same[0];
+  };
+  /** A destination's short name: a linked chat by its handle, the rest as stored. */
+  const labelOf = (d: Destination) => ownOf(d)?.destination_label ?? d.destination;
   const nameOf = (d: Destination) => {
-    const own =
-      d.channel === "telegram" ? chats.find((i) => i.destination === d.destination) : undefined;
-    return own === undefined ? d.destination : `${own.destination_label} (chat ${d.destination})`;
+    const own = ownOf(d);
+    if (own === undefined) return d.destination;
+    if (own.state === "live") return `${own.destination_label} (chat ${d.destination})`;
+    const why = own.state === "revoked" ? "revoked" : "not confirmed";
+    return `${own.destination_label} (chat ${d.destination}, ${why}: remove it before saving)`;
   };
 
   const toggle = (events: readonly AlertEvent[], event: AlertEvent, on: boolean) =>
@@ -332,7 +353,9 @@ export function NotificationSettings({
                   no limit.
                 </p>
               </fieldset>
-              <h2 id="alerts-title">Where alerts go</h2>
+              <h2 id="alerts-title" ref={alertsTitle} tabIndex={-1}>
+                Where alerts go
+              </h2>
               {draft.destinations.length === 0 && <p>No destinations yet.</p>}
               {draft.destinations.length > 0 && (
                 <table aria-labelledby="alerts-title">
@@ -358,7 +381,7 @@ export function NotificationSettings({
                           <td key={e}>
                             <input
                               type="checkbox"
-                              aria-label={`${label} to ${d.destination}`}
+                              aria-label={`${label} to ${labelOf(d)}`}
                               checked={d.events.includes(e)}
                               onChange={(ev) => {
                                 const on = ev.target.checked;
@@ -373,7 +396,7 @@ export function NotificationSettings({
                         <td>
                           <input
                             type="checkbox"
-                            aria-label={`Alerts on for ${d.destination}`}
+                            aria-label={`Alerts on for ${labelOf(d)}`}
                             checked={d.enabled}
                             onChange={(ev) => {
                               const on = ev.target.checked;
@@ -391,7 +414,7 @@ export function NotificationSettings({
                               }));
                             }}
                           >
-                            Remove {d.destination}
+                            Remove {labelOf(d)}
                           </button>
                         </td>
                       </tr>
@@ -453,11 +476,15 @@ export function NotificationSettings({
             >
               <fieldset disabled={busy}>
                 <legend>Add a Telegram chat</legend>
-                {addable.length === 0 ? (
+                {mine === undefined ? null : addable.length === 0 ? (
                   <p>
-                    {chats.length === 0
-                      ? 'No linked Telegram account to add. Link one under "Your chat accounts" below; once it is live, its chat can be added here.'
-                      : "Your linked Telegram chats are destinations already."}
+                    {mine === null
+                      ? "Your chat accounts could not be loaded, so no chat can be added now."
+                      : chats.length > 0
+                        ? "Your linked Telegram chats are destinations already."
+                        : mine.some((i) => i.provider === "telegram" && i.state === "live")
+                          ? "Your linked Telegram account cannot be added from here yet."
+                          : 'No linked Telegram account to add. Link one under "Your chat accounts" below; once it is live, its chat can be added here.'}
                   </p>
                 ) : (
                   <>
@@ -483,8 +510,10 @@ export function NotificationSettings({
                 )}
                 <p>
                   Alerts go to your own private chat with the bot. Only chats of your linked
-                  accounts are offered; one a teammate added stays as it is.
+                  accounts are offered; one a teammate added stays as it is. At most 20
+                  destinations.
                 </p>
+                {chatNote !== null && <p role="status">{chatNote}</p>}
               </fieldset>
             </form>
           )}
