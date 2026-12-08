@@ -24,7 +24,7 @@ agent writes with its own credential; Levyrail only reads):
 | Business Profile | publishes a post on a location   | nothing at the debut if D8 is (b) | **decision D8** (§8): no read-only scope exists    |
 
 And the connect buttons of ADR-011 §2.5 (`/v1/connectors/oauth/{provider}/start|callback`, today
-`planned`) for Notion, Shopify and Webflow, built by C3 on C1's flow functions (§7).
+`planned`) for Notion, Shopify, Webflow and Google (Search Console), built by C3 on C1's flow functions (§7).
 
 ## 2. Action types (version 1)
 
@@ -35,11 +35,11 @@ capabilities `execute: false, observe: true, verify: true, report_cost: false`, 
 is like `gmail.send_message` (F1 §4b): capabilities `observe: false, verify: false`, an empty plan,
 no `account`, always `self_reported`; its "verified by" column applies only under D8 (a).
 
-| Type                            | Payload                                                                                                                                | Target host                    | Verified by (one `GET`)                                                                         |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `webflow.publish_item`          | `collection_id`, `item_id` (24 lower-case hex each), `fields` (1 to 50 keys; string, safe integer or boolean, the limits of F1 §4a.4)  | `api.webflow.com`              | `GET /v2/collections/{collection_id}/items/{item_id}/live` (primary locale)                     |
-| `search_console.submit_sitemap` | `site_url` (`sc-domain:<host>` or an `https://` URL prefix ending in `/`), `feedpath` (an `https` URL under that site, ≤ 2048)         | `searchconsole.googleapis.com` | `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (both path-escaped; to check)         |
-| `business_profile.create_post`  | `location` (`accounts/<digits>/locations/<digits>`), `summary_sha256` (64 lower-case hex), `topic_type` (`STANDARD`, `EVENT`, `OFFER`) | `mybusiness.googleapis.com`    | `GET /v4/{location}/localPosts/{post_id}` (`post_id` `^[0-9]{1,30}$`, reported); only if D8 (a) |
+| Type                            | Payload                                                                                                                                         | Target host                    | Verified by (one `GET`)                                                                         |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `webflow.publish_item`          | `collection_id`, `item_id` (24 lower-case hex each, to check), `fields` (1 to 50 keys; string, safe integer or boolean, the limits of F1 §4a.4) | `api.webflow.com`              | `GET /v2/collections/{collection_id}/items/{item_id}/live` (primary locale; to check)           |
+| `search_console.submit_sitemap` | `site_url` (`sc-domain:<host>` or an `https://` URL prefix ending in `/`), `feedpath` (an `https` URL under that site, ≤ 2048)                  | `searchconsole.googleapis.com` | `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (both path-escaped; to check)         |
+| `business_profile.create_post`  | `location` (`accounts/<digits>/locations/<digits>`), `summary_sha256` (64 lower-case hex), `topic_type` (`STANDARD`, `EVENT`, `OFFER`)          | `mybusiness.googleapis.com`    | `GET /v4/{location}/localPosts/{post_id}` (`post_id` `^[0-9]{1,30}$`, reported); only if D8 (a) |
 
 Codes: Webflow `invalid_collection_id`, `invalid_item_id`, `invalid_fields`; Search Console
 `invalid_site_url`, `invalid_feedpath` (not `https`, not under `site_url`, or a fragment);
@@ -55,15 +55,21 @@ the payload**, **used once** (the `(org_id, provider, object_id)` key of F1 §5a
 finds nothing never proves "not written"; 401 is `no_credential`; 403 is `no_credential` except a
 Google 403 whose error reason is `rateLimitExceeded`, `userRateLimitExceeded` or `quotaExceeded`,
 which is `provider_unavailable` with 429, 5xx and a time-out (`inconclusive`, never `fail`).
+**Reasons and the receipt contract.** `pending`, `same_second_as_token` and `no_credential` exist in
+the closed `error` list of `ConnectorReadEvidence` (api-spec §4.9). Three are new and the first
+slice adds them to that list (contract, OpenAPI, both generated clients) in the same PR:
+`item_not_found` (a Webflow `404`), `not_published` (a null `lastPublished`) and `malformed` (a
+count that is not an integer string). Before that addition a receipt would show them as
+`unrecognised`, so no adapter emits them before it.
 
-1. **Webflow.** The item body carries no collection id, so the parent rests on the path alone:
+1. **Webflow** (every field name, path and format below: to check). The item body carries no
+   collection id, so the parent rests on the path alone:
    the port reads only the payload's `collection_id` and `item_id`, a `404` is `unknown` /
-   `not_found` (never a pass, never `fail`), and the answer's `id` must equal `item_id`
-   (`wrong_parent`). The read is of the primary locale: the answer's `cmsLocaleId` must be the
-   site's primary one (another locale is out of scope at the debut, `unknown` / `locale`). It is
+   `item_not_found` (never a pass, never `fail`), and the answer's `id` must equal `item_id`
+   (`wrong_parent`). The read is of the default (primary) locale (to check); a field written only in another locale is not read, a stated limit of the debut. It is
    neither a draft nor archived (`isDraft`, `isArchived` → `status`); `lastPublished` is not null
    (null is `unknown` / `not_published`) and is after the token (`object_older_than_token`;
-   Webflow stamps milliseconds, so the comparison is exact, as Slack's `ts`); every named field of `fields` equals the live
+   Webflow stamps milliseconds (to check), so the comparison is exact, as Slack's `ts`); every named field of `fields` equals the live
    value by the rules of F1 §4a.4 (`properties`). `object_id = "<item_id>@<lastPublished>"`, as
    Notion's page edit (F1 §4a.5), and the same stated limit (a) applies: fields that already held
    the values plus a publish after the token verify. Evidence: ids, `lastPublished`, status, a
@@ -87,7 +93,7 @@ which is `provider_unavailable` with 429, 5xx and a time-out (`inconclusive`, ne
 ## 4. Credentials
 
 1. **Webflow.** A **site token** created by the customer with read scopes only (`cms:read`,
-   `sites:read`), pasted as F1 §5b. The check before storing is an **allowlist**: one `GET` that
+   `sites:read`; to check), pasted as F1 §5b. The check before storing is an **allowlist**: one `GET` that
    names the token's own scopes (`/v2/token/introspect`, to check that it answers for a site token
    and in what format) must list scopes that are a subset of {`cms:read`, `sites:read`} and include
    `cms:read`; any other scope, an unknown one included, is `credential_can_write`; and one read of
@@ -135,7 +141,10 @@ which is `provider_unavailable` with 429, 5xx and a time-out (`inconclusive`, ne
      `search_console`: `connector_exists` and `?connected=search_console` use the account's name.
    - **One site per org** (one live account per org and provider, F1 §5) is too few for an agency
      (hard rule 16): proposed for `search_console` only, one live account per org **and host**
-     (decision D10, C1's index).
+     (decision D10, C1's index). Then an account of `search_console` is resolved by its `host` =
+     the payload's `site_url`, not by "the org's only account" (F1 §5): no live account for that
+     site is `no_credential` and nothing is sent; `connector_exists` is judged per (org, host);
+     `connector_secret_for` takes the host as a second argument for this provider (§7.1).
 3. **Google's review (to check, decision D7).** `webmasters.readonly` is a sensitive scope. Two
    ways before Google verifies the app (weeks): the consent screen in **testing** (only listed test
    users, at most 100, and their refresh tokens expire after 7 days: a weekly reconnect), or in
@@ -165,8 +174,9 @@ client from sign-in, so the sign-in consent screen never asks for Search Console
    `isPending` and `PROCESSING` → `unknown` / `pending`; 401/403, 429, 5xx, time-out; same object
    for a second action → `object_reused`; a Search Console `site_url` that is not the account's
    records **no** request at the fake; a Google 403 with `quotaExceeded` is `provider_unavailable`;
-   a sitemap whose `lastDownloaded` is older than `lastSubmitted` is `pending`; an unknown Webflow
-   scope is refused.
+   a sitemap whose `lastDownloaded` is older than `lastSubmitted` is `pending`; an unknown Webflow scope is refused; a Webflow `404` is `item_not_found`, a null `lastPublished` is
+   `not_published`, a non-integer `errors` is `malformed` (all `unknown`); with D10, a payload
+   `site_url` of no live account is `no_credential` and sends nothing.
 3. Google refresh (after ADR-011b): the port makes exactly one `POST`, to the token host only,
    and no adapter operation can send the token body elsewhere; a refresh answer over 1 MiB or with
    a redirect is `provider_unavailable`; the access token is in no log, row or evidence;
@@ -183,7 +193,8 @@ client from sign-in, so the sign-in consent screen never asks for Search Console
 
 1. **C1, migration:** `connector_accounts` and `connector_evidence_keys` accept `webflow`,
    `search_console` and (if D8 (a)) `business_profile`; `host` required for `search_console` (the
-   `site_url`; one live account per org and host if D10); `oauth_flows` accepts `connect` for
+   `site_url`; one live account per org and host if D10, with `connector_secret_for(provider, host)` resolving by
+   host for `search_console`); `oauth_flows` accepts `connect` for
    `webflow` and `google` (`host` = the `site_url` for `google`); the two connect
    functions of ADR-011 §2.4 for `connect` (`oauth_begin_connect`, `oauth_complete_connect`, which
    checks the session, the role and the org lock and calls `connect_connector_account` in one
