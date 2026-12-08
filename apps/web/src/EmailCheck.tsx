@@ -19,6 +19,33 @@ export function createEmailCheckApi(client: ApiClient): EmailCheckApi {
   };
 }
 
+/** The dashboard path the link of the e-mail opens (the API's `EMAIL_CHECK_PAGE`). */
+export const EMAIL_CHECK_PATH = "/settings/notifications/email";
+
+/**
+ * The token of the link, held in memory only. It is taken out of the fragment at once, when the
+ * app starts and before any screen (the sign-in form loads a third-party script that can read the
+ * address), so the address bar, the history and the page never show it; a person who is signed out
+ * signs in (in another tab) and the page comes back with the token still here. Asking again
+ * returns the same token until `forgetEmailCheckToken`; a later link replaces it.
+ */
+let held: string | null = null;
+export function takeEmailCheckToken(): string | null {
+  if (window.location.pathname === EMAIL_CHECK_PATH && window.location.hash !== "") {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    window.history.replaceState(null, "", window.location.pathname);
+    if (token !== null && token !== "") held = token;
+  }
+  return held;
+}
+/** The token is spent or abandoned: nothing of it stays in memory. */
+export function forgetEmailCheckToken(): void {
+  held = null;
+}
+
+const UNKNOWN_OUTCOME =
+  "No clear answer arrived, so the address may or may not be confirmed. The link works once: open it again to see; if it is no longer valid, ask the person who added the address to send a new link.";
+
 type Phase =
   | { readonly kind: "reading" }
   | { readonly kind: "no-token" }
@@ -43,27 +70,40 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
   useEffect(() => {
     if (read.current) return;
     read.current = true;
-    const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
-    window.history.replaceState(null, "", window.location.pathname);
-    setPhase(token === null || token === "" ? { kind: "no-token" } : { kind: "ready", token });
+    const token = takeEmailCheckToken();
+    setPhase(token === null ? { kind: "no-token" } : { kind: "ready", token });
   }, []);
+
+  // The answer takes the focus when the button goes, so a screen reader reads it.
+  const answer = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (phase.kind === "verified" || phase.kind === "refused") answer.current?.focus();
+  }, [phase.kind]);
 
   async function confirm(token: string) {
     setPhase({ kind: "sending" });
+    // Sent once: whatever the answer, the page does not keep the token or send it again. A person
+    // who needs to try again opens the link of the e-mail again.
+    forgetEmailCheckToken();
     try {
-      await api.confirmEmailCheck(token);
-      setPhase({ kind: "verified" });
+      const result = await api.confirmEmailCheck(token);
+      // Anything but the documented answer is not shown as a success.
+      if ((result as { state?: unknown }).state === "verified") setPhase({ kind: "verified" });
+      else setPhase({ kind: "refused", message: UNKNOWN_OUTCOME });
     } catch (err) {
+      const status = err instanceof ApiProblem ? err.problem.status : 0;
       setPhase({
         kind: "refused",
         message:
-          err instanceof ApiProblem && err.problem.status === 404
-            ? "This link is not valid: it may have expired (it works for 24 hours), been used already, or belong to another workspace. Ask for a new one from the notification settings."
-            : err instanceof ApiProblem && err.problem.status === 429
-              ? "Too many attempts right now. Open the link from your e-mail again later."
-              : isDefiniteRefusal(err)
-                ? `The address was not confirmed (${err.problem.code}). Ask for a new link from the notification settings.`
-                : "No clear answer arrived, so the address may or may not be confirmed. The link works once: check the notification settings, and ask for a new link if it is not confirmed.",
+          status === 404
+            ? "This link is not valid here: it may have expired (it works for 24 hours), been used already, or belong to another workspace. If you belong to several workspaces, sign in to the one that asked for this address and open the link from the e-mail again. Otherwise ask the person who added the address to send a new link."
+            : status === 401 || status === 403 || status === 409
+              ? "You are not signed in to the workspace that asked for this address. Sign in to the workspace that asked, then open the link from the e-mail again: the link has not been used."
+              : status === 429
+                ? "Too many attempts right now. Open the link from your e-mail again later."
+                : isDefiniteRefusal(err)
+                  ? `The address was not confirmed (${err.problem.code}). Open the link from the e-mail again; if it still fails, ask the person who added the address to send a new link.`
+                  : UNKNOWN_OUTCOME,
       });
     }
   }
@@ -74,10 +114,11 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
       {phase.kind === "reading" && <p role="status">Reading the link…</p>}
       {phase.kind === "no-token" && (
         <p role="alert">
-          This page opens from the link in the e-mail we sent. Open that link again, or ask for a
-          new one from the notification settings.
+          This page opens from the link in the e-mail we sent. Open that link again, or ask the
+          person who added the address to send a new one.
         </p>
       )}
+      {phase.kind === "sending" && <p role="status">Confirming…</p>}
       {(phase.kind === "ready" || phase.kind === "sending") && (
         <>
           <p>
@@ -97,9 +138,15 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
         </>
       )}
       {phase.kind === "verified" && (
-        <p role="status">The address is confirmed. You can close this page.</p>
+        <p role="status" ref={answer} tabIndex={-1}>
+          The address is confirmed. You can close this page.
+        </p>
       )}
-      {phase.kind === "refused" && <p role="alert">{phase.message}</p>}
+      {phase.kind === "refused" && (
+        <p role="alert" ref={answer} tabIndex={-1}>
+          {phase.message}
+        </p>
+      )}
     </section>
   );
 }
