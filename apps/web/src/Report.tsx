@@ -1,0 +1,285 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiProblem } from "./api.js";
+import { formatMicros } from "./money.js";
+import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
+import { Link } from "./router.js";
+
+export const REPORT_PATH = "/report";
+
+type State =
+  | { readonly kind: "loading" | "failed" | "bad-month" }
+  | { readonly kind: "ready"; readonly report: MonthlyReport };
+
+/** An amount as text, never a `number` (hard rule 1); an unreadable one says so. */
+const money = (micros: string, currency: string) =>
+  `${formatMicros(micros) ?? "unreadable amount"} ${currency}`;
+
+function rowCost(cost: ReportRow["cost"]): string {
+  // A cost that is not known yet is "pending", never 0 (hard rule 7).
+  if (cost.state === "pending") return "pending";
+  if (cost.state === "not_applicable" || cost.amount === null) return "none";
+  const { amount_micros, currency, self_reported_micros } = cost.amount;
+  const total = money(amount_micros, currency);
+  if (cost.state === "reconciled") return `${total}, checked against a provider's bill`;
+  return self_reported_micros === "0"
+    ? `${total}, metered`
+    : `${total}, metered (${money(self_reported_micros, currency)} self-reported)`;
+}
+
+const COUNTS: readonly (readonly [
+  keyof Omit<MonthlyReport["totals"], "succeeded_by_evidence">,
+  string,
+])[] = [
+  ["proposed", "Proposed"],
+  ["approved_by_person", "Approved by a person"],
+  ["refused_by_person", "Refused by a person"],
+  ["refused_by_policy", "Refused by policy"],
+  ["succeeded", "Succeeded"],
+  ["failed", "Failed"],
+  ["unknown", "Outcome unknown"],
+  ["in_progress", "In progress"],
+];
+
+/**
+ * `/report`: one month in UTC (api-spec §4.12). Every figure is the database's; the page adds
+ * nothing up. Self-reported figures (what the customer's side said) stay apart from what Levyrail
+ * measured or checked against a provider's bill, and x402 payments are never added to a cost.
+ */
+/** The current UTC month and the 11 before it, newest first (F3 spec §2: a list of the last 12). */
+export function lastMonths(now: Date): string[] {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  return Array.from({ length: 12 }, (_, k) => {
+    const d = new Date(Date.UTC(year, month - k, 1));
+    return `${String(d.getUTCFullYear()).padStart(4, "0")}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  });
+}
+
+export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: () => Date }) {
+  const [months] = useState(() => lastMonths(now()));
+  const [month, setMonth] = useState(months[0] ?? "");
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const latest = useRef(0);
+
+  const read = useCallback(
+    (m: string) => {
+      const mine = ++latest.current;
+      setState({ kind: "loading" }); // no figures of another month while this one is in flight
+      return api.getReport(m).then(
+        (report) => {
+          if (mine === latest.current) setState({ kind: "ready", report });
+        },
+        (err: unknown) => {
+          if (mine !== latest.current) return;
+          setState({
+            kind:
+              err instanceof ApiProblem && err.problem.code === "validation_failed"
+                ? "bad-month"
+                : "failed",
+          });
+        },
+      );
+    },
+    [api],
+  );
+  useEffect(() => {
+    void read(month);
+  }, [read, month]);
+
+  return (
+    <section aria-labelledby="report-title">
+      <h1 id="report-title">Monthly report</h1>
+      <label>
+        Month (UTC){" "}
+        <select
+          value={month}
+          onChange={(e) => {
+            setMonth(e.target.value);
+          }}
+        >
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </select>
+      </label>
+      {state.kind === "loading" && <p role="status">Loading the report…</p>}
+      {state.kind === "bad-month" && <p role="alert">This month cannot be shown.</p>}
+      {state.kind === "failed" && (
+        <p role="alert">
+          Could not load the report.{" "}
+          <button type="button" onClick={() => void read(month)}>
+            Try again
+          </button>
+        </p>
+      )}
+      {state.kind === "ready" && <ReportBody report={state.report} />}
+    </section>
+  );
+}
+
+function ReportBody({ report }: { report: MonthlyReport }) {
+  const { totals, cost, x402_payments: x402, budget, rows } = report;
+  return (
+    <>
+      <p>
+        {report.month}, counted at {report.generated_at}.
+      </p>
+      <h2>Actions</h2>
+      <dl>
+        {COUNTS.map(([key, label]) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>{totals[key]}</dd>
+          </div>
+        ))}
+        <div>
+          <dt>Succeeded, by evidence</dt>
+          <dd>
+            {totals.succeeded_by_evidence.verified} verified by an independent read,{" "}
+            {totals.succeeded_by_evidence.observed} observed,{" "}
+            {totals.succeeded_by_evidence.self_reported} self-reported
+          </dd>
+        </div>
+      </dl>
+
+      <h2 id="report-cost">Cost</h2>
+      {cost.length === 0 ? (
+        <p>No cost this month.</p>
+      ) : (
+        <table aria-labelledby="report-cost">
+          <thead>
+            <tr>
+              <th scope="col">Currency</th>
+              <th scope="col">Checked against a provider&apos;s bill</th>
+              <th scope="col">Metered, not yet checked</th>
+              <th scope="col">of the metered: self-reported</th>
+              <th scope="col">of the metered: not self-reported</th>
+              <th scope="col">Actions with cost still pending</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cost.map((c) => (
+              <tr key={c.currency}>
+                <th scope="row">{c.currency}</th>
+                <td>{money(c.reconciled_micros, c.currency)}</td>
+                <td>{money(c.metered_micros, c.currency)}</td>
+                <td>{money(c.self_reported_micros, c.currency)}</td>
+                <td>{money(c.measured_micros, c.currency)}</td>
+                <td>{c.pending_actions}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p>
+        The checked and the metered figures cover different actions: neither is part of the other.
+        Self-reported: what your agent reported, or a person who settled an unknown outcome;
+        Levyrail did not measure or check it. A cost still pending is counted as an action, not as
+        zero.
+      </p>
+      <p>
+        Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read and
+        stored the evidence; <em>observed</em> means Levyrail saw it through a read-only check;{" "}
+        <em>self-reported</em> means the customer said so and Levyrail did not check.
+      </p>
+
+      <h2 id="report-x402">Payments made by your agent (x402)</h2>
+      {x402.length === 0 ? (
+        <p>No x402 payments this month.</p>
+      ) : (
+        <>
+          <table aria-labelledby="report-x402">
+            <thead>
+              <tr>
+                <th scope="col">Network</th>
+                <th scope="col">Token contract</th>
+                <th scope="col">Amount, in the token&apos;s smallest unit</th>
+                <th scope="col">Payments</th>
+              </tr>
+            </thead>
+            <tbody>
+              {x402.map((p) => (
+                <tr key={`${p.network} ${p.asset}`}>
+                  <td>{p.network}</td>
+                  <td>
+                    <code>{p.asset}</code>
+                  </td>
+                  <td>{p.amount}</td>
+                  <td>{p.payments}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p>
+            All self-reported: your agent paid and said so; Levyrail holds no funds and checks no
+            chain. These payments are not part of the cost above.
+          </p>
+        </>
+      )}
+
+      {budget !== null && (
+        <>
+          <h2 id="report-budget">Budget this month</h2>
+          <p>
+            Limit {money(budget.limit_micros, budget.currency)}; spent (metered so far){" "}
+            {money(budget.spent_micros, budget.currency)}; held (reserved by actions in flight, not
+            spent) {money(budget.held_micros, budget.currency)}; available{" "}
+            {money(budget.available_micros, budget.currency)}.
+          </p>
+          {budget.blocked && (
+            <p role="alert">
+              New proposals are refused for this budget
+              {budget.blocked_reason === null ? "." : `: ${budget.blocked_reason}.`}
+            </p>
+          )}
+        </>
+      )}
+
+      <h2 id="report-rows">Each action</h2>
+      {rows.length === 0 ? (
+        <p>No actions this month.</p>
+      ) : (
+        <>
+          {report.more && <p>Showing the newest actions only: more exist this month.</p>}
+          <table aria-labelledby="report-rows">
+            <thead>
+              <tr>
+                <th scope="col">Created</th>
+                <th scope="col">Action</th>
+                <th scope="col">Target</th>
+                <th scope="col">Agent</th>
+                <th scope="col">Policy</th>
+                <th scope="col">Approval</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Evidence</th>
+                <th scope="col">Cost</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.action_id}>
+                  <td>{r.created_at}</td>
+                  <td>
+                    <Link to={`/actions/${encodeURIComponent(r.action_id)}`}>{r.type}</Link>
+                  </td>
+                  <td>{r.target ?? "none"}</td>
+                  <td>{r.agent_name}</td>
+                  <td>{r.policy_decision}</td>
+                  <td>{r.approval ?? "not needed"}</td>
+                  <td>
+                    {r.outcome ?? "not ended"}
+                    {r.settled_by_customer && " (settled by the customer, self-reported)"}
+                  </td>
+                  <td>{r.evidence_level?.replace("_", "-") ?? "none"}</td>
+                  <td>{rowCost(r.cost)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </>
+  );
+}

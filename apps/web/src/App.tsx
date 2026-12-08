@@ -25,6 +25,8 @@ import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
+import { REPORT_PATH, Report } from "./Report.js";
+import { createReportApi, type ReportApi } from "./report.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
@@ -115,6 +117,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createEmailCheckApi(api),
       ...createNotificationsApi(api),
       ...createChatApi(api),
+      ...createReportApi(api),
     }),
     [api, planned],
   );
@@ -318,7 +321,8 @@ export function App({ client, humanCheck }: AppProps) {
           )}
           <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
           <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
-          <Link to="/policy">Policy</Link> <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
+          <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
+          <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
         </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
@@ -346,7 +350,8 @@ function route(
     PolicyPublishApi &
     EmailCheckApi &
     NotificationsApi &
-    ChatApi,
+    ChatApi &
+    ReportApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -364,6 +369,7 @@ function route(
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
+  if (path === REPORT_PATH) return <Report api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (
       <NotificationSettings
