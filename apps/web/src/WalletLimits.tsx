@@ -1,0 +1,160 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiProblem } from "./api.js";
+import {
+  atomicToDecimal,
+  findAsset,
+  type WalletAsset,
+  type WalletLimit,
+  type WalletLimitList,
+  type WalletsApi,
+} from "./wallets.js";
+
+export const WALLETS_PATH = "/wallets";
+
+type State =
+  | { readonly kind: "loading" | "failed" | "unavailable" }
+  | { readonly kind: "ready"; readonly list: WalletLimitList };
+
+/**
+ * An atomic amount as text (hard rule 1: never a `number`): in the token's own unit when the server
+ * listed the token, else in its smallest unit, said as such. Never rounded.
+ */
+export function tokenAmount(atomic: string, asset: WalletAsset | undefined): string {
+  const shown = asset === undefined ? null : atomicToDecimal(atomic, asset.decimals);
+  if (asset !== undefined && shown !== null) return `${shown} ${asset.symbol}`;
+  return /^[0-9]+$/.test(atomic) ? `${atomic} (smallest unit)` : "unreadable amount";
+}
+
+const limit = (atomic: string | null, asset: WalletAsset | undefined) =>
+  atomic === null ? "No limit" : tokenAmount(atomic, asset);
+
+function recipients(list: WalletLimit["allowed_recipients"]): string {
+  if (list === null) return "Any";
+  if (list.length === 0) return "None: no payment can be made";
+  return list.join(", ");
+}
+
+/**
+ * `/wallets` (api-spec §4.14, ADR-009 §2.7): what an agent may pay with x402 from each wallet of
+ * this workspace, and what it has held and spent. The org comes from the session (hard rule 2);
+ * amounts are atomic strings shown exactly in the token's decimals (hard rule 1).
+ */
+export function WalletLimits({ api }: { api: WalletsApi }) {
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const latest = useRef(0);
+
+  const reload = useCallback(() => {
+    const mine = ++latest.current;
+    setState({ kind: "loading" });
+    return api.listWalletLimits().then(
+      (list) => {
+        if (mine === latest.current) setState({ kind: "ready", list });
+      },
+      (err: unknown) => {
+        if (mine !== latest.current) return;
+        // A route this server does not serve answers 404.
+        setState({
+          kind: err instanceof ApiProblem && err.problem.status === 404 ? "unavailable" : "failed",
+        });
+      },
+    );
+  }, [api]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  return (
+    <section aria-labelledby="wallets-title">
+      <h1 id="wallets-title">Wallet limits</h1>
+      <p>
+        What an agent may pay with x402 from each wallet of this workspace. Amounts are in the token
+        itself, not in a currency, and are not part of your cost. Only a person signed in here can
+        change a limit; an agent never can. Payments are made by your own wallet: Levyrail holds no
+        funds.
+      </p>
+      {state.kind === "loading" && <p role="status">Loading…</p>}
+      {state.kind === "unavailable" && <p>Wallet limits are not available on this server yet.</p>}
+      {state.kind === "failed" && (
+        <p role="alert">
+          Could not load the wallet limits.{" "}
+          <button type="button" onClick={() => void reload()}>
+            Try again
+          </button>
+        </p>
+      )}
+      {state.kind === "ready" && <WalletTable list={state.list} />}
+    </section>
+  );
+}
+
+function WalletTable({ list }: { list: WalletLimitList }) {
+  const { data, more, assets } = list;
+  return (
+    <>
+      {assets === undefined && (
+        <p>
+          This server does not list the tokens it accepts, so amounts are shown in each token&apos;s
+          smallest unit.
+        </p>
+      )}
+      {data.length === 0 ? (
+        <p>No wallet has limits yet. Until one does, x402 payments from it are refused.</p>
+      ) : (
+        <table aria-labelledby="wallets-title">
+          <thead>
+            <tr>
+              <th scope="col">Wallet</th>
+              <th scope="col">Token</th>
+              <th scope="col">Per payment</th>
+              <th scope="col">Per day (UTC)</th>
+              <th scope="col">Per month (UTC)</th>
+              <th scope="col">Recipients</th>
+              <th scope="col">Today: held / spent</th>
+              <th scope="col">This month: held / spent</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((w) => {
+              const asset = findAsset(assets, w.network, w.asset);
+              const t = w.totals;
+              return (
+                <tr key={`${w.network} ${w.asset} ${w.wallet}`}>
+                  <td>
+                    <code>{w.wallet}</code>
+                  </td>
+                  <td>
+                    {asset === undefined ? (
+                      <>
+                        <code>{w.asset}</code> on {w.network}
+                      </>
+                    ) : (
+                      `${asset.symbol} on ${w.network}`
+                    )}
+                    {asset?.testnet === true && " (test network: not real money)"}
+                  </td>
+                  <td>{limit(w.max_per_payment, asset)}</td>
+                  <td>{limit(w.max_per_day, asset)}</td>
+                  <td>{limit(w.max_per_month, asset)}</td>
+                  <td>{recipients(w.allowed_recipients)}</td>
+                  <td>
+                    {tokenAmount(t.held_today, asset)} / {tokenAmount(t.spent_today, asset)}
+                  </td>
+                  <td>
+                    {tokenAmount(t.held_this_month, asset)} /{" "}
+                    {tokenAmount(t.spent_this_month, asset)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {more && <p>Only the first 100 wallets are shown.</p>}
+      <p>
+        &quot;Held&quot; is what proposed payments reserved and that is not yet spent or released;
+        &quot;spent&quot; is what was counted as paid. Both count against the day and month limits,
+        by the UTC day the payment was proposed. A limit of 0 means the wallet may pay nothing.
+      </p>
+    </>
+  );
+}
