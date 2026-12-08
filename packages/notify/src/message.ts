@@ -205,6 +205,7 @@ export const PRESS_ANSWERS = {
   action_expired: "This action has expired.",
   account_locked: "The account is locked. Open the dashboard.",
   above_ceiling: "Above the limit for chat approval. Open the dashboard.",
+  chat_off: "Approval in chat is off for this account. Open the dashboard.",
   not_allowed: "This button cannot be used by you.",
 } as const;
 export type PressResult = keyof typeof PRESS_ANSWERS;
