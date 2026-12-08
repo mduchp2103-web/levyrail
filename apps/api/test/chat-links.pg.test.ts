@@ -295,6 +295,36 @@ describePg("chat linking routes (§4.15, real Postgres)", () => {
     expect([r.status, await code(r)]).toEqual([409, "identity_conflict"]);
   });
 
+  it("an identity shows its own chat as destination, which a telegram alert destination takes once live", async () => {
+    const { pa, pb } = await tenants();
+    const ext = external();
+    const p = await pending(pa, ext);
+    expect(p.destination).toBe(ext);
+    const confirmed = await send(pa, "POST", `/v1/chat/identities/${p.id}/confirm`);
+    const live = ChatIdentity.parse(await confirmed.json());
+    expect(live.destination).toBe(ext);
+    const settings = {
+      chat_enabled: false,
+      chat_ceiling: null,
+      destinations: [
+        {
+          channel: "telegram",
+          destination: live.destination,
+          events: ["kill_switch_on"],
+          enabled: true,
+        },
+      ],
+    };
+    expect((await send(pa, "PUT", "/v1/notifications/settings", settings)).status).toBe(200);
+    // Another org's person cannot use that chat: it is not one of their org's live identities.
+    expect((await send(pb, "PUT", "/v1/notifications/settings", settings)).status).toBe(400);
+    expect((await list(pb)).map((i) => i.destination)).toEqual([]);
+    const gone = ChatIdentity.parse(
+      await (await send(pa, "DELETE", `/v1/chat/identities/${p.id}`)).json(),
+    );
+    expect(gone.destination).toBe(ext);
+  });
+
   it("a person sees, confirms and revokes only their own: another person of the org and another org get 404", async () => {
     const { pa, pa2, pb } = await tenants();
     const mine = await pending(pa, external());

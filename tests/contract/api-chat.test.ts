@@ -77,6 +77,15 @@ describe("chat identities", () => {
     expect(ChatIdentity.safeParse({ ...live, external_id: "42" }).success).toBe(false);
   });
 
+  it("may show its own chat as destination: printable ASCII, 1 to 128 characters", () => {
+    expect(ChatIdentity.safeParse({ ...live, destination: "123456789" }).success).toBe(true);
+    expect(ChatIdentity.safeParse({ ...live, destination: "x".repeat(128) }).success).toBe(true);
+    for (const bad of ["", "x".repeat(129), "12 34", "12\n", "é", 42, null])
+      expect(ChatIdentity.safeParse({ ...live, destination: bad }).success, String(bad)).toBe(
+        false,
+      );
+  });
+
   it("lists at most 20", () => {
     const list = (n: number) => ({ identities: Array.from({ length: n }, () => live) });
     expect(ChatIdentityList.safeParse(list(0)).success).toBe(true);
