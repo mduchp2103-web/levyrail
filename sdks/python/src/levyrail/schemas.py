@@ -598,10 +598,20 @@ class ActionReceiptV1VerificationResultsOption5(TypedDict):
 
 ActionReceiptV1VerificationResultsOption5.__doc__ = "A result of a check this document does not name yet. A client shows it and does not fail on it (spec \u00a71.9)."
 
-class ActionReceiptV1Verification(TypedDict):
+class ActionReceiptV1VerificationMismatchOption0(TypedDict):
+    claimed_by: Literal["report", "dispatch"]
+    recorded_at: str
+
+class _ActionReceiptV1VerificationRequired(TypedDict):
     status: Literal["NOT_CHECKED", "VERIFIED", "FAILED", "UNKNOWN"]
     planned_checks: list[str]
     results: list[ActionReceiptV1VerificationResultsOption0 | ActionReceiptV1VerificationResultsOption1 | ActionReceiptV1VerificationResultsOption2 | ActionReceiptV1VerificationResultsOption3 | ActionReceiptV1VerificationResultsOption4 | ActionReceiptV1VerificationResultsOption5]
+
+class _ActionReceiptV1VerificationOptional(TypedDict, total=False):
+    mismatch: ActionReceiptV1VerificationMismatchOption0 | None
+
+class ActionReceiptV1Verification(_ActionReceiptV1VerificationRequired, _ActionReceiptV1VerificationOptional):
+    pass
 
 class ActionReceiptV1EventsActor(TypedDict):
     kind: str
