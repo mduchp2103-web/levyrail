@@ -1217,7 +1217,8 @@ caller gets (proposal: C1 confirms it on the route PR, a different answer change
 `x402`: `{ "network", "asset", "payer", "pay_to", "amount", "transaction" }`. It is checked for
 form only (CAIP-2 id, addresses, atomic string, `transaction` 1–255 printable ASCII characters)
 and stored as reported, even when it names an asset or a network Levyrail does not list;
-`transaction` is also the `external_action_id`. A report that differs from the approved snapshot is
+`transaction` is also the `external_action_id` (a report that also sends `external_action_id` sends
+the same value; another is `400 validation_failed`, as is the block on any other type). A report that differs from the approved snapshot is
 shown on the receipt (`mismatch`) and raises an anomaly alert (`x402_report_mismatch`).
 
 **The receipt** gains one additive field `x402` (§4.9): `null` for every other type, absent on a
