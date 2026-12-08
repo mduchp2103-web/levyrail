@@ -30,7 +30,7 @@ export function createWalletsApi(client: ApiClient): WalletsApi {
 }
 
 /** An atomic amount as the API writes it: no sign, no leading zero, at most 78 digits. */
-const ATOMIC = /^(0|[1-9][0-9]{0,77})$/;
+export const ATOMIC = /^(0|[1-9][0-9]{0,77})$/;
 /** A wallet or recipient address as the API accepts it (it stores it lower-cased). */
 export const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
