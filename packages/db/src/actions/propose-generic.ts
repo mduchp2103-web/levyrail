@@ -29,6 +29,7 @@ import {
   jobs,
   modelOperations,
 } from "../schema.js";
+import { offerChatApproval } from "../chat/prompts.js";
 import { connectorAccountMismatch } from "./connectors.js";
 import { ActionError } from "./errors.js";
 import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
@@ -58,6 +59,12 @@ export interface GenericProposalInput {
    * contract, stored in the snapshot, bound by its hash. Absent: no `vat` key in the snapshot.
    */
   readonly vat?: VatFacts | undefined;
+  /**
+   * What `buildApprovalMessage(...).buttons` of `@levyrail/notify` says for this proposal
+   * (ADR-013 §2.4): whether the chat message of the approval may carry buttons. Absent: no
+   * buttons. Read only when the action is left PENDING.
+   */
+  readonly chatButtons?: boolean;
 }
 
 export interface GenericProposed {
@@ -269,7 +276,11 @@ export async function proposeGenericAction(
         // and the whole proposal rolls back.
         if (input.type === X402_PAYMENT_ACTION_TYPE) await takeWalletHold(tx, id);
       }
-      if (result.decision === "REQUIRE_APPROVAL") return result;
+      if (result.decision === "REQUIRE_APPROVAL") {
+        // f2 §3: the prompts and their deliveries commit with the action or not at all.
+        await offerChatApproval(tx, { actionId: id, withButtons: input.chatButtons ?? false });
+        return result;
+      }
       const data = {
         policy_version: version?.version ?? null,
         decision: result.decision,
