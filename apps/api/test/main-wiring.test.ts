@@ -112,3 +112,20 @@ describe("main() wires the e-mail check routes to the sign-in sender (F2 spec §
     expect(seen[0]).not.toHaveProperty("emailChecks");
   });
 });
+
+describe("main() wires the Telegram webhook secret to the app (F2 spec §6)", () => {
+  const secret = "ab".repeat(32);
+  const chat = { LEVYRAIL_CHAT_CODE_KEY: Buffer.alloc(32, 0x21).toString("base64") };
+
+  it("LEVYRAIL_TELEGRAM_WEBHOOK_SECRET reaches createApp as telegram.webhookSecret", async () => {
+    const api = await main({ ...env, ...chat, LEVYRAIL_TELEGRAM_WEBHOOK_SECRET: secret });
+    await api.close();
+    expect(seen[0]?.telegram).toEqual({ webhookSecret: secret });
+  });
+
+  it("unset: no telegram property, so the webhook route is not registered", async () => {
+    const api = await main({ ...env, ...chat });
+    await api.close();
+    expect(seen[0]).not.toHaveProperty("telegram");
+  });
+});
