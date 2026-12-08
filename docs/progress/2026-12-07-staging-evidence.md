@@ -55,6 +55,7 @@ rate_limited` (`RateLimit-Limit: 3`) chỉ sau ít nhất 8 tài khoản mới t
   đếm số phần tử ở đường qua web và đường gọi thẳng; (3) quyết định `LEVYRAIL_TRUSTED_PROXY_HOPS`; (4)
   chạy lại §2.8–§2.9. Trước khi xong, không dựa vào giới hạn theo IP để chống lạm dụng. Địa chỉ
   ra ngoài của C2 hiện bị chặn đăng ký mới đến 00:00 UTC.
+- **F1 — đã đo (check W, 7/12 ~22:12Z, staging `fcb4f52f`).** `GET /internal/e2e/client-address`, 12 lần: `forwarded_for_count` luôn 2; `socket` đổi giữa 3 địa chỉ 10.x; mục cuối của `X-Forwarded-For` đổi giữa ít nhất 4 địa chỉ (cạnh Render); mục đầu (client) ổn định giữa các lần. Thêm `X-Forwarded-For: 1.2.3.4` giả: count 3, mục giả ở ngoài cùng bên trái, hai mục thật giữ nguyên. Kết luận: giả thuyết đúng (hops=0 đếm theo socket đổi, giới hạn chia theo proxy) và `LEVYRAIL_TRUSTED_PROXY_HOPS=2`. Hạn chế: mẫu từ một mạng (egress sandbox), cần một mạng khác xác nhận `forwarded_for_count=2`; `levyrail-mcp` chưa đo. §2.8–§2.9 chạy lại sau khi Đức đặt `2` ở `levyrail-api` (cần Restart).
 - **F2. Một bước của hành trình e2e đỏ chỉ vì harness.** Test "outbox không có secret / sai secret / địa
   chỉ chưa gửi → 404 như đường lạ" nhận `200`: proxy sandbox gắn secret e2e thật vào mọi request tới máy chủ
   API. Gọi trực tiếp: sai secret + địa chỉ có thật → `404`; không có secret + địa chỉ chưa gửi → `404`. Đây
