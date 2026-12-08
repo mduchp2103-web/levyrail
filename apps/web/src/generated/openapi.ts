@@ -2073,6 +2073,7 @@ export interface components {
             /** @enum {string} */
             provider: "telegram" | "slack";
             destination_label: string;
+            destination?: string;
             /** @enum {string} */
             state: "pending" | "live" | "revoked";
             /** Format: date-time */
@@ -2086,6 +2087,7 @@ export interface components {
                 /** @enum {string} */
                 provider: "telegram" | "slack";
                 destination_label: string;
+                destination?: string;
                 /** @enum {string} */
                 state: "pending" | "live" | "revoked";
                 /** Format: date-time */
