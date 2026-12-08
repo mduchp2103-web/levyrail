@@ -1,0 +1,289 @@
+import { type SyntheticEvent, useState } from "react";
+import { isDefiniteRefusal } from "./api.js";
+import {
+  ADDRESS,
+  atomicToDecimal,
+  decimalToAtomic,
+  findAsset,
+  type SetWalletLimit,
+  type WalletAsset,
+  type WalletLimit,
+  type WalletsApi,
+} from "./wallets.js";
+
+/** What the form holds: amounts as typed (decimals of the token), recipients as typed. */
+export interface WalletForm {
+  /** `network asset` of the closed list. */
+  token: string;
+  wallet: string;
+  perPayment: string;
+  perDay: string;
+  perMonth: string;
+  recipients: "any" | "only";
+  recipientList: string;
+}
+
+const NEW = "";
+const keyOf = (w: { network: string; asset: string; wallet: string }) =>
+  `${w.network} ${w.asset.toLowerCase()} ${w.wallet.toLowerCase()}`;
+const tokenOf = (a: { network: string; asset: string }) => `${a.network} ${a.asset.toLowerCase()}`;
+
+function formOf(w: WalletLimit | undefined, assets: readonly WalletAsset[]): WalletForm {
+  const asset = w === undefined ? assets[0] : findAsset(assets, w.network, w.asset);
+  const shown = (atomic: string | null) =>
+    atomic === null || asset === undefined ? "" : (atomicToDecimal(atomic, asset.decimals) ?? "");
+  return {
+    token: asset === undefined ? "" : tokenOf(asset),
+    wallet: w?.wallet ?? "",
+    perPayment: shown(w?.max_per_payment ?? null),
+    perDay: shown(w?.max_per_day ?? null),
+    perMonth: shown(w?.max_per_month ?? null),
+    recipients: w?.allowed_recipients == null ? "any" : "only",
+    recipientList: w?.allowed_recipients?.join("\n") ?? "",
+  };
+}
+
+/**
+ * The whole PUT body from the form, or the first reason it cannot be sent. Amounts become atomic
+ * strings exactly (hard rule 1); an empty amount is "no limit". The server checks everything again.
+ */
+export function toRequest(
+  form: WalletForm,
+  assets: readonly WalletAsset[],
+): { body: SetWalletLimit } | { error: string } {
+  const asset = assets.find((a) => tokenOf(a) === form.token);
+  if (asset === undefined) return { error: "Choose a token." };
+  const wallet = form.wallet.trim();
+  if (!ADDRESS.test(wallet))
+    return { error: "The wallet must be an address: 0x and 40 hexadecimal digits." };
+  const amounts: (string | null)[] = [];
+  for (const [label, text] of [
+    ["per payment", form.perPayment],
+    ["per day", form.perDay],
+    ["per month", form.perMonth],
+  ] as const) {
+    if (text.trim() === "") {
+      amounts.push(null);
+      continue;
+    }
+    const atomic = decimalToAtomic(text, asset.decimals);
+    if (atomic === null)
+      return {
+        error: `The limit ${label} must be an amount of ${asset.symbol} with at most ${String(asset.decimals)} decimals, or empty for no limit.`,
+      };
+    amounts.push(atomic);
+  }
+  let allowed: string[] | null = null;
+  if (form.recipients === "only") {
+    allowed = form.recipientList.split(/[\s,]+/).filter((a) => a !== "");
+    const bad = allowed.find((a) => !ADDRESS.test(a));
+    if (bad !== undefined) return { error: `This recipient is not an address: ${bad}` };
+    const lower = allowed.map((a) => a.toLowerCase());
+    if (new Set(lower).size !== lower.length)
+      return { error: "A recipient is listed twice (addresses are compared without case)." };
+    if (allowed.length > 100) return { error: "At most 100 recipients." };
+  }
+  return {
+    body: {
+      network: asset.network,
+      asset: asset.asset,
+      wallet,
+      max_per_payment: amounts[0] ?? null,
+      max_per_day: amounts[1] ?? null,
+      max_per_month: amounts[2] ?? null,
+      allowed_recipients: allowed,
+    },
+  };
+}
+
+export type SaveOutcome =
+  { kind: "saved" } | { kind: "refused"; text: string } | { kind: "unknown" };
+
+/**
+ * Set a wallet's limits (api-spec §4.14 PUT, the whole object). A save whose answer is lost is not
+ * sent again (hard rule 5): the page reloads what the server has and says the outcome is unknown.
+ */
+export function WalletEditor({
+  api,
+  wallets,
+  assets,
+  onDone,
+}: {
+  api: WalletsApi;
+  wallets: readonly WalletLimit[];
+  assets: readonly WalletAsset[];
+  /** Called once per save that was sent, whatever its outcome; the page reloads on it. */
+  onDone: (outcome: SaveOutcome) => void;
+}) {
+  // Only a wallet whose token is on the list can be edited here: its decimals are known.
+  const editable = wallets.filter((w) => findAsset(assets, w.network, w.asset) !== undefined);
+  const [choice, setChoice] = useState(NEW);
+  const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const asset = assets.find((a) => tokenOf(a) === form.token);
+  const set = (change: Partial<WalletForm>) => {
+    setForm((f) => ({ ...f, ...change }));
+    setError(null);
+  };
+
+  async function save(e: SyntheticEvent) {
+    e.preventDefault();
+    const request = toRequest(form, assets);
+    if ("error" in request) {
+      setError(request.error);
+      return;
+    }
+    if (choice === NEW && wallets.some((w) => keyOf(w) === keyOf(request.body))) {
+      setError("This wallet already has limits for this token: choose it above to change them.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.setWalletLimit(request.body);
+      onDone({ kind: "saved" });
+    } catch (err) {
+      onDone(
+        isDefiniteRefusal(err)
+          ? {
+              kind: "refused",
+              text:
+                err.problem.code === "validation_failed"
+                  ? "Not saved: the server did not accept these limits (a token or an address it does not take, or a recipient listed twice). Nothing was changed."
+                  : `Not saved (${err.problem.code}). Nothing was changed.`,
+            }
+          : { kind: "unknown" },
+      );
+    }
+    setBusy(false);
+  }
+
+  const fixed = choice !== NEW;
+  return (
+    <form noValidate onSubmit={(e) => void save(e)}>
+      <fieldset disabled={busy}>
+        <legend>Set a wallet&apos;s limits</legend>
+        <label>
+          Wallet{" "}
+          <select
+            value={choice}
+            onChange={(e) => {
+              const key = e.target.value;
+              setChoice(key);
+              setForm(
+                formOf(
+                  editable.find((w) => keyOf(w) === key),
+                  assets,
+                ),
+              );
+              setError(null);
+            }}
+          >
+            <option value={NEW}>A wallet with no limits yet</option>
+            {editable.map((w) => {
+              const a = findAsset(assets, w.network, w.asset);
+              return (
+                <option key={keyOf(w)} value={keyOf(w)}>
+                  {`${w.wallet} (${a?.symbol ?? w.asset} on ${w.network})`}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <br />
+        <label>
+          Token{" "}
+          <select
+            value={form.token}
+            disabled={fixed}
+            onChange={(e) => {
+              set({ token: e.target.value });
+            }}
+          >
+            {assets.map((a) => (
+              <option key={tokenOf(a)} value={tokenOf(a)}>
+                {`${a.symbol} on ${a.network}${a.testnet ? " (test network: not real money)" : ""}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <br />
+        <label>
+          Wallet address{" "}
+          <input
+            value={form.wallet}
+            readOnly={fixed}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => {
+              set({ wallet: e.target.value });
+            }}
+          />
+        </label>
+        {(
+          [
+            ["perPayment", "Per payment"],
+            ["perDay", "Per day (UTC)"],
+            ["perMonth", "Per month (UTC)"],
+          ] as const
+        ).map(([field, label]) => (
+          <label key={field}>
+            {`${label}${asset === undefined ? "" : `, in ${asset.symbol}`}`}{" "}
+            <input
+              inputMode="decimal"
+              value={form[field]}
+              onChange={(e) => {
+                set({ [field]: e.target.value });
+              }}
+            />
+          </label>
+        ))}
+        <p>
+          Leave an amount empty for no limit of that kind. A limit of 0 stops the wallet: payments
+          waiting for approval or for their token are stopped too, but a payment whose token was
+          already issued cannot be recalled.
+        </p>
+        <fieldset>
+          <legend>Who may be paid</legend>
+          <label>
+            <input
+              type="radio"
+              name="recipients"
+              checked={form.recipients === "any"}
+              onChange={() => {
+                set({ recipients: "any" });
+              }}
+            />{" "}
+            Any recipient
+          </label>{" "}
+          <label>
+            <input
+              type="radio"
+              name="recipients"
+              checked={form.recipients === "only"}
+              onChange={() => {
+                set({ recipients: "only" });
+              }}
+            />{" "}
+            Only these addresses
+          </label>
+          {form.recipients === "only" && (
+            <label>
+              Addresses, one per line (at most 100; an empty list allows no one){" "}
+              <textarea
+                rows={4}
+                spellCheck={false}
+                value={form.recipientList}
+                onChange={(e) => {
+                  set({ recipientList: e.target.value });
+                }}
+              />
+            </label>
+          )}
+        </fieldset>
+        {error !== null && <p role="alert">{error}</p>}
+        <button type="submit">Save these limits</button>
+      </fieldset>
+    </form>
+  );
+}
