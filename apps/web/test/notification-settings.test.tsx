@@ -52,7 +52,9 @@ function fake(org: "a" | "b", change: Partial<NotificationsApi> = {}) {
     getNotificationSettings: () => Promise.resolve(structuredClone(settings)),
     putNotificationSettings: (body) => {
       puts.push(structuredClone(body));
-      if (body.destinations.some((d) => d.channel === "email" && !confirmed.has(d.destination)))
+      const unconfirmed = (d: { channel: string; destination: string }) =>
+        d.channel === "email" && !confirmed.has(d.destination.toLowerCase());
+      if (body.destinations.some(unconfirmed))
         return Promise.reject(new ApiProblem({ status: 400, code: "validation_failed" }));
       settings = { ...body, destinations: body.destinations.map((d, i) => ({ id: ID(i), ...d })) };
       return Promise.resolve(structuredClone(settings));
@@ -300,5 +302,140 @@ describe("notification settings (api-spec §4.15, F2 §5)", () => {
     });
     expect(window.location.pathname).toBe("/settings/notifications");
     expect(seen).toContain("/v1/notifications/settings");
+  });
+  it("a lost save whose reload fails too still says the save may have been applied", async () => {
+    let down = false;
+    const { api } = fake("a");
+    const flaky: NotificationsApi = {
+      ...api,
+      getNotificationSettings: () =>
+        down ? Promise.reject(new TypeError("network")) : api.getNotificationSettings(),
+      putNotificationSettings: () => {
+        down = true;
+        return Promise.reject(new TypeError("network"));
+      },
+    };
+    render(<NotificationSettings api={flaky} />);
+    await loaded();
+    save();
+    await screen.findByText(/Could not load the notification settings/);
+    expect(document.body.textContent).toContain("may or may not be saved");
+  });
+
+  it.each([
+    [new ApiProblem({ status: 503, code: "service_unavailable" }), "may or may not be saved"],
+    [new ApiProblem({ status: 403, code: "csrf_failed" }), "Not saved (csrf_failed)."],
+  ])("a save answered %s says what is known", async (err, text) => {
+    const { api } = fake("a", { putNotificationSettings: () => Promise.reject(err) });
+    render(<NotificationSettings api={api} />);
+    await loaded();
+    save();
+    expect((await screen.findByRole("alert")).textContent).toContain(text);
+  });
+
+  it("nothing can be edited while a save is on its way", async () => {
+    let finish: () => void = () => undefined;
+    const { api } = fake("a");
+    const slow: NotificationsApi = {
+      ...api,
+      putNotificationSettings: (body) =>
+        new Promise((resolve) => {
+          finish = () => {
+            void api.putNotificationSettings(body).then(resolve);
+          };
+        }),
+    };
+    render(<NotificationSettings api={slow} />);
+    await loaded();
+    save();
+    expect(
+      screen.getByLabelText("Kill switch turned on to ops@a.example").matches(":disabled"),
+    ).toBe(true);
+    expect(screen.getByLabelText("Amount").matches(":disabled")).toBe(true);
+    finish();
+    await screen.findByText("Saved.");
+    expect(screen.getByLabelText("Amount").matches(":disabled")).toBe(false);
+  });
+
+  it("Enter in the address adds it and saves nothing", async () => {
+    const { api, puts } = fake("a");
+    render(<NotificationSettings api={api} />);
+    await loaded();
+    type("Address", "new@a.example");
+    fireEvent.submit(screen.getByLabelText("Address"));
+    await screen.findByText("E-mail new@a.example");
+    expect(puts).toEqual([]);
+  });
+
+  it("text that is not an address is not added", async () => {
+    render(<NotificationSettings api={fake("a").api} />);
+    await loaded();
+    type("Address", "foo");
+    fireEvent.click(screen.getByRole("button", { name: "Add as destination" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "This is not a valid e-mail address.",
+    );
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+  });
+
+  it("an address in mixed case is saved as typed and accepted", async () => {
+    const { api, puts } = fake("a");
+    render(<NotificationSettings api={api} />);
+    await loaded();
+    type("Address", "New@A.example");
+    fireEvent.click(screen.getByRole("button", { name: "Add as destination" }));
+    save();
+    await screen.findByText("Saved.");
+    expect(puts[0]?.destinations[1]?.destination).toBe("New@A.example");
+  });
+
+  it("Discard changes brings back what the server has", async () => {
+    render(<NotificationSettings api={fake("a").api} />);
+    await loaded();
+    fireEvent.click(screen.getByRole("button", { name: "Remove ops@a.example" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await screen.findByText("E-mail ops@a.example");
+  });
+
+  it("ticking an event back keeps the order of the events", async () => {
+    const { api, puts } = fake("a");
+    render(<NotificationSettings api={api} />);
+    await loaded();
+    fireEvent.click(screen.getByLabelText("Verification mismatch to ops@a.example"));
+    fireEvent.click(screen.getByLabelText("Unusual activity to ops@a.example"));
+    save();
+    await screen.findByText("Saved.");
+    expect(puts[0]?.destinations[0]?.events).toEqual([
+      "anomaly_alert",
+      "kill_switch_on",
+      "verification_mismatch",
+    ]);
+  });
+
+  it("at 20 destinations the page says why no more can be added", async () => {
+    const many: Settings = {
+      ...ORGS.a,
+      destinations: Array.from({ length: 20 }, (_, i) => ({
+        id: ID(i % 10),
+        channel: "email" as const,
+        destination: `p${String(i)}@a.example`,
+        events: ["kill_switch_on" as const],
+        enabled: true,
+      })),
+    };
+    render(
+      <NotificationSettings
+        api={fake("a", { getNotificationSettings: () => Promise.resolve(many) }).api}
+      />,
+    );
+    await loaded();
+    expect(document.body.textContent).toContain("At most 20 destinations");
+  });
+
+  it("says that chat messages carry Approve and Reject buttons for some types only", async () => {
+    render(<NotificationSettings api={fake("a").api} />);
+    await loaded();
+    expect(document.body.textContent).toContain("Approve and Reject buttons");
+    expect(document.body.textContent).toContain("other types only link to the dashboard");
   });
 });

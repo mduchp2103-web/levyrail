@@ -105,7 +105,6 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
         chat_ceiling: micros === null ? null : { amount_micros: micros, currency },
         destinations: draft.destinations,
       });
-      latest.current += 1; // a load still on its way must not replace what was just saved
       setDraft(draftOf(saved));
       setLoad("ready");
       setMessage({ alert: false, text: "Saved." });
@@ -135,7 +134,7 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
       const { expires_at } = await api.createEmailCheck(address);
       setEmailNote({
         alert: false,
-        text: `A link was sent to ${address}. It works until ${expires_at}. Whoever opens it must be signed in to this workspace and press "Confirm this address". Then add the address below and save.`,
+        text: `A link was sent to ${address}. It works until ${expires_at}. Whoever opens it must be signed in to this workspace and press "Confirm this address". Then press "Add as destination" and save.`,
       });
     } catch (err) {
       const status = err instanceof ApiProblem ? err.problem.status : 0;
@@ -162,6 +161,11 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
   function addEmail() {
     const address = email.trim();
     if (address === "" || draft === null) return;
+    // The shape the API accepts (at most 254 characters, one "@" with text on both sides).
+    if (address.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(address)) {
+      setEmailNote({ alert: true, text: "This is not a valid e-mail address." });
+      return;
+    }
     const lower = address.toLowerCase();
     if (
       draft.destinations.some((d) => d.channel === "email" && d.destination.toLowerCase() === lower)
@@ -203,156 +207,176 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
         </p>
       )}
       {load === "ready" && draft !== null && (
-        <form onSubmit={(e) => void save(e)}>
-          <h2>Approval requests in chat</h2>
-          <label>
-            <input
-              type="checkbox"
-              checked={draft.chatEnabled}
-              onChange={(e) => {
-                const on = e.target.checked;
-                edit((d) => ({ ...d, chatEnabled: on }));
-              }}
-            />{" "}
-            Send approval requests to the linked chat accounts of this workspace
-          </label>
-          <p>
-            Off by default; while it is off, nothing is sent to chat. When it is on, each request
-            goes as a private message to every linked chat account of a person in this workspace.
-            The message shows the action type, the agent&apos;s name, the estimate with its
-            currency, when the request expires, the fields that decide the action, and the
-            agent&apos;s summary marked as the agent&apos;s own words. It never shows a token, a
-            header or a document body. The chat provider can read these messages.
-          </p>
-          <fieldset>
-            <legend>Chat limit</legend>
-            <label>
-              Amount{" "}
-              <input
-                inputMode="decimal"
-                value={draft.ceilingAmount}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  edit((d) => ({ ...d, ceilingAmount: v }));
-                }}
-              />
-            </label>{" "}
-            <label>
-              Currency{" "}
-              <input
-                size={4}
-                maxLength={3}
-                value={draft.ceilingCurrency}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  edit((d) => ({ ...d, ceilingCurrency: v }));
-                }}
-              />
-            </label>
-            <p>
-              A request whose estimate is above this amount is not sent to chat: decide it here. The
-              limit checks the estimate the agent declares, not the money actually moved, and an
-              estimate in another currency counts as above it. Leave the amount empty for no limit.
-            </p>
-          </fieldset>
-          <h2>Where alerts go</h2>
-          {draft.destinations.length === 0 && <p>No destinations yet.</p>}
-          {draft.destinations.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  <th>Destination</th>
-                  {ALERT_EVENTS.map(([e, label]) => (
-                    <th key={e}>{label}</th>
-                  ))}
-                  <th>On</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {draft.destinations.map((d, i) => (
-                  <tr key={`${d.channel}:${d.destination}`}>
-                    <td>
-                      {CHANNEL[d.channel]} {d.destination}
-                    </td>
-                    {ALERT_EVENTS.map(([e, label]) => (
-                      <td key={e}>
-                        <input
-                          type="checkbox"
-                          aria-label={`${label} to ${d.destination}`}
-                          checked={d.events.includes(e)}
-                          onChange={(ev) => {
-                            const on = ev.target.checked;
-                            editDestination(i, (x) => ({ ...x, events: toggle(x.events, e, on) }));
-                          }}
-                        />
-                      </td>
+        <>
+          <form id="notification-settings" noValidate onSubmit={(e) => void save(e)}>
+            {/* Nothing is edited while a save is on its way: its answer replaces the page. */}
+            <fieldset disabled={busy}>
+              <h2>Approval requests in chat</h2>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={draft.chatEnabled}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    edit((d) => ({ ...d, chatEnabled: on }));
+                  }}
+                />{" "}
+                Send approval requests to the linked chat accounts of this workspace
+              </label>
+              <p>
+                Off by default; while it is off, nothing is sent to chat. When it is on, each
+                request goes as a private message to every linked chat account of a person in this
+                workspace. The message shows the action type, the agent&apos;s name, the estimate
+                with its currency, when the request expires, and the agent&apos;s summary marked as
+                the agent&apos;s own words. For some action types it also shows the fields that
+                decide the action, with Approve and Reject buttons; other types only link to the
+                dashboard. It never shows a token, a header or a document body. The chat provider
+                can read these messages.
+              </p>
+              <fieldset>
+                <legend>Chat limit</legend>
+                <label>
+                  Amount{" "}
+                  <input
+                    inputMode="decimal"
+                    value={draft.ceilingAmount}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      edit((d) => ({ ...d, ceilingAmount: v }));
+                    }}
+                  />
+                </label>{" "}
+                <label>
+                  Currency{" "}
+                  <input
+                    size={4}
+                    maxLength={3}
+                    value={draft.ceilingCurrency}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      edit((d) => ({ ...d, ceilingCurrency: v }));
+                    }}
+                  />
+                </label>
+                <p>
+                  A request whose estimate is above this amount is not sent to chat: decide it here.
+                  The limit checks the estimate the agent declares, not the money actually moved,
+                  and an estimate in another currency counts as above it. Leave the amount empty for
+                  no limit.
+                </p>
+              </fieldset>
+              <h2 id="alerts-title">Where alerts go</h2>
+              {draft.destinations.length === 0 && <p>No destinations yet.</p>}
+              {draft.destinations.length > 0 && (
+                <table aria-labelledby="alerts-title">
+                  <thead>
+                    <tr>
+                      <th scope="col">Destination</th>
+                      {ALERT_EVENTS.map(([e, label]) => (
+                        <th scope="col" key={e}>
+                          {label}
+                        </th>
+                      ))}
+                      <th scope="col">On</th>
+                      <th scope="col">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {draft.destinations.map((d, i) => (
+                      <tr key={`${d.channel}:${d.destination}`}>
+                        <td>
+                          {CHANNEL[d.channel]} {d.destination}
+                        </td>
+                        {ALERT_EVENTS.map(([e, label]) => (
+                          <td key={e}>
+                            <input
+                              type="checkbox"
+                              aria-label={`${label} to ${d.destination}`}
+                              checked={d.events.includes(e)}
+                              onChange={(ev) => {
+                                const on = ev.target.checked;
+                                editDestination(i, (x) => ({
+                                  ...x,
+                                  events: toggle(x.events, e, on),
+                                }));
+                              }}
+                            />
+                          </td>
+                        ))}
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Alerts on for ${d.destination}`}
+                            checked={d.enabled}
+                            onChange={(ev) => {
+                              const on = ev.target.checked;
+                              editDestination(i, (x) => ({ ...x, enabled: on }));
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              edit((x) => ({
+                                ...x,
+                                destinations: x.destinations.filter((_, j) => j !== i),
+                              }));
+                            }}
+                          >
+                            Remove {d.destination}
+                          </button>
+                        </td>
+                      </tr>
                     ))}
-                    <td>
-                      <input
-                        type="checkbox"
-                        aria-label={`Alerts on for ${d.destination}`}
-                        checked={d.enabled}
-                        onChange={(ev) => {
-                          const on = ev.target.checked;
-                          editDestination(i, (x) => ({ ...x, enabled: on }));
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          edit((x) => ({
-                            ...x,
-                            destinations: x.destinations.filter((_, j) => j !== i),
-                          }));
-                        }}
-                      >
-                        Remove {d.destination}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <fieldset>
-            <legend>Add an e-mail address</legend>
-            <label>
-              Address{" "}
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setEmailNote(null);
-                }}
-              />
-            </label>{" "}
-            <button
-              type="button"
-              disabled={busy || email.trim() === ""}
-              onClick={() => void sendCheck()}
-            >
-              Send a confirmation link
-            </button>{" "}
-            <button
-              type="button"
-              disabled={busy || email.trim() === "" || draft.destinations.length >= 20}
-              onClick={addEmail}
-            >
-              Add as destination
-            </button>
-            <p>
-              An address must be confirmed before alerts can go to it: send it a link first, then
-              add it once the link has been used.
-            </p>
-            {emailNote !== null && (
-              <p role={emailNote.alert ? "alert" : "status"}>{emailNote.text}</p>
-            )}
-          </fieldset>
-          <button type="submit" disabled={busy}>
+                  </tbody>
+                </table>
+              )}
+            </fieldset>
+          </form>
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              addEmail();
+            }}
+          >
+            <fieldset disabled={busy}>
+              <legend>Add an e-mail address</legend>
+              <label>
+                Address{" "}
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailNote(null);
+                  }}
+                />
+              </label>{" "}
+              <button
+                type="button"
+                disabled={busy || email.trim() === ""}
+                onClick={() => void sendCheck()}
+              >
+                Send a confirmation link
+              </button>{" "}
+              <button
+                type="submit"
+                disabled={email.trim() === "" || draft.destinations.length >= 20}
+              >
+                Add as destination
+              </button>
+              <p>
+                An address must be confirmed before alerts can go to it: send it a link first, then
+                add it once the link has been used. At most 20 destinations.
+              </p>
+              {emailNote !== null && (
+                <p role={emailNote.alert ? "alert" : "status"}>{emailNote.text}</p>
+              )}
+            </fieldset>
+          </form>
+          <button type="submit" form="notification-settings" disabled={busy}>
             Save
           </button>{" "}
           <button
@@ -365,9 +389,10 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
           >
             Discard changes
           </button>
-          {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
-        </form>
+        </>
       )}
+      {/* Outside the form: an unknown save must stay said even when the reload fails. */}
+      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
     </section>
   );
 }
