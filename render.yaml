@@ -52,6 +52,8 @@ services:
         generateValue: true
       - key: LEVYRAIL_IP_HASH_KEY # read by the rate limit and the sign-up throttle (ADR-005 §2.5)
         generateValue: true
+      - key: LEVYRAIL_CHAT_CODE_KEY # HMAC key of the chat link codes (F2 spec §4.15); unset: the chat routes are off
+        generateValue: true
       - key: LEVYRAIL_COST_CURRENCY
         value: USD
       - key: LEVYRAIL_DB_POOL_MAX

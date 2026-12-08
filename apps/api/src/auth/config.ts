@@ -45,6 +45,11 @@ export interface AuthConfig {
   readonly ipHashKey: string;
   readonly trustedProxyHops: number;
   /**
+   * `LEVYRAIL_CHAT_CODE_KEY` decoded (F2 spec §4.15): the HMAC key of the chat link codes. `null`
+   * when it is not set: the chat routes are then not registered, as without a session secret.
+   */
+  readonly chatCodeKey: Uint8Array | null;
+  /**
    * `null` when `LEVYRAIL_SIGNUPS_ENABLED=false` (docs/lev-005/deploy-spec.md §9): the magic-link
    * request answers 503, no e-mail provider, human check, origin or auth pool is needed. Sessions
    * and rate limits stay live.
@@ -71,6 +76,21 @@ const secret = (env: Env, name: string): string => {
     throw new AuthConfigError(`${name} must be set to at least 32 bytes`);
   return v;
 };
+
+/**
+ * The chat link code key: optional, but when it is set it is 32 bytes or more of base64 (what
+ * Render's generator makes, like the API key pepper) and it is not the value of another key: one
+ * leak must not open two things. The message names the variable and never the value.
+ */
+function chatCodeKeyOf(env: Env, others: readonly string[]): Uint8Array | null {
+  const raw = env.LEVYRAIL_CHAT_CODE_KEY;
+  if (raw === undefined) return null;
+  if (!/^[A-Za-z0-9+/_-]{43,}={0,2}$/.test(raw) || Buffer.from(raw, "base64").length < 32)
+    throw new AuthConfigError("LEVYRAIL_CHAT_CODE_KEY must be at least 32 bytes, base64");
+  if (others.includes(raw))
+    throw new AuthConfigError("LEVYRAIL_CHAT_CODE_KEY must differ from the other keys");
+  return new Uint8Array(Buffer.from(raw, "base64"));
+}
 
 function int(env: Env, name: string, fallback: number, min: number, max: number): number {
   const raw = env[name];
@@ -364,6 +384,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
   return {
     sessionSecret,
     ipHashKey,
+    chatCodeKey: chatCodeKeyOf(env, [sessionSecret, ipHashKey, env.LEVYRAIL_API_KEY_PEPPER ?? ""]),
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
     signIn: signIn(env, mode, databaseUrl),
     limits: {

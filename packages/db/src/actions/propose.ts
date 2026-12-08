@@ -12,6 +12,7 @@ import { takeActionQuota } from "../api/limits.js";
 import type { Db } from "../db.js";
 import { actionSnapshots, actions, cmsDrafts, cmsSites, jobs, workflows } from "../schema.js";
 import { ActionError } from "./errors.js";
+import { offerChatApproval } from "../chat/prompts.js";
 import { KillSwitchActive, killSwitchCovers } from "./kill-switch.js";
 import { latestPolicyVersion } from "./policies.js";
 import type { AgentPrincipal } from "./principals.js";
@@ -341,7 +342,11 @@ export async function commitProposal(
         content: snapshot,
         hash,
       });
-      if (result.decision === "REQUIRE_APPROVAL") return result;
+      if (result.decision === "REQUIRE_APPROVAL") {
+        // f2 §3: a WordPress action is not in the table of ADR-013 §2.2, so no buttons.
+        await offerChatApproval(tx, { actionId: id, withButtons: false });
+        return result;
+      }
       const data = {
         policy_version: version?.version ?? null,
         decision: result.decision,

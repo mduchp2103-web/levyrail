@@ -67,3 +67,22 @@ describe("the mode of the keys the app mints (Codex round 4: production minted l
     expect(seen[0]?.apiKey).toEqual({ pepper: env.LEVYRAIL_API_KEY_PEPPER, mode: "test" });
   });
 });
+
+describe("main() wires the chat link key to the app (F2 spec §4.15)", () => {
+  it("LEVYRAIL_CHAT_CODE_KEY reaches createApp decoded, as chat.codeKey", async () => {
+    const api = await main({
+      ...env,
+      LEVYRAIL_CHAT_CODE_KEY: Buffer.alloc(32, 0x21).toString("base64"),
+    });
+    await api.close();
+    const chat = seen[0]?.chat as { codeKey: Uint8Array } | undefined;
+    expect(Buffer.from(chat?.codeKey ?? [])).toEqual(Buffer.alloc(32, 0x21));
+  });
+
+  it("unset: no chat key is passed, so the chat routes are not registered", async () => {
+    const api = await main({ ...env });
+    await api.close();
+    expect(seen[0]).toBeDefined();
+    expect(seen[0]).not.toHaveProperty("chat");
+  });
+});
