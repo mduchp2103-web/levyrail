@@ -23,13 +23,15 @@ const text = (html: string) =>
     .replace(/<[^>]+>/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ");
-// Every URL in src, href, action and each candidate of srcset ("a.png 1x, b.png 2x").
-const urls = (html: string) => [
-  ...[...html.matchAll(/\s(?:src|href|action)\s*=\s*["']?([^\s"'>]*)/gi)].map((m) => m[1] ?? ""),
-  ...[...html.matchAll(/\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))/gi)].flatMap((m) =>
-    (m[1] ?? m[2] ?? m[3] ?? "").split(",").map((c) => c.trim().split(/\s+/)[0] ?? ""),
-  ),
-];
+// Every URL in src, href, action and each candidate of srcset ("a.png 1x, b.png 2x"), read only
+// inside tags: code samples on the docs pages hold text like `action = client...`.
+const urls = (html: string) =>
+  [...html.matchAll(/<[a-zA-Z][^>]*>/g)].flatMap(([tag]) => [
+    ...[...tag.matchAll(/\s(?:src|href|action)\s*=\s*["']?([^\s"'>]*)/gi)].map((m) => m[1] ?? ""),
+    ...[...tag.matchAll(/\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))/gi)].flatMap((m) =>
+      (m[1] ?? m[2] ?? m[3] ?? "").split(",").map((c) => c.trim().split(/\s+/)[0] ?? ""),
+    ),
+  ]);
 
 // The first <tag>…</tag> of a page, so a check is not satisfied by text elsewhere on it.
 const part = (html: string, tag: string) =>
@@ -136,6 +138,7 @@ describe("landing pages: structure", () => {
     expect(EXTERNAL_OK.test("https://evil.example/a.png")).toBe(false);
     expect(EXTERNAL_OK.test("https://app.levyrail.com")).toBe(false);
     expect(urls('<a href="#">x</a>')[0]).toMatch(/^#?$/);
+    expect(urls("<pre><code>action = client.propose(</code></pre>")).toEqual([]);
     expect(urls('<img srcset="/og.png 1x, https://evil.example/b.png 2x">')).toEqual([
       "/og.png",
       "https://evil.example/b.png",
@@ -350,6 +353,95 @@ describe("landing pages: what the page may and may not say", () => {
     for (const page of pages)
       for (const href of ["/privacy", "/terms", "/status", "/contact"])
         expect(part(read(page), "footer"), `${page}: ${href}`).toContain(`href="${href}"`);
+  });
+
+  it("the docs are five short pages and an overview, each labelled pre-launch (#278 7498707721 item 10)", () => {
+    const docs = [
+      "docs",
+      "docs-quickstart",
+      "docs-mcp",
+      "docs-python",
+      "docs-api",
+      "docs-receipts",
+    ];
+    for (const d of docs) {
+      const html = read(`${d}.html`);
+      expect(text(html), d).toContain("PRE-LAUNCH");
+      for (const other of docs) expect(part(html, "nav"), d).toContain(`href="/${other}"`);
+    }
+    expect(text(read("docs-python.html"))).toMatch(/Not on PyPI yet/);
+  });
+
+  it("every API call named on the docs pages exists in the OpenAPI contract, at its documented address", () => {
+    const openapi = JSON.parse(
+      readFileSync(resolve(dir, "../../../apps/api/openapi.json"), "utf8"),
+    ) as { servers: { url: string }[]; paths: Record<string, Record<string, unknown>> };
+    const pages = ["docs-api", "docs-quickstart", "docs-mcp", "docs-receipts", "docs-python"];
+    const calls = pages.flatMap((p) => [
+      ...text(read(`${p}.html`)).matchAll(/\b(GET|POST|PUT|DELETE) (\/v1\/[a-z0-9/{}_-]+)/g),
+    ]);
+    expect(calls.length).toBeGreaterThanOrEqual(7);
+    for (const [, method = "", path = ""] of calls)
+      expect(openapi.paths[path]?.[method.toLowerCase()], `${method} ${path}`).toBeDefined();
+    expect(openapi.servers.map((s) => s.url)).toContain("https://api.levyrail.com");
+    expect(text(read("docs-api.html"))).toContain("https://api.levyrail.com/v1");
+  });
+
+  it("the API sample body has the fields and estimate the OpenAPI schema asks for, and an expiry that never goes stale", () => {
+    const openapi = JSON.parse(
+      readFileSync(resolve(dir, "../../../apps/api/openapi.json"), "utf8"),
+    ) as {
+      components: {
+        schemas: Record<
+          string,
+          {
+            required: string[];
+            properties: Record<
+              string,
+              { pattern?: string; properties?: Record<string, { pattern?: string }> }
+            >;
+          }
+        >;
+      };
+    };
+    const schema = openapi.components.schemas.ProposeGenericActionRequest;
+    const sample = (
+      /<pre><code>(curl[\s\S]*?)<\/code><\/pre>/.exec(read("docs-api.html"))?.[1] ?? ""
+    )
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+    const raw = /-d '(\{[\s\S]*\})'\s*$/.exec(sample)?.[1] ?? "";
+    const dynamic = `"'"$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc) + d.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))')"'"`;
+    expect(raw).toContain(dynamic);
+    const body = JSON.parse(raw.replace(dynamic, '"2030-01-01T00:00:00Z"')) as Record<
+      string,
+      unknown
+    >;
+    for (const key of schema?.required ?? []) expect(body, key).toHaveProperty(key);
+    for (const key of Object.keys(body))
+      expect(Object.keys(schema?.properties ?? {}), key).toContain(key);
+    expect(body.type).toMatch(new RegExp(schema?.properties.type?.pattern ?? "^$"));
+    const estimate = body.estimate as Record<string, unknown>;
+    const est = schema?.properties.estimate?.properties ?? {};
+    expect(Object.keys(estimate).sort()).toEqual(Object.keys(est).sort());
+    expect(estimate.amount_micros).toMatch(new RegExp(est.amount_micros?.pattern ?? "^$"));
+    expect(estimate.currency).toMatch(new RegExp(est.currency?.pattern ?? "^$"));
+  });
+
+  it("the MCP page names exactly the tools the server offers, and none that approves", () => {
+    const tools = (
+      JSON.parse(
+        readFileSync(resolve(dir, "../../../sdks/python/src/levyrail/tools.json"), "utf8"),
+      ) as { name: string }[]
+    ).map((t) => t.name);
+    const named = [
+      ...read("docs-mcp.html").matchAll(/<th scope="row"><code>([a-z_]+)<\/code>/g),
+    ].map((m) => m[1]);
+    expect(named.sort()).toEqual([...tools].sort());
+    expect(named.join(" ")).not.toMatch(/approve|decide/);
   });
 
   it("the home page has a skip link, a table caption and the light colour scheme", () => {

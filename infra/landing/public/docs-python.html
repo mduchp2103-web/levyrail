@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Python SDK · Levyrail docs</title>
+    <meta name="description" content="The Levyrail Python SDK: typed calls with safe retries." />
+    <link rel="canonical" href="https://levyrail.com/docs-python" />
+    <meta property="og:title" content="Python SDK · Levyrail docs" />
+    <meta
+      property="og:description"
+      content="The Levyrail Python SDK: typed calls with safe retries."
+    />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page docs">
+      <div class="wrap">
+        <nav class="docs-nav" aria-label="Documentation">
+          <ul>
+            <li><a href="/docs">Overview</a></li>
+            <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+            <li><a href="/docs-mcp">MCP server</a></li>
+            <li><a href="/docs-python" aria-current="page">Python SDK</a></li>
+            <li><a href="/docs-api">REST API</a></li>
+            <li><a href="/docs-receipts">Receipts and verification</a></li>
+          </ul>
+        </nav>
+        <article>
+          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <h1>Python SDK</h1>
+          <p class="lead">
+            Typed calls of the Levyrail API for Python 3.10 or later, standard library only, with
+            the retry rule built in. Not on PyPI yet: it will be published as
+            <code>levyrail</code> at launch.
+          </p>
+          <h2 id="propose">Propose an action</h2>
+          <pre><code>import os
+from datetime import datetime, timedelta, timezone
+
+from levyrail import Client, LevyrailError, LevyrailNetworkError
+
+client = Client(api_key=os.environ[&quot;LEVYRAIL_API_KEY&quot;])  # the key decides the workspace
+try:
+    action = client.actions.propose(
+        {
+            &quot;type&quot;: &quot;http.request&quot;,
+            &quot;payload&quot;: {
+                &quot;method&quot;: &quot;POST&quot;,
+                &quot;url&quot;: &quot;https://api.example.com/v1/orders&quot;,
+                &quot;summary&quot;: &quot;Create order 1234&quot;,
+            },
+            &quot;estimate&quot;: {&quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;EUR&quot;},  # a string, never a float
+            &quot;expires_at&quot;: (datetime.now(timezone.utc) + timedelta(days=1)).strftime(
+                &quot;%Y-%m-%dT%H:%M:%S.000Z&quot;
+            ),
+        }
+    )
+    print(action[&quot;policy&quot;][&quot;decision&quot;])  # ALLOW, REQUIRE_APPROVAL or DENY
+except LevyrailError as e:  # an answer: branch on e.code
+    print(e.code, e.retryable, e.outcome_unknown)
+except LevyrailNetworkError as e:  # no answer: the outcome is unknown
+    print(e.timed_out, e.idempotency_key)</code></pre>
+          <h2 id="flow">The rest of the flow</h2>
+          <ol class="doc-steps">
+            <li>
+              Read the decision. <code>DENY</code> is final: stop. With
+              <code>REQUIRE_APPROVAL</code>, wait until a person approves in the dashboard.
+            </li>
+            <li>
+              Ask for the one-time execution token:
+              <code>client.actions.issue_execution_token(action_id)</code>.
+            </li>
+            <li>Do the work yourself, with your own credentials.</li>
+            <li>Report the outcome: <code>client.actions.report_result(action_id, ...)</code>.</li>
+            <li>Read the receipt: <code>client.actions.receipt(action_id)</code>.</li>
+          </ol>
+          <h2 id="retry">What it resends, and what it never does</h2>
+          <ul>
+            <li>A read is resent after a network error, a timeout or a retryable answer.</li>
+            <li>
+              A call that creates carries the same <code>Idempotency-Key</code> on every attempt, so
+              a retry never does it twice.
+            </li>
+            <li>
+              No answer is an unknown outcome. Do not repeat the work; settle it by reading, or
+              report <code>unknown</code>.
+            </li>
+            <li>It always waits at least <code>Retry-After</code>.</li>
+          </ul>
+          <p>
+            Building on a model API directly? <code>levyrail.tools</code> gives your model the same
+            four tools as the <a href="/docs-mcp">MCP server</a> as function-calling definitions.
+          </p>
+        </article>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
