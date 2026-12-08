@@ -25,8 +25,8 @@ real policy language). Against a real deployment, point `LEVYRAIL_BASE_URL` at i
 ([`docs/integrations/connectors.md`](../../docs/integrations/connectors.md)). Run it with
 `LEVYRAIL_MOCK=1` against the mock.
 
-**Function calling.** `levyrail.tools` gives a model that calls functions the three tools of the MCP
-server (`propose_action`, `check_budget`, `get_receipt`) as Anthropic or OpenAI tool definitions, and
+**Function calling.** `levyrail.tools` gives a model that calls functions the four tools of the MCP
+server (`propose_action`, `check_budget`, `get_receipt`, `report_result`) as Anthropic or OpenAI tool definitions, and
 `run_tool` runs the call the model made, with strict inputs and the same answers; see
 [`docs/integrations/function-calling.md`](../../docs/integrations/function-calling.md).
 

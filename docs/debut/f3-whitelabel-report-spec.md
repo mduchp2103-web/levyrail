@@ -30,6 +30,13 @@ For one org and one calendar month (UTC, chosen from a list of the last 12):
    the current month also the budget's limit, spent, held and available as `GET /v1/budget` gives
    them. (`readBudget` reads the current month only, so a **past** month's cost comes from the
    new report read, defined by C1 over the ledger, not from the Budget screen's read.) **Pending is never shown as 0** and an unknown cost is the word "pending".
+   **Two columns of where a cost comes from** (founder 7/12, #278 7485017170 item 6): "checked"
+   (the reconciled cost, read from a provider's bill) and "self-reported" (metered from the agent's
+   result report, or from a person who settled an UNKNOWN at the hold: Levyrail did not check it),
+   beside what Levyrail's gateway measured for a workflow's generation. **x402 payments** are listed
+   apart, per network and asset, in the asset's units: version 1 checks no chain (F6 D3), so they
+   are in the self-reported column until an on-chain check exists (after the debut). The numbers
+   are the route's (api-spec §4.12): the page adds or subtracts nothing.
 4. **Table of actions:** time, type, target host or site, agent name, decision, outcome, evidence
    level, cost. The note a person typed to settle an UNKNOWN is **not** printed (it may hold
    personal data); the word "settled by the customer, self-reported" is.

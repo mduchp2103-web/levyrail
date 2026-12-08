@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Receipts and verification · Levyrail docs</title>
+    <meta name="description" content="What a Levyrail receipt says, and when it says verified." />
+    <link rel="canonical" href="https://levyrail.com/docs-receipts" />
+    <meta property="og:title" content="Receipts and verification · Levyrail docs" />
+    <meta
+      property="og:description"
+      content="What a Levyrail receipt says, and when it says verified."
+    />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page docs">
+      <div class="wrap">
+        <nav class="docs-nav" aria-label="Documentation">
+          <ul>
+            <li><a href="/docs">Overview</a></li>
+            <li><a href="/docs-quickstart">Quickstart, no code</a></li>
+            <li><a href="/docs-mcp">MCP server</a></li>
+            <li><a href="/docs-python">Python SDK</a></li>
+            <li><a href="/docs-api">REST API</a></li>
+            <li><a href="/docs-receipts" aria-current="page">Receipts and verification</a></li>
+          </ul>
+        </nav>
+        <article>
+          <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
+          <h1>Receipts and verification</h1>
+          <p class="lead">
+            Every action ends in one receipt. It answers four questions separately, so one good
+            answer never covers for a missing one.
+          </p>
+          <h2 id="four">Four answers</h2>
+          <ul>
+            <li>
+              <strong>Authorization:</strong> which rule decided, and who approved what they were
+              shown.
+            </li>
+            <li>
+              <strong>Execution:</strong> what the agent reported: succeeded, failed or unknown.
+            </li>
+            <li>
+              <strong>Verification:</strong> what Levyrail read back itself, with the evidence it
+              stored.
+            </li>
+            <li>
+              <strong>Cost:</strong> estimated, reserved, metered and reconciled, each its own
+              value.
+            </li>
+          </ul>
+          <h2 id="evidence">Who saw the outcome</h2>
+          <div class="table-wrap">
+            <table>
+              <caption>
+                Evidence levels on a receipt
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Level</th>
+                  <th scope="col">Means</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><span class="badge b-ok">VERIFIED</span></th>
+                  <td>
+                    Every planned check passed on Levyrail's own independent read of the result, for
+                    example the post read back from the website. The evidence is kept with the
+                    receipt.
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row"><span class="badge b-obs">OBSERVED</span></th>
+                  <td>
+                    Levyrail saw the outcome itself (for a customer's action: its own read-back
+                    found the effect), but this is not a full verification.
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row"><span class="badge b-self">SELF-REPORTED</span></th>
+                  <td>The agent, or a person, said what happened. Nothing checked it.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            A success reply from the agent, or an HTTP 200 from the system it called, is never
+            verification. When the outcome is unclear, the action stays unknown until a person or a
+            read-back settles it; Levyrail never guesses.
+          </p>
+          <h2 id="cost">Cost</h2>
+          <p>
+            The estimate is checked against your cap before the action runs. A cost not yet reported
+            is shown as pending, never as zero, and each provider request is counted once.
+          </p>
+          <h2 id="share">Sharing</h2>
+          <p>
+            A person can open any receipt in the dashboard and publish a read-only link to a
+            verified one, for a client or an auditor.
+          </p>
+        </article>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
