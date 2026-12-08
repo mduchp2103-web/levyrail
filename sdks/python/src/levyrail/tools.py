@@ -1,15 +1,19 @@
-"""Function-calling tools for an agent: the three tools of the MCP server, for any model that calls
+"""Function-calling tools for an agent: the four tools of the MCP server, for any model that calls
 functions (docs/integrations/function-calling.md).
 
-``propose_action``, ``check_budget`` and ``get_receipt`` are the same tools, with the same input
-schemas and the same answers, as ``packages/mcp-server`` (docs/integrations/mcp-server.md).
+``propose_action``, ``check_budget``, ``get_receipt`` and ``report_result`` are the same tools,
+with the same input schemas and the same answers, as ``packages/mcp-server``
+(docs/integrations/mcp-server.md).
 ``definitions()`` gives them as JSON Schema; ``anthropic_tools()``, ``openai_tools()`` and
 ``openai_responses_tools()`` wrap them in each API's shape; ``run_tool`` runs one call the model
 made.
 
-What is not here, on purpose: approving, the execution token, the result report, the kill switch,
-policy and usage. An agent that can propose and read must not be able to approve itself. No tool
-takes a tenant or a key: the scope is the key of the ``Client`` and nothing else.
+``report_result`` asks for the execution token and uses it inside one call: the model never
+holds it.
+
+What is not here, on purpose: approving, the kill switch, policy and usage. An agent that can
+propose and read must not be able to approve itself. No tool takes a tenant, a key or a token: the
+scope is the key of the ``Client`` and nothing else.
 """
 
 from __future__ import annotations
@@ -112,6 +116,13 @@ class ToolResult:
     is_error: bool
 
 
+_REPORT_UNKNOWN_OUTCOME = (
+    "Repeat the same call with the same input (it is safe: it returns what was stored). Do not "
+    "change outcome or cost, and do not do the work again."
+)
+_MAX_REQUEST_MICROS = 9223372036854775807
+
+
 def _fail(code: str, errors: list[dict[str, str]] | None = None) -> ToolResult:
     body: dict[str, Any] = {
         "code": code,
@@ -145,6 +156,14 @@ def _check(schema: dict[str, Any], value: object, path: str, out: list[dict[str,
                 _check(props[name], item, f"{path}.{name}", out)
             elif schema.get("additionalProperties") is False:
                 out.append({"path": f"{path}.{str(name)[:64]}", "message": "is not a field"})
+    elif kind == "array":
+        if not isinstance(value, list):
+            out.append({"path": path, "message": "must be a list"})
+        elif len(value) > schema.get("maxItems", len(value)):
+            out.append({"path": path, "message": "has too many items"})
+        else:
+            for i, item in enumerate(value):
+                _check(schema.get("items", {}), item, f"{path}[{i}]", out)
     elif kind == "string":
         if not isinstance(value, str):
             out.append({"path": path, "message": "must be a string"})
@@ -154,11 +173,15 @@ def _check(schema: dict[str, Any], value: object, path: str, out: list[dict[str,
             out.append({"path": path, "message": "does not have the required form"})
 
 
-def _redact(text: str, api_key: str) -> str:
-    """The text with the key taken out, in every form an answer may write it."""
-    pointer = api_key.replace("~", "~0").replace("/", "~1")
-    encoded = quote(api_key, safe="-_.!~*'()")
-    forms = {f for k in (api_key, pointer, encoded) for f in (k, json.dumps(k)[1:-1])}
+def _redact(text: str, *secrets: str) -> str:
+    """The text with every secret taken out (the key, and the execution token once it is known), in
+    every form an answer may write it."""
+    forms = {
+        f
+        for k in secrets
+        for v in (k, k.replace("~", "~0").replace("/", "~1"), quote(k, safe="-_.!~*'()"))
+        for f in (v, json.dumps(v)[1:-1])
+    }
     forms.discard("")
     for form in sorted(forms, key=len, reverse=True):
         text = text.replace(form, "[redacted]")
@@ -243,6 +266,68 @@ def run_tool(
     return ToolResult(_redact(result.content, api_key), result.is_error)
 
 
+def _check_cost(cost: object, out: list[dict[str, str]]) -> None:
+    """The rules of ``cost`` that a schema without a union cannot say, as the MCP server has them:
+    items go with state ``reported`` and only with it; an amount is at most a signed 64-bit
+    integer."""
+    if not isinstance(cost, dict):
+        return  # absent: recorded unknown
+    items = cost.get("items")
+    if (cost.get("state") == "reported") != (items is not None):
+        out.append({"path": "$.cost", "message": "items go with state reported, and only with it"})
+    for i, item in enumerate(items if isinstance(items, list) else []):
+        amount = item.get("amount_micros") if isinstance(item, dict) else None
+        if isinstance(amount, str) and amount.isdigit() and int(amount) > _MAX_REQUEST_MICROS:
+            out.append(
+                {
+                    "path": f"$.cost.items[{i}].amount_micros",
+                    "message": "is at most 9223372036854775807",
+                }
+            )
+
+
+def _report(client: Client, args: dict[str, Any]) -> ToolResult:
+    """``report_result``: ask for the execution token and use it in this one call, so the model
+    never holds it. Both keys come from the action: the same call again is a replay."""
+    action_id = str(args["action_id"]).lower()
+    keys = {"token": f"mcp-token-{action_id}", "report": f"mcp-result-{action_id}"}
+    step = "token"
+    secrets: list[str] = []
+    try:
+        issued: Any = client.actions.issue_execution_token(action_id, idempotency_key=keys["token"])
+        token = issued.get("execution_token") if isinstance(issued, dict) else None
+        if not isinstance(token, str) or not token:
+            raise ValueError("no token in the reply")
+        secrets.append(token)
+        step = "report"
+        cost = args.get("cost")
+        body: dict[str, Any] = {
+            "execution_token": token,
+            "outcome": args["outcome"],
+            "cost": {"state": "reported", "items": cost["items"]}
+            if isinstance(cost, dict) and cost.get("state") == "reported"
+            else {"state": "unknown"},
+        }
+        if "external_action_id" in args:
+            body["external_action_id"] = args["external_action_id"]
+        reply: Any = client.actions.report_result(
+            action_id,
+            body,  # type: ignore[arg-type]
+            idempotency_key=keys["report"],
+        )
+    except Exception as e:
+        failure = _failure(e, keys[step])
+        if isinstance(e, ValueError) and step == "token":
+            # a reply without a token: the token may have been issued, so it is an unknown outcome
+            failure = {**failure, "code": "unknown_error", "outcome_unknown": True}
+        failure["step"] = step
+        lines = [_dumps(failure)]
+        if failure["outcome_unknown"] is True:
+            lines.append(f"The outcome of the {step} step is unknown. {_REPORT_UNKNOWN_OUTCOME}")
+        return ToolResult(_redact("\n".join(lines), *secrets), True)
+    return ToolResult(_redact(_dumps(reply), *secrets), False)
+
+
 def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> ToolResult:
     tool = next((t for t in _TOOLS if t["name"] == name), None)
     if tool is None:
@@ -262,9 +347,13 @@ def _run(client: Client, name: str, arguments: dict[str, Any] | str | None) -> T
     payload = args.get("payload") if isinstance(args, dict) else None
     if isinstance(payload, dict) and "__proto__" in payload:
         errors.append({"path": "$.payload.__proto__", "message": "is not a payload field"})
+    if name == "report_result" and not errors:
+        _check_cost(cast("dict[str, Any]", args).get("cost"), errors)
     if errors:
         return _fail("invalid_arguments", errors)
     args = cast("dict[str, Any]", args)  # the schema said it is an object
+    if name == "report_result":
+        return _report(client, args)
 
     key: str | None = None
     try:

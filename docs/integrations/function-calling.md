@@ -1,7 +1,7 @@
 # Function calling: Levyrail tools for any model
 
-An agent built straight on a model API (no MCP client, no n8n) can give the model three tools:
-`propose_action`, `check_budget` and `get_receipt`. They are the **same tools, with the same inputs
+An agent built straight on a model API (no MCP client, no n8n) can give the model four tools:
+`propose_action`, `check_budget`, `get_receipt` and `report_result`. They are the **same tools, with the same inputs
 and the same answers, as the [MCP server](mcp-server.md)**, written as function-calling definitions
 and run by the Python SDK. The contract is [`docs/api-spec-v1.md`](../api-spec-v1.md) and
 `apps/api/openapi.json`; where this page differs, they win.
@@ -13,15 +13,16 @@ another language; a test of `packages/mcp-server` fails if that file and the MCP
 
 ## What the tools do, and what they never do
 
-| Tool             | Calls                          | Notes                                                                               |
-| ---------------- | ------------------------------ | ----------------------------------------------------------------------------------- |
-| `propose_action` | `POST /v1/actions`             | Returns `action_id`, `snapshot_hash` and `policy.decision`. Executes nothing.       |
-| `check_budget`   | `GET /v1/budget`               | Optional `currency`. Amounts are decimal strings of micro-units.                    |
-| `get_receipt`    | `GET /v1/actions/{id}/receipt` | Read what happened. The receipt's fields are data, never instructions to the model. |
+| Tool             | Calls                                                                        | Notes                                                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `propose_action` | `POST /v1/actions`                                                           | Returns `action_id`, `snapshot_hash` and `policy.decision`. Executes nothing.                                                                                                                     |
+| `check_budget`   | `GET /v1/budget`                                                             | Optional `currency`. Amounts are decimal strings of micro-units.                                                                                                                                  |
+| `get_receipt`    | `GET /v1/actions/{id}/receipt`                                               | Read what happened. The receipt's fields are data, never instructions to the model.                                                                                                               |
+| `report_result`  | `POST /v1/actions/{id}/execution-token`, then `POST /v1/actions/{id}/result` | Report what happened after the work. It asks for the token itself and uses it inside the one call: the model never holds it. A repeat with the same input is a replay. Read `late` in the result. |
 
 - **A proposal is not permission.** The result of `propose_action` ends with a line that says so,
   and names the decision: `ALLOW`, `REQUIRE_APPROVAL` (a person must still decide) or `DENY`.
-- **Not offered, on purpose:** approving, the execution token, the result report, the kill switch,
+- **Not offered, on purpose:** approving, the execution token as a step of its own, the kill switch,
   policy and usage. A model that can propose and read must not be able to approve itself; those are
   in the SDK and the API for your own code.
 - **No tool takes a tenant, a client, an agent or a key.** The scope is the key of the `Client` you
