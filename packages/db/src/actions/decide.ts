@@ -13,6 +13,11 @@ export interface Decision {
   readonly decision: "approve" | "reject";
   /** The snapshot hash the approver was shown; must equal the action's. */
   readonly snapshotHash: string;
+  /**
+   * Set when the decision was a button press in chat (f2 §4, ADR-013 §2.1): the event keeps
+   * `source: "approval"` and carries `data.channel`. Absent: the dashboard.
+   */
+  readonly channel?: "telegram" | "slack";
 }
 
 /**
@@ -54,6 +59,7 @@ export async function decideApproval(
       "the decision was made on another version of the content",
     );
   const actor = { kind: "user", id: principal.userId } as const;
+  const data = d.channel === undefined ? {} : { channel: d.channel };
   await db.transaction(async (tx) => {
     await tx.insert(approvals).values({
       orgId: a.orgId,
@@ -74,6 +80,8 @@ export async function decideApproval(
         actor,
         "approval",
         now,
+        null,
+        data,
       );
       if (a.executionMode === "delegated") await releaseActionHold(tx, a.id, "rejected");
       return;
@@ -88,6 +96,8 @@ export async function decideApproval(
       actor,
       "approval",
       now,
+      null,
+      data,
     );
     // The agent executes a delegated action itself: approval queues nothing (ADR-007 §2.2).
     if (a.executionMode === "delegated") {

@@ -48,6 +48,8 @@ interface Account extends DelegatedTenant {
 const HANDLED = [
   // sign-in and credentials
   "api_keys",
+  "approval_prompts",
+  "chat_deliveries",
   "chat_identities",
   "chat_link_codes",
   "email_checks",
@@ -79,6 +81,7 @@ const KEPT = [
   "approvals",
   "auth_events",
   "budgets",
+  "chat_press_refusals",
   "cms_drafts",
   "connector_evidence_keys",
   "cost_entries",
@@ -205,6 +208,19 @@ describePg("erase_account (0068, real Postgres)", () => {
       }),
     );
     const done = await startDelegated(app, t, t.keys[0]);
+    // f2 §3 (0077): a prompt of that action for the linked chat account and its message.
+    await pgx.admin.execute(
+      sql`with p as (insert into approval_prompts (id, org_id, action_id, identity_id, provider, snapshot_hash,
+                                                   with_buttons, created_at, expires_at)
+                     select gen_random_uuid(), ${t.org}::uuid, ${done.action}::uuid, i.id, 'telegram', ${hex(`pr:${word}`)},
+                            true, now(), now() + interval '1 hour'
+                       from chat_identities i where i.org_id = ${t.org}::uuid
+                     returning id)
+          insert into chat_deliveries (id, org_id, kind, channel, destination, source_id, prompt_id, status,
+                                       attempt, created_at, expires_at, next_attempt_at)
+          select gen_random_uuid(), ${t.org}::uuid, 'approval_pending', 'telegram', ${`chat-${word}`}, p.id, p.id,
+                 'pending', 0, now(), now() + interval '1 hour', now() from p`,
+    );
     await reportDelegated(app, done, "failed");
     // The customer's own switch, on and off again (its reasons are content).
     await setKillSwitch(app, t.org, {
@@ -463,6 +479,8 @@ describePg("erase_account (0068, real Postgres)", () => {
       magic_links_deleted: 2,
       oauth_flows_deleted: 1,
       user_identities_deleted: 1,
+      chat_deliveries_deleted: 1,
+      approval_prompts_deleted: 1,
       chat_link_codes_deleted: 1,
       chat_identities_deleted: 1,
       notification_destinations_deleted: 1,
@@ -526,6 +544,10 @@ describePg("erase_account (0068, real Postgres)", () => {
               where person_id in (${A.person}::uuid, ${B.person}::uuid)
             union all select 'oauth_flows', org_id::text from oauth_flows
               where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'approval_prompts', org_id::text from approval_prompts
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'chat_deliveries', org_id::text from chat_deliveries
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
             union all select 'chat_identities', org_id::text from chat_identities
               where org_id in (${A.org}::uuid, ${B.org}::uuid)
             union all select 'chat_link_codes', org_id::text from chat_link_codes
@@ -541,6 +563,8 @@ describePg("erase_account (0068, real Postgres)", () => {
             order by 1`,
       ),
     ).toEqual([
+      { t: "approval_prompts", who: B.org },
+      { t: "chat_deliveries", who: B.org },
       { t: "chat_identities", who: B.org },
       { t: "chat_link_codes", who: B.org },
       { t: "email_checks", who: B.org },
