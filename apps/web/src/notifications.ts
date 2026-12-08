@@ -6,6 +6,7 @@
 import { parseDecimal, toDecimalString } from "@levyrail/money";
 import type { ApiClient } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
+import { fillPath } from "./levyrail-api.js";
 
 type Schemas = components["schemas"];
 export type NotificationSettings = Schemas["NotificationSettings"];
@@ -13,6 +14,8 @@ export type NotificationSettingsInput = Schemas["PutNotificationSettingsRequest"
 export type Destination = NotificationSettingsInput["destinations"][number];
 export type AlertEvent = Destination["events"][number];
 export type EmailCheckAccepted = Schemas["EmailCheckAccepted"];
+export type ChatLink = Schemas["ChatLink"];
+export type ChatIdentity = Schemas["ChatIdentity"];
 
 /** The events a destination can receive, in the order the page shows them. */
 export const ALERT_EVENTS: readonly (readonly [AlertEvent, string])[] = [
@@ -29,6 +32,15 @@ export interface NotificationsApi {
   createEmailCheck(email: string): Promise<EmailCheckAccepted>;
 }
 
+/** The caller's own chat accounts (F2 spec §2): link, list, confirm, revoke. */
+export interface ChatApi {
+  /** Shown once; not idempotent, never repeated by the page. */
+  createChatLink(): Promise<ChatLink>;
+  listChatIdentities(): Promise<{ identities: ChatIdentity[] }>;
+  confirmChatIdentity(id: string): Promise<ChatIdentity>;
+  revokeChatIdentity(id: string): Promise<ChatIdentity>;
+}
+
 /** A path template that must exist in the OpenAPI document. */
 const route = <P extends keyof paths>(path: P): P => path;
 
@@ -39,6 +51,17 @@ export function createNotificationsApi(client: ApiClient): NotificationsApi {
       client.request("PUT", route("/v1/notifications/settings"), body),
     createEmailCheck: (email) =>
       client.request("POST", route("/v1/notifications/email-checks"), { email }),
+  };
+}
+
+export function createChatApi(client: ApiClient): ChatApi {
+  return {
+    createChatLink: () => client.request("POST", route("/v1/chat/links"), { provider: "telegram" }),
+    listChatIdentities: () => client.request("GET", route("/v1/chat/identities")),
+    confirmChatIdentity: (id) =>
+      client.request("POST", fillPath(route("/v1/chat/identities/{id}/confirm"), { id })),
+    revokeChatIdentity: (id) =>
+      client.request("DELETE", fillPath(route("/v1/chat/identities/{id}"), { id })),
   };
 }
 

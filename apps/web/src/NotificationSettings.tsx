@@ -1,5 +1,6 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
+import { ChatAccounts } from "./ChatAccounts.js";
 import { formatMicros } from "./money.js";
 import {
   ALERT_EVENTS,
@@ -7,6 +8,7 @@ import {
   type Destination,
   type NotificationSettings as Settings,
   type NotificationsApi,
+  type ChatApi,
   toMicros,
 } from "./notifications.js";
 
@@ -36,8 +38,7 @@ function draftOf(s: Settings): Draft {
 }
 
 const CHANNEL = { telegram: "Telegram chat", slack: "Slack channel", email: "E-mail" } as const;
-const UNKNOWN_SAVE =
-  "No clear answer arrived, so the settings may or may not be saved. The page now shows what the server has.";
+const UNKNOWN_SAVE = "No clear answer arrived, so the settings may or may not be saved.";
 
 /**
  * `/settings/notifications` (F2 spec §5, api-spec §4.15): whether approval requests go to chat,
@@ -45,14 +46,28 @@ const UNKNOWN_SAVE =
  * save whose answer is lost is not sent again: the page reloads what the server has. The org and
  * the person come from the session (hard rule 2); amounts are micro-unit strings (hard rule 1).
  */
-export function NotificationSettings({ api }: { api: NotificationsApi }) {
+export function NotificationSettings({
+  api,
+  chat,
+  bot,
+}: {
+  api: NotificationsApi;
+  /** The caller's chat accounts, shown under the settings when given. */
+  chat?: ChatApi;
+  bot?: string | undefined;
+}) {
   const [load, setLoad] = useState<Load>("loading");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
+  const [message, setMessage] = useState<{
+    alert: boolean;
+    text: string;
+    unknown?: boolean;
+  } | null>(null);
   const [email, setEmail] = useState("");
   const [emailNote, setEmailNote] = useState<{ alert: boolean; text: string } | null>(null);
   const latest = useRef(0);
+  const title = useRef<HTMLHeadingElement>(null);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -114,12 +129,13 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
           alert: true,
           text:
             err.problem.code === "validation_failed"
-              ? "Not saved. A destination may not be usable by this workspace: an e-mail address must be confirmed first, and a Telegram chat must belong to a linked account. Nothing was changed."
+              ? "Not saved. A destination may not be usable by this workspace: an e-mail address must be confirmed first (and be a valid address), and a Telegram chat must belong to a linked account. Nothing was changed."
               : `Not saved (${err.problem.code}). Nothing was changed.`,
         });
       } else {
         await reload();
-        setMessage({ alert: true, text: UNKNOWN_SAVE });
+        setMessage({ alert: true, text: UNKNOWN_SAVE, unknown: true });
+        title.current?.focus(); // the form was replaced while it reloaded
       }
     }
     setBusy(false);
@@ -196,7 +212,9 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
 
   return (
     <section aria-labelledby="notifications-title">
-      <h1 id="notifications-title">Notifications</h1>
+      <h1 id="notifications-title" ref={title} tabIndex={-1}>
+        Notifications
+      </h1>
       {load === "loading" && <p role="status">Loading…</p>}
       {load === "failed" && (
         <p role="alert">
@@ -210,7 +228,7 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
         <>
           <form id="notification-settings" noValidate onSubmit={(e) => void save(e)}>
             {/* Nothing is edited while a save is on its way: its answer replaces the page. */}
-            <fieldset disabled={busy}>
+            <fieldset disabled={busy} aria-labelledby="notifications-title">
               <h2>Approval requests in chat</h2>
               <label>
                 <input
@@ -384,7 +402,7 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
             disabled={busy}
             onClick={() => {
               setMessage(null);
-              void reload();
+              void reload().then(() => title.current?.focus());
             }}
           >
             Discard changes
@@ -392,7 +410,15 @@ export function NotificationSettings({ api }: { api: NotificationsApi }) {
         </>
       )}
       {/* Outside the form: an unknown save must stay said even when the reload fails. */}
-      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"}>
+          {message.text}
+          {message.unknown === true &&
+            load === "ready" &&
+            " The page now shows what the server has."}
+        </p>
+      )}
+      {chat !== undefined && <ChatAccounts api={chat} bot={bot} />}
     </section>
   );
 }
