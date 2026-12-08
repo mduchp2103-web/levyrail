@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useState } from "react";
+import { type SyntheticEvent, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   ADDRESS,
@@ -21,6 +21,8 @@ export interface WalletForm {
   perMonth: string;
   recipients: "any" | "only";
   recipientList: string;
+  /** The person ticked "No limit of any kind" (no amount limit and any recipient). */
+  confirmOpen?: boolean;
 }
 
 const NEW = "";
@@ -66,6 +68,8 @@ export function toRequest(
       amounts.push(null);
       continue;
     }
+    if (text.includes(","))
+      return { error: `Use a point for decimals, such as 1.5 (the limit ${label}).` };
     const atomic = decimalToAtomic(text, asset.decimals);
     if (atomic === null)
       return {
@@ -77,12 +81,21 @@ export function toRequest(
   if (form.recipients === "only") {
     allowed = form.recipientList.split(/[\s,]+/).filter((a) => a !== "");
     const bad = allowed.find((a) => !ADDRESS.test(a));
-    if (bad !== undefined) return { error: `This recipient is not an address: ${bad}` };
+    if (bad !== undefined)
+      return {
+        error: `This recipient is not an address: ${bad.length > 60 ? `${bad.slice(0, 60)}…` : bad}`,
+      };
     const lower = allowed.map((a) => a.toLowerCase());
     if (new Set(lower).size !== lower.length)
       return { error: "A recipient is listed twice (addresses are compared without case)." };
     if (allowed.length > 100) return { error: "At most 100 recipients." };
   }
+  // Default deny: a wallet open to any amount and anyone is saved only when the person says so.
+  if (amounts.every((a) => a === null) && allowed === null && form.confirmOpen !== true)
+    return {
+      error:
+        "This wallet would have no limit of any kind: tick “No limit of any kind” to save it that way.",
+    };
   return {
     body: {
       network: asset.network,
@@ -107,11 +120,17 @@ export function WalletEditor({
   api,
   wallets,
   assets,
+  more,
+  onEdit,
   onDone,
 }: {
   api: WalletsApi;
   wallets: readonly WalletLimit[];
   assets: readonly WalletAsset[];
+  /** More wallets exist than are listed: a "new" one may already have limits. */
+  more: boolean;
+  /** Called when the person starts changing the form. */
+  onEdit: () => void;
   /** Called once per save that was sent, whatever its outcome; the page reloads on it. */
   onDone: (outcome: SaveOutcome) => void;
 }) {
@@ -121,14 +140,20 @@ export function WalletEditor({
   const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [replaceOk, setReplaceOk] = useState(false);
+  // The PUT is sent at most once per press, whatever the DOM lets through (hard rule 5).
+  const sending = useRef(false);
   const asset = assets.find((a) => tokenOf(a) === form.token);
   const set = (change: Partial<WalletForm>) => {
     setForm((f) => ({ ...f, ...change }));
     setError(null);
+    onEdit();
   };
 
   async function save(e: SyntheticEvent) {
     e.preventDefault();
+    if (sending.current) return;
+    onEdit();
     const request = toRequest(form, assets);
     if ("error" in request) {
       setError(request.error);
@@ -138,6 +163,13 @@ export function WalletEditor({
       setError("This wallet already has limits for this token: choose it above to change them.");
       return;
     }
+    if (choice === NEW && more && !replaceOk) {
+      setError(
+        "Tick “Replace its limits if it has some” first: this wallet may be one not shown above.",
+      );
+      return;
+    }
+    sending.current = true;
     setBusy(true);
     try {
       await api.setWalletLimit(request.body);
@@ -154,6 +186,8 @@ export function WalletEditor({
             }
           : { kind: "unknown" },
       );
+    } finally {
+      sending.current = false;
     }
     setBusy(false);
   }
@@ -177,6 +211,8 @@ export function WalletEditor({
                 ),
               );
               setError(null);
+              setReplaceOk(false);
+              onEdit();
             }}
           >
             <option value={NEW}>A wallet with no limits yet</option>
@@ -227,7 +263,7 @@ export function WalletEditor({
             ["perMonth", "Per month (UTC)"],
           ] as const
         ).map(([field, label]) => (
-          <label key={field}>
+          <label key={field} style={{ display: "block" }}>
             {`${label}${asset === undefined ? "" : `, in ${asset.symbol}`}`}{" "}
             <input
               inputMode="decimal"
@@ -239,9 +275,10 @@ export function WalletEditor({
           </label>
         ))}
         <p>
-          Leave an amount empty for no limit of that kind. A limit of 0 stops the wallet: payments
-          waiting for approval or for their token are stopped too, but a payment whose token was
-          already issued cannot be recalled.
+          Leave an amount empty for no limit of that kind. A limit of 0 stops the wallet. A payment
+          still waiting is checked again when it is approved and when its token is requested: one
+          that no longer fits (a limit of 0, a lower limit per payment, a recipient taken off the
+          list) is stopped then. A payment whose token was already issued cannot be recalled.
         </p>
         <fieldset>
           <legend>Who may be paid</legend>
@@ -281,6 +318,38 @@ export function WalletEditor({
             </label>
           )}
         </fieldset>
+        {form.perPayment.trim() === "" &&
+          form.perDay.trim() === "" &&
+          form.perMonth.trim() === "" &&
+          form.recipients === "any" && (
+            <label>
+              <input
+                type="checkbox"
+                checked={form.confirmOpen === true}
+                onChange={(e) => {
+                  set({ confirmOpen: e.target.checked });
+                }}
+              />{" "}
+              No limit of any kind
+            </label>
+          )}
+        {choice === NEW && more && (
+          <p>
+            More wallets have limits than the 100 shown above, so a wallet not shown above may
+            already have limits; saving replaces them.{" "}
+            <label>
+              <input
+                type="checkbox"
+                checked={replaceOk}
+                onChange={(e) => {
+                  setReplaceOk(e.target.checked);
+                  setError(null);
+                }}
+              />{" "}
+              Replace its limits if it has some
+            </label>
+          </p>
+        )}
         {error !== null && <p role="alert">{error}</p>}
         <button type="submit">Save these limits</button>
       </fieldset>

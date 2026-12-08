@@ -44,14 +44,18 @@ function recipients(list: WalletLimit["allowed_recipients"]): string {
 export function WalletLimits({ api }: { api: WalletsApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
+  // A new form after each save that was sent: nothing typed is left ready to be sent again.
+  const [round, setRound] = useState(0);
   const latest = useRef(0);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
+    // Resolves to whether the list loaded.
     return api.listWalletLimits().then(
       (list) => {
         if (mine === latest.current) setState({ kind: "ready", list });
+        return true;
       },
       (err: unknown) => {
         if (mine !== latest.current) return;
@@ -62,6 +66,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
           err.problem.status === 404 &&
           err.problem.code === "not_found";
         setState({ kind: apis404 ? "unavailable" : "failed" });
+        return false;
       },
     );
   }, [api]);
@@ -94,24 +99,34 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
           <p>Limits cannot be set here until this server lists the tokens it accepts.</p>
         ) : (
           <WalletEditor
+            key={round}
             api={api}
             wallets={state.list.data}
             assets={state.list.assets}
+            more={state.list.more}
+            onEdit={() => {
+              // A "Saved." is about the last save, not the edit now under way.
+              setMessage((m) => (m?.alert === true ? m : null));
+            }}
             onDone={(outcome: SaveOutcome) => {
               setMessage(null);
               if (outcome.kind === "refused") {
                 setMessage({ alert: true, text: outcome.text });
                 return;
               }
+              setRound((r) => r + 1);
               // Saved or unknown: show what the server has now. An unknown save is not sent again
               // (hard rule 5).
-              void reload().then(() => {
+              void reload().then((loaded) => {
+                const unknown = "No clear answer arrived, so the limits may or may not be saved.";
                 setMessage(
                   outcome.kind === "saved"
                     ? { alert: false, text: "Saved." }
                     : {
                         alert: true,
-                        text: "No clear answer arrived, so the limits may or may not be saved. The table shows what the server has now: check the wallet before you save again.",
+                        text: loaded
+                          ? `${unknown} The table shows what the server has now: check the wallet before you save again.`
+                          : `${unknown} The limits could not be reloaded: load them again and check the wallet before you save again.`,
                       },
                 );
               });
