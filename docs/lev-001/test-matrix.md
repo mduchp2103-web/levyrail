@@ -2,6 +2,16 @@
 
 Each row maps a case in [the blueprint, §7](../LEVYRAIL_FINAL_VI.md#7-ma-trận-nghiệm-thu-kỹ-thuật) to an implementation ticket and a planned Codex test. Paths in the table are relative to `tests/adversarial/`. These tests will be added with their assigned tickets.
 
+## Runtime audit follow-up · 8/12/2026
+
+Initial audit SHA `a23f77547ba7e69bfd7c4c37163d3031d3940aee`. Runtime checks used PostgreSQL 17 and local fixtures.
+
+- **F1 and RLS.** #770 expects `unknown` for Stripe refunds in the token's second and `pass` at +1 second. [Connector tests](../../tests/adversarial/connector-accounts.test.ts) verify both tenant-specific Authorization headers and a populated error log without fixture credentials. [Catalog write tests](../../tests/adversarial/rls-write-catalog.test.ts) scan the runtime roles and include owned-row reassignment and append-only checks. The receipt formatter's printable `object_id` rule is tracked in #771.
+- **F6 and resource query.** [Wallet tests](../../tests/adversarial/x402-wallet.test.ts) exercise day and month equality and +1 atomic unit, concurrent holds, release after refusal and expiry, rechecks, session authorization, separate assets and query hashes. In the initial audit, HTTP token issuance refused the token after a per-payment limit drop but left the approved hold in the ledger. The production proposal registry and HTTP payment result wiring need separate evidence before enabling x402.
+- **F5 and MCP.** [Key mode](../../tests/adversarial/key-mode.test.ts) checks minting under both runtime modes. Authentication mode enforcement and trial-key expiry remain unverified in a deployed implementation. [MCP HTTP](../../tests/adversarial/mcp-http.test.ts) serves two PostgreSQL organizations on the same address, checks per-key refusal, and verifies report isolation, input validation and idempotent storage. IP ceilings remain shared.
+- **F3.** [Monthly report](../../tests/adversarial/monthly-report.test.ts) separates two clients of one agency and an outsider at the UTC month boundary, and compares `x402_payments` to real ledger rows after replay. [Cost source tests](../../packages/db/test/monthly-report-sources.pg.test.ts) cover positive measured, self-reported and billed amounts. F3 v1 excludes expiring, revocable share links.
+- **LEV-010.** #883 supplies `erase_account`. The API receipt still needs its ADR-010 marker projection and an authorized post-erasure read path for end-to-end testing. The generic observe regression `0597a3c1` awaits #886 on `main`.
+
 ## Runtime audit follow-up · 7/12/2026
 
 Post-merge snapshot `4052466a5d22ba1a7b970894352bc3491303dd33`. These checks use local fixtures.
