@@ -78,7 +78,10 @@ describe("dashboard UX pass", () => {
     expect(rule('[role="note"]')).not.toMatch(/background:\s*var\(--warn\)/);
     expect(rule('#root > [role="note"]')).toMatch(/background:\s*var\(--warn\)/);
     // Text outside <main> (loading, a public receipt's states) is not flush with the edge.
-    expect(rule("#root > p")).toMatch(/padding/);
+    // ...but the page's notice stays full width and an alert keeps its own vertical padding.
+    expect(rule("#root > p")).toBeNull();
+    expect(rule('#root > p:not([role="note"])')).toMatch(/padding-inline:\s*20px/);
+    expect(rule('#root > p:not([role="note"])')).not.toMatch(/padding:/);
     // A wrapped button label keeps room around it.
     expect(rule("button")).toMatch(/line-height:\s*1\.2/);
     // Printing shows whole tables and no navigation.
