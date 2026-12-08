@@ -56,7 +56,8 @@ export function lastMonths(now: Date): string[] {
 }
 
 export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: () => Date }) {
-  const [months] = useState(() => lastMonths(now()));
+  // Worked out on every render, so a page left open into a new UTC month offers it.
+  const months = lastMonths(now());
   const [month, setMonth] = useState(months[0] ?? "");
   const [state, setState] = useState<State>({ kind: "loading" });
   const latest = useRef(0);
@@ -114,12 +115,14 @@ export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: 
           </button>
         </p>
       )}
-      {state.kind === "ready" && <ReportBody report={state.report} />}
+      {state.kind === "ready" && (
+        <ReportBody report={state.report} current={state.report.month === months[0]} />
+      )}
     </section>
   );
 }
 
-function ReportBody({ report }: { report: MonthlyReport }) {
+function ReportBody({ report, current }: { report: MonthlyReport; current: boolean }) {
   const { totals, cost, x402_payments: x402, budget, rows } = report;
   return (
     <>
@@ -144,6 +147,11 @@ function ReportBody({ report }: { report: MonthlyReport }) {
         </div>
       </dl>
 
+      <p>
+        Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read and
+        stored the evidence; <em>observed</em> means Levyrail saw it through a read-only check;{" "}
+        <em>self-reported</em> means the customer said so and Levyrail did not check.
+      </p>
       <h2 id="report-cost">Cost</h2>
       {cost.length === 0 ? (
         <p>No cost this month.</p>
@@ -178,11 +186,6 @@ function ReportBody({ report }: { report: MonthlyReport }) {
         Self-reported: what your agent reported, or a person who settled an unknown outcome;
         Levyrail did not measure or check it. A cost still pending is counted as an action, not as
         zero.
-      </p>
-      <p>
-        Evidence: <em>verified</em> means Levyrail checked the outcome with an independent read and
-        stored the evidence; <em>observed</em> means Levyrail saw it through a read-only check;{" "}
-        <em>self-reported</em> means the customer said so and Levyrail did not check.
       </p>
 
       <h2 id="report-x402">Payments made by your agent (x402)</h2>
@@ -219,6 +222,11 @@ function ReportBody({ report }: { report: MonthlyReport }) {
         </>
       )}
 
+      {budget === null && current && (
+        <p>
+          No single budget to show for this month: see <Link to="/budget">Budget</Link>.
+        </p>
+      )}
       {budget !== null && (
         <>
           <h2 id="report-budget">Budget this month</h2>

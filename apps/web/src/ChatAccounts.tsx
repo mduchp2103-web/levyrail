@@ -125,7 +125,11 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
   };
 
   const refresh = (
-    <button type="button" disabled={busy} onClick={() => void reload()}>
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => void reload().then(() => title.current?.focus())}
+    >
       Refresh the list
     </button>
   );
