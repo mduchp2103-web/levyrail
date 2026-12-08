@@ -263,6 +263,14 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
+| `POST /v1/chat/links`                           | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `GET /v1/chat/identities`                       | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `DELETE /v1/chat/identities/{id}`               | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `GET /v1/notifications/settings`                | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `PUT /v1/notifications/settings`                | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks`           | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks/confirm`   | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |

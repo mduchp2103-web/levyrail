@@ -146,6 +146,10 @@ const REQUESTS = {
   SetWalletLimitRequest: api.SetWalletLimitRequest,
   X402Report: api.X402Report,
   CreateConnectorAccountRequest: api.CreateConnectorAccountRequest,
+  CreateChatLinkRequest: api.CreateChatLinkRequest,
+  PutNotificationSettingsRequest: api.PutNotificationSettingsRequest,
+  CreateEmailCheckRequest: api.CreateEmailCheckRequest,
+  ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
 } as const;
 const RESPONSES = {
   ProposeGenericActionResponse: api.ProposeGenericActionResponse,
@@ -184,6 +188,12 @@ const RESPONSES = {
   WalletLimit: api.WalletLimit,
   WalletLimitList: api.WalletLimitList,
   ReceiptX402: api.ReceiptX402,
+  ChatLink: api.ChatLink,
+  ChatIdentity: api.ChatIdentity,
+  ChatIdentityList: api.ChatIdentityList,
+  NotificationSettings: api.NotificationSettings,
+  EmailCheckAccepted: api.EmailCheckAccepted,
+  EmailCheckResult: api.EmailCheckResult,
 } as const;
 /** Query objects: each property becomes a query parameter. */
 const QUERIES = {
@@ -586,6 +596,11 @@ const operation = (d: Def): Json => {
 
 const ACTION_ID = pathParam("id");
 const CONNECTOR_ACCOUNT_ID = pathParam("id", undefined, "The id of a connector account.");
+const CHAT_IDENTITY_ID = pathParam(
+  "id",
+  undefined,
+  "The id of one of the caller's chat identities.",
+);
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -1052,6 +1067,109 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [CONNECTOR_ACCOUNT_ID],
     ok: [["200", "The account, revoked", "ConnectorAccount"]],
+  },
+  {
+    method: "post",
+    path: "/v1/chat/links",
+    id: "createChatLink",
+    status: "planned",
+    summary:
+      "A one-time code, valid 10 minutes, that the caller sends to Levyrail's bot to link a chat identity (spec §4.15; F2 §2)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateChatLinkRequest",
+    ok: [["201", "The code, shown once", "ChatLink"]],
+    errors: { "409": "too_many_open_codes (the caller already has three open codes)" },
+  },
+  {
+    method: "get",
+    path: "/v1/chat/identities",
+    id: "listChatIdentities",
+    status: "planned",
+    summary: "The caller's own chat identities, newest first, at most 20 (spec §4.15; F2 §2)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The identities", "ChatIdentityList"]],
+  },
+  {
+    method: "post",
+    path: "/v1/chat/identities/{id}/confirm",
+    id: "confirmChatIdentity",
+    status: "planned",
+    summary: "Confirm a pending identity of the caller; it becomes live (spec §4.15; F2 §2)",
+    credential: "session",
+    audience: "dashboard",
+    params: [CHAT_IDENTITY_ID],
+    ok: [["200", "The identity, live", "ChatIdentity"]],
+    errors: {
+      "409":
+        "identity_conflict (a live identity already holds this chat account, or the caller already has a live one of this provider)",
+    },
+  },
+  {
+    method: "delete",
+    path: "/v1/chat/identities/{id}",
+    id: "revokeChatIdentity",
+    status: "planned",
+    summary:
+      "Revoke an identity of the caller; a revoked identity answers the same body again (spec §4.15; F2 §2)",
+    credential: "session",
+    audience: "dashboard",
+    params: [CHAT_IDENTITY_ID],
+    ok: [["200", "The identity, revoked", "ChatIdentity"]],
+  },
+  {
+    method: "get",
+    path: "/v1/notifications/settings",
+    id: "getNotificationSettings",
+    status: "planned",
+    summary: "Whether approvals go to chat, their ceiling, and where alerts go (spec §4.15; F2 §5)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The settings", "NotificationSettings"]],
+  },
+  {
+    method: "put",
+    path: "/v1/notifications/settings",
+    id: "setNotificationSettings",
+    status: "planned",
+    summary:
+      "Replace the settings, the whole object; recorded as a settings event (session, a person of the org; spec §4.15; F2 §5)",
+    credential: "session",
+    audience: "dashboard",
+    request: "PutNotificationSettingsRequest",
+    ok: [["200", "The settings", "NotificationSettings"]],
+    errors: {
+      "400": "validation_failed (also a destination the org may not use, whatever the reason)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/notifications/email-checks",
+    id: "createEmailCheck",
+    status: "planned",
+    summary:
+      "Send a link to an address so a person can confirm it receives alerts (spec §4.15; F2 §5)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateEmailCheckRequest",
+    ok: [["202", "The link was sent", "EmailCheckAccepted"]],
+    errors: {
+      "409": "too_many_open_checks (the caller already has three open checks)",
+      "429": "rate_limited (five per user per hour, twenty per org per day)",
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/notifications/email-checks/confirm",
+    id: "confirmEmailCheck",
+    status: "planned",
+    summary:
+      "Confirm an address with the single-use token of its link, sent in the body; opening the link verifies nothing (spec §4.15; F2 §5)",
+    credential: "session",
+    audience: "dashboard",
+    request: "ConfirmEmailCheckRequest",
+    ok: [["200", "The address is verified", "EmailCheckResult"]],
   },
   {
     method: "post",
