@@ -54,7 +54,11 @@ const PAYMENT = /^(pi|ch|py)_[A-Za-z0-9]{1,64}$/;
 const SHOP = /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/;
 const ORDER = /^[A-Za-z0-9_-]{1,64}$/;
 const ACCOUNT = /^[A-Za-z0-9_-]{1,64}$/;
-const SHOWABLE_URL = /^https:\/\/[^\s`<>"\\^{|}]{1,2040}$/;
+// Printable ASCII only, minus what would break a code span or a link (ADR-013 §2.2): an IDN host
+// must already be punycode, and no bidi, format, zero-width or control character can reorder,
+// hide or break what the person reads.
+const SHOWABLE_URL = /^https:\/\/[\x21-\x7E]{1,2040}$/;
+const UNSHOWABLE_IN_URL = /[`<>"\\^{|}]/;
 const SUMMARY_MAX = 300;
 
 /** Free text of the agent: no control or format characters, one line, bounded. */
@@ -95,7 +99,8 @@ function decisiveFields(
     const url = text("url");
     if (method === null || !METHODS.includes(method)) return null;
     // the contract has no query and no fragment: a URL that has one is not shown, so no buttons
-    if (url === null || !SHOWABLE_URL.test(url) || /[?#]/.test(url)) return null;
+    if (url === null || !SHOWABLE_URL.test(url) || UNSHOWABLE_IN_URL.test(url) || /[?#]/.test(url))
+      return null;
     const bound = p["body_sha256"];
     if (bound !== undefined && (typeof bound !== "string" || !/^[0-9a-f]{64}$/.test(bound)))
       return null;

@@ -293,3 +293,32 @@ describe("the buttons", () => {
     expect(parseSlackAction("lr_approve", 5)).toBeNull();
   });
 });
+
+// ADR-013 §2.2, review of #902 (C4, point 1): "shown in full" is also "shown as it really is". A
+// URL goes out in printable ASCII only, so an IDN host must already be punycode and nothing can
+// reorder, hide or break what a person reads; anything else gets no buttons.
+describe("a decisive field is shown as it really is (ADR-013 §2.2)", () => {
+  const url = (u: string) =>
+    buildApprovalMessage(base({ actionType: "http.request", payload: { method: "GET", url: u } }));
+
+  it("a host in punycode keeps its buttons", () => {
+    expect(url("https://xn--pypal-4ve.example/x").buttons).toBe(true);
+  });
+
+  it("a host or path that is not ASCII, or holds a bidi, format or control character, does not", () => {
+    for (const u of [
+      "https://pаypal.example/x", // Cyrillic a in the host
+      "https://a.example/café",
+      "https://a.example/‮gpj.exe", // right-to-left override
+      "https://a.example/⁦x⁩", // isolates
+      "https://a.​example/x", // zero width space
+      "https://a.example/‏x", // right-to-left mark
+      "https://a.example/\u0085x", // a C1 control
+      "https://a.example/\u007Fx", // DEL
+    ]) {
+      const m = url(u);
+      expect(m.buttons, JSON.stringify(u)).toBe(false);
+      expect(m.fields.map((f) => f.label)).toEqual(["Action", "Agent", "Estimate", "Expires"]);
+    }
+  });
+});
