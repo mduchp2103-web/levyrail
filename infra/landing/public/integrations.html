@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Integrations · Levyrail</title>
+    <meta
+      name="description"
+      content="What Levyrail connects to at launch, and what is coming later."
+    />
+    <link rel="canonical" href="https://levyrail.com/integrations" />
+    <meta property="og:title" content="Integrations · Levyrail" />
+    <meta
+      property="og:description"
+      content="What Levyrail connects to at launch, and what is coming later."
+    />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Integrations</h1>
+        <p class="lead">
+          What your agents can use to reach Levyrail when accounts open in January 2027, and what
+          comes later. We only list a tool as at launch when it exists today.
+        </p>
+        <h2 id="at-launch">At launch</h2>
+        <div class="table-wrap">
+          <table>
+            <caption>
+              Integrations available at launch
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Integration</th>
+                <th scope="col">What it is</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">REST API</th>
+                <td>
+                  Version 1 of the HTTP API, for any language. See the
+                  <a href="/docs-api">API page</a>.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">MCP server</th>
+                <td>
+                  A remote MCP server at <code>mcp.levyrail.com</code> for agent tools that speak
+                  MCP. See the <a href="/docs-mcp">MCP page</a>.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Python and TypeScript SDKs</th>
+                <td>
+                  Typed calls with safe retries. They exist today; they will be published on PyPI
+                  and npm at launch. See the <a href="/docs-python">Python page</a>.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">LangChain</th>
+                <td>
+                  Tools for a LangChain agent that asks Levyrail before it acts, built on the Python
+                  SDK.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Make and Zapier</th>
+                <td>
+                  Step-by-step guides for their HTTP modules. Guides, not apps in their stores, and
+                  not tested inside those tools.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">WordPress check</th>
+                <td>
+                  After an agent publishes on a WordPress site, Levyrail reads the post back on its
+                  own and records what it found.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h2 id="coming-soon">Coming soon</h2>
+        <p>Planned, not built yet. No dates until they are ready.</p>
+        <ul>
+          <li>n8n node</li>
+          <li>Shopify</li>
+          <li>Notion</li>
+          <li>Stripe refunds</li>
+          <li>Gmail</li>
+          <li>Slack</li>
+          <li>Approvals in Telegram and Slack</li>
+        </ul>
+        <h2 id="ask">Need something else?</h2>
+        <p>
+          Tell us what your agents work with:
+          <a href="mailto:dev@levyrail.com">dev@levyrail.com</a>.
+        </p>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/docs">Read the docs</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

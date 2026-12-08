@@ -63,6 +63,7 @@ describe("landing pages: structure", () => {
       "terms.html",
       "status.html",
       "contact.html",
+      "integrations.html",
     ]) {
       expect(pages).toContain(p);
     }
@@ -347,6 +348,39 @@ describe("landing pages: what the page may and may not say", () => {
     const t = text(read("status.html"));
     expect(t).toContain("Status page coming at launch.");
     expect(t).not.toMatch(/operational|all systems|uptime \d/i);
+  });
+
+  it("the integrations page lists at launch only what C3 confirmed exists (#278 7500974826)", () => {
+    const html = read("integrations.html");
+    const atLaunch = text(html.split('id="at-launch"')[1]?.split('id="coming-soon"')[0] ?? "");
+    const soon = text(html.split('id="coming-soon"')[1]?.split('id="ask"')[0] ?? "");
+    for (const name of [
+      "REST API",
+      "MCP server",
+      "Python and TypeScript SDKs",
+      "LangChain",
+      "Make and Zapier",
+      "WordPress check",
+    ])
+      expect(atLaunch, name).toContain(name);
+    expect(atLaunch).toContain("will be published on PyPI and npm at launch");
+    expect(atLaunch).toContain("not tested inside those tools");
+    for (const name of ["n8n", "Shopify", "Notion", "Stripe", "Gmail", "Slack", "Telegram"]) {
+      expect(soon, name).toContain(name);
+      expect(atLaunch, name).not.toContain(name);
+    }
+  });
+
+  it("every page's footer reaches the integrations page, and the sitemap lists every page but the error ones", () => {
+    for (const page of pages)
+      expect(part(read(page), "footer"), page).toContain('href="/integrations"');
+    const sitemap = read("sitemap.xml");
+    for (const page of pages.filter(
+      (p) => !["404.html", "thanks.html", "try-again.html"].includes(p),
+    ))
+      expect(sitemap, page).toContain(
+        `<loc>https://levyrail.com/${page === "index.html" ? "" : page.replace(/\.html$/, "")}</loc>`,
+      );
   });
 
   it("the footer of every page reaches privacy, terms, status and contact", () => {
