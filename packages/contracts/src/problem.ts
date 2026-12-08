@@ -202,6 +202,22 @@ export const PROBLEMS = {
     title: "The provider did not answer the check",
     retryable: true,
   },
+  // Chat links and e-mail checks (docs/api-spec-v1.md §4.15; docs/debut/f2-chat-approval-spec.md §2, §5).
+  too_many_open_codes: {
+    status: 409,
+    title: "The user already has three open link codes",
+    retryable: false,
+  },
+  identity_conflict: {
+    status: 409,
+    title: "A live chat identity already holds this chat account or this user and provider",
+    retryable: false,
+  },
+  too_many_open_checks: {
+    status: 409,
+    title: "The user already has three open e-mail checks",
+    retryable: false,
+  },
   // x402 wallet limits (ADR-009 §2.7): refused at propose with the status of `budget_exceeded`;
   // nothing is written and no other wallet's or tenant's figure is shown.
   wallet_not_registered: {

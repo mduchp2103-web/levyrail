@@ -23,6 +23,7 @@ import {
   costEntries,
   contentErasedAt,
   costReservations,
+  ERASED_TEXT,
   type Db,
   executionReports,
   executionTokens,
@@ -606,8 +607,6 @@ function costOf(currency: string, costed: readonly Costed[]): CostV1 {
 /** Text a reader can be shown as it is stored, else null (spec §3.2 rule 9): the contract's own rule. */
 const READABLE = ActionReceiptV1.shape.events.element.shape.reason;
 const readable = (v: string | null) => (READABLE.safeParse(v).success ? v : null);
-/** The tombstone of a text column (ADR-010 §2.1): hidden, never taken as the sign of an erasure. */
-const ERASED_TEXT = "erased";
 const WORDPRESS_CHECKS = ["rest_readback", "public_url"];
 
 /**
