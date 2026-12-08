@@ -26,6 +26,7 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
   const latest = useRef(0);
   const title = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
+  const codeTitle = useRef<HTMLHeadingElement>(null);
   const botName = bot !== undefined && BOT.test(bot) ? bot : null;
 
   const reload = useCallback(() => {
@@ -55,6 +56,10 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
   useEffect(() => {
     if (toRevoke !== undefined) dialog.current?.focus();
   }, [toRevoke]);
+  // The Link button is disabled while a code is shown: the focus goes to the code.
+  useEffect(() => {
+    if (code !== null) codeTitle.current?.focus();
+  }, [code]);
 
   /** One request; the list is reloaded after it, whatever the answer. */
   async function run(
@@ -145,7 +150,9 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
       {/* Outside the list's states: a failed reload must not hide a code that was just made. */}
       {code !== null && (
         <div>
-          <h3>Your code</h3>
+          <h3 ref={codeTitle} tabIndex={-1}>
+            Your code
+          </h3>
           <p>
             In Telegram, open a private chat with{" "}
             {botName === null ? "the Levyrail bot" : `@${botName}`} and send:
@@ -178,6 +185,15 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
             }}
           >
             I have sent it
+          </button>{" "}
+          <button
+            type="button"
+            onClick={() => {
+              setCode(null);
+              title.current?.focus();
+            }}
+          >
+            Discard this code
           </button>
         </div>
       )}
@@ -195,7 +211,7 @@ export function ChatAccounts({ api, bot }: { api: ChatApi; bot?: string | undefi
           {message.lost && load === "ready" && " Its state below is what the server has now."}
         </p>
       )}
-      {toRevoke !== undefined && (
+      {toRevoke !== undefined && load === "ready" && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
         <div role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toRevoke.destination_label}?{" "}
