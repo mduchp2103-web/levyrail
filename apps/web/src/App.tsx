@@ -22,7 +22,9 @@ import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { Link, navigate, usePath } from "./router.js";
+import { OAuthSignIn } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
+import { forgetSignInError, takeSignInError } from "./oauth-login.js";
 import { Budget } from "./Budget.js";
 import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
@@ -56,9 +58,13 @@ export function App({ client, humanCheck }: AppProps) {
   // The token of an e-mail link leaves the address bar before any screen can read it (a no-op on
   // every other path, and the same token if asked again).
   takeEmailCheckToken();
+  // The same for the code of a failed provider sign-in (`/sign-in?error=…`).
+  const oauthError = takeSignInError();
   const base = useMemo(() => client ?? createApiClient(), [client]);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [signOutFailed, setSignOutFailed] = useState(false);
+  // A new try of any kind makes the sentence of a failed provider sign-in out of date.
+  const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
   const path = usePath();
 
   const stateNow = useRef(state);
@@ -214,6 +220,7 @@ export function App({ client, humanCheck }: AppProps) {
   const signedIn = useCallback(
     (session: SignedIn) => {
       base.resetScope();
+      forgetSignInError();
       setSignOutFailed(false);
       setState({ kind: "signed-in", session });
       navigate("/", { replace: true }); // Back must not return to the used sign-in link
@@ -262,13 +269,30 @@ export function App({ client, humanCheck }: AppProps) {
   if (state.kind === "signed-out") {
     if (path === "/auth/callback") return <Callback api={api} onSignedIn={signedIn} />;
     const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
+    const check =
+      humanCheck ??
+      turnstileCheck(
+        () =>
+          // The e-mail form's box, or the buttons' own once the form has given way to its answer.
+          document.getElementById("human-check") ?? document.getElementById("human-check-oauth"),
+        siteKey,
+      );
     return (
-      <SignIn
-        api={api}
-        humanCheck={
-          humanCheck ?? turnstileCheck(() => document.getElementById("human-check"), siteKey)
-        }
-      />
+      <>
+        <SignIn
+          api={api}
+          humanCheck={check}
+          onAttempt={() => {
+            forgetSignInError();
+            setOauthErrorPassed(true);
+          }}
+        />
+        <OAuthSignIn
+          api={api}
+          humanCheck={check}
+          oauthError={oauthErrorPassed ? null : oauthError}
+        />
+      </>
     );
   }
   const { session } = state;

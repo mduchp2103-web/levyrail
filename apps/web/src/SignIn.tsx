@@ -8,13 +8,23 @@ type State = "idle" | "sending" | "sent" | "error";
  * Sign-in and sign-up are one form (ADR-005 §2.1). The answer never says whether the address has
  * an account: success always reads "check your e-mail".
  */
-export function SignIn({ api, humanCheck }: { api: ApiClient; humanCheck: HumanCheck }) {
+export function SignIn({
+  api,
+  humanCheck,
+  onAttempt,
+}: {
+  api: ApiClient;
+  humanCheck: HumanCheck;
+  /** Called when the person asks for a link: whatever an earlier try said is no longer current. */
+  onAttempt?: () => void;
+}) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<State>("idle");
   const [message, setMessage] = useState("");
 
   async function submit(e: SyntheticEvent) {
     e.preventDefault();
+    onAttempt?.();
     setState("sending");
     try {
       const turnstile_token = await humanCheck();
