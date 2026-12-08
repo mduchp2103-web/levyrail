@@ -6,6 +6,7 @@ import type { RateLimitDeps } from "./auth/rate-limit.js";
 import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
+import type { ChatRouteDeps } from "./routes/chat.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
 
 export interface ApiDeps {
@@ -91,6 +92,11 @@ export interface ApiDeps {
   readonly dailyActionLimit?: number;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
+  /**
+   * Chat linking (spec §4.15; F2 §2): the HMAC key of link codes (`LEVYRAIL_CHAT_CODE_KEY`,
+   * decoded at wiring). Absent → the chat routes are not registered.
+   */
+  readonly chat?: ChatRouteDeps;
   /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   readonly maxLiveKeys?: number;
 }

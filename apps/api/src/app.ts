@@ -22,6 +22,7 @@ import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { registerConnectorRoutes } from "./routes/connectors.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
+import { registerChatRoutes } from "./routes/chat.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
@@ -158,6 +159,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
   registerWalletRoutes(app, deps);
+  // Chat linking exists only with its code key (spec §4.15), as the session routes with theirs.
+  if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.

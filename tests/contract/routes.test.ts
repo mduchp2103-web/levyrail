@@ -17,6 +17,7 @@ const app = createApp({
     ipHashKey: "k".repeat(32),
     appOrigin: "https://app.example.test",
   },
+  chat: { codeKey: new Uint8Array(32) },
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */
@@ -34,7 +35,12 @@ const PROBES = new Set(["GET /ready"]);
 describe("the routes of the app, every dependency wired", () => {
   it("include the routes that exist only behind an optional dependency", () => {
     // if these two are missing the test would not see what it exists to see
-    for (const route of ["POST /v1/auth/magic-link", "GET /v1/session", "DELETE /v1/session"])
+    for (const route of [
+      "POST /v1/auth/magic-link",
+      "GET /v1/session",
+      "DELETE /v1/session",
+      "POST /v1/chat/links",
+    ])
       expect(routes, route).toContain(route);
   });
 
@@ -68,6 +74,13 @@ describe("the routes of the app, every dependency wired", () => {
         "GET /v1/api-keys",
         "POST /v1/api-keys",
         "POST /v1/api-keys/{id}/revoke",
+      ].map((r): [string, string] => [r, "the route needs a wired dependency"]),
+      // the chat link routes (§4.15) exist only with LEVYRAIL_CHAT_CODE_KEY wired
+      ...[
+        "POST /v1/chat/links",
+        "GET /v1/chat/identities",
+        "POST /v1/chat/identities/{id}/confirm",
+        "DELETE /v1/chat/identities/{id}",
       ].map((r): [string, string] => [r, "the route needs a wired dependency"]),
     ]);
     const planned = documented
