@@ -20,6 +20,7 @@
     "@levyrail/db": "workspace:*",
     "@levyrail/money": "workspace:*",
     "@levyrail/notify": "workspace:*",
+    "@levyrail/oauth-core": "workspace:*",
     "@levyrail/x402-payment": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "4.13.19",

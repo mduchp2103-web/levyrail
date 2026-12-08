@@ -7,6 +7,7 @@ import type { E2eOutboxDeps } from "./auth/e2e-outbox.js";
 import type { AuthDeps } from "./auth/magic-link.js";
 import type { ErrorCounter } from "./error-counter.js";
 import type { ChatRouteDeps } from "./routes/chat.js";
+import type { OAuthLoginDeps } from "./auth/oauth-login.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
 import type { EmailCheckRouteDeps } from "./routes/email-checks.js";
@@ -99,6 +100,11 @@ export interface ApiDeps {
    * decoded at wiring). Absent → the chat routes are not registered.
    */
   readonly chat?: ChatRouteDeps;
+  /**
+   * Sign-in with Google or GitHub (ADR-011 §2.2, §2.7): the providers that are on. Used only with
+   * the sign-in routes (`auth`, not switched off) and the session secret; absent → none is on.
+   */
+  readonly oauthLogin?: OAuthLoginDeps;
   /**
    * The Telegram webhook (F2 §2, §4 step 1; not in the public OpenAPI): the webhook secret
    * (`LEVYRAIL_TELEGRAM_WEBHOOK_SECRET`). Registered only together with `chat`, whose key the

@@ -1,0 +1,175 @@
+// Sign-in with a provider, the first half (ADR-011 §2.1, §2.2, §2.6; api-spec §6.2a):
+// `GET /v1/auth/providers` and `POST /v1/auth/oauth/{provider}/start`. The callback is the next
+// slice. Nothing here makes a person, a token or a session: `start` stores a flow (only the hash of
+// its `state`), binds it to this browser with the cookie `__Host-levyrail_oauth` = the state, and
+// sends the browser to the provider. The PKCE verifier and the OpenID nonce are derived from the
+// state with the session secret, so the database holds nothing that completes a flow.
+import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
+import { AuthProvidersResponse } from "@levyrail/contracts/api";
+import { oauthBeginLogin } from "@levyrail/db";
+import {
+  LOGIN_PROVIDERS,
+  type LoginProvider,
+  PROVIDERS,
+  authorizeUrl,
+  flowNonce,
+  isLoginProvider,
+  newState,
+  pkceChallenge,
+  pkceVerifier,
+} from "@levyrail/oauth-core";
+import type { Context, Hono } from "hono";
+import { readBounded } from "../routes/actions.js";
+import { clientIp, keyedHash } from "./identity.js";
+import type { AuthDeps } from "./magic-link.js";
+import { createCounter, ipSubject, positiveInt, tooMany } from "./rate-limit.js";
+
+/** One provider's app: the client id (not secret) and its secret (`LEVYRAIL_OAUTH_<P>_…`, §2.7). */
+export interface OAuthClient {
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+
+/** What sign-in with a provider needs on top of the sign-in routes (ADR-011 §2.7). */
+export interface OAuthLoginDeps {
+  /** The providers that are on: a provider without both of its variables is absent. */
+  readonly providers: Readonly<Partial<Record<LoginProvider, OAuthClient>>>;
+}
+
+export const OAUTH_COOKIE = "__Host-levyrail_oauth";
+/** A flow lives 10 minutes (ADR-011 §2.1). */
+export const FLOW_TTL_SECONDS = 600;
+const MAX_BODY = 4 * 1024;
+const HOUR = 3600;
+
+/** The callback URL: fixed by configuration, never built from `Host` or `X-Forwarded-*` (§2.1). */
+export const oauthCallbackUrl = (appOrigin: string, provider: LoginProvider): string =>
+  `${appOrigin}/v1/auth/oauth/${provider}/callback`;
+
+/** The providers that are on, in the order of the closed list. */
+export const providersOn = (oauth: OAuthLoginDeps | undefined): LoginProvider[] =>
+  oauth === undefined ? [] : LOGIN_PROVIDERS.filter((p) => oauth.providers[p] !== undefined);
+
+const TURNSTILE_FAILED = JSON.stringify({
+  type: `${PROBLEM_BASE}turnstile_failed`,
+  title: "The human check failed",
+  status: 400,
+  code: "turnstile_failed",
+  retryable: false,
+});
+
+const problemJson = (
+  code: "validation_failed" | "service_unavailable" | "not_found",
+  detail?: string,
+) => {
+  const p = problem(code, detail === undefined ? {} : { detail });
+  return new Response(JSON.stringify(p), {
+    status: p.status,
+    headers: { "Content-Type": PROBLEM_CONTENT_TYPE, "Cache-Control": "no-store" },
+  });
+};
+
+const nodeSocketAddress = (c: Context): string | undefined =>
+  (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket
+    ?.remoteAddress;
+
+/**
+ * `GET /v1/auth/providers` (no credential): the providers a person can sign in with here, so the
+ * web shows only buttons that work. Empty when sign-in is not wired or switched off.
+ */
+export function registerAuthProviders(app: Hono, providers: readonly LoginProvider[]): void {
+  const body = AuthProvidersResponse.parse({ providers: [...providers] });
+  app.get("/v1/auth/providers", () =>
+    Response.json(body, { headers: { "Cache-Control": "no-store" } }),
+  );
+}
+
+/**
+ * `POST /v1/auth/oauth/{provider}/start`: a form from the sign-in page with the human check's
+ * token. The order is the magic-link request's (ADR-005 §7.8): the per-IP limit (the same bucket),
+ * then the human check, then the flow; a provider that is off is `404` before anything is counted.
+ */
+export function registerOAuthLoginStart(
+  app: Hono,
+  auth: AuthDeps,
+  oauth: OAuthLoginDeps,
+  sessionSecret: string,
+): void {
+  if (Buffer.byteLength(auth.ipHashKey, "utf8") < 32)
+    throw new RangeError("LEVYRAIL_IP_HASH_KEY must be at least 32 bytes");
+  if (sessionSecret.length < 32) throw new RangeError("the session secret is too short");
+  const hops = auth.trustedProxyHops ?? 0;
+  // The magic-link request's bucket: signing in with a provider costs an abuser the same.
+  const countRequest = createCounter(auth.limitDb, {
+    windowSeconds: HOUR,
+    max: positiveInt("magicLinkIpPerHour", auth.magicLinkIpPerHour ?? 10),
+    budgetMs: positiveInt("hitTimeoutMs", auth.hitTimeoutMs ?? 2_000),
+    clock: () => new Date(),
+  });
+  const socketAddress = auth.socketAddress ?? nodeSocketAddress;
+
+  app.post("/v1/auth/oauth/:provider/start", async (c) => {
+    const provider = c.req.param("provider");
+    const client = isLoginProvider(provider) ? oauth.providers[provider] : undefined;
+    if (!isLoginProvider(provider) || client === undefined) return problemJson("not_found");
+    if (c.req.header("Authorization") !== undefined)
+      return problemJson("validation_failed", "this route takes no credential");
+    if (!/^application\/x-www-form-urlencoded\s*(;|$)/i.test(c.req.header("Content-Type") ?? ""))
+      return problemJson("validation_failed", "expected a form");
+    const text = await readBounded(c.req.raw, MAX_BODY);
+    if (text === null) return problemJson("validation_failed", "body too large");
+    const form = new URLSearchParams(text);
+    const keys = [...form.keys()];
+    const humanToken = form.get("turnstile_token");
+    // The token and nothing else: no field says where to land (no open redirect, §2.6).
+    if (humanToken === null || keys.length !== 1)
+      return problemJson("validation_failed", "expected turnstile_token only");
+
+    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    if (ip === null) {
+      auth.logger?.error("oauth start: client address unavailable");
+      return problemJson("service_unavailable", "try again later");
+    }
+    const hit = await countRequest(`magic_ip:${keyedHash(auth.ipHashKey, "ip", ipSubject(ip))}`);
+    if (hit === "error" || hit === "late") {
+      auth.logger?.error("oauth start: rate-limit counter unavailable");
+      return problemJson("service_unavailable", "try again later");
+    }
+    if (!hit.allowed) return tooMany(hit, new Date(), HOUR);
+    if (!(await auth.humanCheck.verify(humanToken, ip)))
+      return new Response(TURNSTILE_FAILED, {
+        status: 400,
+        headers: { "Content-Type": PROBLEM_CONTENT_TYPE, "Cache-Control": "no-store" },
+      });
+
+    const { state, stateHash } = newState();
+    try {
+      await oauthBeginLogin(auth.authDb, {
+        provider,
+        stateHash,
+        ipHmac: keyedHash(auth.ipHashKey, "ip", ip),
+        ttlSeconds: FLOW_TTL_SECONDS,
+      });
+    } catch {
+      // Never the error itself.
+      auth.logger?.error("oauth start: database error");
+      return problemJson("service_unavailable", "try again later");
+    }
+    const location = authorizeUrl(provider, {
+      clientId: client.clientId,
+      redirectUri: oauthCallbackUrl(auth.appOrigin, provider),
+      state,
+      codeChallenge: pkceChallenge(pkceVerifier(sessionSecret, state)),
+      ...(PROVIDERS[provider].oidc === null ? {} : { nonce: flowNonce(sessionSecret, state) }),
+    });
+    return new Response(null, {
+      status: 303,
+      headers: {
+        Location: location,
+        "Cache-Control": "no-store",
+        // Lax: the provider's redirect back is a top-level GET from another site (§2.1).
+        "Set-Cookie": `${OAUTH_COOKIE}=${state}; Path=/; Max-Age=${String(FLOW_TTL_SECONDS)}; HttpOnly; Secure; SameSite=Lax`,
+      },
+    });
+  });
+}

@@ -4939,7 +4939,7 @@
       "get": {
         "operationId": "listAuthProviders",
         "summary": "The providers a person can sign in with here (ADR-011 §2.6)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
