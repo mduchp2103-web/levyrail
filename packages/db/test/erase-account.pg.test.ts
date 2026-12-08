@@ -106,6 +106,7 @@ const KEPT = [
   "tax_settings",
   "usage_records",
   "vat_checks",
+  "verification_mismatches",
   "wallet_spend",
   "wallet_spend_events",
   "webhook_endpoint_events",

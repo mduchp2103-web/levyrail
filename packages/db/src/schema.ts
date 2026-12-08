@@ -3595,3 +3595,38 @@ export const erasureColumns = pgTable(
     check("erasure_columns_kind_known", sql`${t.kind} IN ('plain', 'id', 'url', 'name', 'event')`),
   ],
 );
+
+// LEV-021 slice 1 (docs/debut/f8-verification-mismatch-spec.md §3): migration 0073.
+export const MISMATCH_CLAIMED_BY = ["report", "dispatch"] as const;
+
+/**
+ * One row per action whose executor or agent said "done" (`SUCCEEDED`) while the independent
+ * read of one verifier run said otherwise (`FAILED`). History, not the current state: a later run
+ * may pass and the row stays. Ids and check names only (nothing for erasure to redact). Written
+ * only by `record_verification_mismatch()`; append-only; no runtime role inserts it.
+ */
+export const verificationMismatches = pgTable(
+  "verification_mismatches",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => actions.id),
+    /** Whose word the read contradicted: the agent's result report or the managed dispatch. */
+    claimedBy: text("claimed_by").notNull(),
+    /** The checks of that run whose result was `fail`, sorted. */
+    failedChecks: text("failed_checks").array().notNull(),
+    /** `action_events.seq` of the verification event of that run. */
+    verificationEventSeq: integer("verification_event_seq").notNull(),
+    recordedAt: recordedAt(),
+  },
+  (t) => [
+    unique("verification_mismatches_action_unique").on(t.actionId),
+    index("verification_mismatches_org_recorded_idx").on(t.orgId, t.recordedAt),
+    oneOf("verification_mismatches", t.claimedBy, "claimed_by", MISMATCH_CLAIMED_BY),
+    check("verification_mismatches_failed_checks_some", sql`cardinality(${t.failedChecks}) >= 1`),
+  ],
+);

@@ -74,7 +74,7 @@ export async function startDelegated(
   app: Db,
   t: DelegatedTenant,
   key: string,
-  o: { cap?: bigint; token?: boolean } = {},
+  o: { cap?: bigint; token?: boolean; plan?: string[] } = {},
 ): Promise<StartedAction> {
   const name = `d${String(++serial)}`;
   const cap = o.cap ?? 1_000n;
@@ -90,6 +90,7 @@ export async function startDelegated(
         fingerprint: hex(name),
         targetKind: "generic",
         executionMode: "delegated",
+        ...(o.plan === undefined ? {} : { plannedChecks: o.plan }),
         snapshotSchema: "levyrail.action.v1",
         snapshotHash: hex(`snap:${name}`),
         expiresAt: new Date(T0.getTime() + HOUR),

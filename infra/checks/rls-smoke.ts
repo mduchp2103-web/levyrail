@@ -89,6 +89,7 @@ export const APPEND_ONLY_REVIEWED = [
   "users",
   "vat_checks",
   "vat_info_blocks",
+  "verification_mismatches",
   "verification_results",
   "wallet_limit_events",
   "wallet_spend",
