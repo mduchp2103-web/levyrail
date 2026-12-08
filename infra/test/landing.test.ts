@@ -1,123 +1,292 @@
-// The landing page (infra/landing/public): static files only, under the CSP that render.yaml gives it
-// (no script, no external resource, no form). What the page may say is fixed by the founder's answers on
-// issue #278 (7 Dec 2026): the slogan, the contact address, the footer, "free during launch, 100
-// actions per day", the retention sentence verbatim, "self-reported". What it may not say is fixed by
-// CLAUDE.md rule 10 (no tax, invoice or compliance claim; no customer funds) and by the founder (no paid
-// price on the page before he says so). Two-tenant data: N/A (static text).
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+// The landing page (infra/landing/public), served by Cloudflare Pages
+// (docs/runbook/landing-cloudflare-pages.md). Requirements: issue #278, comments 7497789738 (landing
+// for real: no dead link, "Get early access" form with Turnstile, nobody sent to app.levyrail.com
+// before the debut, OG image, favicon, no cookie) and 7498707721 (founder's answers: "Launching
+// January 2027", consent box, Privacy marked DRAFT), and 7499738598 (English only: no /vi/, no
+// language switch). Content rules
+// carried over from 7489329811 and 7489724674: the slogan, one contact address, the footer, "free
+// during launch, 100 actions per day", the retention sentence verbatim, "self-reported", no paid
+// price. CLAUDE.md rule 10: no tax, invoice or compliance claim; no customer funds.
+// Two-tenant data: N/A (static text).
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const dir = resolve(import.meta.dirname, "../landing/public");
 const read = (name: string) => readFileSync(resolve(dir, name), "utf8");
 const pages = readdirSync(dir).filter((f) => f.endsWith(".html"));
+const formPages = ["early-access.html"];
 const text = (html: string) =>
   html
+    .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<(script|style)[\s\S]*?<\/\1>/g, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ");
+// Every URL in src, href, action and each candidate of srcset ("a.png 1x, b.png 2x").
+const urls = (html: string) => [
+  ...[...html.matchAll(/\s(?:src|href|action)\s*=\s*["']?([^\s"'>]*)/gi)].map((m) => m[1] ?? ""),
+  ...[...html.matchAll(/\ssrcset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*))/gi)].flatMap((m) =>
+    (m[1] ?? m[2] ?? m[3] ?? "").split(",").map((c) => c.trim().split(/\s+/)[0] ?? ""),
+  ),
+];
 
-describe("landing pages", () => {
-  it("has the home page and the privacy page", () => {
-    expect(pages).toEqual(expect.arrayContaining(["index.html", "privacy.html"]));
+// The first <tag>…</tag> of a page, so a check is not satisfied by text elsewhere on it.
+const part = (html: string, tag: string) =>
+  new RegExp(`<${tag}[\\s>][\\s\\S]*?</${tag}>`).exec(html)?.[0] ?? "";
+
+// Where a root-relative link lands on Cloudflare Pages: "/" is index.html,
+// "/early-access" is early-access.html. Returns the file, or undefined if there is none.
+const target = (path: string): string | undefined => {
+  const clean = path.replace(/^\//, "");
+  const candidates =
+    clean === "" || clean.endsWith("/") ? [`${clean}index.html`] : [clean, `${clean}.html`];
+  return candidates.find((c) => existsSync(resolve(dir, c)) && statSync(resolve(dir, c)).isFile());
+};
+
+// The only links that may leave the site: our own canonical address (canonical, Open Graph; the
+// path must exist here too), the one mailbox, and the Turnstile script on the form page.
+const OWN_SITE = /^https:\/\/levyrail\.com(\/[a-z0-9/._-]*)$/;
+const EXTERNAL_OK = /^(https:\/\/levyrail\.com\/[a-z0-9/._-]*|mailto:dev@levyrail\.com)$/;
+const TURNSTILE = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+
+describe("landing pages: structure", () => {
+  it("has the home, early access, thanks, try-again and privacy pages, and a 404, all in English", () => {
+    for (const p of [
+      "index.html",
+      "early-access.html",
+      "thanks.html",
+      "try-again.html",
+      "privacy.html",
+      "terms.html",
+      "status.html",
+      "contact.html",
+    ]) {
+      expect(pages).toContain(p);
+    }
+    expect(pages).toContain("404.html");
   });
 
   it.each(pages)(
-    "%s: language, viewport, title, one h1, no script, no form, no external resource",
+    "%s: language, viewport, title, one h1, no inline style or handler, no frame",
     (page) => {
       const html = read(page);
       expect(html).toMatch(/<html lang="en">/);
+      expect(html).not.toMatch(/hreflang|\/vi\//);
       expect(html).toMatch(/<meta name="viewport" content="width=device-width, initial-scale=1"/);
       expect(html).toMatch(/<title>[^<]{3,}<\/title>/);
       expect(html.match(/<h1[ >]/g)).toHaveLength(1);
-      expect(html).not.toMatch(/<script|<form|<iframe|<object|<embed|\sstyle=|\son[a-z]+=/i);
-      // The CSP is default-src 'self': every src, href and srcset stays on this site, or is a link out.
-      for (const m of html.matchAll(/(?:src|href|srcset)\s*=\s*["']?([^\s"'>]+)/gi)) {
-        const url = m[1] ?? "";
-        if (/^(https:\/\/app\.levyrail\.com\/?|mailto:dev@levyrail\.com)$/.test(url)) continue;
-        expect(url, `${page}: ${url}`).toMatch(
-          /^(\/(?!\/)|#|[a-z0-9-]+\.(html|css|svg)(#[a-z-]+)?$)/,
-        );
-      }
-      expect(html).not.toMatch(/url\(\s*['"]?https?:/i);
+      expect(html).not.toMatch(/<iframe|<object|<embed|\sstyle=|\son[a-z]+=|<style/i);
+      expect(html).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml" />');
     },
   );
 
-  it("the stylesheet loads nothing from outside, and the link checker would notice if it did", () => {
-    const css = read("styles.css");
-    expect(css).not.toMatch(/@import|url\(\s*['"]?(https?:)?\/\//i);
-    const bad = (html: string) =>
-      [...html.matchAll(/(?:src|href|srcset)\s*=\s*["']?([^\s"'>]+)/gi)].some(
-        (m) => !/^(\/(?!\/)|#|[a-z0-9-]+\.(html|css|svg)(#[a-z-]+)?$)/.test(m[1] ?? ""),
-      );
-    expect(bad('<link href="//cdn.evil.com/x.css">')).toBe(true);
-    expect(bad("<img src='https://evil.example/a.png'>")).toBe(true);
-    expect(bad("<img srcset=https://evil.example/a.png 2x>")).toBe(true);
-    expect(bad('<a href="privacy.html#kept">')).toBe(false);
-  });
-
-  it("every mailto is the one address", () => {
-    for (const page of pages)
-      for (const m of read(page).matchAll(/mailto:([^"'\s>]+)/g))
-        expect(m[1], page).toBe("dev@levyrail.com");
-  });
-
-  it("every local link points at a file or an anchor that exists", () => {
+  it("only the early access page has a script and a form: Turnstile, posting to our own function", () => {
     for (const page of pages) {
       const html = read(page);
-      for (const m of html.matchAll(/href="([a-z0-9-]+\.(?:html|css|svg))?(#[a-z-]+)?"/g)) {
-        if (m[1] !== undefined)
-          expect(existsSync(resolve(dir, m[1])), `${page}: ${m[1]}`).toBe(true);
-        if (m[2] !== undefined && m[1] === undefined)
-          expect(html, `${page}: ${m[2]}`).toContain(`id="${m[2].slice(1)}"`);
+      const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]);
+      const forms = [...html.matchAll(/<form\b[^>]*>/g)].map((m) => m[0]);
+      if (formPages.includes(page)) {
+        expect(scripts, page).toEqual([`<script src="${TURNSTILE}" async defer>`]);
+        expect(forms, page).toEqual([
+          '<form class="form" method="post" action="/api/early-access">',
+        ]);
+      } else {
+        expect(scripts, page).toEqual([]);
+        expect(forms, page).toEqual([]);
       }
     }
   });
 
-  it("the home page carries the founder's slogan and the one contact address, and the footer", () => {
-    const t = text(read("index.html"));
-    expect(t).toContain("Trust your agents. Verify their work.");
-    expect(t).toContain("Approve before. Verify after.");
-    expect(t).toContain("Duc — Warsaw, Poland");
-    expect(read("index.html")).toContain('href="mailto:dev@levyrail.com"');
+  it("no dead link: every href, src and action is a page, file or anchor that exists, or an allowed link out", () => {
     for (const page of pages) {
-      const addresses = [...text(read(page)).matchAll(/[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+/g)].map(
-        (m) => m[0],
-      );
-      expect(new Set(addresses), page).toEqual(new Set(["dev@levyrail.com"]));
+      const html = read(page);
+      for (const url of urls(html)) {
+        expect(url, `${page}: empty link`).not.toMatch(/^#?$/);
+        const own = OWN_SITE.exec(url);
+        if (own !== null) {
+          expect(target(own[1] ?? ""), `${page}: ${url} has no file`).toBeDefined();
+          continue;
+        }
+        if (EXTERNAL_OK.test(url)) continue;
+        if (url === TURNSTILE && formPages.includes(page)) continue;
+        if (url === "/api/early-access" && formPages.includes(page)) continue;
+        if (url.startsWith("#")) {
+          expect(html, `${page}: ${url}`).toContain(`id="${url.slice(1)}"`);
+          continue;
+        }
+        expect(url, `${page}: ${url} leaves the site`).toMatch(
+          /^\/(?!\/)[a-z0-9/._-]*(#[a-z-]+)?$/,
+        );
+        const [path = "", anchor] = url.split("#");
+        const file = target(path);
+        expect(file, `${page}: ${url} has no file`).toBeDefined();
+        if (anchor !== undefined && file !== undefined)
+          expect(read(file), `${page}: ${url}`).toContain(`id="${anchor}"`);
+      }
     }
   });
 
-  it("says what the debut is: free during launch, 100 actions a day, self-reported until checked", () => {
-    const t = text(read("index.html"));
-    expect(t).toMatch(/Free during launch/);
-    expect(t).toMatch(/100 actions per day/);
-    expect(t).toMatch(/self-reported/i);
-    expect(t).toMatch(/independent read/i);
+  it("the link checker itself catches a dead page, a dead anchor, an outside resource and an empty #", () => {
+    expect(target("/early-access")).toBe("early-access.html");
+    expect(target("/")).toBe("index.html");
+    expect(target("/vi/")).toBeUndefined();
+    expect(target("/no-such-page")).toBeUndefined();
+    expect(urls('<link href="//cdn.evil.com/x.css">')[0]).not.toMatch(/^\/(?!\/)/);
+    expect(EXTERNAL_OK.test("https://evil.example/a.png")).toBe(false);
+    expect(EXTERNAL_OK.test("https://app.levyrail.com")).toBe(false);
+    expect(urls('<a href="#">x</a>')[0]).toMatch(/^#?$/);
+    expect(urls('<img srcset="/og.png 1x, https://evil.example/b.png 2x">')).toEqual([
+      "/og.png",
+      "https://evil.example/b.png",
+    ]);
   });
 
-  it("does not present what is still being built as available: no-code connect, client reports, SDK and MCP", () => {
+  it("sends nobody to the app before the debut, and never links GitHub", () => {
+    for (const page of pages) {
+      expect(read(page), page).not.toMatch(/app\.levyrail\.com/);
+      expect(read(page), page).not.toMatch(/github\.com/i);
+    }
+  });
+
+  it("the stylesheet loads nothing from outside", () => {
+    expect(read("styles.css")).not.toMatch(/@import|url\(/i);
+  });
+
+  it("has the logo, favicon, a 1200x630 Open Graph image and a touch icon", () => {
+    expect(read("logo.svg")).toMatch(/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    expect(read("favicon.svg")).toBe(read("logo.svg"));
+    const png = (name: string) => {
+      const b = readFileSync(resolve(dir, name));
+      expect(b.subarray(1, 4).toString("latin1")).toBe("PNG");
+      return [b.readUInt32BE(16), b.readUInt32BE(20)];
+    };
+    expect(png("og.png")).toEqual([1200, 630]);
+    expect(png("apple-touch-icon.png")).toEqual([180, 180]);
+    expect(read("index.html")).toContain(
+      '<meta property="og:image" content="https://levyrail.com/og.png" />',
+    );
+  });
+});
+
+describe("landing pages: the early access form", () => {
+  it.each(formPages)(
+    "%s: email required, the agents question optional, a GDPR box, Turnstile",
+    (page) => {
+      const html = read(page);
+      expect(html).toMatch(/<input\s+id="email"\s+name="email"\s+type="email"\s+required/);
+      expect(html).toMatch(/<textarea id="use" name="use" maxlength="1000"><\/textarea>/);
+      expect(html).toMatch(
+        /<input\s+id="consent"\s+name="consent"\s+type="checkbox"\s+value="yes"\s+required/,
+      );
+      // The site key is filled in by functions/_middleware.ts from the Pages environment.
+      expect(html).toContain(`<div class="cf-turnstile" data-sitekey="" data-language="en"></div>`);
+      expect(html).toContain('href="/privacy#early-access"');
+    },
+  );
+
+  it("every call to action on the home page leads to the early access form", () => {
+    expect(read("index.html")).toContain(
+      '<a class="btn btn-p" href="/early-access">Get early access</a>',
+    );
+    for (const m of read("index.html").matchAll(
+      /<a class="btn btn-p[^"]*" href="([^"]*)">([^<]*)</g,
+    ))
+      expect([m[1], m[2]]).toEqual(["/early-access", "Get early access"]);
+  });
+});
+
+describe("landing pages: Cloudflare Pages configuration", () => {
+  it("_headers: a strict CSP that allows only Turnstile and the cookie-free analytics beacon", () => {
+    const h = read("_headers");
+    const csp = /Content-Security-Policy: (.+)/.exec(h)?.[1] ?? "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("form-action 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).not.toMatch(/unsafe-inline|unsafe-eval|\*/);
+    const hosts = new Set(csp.match(/https:\/\/[a-z.]+/g));
+    expect(hosts).toEqual(
+      new Set([
+        "https://challenges.cloudflare.com",
+        "https://static.cloudflareinsights.com",
+        "https://cloudflareinsights.com",
+      ]),
+    );
+    expect(h).toMatch(/https:\/\/:project\.pages\.dev\/\*\n {2}X-Robots-Tag: noindex/);
+  });
+
+  it("_routes.json runs functions only for the form and its page", () => {
+    expect(JSON.parse(read("_routes.json"))).toEqual({
+      version: 1,
+      include: ["/api/*", "/early-access"],
+      exclude: [],
+    });
+  });
+
+  it("every page and function is covered by these checks: no subfolder of pages, two functions", () => {
+    const sub = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory());
+    expect(sub.map((e) => e.name)).toEqual([]);
+    const fn = resolve(dir, "../functions");
+    expect(readdirSync(fn).sort()).toEqual(["_middleware.ts", "api"]);
+    expect(readdirSync(resolve(fn, "api"))).toEqual(["early-access.ts"]);
+  });
+
+  it("sets no cookie anywhere", () => {
+    const fn = resolve(dir, "../functions");
+    const sources = [
+      ...pages.map(read),
+      ...["_middleware.ts", "api/early-access.ts"].map((f) => readFileSync(resolve(fn, f), "utf8")),
+    ];
+    for (const s of sources) expect(s).not.toMatch(/set-cookie|document\.cookie/i);
+  });
+});
+
+describe("landing pages: what the page may and may not say", () => {
+  it("the home page carries the founder's slogan, the launch date, the one address and the footer", () => {
+    const en = text(read("index.html"));
+    expect(en).toContain("Trust your agents. Verify their work.");
+    expect(en).toContain("Approve before. Verify after.");
+    expect(en).toContain("Launching January 2027");
+    for (const page of pages) {
+      expect(text(read(page)), page).toContain("Duc — Warsaw, Poland");
+      const addresses = [
+        ...text(read(page)).matchAll(/[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g),
+      ].map((m) => m[0]);
+      expect(new Set(addresses), page).toEqual(new Set(["dev@levyrail.com"]));
+      for (const m of read(page).matchAll(/mailto:([^"'\s>]+)/g))
+        expect(m[1], page).toBe("dev@levyrail.com");
+    }
+  });
+
+  it("says what the debut is: free during launch, 100 actions per day, self-reported unless checked", () => {
+    const en = text(read("index.html"));
+    expect(en).toMatch(/Free during launch/);
+    expect(en).toMatch(/100 actions per day per account/);
+    expect(en).toMatch(/self-reported/i);
+    expect(en).toMatch(/independent read/i);
+  });
+
+  it("the demo is in two parts, names EuroVN, and every receipt is labelled an illustration", () => {
+    const en = read("index.html");
+    expect(text(en)).toMatch(/EuroVN/);
+    expect(text(en)).toMatch(/WordPress/);
+    expect(en.match(/class="receipt"/g)?.length).toBe(
+      en.match(/Illustration · sample data/g)?.length,
+    );
+    for (const page of pages) expect(read(page), page).not.toMatch(/lr_(live|test)_/);
+  });
+
+  it("does not present what is still being built as available: no-code connect, client reports", () => {
     const t = text(read("index.html"));
     expect(t).toMatch(/being built for launch/i);
+    expect(t).toMatch(/at launch/i);
     expect(t).not.toMatch(/you copy one prompt/i);
     expect(t).not.toMatch(/show each client what was done/i);
-    expect(t).toMatch(/at launch/i);
-  });
-
-  it("the privacy page describes only what works today: e-mail sign-in, no provider accounts yet", () => {
-    const t = text(read("privacy.html"));
-    expect(t).not.toMatch(/Google|GitHub|Apple/);
-    expect(t).toMatch(/one-time link/i);
-    expect(t).not.toMatch(/the receipt says so/i);
-  });
-
-  it("has a skip link, a table caption and declares both colour schemes", () => {
-    const html = read("index.html");
-    expect(html).toContain('<meta name="color-scheme" content="light dark"');
-    expect(html).toMatch(/<a class="skip" href="#main">/);
-    expect(html).toMatch(/<main id="main">/);
-    expect(html).toMatch(/<caption>[^<]*Example receipt/);
+    expect(t).not.toMatch(/No code needed/i);
+    expect(read("index.html")).not.toMatch(/No code needed/i); // meta description and previews too
+    // Every "Works without code"-style claim on the page says when.
+    expect(t).toMatch(/Works without code Usually needs code Yes Varies Yes, at launch/);
   });
 
   it("names no paid price and no percentage before the founder says so", () => {
@@ -129,8 +298,7 @@ describe("landing pages", () => {
 
   it("makes no tax, invoice or compliance claim and holds no funds (hard rule 10)", () => {
     for (const page of pages) {
-      const t = text(read(page));
-      expect(t, page).not.toMatch(
+      expect(text(read(page)), page).not.toMatch(
         /\b(compliant|compliance[- ]ready|tax advice|certified|guarantee[sd]?|audit-proof|SOC ?2|ISO ?27001)\b/i,
       );
     }
@@ -139,17 +307,58 @@ describe("landing pages", () => {
     );
   });
 
-  it("the example receipt is labelled as an example and shows sample data only", () => {
-    const html = read("index.html");
-    expect(html).toMatch(/Example receipt/);
-    expect(html).toMatch(/sample data/i);
-    expect(html).not.toMatch(/lr_(live|test)_/);
+  it("does not say who wrote the code, and names no competitor", () => {
+    for (const page of pages) {
+      const t = text(read(page));
+      expect(t, page).not.toMatch(/\b(Claude|Codex|ChatGPT|Copilot|AI-written|written by AI)\b/i);
+      expect(t, page).not.toMatch(/\b(LangSmith|Langfuse|Helicone|HumanLayer|Datadog|Arize)\b/i);
+    }
   });
 
-  it("the privacy page states the retention rule verbatim", () => {
-    const t = text(read("privacy.html"));
-    expect(t).toContain("Sessions and the sign-in log are kept for 90 days");
-    expect(t).toMatch(/Receipts and the ledger are kept under the ledger rules/);
-    expect(t).toContain("dev@levyrail.com");
+  it("the privacy page is marked DRAFT, cover the form, and state the retention rule verbatim", () => {
+    const en = text(read("privacy.html"));
+    expect(en).toContain("DRAFT");
+    expect(en).toContain("Sessions and the sign-in log are kept for 90 days");
+    expect(en).toMatch(/Receipts and the ledger are kept under the ledger rules/);
+    expect(en).toMatch(/one-time link/i);
+    expect(en).toMatch(/sets no cookies/);
+    expect(en).toMatch(/Turnstile/);
+    expect(en).toMatch(/Resend/);
+    expect(en).not.toMatch(/Google|GitHub|Apple/);
+    expect(read("privacy.html")).toContain('id="early-access"');
+  });
+
+  it("the terms are a DRAFT under Polish law, the free service is provided as is (#278 7498707721 item 14)", () => {
+    const t = text(part(read("terms.html"), "main"));
+    expect(t).toContain("DRAFT");
+    expect(t).toMatch(/governed by Polish law/);
+    expect(t).toMatch(/provided "as is"/);
+    expect(t).toMatch(/does not hold customer funds and makes no tax, invoice or compliance claim/);
+    expect(t).toMatch(/self-reported/);
+    // A consumer is never moved to a paid plan by notice alone; lost-data exclusion is for businesses.
+    expect(t).toMatch(/becomes paid unless you choose a paid plan/);
+    expect(t).toMatch(/not liable to business users for indirect loss/);
+  });
+
+  it("the status page says it comes at launch, and claims no uptime it cannot read (item 9)", () => {
+    const t = text(read("status.html"));
+    expect(t).toContain("Status page coming at launch.");
+    expect(t).not.toMatch(/operational|all systems|uptime \d/i);
+  });
+
+  it("the footer of every page reaches privacy, terms, status and contact", () => {
+    for (const page of pages)
+      for (const href of ["/privacy", "/terms", "/status", "/contact"])
+        expect(part(read(page), "footer"), `${page}: ${href}`).toContain(`href="${href}"`);
+  });
+
+  it("the home page has a skip link, a table caption and the light colour scheme", () => {
+    for (const page of ["index.html"]) {
+      const html = read(page);
+      expect(html).toContain('<meta name="color-scheme" content="light" />');
+      expect(html).toMatch(/<a class="skip" href="#main">/);
+      expect(html).toMatch(/<main id="main">/);
+      expect(html).toMatch(/<caption>/);
+    }
   });
 });

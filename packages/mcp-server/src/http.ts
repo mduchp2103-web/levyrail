@@ -3,11 +3,14 @@
  * MCP streamable-HTTP transport, stateless, with the agent key in `Authorization: Bearer`. It
  * forwards the key to the API and never verifies, stores or logs it. Nothing survives a request:
  * the SDK client and the server are built from that request's key and dropped when it ends, so two
- * requests in one process can never share a key, a client or an idempotency record.
+ * requests in one process can never share a key, a client or an idempotency record. The only thing
+ * that lives between requests is the rate limiter's counters (`rate-limit.ts`), kept by the SHA-256
+ * of the key and by address.
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createClient } from "@levyrail/sdk";
 import { CALL_LIMITS, ConfigError } from "./config.js";
+import { DEFAULT_RATE, clientAddress, createRateLimiter, type RateConfig } from "./rate-limit.js";
 import { createServer } from "./server.js";
 
 export const MAX_BODY_BYTES = 1_048_576;
@@ -81,8 +84,25 @@ async function readBody(req: Request): Promise<string | null> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export function createHttpHandler(config: HttpConfig): (req: Request) => Promise<Response> {
-  return async (req) => {
+export interface HandlerOptions {
+  /** The limits (default: `DEFAULT_RATE`; `http-main.ts` reads them from the environment). */
+  readonly rate?: RateConfig;
+  /** The clock of the limits, for a test that must not wait. */
+  readonly now?: () => number;
+}
+
+/** What the listener knows about the connection and a `Request` does not carry. */
+export interface ConnectionInfo {
+  readonly remoteAddress?: string | undefined;
+}
+
+export function createHttpHandler(
+  config: HttpConfig,
+  options: HandlerOptions = {},
+): (req: Request, connection?: ConnectionInfo) => Promise<Response> {
+  const rate = options.rate ?? DEFAULT_RATE;
+  const limiter = createRateLimiter(rate, options.now);
+  return async (req, connection = {}) => {
     const path = new URL(req.url).pathname;
     if (path === HEALTH_PATH)
       return req.method === "GET"
@@ -97,6 +117,16 @@ export function createHttpHandler(config: HttpConfig): (req: Request) => Promise
       return json(403, { error: "origin_not_allowed" });
 
     const apiKey = bearer(req);
+    // before anything is read or forwarded: one tenant's burst must not refuse another's calls
+    const wait = limiter.check({
+      key: apiKey,
+      address: clientAddress(
+        req.headers.get("x-forwarded-for"),
+        connection.remoteAddress,
+        rate.trustedProxyHops,
+      ),
+    });
+    if (wait > 0) return json(429, { error: "rate_limited" }, { "retry-after": String(wait) });
     if (apiKey === null)
       return json(401, { error: "missing_key" }, { "www-authenticate": 'Bearer realm="levyrail"' });
 

@@ -23,6 +23,7 @@ import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { registerConnectorRoutes } from "./routes/connectors.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
+import { registerReportRoutes } from "./routes/report.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
 /** The Levyrail HTTP API v1. Every error is `application/problem+json` (RFC 9457). */
@@ -158,6 +159,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerConnectorRoutes(app, deps);
   registerWalletRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
+  registerReportRoutes(app, deps);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
   if (deps.session !== undefined)
     registerApiKeyRoutes(app as unknown as Hono, {

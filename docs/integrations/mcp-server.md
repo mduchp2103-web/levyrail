@@ -1,7 +1,7 @@
 # MCP server (LEV-016): what it does and what it does not
 
 `packages/mcp-server` lets an MCP client (an agent runtime that speaks the Model Context Protocol)
-use Levyrail's public API v1 through three tools today (a fourth, `report_result`, is planned below). It is a thin layer over the TypeScript SDK
+use Levyrail's public API v1 through four tools. It is a thin layer over the TypeScript SDK
 (`packages/sdk-ts`): it adds no rule of its own, so the retry rule of
 [`docs/api-spec-v1.md`](../api-spec-v1.md) §1.6–§1.8 and the types of the OpenAPI projection apply
 unchanged. The contract is the spec and `apps/api/openapi.json`; where this page differs, they win.
@@ -17,15 +17,15 @@ unchanged. The contract is the spec and `apps/api/openapi.json`; where this page
 - **Tenant scope comes from the key and nowhere else.** No tool takes an org, client, agent or key
   as input, and every tool refuses extra input fields.
 - **Not here, on purpose:** approving or denying (a person does that), the execution token as a
-  separate step, the kill switch, policy and usage (the result report arrives as one tool, `report_result`,
-  **planned**, below). An agent that can propose and read must not be
+  separate step (the tool `report_result` asks for it and uses it inside one call), the kill switch,
+  policy and usage. An agent that can propose and read must not be
   able to approve itself. They are in the SDK and the API; the MCP server does not claim to cover
   them. Resources, prompts and other MCP features are not offered.
 
 ## The HTTP entry (remote MCP, header version)
 
 For a no-code user the agent is given a **URL and a header** instead of an install
-(`docs/debut/install-spec.md` §3.0). The same three tools, over the MCP "streamable HTTP"
+(`docs/debut/install-spec.md` §3.0). The same four tools, over the MCP "streamable HTTP"
 transport, **stateless**: a `POST` carries one JSON-RPC message and the answer is one JSON reply.
 
 - **Endpoint:** `POST /mcp` (JSON body, at most 1 MiB, `Content-Type: application/json`). `GET /healthz`
@@ -49,19 +49,78 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
   holds none.
 - **The tools are the same three and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
-- The API's own rate limits and quotas apply to the key, not to this entry. This entry has **no
-  per-IP limit of its own**: every refused key is still one API call, so the deployment puts a limit in
-  front of it (the host's, or a proxy's).
+- **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
+  own limits and quotas still apply to the key on top of these.
 - **Only the path of the request line is read**; the client's `Host` header is never parsed, and a
   request that cannot be read is `400`, so no request can stop the process.
 
 Tests: the shell tests of `docs/debut/install-spec.md` §5.5 plus the rules above (`test/http.test.ts`):
 two keys in one process see only their own data; the key appears in no response or captured output; a
 foreign `Origin` is `403`; `GET`/`DELETE` are `405`; a body over 1 MiB is `413`; broken JSON is `400`;
-no `Authorization` is `401`; `tools/list` returns the same three tools and none that approves; one run of
+no `Authorization` is `401`; `tools/list` returns the same four tools and none that approves; one run of
 the real process (`test/http-process.test.ts`).
 
-## The three tools
+### Rate limits of the HTTP entry (#844)
+
+Every request this entry accepts is one call to the API from **this service's one egress address**, so
+the API's pre-auth per-IP bucket sees all MCP users as one client. The entry therefore limits by
+**who is calling** before it spends an API call, and a burst of one tenant, or of key-shaped garbage,
+must not refuse another tenant. Three buckets, all in the process's memory (a fixed window of
+`LEVYRAIL_MCP_RATE_WINDOW_SECONDS`, default 60):
+
+| Bucket                               | Counts                                                                                                              | Default                                              | Applies to                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------- |
+| **per key**                          | requests with `Bearer lr_…` of the accepted shape, keyed by the SHA-256 of the key (the key itself is never stored) | 120 per window (`LEVYRAIL_MCP_RATE_PER_KEY`)         | the tenant's own calls                 |
+| **per address, no or malformed key** | requests with no `Authorization`, or not `Bearer lr_…`                                                              | 30 per window (`LEVYRAIL_MCP_RATE_PER_IP_ANONYMOUS`) | what is `401` anyway                   |
+| **per address, every call**          | all requests from that address                                                                                      | 600 per window (`LEVYRAIL_MCP_RATE_PER_IP`)          | rotating junk keys, one client's flood |
+
+Rules:
+
+1. **A request over a limit is `429`** with `Retry-After` (whole seconds to the end of its window, at
+   least 1) and the body `{"error":"rate_limited"}`. Nothing is read, parsed or forwarded first, and
+   neither the key nor its hash nor the address is in the answer or in any log.
+2. **One tenant never spends another's allowance.** The per-key bucket is checked first for a keyed
+   request; tenant A at its limit leaves tenant B (another key, even from the same address) served.
+   Two keys behind one address each get their own per-key allowance, and share only the broad
+   per-address cap. A request is counted only when **every** bucket that applies lets it through: a
+   refusal by the address cap spends none of the tenant's own count, and a refusal by the tenant's
+   count spends none of the address cap.
+3. **The address is read as the API reads it:** `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` (default `0`) is the
+   number of proxies in front, and the address is the element that many places **from the right** of
+   `X-Forwarded-For`; with `0` it is the socket's own address and the header is ignored. Entries to
+   the left are never trusted (a client can write them). Something that is not an IP literal is not
+   an address, and one address has one text (IPv4-mapped IPv6 is its IPv4 form). An IPv6 client is bucketed by its **/64**: one client
+   holds a whole /64, and a bucket per /128 would be 2^64 buckets. Behind Render's
+   proxy the right value is `1`: with the default every client is one address and the per-address
+   buckets are too strict (they fail closed, refusing people, never open). The Blueprint sets it, as
+   for the API's `LEVYRAIL_TRUSTED_PROXY_HOPS` (C2's file: a request to C2 is in the PR).
+4. **No address is no address bucket for a keyed call.** If the chain is shorter than the hops or
+   holds no IP, a keyed request is limited by its key only, so a proxy that is set up wrong cannot put
+   every tenant in one bucket. A request with no key and no address shares one bucket (it is `401`
+   and hurts no tenant).
+5. **Bounded memory.** Each map holds at most `LEVYRAIL_MCP_RATE_MAX_ENTRIES` (default 10000) entries
+   and drops the **least recently used** when full, and an expired window is dropped when seen. A
+   dropped entry only forgives an idle caller (its count restarts); it never refuses one. A flood of
+   rotating junk keys therefore costs bounded memory, and is stopped by the per-address cap.
+6. **Honest limits.** The buckets are per process: with N instances a caller gets up to N times the
+   allowance. A fixed window lets a caller send up to twice its limit across the edge of two windows.
+   A clock that steps back never holds a caller longer than one window. A key the API would refuse still costs one API call until the per-address cap. The
+   API's own per-IP bucket (C2, ADR-005: a separate or higher bucket for the MCP egress, or a per-key
+   limit after authentication) is the other half of #844 and is not changed here.
+7. **Configuration** is from the environment only; an empty value is the default, and a value that is not a whole number from 1 to
+   1000000 (hops: 0 to 10) stops the process at start with a message that names the variable and
+   never a value.
+
+Tests (`test/rate-limit.test.ts`, a clock the test moves, no real waiting): tenant A at its limit gets
+`429` with `Retry-After` while tenant B (another key, same address) is served, and the mock API saw no
+call for A's refused request; two keys on one address have separate per-key counts; rotating junk
+keys from one address stop at the per-address cap and the maps stay at `MAX_ENTRIES`; a window that
+ends restarts the count; no key, hash or address in any `429` body or header; `X-Forwarded-For`
+entries on the left are ignored, and with hops `0` the header is ignored altogether; a keyed request
+with no usable address is limited by its key only; the least recently used entry is the one dropped;
+bad configuration is refused.
+
+## The tools
 
 | Tool             | Calls                          | Input                                                                                                                               | Result                                                                   |
 | ---------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
@@ -81,14 +140,14 @@ Rules for the results:
    result; the server adds no instruction derived from them.
 4. **Size:** a result is the API reply, which the SDK already refuses above 1 MiB.
 
-## The fourth tool: `report_result` (`planned`; founder 7/12 12:42, install-spec §7.5)
+## The fourth tool: `report_result` (founder 7/12 12:42, install-spec §7.5)
 
-Today the three tools stop at an authorized action: the agent proposes, a person approves (or the
+The first three tools stop at an authorized action: the agent proposes, a person approves (or the
 policy allows), and the agent does the work with nothing to record it. For the no-code path to end in a
-real receipt, a fourth tool reports the result. It is **planned**: no code exists, `tools/list` still
-returns three tools, and `packages/mcp-server/tools.json` and the function-calling definitions change in
-the same PR as the code (their drift test is the guard). When it ships, the words "three tools" on this
-page become "four", and install-spec §7.5 is closed by that PR.
+real receipt, a fourth tool reports the result. It is built: `tools/list` returns four tools, and the
+function-calling definitions (`sdks/python/src/levyrail/tools.json`, run by `levyrail.tools`) carry the
+same tool (their drift test is the guard). `cost` items take no `usage` field: a report that needs it
+uses the SDK.
 
 | Tool            | Calls                                                                                     | Input                                                                                                                                                                                           | Result                                                                                         |
 | --------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -140,17 +199,19 @@ Rules:
    **not** accepted: an `x402.payment` action cannot report its payment through this tool. Every input
    refuses extra fields.
 
-Tests that define done (in process, SDK mock API, real MCP client): `tools/list` returns the four tools
+Tests that define done (in process, SDK mock API, real MCP client; `test/report-result.test.ts` and
+`sdks/python/tests/test_report_result.py`): `tools/list` returns the four tools
 with strict inputs and no `execution_token` or `ttl_seconds` field; a report after an authorized action
 returns `execution_status` `SUCCEEDED`; the same call twice returns the same reply, and the mock
 **issued one token and stored one report** (the second pair of requests were replays); the same call
 with another `outcome` or `cost` is the API's `idempotency_key_mismatch`; an expired token gives
 `late: true` in the result; the token appears in no result, error or stderr line, on a success, a
-refusal and a network failure; a kill switch, an unauthorized action, a managed action, another tenant's
-id, `token_already_issued` and `result_already_reported` each return the API's error, and the mock saw
-no report; a `cost` with a JSON number or an `x402` block is refused before any request; an unknown
-outcome names the failed step; a mutation test per rule (the token in an error text, a random
-idempotency key per call, the token passed back to the agent) goes red.
+refusal and a network failure; an unauthorized action, a blocked budget gate (the mock has no kill switch: its
+`budget_blocked` stands for the API's gates), another tenant's id, `token_already_issued` and
+`result_already_reported` each return the API's error, and the mock saw no report (a managed action
+is the API's own test: the mock does not model the mode); a `cost` with a JSON number or an `x402` block is refused before any request; an unknown
+outcome names the failed step; each of three mutations (the token left in an error text, a random
+idempotency key per call, the token passed back to the agent) turns a test red, tried once by hand.
 
 **Decided (founder, relayed 7/12 15:26, #278 7485140286):** one tool, `report_result`, and no
 `start_action`. A tool that asked for the token **before** the work would make the API's gates bite
@@ -176,7 +237,7 @@ key, the request body or the URL's credentials.
 Run in process with the SDK's mock API (`tests/contract/mock`), through a real MCP client over the
 SDK's in-memory transport, plus one run of the real stdio process:
 
-1. `tools/list` returns exactly the three tools, each with an input schema that refuses extra
+1. `tools/list` returns exactly the four tools, each with an input schema that refuses extra
    fields; none has a field named like a tenant or a key.
 2. `propose_action`: an ALLOW and a REQUIRE_APPROVAL reply come back as the mock gave them; a
    second call with the same `idempotency_key` and body returns the same `action_id`, with
