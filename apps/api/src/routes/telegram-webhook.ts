@@ -18,7 +18,8 @@
 // The code is redeemed by the database (`redeem_chat_link_code`, no org context: the code is the
 // only thing that names the user), as an HMAC under the server's key; a wrong code is counted there
 // and, past the limits, the bot answers nothing. The answer is always 200 so that Telegram never
-// replays an update; the bot's reply rides in the webhook answer (Telegram's "method in the
+// replays an update (a database error included: it is logged by its code and answered with
+// nothing, and the person sends or presses again); the bot's reply rides in the webhook answer (Telegram's "method in the
 // response"), so this route makes no outbound call and needs no bot token.
 import {
   type ChatPressOutcomeName,
@@ -39,7 +40,7 @@ import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { readBounded } from "./actions.js";
 import type { ChatRouteDeps } from "./chat.js";
-import { chatCodeHmac } from "./chat-code.js";
+import { chatCodeHmac, normalizeChatLinkCode } from "./chat-code.js";
 
 export const TELEGRAM_WEBHOOK_PATH = "/internal/chat/telegram";
 /** An update is a few KiB; anything larger is not one this route reads. */
@@ -47,7 +48,8 @@ const MAX_BODY = 64 * 1024;
 /** A code is 10 characters; more than this is not worth a database call. */
 const MAX_CODE = 64;
 const MAX_LABEL = 64;
-const START = /^\/start(?:@[A-Za-z0-9_]{1,64})?(?:\s+(\S+))?\s*$/;
+/** `/start`, optionally `@bot`, then the code, which may hold spaces (one line). */
+const START = /^\/start(?:@[A-Za-z0-9_]{1,64})?(?:\s+(\S.*?))?\s*$/;
 
 export interface TelegramWebhookDeps {
   /** `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET`: the value set with `setWebhook(secret_token)`. */
@@ -118,6 +120,20 @@ export function registerTelegramWebhook(
       !verifyTelegramSecret(c.req.header("X-Telegram-Bot-Api-Secret-Token"), telegram.webhookSecret)
     )
       return problemResponse(c, "unauthorized");
+    try {
+      return await handle(c);
+    } catch (cause) {
+      // Only the database's error code: its message may quote a value of the update.
+      const code = (cause as { code?: unknown } | null)?.code;
+      deps.logger?.error(
+        "telegram webhook: database error",
+        typeof code === "string" ? code : undefined,
+      );
+      return nothing(c);
+    }
+  });
+
+  const handle = async (c: Context<Env>): Promise<Response> => {
     const raw = await readBounded(c.req.raw, MAX_BODY);
     if (raw === null) return nothing(c);
     let update: unknown;
@@ -178,9 +194,10 @@ export function registerTelegramWebhook(
       return nothing(c);
     const start = START.exec(text.trim());
     if (start === null) return nothing(c);
-    const code = start[1]?.toUpperCase();
-    if (code === undefined) return reply(c, fromId, TELEGRAM_TEXT.howTo);
-    if (code.length > MAX_CODE) return reply(c, fromId, TELEGRAM_TEXT.invalid);
+    const typed = start[1];
+    if (typed === undefined) return reply(c, fromId, TELEGRAM_TEXT.howTo);
+    if (typed.length > MAX_CODE) return reply(c, fromId, TELEGRAM_TEXT.invalid);
+    const code = normalizeChatLinkCode(typed);
     const outcome = await redeemChatLinkCode(deps.db, {
       provider: "telegram",
       externalId: String(fromId),
@@ -191,5 +208,5 @@ export function registerTelegramWebhook(
     // Past the guessing limits the bot says nothing at all (§2 step 3).
     if (outcome === "throttled") return nothing(c);
     return reply(c, fromId, outcome === "pending" ? TELEGRAM_TEXT.pending : TELEGRAM_TEXT.invalid);
-  });
+  };
 }
