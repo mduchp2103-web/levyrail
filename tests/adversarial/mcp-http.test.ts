@@ -167,12 +167,11 @@ describePg("MCP with two real organizations on a shared address", () => {
         outcome: "completed",
       });
       expect(invalid.status).toBe(200);
-      expect(await invalid.json()).toMatchObject({
-        result: {
-          isError: true,
-          content: [{ text: expect.stringMatching(/MCP error -32602/) }],
-        },
-      });
+      const { result } = (await invalid.json()) as {
+        result: { isError: boolean; content: [{ text: string }] };
+      };
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toMatch(/MCP error -32602/);
       expect(apiFetch).toHaveBeenCalledTimes(1);
       const first = await send(f.keys.agentA, forA);
       expect(first).toMatchObject({

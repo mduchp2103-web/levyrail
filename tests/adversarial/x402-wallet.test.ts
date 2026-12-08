@@ -153,12 +153,11 @@ describePg("x402 wallet from signed-in limits to the spend ledger", () => {
     const winning = outcomes.filter((entry) => entry.status === "fulfilled");
     const refused = outcomes.filter((entry) => entry.status === "rejected");
     expect(winning).toHaveLength(1);
-    expect(refused).toEqual([
-      {
-        status: "rejected",
-        reason: expect.objectContaining({ code: "wallet_limit_exceeded", held: 6n }),
-      },
-    ]);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.reason as unknown).toMatchObject({
+      code: "wallet_limit_exceeded",
+      held: 6n,
+    });
     const kept = winning[0]?.value;
     if (!kept) throw new Error("Missing winning proposal");
     await pay("B", 6n, "independent");
@@ -209,9 +208,10 @@ describePg("x402 wallet from signed-in limits to the spend ledger", () => {
       ["B", queries[1]],
     ] as const) {
       const p = await pay(side, 1n, "query", 0, `${resource}?${query}`);
-      const { rows } = await fixture().pg.adminPool.query<{ content: unknown }>(
+      const f = fixture();
+      const { rows } = await f.pg.adminPool.query<{ content: unknown }>(
         "select content from action_snapshots where action_id = $1 and org_id = $2",
-        [p.actionId, fixture()[side].org],
+        [p.actionId, f[side].org],
       );
       expect(rows).toMatchObject([
         {
@@ -223,7 +223,16 @@ describePg("x402 wallet from signed-in limits to the spend ledger", () => {
           },
         },
       ]);
-      for (const raw of queries) expect(JSON.stringify(rows)).not.toContain(raw);
+      const key = await f.key(f[side].org, ["receipts:read"], { userId: f[side].user });
+      const receipt = await f.app.request(`/v1/actions/${p.actionId}/receipt`, {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      expect(receipt.status).toBe(200);
+      const publicBody = await receipt.text();
+      for (const raw of queries) {
+        expect(JSON.stringify(rows)).not.toContain(raw);
+        expect(publicBody).not.toContain(raw);
+      }
     }
   });
 });
