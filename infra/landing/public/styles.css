@@ -834,3 +834,6 @@ pre code {
     position: static;
   }
 }
+.b-obs {
+  color: #1e40af;
+}

@@ -85,12 +85,13 @@
       &quot;summary&quot;: &quot;Create order 1234&quot;
     },
     &quot;estimate&quot;: { &quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;EUR&quot; },
-    &quot;expires_at&quot;: &quot;2027-01-31T12:00:00Z&quot;
+    &quot;expires_at&quot;: &quot;&#x27;&quot;$(date -u -d &quot;+1 day&quot; +%Y-%m-%dT%H:%M:%SZ)&quot;&#x27;&quot;
   }&#x27;</code></pre>
           <p>
-            The answer holds <code>action_id</code>, <code>snapshot_hash</code> and the policy
-            decision. A person approves the exact snapshot they were shown; if the action changes
-            before it runs, the approval no longer applies.
+            <code>expires_at</code> ends the approval offer: after now, at most 7 days ahead. The
+            answer holds <code>action_id</code>, <code>snapshot_hash</code> and the policy decision.
+            A person approves the exact snapshot they were shown; if the action changes before it
+            runs, the approval no longer applies.
           </p>
           <h2 id="calls">The main calls</h2>
           <div class="table-wrap">

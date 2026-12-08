@@ -369,7 +369,7 @@ describe("landing pages: what the page may and may not say", () => {
       expect(text(html), d).toContain("PRE-LAUNCH");
       for (const other of docs) expect(part(html, "nav"), d).toContain(`href="/${other}"`);
     }
-    expect(text(read("docs-python.html"))).toMatch(/Published on PyPI at launch/);
+    expect(text(read("docs-python.html"))).toMatch(/Not on PyPI yet/);
   });
 
   it("every API call named on the docs pages exists in the OpenAPI contract, at its documented address", () => {
@@ -385,6 +385,50 @@ describe("landing pages: what the page may and may not say", () => {
       expect(openapi.paths[path]?.[method.toLowerCase()], `${method} ${path}`).toBeDefined();
     expect(openapi.servers.map((s) => s.url)).toContain("https://api.levyrail.com");
     expect(text(read("docs-api.html"))).toContain("https://api.levyrail.com/v1");
+  });
+
+  it("the body of the API sample is a valid proposal under the OpenAPI schema, with a date that never goes stale", () => {
+    const openapi = JSON.parse(
+      readFileSync(resolve(dir, "../../../apps/api/openapi.json"), "utf8"),
+    ) as {
+      components: {
+        schemas: Record<
+          string,
+          {
+            required: string[];
+            properties: Record<
+              string,
+              { pattern?: string; properties?: Record<string, { pattern?: string }> }
+            >;
+          }
+        >;
+      };
+    };
+    const schema = openapi.components.schemas.ProposeGenericActionRequest;
+    const sample = (
+      /<pre><code>(curl[\s\S]*?)<\/code><\/pre>/.exec(read("docs-api.html"))?.[1] ?? ""
+    )
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+    const raw = /-d '(\{[\s\S]*\})'\s*$/.exec(sample)?.[1] ?? "";
+    const dynamic = `"'"$(date -u -d "+1 day" +%Y-%m-%dT%H:%M:%SZ)"'"`;
+    expect(raw).toContain(dynamic);
+    const body = JSON.parse(raw.replace(dynamic, '"2030-01-01T00:00:00Z"')) as Record<
+      string,
+      unknown
+    >;
+    for (const key of schema?.required ?? []) expect(body, key).toHaveProperty(key);
+    for (const key of Object.keys(body))
+      expect(Object.keys(schema?.properties ?? {}), key).toContain(key);
+    expect(body.type).toMatch(new RegExp(schema?.properties.type?.pattern ?? "^$"));
+    const estimate = body.estimate as Record<string, unknown>;
+    const est = schema?.properties.estimate?.properties ?? {};
+    expect(Object.keys(estimate).sort()).toEqual(Object.keys(est).sort());
+    expect(estimate.amount_micros).toMatch(new RegExp(est.amount_micros?.pattern ?? "^$"));
+    expect(estimate.currency).toMatch(new RegExp(est.currency?.pattern ?? "^$"));
   });
 
   it("the MCP page names exactly the tools the server offers, and none that approves", () => {

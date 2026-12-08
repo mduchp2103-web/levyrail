@@ -88,14 +88,19 @@
                 </tr>
                 <tr>
                   <th scope="row"><code>check_budget</code></th>
-                  <td>What is left of today's budget. Amounts are strings of micro-units.</td>
+                  <td>
+                    What is left of the budget for its current period. Amounts are strings of
+                    micro-units.
+                  </td>
                 </tr>
                 <tr>
                   <th scope="row"><code>report_result</code></th>
                   <td>
                     After the work, reports the outcome: <code>succeeded</code>,
                     <code>failed</code> or <code>unknown</code>. It takes the one-time execution
-                    token itself, so the agent never holds it.
+                    token itself, so the agent never holds it. That token is only given for an
+                    approved action, but it is asked for at report time: the agent must act only
+                    after <code>propose_action</code> said <code>ALLOW</code> or a person approved.
                   </td>
                 </tr>
                 <tr>

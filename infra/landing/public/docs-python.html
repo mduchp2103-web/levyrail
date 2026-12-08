@@ -46,7 +46,8 @@
           <h1>Python SDK</h1>
           <p class="lead">
             Typed calls of the Levyrail API for Python 3.10 or later, standard library only, with
-            the retry rule built in. Published on PyPI at launch as <code>levyrail</code>.
+            the retry rule built in. Not on PyPI yet: it will be published as
+            <code>levyrail</code> at launch.
           </p>
           <h2 id="propose">Propose an action</h2>
           <pre><code>import os
@@ -78,8 +79,8 @@ except LevyrailNetworkError as e:  # no answer: the outcome is unknown
           <h2 id="flow">The rest of the flow</h2>
           <ol class="doc-steps">
             <li>
-              Wait for the decision. With <code>REQUIRE_APPROVAL</code>, a person approves in the
-              dashboard.
+              Read the decision. <code>DENY</code> is final: stop. With
+              <code>REQUIRE_APPROVAL</code>, wait until a person approves in the dashboard.
             </li>
             <li>
               Ask for the one-time execution token:
