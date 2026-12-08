@@ -55,6 +55,7 @@ describe("the routes of the app, every dependency wired", () => {
       "POST /v1/chat/links",
       "POST /v1/notifications/email-checks",
       "POST /v1/auth/oauth/{provider}/start",
+      "GET /v1/auth/oauth/{provider}/callback",
       "POST /internal/chat/telegram",
     ])
       expect(routes, route).toContain(route);
@@ -109,7 +110,9 @@ describe("the routes of the app, every dependency wired", () => {
         (r): [string, string] => [r, "the route needs a wired dependency"],
       ),
       // sign-in with a provider (§6.2a) exists only with sign-in and a provider's app wired
-      ["POST /v1/auth/oauth/{provider}/start", "the route needs a wired dependency"],
+      ...["POST /v1/auth/oauth/{provider}/start", "GET /v1/auth/oauth/{provider}/callback"].map(
+        (r): [string, string] => [r, "the route needs a wired dependency"],
+      ),
     ]);
     const planned = documented
       .filter((o) => (o.op as { "x-levyrail-status"?: string })["x-levyrail-status"] === "planned")

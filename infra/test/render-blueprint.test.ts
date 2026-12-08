@@ -311,6 +311,17 @@ describe("secrets: none in the file, each one on the service that needs it", () 
         for (const key of keys) expect(names(s.name)).not.toContain(key);
   });
 
+  it("the Telegram webhook secret is typed by the founder, never generated, and only the API has it", () => {
+    // Telegram's setWebhook refuses `+`, `/` and `=`, which Render's generated base64 can hold.
+    expect(vars("levyrail-api").find((v) => v.key === "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET")).toEqual({
+      key: "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET",
+      sync: false,
+    });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-api")
+        expect(names(s.name)).not.toContain("LEVYRAIL_TELEGRAM_WEBHOOK_SECRET");
+  });
+
   it("the backup job reads the database through references, over TLS, and names no URL", () => {
     const backup = vars("levyrail-backup");
     for (const key of ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD"])

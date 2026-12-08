@@ -11,6 +11,7 @@ import {
   users,
   withOrg,
 } from "@levyrail/db";
+import { sha256Hex } from "@levyrail/oauth-core";
 import { eq } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
@@ -23,6 +24,7 @@ import {
   refusal,
   tooMany,
 } from "./rate-limit.js";
+import { OAUTH_COOKIE_CLEAR, oauthCookie } from "./oauth-login.js";
 import { SESSION_TAG_HEADER, accountLocked } from "./session.js";
 import { csrfToken, newSessionSecret, sessionCookies, sessionTag } from "./session-cookie.js";
 
@@ -173,6 +175,9 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
     const hash = tokenHash(parsed.data.token);
     if (hash === null) return invalidToken();
 
+    // A token minted by a provider's callback verifies only in that browser (ADR-011 §2.2): the
+    // cookie it set goes in as its hash, or nothing. A real magic link ignores it.
+    const binding = oauthCookie(c.req.header("Cookie"));
     const { secret, secretHash } = newSessionSecret();
     let signedIn: Awaited<ReturnType<typeof signInWithMagicLink>>;
     try {
@@ -186,6 +191,7 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
             signupsPerIpDay: deps.signupsPerIpDay,
             budgetLimitMicros: deps.freeBudgetMicros,
             budgetCurrency: "USD",
+            ...(binding === undefined ? {} : { bindingHash: sha256Hex(binding) }),
           }),
         { isolationLevel: "read committed" },
       );
@@ -239,6 +245,8 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
       });
       for (const cookie of sessionCookies(deps.sessionSecret, signedIn.sessionId, secret, maxAge))
         headers.append("Set-Cookie", cookie);
+      // The binding has done its work (ADR-011 §2.2).
+      if (binding !== undefined) headers.append("Set-Cookie", OAUTH_COOKIE_CLEAR);
       return new Response(
         JSON.stringify({
           user: { id: who.user.id, display_name: nameOrNull(who.user.displayName), email },

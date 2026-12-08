@@ -65,6 +65,11 @@ services:
         sync: false
       - key: LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET
         sync: false
+      # The secret_token that Telegram's setWebhook is given and sends back on every call (F2 spec §6,
+      # docs/runbook/telegram-bot.md). Typed, not generated: Telegram allows only A-Z a-z 0-9 _ -
+      # (32 to 256 here), and Render's generator makes base64. Unset: the webhook route is off.
+      - key: LEVYRAIL_TELEGRAM_WEBHOOK_SECRET
+        sync: false
       - key: LEVYRAIL_COST_CURRENCY
         value: USD
       - key: LEVYRAIL_DB_POOL_MAX

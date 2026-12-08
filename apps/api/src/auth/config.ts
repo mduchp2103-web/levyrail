@@ -60,6 +60,12 @@ export interface AuthConfig {
    */
   readonly chatCodeKey: Uint8Array | null;
   /**
+   * `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET` (F2 spec §6): what Telegram sends back in
+   * `X-Telegram-Bot-Api-Secret-Token`; `null` when it is not set: the webhook route is then not
+   * registered.
+   */
+  readonly telegramWebhookSecret: string | null;
+  /**
    * `null` when `LEVYRAIL_SIGNUPS_ENABLED=false` (docs/lev-005/deploy-spec.md §9): the magic-link
    * request answers 503, no e-mail provider, human check, origin or auth pool is needed. Sessions
    * and rate limits stay live.
@@ -138,6 +144,29 @@ function oauthOf(env: Env): AuthConfig["oauth"] {
     providers[provider] = { clientId: id as string, clientSecret: secret as string };
   }
   return Object.keys(providers).length === 0 ? null : { providers };
+}
+
+/**
+ * `LEVYRAIL_TELEGRAM_WEBHOOK_SECRET` is typed by the founder and given to Telegram with
+ * `setWebhook(secret_token)`, which allows only A-Z, a-z, 0-9, `_` and `-` (1 to 256): not the
+ * base64 that Render generates. At least 32 characters (it is the only thing that proves a call
+ * comes from Telegram), and never the value of another secret: one leak must not open two things.
+ * The message names the variable and never the value.
+ */
+function telegramWebhookSecretOf(env: Env, others: readonly string[]): string | null {
+  const raw = env.LEVYRAIL_TELEGRAM_WEBHOOK_SECRET;
+  if (raw === undefined) return null;
+  if (!/^[A-Za-z0-9_-]{32,256}$/.test(raw))
+    throw new AuthConfigError(
+      "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET must be 32 to 256 characters of A-Z, a-z, 0-9, _ and -",
+    );
+  if (others.includes(raw))
+    throw new AuthConfigError("LEVYRAIL_TELEGRAM_WEBHOOK_SECRET must differ from the other keys");
+  // The route redeems link codes, which are checked with the chat key: without it the webhook is
+  // not registered, so a secret alone would be a bot that silently never answers.
+  if (env.LEVYRAIL_CHAT_CODE_KEY === undefined)
+    throw new AuthConfigError("LEVYRAIL_TELEGRAM_WEBHOOK_SECRET needs LEVYRAIL_CHAT_CODE_KEY");
+  return raw;
 }
 
 function int(env: Env, name: string, fallback: number, min: number, max: number): number {
@@ -433,6 +462,12 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
     sessionSecret,
     ipHashKey,
     chatCodeKey: chatCodeKeyOf(env, [sessionSecret, ipHashKey, env.LEVYRAIL_API_KEY_PEPPER ?? ""]),
+    telegramWebhookSecret: telegramWebhookSecretOf(env, [
+      sessionSecret,
+      ipHashKey,
+      env.LEVYRAIL_API_KEY_PEPPER ?? "",
+      env.LEVYRAIL_CHAT_CODE_KEY ?? "",
+    ]),
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
     oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
