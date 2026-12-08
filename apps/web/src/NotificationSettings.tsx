@@ -9,6 +9,7 @@ import {
   type NotificationSettings as Settings,
   type NotificationsApi,
   type ChatApi,
+  type ChatIdentity,
   toMicros,
 } from "./notifications.js";
 
@@ -66,6 +67,17 @@ export function NotificationSettings({
   } | null>(null);
   const [email, setEmail] = useState("");
   const [emailNote, setEmailNote] = useState<{ alert: boolean; text: string } | null>(null);
+  // The caller's own Telegram chats that alerts can go to: live, and with the chat id the API
+  // shows (a server that predates `destination` offers none).
+  const [chats, setChats] = useState<readonly ChatIdentity[]>([]);
+  const [chatPick, setChatPick] = useState("");
+  const onList = useCallback((list: readonly ChatIdentity[]) => {
+    setChats(
+      list.filter(
+        (i) => i.provider === "telegram" && i.state === "live" && i.destination !== undefined,
+      ),
+    );
+  }, []);
   const latest = useRef(0);
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -205,6 +217,43 @@ export function NotificationSettings({
     setEmailNote({ alert: false, text: "Added. Save to keep it." });
   }
 
+  const addable =
+    draft === null
+      ? []
+      : chats.filter(
+          (i) =>
+            !draft.destinations.some(
+              (d) => d.channel === "telegram" && d.destination === i.destination,
+            ),
+        );
+  const picked = addable.find((i) => i.destination === chatPick) ?? addable[0];
+
+  function addChat() {
+    if (picked?.destination === undefined || draft === null) return;
+    const chatId = picked.destination;
+    edit((d) => ({
+      ...d,
+      destinations: [
+        ...d.destinations,
+        {
+          channel: "telegram",
+          destination: chatId,
+          events: ALERT_EVENTS.map(([e]) => e),
+          enabled: true,
+        },
+      ],
+    }));
+    setChatPick("");
+    setMessage({ alert: false, text: `Added ${picked.destination_label}. Save to keep it.` });
+  }
+
+  /** How a destination is named on the page: a linked chat by its handle, the rest as stored. */
+  const nameOf = (d: Destination) => {
+    const own =
+      d.channel === "telegram" ? chats.find((i) => i.destination === d.destination) : undefined;
+    return own === undefined ? d.destination : `${own.destination_label} (chat ${d.destination})`;
+  };
+
   const toggle = (events: readonly AlertEvent[], event: AlertEvent, on: boolean) =>
     on
       ? ALERT_EVENTS.map(([e]) => e).filter((e) => e === event || events.includes(e))
@@ -303,7 +352,7 @@ export function NotificationSettings({
                     {draft.destinations.map((d, i) => (
                       <tr key={`${d.channel}:${d.destination}`}>
                         <td>
-                          {CHANNEL[d.channel]} {d.destination}
+                          {CHANNEL[d.channel]} {nameOf(d)}
                         </td>
                         {ALERT_EVENTS.map(([e, label]) => (
                           <td key={e}>
@@ -394,6 +443,51 @@ export function NotificationSettings({
               )}
             </fieldset>
           </form>
+          {chat !== undefined && (
+            <form
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                addChat();
+              }}
+            >
+              <fieldset disabled={busy}>
+                <legend>Add a Telegram chat</legend>
+                {addable.length === 0 ? (
+                  <p>
+                    {chats.length === 0
+                      ? 'No linked Telegram account to add. Link one under "Your chat accounts" below; once it is live, its chat can be added here.'
+                      : "Your linked Telegram chats are destinations already."}
+                  </p>
+                ) : (
+                  <>
+                    <label>
+                      Chat{" "}
+                      <select
+                        value={picked?.destination ?? ""}
+                        onChange={(e) => {
+                          setChatPick(e.target.value);
+                        }}
+                      >
+                        {addable.map((i) => (
+                          <option key={i.id} value={i.destination}>
+                            {i.destination_label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>{" "}
+                    <button type="submit" disabled={draft.destinations.length >= 20}>
+                      Add this chat
+                    </button>
+                  </>
+                )}
+                <p>
+                  Alerts go to your own private chat with the bot. Only chats of your linked
+                  accounts are offered; one a teammate added stays as it is.
+                </p>
+              </fieldset>
+            </form>
+          )}
           <button type="submit" form="notification-settings" disabled={busy}>
             Save
           </button>{" "}
@@ -418,7 +512,7 @@ export function NotificationSettings({
             " The page now shows what the server has."}
         </p>
       )}
-      {chat !== undefined && <ChatAccounts api={chat} bot={bot} />}
+      {chat !== undefined && <ChatAccounts api={chat} bot={bot} onList={onList} />}
     </section>
   );
 }
