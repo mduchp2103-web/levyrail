@@ -58,13 +58,22 @@ export function registerExecutionResultRoute(app: Hono<Env>, deps: ApiDeps): voi
           expiresAtSeconds: parsed.expiresAtSeconds,
         });
         if (!verdict.ok) return null;
+        // ADR-009 §2.6 (spec §4.14): the `x402` block is for an `x402.payment` only, and its
+        // `transaction` is the action's `external_action_id` (another value is a contradiction).
+        const x402 = body.x402;
+        if (x402 !== undefined) {
+          if (owned.type !== "x402.payment")
+            return { invalid: "x402 is for an x402.payment action only" };
+          if (body.external_action_id !== undefined && body.external_action_id !== x402.transaction)
+            return { invalid: "external_action_id is the x402 transaction" };
+        }
         const report = await reportExecutionResult(tx, {
           actionId: id,
           tokenId: parsed.tokenId,
           tokenHash: verdict.tokenHash,
           apiKeyId: keyId,
           outcome: body.outcome,
-          externalActionId: body.external_action_id ?? null,
+          externalActionId: x402?.transaction ?? body.external_action_id ?? null,
           cost:
             body.cost.state === "unknown"
               ? { state: "unknown" }
@@ -81,6 +90,20 @@ export function registerExecutionResultRoute(app: Hono<Env>, deps: ApiDeps): voi
           fingerprint: jcsSha256(body),
           // The checks come from the action's plan, never from the body (ADR-007 §2.5).
           verify: (owned.plannedChecks ?? []).length > 0,
+          // Stored as reported (form checked by the contract); the database compares it with
+          // the approved snapshot, lists a mismatch and raises the alert (0062, 0071).
+          ...(x402 === undefined
+            ? {}
+            : {
+                x402: {
+                  network: x402.network,
+                  asset: x402.asset,
+                  payer: x402.payer,
+                  payTo: x402.pay_to,
+                  amount: BigInt(x402.amount),
+                  transaction: x402.transaction,
+                },
+              }),
         });
         const [a] = await tx
           .select({ evidenceLevel: actions.evidenceLevel })
@@ -89,6 +112,7 @@ export function registerExecutionResultRoute(app: Hono<Env>, deps: ApiDeps): voi
         return { report, evidenceLevel: a?.evidenceLevel ?? null };
       });
       if (out === null) return notFound();
+      if ("invalid" in out) return fail(c, "validation_failed", out.invalid);
       const { report, evidenceLevel } = out;
       const res: ReportResultResponse = {
         action_id: id,
