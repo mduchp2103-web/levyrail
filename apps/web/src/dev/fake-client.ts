@@ -55,6 +55,7 @@ function delegatedUnknown(): FakeAction {
 }
 
 /** The closed list of tokens as the API answers it (sample: USDC on Base and Base Sepolia). */
+const BASE_SEPOLIA_USDC = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
 const WALLET_ASSETS: NonNullable<WalletLimitList["assets"]> = [
   {
     network: "eip155:8453",
@@ -63,13 +64,7 @@ const WALLET_ASSETS: NonNullable<WalletLimitList["assets"]> = [
     decimals: 6,
     testnet: false,
   },
-  {
-    network: "eip155:84532",
-    asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
-    symbol: "USDC",
-    decimals: 6,
-    testnet: true,
-  },
+  { network: "eip155:84532", asset: BASE_SEPOLIA_USDC, symbol: "USDC", decimals: 6, testnet: true },
 ];
 const NO_TOTALS = {
   held_today: "0",
@@ -130,13 +125,19 @@ export function createFakeClient(): ApiClient {
   let wallets: WalletLimit[] = [
     {
       network: "eip155:84532",
-      asset: WALLET_ASSETS[1]?.asset ?? "",
+      asset: BASE_SEPOLIA_USDC,
       wallet: `0x${"d".repeat(40)}`,
       max_per_payment: "1000000",
       max_per_day: "5000000",
       max_per_month: null,
       allowed_recipients: null,
-      totals: { ...NO_TOTALS, held_today: "250000", spent_this_month: "1500000" },
+      // A hold counted today is in this month too.
+      totals: {
+        ...NO_TOTALS,
+        held_today: "250000",
+        held_this_month: "250000",
+        spent_this_month: "1500000",
+      },
       updated_at: "2026-12-01T10:00:00.000Z",
     },
   ];
@@ -231,7 +232,7 @@ export function createFakeClient(): ApiClient {
     [
       "GET",
       /^\/v1\/wallets\/limits$/,
-      () => Promise.resolve({ data: structuredClone(wallets), more: false, assets: WALLET_ASSETS }),
+      () => Promise.resolve(structuredClone({ data: wallets, more: false, assets: WALLET_ASSETS })),
     ],
     [
       "PUT",
@@ -246,11 +247,14 @@ export function createFakeClient(): ApiClient {
           asset: b.asset.toLowerCase(),
           wallet: b.wallet.toLowerCase(),
           allowed_recipients: b.allowed_recipients?.map((a) => a.toLowerCase()) ?? null,
-          totals: wallets.find((w) => key(w) === key(b))?.totals ?? NO_TOTALS,
+          totals: { ...(wallets.find((w) => key(w) === key(b))?.totals ?? NO_TOTALS) },
           updated_at: new Date().toISOString(),
         };
-        wallets = [...wallets.filter((w) => key(w) !== key(b)), row];
-        return Promise.resolve(row);
+        // Ordered by network, asset and wallet, as the API lists them.
+        wallets = [...wallets.filter((w) => key(w) !== key(b)), row].sort((x, y) =>
+          key(x) < key(y) ? -1 : key(x) > key(y) ? 1 : 0,
+        );
+        return Promise.resolve(structuredClone(row));
       },
     ],
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
