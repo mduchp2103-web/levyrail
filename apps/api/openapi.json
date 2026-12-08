@@ -11282,7 +11282,7 @@
         "properties": {
           "shop": {
             "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9-]{0,60}\\.myshopify\\.com$"
+            "pattern": "^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$"
           }
         },
         "additionalProperties": false

@@ -473,7 +473,12 @@ interface Def {
   /** The 403 codes of a route that answers fewer than its credential kind implies. */
   readonly forbiddenCodes?: string;
   /** Success answers: status, description, response component or variants (none: no body). */
-  readonly ok: readonly (readonly [string, string, (string | readonly string[] | undefined)?, Json?])[];
+  readonly ok: readonly (readonly [
+    string,
+    string,
+    (string | readonly string[] | undefined)?,
+    Json?,
+  ])[];
   /** Problem answers that are not the common ones: status → the codes. */
   readonly errors?: Readonly<Record<string, string>>;
 }

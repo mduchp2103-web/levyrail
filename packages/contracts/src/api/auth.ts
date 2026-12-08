@@ -359,7 +359,7 @@ export const ConnectorOAuthStartRequest = z
   .object({
     shop: z
       .string()
-      .regex(/^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/)
+      .regex(/^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$/)
       .optional(),
   })
   .strict();

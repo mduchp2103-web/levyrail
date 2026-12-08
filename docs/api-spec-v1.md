@@ -1542,7 +1542,7 @@ Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes
 ### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `planned`)
 
 `POST /v1/connectors/oauth/{provider}/start` (session, CSRF; `notion` or `shopify`, any other
-`404`) takes `{ "shop" }` for Shopify only (`^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$`) or no
+`404`) takes `{ "shop" }` for Shopify only (`^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$`) or no
 body, stores the flow for the session's org and user, and answers `200 { "authorize_url" }` (an
 `https` address for the dashboard to open). A live account of that provider is
 `409 connector_exists` (§6.6a); no sealing key is `503 service_unavailable`.
