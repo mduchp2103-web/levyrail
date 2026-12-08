@@ -179,13 +179,13 @@ describePg("GET /v1/auth/oauth/{provider}/callback then verify, on real Postgres
     return m?.[1] ?? "";
   };
   /** The provider sends the browser back; `cookie` is what that browser holds. */
-  const callback = (
+  const callback = async (
     p: string,
     query: Record<string, string>,
     cookie: string | undefined,
     a = api(),
   ) =>
-    a.request(`/v1/auth/oauth/${p}/callback?${new URLSearchParams(query).toString()}`, {
+    await a.request(`/v1/auth/oauth/${p}/callback?${new URLSearchParams(query).toString()}`, {
       headers: cookie === undefined ? {} : { Cookie: `${OAUTH_COOKIE}=${cookie}; other=1` },
     });
   let codeN = 0;
@@ -217,8 +217,8 @@ describePg("GET /v1/auth/oauth/{provider}/callback then verify, on real Postgres
     expect(b?.[1]).not.toBe(state);
     return { token: m?.[1] ?? "", binding: b?.[1] ?? "" };
   };
-  const verify = (token: string, binding: string | undefined, a = api()) =>
-    a.request("/v1/auth/magic-link/verify", {
+  const verify = async (token: string, binding: string | undefined, a = api()) =>
+    await a.request("/v1/auth/magic-link/verify", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
