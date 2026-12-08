@@ -1,7 +1,7 @@
 // FAILURE 2: data leaking between tenants. Real Postgres, two tenants, two sites.
 // Every answer to a caller outside the resource's scope must be byte-identical to the answer for
 // an id that does not exist (generic 404), and must change nothing.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   actionEvents,
@@ -9,6 +9,7 @@ import {
   actions,
   approvals,
   claimJobs,
+  connectConnectorAccount,
   costEntries,
   costEvents,
   costReservations,
@@ -17,7 +18,10 @@ import {
   idempotencyKeys,
   jobs,
   policies,
+  redeemChatLinkCode,
   runTokenExpiry,
+  sealConnectorSecret,
+  startChatLink,
   usageRecords,
   withOrg,
 } from "@levyrail/db";
@@ -63,7 +67,21 @@ const swept: Record<string, Call> = {
 /** Tax-era routes, removed from the running API by LEV-005a (C2); they carry no action data. */
 const archived = new Set(["GET /v1/receipts/{id}", "POST /v1/quotes/{id}/bind"]);
 /** Session-only routes (a key is refused), swept in their own block below. */
-const sweptBySession = new Set(["POST /v1/api-keys/{id}/revoke"]);
+const sweptBySession = new Set([
+  "POST /v1/api-keys/{id}/revoke",
+  "DELETE /v1/connectors/accounts/{id}",
+  "POST /v1/chat/identities/{id}/confirm",
+  "DELETE /v1/chat/identities/{id}",
+]);
+/**
+ * Sign-in with a provider (ADR-011 §2.2): the parameter names a provider of a closed list
+ * (`google`, `github`), not a tenant's resource, so there is no other tenant's id to try. Its flow
+ * is bound to the browser by a cookie and swept in apps/api/test/auth/oauth-login-*.pg.test.ts.
+ */
+const providerParameter = new Set([
+  "POST /v1/auth/oauth/{provider}/start",
+  "GET /v1/auth/oauth/{provider}/callback",
+]);
 /** The delegated routes (LEV-012, ADR-007), swept on delegated actions in their own block below. */
 const sweptDelegated = new Set([
   "POST /v1/actions/{id}/execution-token",
@@ -78,6 +96,10 @@ const notServed = [
   "GET /v1/actions",
   "POST /v1/actions/{id}/publication",
   "GET /public/receipts/{public_id}",
+  // Connector sign-in (ADR-011 §2.5): its callback will bind an org, so it moves to a sweep when
+  // it is served.
+  "POST /v1/connectors/oauth/{provider}/start",
+  "GET /v1/connectors/oauth/{provider}/callback",
 ] as const;
 
 const spec = JSON.parse(
@@ -97,6 +119,8 @@ describePg("tenant leak — every route with a path parameter", () => {
   it("the sweep table names only routes that exist in the OpenAPI document", () => {
     expect(withParameter).toEqual(expect.arrayContaining(Object.keys(swept)));
     expect(withParameter).toEqual(expect.arrayContaining([...sweptBySession]));
+    expect(withParameter).toEqual(expect.arrayContaining([...providerParameter]));
+    for (const route of providerParameter) expect(route).toMatch(/\/\{provider\}\//);
     expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
   });
 
@@ -105,6 +129,7 @@ describePg("tenant leak — every route with a path parameter", () => {
       !(r in swept) &&
       !archived.has(r) &&
       !sweptBySession.has(r) &&
+      !providerParameter.has(r) &&
       !sweptDelegated.has(r) &&
       !(notServed as readonly string[]).includes(r),
   ))
@@ -907,6 +932,210 @@ describePg("tenant leak — API key revocation by session (LEV-006, ADR-005 §2.
             expect(text, `${name} sees ${other}`).not.toContain(id);
         }
       }
+    } finally {
+      await pg.close();
+    }
+  });
+});
+
+describePg("tenant leak — session routes of connectors and chat (F1 §5b, F2 §4.15)", () => {
+  const SECRET = "s".repeat(40);
+  const codeKey = new Uint8Array(32).fill(7);
+  const connectorKey = { id: "k1", key: Buffer.alloc(32, 9) };
+  const hex = (s: string) => createHash("sha256").update(s).digest("hex");
+
+  /** A signed-in person of `org`: their user id, cookie and CSRF headers. */
+  const person = async (
+    pg: Awaited<ReturnType<typeof freshPostgres>>,
+    org: string,
+    name: string,
+  ) => {
+    const personId = randomUUID();
+    const user = randomUUID();
+    const id = randomUUID();
+    const { secret, secretHash } = newSessionSecret();
+    await pg.admin.execute(
+      sql`insert into people (id, email) values (${personId}::uuid, ${`${name}-${id.slice(0, 8)}@example.com`})`,
+    );
+    await pg.admin.execute(
+      sql`insert into users (id, org_id, display_name, person_id) values (${user}::uuid, ${org}::uuid, ${name}, ${personId}::uuid)`,
+    );
+    await pg.admin.execute(sql`
+      insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
+      select ${id}::uuid, ${org}::uuid, ${user}::uuid, ${personId}::uuid, ${secretHash}, ${"0".repeat(64)},
+             t.c, t.c + interval '8 hours'
+      from (select clock_timestamp() as c) t`);
+    return {
+      org,
+      user,
+      headers: {
+        Cookie: `${SESSION_COOKIE}=${sealSession(SECRET, id, secret)}`,
+        "X-CSRF-Token": csrfToken(SECRET, id),
+      },
+    };
+  };
+  type Person = Awaited<ReturnType<typeof person>>;
+  /**
+   * The same answer as for a missing id. Some routes echo the request path in `instance`: the
+   * caller's own input, so the id is put back before the bytes are compared.
+   */
+  const sameAs = async (foreign: Response, absent: Response, id: string, who: string) => {
+    expect(absent.status, who).toBe(404);
+    expect(foreign.status, who).toBe(404);
+    expect(foreign.headers.get("content-type"), who).toBe(absent.headers.get("content-type"));
+    expect((await foreign.text()).replaceAll(id, missingId), who).toBe(await absent.text());
+  };
+
+  /** The world: an agency P with clients A and A2, a tenant B, and a second person of A. */
+  const world = async () => {
+    const pg = await freshPostgres();
+    const app = createApp({
+      db: pg.app,
+      apiKey: { pepper: "p".repeat(40) },
+      session: { sessionSecret: SECRET },
+      chat: { codeKey },
+      connectors: {
+        key: connectorKey,
+        get: () => Promise.reject(new Error("no provider call in this test")),
+      },
+    });
+    const parent = await createOrg(pg.admin, "P", "platform");
+    const orgA = await createOrg(pg.admin, "A", "seller", parent);
+    const people = {
+      a: await person(pg, orgA, "ann"),
+      aOther: await person(pg, orgA, "abe"),
+      a2: await person(pg, await createOrg(pg.admin, "A2", "seller", parent), "amy"),
+      b: await person(pg, await createOrg(pg.admin, "B", "seller"), "bob"),
+      p: await person(pg, parent, "pat"),
+    };
+    const call = (method: "POST" | "DELETE", path: string, who: Person) =>
+      app.request(path, { method, headers: who.headers });
+    return { pg, people, call };
+  };
+
+  /** A pending chat identity of `who`, made the way the webhook makes it. */
+  const pendingIdentity = async (
+    pg: Awaited<ReturnType<typeof freshPostgres>>,
+    who: Person,
+    externalId: string,
+  ) => {
+    await withOrg(pg.app, who.org, (tx) =>
+      startChatLink(tx, {
+        userId: who.user,
+        provider: "telegram",
+        codeHmac: hex(externalId),
+        ttlSeconds: 600,
+      }),
+    );
+    expect(
+      await redeemChatLinkCode(pg.app, {
+        provider: "telegram",
+        externalId,
+        destination: externalId,
+        destinationLabel: `@u${externalId}`,
+        codeHmac: hex(externalId),
+      }),
+    ).toBe("pending");
+    const rows = await pg.adminPool.query<{ id: string }>(
+      "select id from chat_identities where user_id = $1",
+      [who.user],
+    );
+    const id = rows.rows[0]?.id;
+    if (id === undefined) throw new Error("no identity");
+    return id;
+  };
+  const identities = async (pg: Awaited<ReturnType<typeof freshPostgres>>) =>
+    (
+      await pg.adminPool.query<{ id: string; state: string; revoked_at: Date | null }>(
+        "select id, state, revoked_at from chat_identities order by id",
+      )
+    ).rows;
+
+  it("a chat identity: another person of the same org, the agency, a sibling client and another tenant get the 404 of a missing id and change nothing", async () => {
+    const { pg, people, call } = await world();
+    try {
+      const mine = await pendingIdentity(pg, people.a, "7001");
+      const theirs = await pendingIdentity(pg, people.b, "7002");
+      const before = await identities(pg);
+      for (const [id, outsiders] of [
+        [mine, [people.aOther, people.a2, people.b, people.p]],
+        [theirs, [people.a, people.aOther, people.a2, people.p]],
+      ] as const)
+        for (const who of outsiders)
+          for (const [method, path] of [
+            ["POST", (x: string) => `/v1/chat/identities/${x}/confirm`],
+            ["DELETE", (x: string) => `/v1/chat/identities/${x}`],
+          ] as const)
+            await sameAs(
+              await call(method, path(id), who),
+              await call(method, path(missingId), who),
+              id,
+              `${method} ${who.user}`,
+            );
+      expect(await identities(pg)).toEqual(before);
+
+      // Control: each owner confirms, then revokes, their own.
+      expect((await call("POST", `/v1/chat/identities/${mine}/confirm`, people.a)).status).toBe(
+        200,
+      );
+      expect((await call("DELETE", `/v1/chat/identities/${theirs}`, people.b)).status).toBe(200);
+      const after = new Map((await identities(pg)).map((i) => [i.id, i]));
+      expect(after.get(mine)?.state).toBe("live");
+      expect(after.get(theirs)?.state).toBe("revoked");
+    } finally {
+      await pg.close();
+    }
+  });
+
+  it("a connector account: the agency, a sibling client and another tenant get the 404 of a missing id and revoke nothing", async () => {
+    const { pg, people, call } = await world();
+    try {
+      const account = async (who: Person) => {
+        const id = randomUUID();
+        await connectConnectorAccount(pg.app, who.org, {
+          id,
+          userId: who.user,
+          provider: "stripe",
+          label: "Stripe",
+          host: null,
+          sealed: sealConnectorSecret(
+            connectorKey,
+            { orgId: who.org, accountId: id, provider: "stripe", host: null },
+            `rk_test_${who.user.slice(0, 8)}`,
+          ),
+        });
+        return id;
+      };
+      const revoked = async () =>
+        (
+          await pg.adminPool.query<{ id: string }>(
+            "select id from connector_accounts where revoked_at is not null order by id",
+          )
+        ).rows.map((r) => r.id);
+      const accountA = await account(people.a);
+      const accountB = await account(people.b);
+      const before = await revoked();
+      for (const [id, outsiders] of [
+        [accountA, [people.a2, people.b, people.p]],
+        [accountB, [people.a, people.a2, people.p]],
+      ] as const)
+        for (const who of outsiders)
+          await sameAs(
+            await call("DELETE", `/v1/connectors/accounts/${id}`, who),
+            await call("DELETE", `/v1/connectors/accounts/${missingId}`, who),
+            id,
+            who.user,
+          );
+      expect(await revoked()).toEqual(before);
+
+      // Control: each org revokes its own.
+      expect((await call("DELETE", `/v1/connectors/accounts/${accountA}`, people.a)).status).toBe(
+        200,
+      );
+      expect((await call("DELETE", `/v1/connectors/accounts/${accountB}`, people.b)).status).toBe(
+        200,
+      );
+      expect(await revoked()).toEqual([...before, accountA, accountB].sort());
     } finally {
       await pg.close();
     }
