@@ -74,16 +74,13 @@ const sweptBySession = new Set([
   "DELETE /v1/chat/identities/{id}",
 ]);
 /**
- * The parameter names a provider of a closed list (`google`, `github`, …), not a tenant's
- * resource: there is no other tenant's id to try. The flows they start are swept where they are
- * tested (apps/api/test/auth/oauth-login-*.pg.test.ts: a flow is bound to the browser by its
- * cookie, ADR-011 §2.2).
+ * Sign-in with a provider (ADR-011 §2.2): the parameter names a provider of a closed list
+ * (`google`, `github`), not a tenant's resource, so there is no other tenant's id to try. Its flow
+ * is bound to the browser by a cookie and swept in apps/api/test/auth/oauth-login-*.pg.test.ts.
  */
 const providerParameter = new Set([
   "POST /v1/auth/oauth/{provider}/start",
   "GET /v1/auth/oauth/{provider}/callback",
-  "POST /v1/connectors/oauth/{provider}/start",
-  "GET /v1/connectors/oauth/{provider}/callback",
 ]);
 /** The delegated routes (LEV-012, ADR-007), swept on delegated actions in their own block below. */
 const sweptDelegated = new Set([
@@ -99,6 +96,10 @@ const notServed = [
   "GET /v1/actions",
   "POST /v1/actions/{id}/publication",
   "GET /public/receipts/{public_id}",
+  // Connector sign-in (ADR-011 §2.5): its callback will bind an org, so it moves to a sweep when
+  // it is served.
+  "POST /v1/connectors/oauth/{provider}/start",
+  "GET /v1/connectors/oauth/{provider}/callback",
 ] as const;
 
 const spec = JSON.parse(
