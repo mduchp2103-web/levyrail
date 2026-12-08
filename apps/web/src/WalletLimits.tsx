@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { type SaveOutcome, WalletEditor } from "./WalletEditor.js";
 import {
   ATOMIC,
   atomicToDecimal,
@@ -42,6 +43,7 @@ function recipients(list: WalletLimit["allowed_recipients"]): string {
  */
 export function WalletLimits({ api }: { api: WalletsApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
   const latest = useRef(0);
 
   const reload = useCallback(() => {
@@ -87,6 +89,37 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
         </p>
       )}
       {state.kind === "ready" && <WalletTable list={state.list} />}
+      {state.kind === "ready" &&
+        (state.list.assets === undefined || state.list.assets.length === 0 ? (
+          <p>Limits cannot be set here until this server lists the tokens it accepts.</p>
+        ) : (
+          <WalletEditor
+            api={api}
+            wallets={state.list.data}
+            assets={state.list.assets}
+            onDone={(outcome: SaveOutcome) => {
+              setMessage(null);
+              if (outcome.kind === "refused") {
+                setMessage({ alert: true, text: outcome.text });
+                return;
+              }
+              // Saved or unknown: show what the server has now. An unknown save is not sent again
+              // (hard rule 5).
+              void reload().then(() => {
+                setMessage(
+                  outcome.kind === "saved"
+                    ? { alert: false, text: "Saved." }
+                    : {
+                        alert: true,
+                        text: "No clear answer arrived, so the limits may or may not be saved. The table shows what the server has now: check the wallet before you save again.",
+                      },
+                );
+              });
+            }}
+          />
+        ))}
+      {/* Outside the form: it is replaced while the page reloads. */}
+      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
     </section>
   );
 }
