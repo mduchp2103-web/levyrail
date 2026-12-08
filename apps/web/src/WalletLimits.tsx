@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
 import {
+  ATOMIC,
   atomicToDecimal,
   findAsset,
   type WalletAsset,
@@ -21,8 +22,8 @@ type State =
  */
 export function tokenAmount(atomic: string, asset: WalletAsset | undefined): string {
   const shown = asset === undefined ? null : atomicToDecimal(atomic, asset.decimals);
-  if (asset !== undefined && shown !== null) return `${shown} ${asset.symbol}`;
-  return /^[0-9]+$/.test(atomic) ? `${atomic} (smallest unit)` : "unreadable amount";
+  if (asset !== undefined && shown !== null) return `${shown} ${asset.symbol}`.trim();
+  return ATOMIC.test(atomic) ? `${atomic} (smallest unit)` : "unreadable amount";
 }
 
 const limit = (atomic: string | null, asset: WalletAsset | undefined) =>
@@ -52,10 +53,13 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
       },
       (err: unknown) => {
         if (mine !== latest.current) return;
-        // A route this server does not serve answers 404.
-        setState({
-          kind: err instanceof ApiProblem && err.problem.status === 404 ? "unavailable" : "failed",
-        });
+        // Only the API's own word means the route is not served; a 404 from anything in between
+        // (a proxy, the static site) can be tried again.
+        const apis404 =
+          err instanceof ApiProblem &&
+          err.problem.status === 404 &&
+          err.problem.code === "not_found";
+        setState({ kind: apis404 ? "unavailable" : "failed" });
       },
     );
   }, [api]);
@@ -68,9 +72,9 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
       <h1 id="wallets-title">Wallet limits</h1>
       <p>
         What an agent may pay with x402 from each wallet of this workspace. Amounts are in the token
-        itself, not in a currency, and are not part of your cost. Only a person signed in here can
-        change a limit; an agent never can. Payments are made by your own wallet: Levyrail holds no
-        funds.
+        itself, not in a currency, and are not part of your cost. Limits are set by a person signed
+        in to this dashboard, never by an agent or an API key. Payments are made by your own wallet:
+        Levyrail holds no funds.
       </p>
       {state.kind === "loading" && <p role="status">Loading…</p>}
       {state.kind === "unavailable" && <p>Wallet limits are not available on this server yet.</p>}
@@ -91,14 +95,14 @@ function WalletTable({ list }: { list: WalletLimitList }) {
   const { data, more, assets } = list;
   return (
     <>
-      {assets === undefined && (
+      {assets === undefined && data.length > 0 && (
         <p>
           This server does not list the tokens it accepts, so amounts are shown in each token&apos;s
-          smallest unit.
+          smallest unit, and the page cannot say which tokens are on a test network.
         </p>
       )}
       {data.length === 0 ? (
-        <p>No wallet has limits yet. Until one does, x402 payments from it are refused.</p>
+        <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
       ) : (
         <table aria-labelledby="wallets-title">
           <thead>
@@ -109,8 +113,10 @@ function WalletTable({ list }: { list: WalletLimitList }) {
               <th scope="col">Per day (UTC)</th>
               <th scope="col">Per month (UTC)</th>
               <th scope="col">Recipients</th>
-              <th scope="col">Today: held / spent</th>
-              <th scope="col">This month: held / spent</th>
+              <th scope="col">Held today (UTC)</th>
+              <th scope="col">Spent today (UTC)</th>
+              <th scope="col">Held this month (UTC)</th>
+              <th scope="col">Spent this month (UTC)</th>
             </tr>
           </thead>
           <tbody>
@@ -119,9 +125,9 @@ function WalletTable({ list }: { list: WalletLimitList }) {
               const t = w.totals;
               return (
                 <tr key={`${w.network} ${w.asset} ${w.wallet}`}>
-                  <td>
+                  <th scope="row">
                     <code>{w.wallet}</code>
-                  </td>
+                  </th>
                   <td>
                     {asset === undefined ? (
                       <>
@@ -136,13 +142,10 @@ function WalletTable({ list }: { list: WalletLimitList }) {
                   <td>{limit(w.max_per_day, asset)}</td>
                   <td>{limit(w.max_per_month, asset)}</td>
                   <td>{recipients(w.allowed_recipients)}</td>
-                  <td>
-                    {tokenAmount(t.held_today, asset)} / {tokenAmount(t.spent_today, asset)}
-                  </td>
-                  <td>
-                    {tokenAmount(t.held_this_month, asset)} /{" "}
-                    {tokenAmount(t.spent_this_month, asset)}
-                  </td>
+                  <td>{tokenAmount(t.held_today, asset)}</td>
+                  <td>{tokenAmount(t.spent_today, asset)}</td>
+                  <td>{tokenAmount(t.held_this_month, asset)}</td>
+                  <td>{tokenAmount(t.spent_this_month, asset)}</td>
                 </tr>
               );
             })}
@@ -151,9 +154,11 @@ function WalletTable({ list }: { list: WalletLimitList }) {
       )}
       {more && <p>Only the first 100 wallets are shown.</p>}
       <p>
-        &quot;Held&quot; is what proposed payments reserved and that is not yet spent or released;
-        &quot;spent&quot; is what was counted as paid. Both count against the day and month limits,
-        by the UTC day the payment was proposed. A limit of 0 means the wallet may pay nothing.
+        &quot;Held&quot; is what proposed payments reserved and that has not yet been counted as
+        paid or released, including payments whose outcome is unknown, which may already have been
+        paid. &quot;Spent&quot; is what the agent reported as paid or a person confirmed; Levyrail
+        does not check the chain. Both count against the day and month limits, by the UTC day the
+        payment was proposed. A limit of 0 means the wallet may pay nothing.
       </p>
     </>
   );
