@@ -50,11 +50,9 @@ describe("buildMismatchAlert", () => {
     );
   });
 
-  it("refuses what the database never gives: no check, a bad check name, a bad time or link", () => {
+  it("refuses what the database never gives: no check, a bad time or link", () => {
     for (const over of [
       { failedChecks: [] },
-      { failedChecks: ["Connector Read"] },
-      { failedChecks: Array.from({ length: 9 }, (_, i) => `c${String(i)}`) },
       { recordedAt: "yesterday" },
       { receiptUrl: "http://app.levyrail.com/actions/1" },
       { receiptUrl: "https://app.levyrail.com/actions/1 x" },
@@ -92,5 +90,66 @@ describe("the renderers", () => {
     for (const line of a.lines) expect(e.text).toContain(line);
     expect(e.text).toContain(input().receiptUrl);
     expect(e.text).toContain("signed-in person of the org");
+  });
+});
+
+// Review of the alert (independent subagent, 9309b475): six findings, each pinned here.
+describe("review findings", () => {
+  it("1: the receipt link is a plain https address: no userinfo, nothing that breaks a reader", () => {
+    for (const receiptUrl of [
+      "https://app.levyrail.com@evil.example/x",
+      "https://user:pw@app.levyrail.com/x",
+      'https://app.levyrail.com/x"y',
+      "https://app.levyrail.com/<x>",
+      "https://app.levyrail.com/`x",
+      "https://app.levyrail.com/‮x",
+      "https://app.levyrail.com/​x",
+    ])
+      expect(() => buildMismatchAlert(input({ receiptUrl })), receiptUrl).toThrow(RangeError);
+  });
+
+  it("2: many or odd check names degrade, never drop the alert", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => `c${String(i)}`);
+    expect(buildMismatchAlert(input({ failedChecks: nine })).lines[3]).toBe(
+      "Failed checks: c0, c1, c2, c3, c4, c5, c6, c7, +1 more",
+    );
+    expect(
+      buildMismatchAlert(input({ failedChecks: ["public-url", "rest_readback"] })).lines[3],
+    ).toBe("Failed checks: (unnamed check), rest_readback");
+  });
+
+  it("3: a hostile value stays text in Telegram and Slack", () => {
+    const evil = '<!channel> `x` <a href="https://e.example">y</a>';
+    const a = {
+      title: "T",
+      lines: [`Action: ${evil}`],
+      fields: [{ label: "Action", value: evil }],
+      receiptUrl: input().receiptUrl,
+    };
+    const t = renderAlertTelegram(a).text;
+    expect(t).not.toContain("<a ");
+    expect(t).not.toContain("<!channel>");
+    expect(t).toContain("&lt;a href");
+    const s = JSON.stringify(renderAlertSlack(a).blocks);
+    expect(s).not.toContain("<!channel>");
+    expect(s).toContain("&lt;!channel&gt;");
+    expect(s).not.toContain("`x`");
+  });
+
+  it("4: an impossible instant is refused, not shifted", () => {
+    for (const recordedAt of ["2026-02-30T10:00:00Z", "2026-12-10T24:00:00Z"])
+      expect(() => buildMismatchAlert(input({ recordedAt })), recordedAt).toThrow(RangeError);
+  });
+
+  it("5: fields are structured, so a value is never cut", () => {
+    const a = buildMismatchAlert(input());
+    expect(a.fields[0]).toEqual({ label: "Action", value: "stripe.refund" });
+  });
+
+  it("6: every channel says the alert is about that run", () => {
+    const a = buildMismatchAlert(input());
+    expect(renderAlertTelegram(a).text).toContain("A later run may differ.");
+    expect(JSON.stringify(renderAlertSlack(a).blocks)).toContain("A later run may differ.");
+    expect(renderAlertEmail(a).text).toContain("A later run may differ.");
   });
 });
