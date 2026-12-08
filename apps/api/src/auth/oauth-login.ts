@@ -1,14 +1,20 @@
-// Sign-in with a provider, the first half (ADR-011 §2.1, §2.2, §2.6; api-spec §6.2a):
-// `GET /v1/auth/providers` and `POST /v1/auth/oauth/{provider}/start`. The callback is the next
-// slice. Nothing here makes a person, a token or a session: `start` stores a flow (only the hash of
-// its `state`), binds it to this browser with the cookie `__Host-levyrail_oauth` = the state, and
-// sends the browser to the provider. The PKCE verifier and the OpenID nonce are derived from the
-// state with the session secret, so the database holds nothing that completes a flow.
+// Sign-in with a provider (ADR-011 §2.1, §2.2, §2.6; api-spec §6.2a): `GET /v1/auth/providers`,
+// `POST /v1/auth/oauth/{provider}/start` and `GET /v1/auth/oauth/{provider}/callback`. Nothing here
+// makes a person or a session. `start` stores a flow (only the hash of its `state`), binds it to
+// this browser with the cookie `__Host-levyrail_oauth` = the state, and sends the browser to the
+// provider. The PKCE verifier and the OpenID nonce are derived from the state with the session
+// secret, so the database holds nothing that completes a flow. The callback checks the cookie
+// before anything else, learns who it is from the provider, throws the provider's tokens away and
+// mints a one-time sign-in token of the magic-link kind bound to this browser by a fresh cookie;
+// the web's callback page then signs in through `POST /v1/auth/magic-link/verify`, the one path.
 import { PROBLEM_BASE, PROBLEM_CONTENT_TYPE, problem } from "@levyrail/contracts";
 import { AuthProvidersResponse } from "@levyrail/contracts/api";
-import { oauthBeginLogin } from "@levyrail/db";
+import { OAuthCallbackQuery } from "@levyrail/contracts/api";
+import { oauthBeginLogin, oauthCompleteLogin } from "@levyrail/db";
 import {
+  type FetchLike,
   LOGIN_PROVIDERS,
+  OAuthError,
   type LoginProvider,
   PROVIDERS,
   authorizeUrl,
@@ -17,10 +23,15 @@ import {
   newState,
   pkceChallenge,
   pkceVerifier,
+  exchangeCode,
+  randomToken,
+  readIdentity,
+  sameToken,
+  sha256Hex,
 } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
-import { clientIp, keyedHash } from "./identity.js";
+import { clientIp, keyedHash, newToken, normalizeEmail, tokenHash } from "./identity.js";
 import type { AuthDeps } from "./magic-link.js";
 import { createCounter, ipSubject, positiveInt, tooMany } from "./rate-limit.js";
 
@@ -34,11 +45,18 @@ export interface OAuthClient {
 export interface OAuthLoginDeps {
   /** The providers that are on: a provider without both of its variables is absent. */
   readonly providers: Readonly<Partial<Record<LoginProvider, OAuthClient>>>;
+  /** Calls to the providers; default: `fetch` with a time limit and no redirect followed. */
+  readonly fetch?: FetchLike;
+  /** The clock of ID-token checks; default: the system clock. */
+  readonly now?: () => Date;
 }
 
 export const OAUTH_COOKIE = "__Host-levyrail_oauth";
 /** A flow lives 10 minutes (ADR-011 §2.1). */
 export const FLOW_TTL_SECONDS = 600;
+/** The one-time sign-in token and its browser binding live 60 seconds (ADR-011 §2.2 step 4). */
+export const TOKEN_TTL_SECONDS = 60;
+const PROVIDER_TIMEOUT_MS = 10_000;
 const MAX_BODY = 4 * 1024;
 const HOUR = 3600;
 
@@ -171,5 +189,138 @@ export function registerOAuthLoginStart(
         "Set-Cookie": `${OAUTH_COOKIE}=${state}; Path=/; Max-Age=${String(FLOW_TTL_SECONDS)}; HttpOnly; Secure; SameSite=Lax`,
       },
     });
+  });
+}
+
+/** The closed list of a failed sign-in (ADR-011 §2.1): never the provider's own text. */
+export type OAuthSignInError =
+  "oauth_denied" | "oauth_failed" | "email_not_verified" | "provider_unavailable";
+
+export const OAUTH_COOKIE_CLEAR = `${OAUTH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+
+/** The cookie `__Host-levyrail_oauth` of a request, only when it has the form of a token. */
+export function oauthCookie(header: string | undefined): string | undefined {
+  for (const part of (header ?? "").split(";")) {
+    const at = part.indexOf("=");
+    if (at > 0 && part.slice(0, at).trim() === OAUTH_COOKIE) {
+      const v = part.slice(at + 1).trim();
+      return /^[A-Za-z0-9_-]{43}$/.test(v) ? v : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** `fetch` bounded in time, following no redirect (what `providerJson` expects of its caller). */
+const boundedFetch: FetchLike = async (url, init) => {
+  const res = await fetch(url, {
+    ...init,
+    redirect: "manual",
+    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+  });
+  return { status: res.status, text: () => res.text() };
+};
+
+/**
+ * `GET /v1/auth/oauth/{provider}/callback`: always `303`, to the web's callback page with the
+ * one-time token in the fragment, or to the sign-in page with one code of the closed list. The
+ * order: the browser binding (before any database read), the provider's answer, the provider's
+ * identity (an address only when it is verified), then the one database step.
+ */
+export function registerOAuthLoginCallback(
+  app: Hono,
+  auth: AuthDeps,
+  oauth: OAuthLoginDeps,
+  sessionSecret: string,
+): void {
+  const hops = auth.trustedProxyHops ?? 0;
+  const socketAddress = auth.socketAddress ?? nodeSocketAddress;
+  const providerFetch = oauth.fetch ?? boundedFetch;
+  const clock = oauth.now ?? (() => new Date());
+  const to = (location: string, cookie: string) =>
+    new Response(null, {
+      status: 303,
+      headers: { Location: location, "Cache-Control": "no-store", "Set-Cookie": cookie },
+    });
+  const failed = (code: OAuthSignInError) =>
+    to(`${auth.appOrigin}/sign-in?error=${code}`, OAUTH_COOKIE_CLEAR);
+
+  app.get("/v1/auth/oauth/:provider/callback", async (c) => {
+    const provider = c.req.param("provider");
+    const client = isLoginProvider(provider) ? oauth.providers[provider] : undefined;
+    if (!isLoginProvider(provider) || client === undefined) return failed("oauth_failed");
+    const query = OAuthCallbackQuery.safeParse(c.req.query());
+    if (!query.success) return failed("oauth_failed");
+    const { code, state, error } = query.data;
+    // 1. This browser started this flow: the cookie is the state (constant time), before any
+    // database read or call to the provider. Every answer below clears it.
+    const cookie = oauthCookie(c.req.header("Cookie"));
+    if (state === undefined || !sameToken(cookie, state)) return failed("oauth_failed");
+    // The person said no at the provider; the provider's own text is not shown or logged.
+    if (error !== undefined)
+      return failed(error === "access_denied" ? "oauth_denied" : "oauth_failed");
+    if (code === undefined) return failed("oauth_failed");
+    const ip = clientIp(c.req.header("X-Forwarded-For"), socketAddress(c), hops);
+    if (ip === null) {
+      auth.logger?.error("oauth callback: client address unavailable");
+      return failed("provider_unavailable");
+    }
+
+    // 2. Who it is, from the provider. Its tokens live only in this block.
+    let identity: { subject: string; email: string | null };
+    try {
+      const tokens = await exchangeCode(
+        provider,
+        {
+          clientId: client.clientId,
+          clientSecret: client.clientSecret,
+          code,
+          redirectUri: oauthCallbackUrl(auth.appOrigin, provider),
+          codeVerifier: pkceVerifier(sessionSecret, state),
+        },
+        providerFetch,
+      );
+      identity = await readIdentity(provider, tokens, {
+        fetch: providerFetch,
+        now: clock(),
+        clientId: client.clientId,
+        nonce: flowNonce(sessionSecret, state),
+      });
+    } catch (e) {
+      if (e instanceof OAuthError) return failed(e.code);
+      auth.logger?.error("oauth callback: provider error");
+      return failed("provider_unavailable");
+    }
+    // 3. No verified address, no sign-in (§2.3): never an account from an unverified one.
+    const email = identity.email === null ? null : normalizeEmail(identity.email);
+    if (email === null) return failed("email_not_verified");
+
+    // 4. The one-time token of the magic-link kind, bound to this browser by a fresh cookie.
+    const token = newToken();
+    const hash = tokenHash(token);
+    if (hash === null) throw new Error("token generation failed");
+    const binding = randomToken();
+    let outcome: Awaited<ReturnType<typeof oauthCompleteLogin>>;
+    try {
+      outcome = await oauthCompleteLogin(auth.authDb, {
+        stateHash: sha256Hex(state),
+        provider,
+        subject: identity.subject,
+        email,
+        tokenHash: hash,
+        bindingHash: sha256Hex(binding),
+        ipHmac: keyedHash(auth.ipHashKey, "ip", ip),
+        tokenTtlSeconds: TOKEN_TTL_SECONDS,
+      });
+    } catch {
+      // Never the error itself: its detail can hold the address.
+      auth.logger?.error("oauth callback: database error");
+      return failed("oauth_failed");
+    }
+    // An unknown, used or expired flow, or a second subject of this provider for that person.
+    if (outcome !== "minted") return failed("oauth_failed");
+    return to(
+      `${auth.appOrigin}/auth/callback#token=${token}`,
+      `${OAUTH_COOKIE}=${binding}; Path=/; Max-Age=${String(TOKEN_TTL_SECONDS)}; HttpOnly; Secure; SameSite=Lax`,
+    );
   });
 }
