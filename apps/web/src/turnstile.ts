@@ -2,7 +2,9 @@
  * Cloudflare Turnstile in the browser (ADR-005 §2.6). The token proves nothing by itself: the API
  * checks it with Cloudflare. The site key is public (`VITE_TURNSTILE_SITE_KEY`).
  */
-export type HumanCheck = () => Promise<string>;
+export type HumanCheckAction = "magic_link" | "oauth_start";
+/** `action` is what the API expects of the route that gets the token (default `magic_link`). */
+export type HumanCheck = (action?: HumanCheckAction) => Promise<string>;
 
 interface TurnstileApi {
   render(
@@ -37,16 +39,16 @@ function load(): Promise<TurnstileApi> {
   });
 }
 
-/** A check that renders the widget into `el` and resolves with its token (action `magic_link`). */
+/** A check that renders the widget into `el` and resolves with its token for the given action. */
 export function turnstileCheck(el: () => HTMLElement | null, siteKey: string): HumanCheck {
-  return async () => {
+  return async (action = "magic_link") => {
     const t = await load();
     const target = el();
     if (target === null) throw new Error("no element for turnstile");
     return new Promise<string>((resolve, reject) => {
       const id = t.render(target, {
         sitekey: siteKey,
-        action: "magic_link",
+        action,
         callback: (token) => {
           t.remove(id);
           resolve(token);
