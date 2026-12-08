@@ -7,7 +7,7 @@ import {
   reportDelegated,
   startDelegated,
 } from "../../packages/db/test/delegated-fixtures.js";
-import { describePg, freshPostgres } from "../../packages/db/test/pg.js";
+import { describePg, expectDbError, freshPostgres } from "../../packages/db/test/pg.js";
 
 describePg("anomaly scans and kill switch", () => {
   it("deduplicates parallel scans, attributes the switch to the system and keeps it local to the org", async () => {
@@ -43,6 +43,15 @@ describePg("anomaly scans and kill switch", () => {
         api_keys: [{ api_key_id: A.keys[0], state: "on", set_by: "system", rule: "failure_burst" }],
       });
       expect(await read(bKey)).toMatchObject({ org: { state: "off" }, api_keys: [] });
+      for (const tenant of [A, B]) {
+        await expectDbError(
+          createApiKey(pg.admin, tenant.org, ["kill_switch:write"], {
+            pepper,
+            agentId: tenant.agent,
+          }),
+          /api_keys_person_scopes_need_user/,
+        );
+      }
       const refused = await app.request("/v1/kill-switch", {
         method: "POST",
         headers: { Authorization: `Bearer ${aKey}`, "Content-Type": "application/json" },
