@@ -196,7 +196,12 @@ describe("app shell: the session can change outside this tab (ADR-002, independe
     await heard;
     otherTab.close();
     await screen.findByLabelText("E-mail");
-    expect(auth().map((c) => c.key)).toEqual(["GET /v1/session", "DELETE /v1/session"]);
+    // The sign-in screen's read of the provider buttons (ADR-011 §2.6) is not a session request.
+    expect(
+      auth()
+        .map((c) => c.key)
+        .filter((k) => k !== "GET /v1/auth/providers"),
+    ).toEqual(["GET /v1/session", "DELETE /v1/session"]);
   });
 
   it.each([

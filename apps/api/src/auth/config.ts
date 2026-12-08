@@ -45,6 +45,16 @@ export interface AuthConfig {
   readonly ipHashKey: string;
   readonly trustedProxyHops: number;
   /**
+   * The login providers that are on (ADR-011 §2.7): a provider is on only when both of its
+   * variables are set; `null` when none is. Google and GitHub only: Notion and Shopify are
+   * connectors, whose routes do not exist yet.
+   */
+  readonly oauth: {
+    readonly providers: Readonly<
+      Partial<Record<"google" | "github", { clientId: string; clientSecret: string }>>
+    >;
+  } | null;
+  /**
    * `LEVYRAIL_CHAT_CODE_KEY` decoded (F2 spec §4.15): the HMAC key of the chat link codes. `null`
    * when it is not set: the chat routes are then not registered, as without a session secret.
    */
@@ -96,6 +106,44 @@ function chatCodeKeyOf(env: Env, others: readonly string[]): Uint8Array | null {
   if (others.includes(raw))
     throw new AuthConfigError("LEVYRAIL_CHAT_CODE_KEY must differ from the other keys");
   return new Uint8Array(Buffer.from(raw, "base64"));
+}
+
+const LOGIN_PROVIDER_VARS = [
+  ["google", "LEVYRAIL_OAUTH_GOOGLE"],
+  ["github", "LEVYRAIL_OAUTH_GITHUB"],
+] as const;
+
+/**
+ * ADR-011 §2.7: a provider is on only when both `…_CLIENT_ID` and `…_CLIENT_SECRET` are set; one
+ * without the other stops the start-up (a half-set pair is a typo, not "off"); both empty is off. Each is a single
+ * token of printable characters; the secret is never the client id (one pasted into both). The
+ * messages name the variables and never a value.
+ */
+function oauthOf(env: Env): AuthConfig["oauth"] {
+  const providers: Record<string, { clientId: string; clientSecret: string }> = {};
+  for (const [provider, prefix] of LOGIN_PROVIDER_VARS) {
+    const idName = `${prefix}_CLIENT_ID`;
+    const secretName = `${prefix}_CLIENT_SECRET`;
+    const id = env[idName];
+    const secret = env[secretName];
+    if (id === undefined && secret === undefined) continue;
+    // A Blueprint asks for a `sync: false` value and may leave it empty: both empty is "off".
+    if (id?.trim() === "" && secret?.trim() === "") continue;
+    for (const [name, value] of [
+      [idName, id],
+      [secretName, secret],
+    ] as const) {
+      if (value === undefined)
+        throw new AuthConfigError(
+          `${name} is required with ${idName === name ? secretName : idName}`,
+        );
+      if (!/^[!-~]{8,512}$/.test(value))
+        throw new AuthConfigError(`${name} must be 8 to 512 printable characters, no spaces`);
+    }
+    if (id === secret) throw new AuthConfigError(`${secretName} must not equal ${idName}`);
+    providers[provider] = { clientId: id as string, clientSecret: secret as string };
+  }
+  return Object.keys(providers).length === 0 ? null : { providers };
 }
 
 /**
@@ -421,6 +469,7 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       env.LEVYRAIL_CHAT_CODE_KEY ?? "",
     ]),
     trustedProxyHops: int(env, "LEVYRAIL_TRUSTED_PROXY_HOPS", 0, 0, 5),
+    oauth: oauthOf(env),
     signIn: signIn(env, mode, databaseUrl),
     limits: {
       ipPerMinute: int(env, "LEVYRAIL_RL_IP_PER_MIN", 120, 1, 100_000),

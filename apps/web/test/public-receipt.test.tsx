@@ -168,6 +168,9 @@ describe("public receipt (spec LEV-005 §3.1, §3.4; api-spec §6.6)", () => {
   it("every other path is the signed-in app, which asks for the session", async () => {
     const calls = open("/", { "/v1/session": () => json(401, { code: "unauthorized" }) });
     await screen.findByLabelText("E-mail");
-    expect(calls.map((c) => c.url)).toEqual(["/v1/session"]);
+    // Besides the session, the sign-in screen reads which provider buttons to show (ADR-011 §2.6).
+    expect(calls.map((c) => c.url).filter((u) => u !== "/v1/auth/providers")).toEqual([
+      "/v1/session",
+    ]);
   });
 });

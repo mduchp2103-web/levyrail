@@ -3,8 +3,11 @@
  * server; every failure, timeout or unexpected answer is a refusal (fail closed).
  */
 export interface HumanCheck {
-  /** True only when the token is valid for this site and action. Never throws. */
-  verify(token: string, clientIp: string): Promise<boolean>;
+  /**
+   * True only when the token is valid for this site and action. Never throws. `action` is the one
+   * the route expects (ADR-011 §2.6: `oauth_start`); omitted, the configured one (`magic_link`).
+   */
+  verify(token: string, clientIp: string, action?: string): Promise<boolean>;
 }
 
 /** Tests and development: accepts exactly one fixed token. Refused at start-up in production. */
@@ -30,9 +33,9 @@ const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
  */
 export function turnstileHumanCheck(options: TurnstileOptions): HumanCheck {
   const doFetch = options.fetch ?? fetch;
-  const action = options.action ?? "magic_link";
+  const defaultAction = options.action ?? "magic_link";
   return {
-    async verify(token, clientIp) {
+    async verify(token, clientIp, action = defaultAction) {
       // Cloudflare's limit is 2048; an empty or oversized token is never sent.
       if (token.length === 0 || token.length > 2048) return false;
       try {

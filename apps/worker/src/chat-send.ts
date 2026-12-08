@@ -1,0 +1,212 @@
+import { and, eq } from "drizzle-orm";
+import {
+  type ChatDeliveryVerdict,
+  type ClaimedChatDelivery,
+  type Db,
+  actionAgents,
+  actionSnapshots,
+  actions,
+  claimChatDeliveries,
+  finishChatDelivery,
+  withOrg,
+} from "@levyrail/db";
+import {
+  type DeliveryAttempt,
+  type TelegramMessage,
+  buildApprovalMessage,
+  classifyDelivery,
+  renderTelegram,
+} from "@levyrail/notify";
+
+// The sender of chat deliveries (docs/debut/f2-chat-approval-spec.md §3 and §5, hard rule 5).
+// The claim of migration 0078 IS the record of the attempt: a claimed row already reads
+// `unknown` and nothing claims it again. So this file only has to be honest about what happened:
+//  - `retry` is written only when the provider proved nothing was sent (`classifyDelivery`), or
+//    when this process never made the call at all;
+//  - a call that threw, timed out or was cut is `unknown` and is never repeated;
+//  - when even the verdict cannot be written, the row stays `unknown`/`no_answer_recorded`.
+
+/** One `sendMessage` to one private chat. It reports what happened and never throws on purpose. */
+export type TelegramSend = (chatId: string, message: TelegramMessage) => Promise<DeliveryAttempt>;
+
+export interface ChatSendDeps {
+  readonly db: Db;
+  /** Absent: no bot token is configured and every Telegram delivery ends `channel_not_available`. */
+  readonly telegram?: TelegramSend | undefined;
+  /** `LEVYRAIL_APP_ORIGIN`: `https://app.example.com`, no trailing slash. */
+  readonly dashboardOrigin: string;
+}
+
+export interface ChatSendReport {
+  sent: number;
+  retry: number;
+  unknown: number;
+  failed: number;
+  /** Verdicts that could not be written: those rows stay `unknown`. */
+  unrecorded: number;
+}
+
+const obj = (v: unknown): Record<string, unknown> | null =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+/** The Telegram body of the approval message of one claimed delivery, read as the org itself. */
+async function approvalBody(
+  deps: ChatSendDeps,
+  d: ClaimedChatDelivery & { promptId: string; actionId: string },
+): Promise<TelegramMessage | null> {
+  const row = await withOrg(deps.db, d.orgId, async (tx) => {
+    const [r] = await tx
+      .select({
+        type: actions.type,
+        expiresAt: actions.expiresAt,
+        agent: actionAgents.name,
+        content: actionSnapshots.content,
+      })
+      .from(actions)
+      .innerJoin(
+        actionSnapshots,
+        and(eq(actionSnapshots.orgId, actions.orgId), eq(actionSnapshots.actionId, actions.id)),
+      )
+      .innerJoin(
+        actionAgents,
+        and(eq(actionAgents.orgId, actions.orgId), eq(actionAgents.id, actions.agentId)),
+      )
+      .where(and(eq(actions.orgId, d.orgId), eq(actions.id, d.actionId)));
+    return r;
+  });
+  const content = obj(row?.content);
+  const estimate = obj(content?.["estimate"]);
+  const payload = obj(content?.["payload"]);
+  const amount = estimate?.["amount_micros"];
+  const currency = estimate?.["currency"];
+  if (row === undefined || payload === null) return null;
+  if (typeof amount !== "string" || typeof currency !== "string") return null;
+  const summary = payload["summary"];
+  const message = buildApprovalMessage({
+    promptId: d.promptId,
+    actionType: row.type,
+    agentName: row.agent,
+    estimate: { amount_micros: amount, currency },
+    expiresAt: row.expiresAt.toISOString(),
+    summary: typeof summary === "string" ? summary : null,
+    payload,
+    dashboardUrl: `${deps.dashboardOrigin}/actions/${encodeURIComponent(d.actionId)}`,
+  });
+  // The flag was fixed when the action was proposed (0077); the renderer can only take buttons
+  // away, never add them.
+  return renderTelegram({ ...message, buttons: message.buttons && d.withButtons === true });
+}
+
+async function verdictOf(deps: ChatSendDeps, d: ClaimedChatDelivery): Promise<ChatDeliveryVerdict> {
+  const send = deps.telegram;
+  // Only an approval prompt has a prompt and an action (a constraint of 0077): an alert, of any
+  // channel, ends here until F2-c3 gives it a message.
+  if (d.channel !== "telegram" || send === undefined || d.promptId === null || d.actionId === null)
+    return { result: "failed", reason: "channel_not_available" };
+  let body: TelegramMessage | null;
+  try {
+    body = await approvalBody(deps, { ...d, promptId: d.promptId, actionId: d.actionId });
+  } catch {
+    // Nothing left this process: the only `retry` that is not the provider's own word.
+    return { result: "retry", reason: "not_attempted" };
+  }
+  if (body === null) return { result: "failed", reason: "unrenderable" };
+  let attempt: DeliveryAttempt;
+  try {
+    attempt = await send(d.destination, body);
+  } catch {
+    // The call was started and its fate is not known.
+    attempt = { provider: "telegram", outcome: "network_error", stage: "after_connect" };
+  }
+  const v = classifyDelivery(attempt);
+  if (v.result === "sent")
+    return v.messageRef === undefined
+      ? { result: "unknown", reason: "unreadable_answer" }
+      : { result: "sent", reason: v.reason, messageRef: v.messageRef };
+  if (v.result === "retry")
+    return v.retryAfterSeconds === undefined
+      ? { result: "retry", reason: v.reason }
+      : { result: "retry", reason: v.reason, retryAfterSeconds: v.retryAfterSeconds };
+  return { result: v.result, reason: v.reason };
+}
+
+/**
+ * Claims up to `limit` due deliveries (all orgs) and sends each once. One delivery that fails
+ * never stops the others. The report holds counts only.
+ */
+export async function sendChatDeliveries(deps: ChatSendDeps, limit = 20): Promise<ChatSendReport> {
+  const report: ChatSendReport = { sent: 0, retry: 0, unknown: 0, failed: 0, unrecorded: 0 };
+  for (const d of await claimChatDeliveries(deps.db, limit)) {
+    const verdict = await verdictOf(deps, d);
+    try {
+      const wrote = await finishChatDelivery(deps.db, {
+        deliveryId: d.deliveryId,
+        attempt: d.attempt,
+        verdict,
+      });
+      report[wrote === "recorded" ? verdict.result : "unrecorded"] += 1;
+    } catch {
+      report.unrecorded += 1;
+    }
+  }
+  return report;
+}
+
+const NOT_CONNECTED = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+/** Telegram answers in a few hundred bytes; more than this is not its answer. */
+const MAX_ANSWER_BYTES = 65_536;
+
+/**
+ * `sendMessage` of the Bot API with the one Levyrail bot (`LEVYRAIL_TELEGRAM_BOT_TOKEN`, f2 §6).
+ * The token is part of the URL, so no error of this function is ever logged or rethrown: every
+ * failure becomes a `network_error`, `connect` only when the error code proves that no connection
+ * was made.
+ */
+export function telegramSender(
+  token: string,
+  opts: { readonly timeoutMs?: number; readonly fetch?: typeof fetch } = {},
+): TelegramSend {
+  const call = opts.fetch ?? fetch;
+  const url = `https://api.telegram.org/bot${token}/sendMessage`;
+  return async (chatId, message) => {
+    try {
+      const res = await call(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, ...message }),
+        redirect: "error",
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+      });
+      const text = await res.text();
+      let body: unknown = null;
+      if (text.length <= MAX_ANSWER_BYTES)
+        try {
+          body = JSON.parse(text) as unknown;
+        } catch {
+          body = null;
+        }
+      const after = obj(obj(body)?.["parameters"])?.["retry_after"];
+      return {
+        provider: "telegram",
+        outcome: "response",
+        status: res.status,
+        body,
+        ...(typeof after === "number" ? { retryAfterSeconds: after } : {}),
+      };
+    } catch (e) {
+      const code = obj(obj(e)?.["cause"])?.["code"];
+      return {
+        provider: "telegram",
+        outcome: "network_error",
+        stage: typeof code === "string" && NOT_CONNECTED.has(code) ? "connect" : "after_connect",
+      };
+    }
+  };
+}

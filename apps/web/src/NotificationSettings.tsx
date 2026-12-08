@@ -1,0 +1,424 @@
+import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ApiProblem, isDefiniteRefusal } from "./api.js";
+import { ChatAccounts } from "./ChatAccounts.js";
+import { formatMicros } from "./money.js";
+import {
+  ALERT_EVENTS,
+  type AlertEvent,
+  type Destination,
+  type NotificationSettings as Settings,
+  type NotificationsApi,
+  type ChatApi,
+  toMicros,
+} from "./notifications.js";
+
+export const NOTIFICATIONS_PATH = "/settings/notifications";
+
+type Load = "loading" | "ready" | "failed";
+interface Draft {
+  chatEnabled: boolean;
+  ceilingAmount: string;
+  ceilingCurrency: string;
+  destinations: Destination[];
+}
+
+function draftOf(s: Settings): Draft {
+  return {
+    chatEnabled: s.chat_enabled,
+    ceilingAmount:
+      s.chat_ceiling === null ? "" : (formatMicros(s.chat_ceiling.amount_micros) ?? ""),
+    ceilingCurrency: s.chat_ceiling?.currency ?? "",
+    destinations: s.destinations.map(({ channel, destination, events, enabled }) => ({
+      channel,
+      destination,
+      events: [...events],
+      enabled,
+    })),
+  };
+}
+
+const CHANNEL = { telegram: "Telegram chat", slack: "Slack channel", email: "E-mail" } as const;
+const UNKNOWN_SAVE = "No clear answer arrived, so the settings may or may not be saved.";
+
+/**
+ * `/settings/notifications` (F2 spec §5, api-spec §4.15): whether approval requests go to chat,
+ * their limit, and where alerts go. The settings are edited here and sent whole with one PUT; a
+ * save whose answer is lost is not sent again: the page reloads what the server has. The org and
+ * the person come from the session (hard rule 2); amounts are micro-unit strings (hard rule 1).
+ */
+export function NotificationSettings({
+  api,
+  chat,
+  bot,
+}: {
+  api: NotificationsApi;
+  /** The caller's chat accounts, shown under the settings when given. */
+  chat?: ChatApi;
+  bot?: string | undefined;
+}) {
+  const [load, setLoad] = useState<Load>("loading");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{
+    alert: boolean;
+    text: string;
+    unknown?: boolean;
+  } | null>(null);
+  const [email, setEmail] = useState("");
+  const [emailNote, setEmailNote] = useState<{ alert: boolean; text: string } | null>(null);
+  const latest = useRef(0);
+  const title = useRef<HTMLHeadingElement>(null);
+
+  const reload = useCallback(() => {
+    const mine = ++latest.current;
+    setLoad("loading");
+    return api.getNotificationSettings().then(
+      (s) => {
+        if (mine !== latest.current) return;
+        setDraft(draftOf(s));
+        setLoad("ready");
+      },
+      () => {
+        if (mine === latest.current) setLoad("failed");
+      },
+    );
+  }, [api]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const edit = (change: (d: Draft) => Draft) => {
+    setDraft((d) => (d === null ? d : change(d)));
+    setMessage(null);
+  };
+  const editDestination = (i: number, change: (d: Destination) => Destination) => {
+    edit((d) => ({ ...d, destinations: d.destinations.map((x, j) => (j === i ? change(x) : x)) }));
+  };
+
+  async function save(e: SyntheticEvent) {
+    e.preventDefault();
+    if (draft === null) return;
+    const amount = draft.ceilingAmount.trim();
+    const currency = draft.ceilingCurrency.trim().toUpperCase();
+    const micros = amount === "" ? null : toMicros(amount);
+    if (amount !== "" && (micros === null || !/^[A-Z]{3}$/.test(currency))) {
+      setMessage({
+        alert: true,
+        text: "The chat limit needs an amount (at most six decimals) and a three-letter currency code, such as 50 and EUR. Leave the amount empty for no limit.",
+      });
+      return;
+    }
+    if (draft.destinations.some((d) => d.events.length === 0)) {
+      setMessage({ alert: true, text: "Each destination needs at least one alert." });
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const saved = await api.putNotificationSettings({
+        chat_enabled: draft.chatEnabled,
+        chat_ceiling: micros === null ? null : { amount_micros: micros, currency },
+        destinations: draft.destinations,
+      });
+      setDraft(draftOf(saved));
+      setLoad("ready");
+      setMessage({ alert: false, text: "Saved." });
+    } catch (err) {
+      if (isDefiniteRefusal(err)) {
+        setMessage({
+          alert: true,
+          text:
+            err.problem.code === "validation_failed"
+              ? "Not saved. A destination may not be usable by this workspace: an e-mail address must be confirmed first (and be a valid address), and a Telegram chat must belong to a linked account. Nothing was changed."
+              : `Not saved (${err.problem.code}). Nothing was changed.`,
+        });
+      } else {
+        await reload();
+        setMessage({ alert: true, text: UNKNOWN_SAVE, unknown: true });
+        title.current?.focus(); // the form was replaced while it reloaded
+      }
+    }
+    setBusy(false);
+  }
+
+  async function sendCheck() {
+    const address = email.trim();
+    if (address === "") return;
+    setBusy(true);
+    setEmailNote(null);
+    try {
+      const { expires_at } = await api.createEmailCheck(address);
+      setEmailNote({
+        alert: false,
+        text: `A link was sent to ${address}. It works until ${expires_at}. Whoever opens it must be signed in to this workspace and press "Confirm this address". Then press "Add as destination" and save.`,
+      });
+    } catch (err) {
+      const status = err instanceof ApiProblem ? err.problem.status : 0;
+      const code = isDefiniteRefusal(err) ? err.problem.code : null;
+      setEmailNote({
+        alert: true,
+        text:
+          code === "too_many_open_checks"
+            ? "You have three links waiting already. Use one, or wait until they expire (24 hours)."
+            : status === 429
+              ? "Too many links were sent. Try again later."
+              : status === 404
+                ? "Confirming an e-mail address is not available yet."
+                : code === "validation_failed"
+                  ? "This is not a valid e-mail address."
+                  : code !== null
+                    ? `No link was sent (${code}).`
+                    : "No clear answer arrived, so a link may have been sent. Check the inbox before you send another.",
+      });
+    }
+    setBusy(false);
+  }
+
+  function addEmail() {
+    const address = email.trim();
+    if (address === "" || draft === null) return;
+    // The shape the API accepts (at most 254 characters, one "@" with text on both sides).
+    if (address.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(address)) {
+      setEmailNote({ alert: true, text: "This is not a valid e-mail address." });
+      return;
+    }
+    const lower = address.toLowerCase();
+    if (
+      draft.destinations.some((d) => d.channel === "email" && d.destination.toLowerCase() === lower)
+    ) {
+      setEmailNote({ alert: true, text: "This address is a destination already." });
+      return;
+    }
+    edit((d) => ({
+      ...d,
+      destinations: [
+        ...d.destinations,
+        {
+          channel: "email",
+          destination: address,
+          events: ALERT_EVENTS.map(([e]) => e),
+          enabled: true,
+        },
+      ],
+    }));
+    setEmail("");
+    setEmailNote({ alert: false, text: "Added. Save to keep it." });
+  }
+
+  const toggle = (events: readonly AlertEvent[], event: AlertEvent, on: boolean) =>
+    on
+      ? ALERT_EVENTS.map(([e]) => e).filter((e) => e === event || events.includes(e))
+      : events.filter((e) => e !== event);
+
+  return (
+    <section aria-labelledby="notifications-title">
+      <h1 id="notifications-title" ref={title} tabIndex={-1}>
+        Notifications
+      </h1>
+      {load === "loading" && <p role="status">Loading…</p>}
+      {load === "failed" && (
+        <p role="alert">
+          Could not load the notification settings.{" "}
+          <button type="button" onClick={() => void reload()}>
+            Try again
+          </button>
+        </p>
+      )}
+      {load === "ready" && draft !== null && (
+        <>
+          <form id="notification-settings" noValidate onSubmit={(e) => void save(e)}>
+            {/* Nothing is edited while a save is on its way: its answer replaces the page. */}
+            <fieldset disabled={busy} aria-label="Notification settings">
+              <h2>Approval requests in chat</h2>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={draft.chatEnabled}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    edit((d) => ({ ...d, chatEnabled: on }));
+                  }}
+                />{" "}
+                Send approval requests to the linked chat accounts of this workspace
+              </label>
+              <p>
+                Off by default; while it is off, nothing is sent to chat. When it is on, each
+                request goes as a private message to every linked chat account of a person in this
+                workspace. The message shows the action type, the agent&apos;s name, the estimate
+                with its currency, when the request expires, and the agent&apos;s summary marked as
+                the agent&apos;s own words. For some action types it also shows the fields that
+                decide the action, with Approve and Reject buttons; other types only link to the
+                dashboard. It never shows a token, a header or a document body. The chat provider
+                can read these messages.
+              </p>
+              <fieldset>
+                <legend>Chat limit</legend>
+                <label>
+                  Amount{" "}
+                  <input
+                    inputMode="decimal"
+                    value={draft.ceilingAmount}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      edit((d) => ({ ...d, ceilingAmount: v }));
+                    }}
+                  />
+                </label>{" "}
+                <label>
+                  Currency{" "}
+                  <input
+                    size={4}
+                    maxLength={3}
+                    value={draft.ceilingCurrency}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      edit((d) => ({ ...d, ceilingCurrency: v }));
+                    }}
+                  />
+                </label>
+                <p>
+                  A request whose estimate is above this amount is not sent to chat: decide it here.
+                  The limit checks the estimate the agent declares, not the money actually moved,
+                  and an estimate in another currency counts as above it. Leave the amount empty for
+                  no limit.
+                </p>
+              </fieldset>
+              <h2 id="alerts-title">Where alerts go</h2>
+              {draft.destinations.length === 0 && <p>No destinations yet.</p>}
+              {draft.destinations.length > 0 && (
+                <table aria-labelledby="alerts-title">
+                  <thead>
+                    <tr>
+                      <th scope="col">Destination</th>
+                      {ALERT_EVENTS.map(([e, label]) => (
+                        <th scope="col" key={e}>
+                          {label}
+                        </th>
+                      ))}
+                      <th scope="col">On</th>
+                      <th scope="col">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {draft.destinations.map((d, i) => (
+                      <tr key={`${d.channel}:${d.destination}`}>
+                        <td>
+                          {CHANNEL[d.channel]} {d.destination}
+                        </td>
+                        {ALERT_EVENTS.map(([e, label]) => (
+                          <td key={e}>
+                            <input
+                              type="checkbox"
+                              aria-label={`${label} to ${d.destination}`}
+                              checked={d.events.includes(e)}
+                              onChange={(ev) => {
+                                const on = ev.target.checked;
+                                editDestination(i, (x) => ({
+                                  ...x,
+                                  events: toggle(x.events, e, on),
+                                }));
+                              }}
+                            />
+                          </td>
+                        ))}
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Alerts on for ${d.destination}`}
+                            checked={d.enabled}
+                            onChange={(ev) => {
+                              const on = ev.target.checked;
+                              editDestination(i, (x) => ({ ...x, enabled: on }));
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              edit((x) => ({
+                                ...x,
+                                destinations: x.destinations.filter((_, j) => j !== i),
+                              }));
+                            }}
+                          >
+                            Remove {d.destination}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </fieldset>
+          </form>
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              addEmail();
+            }}
+          >
+            <fieldset disabled={busy}>
+              <legend>Add an e-mail address</legend>
+              <label>
+                Address{" "}
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setEmailNote(null);
+                  }}
+                />
+              </label>{" "}
+              <button
+                type="button"
+                disabled={busy || email.trim() === ""}
+                onClick={() => void sendCheck()}
+              >
+                Send a confirmation link
+              </button>{" "}
+              <button
+                type="submit"
+                disabled={email.trim() === "" || draft.destinations.length >= 20}
+              >
+                Add as destination
+              </button>
+              <p>
+                An address must be confirmed before alerts can go to it: send it a link first, then
+                add it once the link has been used. At most 20 destinations.
+              </p>
+              {emailNote !== null && (
+                <p role={emailNote.alert ? "alert" : "status"}>{emailNote.text}</p>
+              )}
+            </fieldset>
+          </form>
+          <button type="submit" form="notification-settings" disabled={busy}>
+            Save
+          </button>{" "}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setMessage(null);
+              void reload().then(() => title.current?.focus());
+            }}
+          >
+            Discard changes
+          </button>
+        </>
+      )}
+      {/* Outside the form: an unknown save must stay said even when the reload fails. */}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"}>
+          {message.text}
+          {message.unknown === true &&
+            load === "ready" &&
+            " The page now shows what the server has."}
+        </p>
+      )}
+      {chat !== undefined && <ChatAccounts api={chat} bot={bot} />}
+    </section>
+  );
+}

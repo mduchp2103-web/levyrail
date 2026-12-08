@@ -52,6 +52,18 @@ describe("Turnstile in the browser (ADR-005 §2.6)", () => {
     expect(scripts()).toHaveLength(0); // already loaded: no second script
   });
 
+  it("renders the widget with the action the caller asks for (oauth_start, ADR-011 §2.6)", async () => {
+    const { api, rendered } = fakeTurnstile();
+    w.turnstile = api;
+    const pending = turnstileCheck(() => document.createElement("div"), "k")("oauth_start");
+    await vi.waitFor(() => {
+      expect(rendered).toHaveLength(1);
+    });
+    expect(rendered[0]?.options.action).toBe("oauth_start");
+    rendered[0]?.options.callback("tok-oauth");
+    await expect(pending).resolves.toBe("tok-oauth");
+  });
+
   it("a failed widget is removed and the check rejects, with no token", async () => {
     const { api, rendered, removed } = fakeTurnstile();
     w.turnstile = api;

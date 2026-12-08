@@ -110,16 +110,19 @@ describePg("POST /v1/auth/oauth/{provider}/start on real Postgres", () => {
   const instance = (oauth: OAuthLoginDeps = BOTH, perHour = 10) => {
     const ip = `198.51.100.${String(++n)}`;
     const checked: string[] = [];
+    const actions: (string | undefined)[] = [];
     const human = fakeHumanCheck();
     const deps = authOf(auth, pgx.app, {
       socketAddress: () => ip,
       magicLinkIpPerHour: perHour,
-      humanCheck: { verify: (t, i) => (checked.push(t), human.verify(t, i)) },
+      humanCheck: {
+        verify: (t, i, a) => (checked.push(t), actions.push(a), human.verify(t, i)),
+      },
     });
     const app = new Hono();
     registerMagicLinkRequest(app, deps);
     registerOAuthLoginStart(app, deps, oauth, SECRET);
-    return { app, checked };
+    return { app, checked, actions };
   };
   const start = (
     app: Hono,
@@ -207,6 +210,12 @@ describePg("POST /v1/auth/oauth/{provider}/start on real Postgres", () => {
     const hashes = (await flows()).map((f) => f.state_hash);
     expect(hashes).toContain(sha(sa));
     expect(hashes).toContain(sha(sb));
+  });
+
+  it("asks the human check for the action oauth_start (ADR-011 §2.6)", async () => {
+    const { app, actions } = instance(BOTH, 50);
+    expect((await start(app, "google")).status).toBe(303);
+    expect(actions).toEqual(["oauth_start"]);
   });
 
   it("a provider that is off, or not a provider, is 404 before anything is counted or stored", async () => {

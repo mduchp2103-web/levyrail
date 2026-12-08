@@ -17,6 +17,7 @@
     "@levyrail/connectors-verified": "workspace:*",
     "@levyrail/contracts": "workspace:*",
     "@levyrail/db": "workspace:*",
+    "@levyrail/notify": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "parse5": "8.0.1",
     "pg": "^8.23.1"

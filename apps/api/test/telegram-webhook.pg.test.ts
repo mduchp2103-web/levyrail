@@ -25,6 +25,7 @@ import {
   sealSession,
 } from "../src/auth/session-cookie.js";
 import { createApp } from "../src/index.js";
+import { normalizeChatLinkCode } from "../src/routes/chat-code.js";
 import { TELEGRAM_TEXT, telegramLabel } from "../src/routes/telegram-webhook.js";
 import { PEPPER } from "./actions-harness.js";
 
@@ -40,6 +41,67 @@ describe("telegram label", () => {
     expect(telegramLabel({ first_name: "é".repeat(70) })).toBe("é".repeat(64));
     expect(telegramLabel({ first_name: "\u0007" })).toBe("Telegram account");
     expect(telegramLabel({})).toBe("Telegram account");
+  });
+});
+
+describe("a typed link code (Crockford)", () => {
+  it("ignores case, hyphens and spaces, and reads O as 0, I and L as 1", () => {
+    expect(normalizeChatLinkCode("abcde-fghjk")).toBe("ABCDEFGHJK");
+    expect(normalizeChatLinkCode("o0 Il1 lo")).toBe("0011110");
+    expect(normalizeChatLinkCode(" 12 34\t5-6-7 ")).toBe("1234567");
+    // A character outside the alphabet stays, so the code stays wrong.
+    expect(normalizeChatLinkCode("abcU*")).toBe("ABCU*");
+  });
+});
+
+describe("Telegram webhook, a database error", () => {
+  // A database whose every call fails, as a lost connection does; the message quotes a value.
+  const broken = new Proxy(
+    {},
+    {
+      get: () => () => {
+        throw Object.assign(new Error("connection lost near 'ABCDE12345'"), { code: "57P01" });
+      },
+    },
+  );
+  it("is answered 200 with nothing (Telegram does not replay) and logged by its code only", async () => {
+    const logged: unknown[][] = [];
+    const app = createApp({
+      db: broken as never,
+      apiKey: { pepper: PEPPER },
+      chat: { codeKey: KEY },
+      telegram: { webhookSecret: HOOK },
+      logger: { error: (...a: unknown[]) => logged.push(a) },
+    });
+    const send = (body: unknown) =>
+      app.request(PATH, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": HOOK },
+        body: JSON.stringify(body),
+      });
+    const link = {
+      update_id: 1,
+      message: {
+        message_id: 1,
+        date: 1_700_000_000,
+        from: { id: 5, is_bot: false, first_name: "Ann" },
+        chat: { id: 5, type: "private" },
+        text: "/start ABCDE12345",
+      },
+    };
+    const press = {
+      update_id: 2,
+      callback_query: { id: "q1", from: { id: 5, is_bot: false }, data: `lr:a:${randomUUID()}` },
+    };
+    for (const u of [link, press]) {
+      const r = await send(u);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toBe("");
+    }
+    expect(logged).toEqual([
+      ["telegram webhook: database error", "57P01"],
+      ["telegram webhook: database error", "57P01"],
+    ]);
   });
 });
 
@@ -260,6 +322,31 @@ describePg("Telegram webhook, linking (F2 §2, real Postgres)", () => {
     const big = JSON.stringify({ ...update(`/start ${code}`, ++tg), pad: "x".repeat(70_000) });
     expect(await replyOf(await hook(big))).toBeNull();
     expect(await identities(pa.user)).toEqual([]);
+  });
+
+  it("a code typed with hyphens, spaces, O for 0 or I/L for 1 links like the code itself", async () => {
+    const { pa } = await tenants();
+    const code = await newCode(pa);
+    const typed = `${code.slice(0, 5)}-${code.slice(5)}`
+      .toLowerCase()
+      .replace(/0/g, "o")
+      .replace(/1/g, "l");
+    const from = ++tg;
+    expect((await replyOf(await hook(update(`/start ${typed}`, from))))?.text).toBe(
+      TELEGRAM_TEXT.pending,
+    );
+    expect(await identities(pa.user)).toMatchObject([
+      { external_id: String(from), state: "pending" },
+    ]);
+    // With spaces, a second person's code links too.
+    const { pb } = await tenants();
+    const codeB = await newCode(pb);
+    const fromB = ++tg;
+    expect(
+      (await replyOf(await hook(update(`/start ${codeB.slice(0, 5)} ${codeB.slice(5)}`, fromB))))
+        ?.text,
+    ).toBe(TELEGRAM_TEXT.pending);
+    expect(await identities(pb.user)).toMatchObject([{ external_id: String(fromB) }]);
   });
 
   it("is not registered without the webhook secret", async () => {

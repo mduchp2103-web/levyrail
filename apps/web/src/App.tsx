@@ -13,16 +13,27 @@ import {
   type EmailCheckApi,
 } from "./EmailCheck.js";
 import { Install } from "./Install.js";
+import { NOTIFICATIONS_PATH, NotificationSettings } from "./NotificationSettings.js";
+import {
+  createChatApi,
+  createNotificationsApi,
+  type ChatApi,
+  type NotificationsApi,
+} from "./notifications.js";
 import { mcpEndpoint } from "./install-prompt.js";
 import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
+import { REPORT_PATH, Report } from "./Report.js";
+import { createReportApi, type ReportApi } from "./report.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
 import { PolicyScreen } from "./PolicyScreen.js";
 import { createPolicyApi, type PolicyApi, type PolicyPublishApi } from "./policy.js";
 import { Link, navigate, usePath } from "./router.js";
+import { OAuthSignIn } from "./OAuthSignIn.js";
 import { SignIn } from "./SignIn.js";
+import { forgetSignInError, takeSignInError } from "./oauth-login.js";
 import { Budget } from "./Budget.js";
 import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
@@ -56,9 +67,13 @@ export function App({ client, humanCheck }: AppProps) {
   // The token of an e-mail link leaves the address bar before any screen can read it (a no-op on
   // every other path, and the same token if asked again).
   takeEmailCheckToken();
+  // The same for the code of a failed provider sign-in (`/sign-in?error=…`).
+  const oauthError = takeSignInError();
   const base = useMemo(() => client ?? createApiClient(), [client]);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [signOutFailed, setSignOutFailed] = useState(false);
+  // A new try of any kind makes the sentence of a failed provider sign-in out of date.
+  const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
   const path = usePath();
 
   const stateNow = useRef(state);
@@ -100,6 +115,9 @@ export function App({ client, humanCheck }: AppProps) {
       ...createResolutionApi(api),
       ...createPolicyApi(api),
       ...createEmailCheckApi(api),
+      ...createNotificationsApi(api),
+      ...createChatApi(api),
+      ...createReportApi(api),
     }),
     [api, planned],
   );
@@ -214,6 +232,7 @@ export function App({ client, humanCheck }: AppProps) {
   const signedIn = useCallback(
     (session: SignedIn) => {
       base.resetScope();
+      forgetSignInError();
       setSignOutFailed(false);
       setState({ kind: "signed-in", session });
       navigate("/", { replace: true }); // Back must not return to the used sign-in link
@@ -262,13 +281,30 @@ export function App({ client, humanCheck }: AppProps) {
   if (state.kind === "signed-out") {
     if (path === "/auth/callback") return <Callback api={api} onSignedIn={signedIn} />;
     const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
+    const check =
+      humanCheck ??
+      turnstileCheck(
+        () =>
+          // The e-mail form's box, or the buttons' own once the form has given way to its answer.
+          document.getElementById("human-check") ?? document.getElementById("human-check-oauth"),
+        siteKey,
+      );
     return (
-      <SignIn
-        api={api}
-        humanCheck={
-          humanCheck ?? turnstileCheck(() => document.getElementById("human-check"), siteKey)
-        }
-      />
+      <>
+        <SignIn
+          api={api}
+          humanCheck={check}
+          onAttempt={() => {
+            forgetSignInError();
+            setOauthErrorPassed(true);
+          }}
+        />
+        <OAuthSignIn
+          api={api}
+          humanCheck={check}
+          oauthError={oauthErrorPassed ? null : oauthError}
+        />
+      </>
     );
   }
   const { session } = state;
@@ -285,7 +321,8 @@ export function App({ client, humanCheck }: AppProps) {
           )}
           <Link to="/">Approvals</Link> <Link to="/keys">API keys</Link>{" "}
           <Link to="/usage">Usage and kill switch</Link> <Link to="/budget">Budget</Link>{" "}
-          <Link to="/policy">Policy</Link>
+          <Link to="/policy">Policy</Link> <Link to={REPORT_PATH}>Report</Link>{" "}
+          <Link to={NOTIFICATIONS_PATH}>Notifications</Link>
         </nav>
         <span>
           Signed in as {session.user.email} · {session.org.name}
@@ -311,7 +348,10 @@ function route(
     ResolutionApi &
     PolicyApi &
     PolicyPublishApi &
-    EmailCheckApi,
+    EmailCheckApi &
+    NotificationsApi &
+    ChatApi &
+    ReportApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -329,6 +369,17 @@ function route(
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
+  if (path === REPORT_PATH) return <Report api={api} />;
+  if (path === NOTIFICATIONS_PATH)
+    return (
+      <NotificationSettings
+        api={api}
+        chat={api}
+        // Optional, public: the Levyrail bot's Telegram username (no "@"), set at build time; a
+        // value that is not a Telegram username is not used.
+        bot={import.meta.env.VITE_TELEGRAM_BOT as string | undefined}
+      />
+    );
   const [, id, receipt] = /^\/actions\/([^/]+)(\/receipt)?$/.exec(path) ?? [];
   if (id !== undefined) {
     try {

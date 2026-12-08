@@ -199,6 +199,15 @@ describe("human check (Turnstile), fail closed", () => {
     ]);
   });
 
+  it("expects the action the caller names (ADR-011 §2.6: oauth_start), else magic_link", async () => {
+    const oauth = { ...good, action: "oauth_start" };
+    expect(await check(() => json(oauth)).verify("tok", "203.0.113.7", "oauth_start")).toBe(true);
+    // A token solved for one action is refused for the other.
+    expect(await check(() => json(oauth)).verify("tok", "203.0.113.7")).toBe(false);
+    expect(await check(() => json(good)).verify("tok", "203.0.113.7", "oauth_start")).toBe(false);
+    expect(await check(() => json(good)).verify("tok", "203.0.113.7", "magic_link")).toBe(true);
+  });
+
   it("refuses every other answer", async () => {
     const answers: (() => Promise<Response> | Response)[] = [
       () => json({ ...good, success: false }),
