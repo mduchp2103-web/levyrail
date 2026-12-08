@@ -18,6 +18,15 @@ export function newChatLinkCode(random: (n: number) => Uint8Array = randomBytes)
   ).join("");
 }
 
+/**
+ * A code as a person typed it, spelled as the alphabet spells it (Crockford): case is ignored, `O`
+ * reads as `0`, `I` and `L` as `1`, and hyphens and spaces are dropped. Anything else is kept, so a
+ * character outside the alphabet still makes the code wrong.
+ */
+export function normalizeChatLinkCode(typed: string): string {
+  return typed.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+}
+
 /** Hex HMAC-SHA-256 of a code, as the database stores and compares it. */
 export function chatCodeHmac(key: Uint8Array, code: string): string {
   if (key.length < CHAT_CODE_KEY_MIN_BYTES)
