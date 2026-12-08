@@ -274,6 +274,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
+| `GET /v1/auth/providers`                        | none    | –                   | `planned`     | C1 · ADR-011 §2.6 (§6.2a, dashboard) |
+| `POST /v1/auth/oauth/{provider}/start`          | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
+| `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `DELETE /v1/session`                            | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -282,6 +285,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/connectors/accounts`                   | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/accounts`                  | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
+| `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal)  |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
 
@@ -1390,6 +1395,23 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
+### 6.2a Sign-in with a provider (ADR-011 §2.2, §2.6; `planned`)
+
+`GET /v1/auth/providers` → `200 { "providers": [...] }`: the providers whose sign-in is configured
+(`google`, `github`; an open list, `apple` joins after the debut), each once.
+
+`POST /v1/auth/oauth/{provider}/start` is an HTML **form** (`application/x-www-form-urlencoded`)
+with `turnstile_token` only, counted in the per-IP bucket of the magic-link request. `303` to the
+provider, with the binding cookie `__Host-levyrail_oauth`. Where to land after sign-in is not a
+field (no open redirect). Errors as §6.2: `400 validation_failed`, `400 turnstile_failed`,
+`404` for any other provider, `429 rate_limited`, `503 service_unavailable`.
+
+`GET /v1/auth/oauth/{provider}/callback` reads `code`, `state` and `error` and lets the provider's
+other parameters through to its checks. In every case it can, it answers `303`: to
+`/auth/callback#token=…` (the one-time token in the fragment, which the web page sends to
+`POST /v1/auth/magic-link/verify`, §6.2) or to `/sign-in?error=<code>`. No session is made here;
+the one existing sign-in path makes it.
+
 ### 6.3 Session
 
 `GET /v1/session` → `{ "user": { "id", "display_name", "email" }, "org": { "id", "name" },
@@ -1516,6 +1538,20 @@ Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes
 | `connector_exists`     | 409    | no        | The org already has a live account of this provider: revoke it first.                                                                                               |
 | `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.                                                                              |
 | `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds).                                                                           |
+
+### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `planned`)
+
+`POST /v1/connectors/oauth/{provider}/start` (session, CSRF; `notion` or `shopify`, any other
+`404`) takes `{ "shop" }` for Shopify only (`^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$`) or no
+body, stores the flow for the session's org and user, and answers `200 { "authorize_url" }` (an
+`https` address for the dashboard to open). A live account of that provider is
+`409 connector_exists` (§6.6a); no sealing key is `503 service_unavailable`.
+
+`GET /v1/connectors/oauth/{provider}/callback` carries no session cookie (it is `SameSite=Strict`
+and the provider's redirect is cross-site): the flow, found by `state` and the binding cookie,
+names the org, and the database checks that its session is still live in the call that stores the
+account. In every case it can, it answers `303` to `/connectors?connected=<provider>` or
+`/connectors?error=<code>`. A grant that can write is refused and nothing is stored.
 
 ### 6.7 Problem codes of ADR-005
 
