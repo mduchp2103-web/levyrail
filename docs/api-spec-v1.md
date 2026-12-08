@@ -1262,7 +1262,12 @@ person of the org) → `200 NotificationSettings`.
   | null, "destinations": [ { "id", "channel": "telegram" | "slack" | "email", "destination",
   "events": [ "anomaly_alert" | "kill_switch_on" | "verification_mismatch" ], "enabled": boolean } ] }`.
   Chat delivery is **off** by default; `chat_ceiling` `null` means no ceiling (D1). The ceiling bounds
-  the declared estimate only.
+  the declared estimate only, and only in its own currency: an estimate in another currency is
+  treated as above the ceiling (the prompt is not sent to chat; amounts of two currencies are never
+  compared, hard rule 1).
+- Every successful `PUT` is recorded as a settings event (who, when, the destinations and events
+  before and after, no secret), so that a person who silenced `kill_switch_on` alerts or moved them
+  can be found.
 - The request has the same fields without `id`; at most 20 destinations; `events` non-empty, each
   once; `amount_micros` an integer string (hard rule 1). A `telegram` destination is the id of one of
   the caller's org's **live** identities' chats, a `slack` destination a channel of the org's own
@@ -1271,9 +1276,15 @@ person of the org) → `200 NotificationSettings`.
   of a destination: approval prompts go to linked identities only (§3).
 
 **E-mail check (§5).** `POST /v1/notifications/email-checks` `{ "email" }` → `202
-{ "expires_at" }` and a link is sent to that address. `GET /v1/notifications/email-checks/{token}`
-(the token is in the path, single use) → `200 { "state": "verified" }`; any other token is the
-generic `404 not_found`.
+{ "expires_at" }` (valid 24 hours) and a link is sent to that address. The link opens a dashboard
+page with the token in the URL **fragment** (`#token=…`, never sent to a server, so never in a
+log); **opening it verifies nothing** (mail scanners and link previews open links on their own).
+The page shows a button that sends `POST /v1/notifications/email-checks/confirm` `{ "token" }` →
+`200 { "state": "verified" }`; the token is single use, and an unknown, expired, used or other
+org's token is the generic `404 not_found`. Neither the token nor a path that holds it is ever
+logged. Because the first route sends mail to any address, it is limited before it exists: at most
+5 per user per hour and 20 per org per day (`429 rate_limited`, `Retry-After`), and a fourth open
+check of the same user is `409 too_many_open_checks`.
 
 **Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
