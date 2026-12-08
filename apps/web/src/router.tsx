@@ -27,7 +27,17 @@ export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
 }
 
-export function Link({ to, children }: { to: string; children: ReactNode }) {
+/** `current={false}` for a link that is not navigation (the app's name), so only one link is marked. */
+export function Link({
+  to,
+  children,
+  current = true,
+}: {
+  to: string;
+  children: ReactNode;
+  current?: boolean;
+}) {
+  const here = usePath() === to && current;
   function onClick(e: MouseEvent) {
     // Let the browser handle "open in a new tab" and the like.
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -35,7 +45,7 @@ export function Link({ to, children }: { to: string; children: ReactNode }) {
     navigate(to);
   }
   return (
-    <a href={to} onClick={onClick}>
+    <a href={to} onClick={onClick} {...(here ? { "aria-current": "page" as const } : {})}>
       {children}
     </a>
   );
