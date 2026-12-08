@@ -19,6 +19,7 @@ import {
   setKillSwitch,
   setWalletLimit,
   withOrg,
+  writeNotificationSettings,
 } from "../src/index.js";
 import { hex } from "./action-fixtures.js";
 import {
@@ -47,6 +48,10 @@ interface Account extends DelegatedTenant {
 const HANDLED = [
   // sign-in and credentials
   "api_keys",
+  "chat_identities",
+  "chat_link_codes",
+  "email_checks",
+  "notification_destinations",
   "oauth_flows",
   "sessions",
   // mutable tenant content
@@ -88,6 +93,8 @@ const KEPT = [
   "ledger_entries",
   "legal_holds",
   "model_operations",
+  "notification_settings",
+  "notification_settings_events",
   "org_daily_usage",
   "payout_items",
   "payouts",
@@ -106,6 +113,7 @@ const KEPT = [
   "tax_settings",
   "usage_records",
   "vat_checks",
+  "verification_mismatches",
   "wallet_spend",
   "wallet_spend_events",
   "webhook_endpoint_events",
@@ -163,6 +171,38 @@ describePg("erase_account (0068, real Postgres)", () => {
           values (gen_random_uuid(), 'connect', 'shopify', ${hex(`st:${word}`)}, ${hex(`ip:${word}`)}, now(),
                   now() + interval '10 minutes', ${t.org}::uuid, ${row.user_id}::uuid, ${row.session}::uuid,
                   ${`${word}-shop.myshopify.com`})`,
+    );
+    // f2 §2 (0074): a linked chat account of the user (its handle is personal data) and an open
+    // link code.
+    await pgx.admin.execute(
+      sql`with c as (insert into chat_link_codes (id, org_id, user_id, provider, code_hmac, created_at, expires_at)
+                     values (gen_random_uuid(), ${t.org}::uuid, ${row.user_id}::uuid, 'telegram', ${hex(`cl:${word}`)},
+                             now(), now() + interval '10 minutes'))
+          insert into chat_identities (id, org_id, user_id, provider, external_id, destination, destination_label, state, linked_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${row.user_id}::uuid, 'telegram', ${`tg-${word}`}, ${`chat-${word}`},
+                  ${`@${word}_owner`}, 'pending', now())`,
+    );
+    // f2 §5 (0075): an address the org verified and the destination made of it; the settings
+    // row and its event (ids, hashes and switches only) are kept.
+    await pgx.admin.execute(
+      sql`insert into email_checks (id, org_id, user_id, email, token_hash, created_at, expires_at, used_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${row.user_id}::uuid, ${`alerts@${word}.example`},
+                  ${hex(`ec:${word}`)}, now(), now() + interval '1 hour', now())`,
+    );
+    await withOrg(app, t.org, (tx) =>
+      writeNotificationSettings(tx, {
+        userId: row.user_id,
+        chatEnabled: true,
+        chatCeiling: null,
+        destinations: [
+          {
+            channel: "email",
+            destination: `alerts@${word}.example`,
+            events: ["kill_switch_on"],
+            enabled: true,
+          },
+        ],
+      }),
     );
     const done = await startDelegated(app, t, t.keys[0]);
     await reportDelegated(app, done, "failed");
@@ -423,6 +463,10 @@ describePg("erase_account (0068, real Postgres)", () => {
       magic_links_deleted: 2,
       oauth_flows_deleted: 1,
       user_identities_deleted: 1,
+      chat_link_codes_deleted: 1,
+      chat_identities_deleted: 1,
+      notification_destinations_deleted: 1,
+      email_checks_deleted: 1,
       webhook_endpoints_closed: 1,
       connector_accounts_closed: 1,
       connector_secrets_deleted: 1,
@@ -482,12 +526,28 @@ describePg("erase_account (0068, real Postgres)", () => {
               where person_id in (${A.person}::uuid, ${B.person}::uuid)
             union all select 'oauth_flows', org_id::text from oauth_flows
               where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'chat_identities', org_id::text from chat_identities
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'chat_link_codes', org_id::text from chat_link_codes
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'email_checks', org_id::text from email_checks
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'notification_destinations', org_id::text from notification_destinations
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
+            union all select 'notification_settings_events', org_id::text from notification_settings_events
+              where org_id in (${A.org}::uuid, ${B.org}::uuid)
             union all select 'magic_link_tokens', identity_subject from magic_link_tokens
               where identity_subject in ('gh-alpha', 'gh-bravo')
             order by 1`,
       ),
     ).toEqual([
+      { t: "chat_identities", who: B.org },
+      { t: "chat_link_codes", who: B.org },
+      { t: "email_checks", who: B.org },
       { t: "magic_link_tokens", who: "gh-bravo" },
+      { t: "notification_destinations", who: B.org },
+      { t: "notification_settings_events", who: A.org },
+      { t: "notification_settings_events", who: B.org },
       { t: "oauth_flows", who: B.org },
       { t: "user_identities", who: B.person },
     ]);
