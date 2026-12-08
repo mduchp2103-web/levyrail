@@ -34,9 +34,16 @@ const ATOMIC = /^(0|[1-9][0-9]{0,77})$/;
 /** A wallet or recipient address as the API accepts it (it stores it lower-cased). */
 export const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-/** "1500000" with 6 decimals → "1.5": exact, never rounded. Null when not an atomic amount. */
+/** The decimals of an asset on the closed list (ADR-009 §2.3): a whole number from 0 to 36. */
+const isDecimals = (decimals: number) =>
+  Number.isInteger(decimals) && decimals >= 0 && decimals <= 36;
+
+/**
+ * "1500000" with 6 decimals → "1.5": exact, never rounded. Null when not an atomic amount or the
+ * decimals are not an asset's (never a wrong amount).
+ */
 export function atomicToDecimal(atomic: string, decimals: number): string | null {
-  if (!ATOMIC.test(atomic)) return null;
+  if (!isDecimals(decimals) || !ATOMIC.test(atomic)) return null;
   if (decimals === 0) return atomic;
   const padded = atomic.padStart(decimals + 1, "0");
   const whole = padded.slice(0, -decimals);
@@ -45,16 +52,18 @@ export function atomicToDecimal(atomic: string, decimals: number): string | null
 }
 
 /**
- * "1.5" with 6 decimals → "1500000". Null when the text is not a plain non-negative decimal, has
- * more decimals than the asset, or is above what the API accepts.
+ * "1.5" with 6 decimals → "1500000". Null when the text is not a plain non-negative decimal of ASCII
+ * digits, has a non-zero digit past the asset's decimals, or is above what the API accepts. String
+ * work only: no `BigInt` of an unbounded paste.
  */
 export function decimalToAtomic(text: string, decimals: number): string | null {
-  const t = text.trim();
-  const m = /^([0-9]+)(?:\.([0-9]+))?$/.exec(t);
+  if (!isDecimals(decimals)) return null;
+  const m = /^([0-9]+)(?:\.([0-9]+))?$/.exec(text.trim());
   if (m === null) return null;
-  const fraction = m[2] ?? "";
-  if (fraction.length > decimals) return null;
-  const atomic = BigInt(`${m[1] ?? "0"}${fraction.padEnd(decimals, "0")}`).toString();
+  const whole = (m[1] ?? "").replace(/^0+/, "");
+  const fraction = (m[2] ?? "").replace(/0+$/, ""); // zeros past the precision change nothing
+  if (fraction.length > decimals || whole.length + decimals > 78) return null;
+  const atomic = `${whole}${fraction.padEnd(decimals, "0")}`.replace(/^0+/, "") || "0";
   return ATOMIC.test(atomic) ? atomic : null;
 }
 
