@@ -54,6 +54,17 @@ services:
         generateValue: true
       - key: LEVYRAIL_CHAT_CODE_KEY # HMAC key of the chat link codes (F2 spec §4.15); unset: the chat routes are off
         generateValue: true
+      # Sign in with Google / GitHub (ADR-011 §2.7, docs/runbook/oauth-apps.md): typed from the apps the
+      # founder creates; a provider is on only when both of its variables are set (half a pair stops the
+      # start-up). The client ids are not secret, the secrets are. Notion and Shopify come with their routes.
+      - key: LEVYRAIL_OAUTH_GOOGLE_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_OAUTH_GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: LEVYRAIL_OAUTH_GITHUB_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET
+        sync: false
       - key: LEVYRAIL_COST_CURRENCY
         value: USD
       - key: LEVYRAIL_DB_POOL_MAX

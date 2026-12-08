@@ -331,6 +331,8 @@ export async function main(
     ...(roleGate === null ? {} : { roleGate: () => roleGate.open() }),
     session: { sessionSecret: auth.sessionSecret },
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
+    // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.
+    ...(auth.oauth === null || signIn === null ? {} : { oauthLogin: auth.oauth }),
     // The address check of the notification settings (F2 spec §4.15) mails through the sender of
     // the sign-in message and opens the dashboard at its origin; without sign-in settings the
     // routes are not registered.

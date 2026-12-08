@@ -297,6 +297,20 @@ describe("secrets: none in the file, each one on the service that needs it", () 
       expect(vars("levyrail-api").find((v) => v.key === key)?.generateValue).toBe(true);
   });
 
+  it("the login providers' variables are typed by the founder, never generated, and only the API has them", () => {
+    const keys = [
+      "LEVYRAIL_OAUTH_GOOGLE_CLIENT_ID",
+      "LEVYRAIL_OAUTH_GOOGLE_CLIENT_SECRET",
+      "LEVYRAIL_OAUTH_GITHUB_CLIENT_ID",
+      "LEVYRAIL_OAUTH_GITHUB_CLIENT_SECRET",
+    ];
+    for (const key of keys)
+      expect(vars("levyrail-api").find((v) => v.key === key)).toEqual({ key, sync: false });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-api")
+        for (const key of keys) expect(names(s.name)).not.toContain(key);
+  });
+
   it("the backup job reads the database through references, over TLS, and names no URL", () => {
     const backup = vars("levyrail-backup");
     for (const key of ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD"])
