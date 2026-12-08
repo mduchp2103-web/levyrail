@@ -263,6 +263,14 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
+| `POST /v1/chat/links`                           | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `GET /v1/chat/identities`                       | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `DELETE /v1/chat/identities/{id}`               | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `GET /v1/notifications/settings`                | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `PUT /v1/notifications/settings`                | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks`           | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks/confirm`   | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
@@ -486,6 +494,16 @@ UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was 
     - _verification._ `→ VERIFIED | FAILED | UNKNOWN` only while execution is `SUCCEEDED`.
     - _closed._ Once execution is `SUCCEEDED` or `FAILED`, or the action ended before it started
       (rule 11), only verification events follow.
+16. **"Reported done, but the read-back does not see it"** (LEV-021,
+    docs/debut/f8-verification-mismatch-spec.md §5). `verification.mismatch` is
+    `{ claimed_by, recorded_at }` or `null`; it is additive, so a receipt without it reads as `null`.
+    It is set only while the latest verification is `FAILED` on an execution that `SUCCEEDED`, and
+    it names the claim the receipt shows: `report` when the customer's report says `succeeded`,
+    `dispatch` when Levyrail's own dispatch moved the execution to `SUCCEEDED`. `recorded_at` is
+    when the mismatch was first recorded. A later run that is not `FAILED` makes it `null` again;
+    the stored row stays as history, and a run that fails again shows it with the same `recorded_at`.
+    It holds no check names, no evidence and no address: those are in `verification.results` and
+    in the webhook `action.verification_mismatch`.
 
 Additions for delegated mode (`execution_mode`, `evidence_level`, `policy`, the four cost
 values, nullable site and post) are in §4.9.
@@ -1074,7 +1092,9 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   _self-reported_ is metered from what the customer's side said (the agent's result report, or a
   person who settled an UNKNOWN end at the hold), neither measured nor checked by Levyrail;
   _measured_ is what Levyrail's model gateway measured (a workflow's generation, carried by its
-  first action). The **checked** figure is `reconciled_micros`, read from a provider's bill.
+  first action). The **checked** figure is `reconciled_micros`, read from a provider's bill. Only a
+  metered operation is ever self-reported: on an action still `metered`, the money of an operation
+  already reconciled from a bill is counted in `measured_micros`, whatever reported it.
 - `x402_payments`: what the agent reported it paid by x402 for the month's actions, from their
   `succeeded` result reports, one element per `network` and `asset` (ordered by both): `amount` (the
   sum, an integer string in the asset's atomic units, never converted and never added to a cost;
@@ -1088,7 +1108,8 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   `{ "state": "pending" | "metered" | "reconciled" | "not_applicable", "amount": { "amount_micros",
 "currency", "self_reported_micros" } | null }`, where `amount` is `null` exactly when the state is
   `pending` or `not_applicable`, and `self_reported_micros` is the self-reported part of
-  `amount_micros` (possibly `"0"`). The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
+  `amount_micros` (possibly `"0"`). Each row and each total is rounded up to the micro-unit on its
+  own, so the rows of a month can add up to a few micros more than `cost`. The note a person typed to settle an UNKNOWN end is **not** returned (it may hold
   personal data).
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
@@ -1225,6 +1246,68 @@ validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spell
   one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
+
+### 4.15 Chat approval and alert settings (F2, `planned`)
+
+docs/debut/f2-chat-approval-spec.md (§2 linking, §5 settings, §7 routes; founder decisions D1–D5).
+Every route here is a **session** of a person of the org (`audience: dashboard`, CSRF on writes):
+an agent key is `403 wrong_principal_kind`, a human key `403 session_required` (§6.4). The user
+comes from the session, never from the body (hard rule 2). Unknown fields are refused,
+`400 validation_failed`.
+
+**Linking (§2).**
+
+- `POST /v1/chat/links` `{ "provider": "telegram" | "slack" }` → `201`
+  `{ "code", "expires_at" }`. `code` is 10 characters of Crockford's base-32 alphabet
+  `0123456789ABCDEFGHJKMNPQRSTVWXYZ` (upper case; no `I`, `L`, `O`, `U`; about 2^50), single use,
+  valid 10 minutes; it is shown once and stored only as an HMAC. A fourth open code of the same
+  user is `409 too_many_open_codes`.
+- `GET /v1/chat/identities` → `200 { "identities": [ ChatIdentity ] }` (the caller's own, at most 20,
+  newest first). `ChatIdentity` has `id`, `provider`, `destination_label`, `state` (`pending`,
+  `live` or `revoked`), `linked_at` and `revoked_at` (or `null`); `destination_label` is the provider's
+  handle as the dashboard shows it (at most 64 characters of plain text), never a token.
+- `POST /v1/chat/identities/{id}/confirm` → `200 ChatIdentity` (now `live`). Not the caller's, not
+  pending, or unknown: the generic `404 not_found`. A live identity already held for the same
+  `(provider, external id)` or `(user, provider)`: `409 identity_conflict`.
+- `DELETE /v1/chat/identities/{id}` → `200 ChatIdentity` (now `revoked`); a second call answers the
+  same body (idempotent by state). Not the caller's or unknown: `404 not_found`.
+
+**Settings (§5, D1).** `GET /v1/notifications/settings` → `200 NotificationSettings`;
+`PUT /v1/notifications/settings` (the whole object; the `kill_switch:write` rule of feature 4: a
+person of the org) → `200 NotificationSettings`.
+
+- `NotificationSettings` has `chat_enabled` (a boolean), `chat_ceiling` (`amount_micros` and
+  `currency`, or `null`) and `destinations`: each has `id`, `channel` (`telegram`, `slack` or
+  `email`), `destination`, `events` (of `anomaly_alert`, `kill_switch_on`, `verification_mismatch`)
+  and `enabled` (a boolean).
+  Chat delivery is **off** by default; `chat_ceiling` `null` means no ceiling (D1). The ceiling bounds
+  the declared estimate only, and only in its own currency: an estimate in another currency is
+  treated as above the ceiling (the prompt is not sent to chat; amounts of two currencies are never
+  compared, hard rule 1).
+- Every successful `PUT` is recorded as a settings event (who, when, the destinations and events
+  before and after, no secret), so that a person who silenced `kill_switch_on` alerts or moved them
+  can be found.
+- The request has the same fields without `id`; at most 20 destinations; `events` non-empty, each
+  once; `amount_micros` an integer string (hard rule 1). A `telegram` destination is the id of one of
+  the caller's org's **live** identities' chats, a `slack` destination a channel of the org's own
+  installation, an `email` destination an address verified below; anything else is
+  `400 validation_failed` (the same answer whatever the reason). `approval_pending` is not an event
+  of a destination: approval prompts go to linked identities only (§3).
+
+**E-mail check (§5).** `POST /v1/notifications/email-checks` `{ "email" }` → `202
+{ "expires_at" }` (valid 24 hours) and a link is sent to that address. The link opens a dashboard
+page with the token in the URL **fragment** (`#token=…`, never sent to a server, so never in a
+log); **opening it verifies nothing** (mail scanners and link previews open links on their own).
+The page shows a button that sends `POST /v1/notifications/email-checks/confirm` `{ "token" }` →
+`200 { "state": "verified" }`; the token is single use, and an unknown, expired, used or other
+org's token is the generic `404 not_found`. Neither the token nor a path that holds it is ever
+logged. Because the first route sends mail to any address, it is limited before it exists: at most
+5 per user per hour and 20 per org per day (`429 rate_limited`, `Retry-After`), and a fourth open
+check of the same user is `409 too_many_open_checks`.
+
+**Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
+this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
+by the provider's vouching (F2 §4.1).
 
 ## 5. Still open
 
