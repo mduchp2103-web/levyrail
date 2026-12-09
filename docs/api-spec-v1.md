@@ -1320,23 +1320,32 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
+  strings), `updated_at` and `version` (ADR-009a §2.1: the row's own counter, an integer ≥ 1; `1`
+  when the row is created and `+1` on every save, also of the same values; never a time, never
+  shared with another wallet or org). Ordered by network, asset and wallet; a query parameter is
   `400 validation_failed`; a read needs no CSRF header.
 - `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
-  the three limits and `allowed_recipients`; every field required, `null` means no limit of that
-  kind): `201` when the wallet had no row, `200` when it replaced one; the body is the `WalletLimit`.
+  the three limits, `allowed_recipients` and `if_version`; every field required, `null` means no
+  limit of that kind): `201` when the wallet had no row, `200` when it replaced one; the body is the
+  `WalletLimit`, with its new `version`. `if_version` (ADR-009a §2.2) is the `version` the save was
+  made from: an integer ≥ 1 replaces the row only if that is still its version; `null` creates the
+  row only (the wallet has none). A missing `if_version`, or one that is not an integer ≥ 1 or
+  `null`, is `400 validation_failed`; so is a bad limit whatever the version.
   A recipient listed twice, an address that is not `0x` and 40 hex digits, a network or an asset
   outside the closed list (an asset is on the list only for its own network): `400
 validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spellings of an address are
   one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
-  `409 version_conflict` (not retryable, ADR-009a §2.2) when another save of the same wallet came
-  first: two creates of a new wallet, or a replace that another change overtook. Nothing is written,
-  and the problem holds no value of the stored row: the client reads the list again and the person
-  decides again; the `PUT` is never resent by itself (hard rule 5). Another org's wallet with the
-  same key is never involved. The `version` of a `WalletLimit` and the `if_version` of the body
-  (ADR-009a §2.1, §2.2) are `planned`: they come with the web form that sends them.
+  `409 version_conflict` (not retryable, ADR-009a §2.2) when the wallet is not at `if_version`:
+  another save came first (also two creates of a new wallet, or a replace that another change
+  overtook), `null` for a wallet that has a row, or an integer for a wallet that has none. Nothing
+  is written (no row, no event, no version), and the problem holds no value of the stored row: the
+  client reads the list again and the person decides again; the server never merges two saves.
+  The `PUT` is never resent by itself (hard rule 5): after a lost answer the client reads the list,
+  and the version it sent plus `1` with its values means its save applied; anything else means it
+  did not, or another save came after. Another org's wallet with the same key is never involved:
+  a version is judged against the org's own row only.
 
 ### 4.15 Chat approval and alert settings (F2, `implemented`)
 

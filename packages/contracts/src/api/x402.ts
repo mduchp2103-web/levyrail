@@ -124,6 +124,12 @@ export type ReceiptX402 = z.infer<typeof ReceiptX402>;
 
 const AllowedRecipients = z.array(AddressIn).max(100).nullable();
 
+/**
+ * A wallet limit's own counter (ADR-009a §2.1): 1 when the row is created, +1 on every save. The
+ * database keeps it in a 32-bit `integer`, so a larger value is never a stored version.
+ */
+const LimitVersion = z.number().int().min(1).max(2147483647);
+
 /** `PUT /v1/wallets/limits`: the whole object; one wallet key; `null` is no limit of that kind. */
 export const SetWalletLimitRequest = z
   .object({
@@ -133,6 +139,12 @@ export const SetWalletLimitRequest = z
     ...Limits,
     /** `null` allows any recipient; a list allows only these (at most 100, no duplicate). */
     allowed_recipients: AllowedRecipients,
+    /**
+     * Required (ADR-009a §2.2): the `version` this save was made from, so the row is replaced only
+     * if it is still that one; `null` creates the row only (the wallet has none). Otherwise
+     * `409 version_conflict`, and nothing is written.
+     */
+    if_version: LimitVersion.nullable(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -167,6 +179,8 @@ export const WalletLimit = z
     allowed_recipients: z.array(AddressOut).max(100).nullable(),
     totals: WalletTotals,
     updated_at: OutRfc3339,
+    /** The row's version (ADR-009a §2.1): what the next `PUT` sends as `if_version`. */
+    version: LimitVersion,
   })
   .strict();
 export type WalletLimit = z.infer<typeof WalletLimit>;
