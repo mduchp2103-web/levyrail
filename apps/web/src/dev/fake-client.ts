@@ -55,7 +55,7 @@ function delegatedUnknown(): FakeAction {
 }
 
 // A fictional testnet token: the asset registry is the only source of real
-// addresses and decimals, so the fake copies neither.
+// addresses, so the fake copies none.
 const TEST_TOKEN = `0x${"0".repeat(36)}0de5`;
 /** The closed list of tokens as the API answers it (one fictional testnet token). */
 const WALLET_ASSETS: NonNullable<WalletLimitList["assets"]> = [
