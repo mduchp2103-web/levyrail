@@ -860,7 +860,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/report/branding",
     id: "getReportBranding",
-    status: "planned",
+    status: "implemented",
     summary:
       "The org's report branding (name, logo, accent, footer), or null before it was saved (session; spec §4.12a)",
     credential: "session",
@@ -871,7 +871,7 @@ const DEFS: readonly Def[] = [
     method: "put",
     path: "/v1/report/branding",
     id: "setReportBranding",
-    status: "planned",
+    status: "implemented",
     summary:
       "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
     credential: "session",
