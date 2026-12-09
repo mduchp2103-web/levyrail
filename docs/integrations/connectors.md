@@ -6,7 +6,7 @@ and the receipt says `verified` only when the provider confirms it. Levyrail nev
 actions and never holds a key that can write: your agent does the write with its own credential
 (`delegated` mode, see the quickstart).
 
-Design: `docs/debut/f1-connectors-spec.md` and `docs/debut/f1b-google-webflow-connectors-spec.md`. This page is the public contract of the payloads.
+Design: `docs/debut/f1-connectors-spec.md`, `docs/debut/f1b-google-webflow-connectors-spec.md` and `docs/debut/f1c-notion-shopify-content-spec.md`. This page is the public contract of the payloads.
 
 ## Try it against the mock
 
@@ -77,9 +77,67 @@ Verification reads the provider with a key **you** connect. The routes are `impl
 | `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it.                                                                          |
 | `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.                                                                               |
 
-Today you connect any of the three by pasting a read-only key. Connecting by signing in to the
-provider (OAuth) is **planned** and needs its own decision first; it will use the same account
-object and the same read-only rule.
+Today you connect any of the three by pasting a read-only key.
+
+### Connect buttons (`planned`)
+
+The dashboard will also connect an account when you sign in to the provider, instead of pasting a
+key (api-spec [§6.6b](../api-spec-v1.md), ADR-011 §2.5). It is **not served yet**; this is what it
+will do. Webflow and Google also depend on ADR-011b and on provider checks not done yet, so their
+details below can still change. It stores the same account object as a pasted key, under the same
+read-only rule: a grant that can write is refused, and nothing is stored.
+
+1. `POST /v1/connectors/oauth/{provider}/start` (session and CSRF) answers `200 { "authorize_url" }`.
+   The dashboard opens that address.
+2. You approve at the provider. The provider sends you back to
+   `GET /v1/connectors/oauth/{provider}/callback`. In every case it can, it answers `303`:
+   - to `/connectors?connected=<provider>` when the account is stored (`search_console` for
+     Google);
+   - to `/connectors?error=<code>` when it is not.
+
+| Provider  | `start` body     | What you grant                                               | Checked before storing                                                                                     |
+| --------- | ---------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `notion`  | none             | Read content only                                            | The same check as a pasted key.                                                                            |
+| `shopify` | `{ "shop" }`     | `read_orders`                                                | The `shop` matches the one you started with. Shopify's signature is valid. The same check as a pasted key. |
+| `webflow` | none             | Site and CMS read only (scope names confirmed before launch) | Every scope of the token is a read scope, the token does not expire, and one read of the site answers.     |
+| `google`  | `{ "site_url" }` | `webmasters.readonly`, nothing else (Search Console)         | You own `site_url`: Google gives you a permission level other than "unverified user" on it.                |
+
+Errors of `start`, before any redirect (planned too; not in api-spec yet for Google):
+
+- `404`: the provider is unknown, or not configured on this server.
+- `409 connector_exists`: you already have a live account of this provider (or this site).
+- `409 connector_limit`: Google only, the org already has 50 live Search Console sites.
+- `422 invalid_site_url`: Google only, `site_url` is not a valid site (see below).
+- `503 service_unavailable`: the server cannot store secrets right now.
+
+Search Console will differ from the others:
+
+- **One account per site.** The provider `google` will store an account of provider
+  `search_console`, one per site, and up to 50 live sites per org. `site_url` is
+  `sc-domain:<domain>` or an `https://` URL prefix; `http://` is refused. Levyrail will store one
+  canonical form of it (lower-case host, no default port, a `/` at the end), so two spellings of one
+  site are one account.
+- **The grant can stop working.** Levyrail will keep only Google's refresh token, sealed like any
+  key. Google can drop the grant: you removed it, changed your password, or the same Google
+  account granted Levyrail too many times. Then the checks of that site end as unknown, never as a
+  pass, and the dashboard asks you to reconnect that one site. Reconnecting creates a new account
+  for the site and revokes the old one.
+- **Disconnecting** deletes Levyrail's copy of the grant. It will not end the grant at Google: to do
+  that, remove Levyrail under Google Account → Security → Third-party apps.
+
+For every provider, disconnect is the same `DELETE` as for a pasted key. For Notion and Shopify it
+may also end the grant at the provider, best effort; the stored secret is deleted either way.
+
+Errors after `/connectors?error=`:
+
+- `oauth_denied`: you declined at the provider.
+- `oauth_failed`: the flow is invalid, used or expired, the provider's answer is not usable, or
+  Google gave no refresh token.
+- `provider_unavailable`: the provider did not answer; try again later.
+- `scope_refused`: the grant asks for more, or other, than the table says.
+- `connector_exists`: a live account of this provider (or site) appeared while you were away.
+- `credential_refused`: the check of the last column failed.
+- `rate_limited`: too many tries; wait and start again.
 
 ## `stripe.refund`
 
@@ -317,6 +375,92 @@ errors and warnings. It never holds the site or the sitemap URL: its id is a SHA
 with the submission time. One submission verifies one action (`object_reused` for a second).
 Google keeps one record per sitemap, so a person who resubmits the same sitemap after your token
 also shows `verified`.
+
+## Content writes: `notion.create_page`, `shopify.publish_product`, `shopify.publish_article`
+
+Status: the payloads and their read-backs are defined (spec
+[F1c](../debut/f1c-notion-shopify-content-spec.md)). Not yet done: the worker's reads, the check that
+a `shop` is your account's at propose, the receipt line below, and the Shopify scopes
+(`shopify.publish_product` will need `read_products` and `shopify.publish_article` `read_content`:
+decided in F1c §5, pending the F1 §5b amendment). Until then the API refuses the three types
+(`422 unknown_action_type`).
+
+```json
+{
+  "type": "notion.create_page",
+  "payload": {
+    "parent": { "database_id": "59833787-2cf9-4fdf-8782-e53db20768a5" },
+    "title": "Brief: spring campaign",
+    "properties": { "Status": "Draft" }
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-10T00:00:00Z"
+}
+```
+
+| Field        | Rule (`notion.create_page`)                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `parent`     | `{ "page_id": … }` or `{ "database_id": … }`: a lower-case UUID with hyphens.                                    |
+| `title`      | 1 to 2000 characters; a line break is allowed, no other control character.                                       |
+| `properties` | Optional; if present, 1 to 49 properties with the rules of `notion.update_page`; the page title goes in `title`. |
+| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                                          |
+
+```json
+{
+  "type": "shopify.publish_article",
+  "payload": {
+    "shop": "acme.myshopify.com",
+    "blog_id": "841564295",
+    "handle": "spring-sale",
+    "title": "Spring sale"
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-10T00:00:00Z"
+}
+```
+
+| Field     | Rule (`shopify.publish_product`, `shopify.publish_article`)                                        |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `shop`    | Exactly `<name>.myshopify.com` (lower case, no scheme, port or path). Must be your connected shop. |
+| `blog_id` | Article only. Plain digits, no leading zero (a string).                                            |
+| `handle`  | 1 to 255 of `a-z`, `0-9` and `-`, starting and ending with a letter or digit.                      |
+| `title`   | 1 to 255 characters, one line, no control character.                                               |
+| `account` | Optional. Your connected Shopify account (UUID); the only one if absent.                           |
+
+A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missing_field`,
+`invalid_parent`, `invalid_title`, `invalid_properties` (Notion), `invalid_shop`, `invalid_handle`,
+`invalid_blog` (Shopify), `invalid_account`. A `shop` that is not your account's will be refused at
+propose (`422`, code `account_mismatch`) and again when the read is made, as for
+`shopify.refund_order`. The estimate is `0`.
+
+Your agent creates or publishes with its own token. For Notion it reports the new page's id at
+`POST /v1/actions/{id}/result`; with no id the action ends `unknown` (`reported_missing`). Share the
+parent page or database with your read-only Notion integration, or every read is `unknown`
+(`item_not_found`). Levyrail then reads the object with your read-only credential and shows
+`verified` only if:
+
+- **Notion:** the page is under the parent you named, has your title (and properties), is neither
+  archived nor in the trash, and was created at or after the minute your token was issued (Notion
+  rounds to the minute).
+- **Shopify:** exactly one product (or article in that blog) has your handle, it has your title, a
+  product is `active`, and it was **published after** your token was issued, by the second. One
+  published in the token's own second is `unknown` (`same_second_as_token`); one published earlier
+  is a `mismatch`, even with the right title. One not yet published (no publication time, or a
+  scheduled one) is `unknown` (`not_published`): it may still go live. A product that is published
+  but not `active` (draft or archived) is a `mismatch` (`status`). `updated_at` never counts.
+
+An object that cannot be found is `unknown` (`item_not_found`), never a fail. A Shopify account
+without the scope for the type ends `unknown` (`scope_missing`). **The page or article body is not
+checked**, only its title, place and state, and the receipt will say so. The evidence holds the
+object id, its time and its state, and for Notion how many fields were checked: never a title, a
+property value or a handle. A Shopify object that is not yet published has no id in the evidence.
+One object verifies one action (`object_reused` for a second).
+
+Two limits to know. On Notion, a page that someone else created under the same parent, in the same
+minute and with the same title passes if your agent reports its id. On Shopify, an object that a
+person publishes by hand after your token, with the approved title, shows `verified` in the same
+way. On Notion this rests on the page id your agent reports; on Shopify on the handle in the
+approved payload.
 
 ## `gmail.send_message`
 

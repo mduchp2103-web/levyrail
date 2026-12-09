@@ -170,6 +170,9 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
+      ...(e.scope === undefined ? {} : { scope: e.scope }),
+      ...(e.limit === undefined ? {} : { limit: e.limit }),
+      ...(e.held === undefined ? {} : { held: e.held }),
     };
   if (e instanceof LevyrailNetworkError)
     return {
@@ -231,7 +234,7 @@ export function createServer(client: LevyrailClient, options: ServerOptions): Mc
     };
   }
 
-  const server = new McpServer({ name: "levyrail", version: "0.0.0" });
+  const server = new McpServer({ name: "levyrail", version: "0.1.0" });
   server.registerTool(
     "propose_action",
     {

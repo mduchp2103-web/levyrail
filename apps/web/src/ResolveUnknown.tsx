@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useState } from "react";
+import { type SyntheticEvent, useLayoutEffect, useRef, useState } from "react";
 import { NOTE_MAX, type Resolution, checkNote } from "./resolution.js";
 
 export interface Draft {
@@ -32,6 +32,15 @@ export function ResolveUnknown({
   onConfirm: (resolution: Resolution, note: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  // "Go back" goes away with the question: the Review button that opened it takes the focus back.
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  useLayoutEffect(() => {
+    if (!confirming && back.current) {
+      back.current = false;
+      reviewButton.current?.focus();
+    }
+  }, [confirming]);
   const checked = checkNote(draft.note);
   const ready = draft.resolution !== "" && checked.ok;
 
@@ -61,6 +70,7 @@ export function ResolveUnknown({
             type="button"
             autoFocus // the safe default takes the focus the removed button had
             onClick={() => {
+              back.current = true;
               setConfirming(false);
             }}
           >
@@ -105,7 +115,7 @@ export function ResolveUnknown({
         />
       </label>
       {draft.note !== "" && !checked.ok && <p role="alert">{checked.why}</p>}
-      <button type="submit" disabled={!ready}>
+      <button type="submit" ref={reviewButton} disabled={!ready}>
         Review
       </button>
     </form>

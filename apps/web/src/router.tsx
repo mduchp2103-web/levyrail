@@ -32,10 +32,13 @@ export function Link({
   to,
   children,
   current = true,
+  className,
 }: {
   to: string;
   children: ReactNode;
   current?: boolean;
+  /** "go" for a link that stands on its own (styles.css: a 44px touch target). */
+  className?: string;
 }) {
   const here = usePath() === to && current;
   function onClick(e: MouseEvent) {
@@ -45,7 +48,12 @@ export function Link({
     navigate(to);
   }
   return (
-    <a href={to} onClick={onClick} {...(here ? { "aria-current": "page" as const } : {})}>
+    <a
+      href={to}
+      onClick={onClick}
+      {...(className !== undefined ? { className } : {})}
+      {...(here ? { "aria-current": "page" as const } : {})}
+    >
       {children}
     </a>
   );

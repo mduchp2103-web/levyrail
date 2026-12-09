@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useRef, useState } from "react";
+import { type SyntheticEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   ADDRESS,
@@ -56,34 +56,41 @@ function refusalText(code: string): string {
   return `Not saved (${code}). Nothing was changed.`;
 }
 
+/** The form field a reason is about, so only that field is marked and focused. */
+export type WalletField = keyof WalletForm | "replaceOk";
+
 /**
  * The whole PUT body from the form, or the first reason it cannot be sent. Amounts become atomic
  * strings exactly (hard rule 1); an empty amount is "no limit". The server checks everything again.
  */
-export function toRequest(
+export function checkForm(
   form: WalletForm,
   assets: readonly WalletAsset[],
-): { body: SetWalletLimit } | { error: string } {
+): { body: SetWalletLimit } | { error: string; field: WalletField } {
   const asset = assets.find((a) => tokenOf(a) === form.token);
-  if (asset === undefined) return { error: "Choose a token." };
+  if (asset === undefined) return { field: "token", error: "Choose a token." };
   const wallet = form.wallet.trim();
   if (!ADDRESS.test(wallet))
-    return { error: "The wallet must be an address: 0x and 40 hexadecimal digits." };
+    return {
+      field: "wallet",
+      error: "The wallet must be an address: 0x and 40 hexadecimal digits.",
+    };
   const amounts: (string | null)[] = [];
-  for (const [label, text] of [
-    ["per payment", form.perPayment],
-    ["per day", form.perDay],
-    ["per month", form.perMonth],
+  for (const [label, text, field] of [
+    ["per payment", form.perPayment, "perPayment"],
+    ["per day", form.perDay, "perDay"],
+    ["per month", form.perMonth, "perMonth"],
   ] as const) {
     if (text.trim() === "") {
       amounts.push(null);
       continue;
     }
     if (text.includes(","))
-      return { error: `Use a point for decimals, such as 1.5 (the limit ${label}).` };
+      return { field, error: `Use a point for decimals, such as 1.5 (the limit ${label}).` };
     const atomic = decimalToAtomic(text, asset.decimals);
     if (atomic === null)
       return {
+        field,
         error: `The limit ${label} must be an amount of ${asset.symbol} with at most ${String(asset.decimals)} decimals, or empty for no limit.`,
       };
     amounts.push(atomic);
@@ -94,16 +101,21 @@ export function toRequest(
     const bad = allowed.find((a) => !ADDRESS.test(a));
     if (bad !== undefined)
       return {
+        field: "recipientList",
         error: `This recipient is not an address: ${bad.length > 60 ? `${bad.slice(0, 60)}…` : bad}`,
       };
     const lower = allowed.map((a) => a.toLowerCase());
     if (new Set(lower).size !== lower.length)
-      return { error: "A recipient is listed twice (addresses are compared without case)." };
-    if (allowed.length > 100) return { error: "At most 100 recipients." };
+      return {
+        field: "recipientList",
+        error: "A recipient is listed twice (addresses are compared without case).",
+      };
+    if (allowed.length > 100) return { field: "recipientList", error: "At most 100 recipients." };
   }
   // Default deny: a wallet open to any amount and anyone is saved only when the person says so.
   if (amounts.every((a) => a === null) && allowed === null && form.confirmOpen !== true)
     return {
+      field: "confirmOpen",
       error:
         "This wallet would have no limit of any kind: tick “No limit of any kind” to save it that way.",
     };
@@ -122,6 +134,15 @@ export function toRequest(
 
 export type SaveOutcome =
   { kind: "saved" } | { kind: "refused"; text: string } | { kind: "unknown" };
+
+/** `checkForm` without the field: the whole PUT body, or the first reason it cannot be sent. */
+export function toRequest(
+  form: WalletForm,
+  assets: readonly WalletAsset[],
+): { body: SetWalletLimit } | { error: string } {
+  const checked = checkForm(form, assets);
+  return "error" in checked ? { error: checked.error } : checked;
+}
 
 /**
  * Set a wallet's limits (api-spec §4.14 PUT, the whole object). A save whose answer is lost is not
@@ -161,7 +182,24 @@ export function WalletEditor({
   ).length;
   const [choice, setChoice] = useState(NEW);
   const [form, setForm] = useState<WalletForm>(() => formOf(undefined, assets));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; field: WalletField } | null>(null);
+  const errorId = useId();
+  const fields = useRef<Partial<Record<WalletField, HTMLElement | null>>>({});
+  /** Marks only the field the reason is about, ties it to the reason and lets it take focus. */
+  const fault = (field: WalletField) => ({
+    ref: (el: HTMLElement | null) => {
+      fields.current[field] = el;
+    },
+    "aria-invalid": error?.field === field,
+    "aria-describedby": error?.field === field ? errorId : undefined,
+  });
+  const refuse = (text: string, field: WalletField) => {
+    setError({ text, field });
+  };
+  // Focus once the field carries aria-invalid and its reason, so it is announced with them.
+  useLayoutEffect(() => {
+    if (error !== null) fields.current[error.field]?.focus();
+  }, [error]);
   const [busy, setBusy] = useState(false);
   const [replaceOk, setReplaceOk] = useState(false);
   // The PUT is sent at most once per press, whatever the DOM lets through (hard rule 5).
@@ -179,18 +217,22 @@ export function WalletEditor({
     e.preventDefault();
     if (sending.current) return;
     onEdit();
-    const request = toRequest(form, assets);
+    const request = checkForm(form, assets);
     if ("error" in request) {
-      setError(request.error);
+      refuse(request.error, request.field);
       return;
     }
     if (choice === NEW && wallets.some((w) => keyOf(w) === keyOf(request.body))) {
-      setError("This wallet already has limits for this token: choose it above to change them.");
+      refuse(
+        "This wallet already has limits for this token: choose it above to change them.",
+        "wallet",
+      );
       return;
     }
     if (choice === NEW && more && !replaceOk) {
-      setError(
+      refuse(
         "Tick “Replace its limits if it has some” first: this wallet may be one not shown above.",
+        "replaceOk",
       );
       return;
     }
@@ -254,6 +296,7 @@ export function WalletEditor({
         <label>
           Token{" "}
           <select
+            {...fault("token")}
             value={form.token}
             disabled={fixed}
             onChange={(e) => {
@@ -271,6 +314,7 @@ export function WalletEditor({
         <label>
           Wallet address{" "}
           <input
+            {...fault("wallet")}
             value={form.wallet}
             readOnly={fixed}
             spellCheck={false}
@@ -290,6 +334,7 @@ export function WalletEditor({
           <label key={field} style={{ display: "block" }}>
             {`${label}${asset === undefined ? "" : `, in ${asset.symbol}`}`}{" "}
             <input
+              {...fault(field)}
               inputMode="decimal"
               value={form[field]}
               onChange={(e) => {
@@ -332,6 +377,7 @@ export function WalletEditor({
             <label>
               Addresses, one per line (at most 100; an empty list allows no one){" "}
               <textarea
+                {...fault("recipientList")}
                 rows={4}
                 spellCheck={false}
                 value={form.recipientList}
@@ -348,6 +394,7 @@ export function WalletEditor({
           form.recipients === "any" && (
             <label>
               <input
+                {...fault("confirmOpen")}
                 type="checkbox"
                 checked={form.confirmOpen === true}
                 onChange={(e) => {
@@ -363,6 +410,7 @@ export function WalletEditor({
             already have limits; saving replaces them.{" "}
             <label>
               <input
+                {...fault("replaceOk")}
                 type="checkbox"
                 checked={replaceOk}
                 onChange={(e) => {
@@ -380,7 +428,11 @@ export function WalletEditor({
           Saving replaces all of this wallet&apos;s limits. Another person&apos;s save made since
           you opened this form will be replaced by yours.
         </p>
-        {error !== null && <p role="alert">{error}</p>}
+        {error !== null && (
+          <p role="alert" id={errorId}>
+            {error.text}
+          </p>
+        )}
         <button type="submit">Save these limits</button>
       </fieldset>
     </form>

@@ -16,8 +16,8 @@ Rules:
   to make it pass (CLAUDE.md rule 9).
 - A feature that does not exist yet has an `it.todo` naming its ticket and ADR. C4 turns it into
   a real test when the PR that adds the feature merges. No `it.todo` may remain on 17 Dec 2026.
-- `tenant-leak.test.ts` lists a todo for every route of `apps/api/openapi.json` with a path
-  parameter that it does not sweep yet: a new route shows up there by itself.
+- `tenant-leak.test.ts` fails for every route of `apps/api/openapi.json` with a path parameter
+  that is in none of its sweep tables: a new route shows up there by itself, as a red test.
 - `propose-hung-cms-pool.test.ts` runs `POST /v1/actions` on a pool of two connections with three
   hanging CMS reads (#602, #323): a slow customer site must hold no connection of the shared pool.
 - Sources: the existing `tests/adversarial/**` (kept unchanged), the "Adversarial cases" in

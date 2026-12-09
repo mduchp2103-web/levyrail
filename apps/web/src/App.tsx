@@ -26,6 +26,7 @@ import { Onboarding } from "./Onboarding.js";
 import { createAccountApi, type AccountApi } from "./planned-account.js";
 import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
+import { CLIENT_REPORT_PATH, ClientReport } from "./ClientReport.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { createReportApi, type ReportApi } from "./report.js";
 import { type BrandingApi, createBrandingApi } from "./branding.js";
@@ -45,6 +46,7 @@ import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
+import { Loading } from "./PageState.js";
 
 const CHANNEL = "levyrail-session";
 
@@ -81,6 +83,18 @@ export function App({ client, humanCheck }: AppProps) {
   // A new try of any kind makes the sentence of a failed provider sign-in out of date.
   const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
   const path = usePath();
+
+  // WCAG 2.4.3: after a move to another page (not the first load), the focus starts at the new
+  // content instead of staying on the link that was pressed. A screen that put the focus inside
+  // its content itself (its effects run first) keeps it.
+  const main = useRef<HTMLElement>(null);
+  const shownPath = useRef(path);
+  useEffect(() => {
+    if (shownPath.current === path) return;
+    shownPath.current = path;
+    if (main.current === null || main.current.contains(document.activeElement)) return;
+    main.current.focus();
+  }, [path]);
 
   const stateNow = useRef(state);
   stateNow.current = state;
@@ -267,10 +281,18 @@ export function App({ client, humanCheck }: AppProps) {
     announce();
   }
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  // Every page outside the signed-in screens still has one landmark and one heading (axe).
+  if (state.kind === "loading")
+    return (
+      <main>
+        <h1>Levyrail</h1>
+        <Loading />
+      </main>
+    );
   if (state.kind === "unreachable")
     return (
       <main>
+        <h1>Levyrail</h1>
         <p role="alert">Could not reach Levyrail.</p>
         <button
           type="button"
@@ -285,11 +307,18 @@ export function App({ client, humanCheck }: AppProps) {
   if (state.kind === "locked")
     return (
       <main>
+        <h1>Levyrail</h1>
         <p role="alert">This account is locked. Contact support.</p>
       </main>
     );
   if (state.kind === "signed-out") {
-    if (path === "/auth/callback") return <Callback api={api} onSignedIn={signedIn} />;
+    if (path === "/auth/callback")
+      return (
+        <main>
+          <h1>Sign in to Levyrail</h1>
+          <Callback api={api} onSignedIn={signedIn} />
+        </main>
+      );
     const siteKey = String(import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "");
     const check =
       humanCheck ??
@@ -300,7 +329,8 @@ export function App({ client, humanCheck }: AppProps) {
         siteKey,
       );
     return (
-      <>
+      <main>
+        <h1>Sign in to Levyrail</h1>
         <SignIn
           api={api}
           humanCheck={check}
@@ -314,12 +344,32 @@ export function App({ client, humanCheck }: AppProps) {
           humanCheck={check}
           oauthError={oauthErrorPassed ? null : oauthError}
         />
-      </>
+      </main>
     );
   }
   const { session } = state;
+  // The client version is handed to someone who has no login: no app header, no Levyrail name.
+  if (path === CLIENT_REPORT_PATH)
+    return (
+      <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
+        <ClientReport api={screens} />
+      </main>
+    );
   return (
     <>
+      {/* WCAG 2.4.1: the first stop of the keyboard jumps past the header to the page. */}
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(e) => {
+          // A modified click (new tab, new window) stays the browser's, as with every Link.
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault(); // no "#main" in the address, which the router would not know
+          main.current?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <header>
         <Link to="/" current={false}>
           Levyrail
@@ -345,7 +395,9 @@ export function App({ client, humanCheck }: AppProps) {
         {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
       </header>
       {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-      <main key={`${session.org.id}:${session.user.id}`}>{route(path, screens, session)}</main>
+      <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
+        {route(path, screens, session)}
+      </main>
     </>
   );
 }
@@ -409,8 +461,13 @@ function route(
     }
   }
   return (
-    <p>
-      Page not found. <Link to="/">Back to approvals</Link>
-    </p>
+    <>
+      <h1>Page not found</h1>
+      <p>
+        <Link className="go" to="/">
+          Back to approvals
+        </Link>
+      </p>
+    </>
   );
 }

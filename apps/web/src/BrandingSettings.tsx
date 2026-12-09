@@ -1,4 +1,13 @@
-import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { refocus } from "./focus.js";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import {
   type BrandingApi,
@@ -8,6 +17,7 @@ import {
   type ReportBranding,
   toBranding,
 } from "./branding.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Loaded =
   | { readonly kind: "loading" | "failed" | "unavailable" }
@@ -28,6 +38,12 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
   const sending = useRef(false);
   const latest = useRef(0);
   const errorId = useId();
+  // Keyboard focus (WCAG 2.4.3): the form is disabled while a save is in flight, which drops the
+  // focus of its button. The answer takes it, which also has it read out.
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (message !== null) refocus(messageRef.current);
+  }, [message]);
 
   /** `reset` puts the stored values in the form; after a save the form keeps what was typed. */
   const read = useCallback(
@@ -118,17 +134,18 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
         The client version of this report will carry your name, not Levyrail&apos;s. Your logo will
         be shown from its own address and is never fetched by Levyrail.
       </p>
-      {loaded.kind === "loading" && <p role="status">Reading the branding…</p>}
+      {loaded.kind === "loading" && <Loading>Reading the branding…</Loading>}
       {loaded.kind === "unavailable" && <p>Branding is not available on this server yet.</p>}
       {loaded.kind === "failed" && (
-        <p role="alert">
-          Could not read the branding, so it is not shown.{" "}
-          <button type="button" onClick={() => void read(form === null)}>
-            Try again
-          </button>
+        <LoadFailed onRetry={() => void read(form === null)}>
+          Could not read the branding, so it is not shown.
+        </LoadFailed>
+      )}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
+          {message.text}
         </p>
       )}
-      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
       {stored === null && <p data-testid="stored-branding">No branding saved yet.</p>}
       {stored !== undefined && stored !== null && (
         <p data-testid="stored-branding">
