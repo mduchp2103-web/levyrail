@@ -203,6 +203,10 @@ def _failure(e: Exception, key: str | None) -> dict[str, Any]:
             out["retry_after_seconds"] = e.retry_after_seconds
         if e.errors is not None:
             out["errors"] = [{"path": f.path, "message": f.message} for f in e.errors]
+        for name in ("scope", "limit", "held"):
+            value = getattr(e, name)
+            if value is not None:
+                out[name] = value
         return out
     if isinstance(e, LevyrailNetworkError):
         return {

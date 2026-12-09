@@ -3,8 +3,9 @@
 A Model Context Protocol server over stdio that gives an MCP client four tools of the public v1
 API, through [`@levyrail/sdk`](../sdk-ts/README.md): `propose_action`, `check_budget`,
 `get_receipt` and `report_result`. The contract is [`docs/integrations/mcp-server.md`](../../docs/integrations/mcp-server.md);
-the API's is [`docs/api-spec-v1.md`](../../docs/api-spec-v1.md). Private workspace package: not
-published to npm. Tested with the MCP TypeScript SDK's own client over stdio; other MCP clients are
+the API's is [`docs/api-spec-v1.md`](../../docs/api-spec-v1.md). MIT. Published to npm as
+`@levyrail/mcp-server` (command `levyrail-mcp`) once the founder approves the first release; until
+then use it from this repository. Tested with the MCP TypeScript SDK's own client over stdio; other MCP clients are
 expected to work through the same protocol, but have not been tested here.
 
 ## Configuration
@@ -46,8 +47,10 @@ figures stay as the API states them. `propose_action` adds one line saying that 
 permission (`ALLOW`: policy allows it, nothing has been executed; `REQUIRE_APPROVAL`: a person must
 still decide; `DENY`: do not do it). A failure is an `isError` result whose JSON has `code`,
 `status`, `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the API sent them,
-`retry_after_seconds` and `errors`. When the outcome of a proposal is unknown, repeat the same call
-with the reported `idempotency_key`: the API answers with the stored action.
+`retry_after_seconds`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
+`wallet_limit_exceeded`; `held` is a decimal string of atomic units). When the outcome of a proposal
+is unknown, repeat the same call with the reported `idempotency_key`: the API answers with the
+stored action.
 
 ## What it does not do
 

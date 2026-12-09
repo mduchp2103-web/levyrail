@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -14,6 +14,7 @@ import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 import { EMPTY_DRAFT, type Draft, ResolveUnknown } from "./ResolveUnknown.js";
 import type { Resolution, ResolutionApi } from "./resolution.js";
+import { refocus } from "./focus.js";
 import { LoadFailed, Loading } from "./PageState.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
@@ -81,6 +82,22 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   // What the person has typed to settle an UNKNOWN: kept across a refusal or a lost answer.
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  // Keyboard focus (WCAG 2.4.3): a decision reloads the whole page, so the button that was pressed
+  // is gone; the notice that says what happened takes the focus, which also has it read out.
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const backToCancel = useRef(false);
+  const shown = state.kind === "ready" && notice !== null;
+  useLayoutEffect(() => {
+    if (shown) refocus(noticeRef.current);
+  }, [shown, state]);
+  // "Keep the action" goes away with its question: the button that opened it takes the focus back.
+  useLayoutEffect(() => {
+    if (!confirmingCancel && backToCancel.current) {
+      backToCancel.current = false;
+      cancelButton.current?.focus();
+    }
+  }, [confirmingCancel]);
 
   const load = useCallback(() => {
     const mine = ++latest.current;
@@ -223,7 +240,11 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
   return (
     <article>
       <h1>{receipt.type}</h1>
-      {notice !== null && <p role="status">{notice}</p>}
+      {notice !== null && (
+        <p role="status" ref={noticeRef} tabIndex={-1}>
+          {notice}
+        </p>
+      )}
       <dl>
         {describeTarget(target).map(([label, text]) => (
           <Fragment key={label}>
@@ -330,6 +351,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
         <p>
           <button
             type="button"
+            ref={cancelButton}
             onClick={() => {
               setConfirmingCancel(true);
             }}
@@ -351,6 +373,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
             type="button"
             autoFocus // the safe default takes the focus the removed button had
             onClick={() => {
+              backToCancel.current = true;
               setConfirmingCancel(false);
             }}
           >

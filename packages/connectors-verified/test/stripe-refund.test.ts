@@ -216,6 +216,14 @@ describe("what a read proves (spec §4a)", () => {
       }),
     );
 
+  it("an unreadable token time is unknown / invalid_plan, never a pass (hard rule 6, C4 on #1034)", async () => {
+    for (const issued of ["not-a-time", "", "2026-13-45T99:99:99Z"]) {
+      const r = await read(fakeStripe([REFUND]), "re_1", issued);
+      expect(r.result).toBe("unknown");
+      expect(r.evidence).toMatchObject({ verdict: "unknown", error: "invalid_plan" });
+    }
+  });
+
   it("passes for the refund the agent named: right payment, amount, currency, made after the token", async () => {
     const f = fakeStripe([REFUND]);
     const r = await read(f);
