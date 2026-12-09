@@ -112,6 +112,9 @@ describe("the dev fake keeps the policy and the branding per workspace", () => {
 describe("the dev fake checks policy and branding requests as the spec does", () => {
   const send = (path: string, body: unknown, method = "POST") =>
     createFakeClient(A).request(method, path, body);
+  // Each request is closed: only the preview takes period_days.
+  const body = (path: string, document: unknown) =>
+    path.endsWith("/preview") ? { document, period_days: 7 } : { document };
   const refused = (status: number, code: string, errors?: unknown) => ({
     problem: { status, code, ...(errors === undefined ? {} : { errors }) },
   });
@@ -141,7 +144,7 @@ describe("the dev fake checks policy and branding requests as the spec does", ()
     "a policy document %j is a 422 invalid_policy, for publish and preview",
     async (document) => {
       for (const path of ["/v1/policy/versions", "/v1/policy/preview"])
-        await expect(send(path, { document, period_days: 7 })).rejects.toMatchObject(
+        await expect(send(path, body(path, document))).rejects.toMatchObject(
           refused(422, "invalid_policy"),
         );
     },
@@ -155,7 +158,7 @@ describe("the dev fake checks policy and branding requests as the spec does", ()
     { ...DRAFT, rules: [{ id: "r", effect: "DENY", when: "cms.*" }] },
   ])("a policy document %j without a valid schema, default or when is a 422", async (document) => {
     for (const path of ["/v1/policy/versions", "/v1/policy/preview"])
-      await expect(send(path, { document, period_days: 7 })).rejects.toMatchObject(
+      await expect(send(path, body(path, document))).rejects.toMatchObject(
         refused(422, "invalid_policy"),
       );
   });
@@ -166,6 +169,16 @@ describe("the dev fake checks policy and branding requests as the spec does", ()
     ).rejects.toMatchObject(
       refused(400, "validation_failed", [{ path: "/org_id", message: "unknown field" }]),
     );
+  });
+
+  it("a publish body with an unknown field is a 400 naming it, and nothing is published", async () => {
+    const client = createFakeClient(A);
+    await expect(
+      client.request("POST", "/v1/policy/versions", { document: DRAFT, org_id: "x" }),
+    ).rejects.toMatchObject(
+      refused(400, "validation_failed", [{ path: "/org_id", message: "unknown field" }]),
+    );
+    expect((await createPolicyApi(client).getPolicy()).version).toBe(1);
   });
 
   it("a published document is stored as a copy of what the caller sent", async () => {
