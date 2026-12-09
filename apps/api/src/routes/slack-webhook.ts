@@ -1,0 +1,198 @@
+// The Slack webhook: linking and button presses (docs/debut/f2-chat-approval-spec.md §2, §4, §6).
+// `POST /internal/chat/slack` is Slack's Events API and interactivity URL, called by Slack, not by
+// a customer: it is not in the public OpenAPI document or the SDKs and carries no credential. What
+// it trusts, in order:
+//
+// 1. `X-Slack-Signature`: `v0=` + HMAC-SHA256 under the signing secret of
+//    `v0:<X-Slack-Request-Timestamp>:<raw body>`, compared in constant time, the timestamp within
+//    5 minutes either side, computed over the body as received, before anything parses it. Bad,
+//    missing or over the size bound: 401, nothing read, written or logged. Slack's
+//    `url_verification` challenge is answered only after this.
+// 2. Slack's own signed fields: the workspace (`team_id`, `team.id`) and the person (`user`); the
+//    tenant comes from the database functions, never from the body (hard rule 2).
+//
+// Linking: the person sends the code from the dashboard in the Levyrail app's direct message.
+// The event's `channel` is that direct message (`D…`, `channel_type: "im"`, the only private
+// Slack chat), so it is the destination; `redeem_chat_link_code` links `<team>:<user>` only when
+// the code's org has a live installation of that workspace. No bot token is needed and no reply
+// is sent (the person confirms the pending identity in the dashboard anyway, §2 step 4): the
+// installation's token is reachable only inside its org, which only the code names.
+//
+// A press (`block_actions`) is decided by the path every provider shares (./chat-press.ts). Its
+// answer is an ephemeral message posted once to Slack's `response_url` (hooks.slack.com only, no
+// redirect, bounded, never retried: rule 5), after the 200, so Slack has its answer within 3 s.
+// A request Slack retries (`X-Slack-Retry-Num`: it had no answer in 3 s) is acknowledged and not
+// read: the first one is done or under way, and everything it can carry is idempotent by state.
+import { redeemChatLinkCode } from "@levyrail/db";
+import {
+  parseSlackInteraction,
+  slackPayloadOf,
+  slackPressReply,
+  verifySlackSignature,
+} from "@levyrail/notify";
+import type { Context, Hono } from "hono";
+import type { Env } from "../auth.js";
+import { AuthConfigError } from "../auth/config.js";
+import type { ApiDeps } from "../deps.js";
+import { problemResponse } from "../problems.js";
+import { readBounded } from "./actions.js";
+import type { ChatRouteDeps } from "./chat.js";
+import { CHAT_CODE_ALPHABET, CHAT_CODE_LENGTH, chatCodeHmac, normalizeChatLinkCode } from "./chat-code.js"; // prettier-ignore
+import { decideChatPress } from "./chat-press.js";
+
+export const SLACK_WEBHOOK_PATH = "/internal/chat/slack";
+/** An event or a press of our message is a few KiB; anything larger is not one this route reads. */
+const MAX_BODY = 64 * 1024;
+const RESPOND_TIMEOUT_MS = 2_500;
+const TEAM_ID = /^T[A-Z0-9]{2,20}$/;
+const USER_ID = /^[UW][A-Z0-9]{2,20}$/;
+const DM_ID = /^D[A-Z0-9]{8,20}$/;
+const CODE = new RegExp(`^[${CHAT_CODE_ALPHABET}]{${String(CHAT_CODE_LENGTH)}}$`);
+
+export interface SlackWebhookDeps {
+  /** `LEVYRAIL_SLACK_SIGNING_SECRET`: the app's signing secret. */
+  readonly signingSecret: string;
+  /** Posts the answer of a press to its `response_url`. Default: one bounded `fetch`. */
+  readonly respond?: (url: string, body: unknown) => Promise<void>;
+}
+
+/**
+ * `LEVYRAIL_SLACK_SIGNING_SECRET` (spec §6): absent → the route is not registered. Slack's value is
+ * 32 hex characters; 32 to 256 letters and digits are accepted. Never the value of another secret,
+ * and it needs `LEVYRAIL_CHAT_CODE_KEY`, as Telegram's. The message names the variable only.
+ */
+export function slackSigningSecretOf(
+  env: Readonly<Record<string, string | undefined>>,
+  others: readonly string[],
+): string | null {
+  const raw = env.LEVYRAIL_SLACK_SIGNING_SECRET;
+  if (raw === undefined) return null;
+  if (!/^[A-Za-z0-9]{32,256}$/.test(raw))
+    throw new AuthConfigError("LEVYRAIL_SLACK_SIGNING_SECRET must be 32 to 256 letters and digits");
+  if (others.includes(raw))
+    throw new AuthConfigError("LEVYRAIL_SLACK_SIGNING_SECRET must differ from the other keys");
+  if (env.LEVYRAIL_CHAT_CODE_KEY === undefined)
+    throw new AuthConfigError("LEVYRAIL_SLACK_SIGNING_SECRET needs LEVYRAIL_CHAT_CODE_KEY");
+  return raw;
+}
+
+const obj = (v: unknown): Record<string, unknown> | undefined =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+
+/**
+ * A code a person sent in the app's direct message: the workspace, the person, the conversation
+ * and the code as spelled. `null`: not that (a channel, a group, a bot, an edit, a person homed in
+ * another workspace, a text that is not a code), and the route writes nothing.
+ */
+export function parseSlackLinkMessage(
+  body: unknown,
+): { teamId: string; userId: string; channel: string; code: string } | null {
+  const b = obj(body);
+  const e = obj(b?.["event"]);
+  if (b?.["type"] !== "event_callback" || e === undefined) return null;
+  const teamId = b["team_id"];
+  const { user: userId, channel, text } = e;
+  if (typeof teamId !== "string" || !TEAM_ID.test(teamId)) return null;
+  if (e["type"] !== "message" || e["channel_type"] !== "im") return null;
+  if (e["subtype"] !== undefined || e["bot_id"] !== undefined) return null;
+  if (typeof userId !== "string" || !USER_ID.test(userId)) return null;
+  if (typeof channel !== "string" || !DM_ID.test(channel)) return null;
+  // The person's home workspace, when Slack sends it, is this one (as `slackWhoOf` for a press).
+  for (const home of [e["team"], e["user_team"]])
+    if (home !== undefined && home !== teamId) return null;
+  if (typeof text !== "string" || text.length > 64) return null;
+  const code = normalizeChatLinkCode(text.trim());
+  return CODE.test(code) ? { teamId, userId, channel, code } : null;
+}
+
+const respondOnce = async (url: string, body: unknown): Promise<void> => {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    redirect: "error",
+    signal: AbortSignal.timeout(RESPOND_TIMEOUT_MS),
+  });
+  await r.body?.cancel();
+  if (!r.ok) throw new Error(`response_url answered ${String(r.status)}`);
+};
+
+export function registerSlackWebhook(
+  app: Hono<Env>,
+  deps: ApiDeps,
+  chat: ChatRouteDeps,
+  slack: SlackWebhookDeps,
+): void {
+  const nothing = (c: Context<Env>) => c.body(null, 200);
+  const respond = slack.respond ?? respondOnce;
+
+  app.post(SLACK_WEBHOOK_PATH, async (c) => {
+    const raw = await readBounded(c.req.raw, MAX_BODY);
+    const now = (deps.now ?? (() => new Date()))();
+    if (
+      raw === null ||
+      !verifySlackSignature({
+        signingSecret: slack.signingSecret,
+        timestamp: c.req.header("X-Slack-Request-Timestamp"),
+        signature: c.req.header("X-Slack-Signature"),
+        rawBody: raw,
+        nowSeconds: Math.floor(now.getTime() / 1000),
+      })
+    )
+      return problemResponse(c, "unauthorized");
+    if (c.req.header("X-Slack-Retry-Num") !== undefined) return nothing(c);
+    try {
+      return await handle(c, raw);
+    } catch (cause) {
+      // Only the database's error code: its message may quote a value of the request.
+      const code = (cause as { code?: unknown } | null)?.code;
+      deps.logger?.error("slack webhook: database error", typeof code === "string" ? code : undefined); // prettier-ignore
+      return nothing(c);
+    }
+  });
+
+  const handle = async (c: Context<Env>, raw: string): Promise<Response> => {
+    if (slackPayloadOf(raw) !== undefined) {
+      const press = parseSlackInteraction(raw);
+      if (press === null) return nothing(c);
+      const result = await decideChatPress(deps, {
+        provider: "slack",
+        externalId: `${press.teamId}:${press.userId}`,
+        promptId: press.promptId,
+        decision: press.decision,
+      });
+      if (press.responseUrl !== null)
+        void respond(press.responseUrl, slackPressReply(result)).catch(() => {
+          deps.logger?.error("slack webhook: the answer to a press was not posted");
+        });
+      return nothing(c);
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return nothing(c);
+    }
+    const b = obj(body);
+    if (b?.["type"] === "url_verification") {
+      const challenge = b["challenge"];
+      return typeof challenge === "string" && challenge.length <= 200
+        ? c.json({ challenge })
+        : nothing(c);
+    }
+    const link = parseSlackLinkMessage(body);
+    if (link === null) return nothing(c);
+    // The outcome is not sent back (no token, see above); past the guessing limits nothing is
+    // counted either (§2 step 3).
+    await redeemChatLinkCode(deps.db, {
+      provider: "slack",
+      externalId: `${link.teamId}:${link.userId}`,
+      destination: link.channel,
+      destinationLabel: `Slack ${link.userId}`,
+      codeHmac: chatCodeHmac(chat.codeKey, link.code),
+    });
+    return nothing(c);
+  };
+}
