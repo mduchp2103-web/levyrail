@@ -5,6 +5,7 @@
  */
 import type { AnomalyAlert } from "../anomaly.js";
 import type { ApiKey } from "../planned-account.js";
+import type { FakePolicyOrg } from "./fake-policy.js";
 import type { FakeScreensOrg } from "./fake-screens.js";
 
 export const ORG = "00000000-0000-4000-8000-00000000000a";
@@ -178,5 +179,62 @@ export const SAMPLE_SCREENS: readonly FakeScreensOrg[] = [
         updated_at: "2026-12-06T08:30:00Z",
       },
     ],
+  },
+];
+
+/** Workspace A keeps the policy the fake always had; B has its own version, rules and branding. */
+export const SAMPLE_POLICY: readonly FakePolicyOrg[] = [
+  {
+    orgId: ORG,
+    policy: {
+      version: 1,
+      document_hash: "0".repeat(64),
+      created_at: "2026-12-01T10:00:00.000Z",
+      document: {
+        schema: "levyrail.policy.v1",
+        default: "REQUIRE_APPROVAL",
+        rules: [{ id: "no-payments", effect: "DENY", when: { action_type: ["payment.*"] } }],
+      },
+    },
+    branding: null,
+    replayed: {
+      action_id: "00000000-0000-4000-8000-0000000000a1",
+      type: "payment.send",
+      created_at: "2026-12-08T09:00:00.000Z",
+      decision_then: "REQUIRE_APPROVAL",
+    },
+  },
+  {
+    orgId: ORG_B,
+    policy: {
+      version: 4,
+      document_hash: "b".repeat(64),
+      created_at: "2026-12-05T14:30:00.000Z",
+      document: {
+        schema: "levyrail.policy.v1",
+        default: "DENY",
+        rules: [
+          { id: "newsletter-drafts", effect: "ALLOW", when: { action_type: ["cms.create_draft"] } },
+          {
+            id: "publish-needs-a-person",
+            effect: "REQUIRE_APPROVAL",
+            when: { action_type: ["cms.publish_post"] },
+          },
+        ],
+      },
+    },
+    branding: {
+      display_name: "Second Sample Agency",
+      logo_url: null,
+      accent_color: "#0b6e4f",
+      footer_text: "Prepared by the second sample workspace.",
+      updated_at: "2026-12-06T09:00:00.000Z",
+    },
+    replayed: {
+      action_id: id(0xb4001),
+      type: "cms.create_draft",
+      created_at: "2026-12-07T16:20:00.000Z",
+      decision_then: "ALLOW",
+    },
   },
 ];
