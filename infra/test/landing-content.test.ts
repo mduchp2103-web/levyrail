@@ -28,6 +28,7 @@ const useCases = [
   "verify-ai-agent-actions",
   "ai-agents-wordpress",
   "ai-agent-spending-limits",
+  "ai-agent-kill-switch",
 ];
 const content = [...useCases, "levyrail-vs-approval-tools", "how-it-works"];
 
@@ -220,4 +221,16 @@ describe("landing content pages", () => {
         expect(flat(text(main(html))), q.name).toContain(flat(q.acceptedAnswer.text));
     },
   );
+
+  it("the kill switch page says what the switch does and does not, per spec §4.6 and F4", () => {
+    const t = text(main(read("ai-agent-kill-switch.html")));
+    expect(t).toContain("new proposals and execution tokens are refused");
+    expect(t).toContain("Tokens already issued are revoked");
+    expect(t).toContain("Results are still accepted");
+    expect(t).toContain("Levyrail never switches anything back on by itself.");
+    expect(t).toMatch(
+      /An agent that holds other credentials and acts without asking is outside it\./,
+    );
+    expect(t).not.toMatch(/\d+\s?%|percent/i);
+  });
 });
