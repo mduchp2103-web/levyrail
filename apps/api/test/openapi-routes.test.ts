@@ -1,8 +1,10 @@
 // docs/lev-002/api-spec.md §5: the OpenAPI document and the registered routes agree.
 import { API_KEY_SCOPES } from "@levyrail/db";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { buildOpenApi } from "../src/index.js";
-import { call, setupActions } from "./actions-harness.js";
+import { FakeEmailSender } from "../src/auth/email-sender.js";
+import { fakeHumanCheck } from "../src/auth/human-check.js";
+import { buildOpenApi, createApp } from "../src/index.js";
+import { PEPPER, call, setupActions } from "./actions-harness.js";
 
 let t: Awaited<ReturnType<typeof setupActions>>;
 beforeEach(async () => {
@@ -18,10 +20,29 @@ type Paths = Record<
 >;
 const paths = () => (buildOpenApi() as { paths: Paths }).paths;
 
+// The sign-in and key routes exist only when their dependencies are wired (ADR-005a; docs/api-spec-v1.md
+// §0), and the app of `setupActions` wires none. This app wires them, so a documented path that is
+// not planned is a route for them as well (magic link, session, API keys).
+const wiredApp = () =>
+  createApp({
+    db: t.db,
+    apiKey: { pepper: PEPPER },
+    session: { sessionSecret: "s".repeat(40) },
+    auth: {
+      authDb: t.db,
+      limitDb: t.db,
+      humanCheck: fakeHumanCheck(),
+      emailSender: new FakeEmailSender(),
+      ipHashKey: "k".repeat(32),
+      appOrigin: "https://app.example.com",
+      verify: { signupsPerIpDay: 5, freeBudgetMicros: 5_000_000n },
+    },
+  });
+
 it("every /v1 route is documented and every documented /v1 path that is not planned is a route", () => {
   const routes = new Set(
-    t.app.routes
-      .filter((r) => r.method !== "ALL" && r.path.startsWith("/v1/"))
+    wiredApp()
+      .routes.filter((r) => r.method !== "ALL" && r.path.startsWith("/v1/"))
       .map((r) => `${r.method} ${r.path.replace(/:([a-z_]+)/g, "{$1}")}`),
   );
   const operations = Object.entries(paths())
