@@ -38,6 +38,18 @@ a {
 a:hover {
   color: var(--accent);
 }
+/* A link that stands on its own (way back, way on, a row's name) and the toggle of a <details>:
+   a 44px touch target, like the buttons. A link inside a sentence keeps the line's height. */
+a.go {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+summary {
+  min-height: 44px;
+  padding-block: 10px; /* stays a list item, so the disclosure triangle stays */
+  cursor: pointer;
+}
 :focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;

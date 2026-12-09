@@ -107,8 +107,10 @@ export function ClientReport({
   const controls = (
     <div className="screen-only">
       <p>
-        <Link to={REPORT_PATH}>Back to the report</Link> · Print this page, or save it as a PDF from
-        the browser&apos;s print dialog.
+        <Link className="go" to={REPORT_PATH}>
+          Back to the report
+        </Link>{" "}
+        · Print this page, or save it as a PDF from the browser&apos;s print dialog.
       </p>
       <label>
         Month (UTC){" "}

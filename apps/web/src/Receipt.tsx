@@ -100,7 +100,9 @@ export function ReceiptPage({
     return (
       <p role="alert">
         Not found. The receipt does not exist or is not visible to you.{" "}
-        <Link to="/">Back to approvals</Link>
+        <Link className="go" to="/">
+          Back to approvals
+        </Link>
       </p>
     );
   if (state.kind === "failed")
@@ -221,7 +223,9 @@ export function ReceiptPage({
         </ol>
       </section>
       <p>
-        <Link to={`/actions/${encodeURIComponent(receipt.action_id)}`}>Back to the action</Link>
+        <Link className="go" to={`/actions/${encodeURIComponent(receipt.action_id)}`}>
+          Back to the action
+        </Link>
       </p>
     </article>
   );
