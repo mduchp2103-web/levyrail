@@ -6,9 +6,9 @@ import { Link } from "../src/router";
 
 const SRC = join(import.meta.dirname, "..", "src");
 const css = readFileSync(join(SRC, "styles.css"), "utf8").replace(/\/\*[^]*?\*\//g, "");
-const screens = (readdirSync(SRC, { recursive: true }) as string[])
+const files = (readdirSync(SRC, { recursive: true }) as string[])
   .filter((f) => f.endsWith(".tsx"))
-  .map((f) => readFileSync(join(SRC, f), "utf8"));
+  .map((f) => [f, readFileSync(join(SRC, f), "utf8")] as const);
 
 /** The declarations of the rule whose whole selector is `selector`. */
 function rule(selector: string): string {
@@ -37,13 +37,31 @@ describe("touch targets on a phone", () => {
     expect(screen.getByRole("link", { name: "Inline" }).hasAttribute("class")).toBe(false);
   });
 
-  it('every "Back to …" link and every link that names a row is a standalone target', () => {
-    const links = screens.flatMap((s) => [...s.matchAll(/<Link\b[^>]*>\s*([^<]*)/g)]);
-    const loose = links
-      .filter((m) => /^Back to\b/.test((m[1] ?? "").trim()) || /\{(a|r)\.type\}/.test(m[1] ?? ""))
-      .filter((m) => !m[0].includes('className="go"'))
-      .map((m) => m[0]);
-    expect(links.length).toBeGreaterThan(10);
+  it("every link is a standalone target unless it sits in a sentence or the header", () => {
+    // A link sits in a sentence when text comes before it on its line ("New here? <Link…")
+    // The header's links are 44px through `header nav a`.
+    const loose = files.flatMap(([file, source]) => {
+      const header = /<header>[^]*?<\/header>/.exec(source);
+      return (
+        [...source.matchAll(/^(.*?)<Link\b[^>]*>/gm)]
+          .filter((m) => !m[0].includes('className="go"'))
+          .filter((m) => (m[1] ?? "").trim() === "")
+          // …or the sentence goes on from the line before (prettier's `on{" "}` line break).
+          .filter((m) => !/\{" "\}\s*$/.test(source.slice(0, m.index)))
+          .filter(
+            (m) =>
+              header === null ||
+              m.index < header.index ||
+              m.index > header.index + header[0].length,
+          )
+          .map((m) => `${file}: ${m[0].trim()}`)
+      );
+    });
     expect(loose).toEqual([]);
+  });
+
+  it("the rule above catches a standalone link without the class", () => {
+    const m = /^(.*?)<Link\b[^>]*>/m.exec('      <p>\n        <Link to="/x">Receipt</Link>');
+    expect((m?.[1] ?? "x").trim()).toBe("");
   });
 });
