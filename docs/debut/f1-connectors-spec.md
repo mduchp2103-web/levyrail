@@ -302,6 +302,51 @@ provider; for Notion it is the only check, D2).
    capture or `connector_accounts` row; after `DELETE` the ciphertext row is gone and a new `POST`
    succeeds; a Shopify host that is not `*.myshopify.com` makes no request.
 
+### 5c. Amendment for F1c: Shopify content scopes (D-c1)
+
+Status: **agreed** by C1 on 9/12 (#1043 7553705189), option (a) of point 3. The founder decided
+D-c1 yes on 9/12 (#278 7548160521, F1c `f1c-notion-shopify-content-spec.md` §5).
+
+1. **What a Shopify key may hold.** §5b point 2 requires `read_orders`. From this amendment a
+   Shopify token is accepted when `access_scopes.json` lists **at least one** of `read_orders`,
+   `read_products` and `read_content` and **no other handle** (F1c §5: "any subset … refused
+   otherwise"); a handle containing `write_` stays `can_write`. A token with none of the three, or
+   with any other handle (`read_customers`, `read_all_orders`, …), is `422 credential_refused`.
+   Accounts already connected keep working: the rule runs at connect only. §4's sentence "a Shopify
+   custom-app token with only `read_orders`" reads "with only read scopes among `read_orders`,
+   `read_products` and `read_content`".
+2. **What each scope serves.** `read_orders`: `shopify.refund_order` (F1). `read_products`:
+   `shopify.publish_product` (F1c). `read_content`: `shopify.publish_article` (F1c). A type whose
+   scope the account lacks is never a pass: its read ends `unknown` / `scope_missing` (the code is
+   in the receipt contract since #1034).
+3. **Where the port learns the scopes (C1 chooses).**
+   - (a) **Stored at connect.** The check of §5b point 2 already reads `access_scopes.json`; the
+     route stores the granted read handles on the account (a migration: one column on
+     `connector_accounts`, C1). The port answers `scope_missing` with no network call, and the
+     dashboard can show beside each type whether the account covers it (F1c §5).
+   - (b) **Read at verification.** The port reads `access_scopes.json` before the content read:
+     no migration, one more `GET` per verification, always current.
+   - Chosen: (a) (C1, 9/12). A scope removed later in Shopify then shows as the provider's `403`, which is
+     `read_failed` (`unknown`), never a pass, so (a) stays safe without re-reading.
+   - **Accounts stored before (a)** (C4 on #1043): the migration backfills each existing Shopify
+     row with `{read_orders}`, which §5b guaranteed at connect, and nothing more. A NULL or empty
+     value means **no scope**: `scope_missing` (`unknown`), never an implied grant. The column holds
+     only the three known handles, filtered at connect; it never stores any other handle, `write_*`
+     included.
+4. **Code that changes.** `checkPastedKey` (`packages/connectors-verified/src/key-check.ts`, C3):
+   the scope rule of point 1, and it returns the granted read handles for (a). Owners (C1 on
+   #1043): C3 writes `checkPastedKey` and passes its handles from the two connect routes
+   (`apps/api/src/routes/connectors.ts`, with C1's OK, and `connect-oauth.ts`); C1 writes the
+   migration, `connect_connector_account` / `oauth_complete_connect`, the `@levyrail/db` wrappers
+   and the worker port. `shopify.publish_product` and `shopify.publish_article` also join
+   `PER_CUSTOMER_HOST` (#1046).
+5. **Tests first.** `checkPastedKey`: each of the three scopes alone is `ok`; none of them is
+   `refused`; any `write_` handle is `can_write` whatever else is listed; an unknown read scope
+   alone is `refused`, and so is one of the three plus another read handle (`read_customers`). Port: a content type without its scope is `unknown` / `scope_missing` with
+   no request to the content endpoint; two tenants, each sees only its own account's scopes; an
+   account connected before the migration gives `unknown` / `scope_missing` for
+   `shopify.publish_product` while its refund still reads.
+
 ## 6. What the receipt says
 
 `evidence_level` is `verified` only after a stored read that `passed`. Every other end is

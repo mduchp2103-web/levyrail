@@ -33,6 +33,7 @@ import { registerTelegramWebhook } from "./routes/telegram-webhook.js";
 import { registerEmailCheckRoutes } from "./routes/email-checks.js";
 import { registerNotificationSettingsRoutes } from "./routes/notification-settings.js";
 import { registerPolicyPreviewRoutes } from "./routes/policy-preview.js";
+import { registerReportBrandingRoutes } from "./routes/report-branding.js";
 import { registerReportRoutes } from "./routes/report.js";
 import { registerApiKeyRoutes } from "./auth/api-keys.js";
 
@@ -185,6 +186,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerNotificationSettingsRoutes(app, deps);
   registerPolicyPreviewRoutes(app, deps);
   registerReportRoutes(app, deps);
+  if (deps.branding !== undefined) registerReportBrandingRoutes(app, deps, deps.branding);
   // E-mail checks send mail: they exist only with a sender and the dashboard origin (§4.15).
   if (deps.emailChecks !== undefined) registerEmailCheckRoutes(app, deps, deps.emailChecks);
   // Self-service API keys are session only (ADR-005 §2.9): they exist with the session routes.
