@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActionDetail } from "./ActionDetail.js";
 import { ActionQueue } from "./ActionQueue.js";
+import { type AnomalyApi, createAnomalyApi } from "./anomaly.js";
 import { ApiProblem, createApiClient, type ApiClient } from "./api.js";
 import { Callback, isSignedIn, type SignedIn } from "./Callback.js";
 import { createSessionGuard, type Outcome } from "./session-guard.js";
@@ -124,6 +125,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createChatApi(api),
       ...createReportApi(api),
       ...createWalletsApi(api),
+      ...createAnomalyApi(api),
     }),
     [api, planned],
   );
@@ -361,7 +363,8 @@ function route(
     NotificationsApi &
     ChatApi &
     ReportApi &
-    WalletsApi,
+    WalletsApi &
+    AnomalyApi,
   session: SignedIn,
 ): ReactNode {
   if (path === "/install")
@@ -375,7 +378,7 @@ function route(
     return <Onboarding api={api} userId={session.user.id} workspace={session.org.name} />;
   if (path === "/") return <ActionQueue api={api} />;
   if (path === "/keys") return <ApiKeys api={api} />;
-  if (path === "/usage") return <UsageAndSwitch api={api} />;
+  if (path === "/usage") return <UsageAndSwitch api={api} alerts={api} />;
   if (path === "/budget") return <Budget api={api} />;
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
