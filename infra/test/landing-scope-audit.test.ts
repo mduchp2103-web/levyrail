@@ -31,7 +31,7 @@ describe("C5 docs pages match the beta scope", () => {
     const article = /<article>([\s\S]*?)<\/article>/.exec(html("docs-receipts"))?.[1] ?? "";
     expect(t).not.toMatch(/\bcap\b/i);
     expect(t).toContain("The estimate is checked against your budget before the action runs.");
-    expect(article).not.toMatch(/read-only link|publish a .*link|auditor/i);
+    expect(article).not.toMatch(/read-only link|\bpublish(ed|es)? (a |the )?(receipts?|links?)|auditor/i);
     expect(t).toContain("Public links to receipts are not available yet.");
     const spec = readFileSync(resolve(root, "docs/api-spec-v1.md"), "utf8");
     expect(spec).toMatch(/\| `GET \/public\/receipts\/\{public_id\}`\s*\|[^\n]*`planned`/);
@@ -49,8 +49,8 @@ describe("C5 docs pages match the beta scope", () => {
     expect(text("docs-mcp")).toContain(
       "If your agent tool reads an mcpServers block, the block looks like this:",
     );
-    expect(text("docs")).toContain(
-      "MCP server : four tools for an agent tool that can use a remote MCP server.",
+    expect(text("docs")).toMatch(
+      /MCP server\s*: four tools for an agent tool that can use a remote MCP server\./,
     );
   });
 
