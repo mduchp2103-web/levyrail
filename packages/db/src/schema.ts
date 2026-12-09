@@ -3123,6 +3123,10 @@ export const CONNECTOR_PROVIDERS = [
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
+/** The Shopify read handles an account may hold (F1 §5c point 1). */
+export const SHOPIFY_READ_SCOPES = ["read_orders", "read_products", "read_content"] as const;
+export type ShopifyReadScope = (typeof SHOPIFY_READ_SCOPES)[number];
+
 /**
  * A customer's read-only account at a provider (spec §5). Written only by
  * `connect_connector_account()` and `revoke_connector_account()` as a user of exactly the org.
@@ -3147,6 +3151,11 @@ export const connectorAccounts = pgTable(
     createdAt: createdAt(),
     revokedAt: tstz("revoked_at"),
     revokedByUserId: uuid("revoked_by_user_id").references(() => users.id),
+    /**
+     * Shopify only (F1 §5c): the read handles granted at connect, of `SHOPIFY_READ_SCOPES`. Null
+     * or empty means no scope. Null for every other provider.
+     */
+    readScopes: text("read_scopes").array(),
   },
   (t) => [
     uniqueIndex("connector_accounts_live_unique")
@@ -3165,6 +3174,10 @@ export const connectorAccounts = pgTable(
         ELSE ${t.host} IS NULL END`,
     ),
     check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
+    check(
+      "connector_accounts_read_scopes",
+      sql`${t.readScopes} IS NULL OR (${t.provider} = 'shopify' AND ${t.readScopes} <@ ARRAY['read_orders', 'read_products', 'read_content']::text[] AND cardinality(${t.readScopes}) <= 3)`,
+    ),
     check(
       "connector_accounts_revoked",
       sql`(${t.revokedAt} IS NULL) = (${t.revokedByUserId} IS NULL)`,
