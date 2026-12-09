@@ -20,7 +20,9 @@ const isAdapter = (v: unknown): v is AdapterLike =>
   "types" in v &&
   "capabilities" in v &&
   typeof (v as AdapterLike).capabilities === "object";
-const adapters = Object.values(connectors).filter(isAdapter);
+const adapters: AdapterLike[] = Object.values(connectors as Record<string, unknown>).filter(
+  isAdapter,
+);
 const typesOf = (a: AdapterLike): string[] => ("domain" in a.types ? [] : a.types.map(String));
 
 describe("every adapter that reads back is in the receipt's map", () => {
