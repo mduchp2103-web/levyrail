@@ -168,12 +168,10 @@ export interface WebflowReadRequest {
   readonly params: WebflowItemReadParams;
   readonly action_id: string;
 }
+// `WebflowReadRequest` joins this union and `ConnectorPort` in the PR where C1 wires the worker's
+// port for it (issue #953): until then the worker's exhaustive switch would not compile.
 export type ConnectorReadRequest =
-  | StripeReadRequest
-  | ShopifyReadRequest
-  | NotionReadRequest
-  | SlackReadRequest
-  | WebflowReadRequest;
+  StripeReadRequest | ShopifyReadRequest | NotionReadRequest | SlackReadRequest;
 
 export type ConnectorRead<O = StripeRefundObject> =
   | {
@@ -201,7 +199,6 @@ export interface ConnectorPort {
   (req: ShopifyReadRequest): Promise<ConnectorRead<ShopifyRefundObject>>;
   (req: NotionReadRequest): Promise<ConnectorRead<NotionPageObject>>;
   (req: SlackReadRequest): Promise<ConnectorRead<SlackMessageObject>>;
-  (req: WebflowReadRequest): Promise<ConnectorRead<WebflowItemObject>>;
 }
 
 /** What a check stores and returns, in the shape of `http_check` (the verifier treats both alike). */
