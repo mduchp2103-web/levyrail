@@ -770,6 +770,8 @@ export const ActionReceiptV1 = z
     workflow_id: Uuid.nullable(),
     type: ActionTypeName,
     execution_mode: z.enum(EXECUTION_MODES),
+    /** Proposed with a sandbox key (ADR-014 §2.6): always present, `false` for every other action. */
+    sandbox: z.boolean(),
     evidence_level: z.enum(EVIDENCE_LEVELS).nullable(),
     target: Target,
     snapshot: z
