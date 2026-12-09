@@ -18,6 +18,44 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "AboutPage",
+            "@id": "https://levyrail.com/about",
+            "url": "https://levyrail.com/about",
+            "name": "About · Levyrail",
+            "inLanguage": "en",
+            "about": { "@id": "https://levyrail.com/#org" },
+            "mainEntity": { "@id": "https://levyrail.com/about#founder" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://levyrail.com/#org",
+            "name": "Levyrail",
+            "url": "https://levyrail.com/",
+            "logo": "https://levyrail.com/logo.svg",
+            "email": "dev@levyrail.com",
+            "founder": { "@id": "https://levyrail.com/about#founder" }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://levyrail.com/about#founder",
+            "name": "Duc Do",
+            "alternateName": "Đỗ Minh Đức",
+            "jobTitle": "Founder",
+            "worksFor": { "@id": "https://levyrail.com/#org" },
+            "address": {
+              "@type": "PostalAddress",
+              "addressLocality": "Warsaw",
+              "addressCountry": "PL"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
