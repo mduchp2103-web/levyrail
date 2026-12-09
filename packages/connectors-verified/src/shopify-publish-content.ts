@@ -159,6 +159,7 @@ const evidence = (
   provider: "shopify",
   verdict,
   // The publication time never moves on an edit: one publication verifies one action (F1c §4.6).
+  // Every pass and mismatch has it: the judge ends unpublished objects `unknown` before judging.
   object_id: o === null || o.published_at === null ? null : `${o.id}@${o.published_at}`,
   object_status:
     o === null ? null : (o.status ?? (o.published_at === null ? "hidden" : "published")),
@@ -168,6 +169,7 @@ const evidence = (
   error: extra.error ?? null,
 });
 
+const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived"];
 const second = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
 const isKind = (k: unknown): boolean => k === "product" || k === "article";
 
@@ -195,7 +197,7 @@ const wellFormed = (o: ShopifyContentObject, kind: Kind): boolean =>
   typeof o.title === "string" &&
   (o.published_at === null || time(o.published_at)) &&
   (kind === "product"
-    ? typeof o.status === "string" && o.blog_id === null
+    ? typeof o.status === "string" && PRODUCT_STATUS.includes(o.status) && o.blog_id === null
     : o.status === null && typeof o.blog_id === "string" && DIGITS.test(o.blog_id));
 
 /**
@@ -228,12 +230,14 @@ export function judgeShopifyContent(
     evidence: evidence("mismatch", o, { failed }),
   });
   if (p.kind === "article" && o.blog_id !== p.blog_id) return mismatch("wrong_parent");
-  if (o.title !== p.title) return mismatch("text");
-  if (p.kind === "product" && o.status !== "active") return mismatch("status");
+  // Not live (a draft, or never published): nothing to judge yet, and no stable key (F1c §4.5).
   if (o.published_at === null) return unknown("not_published", o);
+  // The strongest verdict first: an object live before the token is not this action's write.
   const published = second(o.published_at);
   const token = second(read.context.token_issued_at);
   if (published < token) return mismatch("object_older_than_token");
   if (published === token) return unknown("same_second_as_token", o);
+  if (o.title !== p.title) return mismatch("title");
+  if (p.kind === "product" && o.status !== "active") return mismatch("status");
   return { result: "pass", evidence: evidence("pass", o) };
 }

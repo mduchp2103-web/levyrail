@@ -238,7 +238,14 @@ describe("verification", () => {
     const read = {
       result: "ok",
       context: { token_issued_at: T0, reported_object_id: null },
-      objects: [{ ...LIVE_ARTICLE, blog_id: "999" }].map(({ shop: _s, kind: _k, ...o }) => o),
+      objects: [{ ...LIVE_ARTICLE, blog_id: "999" }].map((i) => ({
+        id: i.id,
+        handle: i.handle,
+        title: i.title,
+        status: i.status,
+        blog_id: i.blog_id,
+        published_at: i.published_at,
+      })),
       truncated: false,
     } as const;
     expect(judgeShopifyContent(params, read).evidence).toMatchObject({ failed: "wrong_parent" });

@@ -249,8 +249,7 @@ export function judgeNotionCreatedPage(
   if (o.parent.kind !== p.parent.kind || canonicalId(o.parent.id) !== p.parent.id)
     return mismatch("wrong_parent");
   if (o.archived || o.in_trash) return mismatch("status");
-  // The title is a property of Notion's (its type is `title`): a wrong one fails as one.
-  if (o.title !== p.title) return mismatch("properties");
+  if (o.title !== p.title) return mismatch("title");
   for (const [name, want] of names) {
     const got = Object.hasOwn(o.properties, name) ? o.properties[name] : undefined;
     if (got === undefined || got.kind !== want.kind || got.value !== want.value)

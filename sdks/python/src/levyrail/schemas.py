@@ -571,9 +571,9 @@ class _ActionReceiptV1VerificationResultsOption3EvidenceRequired(TypedDict):
     last_edited_time: str | None
     posted_at: str | None
     properties_checked: str | None
-    failed: Literal["wrong_parent", "status", "currency", "amount", "object_older_than_token", "object_reused", "text", "properties", "unrecognised"] | None
+    failed: Literal["wrong_parent", "status", "currency", "amount", "object_older_than_token", "object_reused", "text", "properties", "title", "unrecognised"] | None
     matched_by: Literal["reported", "search"] | None
-    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "item_not_found", "not_published", "malformed", "unrecognised"] | None
+    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "item_not_found", "not_published", "malformed", "reported_missing", "unrecognised"] | None
 
 class _ActionReceiptV1VerificationResultsOption3EvidenceOptional(TypedDict, total=False):
     submitted_at: str | None
