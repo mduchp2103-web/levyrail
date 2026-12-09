@@ -302,6 +302,39 @@ provider; for Notion it is the only check, D2).
    capture or `connector_accounts` row; after `DELETE` the ciphertext row is gone and a new `POST`
    succeeds; a Shopify host that is not `*.myshopify.com` makes no request.
 
+### 5c. Amendment for F1c: Shopify content scopes (D-c1)
+
+Status: **proposed, for C1's agreement** (hard rule 8). The founder decided D-c1 yes on 9/12
+(#278 7548160521, F1c `f1c-notion-shopify-content-spec.md` §5). No code before C1 agrees.
+
+1. **What a Shopify key may hold.** §5b point 2 requires `read_orders`. From this amendment a
+   Shopify token is accepted when `access_scopes.json` lists **at least one** of `read_orders`,
+   `read_products` and `read_content`, and still **no** scope whose handle contains `write_`. A
+   token with none of the three is `422 credential_refused`, as today. §4's sentence "a Shopify
+   custom-app token with only `read_orders`" reads "with only read scopes among `read_orders`,
+   `read_products` and `read_content`".
+2. **What each scope serves.** `read_orders`: `shopify.refund_order` (F1). `read_products`:
+   `shopify.publish_product` (F1c). `read_content`: `shopify.publish_article` (F1c). A type whose
+   scope the account lacks is never a pass: its read ends `unknown` / `scope_missing` (the code is
+   in the receipt contract since #1034).
+3. **Where the port learns the scopes (C1 chooses).**
+   - (a) **Stored at connect.** The check of §5b point 2 already reads `access_scopes.json`; the
+     route stores the granted read handles on the account (a migration: one column on
+     `connector_accounts`, C1). The port answers `scope_missing` with no network call, and the
+     dashboard can show beside each type whether the account covers it (F1c §5).
+   - (b) **Read at verification.** The port reads `access_scopes.json` before the content read:
+     no migration, one more `GET` per verification, always current.
+   - Proposed: (a). A scope removed later in Shopify then shows as the provider's `403`, which is
+     `read_failed` (`unknown`), never a pass, so (a) stays safe without re-reading.
+4. **Code that changes.** `checkPastedKey` (`packages/connectors-verified/src/key-check.ts`, C3):
+   the scope rule of point 1, and it returns the granted read handles for (a). The route
+   (`apps/api/src/routes/connectors.ts`) and the port (`apps/worker`) are C1's, or C3's if C1
+   hands them over.
+5. **Tests first.** `checkPastedKey`: each of the three scopes alone is `ok`; none of them is
+   `refused`; any `write_` handle is `can_write` whatever else is listed; an unknown read scope
+   alone is `refused`. Port: a content type without its scope is `unknown` / `scope_missing` with
+   no request to the content endpoint; two tenants, each sees only its own account's scopes.
+
 ## 6. What the receipt says
 
 `evidence_level` is `verified` only after a stored read that `passed`. Every other end is
