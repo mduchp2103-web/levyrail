@@ -30,11 +30,13 @@ const when = (iso: string) => (minute(iso) === iso ? iso : `${minute(iso)} UTC`)
 
 /** Who decided, in words a client knows, not the policy's codes. */
 function decision(r: MonthlyReport["rows"][number]): string {
-  if (r.policy_decision === "ALLOW") return "Allowed by policy";
-  if (r.policy_decision === "DENY") return "Refused by policy";
+  // A person's answer, when one is recorded, is what happened; "waiting" only when it says so.
   if (r.approval === "approved") return "Approved by a person";
   if (r.approval === "refused") return "Refused by a person";
-  return "Waiting for a person";
+  if (r.approval === "waiting") return "Waiting for a person";
+  if (r.policy_decision === "ALLOW") return "Allowed by policy";
+  if (r.policy_decision === "DENY") return "Refused by policy";
+  return "Needed a person; no answer recorded";
 }
 
 /** An amount beside actions whose cost is not known yet never reads as the whole (hard rule 7). */

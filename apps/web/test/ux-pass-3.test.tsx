@@ -21,6 +21,12 @@ describe("the dev fake serves a sample month (local preview of /report and /repo
     for (const c of r.cost) expect(typeof c.metered_micros).toBe("string");
   });
 
+  it("lists rows newest first, as the API does (api-spec §4.12)", async () => {
+    const r = await createFakeClient().request<MonthlyReport>("GET", "/v1/report?month=2026-11");
+    const times = r.rows.map((x) => x.created_at);
+    expect(times).toEqual([...times].sort().reverse());
+  });
+
   it("refuses a month that is not YYYY-MM, as the API does", async () => {
     await expect(
       createFakeClient().request("GET", "/v1/report?month=2026-13"),
@@ -120,6 +126,32 @@ describe("the client page's rows read as words a client knows", () => {
     );
     expect((await cellsOf("2026-12-10 08:00"))[4]).toBe("Allowed by policy");
     expect((await cellsOf("2026-12-11 08:00"))[4]).toBe("Waiting for a person");
+  });
+
+  it("never claims a person is waiting when no approval is recorded, and a person's answer wins", async () => {
+    const base = await fake.request<MonthlyReport>("GET", "/v1/report?month=2026-12");
+    const first = base.rows[0];
+    if (first === undefined) throw new Error("the sample has rows");
+    const at = (n: number, more: Partial<MonthlyReport["rows"][number]>) => ({
+      ...first,
+      action_id: `00000000-0000-4000-8000-0000000005a${String(n)}`,
+      created_at: `2026-12-1${String(n)}T08:00:00Z`,
+      ...more,
+    });
+    const rows = [
+      at(1, { policy_decision: "REQUIRE_APPROVAL", approval: null }),
+      at(2, { policy_decision: "ALLOW", approval: "refused" }),
+      at(3, { policy_decision: "DENY", approval: "approved" }),
+    ];
+    render(
+      <ClientReport
+        api={{ ...api, getReport: () => Promise.resolve({ ...base, rows }) }}
+        now={DEC}
+      />,
+    );
+    expect((await cellsOf("2026-12-11 08:00"))[4]).toBe("Needed a person; no answer recorded");
+    expect((await cellsOf("2026-12-12 08:00"))[4]).toBe("Refused by a person");
+    expect((await cellsOf("2026-12-13 08:00"))[4]).toBe("Approved by a person");
   });
 });
 

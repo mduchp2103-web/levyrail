@@ -1,7 +1,8 @@
 /**
  * A sample month for local development (`VITE_LEVYRAIL_FAKE_API=1`), so `/report` and
  * `/report/client` can be previewed. Not product data: the agents, hosts and amounts are made up,
- * and the figures are fixed, not counted from the fake's actions.
+ * and the figures are fixed, not counted from the fake's actions. Any month gets the same rows,
+ * dated in that month; there is no budget body.
  */
 import { ApiProblem } from "../api.js";
 import type { MonthlyReport, ReportRow } from "../report.js";
@@ -56,6 +57,7 @@ export function sampleReport(month: string, now: Date): MonthlyReport {
     ],
     x402_payments: [],
     budget: null,
+    // Newest first, as the API answers (api-spec §4.12).
     rows: [
       row(1, { created_at: at("02", "09:14:00") }),
       row(2, {
@@ -101,7 +103,7 @@ export function sampleReport(month: string, now: Date): MonthlyReport {
         evidence_level: null,
         cost: { state: "not_applicable", amount: null },
       }),
-    ],
+    ].reverse(),
     more: false,
   };
 }
