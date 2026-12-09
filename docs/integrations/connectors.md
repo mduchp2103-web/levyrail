@@ -77,9 +77,67 @@ Verification reads the provider with a key **you** connect. The routes are `impl
 | `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it.                                                                          |
 | `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.                                                                               |
 
-Today you connect any of the three by pasting a read-only key. Connecting by signing in to the
-provider (OAuth) is **planned** and needs its own decision first; it will use the same account
-object and the same read-only rule.
+Today you connect any of the three by pasting a read-only key.
+
+### Connect buttons (`planned`)
+
+The dashboard will also connect an account when you sign in to the provider, instead of pasting a
+key (api-spec [§6.6b](../api-spec-v1.md), ADR-011 §2.5). It is **not served yet**; this is what it
+will do. Webflow and Google also depend on ADR-011b and on provider checks not done yet, so their
+details below can still change. It stores the same account object as a pasted key, under the same
+read-only rule: a grant that can write is refused, and nothing is stored.
+
+1. `POST /v1/connectors/oauth/{provider}/start` (session and CSRF) answers `200 { "authorize_url" }`.
+   The dashboard opens that address.
+2. You approve at the provider. The provider sends you back to
+   `GET /v1/connectors/oauth/{provider}/callback`. In every case it can, it answers `303`:
+   - to `/connectors?connected=<provider>` when the account is stored (`search_console` for
+     Google);
+   - to `/connectors?error=<code>` when it is not.
+
+| Provider  | `start` body     | What you grant                                               | Checked before storing                                                                                     |
+| --------- | ---------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `notion`  | none             | Read content only                                            | The same check as a pasted key.                                                                            |
+| `shopify` | `{ "shop" }`     | `read_orders`                                                | The `shop` matches the one you started with. Shopify's signature is valid. The same check as a pasted key. |
+| `webflow` | none             | Site and CMS read only (scope names confirmed before launch) | Every scope of the token is a read scope, the token does not expire, and one read of the site answers.     |
+| `google`  | `{ "site_url" }` | `webmasters.readonly`, nothing else (Search Console)         | You own `site_url`: Google gives you a permission level other than "unverified user" on it.                |
+
+Errors of `start`, before any redirect (planned too; not in api-spec yet for Google):
+
+- `404`: the provider is unknown, or not configured on this server.
+- `409 connector_exists`: you already have a live account of this provider (or this site).
+- `409 connector_limit`: Google only, the org already has 50 live Search Console sites.
+- `422 invalid_site_url`: Google only, `site_url` is not a valid site (see below).
+- `503 service_unavailable`: the server cannot store secrets right now.
+
+Search Console will differ from the others:
+
+- **One account per site.** The provider `google` will store an account of provider
+  `search_console`, one per site, and up to 50 live sites per org. `site_url` is
+  `sc-domain:<domain>` or an `https://` URL prefix; `http://` is refused. Levyrail will store one
+  canonical form of it (lower-case host, no default port, a `/` at the end), so two spellings of one
+  site are one account.
+- **The grant can stop working.** Levyrail will keep only Google's refresh token, sealed like any
+  key. Google can drop the grant: you removed it, changed your password, or the same Google
+  account granted Levyrail too many times. Then the checks of that site end as unknown, never as a
+  pass, and the dashboard asks you to reconnect that one site. Reconnecting creates a new account
+  for the site and revokes the old one.
+- **Disconnecting** deletes Levyrail's copy of the grant. It will not end the grant at Google: to do
+  that, remove Levyrail under Google Account → Security → Third-party apps.
+
+For every provider, disconnect is the same `DELETE` as for a pasted key. For Notion and Shopify it
+may also end the grant at the provider, best effort; the stored secret is deleted either way.
+
+Errors after `/connectors?error=`:
+
+- `oauth_denied`: you declined at the provider.
+- `oauth_failed`: the flow is invalid, used or expired, the provider's answer is not usable, or
+  Google gave no refresh token.
+- `provider_unavailable`: the provider did not answer; try again later.
+- `scope_refused`: the grant asks for more, or other, than the table says.
+- `connector_exists`: a live account of this provider (or site) appeared while you were away.
+- `credential_refused`: the check of the last column failed.
+- `rate_limited`: too many tries; wait and start again.
 
 ## `stripe.refund`
 
