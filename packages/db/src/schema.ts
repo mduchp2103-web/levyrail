@@ -3157,6 +3157,12 @@ export const connectorAccounts = pgTable(
      * or empty means no scope. Null for every other provider.
      */
     readScopes: text("read_scopes").array(),
+    /**
+     * Search Console only (ADR-011b §2.5): when Google refused the stored grant. Set once by
+     * `mark_connector_needs_reconnect()`; a marked account is not read again, the person revokes it
+     * and connects anew.
+     */
+    needsReconnectAt: tstz("needs_reconnect_at"),
   },
   (t) => [
     // One live account per org and provider; for Search Console one per site (ADR-011b §2.5).
@@ -3181,6 +3187,10 @@ export const connectorAccounts = pgTable(
         ELSE ${t.host} IS NULL END`,
     ),
     check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
+    check(
+      "connector_accounts_needs_reconnect",
+      sql`${t.needsReconnectAt} IS NULL OR ${t.provider} = 'search_console'`,
+    ),
     check(
       "connector_accounts_read_scopes",
       sql`${t.readScopes} IS NULL OR (${t.provider} = 'shopify' AND ${t.readScopes} <@ ARRAY['read_orders', 'read_products', 'read_content']::text[] AND cardinality(${t.readScopes}) <= 3)`,
@@ -3900,6 +3910,37 @@ export const reportBranding = pgTable(
       "report_branding_footer_text",
       sql`${t.footerText} IS NULL OR (char_length(${t.footerText}) <= 300 AND ${t.footerText} !~ '[\\r\\t]')`,
     ),
+  ],
+);
+
+/** What can happen to a connector account besides connect and revoke, and why. */
+export const CONNECTOR_ACCOUNT_EVENT_KINDS = ["connector.needs_reconnect"] as const;
+export const CONNECTOR_RECONNECT_REASONS = ["invalid_grant"] as const;
+export type ConnectorReconnectReason = (typeof CONNECTOR_RECONNECT_REASONS)[number];
+
+/**
+ * Events of a connector account, append-only (hard rule 3; ADR-011b §2.5): written by
+ * `mark_connector_needs_reconnect()` in the transaction that marks the account. A kind, a closed
+ * reason and a time, never a text, so the erasure of the account keeps these rows.
+ */
+export const connectorAccountEvents = pgTable(
+  "connector_account_events",
+  {
+    id: pk(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => connectorAccounts.id),
+    kind: text("kind").notNull(),
+    reason: text("reason").notNull(),
+    occurredAt: tstz("occurred_at").notNull(),
+  },
+  (t) => [
+    index("connector_account_events_org_idx").on(t.orgId, t.occurredAt),
+    oneOf("connector_account_events", t.kind, "kind", CONNECTOR_ACCOUNT_EVENT_KINDS),
+    oneOf("connector_account_events", t.reason, "reason", CONNECTOR_RECONNECT_REASONS),
   ],
 );
 

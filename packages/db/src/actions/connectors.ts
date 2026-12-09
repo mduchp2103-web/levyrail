@@ -5,6 +5,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import {
   type ConnectorProvider,
+  type ConnectorReconnectReason,
   type ShopifyReadScope,
   connectorAccounts,
   connectorEvidenceKeys,
@@ -70,6 +71,11 @@ export interface ConnectorAccount {
    * never an implied grant. Null for every other provider.
    */
   readonly readScopes: readonly ShopifyReadScope[] | null;
+  /**
+   * Search Console only (ADR-011b §2.5): when Google refused the stored grant. Such an account is
+   * not read any more; the person revokes it and connects again.
+   */
+  readonly needsReconnectAt: Date | null;
 }
 
 type AccountRow = {
@@ -83,6 +89,7 @@ type AccountRow = {
   readonly created_at: string | Date;
   readonly revoked_at: string | Date | null;
   readonly read_scopes: string[] | null;
+  readonly needs_reconnect_at: string | Date | null;
 };
 const accountOf = (r: AccountRow): ConnectorAccount => ({
   id: r.id,
@@ -95,6 +102,7 @@ const accountOf = (r: AccountRow): ConnectorAccount => ({
   createdAt: date(r.created_at),
   revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
   readScopes: r.read_scopes as ShopifyReadScope[] | null,
+  needsReconnectAt: r.needs_reconnect_at === null ? null : date(r.needs_reconnect_at),
 });
 
 const mapped = (e: unknown): unknown => {
@@ -183,6 +191,7 @@ const accountColumns = {
   created_at: connectorAccounts.createdAt,
   revoked_at: connectorAccounts.revokedAt,
   read_scopes: connectorAccounts.readScopes,
+  needs_reconnect_at: connectorAccounts.needsReconnectAt,
 };
 
 /**
@@ -223,6 +232,36 @@ export async function listConnectorAccounts(tx: Db, orgId: string): Promise<Conn
   return rows.map(accountOf);
 }
 
+/**
+ * - `marked`: the account is marked and its `connector.needs_reconnect` event is written, in one
+ *   transaction (hard rule 3).
+ * - `already_marked`: it was marked before; nothing changes and no second event is written.
+ * - `refused`: not a live `search_console` account of exactly `orgId`, or a reason outside the
+ *   closed list. Nothing changes.
+ */
+export type NeedsReconnectOutcome = "marked" | "already_marked" | "refused";
+
+/**
+ * Marks a Search Console account whose stored grant Google refused (ADR-011b §2.3, §2.5; own
+ * transaction). `orgId` is the action's org, from the job, never from a provider's answer.
+ */
+export async function markConnectorNeedsReconnect(
+  db: Db,
+  orgId: string,
+  accountId: string,
+  reason: ConnectorReconnectReason,
+): Promise<NeedsReconnectOutcome> {
+  const [r] = await withOrg(db, orgId, (tx) =>
+    rowsOf<{ outcome: string }>(
+      tx,
+      sql`select mark_connector_needs_reconnect(${accountId}::uuid, ${reason}) as outcome`,
+    ),
+  );
+  const outcome = r?.outcome;
+  if (outcome === "marked" || outcome === "already_marked" || outcome === "refused") return outcome;
+  throw new Error("mark_connector_needs_reconnect returned an unknown outcome");
+}
+
 export interface ConnectorSecretRead {
   readonly accountId: string;
   readonly orgId: string;
@@ -239,7 +278,7 @@ export interface ConnectorSecretRead {
  * connected, or revoked). For the worker's read port only; `tx` is inside `withOrg`.
  * An org has one account per Search Console site: for `search_console`, `host` (the canonical
  * site URL of the action) selects it, and without it the answer is null. Every other provider
- * ignores `host`.
+ * ignores `host`. An account marked `needs_reconnect` has no answer either.
  */
 export async function connectorSecretFor(
   tx: Db,
