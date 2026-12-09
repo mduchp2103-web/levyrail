@@ -66,7 +66,7 @@ export function createChatApi(client: ApiClient): ChatApi {
 }
 
 /** The largest amount the API accepts in a request: a signed 64-bit integer of micro-units. */
-const MAX_MICROS = 9_223_372_036_854_775_807n;
+export const MAX_MICROS = 9_223_372_036_854_775_807n;
 
 /**
  * "12.5" → "12500000" (hard rule 1: bigint only, never `number`). Null when the text is not a
