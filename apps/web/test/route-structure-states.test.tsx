@@ -56,6 +56,7 @@ const PATHS = [
   "/install",
   `/actions/${ACTION}`,
   `/actions/${ACTION}/receipt`,
+  "/report/client",
 ];
 
 function expectOneMainOneH1() {
@@ -78,6 +79,39 @@ describe.each(["a", "b"])("one main and one h1 on every route (org %s)", (org) =
     });
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expectOneMainOneH1();
+  });
+});
+
+describe.each(["a", "b"])("the client report before it can be shown (org %s)", (org) => {
+  // Drawn without the app's header: its h1 is its own, and is the agency's name only once loaded.
+  it.each(["pending", "network", "500", "403", "404"] as const)(
+    "with its requests %s, the one h1 reads Client report",
+    async (other) => {
+      window.history.replaceState(null, "", "/report/client");
+      render(<App client={client(org, other)} humanCheck={noHumanCheck} />);
+      await screen.findAllByRole("main");
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      expectOneMainOneH1();
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Client report");
+    },
+  );
+
+  it("with no branding saved, the one h1 reads Client report", async () => {
+    window.history.replaceState(null, "", "/report/client");
+    const noBranding = createApiClient(
+      (url: RequestInfo | URL) => {
+        const path = url instanceof Request ? url.url : url.toString();
+        if (path.endsWith("/v1/session")) return Promise.resolve(json(200, session(org)));
+        if (path.endsWith("/v1/report/branding"))
+          return Promise.resolve(json(200, { branding: null }));
+        return new Promise<Response>(() => {});
+      },
+      () => "__Host-levyrail_csrf=csrf",
+    );
+    render(<App client={noBranding} humanCheck={noHumanCheck} />);
+    await screen.findByText(/No branding is saved yet/);
+    expectOneMainOneH1();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Client report");
   });
 });
 
