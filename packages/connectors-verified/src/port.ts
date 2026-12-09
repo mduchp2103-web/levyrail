@@ -115,6 +115,35 @@ export interface NotionCreatedPageReadParams {
 }
 
 /**
+ * A Shopify product or blog article (F1c §4), as the port normalises it from
+ * `products.json?handle=` or `blogs/{blog_id}/articles.json?handle=`: ids as digit strings, no
+ * body, no image, no vendor. A `published_at` later than the read (a scheduled publication) is
+ * given as `null` by the port: it is not live yet.
+ */
+export interface ShopifyContentObject {
+  readonly id: string;
+  readonly handle: string;
+  readonly title: string;
+  /** Product: `active`, `draft` or `archived`; article: `null` (an article has no status). */
+  readonly status: string | null;
+  /** Article: its blog's id; product: `null`. */
+  readonly blog_id: string | null;
+  /** RFC 3339, or `null` when not published. */
+  readonly published_at: string | null;
+}
+
+export interface ShopifyContentReadParams {
+  readonly provider: "shopify";
+  /** As `ShopifyRefundReadParams.shop`: the port reads only the connected account's shop. */
+  readonly shop: string;
+  readonly kind: "product" | "article";
+  /** Article only; `null` for a product. */
+  readonly blog_id: string | null;
+  readonly handle: string;
+  readonly title: string;
+}
+
+/**
  * A Slack message as the port normalises it: the SHA-256 of its text, never the text, and no user,
  * no attachment, no thread. `id` is `<channel>:<ts>`, unique in the workspace.
  */
@@ -203,6 +232,13 @@ export interface NotionCreatedPageReadRequest {
   readonly provider: "notion";
   readonly operation: "created_page";
   readonly params: NotionCreatedPageReadParams;
+  readonly action_id: string;
+}
+/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+export interface ShopifyContentReadRequest {
+  readonly provider: "shopify";
+  readonly operation: "content";
+  readonly params: ShopifyContentReadParams;
   readonly action_id: string;
 }
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */

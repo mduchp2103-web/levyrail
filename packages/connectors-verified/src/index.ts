@@ -10,3 +10,4 @@ export * from "./key-check.js";
 export * from "./webflow-publish-item.js";
 export * from "./search-console-submit-sitemap.js";
 export * from "./notion-create-page.js";
+export * from "./shopify-publish-content.js";
