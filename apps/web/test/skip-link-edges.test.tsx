@@ -40,12 +40,15 @@ async function signedIn(org: string) {
 }
 
 describe.each(["a", "b"])("skip link edge cases (org %s)", (org) => {
-  it("a Ctrl or Cmd click is left to the browser: no focus move, default not prevented", async () => {
+  it("a modified or middle click is left to the browser: no focus move, default not prevented", async () => {
     await signedIn(org);
     const skip = screen.getByRole("link", { name: "Skip to content" });
     skip.focus();
     expect(fireEvent.click(skip, { ctrlKey: true })).toBe(true);
     expect(fireEvent.click(skip, { metaKey: true })).toBe(true);
+    expect(fireEvent.click(skip, { shiftKey: true })).toBe(true);
+    expect(fireEvent.click(skip, { altKey: true })).toBe(true);
+    expect(fireEvent.click(skip, { button: 1 })).toBe(true);
     expect(document.activeElement).toBe(skip);
     expect(fireEvent.click(skip)).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("main"));
