@@ -85,6 +85,23 @@ Pages chỉ gắn được tên miền gốc (`levyrail.com`, không có `www`) 
 7. Dự án → **Metrics → Web Analytics → Enable**. Đây là Cloudflare Web Analytics, không dùng cookie;
    Pages tự chèn đoạn đo vào trang, CSP trong `public/_headers` đã cho phép.
 
+### D2. Giới hạn số lần gửi form (chống gửi thư xác nhận cho người lạ)
+
+Form gửi thư xác nhận tới **bất kỳ email nào** người điền nhập. Turnstile chặn bot, nhưng một người thật
+có thể giải Turnstile nhiều lần để làm phiền một địa chỉ. Hàm `/api/early-access` không lưu gì nên tự nó
+không đếm được; hãy để Cloudflare đếm:
+
+1. Cloudflare dashboard → `levyrail.com` → **Security → WAF → Rate limiting rules → Create rule**.
+2. Điều kiện: **URI Path** bằng `/api/early-access` **và** **Request Method** bằng `POST`.
+3. Đếm theo **IP**; ngưỡng thấp nhất gói của Đức cho phép (ví dụ 5 yêu cầu trong khoảng đếm ngắn nhất),
+   hành động **Block**. Bản `levyrail-landing.pages.dev` chưa gắn tên miền thì quy tắc này chưa áp dụng:
+   làm sau bước F.
+4. Giới hạn còn lại: kẻ dùng nhiều IP vẫn gửi được vài thư; thư xác nhận ngắn và có dòng "reply to this
+   email to be removed". Nếu bị lạm dụng, xem **Real-time logs** (bước E.6) rồi hạ ngưỡng hoặc tắt hàm.
+
+Tên miền (hostname) của Turnstile đã bị khoá ở bước C (Hostnames của widget): token chỉ cấp cho ba tên
+đó, nên hàm không cần tự so lại `hostname`.
+
 ## E. Kiểm trên `https://levyrail-landing.pages.dev` (trước khi gắn tên miền)
 
 Mở trên điện thoại và máy tính:
