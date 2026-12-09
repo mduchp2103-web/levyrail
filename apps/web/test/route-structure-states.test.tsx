@@ -1,0 +1,112 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { App } from "../src/App.js";
+import { createApiClient } from "../src/api.js";
+
+/**
+ * Every signed-in route keeps exactly one main landmark and one level-1 heading (#1033) while its
+ * own requests are pending, when they fail, and when they are refused; and the skip link still
+ * works after a client-side move (#1044, #1048). Two workspaces each.
+ */
+afterEach(cleanup);
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+});
+
+const session = (org: string) => ({
+  user: { id: `u-${org}`, display_name: `User ${org}`, email: `user@${org}.example` },
+  org: { id: `org-${org}`, name: `Client ${org.toUpperCase()}` },
+  expires_at: "2026-12-01T08:00:00Z",
+  locked: false,
+});
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const noHumanCheck = () => Promise.reject(new Error("not used"));
+
+type Other = "pending" | "network" | "500" | "403";
+/** Answers the session; every other request is left pending, fails, or is refused. */
+function client(org: string, other: Other) {
+  return createApiClient(
+    (url: RequestInfo | URL) => {
+      if ((url instanceof Request ? url.url : url.toString()).endsWith("/v1/session"))
+        return Promise.resolve(json(200, session(org)));
+      if (other === "pending") return new Promise<Response>(() => {});
+      if (other === "network") return Promise.reject(new TypeError("network"));
+      if (other === "500") return Promise.resolve(json(500, { code: "internal" }));
+      return Promise.resolve(json(403, { code: "forbidden" }));
+    },
+    () => "__Host-levyrail_csrf=csrf",
+  );
+}
+
+const PATHS = [
+  "/",
+  "/keys",
+  "/usage",
+  "/budget",
+  "/policy",
+  "/policy/preview",
+  "/report",
+  "/wallets",
+  "/settings/notifications",
+  "/settings/notifications/email",
+  "/start",
+  "/install",
+];
+
+function expectOneMainOneH1() {
+  expect(screen.getAllByRole("main")).toHaveLength(1);
+  const h1s = screen.getAllByRole("heading", { level: 1 });
+  expect(h1s).toHaveLength(1);
+  expect(h1s[0]?.textContent.trim()).not.toBe("");
+  expect(screen.getByRole("main").contains(h1s[0] as Node)).toBe(true);
+}
+
+describe.each(["a", "b"])("one main and one h1 on every route (org %s)", (org) => {
+  it.each(PATHS.flatMap((p) => (["pending", "network", "500", "403"] as const).map((o) => [p, o])))(
+    "%s with its requests %s",
+    async (path, other) => {
+      window.history.replaceState(null, "", path);
+      render(<App client={client(org, other as Other)} humanCheck={noHumanCheck} />);
+      await screen.findAllByRole("main");
+      await waitFor(() => {
+        expect(screen.queryAllByRole("heading", { level: 1 }).length).toBeGreaterThan(0);
+      });
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      expectOneMainOneH1();
+    },
+  );
+});
+
+describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) => {
+  it("after a nav link, the skip link still targets the one main and keeps the path", async () => {
+    render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
+    await screen.findByRole("button", { name: "Sign out" });
+    for (const name of ["API keys", "Budget", "Wallets"]) {
+      fireEvent.click(screen.getByRole("link", { name }));
+      await waitFor(() => {
+        expect(document.activeElement).toBe(screen.getByRole("main"));
+      });
+      const path = window.location.pathname;
+      const skip = screen.getByRole("link", { name: "Skip to content" });
+      skip.focus();
+      expect(fireEvent.click(skip)).toBe(false);
+      expect(document.activeElement).toBe(screen.getByRole("main"));
+      expect(window.location.pathname).toBe(path);
+      expect(window.location.hash).toBe("");
+      expect(document.querySelectorAll("#main")).toHaveLength(1);
+    }
+  });
+
+  it("a move to the path already shown does not take the focus from where it is", async () => {
+    window.history.replaceState(null, "", "/keys");
+    render(<App client={client(org, "network")} humanCheck={noHumanCheck} />);
+    await screen.findByRole("button", { name: "Sign out" });
+    const link = screen.getByRole("link", { name: "API keys" });
+    link.focus();
+    fireEvent.click(link);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(window.location.pathname).toBe("/keys");
+    expect(document.activeElement).toBe(link);
+  });
+});
