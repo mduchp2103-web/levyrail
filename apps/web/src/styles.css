@@ -362,4 +362,15 @@ label > select {
   .client-report h2 {
     break-after: avoid;
   }
+  /* The actions table fits the page width: smaller type and tighter cells, no sideways scroll. */
+  .client-report {
+    font-size: 10pt;
+  }
+  .client-report table {
+    width: 100%;
+  }
+  .client-report th,
+  .client-report td {
+    padding: 4px 6px;
+  }
 }

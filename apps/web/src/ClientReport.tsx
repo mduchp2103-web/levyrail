@@ -21,10 +21,22 @@ type Read<T> =
 const EVIDENCE = { verified: "verified", observed: "observed", self_reported: "self-reported" };
 const ACCENT = /^#[0-9a-f]{6}$/;
 
-/** `2026-12-28T12:00:00Z` as `2026-12-28 12:00 UTC`; anything else is printed as the server sent it. */
-function when(iso: string): string {
+/** `2026-12-28T12:00:00Z` as `2026-12-28 12:00`; anything else is printed as the server sent it. */
+function minute(iso: string): string {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?Z$/.exec(iso);
-  return m === null ? iso : `${m[1] ?? ""} ${m[2] ?? ""} UTC`;
+  return m === null ? iso : `${m[1] ?? ""} ${m[2] ?? ""}`;
+}
+const when = (iso: string) => (minute(iso) === iso ? iso : `${minute(iso)} UTC`);
+
+/** Who decided, in words a client knows, not the policy's codes. */
+function decision(r: MonthlyReport["rows"][number]): string {
+  // A person's answer, when one is recorded, is what happened; "waiting" only when it says so.
+  if (r.approval === "approved") return "Approved by a person";
+  if (r.approval === "refused") return "Refused by a person";
+  if (r.approval === "waiting") return "Waiting for a person";
+  if (r.policy_decision === "ALLOW") return "Allowed by policy";
+  if (r.policy_decision === "DENY") return "Refused by policy";
+  return "Needed a person; no answer recorded";
 }
 
 /** An amount beside actions whose cost is not known yet never reads as the whole (hard rule 7). */
@@ -104,6 +116,12 @@ export function ClientReport({
     };
   }, [name, month]);
 
+  const back = (
+    <p className="screen-only">
+      <Link to={REPORT_PATH}>Back to the report</Link>
+    </p>
+  );
+  // The month and the print hint only once there is a page under the agency's name to print.
   const controls = (
     <div className="screen-only">
       <p>
@@ -129,18 +147,19 @@ export function ClientReport({
       </label>
     </div>
   );
+  const named = brand.kind === "ready" && brand.value !== null;
 
   if (brand.kind === "unavailable")
     return (
       <section>
-        {controls}
+        {named ? controls : back}
         <p>The client version is not available on this server yet.</p>
       </section>
     );
   if (brand.kind === "ready" && brand.value === null)
     return (
       <section>
-        {controls}
+        {named ? controls : back}
         <p>
           No branding is saved yet. Save your name for the client version on{" "}
           <Link to={REPORT_PATH}>the report page</Link> first.
@@ -150,7 +169,7 @@ export function ClientReport({
   if (brand.kind === "failed" || report.kind === "failed")
     return (
       <section>
-        {controls}
+        {named ? controls : back}
         <p role="alert">
           Could not load the client version.{" "}
           <button
@@ -168,7 +187,7 @@ export function ClientReport({
   if (brand.kind !== "ready" || brand.value === null || report.kind !== "ready")
     return (
       <section>
-        {controls}
+        {named ? controls : back}
         <p role="status">Loading the client version…</p>
       </section>
     );
@@ -346,13 +365,11 @@ function ClientBody({
             <tbody>
               {rows.map((r) => (
                 <tr key={r.action_id}>
-                  <td>{r.created_at}</td>
+                  <td>{minute(r.created_at)}</td>
                   <td>{r.type}</td>
                   <td>{r.target ?? "none"}</td>
                   <td>{r.agent_name}</td>
-                  <td>
-                    {r.policy_decision}, {r.approval ?? "no approval needed"}
-                  </td>
+                  <td>{decision(r)}</td>
                   <td>
                     {r.outcome ?? "not ended"}
                     {r.settled_by_customer && " (settled by the customer, self-reported)"}
