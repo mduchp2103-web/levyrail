@@ -6,7 +6,7 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, length, type Obj, zeroCostEstimate } from "./common.js";
+import { UUID, isTime, length, type Obj, parseTime, zeroCostEstimate } from "./common.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
@@ -135,14 +135,15 @@ const evidence = (
   provider: "slack",
   verdict,
   object_id: o?.id ?? null,
-  posted_at: o?.posted_at ?? null,
+  // Only a time is stored as one (#1053): an unreadable stamp is null, never the raw value.
+  posted_at: isTime(o?.posted_at) ? o.posted_at : null,
   failed: extra.failed ?? null,
   matched_by: extra.matched_by ?? null,
   error: extra.error ?? null,
 });
 
-const ms = (iso: string): number => Date.parse(iso);
-const second = (iso: string): number => Math.floor(ms(iso) / 1000);
+const ms = parseTime;
+const second = (iso: unknown): number => Math.floor(ms(iso) / 1000);
 
 const validPlan = (p: Partial<SlackReadParams> | null): p is SlackReadParams =>
   p !== null &&

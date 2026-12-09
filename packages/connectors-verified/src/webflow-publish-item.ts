@@ -6,7 +6,7 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isObj, zeroCostEstimate } from "./common.js";
+import { UUID, isObj, parseTime, zeroCostEstimate } from "./common.js";
 import { plainFieldValue, validFieldName } from "./notion-update-page.js";
 import {
   CONNECTOR_CHECK,
@@ -163,14 +163,14 @@ const evidence = (
   error: extra.error ?? null,
 });
 
-const ms = (iso: string): number => Date.parse(iso);
+const ms = parseTime;
 /** RFC 3339 in one spelling (`toISOString`), or null when it is not a time. */
-const canonical = (iso: string | null): string | null => {
+const canonical = (iso: unknown): string | null => {
   if (iso === null) return null;
   const t = ms(iso);
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 };
-const second = (iso: string): number => Math.floor(ms(iso) / 1000);
+const second = (iso: unknown): number => Math.floor(ms(iso) / 1000);
 
 const KINDS = ["string", "number", "boolean"] as const;
 
