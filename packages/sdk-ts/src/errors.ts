@@ -21,6 +21,15 @@ export class LevyrailError extends Error {
   readonly detail?: string;
   readonly remediation?: string;
   readonly errors?: readonly FieldError[];
+  /** Of a `kill_switch_active`: which switch applies, `global`, `org` or `api_key` (spec §4.6). */
+  readonly scope?: string;
+  /** Of a `wallet_limit_exceeded`: the limit the payment broke, `per_payment`, `per_day` or `per_month` (spec §4.14). */
+  readonly limit?: string;
+  /**
+   * Of a `wallet_limit_exceeded` for `per_day` or `per_month`: what pending proposals hold of that
+   * limit, in atomic units of the asset. A decimal string, never a number: use `BigInt(held)`.
+   */
+  readonly held?: string;
   /** Seconds the server asked to wait, from `Retry-After`. */
   readonly retryAfterSeconds?: number;
   /** How many times the SDK sent the request (1 when it was not retried). */
@@ -42,6 +51,9 @@ export class LevyrailError extends Error {
     detail?: string;
     remediation?: string;
     errors?: readonly FieldError[];
+    scope?: string;
+    limit?: string;
+    held?: string;
     retryAfterSeconds?: number;
     attempts: number;
     outcomeUnknown?: boolean;
@@ -58,6 +70,9 @@ export class LevyrailError extends Error {
     if (init.detail !== undefined) this.detail = init.detail;
     if (init.remediation !== undefined) this.remediation = init.remediation;
     if (init.errors !== undefined) this.errors = init.errors;
+    if (init.scope !== undefined) this.scope = init.scope;
+    if (init.limit !== undefined) this.limit = init.limit;
+    if (init.held !== undefined) this.held = init.held;
     if (init.retryAfterSeconds !== undefined) this.retryAfterSeconds = init.retryAfterSeconds;
   }
 }

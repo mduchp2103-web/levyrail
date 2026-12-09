@@ -46,8 +46,10 @@ figures stay as the API states them. `propose_action` adds one line saying that 
 permission (`ALLOW`: policy allows it, nothing has been executed; `REQUIRE_APPROVAL`: a person must
 still decide; `DENY`: do not do it). A failure is an `isError` result whose JSON has `code`,
 `status`, `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the API sent them,
-`retry_after_seconds` and `errors`. When the outcome of a proposal is unknown, repeat the same call
-with the reported `idempotency_key`: the API answers with the stored action.
+`retry_after_seconds`, `errors`, `scope` (of a `kill_switch_active`), and `limit` and `held` (of a
+`wallet_limit_exceeded`; `held` is a decimal string of atomic units). When the outcome of a proposal
+is unknown, repeat the same call with the reported `idempotency_key`: the API answers with the
+stored action.
 
 ## What it does not do
 

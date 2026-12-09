@@ -263,6 +263,42 @@ describe("what comes back", () => {
     expect(JSON.stringify(e) + e.message + String(e.stack)).not.toContain("lr_test_");
   });
 
+  it("keeps the members a problem carries for its code: scope, limit and held (api-spec §4.6, §4.14)", async () => {
+    const { transport } = setup([
+      problem(409, "wallet_limit_exceeded", false, {
+        limit: "per_day",
+        held: "100000000000000000001",
+      }),
+      problem(409, "wallet_limit_exceeded", false, { limit: "per_payment" }),
+      problem(403, "kill_switch_active", false, { scope: "org" }),
+      // members of the wrong type are dropped, never coerced: held is never a JSON number
+      problem(409, "wallet_limit_exceeded", false, { limit: 1, held: 100, scope: ["org"] }),
+      problem(409, "wallet_limit_exceeded", false, { limit: "per_day", held: "1.5" }),
+      ...["01", "0\n", "1".repeat(79), "0", "9".repeat(78)].map((held) =>
+        problem(409, "wallet_limit_exceeded", false, { limit: "per_day", held }),
+      ),
+    ]);
+    const rows = [];
+    for (let i = 0; i < 10; i++) {
+      const e = await err(transport.send(get));
+      rows.push([e.code, e.scope, e.limit, e.held]);
+    }
+    expect(rows).toEqual([
+      ["wallet_limit_exceeded", undefined, "per_day", "100000000000000000001"],
+      ["wallet_limit_exceeded", undefined, "per_payment", undefined],
+      ["kill_switch_active", "org", undefined, undefined],
+      ["wallet_limit_exceeded", undefined, undefined, undefined],
+      ["wallet_limit_exceeded", undefined, "per_day", undefined],
+      // the shape of an atomic amount: no leading zero, no trailing newline, at most 78 digits
+      ...[undefined, undefined, undefined, "0", "9".repeat(78)].map((held) => [
+        "wallet_limit_exceeded",
+        undefined,
+        "per_day",
+        held,
+      ]),
+    ]);
+  });
+
   it("keeps a code it has never heard of, and reads a problem with no extras", async () => {
     const bare = json(
       { type: "t", status: 400, code: "validation_failed", retryable: false },
