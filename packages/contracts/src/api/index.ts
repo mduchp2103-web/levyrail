@@ -16,3 +16,4 @@ export * from "./policy-preview.js";
 export * from "./vat.js";
 export * from "./x402.js";
 export * from "./chat.js";
+export * from "./slack-installation.js";

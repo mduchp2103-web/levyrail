@@ -114,6 +114,104 @@ export async function installSlackWorkspace(
 }
 
 /**
+ * The install as an OAuth flow of a signed-in person (F2 §6, api-spec §4.15; migration 0091,
+ * issue #1123). The flow belongs to the org of the session that started it; nothing Slack
+ * answers chooses or changes that org (hard rule 2). `stateHash` is the hex SHA-256 of the
+ * `state`; no state and no token reaches the database unsealed.
+ *
+ * `start`: stores the flow for `orgId` (from the session). `not_allowed`: `sessionId` is not a
+ * live session of exactly this user and org, or the org is locked. `org_has_installation`: the
+ * org has a live installation; it is revoked first. Nothing is stored in either case.
+ */
+export async function oauthBeginSlackInstall(
+  db: Db,
+  orgId: string,
+  flow: {
+    readonly userId: string;
+    readonly sessionId: string;
+    readonly stateHash: string;
+    /** Lifetime of the flow in seconds: 1 to 600. */
+    readonly ttlSeconds: number;
+  },
+): Promise<"begun" | "not_allowed" | "org_has_installation"> {
+  const [r] = await withOrg(db, orgId, (tx) =>
+    rowsOf<{ outcome: string }>(
+      tx,
+      sql`select slack_begin_install(${flow.userId}::uuid, ${flow.sessionId}::uuid,
+            ${flow.stateHash}, make_interval(secs => ${flow.ttlSeconds})) as outcome`,
+    ),
+  );
+  const outcome = r?.outcome;
+  if (outcome === "begun" || outcome === "not_allowed" || outcome === "org_has_installation")
+    return outcome;
+  throw new Error("slack_begin_install returned an unknown outcome");
+}
+
+/**
+ * The org of the live, unconsumed install flow of this state, or null (unknown, expired, used,
+ * a flow of another kind: one answer). It consumes nothing and needs no org: the callback has
+ * no session, and the token is sealed for this org before the flow is completed.
+ */
+export async function oauthFindSlackInstall(
+  db: Db,
+  stateHash: string,
+): Promise<{ readonly orgId: string } | null> {
+  const [r] = await rowsOf<{ org_id: string }>(
+    db,
+    sql`select org_id from slack_find_install(${stateHash})`,
+  );
+  return r === undefined ? null : { orgId: r.org_id };
+}
+
+/**
+ * - `installed`, `org_has_installation`, `team_taken`: as `installSlackWorkspace`, with the
+ *   flow's user as the installer; the flow is used up.
+ * - `flow_invalid`: the state is unknown, expired, already used or not an install flow. Nothing
+ *   changed.
+ * - `not_allowed`: the flow's session is no longer live, its user is no longer of the org, or
+ *   the org is locked. The flow is used up; nothing is stored.
+ * An `orgId` that is not the flow's throws `forbidden` and changes nothing (the flow stays good).
+ */
+export type SlackInstallFlowOutcome = SlackInstallOutcome | "flow_invalid" | "not_allowed";
+
+/** The callback's one database statement: consumes the flow, checks, installs the workspace. */
+export async function completeSlackInstall(
+  db: Db,
+  input: {
+    readonly stateHash: string;
+    /** The new installation's id: the caller chooses it because the seal binds it. */
+    readonly id: string;
+    /** The org the token was sealed for: the one `oauthFindSlackInstall` returned. */
+    readonly orgId: string;
+    readonly teamId: string;
+    readonly sealed: SealedSecret;
+  },
+): Promise<SlackInstallFlowOutcome> {
+  try {
+    const [r] = await withOrg(db, input.orgId, (tx) =>
+      rowsOf<{ outcome: string }>(
+        tx,
+        sql`select slack_complete_install(${input.stateHash}, ${input.id}::uuid,
+              ${input.orgId}::uuid, ${input.teamId}, ${input.sealed.keyId},
+              ${bytes(input.sealed.nonce)}::bytea, ${bytes(input.sealed.ciphertext)}::bytea) as outcome`,
+      ),
+    );
+    const outcome = r?.outcome;
+    if (
+      outcome === "installed" ||
+      outcome === "org_has_installation" ||
+      outcome === "team_taken" ||
+      outcome === "flow_invalid" ||
+      outcome === "not_allowed"
+    )
+      return outcome;
+    throw new Error("slack_complete_install returned an unknown outcome");
+  } catch (e) {
+    throw mapped(e);
+  }
+}
+
+/**
  * Revokes an installation of `orgId` as `userId`, deletes its token and revokes the org's pending
  * and live Slack identities of that workspace (own transaction). Revoking a revoked installation
  * changes nothing; an installation of another org is `not_found`.

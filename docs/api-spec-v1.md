@@ -276,6 +276,10 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/chat/identities`                       | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `DELETE /v1/chat/identities/{id}`               | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/slack/install`                   | session | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/install/callback`           | none    | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
+| `GET /v1/chat/slack/installation`               | session | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
+| `DELETE /v1/chat/slack/installation`            | session | –                   | `planned`     | C3 · F2 §6 (§4.15, dashboard)        |
 | `GET /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `PUT /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `POST /v1/notifications/email-checks`           | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
@@ -1392,6 +1396,39 @@ logged. Because the first route sends mail to any address, it is limited before 
 5 per user per hour and 20 per org per day (`429 rate_limited`, `Retry-After`), and a fourth open
 check of the same user is `409 too_many_open_checks`. Both routes exist only when an e-mail sender and the
 dashboard origin are wired; they are absent (404) until they are.
+
+**Slack installation (§6, `planned`).** Slack is installed once per org, per workspace (OAuth v2,
+one Levyrail app). These routes exist only when `LEVYRAIL_SLACK_CLIENT_ID` and
+`LEVYRAIL_SLACK_CLIENT_SECRET` are set (the rule of ADR-011 §2.7: both or neither, a half pair
+stops the start-up, 8 to 512 printable characters, the secret is not the id), the connector sealing
+key is wired and sign-in is configured; they are absent (404) until they are.
+
+- `POST /v1/chat/slack/install` (session, CSRF; no body) stores a flow for the session's org and
+  user, as `POST /v1/connectors/oauth/{provider}/start` does (§6.6b: `state` stored as a hash, a
+  browser binding cookie, 10 minutes), and answers `200 { "authorize_url" }`: Slack's
+  `https://slack.com/oauth/v2/authorize` with the bot scopes `chat:write`, `im:write` and
+  `im:history` only, no user scope. A live installation of the org is
+  `409 slack_already_installed`.
+- `GET /v1/chat/slack/install/callback` carries no session cookie (the redirect is cross-site): the
+  flow, found by `state` and the binding cookie, names the org and user; the code is exchanged once
+  (`oauth.v2.access`, bounded, never retried, rule 5) and the answer is refused unless it is a bot
+  token of one workspace (`token_type` `bot`, a `team.id` matching `^T[A-Z0-9]{2,20}$`, not an
+  enterprise install) whose granted scopes are exactly the three above. The bot token is sealed with
+  the connector key, AAD `slack-installation:<org id>:<installation id>:<team id>`, and stored by
+  `install_slack_workspace` in the call that checks the flow's session is still live. In every case
+  it can, it answers `303` to `/settings/notifications?slack=installed` or
+  `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`,
+  `slack_already_installed`, `slack_team_taken` (the workspace is installed by another org) or
+  `account_locked`. The token is never logged or returned.
+- `GET /v1/chat/slack/installation` (session, CSRF on this read, as it names a workspace) →
+  `200 { "installation": { "id", "team_id", "installed_at" } | null }`, the org's live one.
+- `DELETE /v1/chat/slack/installation` (session, CSRF) → `200 { "installation": null }`: revokes the
+  org's live installation, deletes its sealed token and revokes the org's Slack identities of that
+  team (F2 §6); a second call answers the same (idempotent by state). Levyrail does not call Slack's
+  `auth.revoke`: removing the app from the workspace stays the workspace admin's act.
+
+Problem codes added: `slack_already_installed` (409, not retryable). `slack_team_taken` appears only
+in the callback's redirect, never as a problem body.
 
 **Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked

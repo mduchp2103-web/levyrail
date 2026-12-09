@@ -150,6 +150,11 @@ describe("the routes of the app, every dependency wired", () => {
         "listClients",
         "createClient",
         "switchSessionClient",
+        // F2 §6: the Slack installation
+        "startSlackInstall",
+        "completeSlackInstall",
+        "getSlackInstallation",
+        "revokeSlackInstallation",
       ].sort(),
     );
     // a dashboard operation answers to a session or to no one (a magic link is asked for signed out)

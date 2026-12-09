@@ -82,6 +82,7 @@ export async function readBudget(
       FROM budgets b CROSS JOIN m
      WHERE b.org_id = nullif(current_setting('app.org_id', true), '')::uuid
        AND b.period = 'month'
+       AND NOT b.sandbox
        AND (${currency ?? null}::text IS NULL OR b.currency = ${currency ?? null}::text)
      ORDER BY b.currency
      LIMIT 2`);
