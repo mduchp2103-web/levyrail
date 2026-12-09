@@ -1,0 +1,124 @@
+name: Publish SDKs
+
+# The public packages (founder, #278 7535917813: MIT, `@levyrail` on npm and `levyrail` on PyPI,
+# trusted publishing by OIDC, the real publish only after the founder approves):
+#   npm  @levyrail/sdk, @levyrail/mcp-server
+#   PyPI levyrail
+# A pull request that touches them runs the dry run only: build, pack, check, no token. A real
+# publish is started by hand (Actions → Publish SDKs → publish: true) and waits in the protected
+# `release` environment for the founder's approval; it holds no stored token: npm and PyPI trust
+# this workflow by OIDC (`id-token: write`, set up once on both sites by the founder).
+
+on:
+  pull_request:
+    paths:
+      - packages/sdk-ts/**
+      - packages/mcp-server/**
+      - sdks/python/**
+      - .github/workflows/publish.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish for real (false = dry run only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      # pnpm pack applies `publishConfig` (exports to dist) and turns `workspace:*` into the version.
+      - name: Build and pack the npm packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm"
+          for p in packages/sdk-ts packages/mcp-server; do
+            (cd "$p" && pnpm build && pnpm pack --pack-destination "$RUNNER_TEMP/npm")
+          done
+          ls -l "$RUNNER_TEMP/npm"
+      - name: The packed packages hold dist, README and LICENSE only, and nothing points at src
+        run: |
+          for t in "$RUNNER_TEMP"/npm/*.tgz; do
+            tar -tzf "$t" | grep -vE '^package/(dist/.*|README\.md|LICENSE|package\.json)$' && { echo "unexpected file in $t"; exit 1; }
+            tar -xzOf "$t" package/package.json | grep -q '"workspace:' && { echo "workspace dependency left in $t"; exit 1; }
+            tar -xzOf "$t" package/package.json | grep -q '/src/' && { echo "src path in $t"; exit 1; }
+          done
+          true
+      - name: What was packed installs and loads, and the MCP command refuses an empty configuration
+        run: |
+          sdk=$(ls "$RUNNER_TEMP"/npm/levyrail-sdk-*.tgz)
+          for t in "$RUNNER_TEMP"/npm/*.tgz; do
+            d=$(mktemp -d)
+            # A fresh project installs the tarball as a user would; the SDK tarball stands in for
+            # the registry copy the MCP server depends on (not published yet).
+            (cd "$d" && npm init -y >/dev/null && npm install --no-audit --no-fund --ignore-scripts "$sdk" "$t" >/dev/null)
+            name=$(tar -xzOf "$t" package/package.json | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>console.log(JSON.parse(s).name))')
+            (cd "$d" && node --input-type=module -e "await import('$name'); console.log('loaded $name')")
+            if [ -x "$d/node_modules/.bin/levyrail-mcp" ]; then
+              set +e; out=$(cd "$d" && env -i PATH="$PATH" node_modules/.bin/levyrail-mcp 2>&1); code=$?; set -e
+              [ "$code" = 2 ] || { echo "levyrail-mcp exit $code: $out"; exit 1; }
+              echo "levyrail-mcp refused an empty configuration (exit 2): $out"
+            fi
+          done
+      - name: npm dry run
+        run: |
+          for t in "$RUNNER_TEMP"/npm/*.tgz; do npm publish "$t" --access public --dry-run; done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and check the Python package
+        run: |
+          python -m pip install --disable-pip-version-check build==1.3.0 twine==6.2.0
+          python -m build --outdir "$RUNNER_TEMP/pypi" sdks/python
+          python -m twine check --strict "$RUNNER_TEMP"/pypi/*
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --disable-pip-version-check "$RUNNER_TEMP"/pypi/*.whl
+          "$RUNNER_TEMP/venv/bin/python" -I -c "import levyrail; print('imported levyrail')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            ${{ runner.temp }}/npm/*.tgz
+            ${{ runner.temp }}/pypi/*
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release # protected: the founder approves each run
+    permissions:
+      contents: read
+      id-token: write # OIDC for npm and PyPI trusted publishing; no stored token
+    steps:
+      # Pinned to full commit SHAs: this job can mint the OIDC token npm and PyPI trust (C4, #956).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages
+          path: dist
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or later; the SDK goes first, the MCP server needs it.
+      - name: Publish to npm
+        run: |
+          npm install -g npm@11.6.2
+          npm publish ./dist/npm/levyrail-sdk-*.tgz --access public --provenance
+          npm publish ./dist/npm/levyrail-mcp-server-*.tgz --access public --provenance
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/pypi

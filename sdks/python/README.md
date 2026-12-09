@@ -4,7 +4,8 @@ Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1
 rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../packages/sdk-ts)). Python
 3.10 or later, standard library only; the types (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
-Private for now: it is not published to PyPI.
+MIT. Published to PyPI as `levyrail` once the founder approves the first release
+(`.github/workflows/publish.yml`); until then install it from this repository.
 
 ## Quickstart (against the local mock)
 
