@@ -63,7 +63,7 @@
                 "name": "Can I follow these steps without Levyrail?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Steps 1, 2 and 5 need only WordPress. Levyrail adds an approval tied to one version, the read-back from your site and one receipt per post."
+                  "text": "Yes. Steps 1, 2 and 5 need only WordPress. Levyrail adds an approval tied to one version, the read-back of the post's public page and one receipt per post."
                 }
               },
               {
@@ -71,7 +71,7 @@
                 "name": "What if the live post does not match what was approved?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "With Levyrail, the receipt does not say VERIFIED, and it keeps the evidence Levyrail read from the site. See AI agents publishing to WordPress."
+                  "text": "With Levyrail, the receipt does not say VERIFIED, and it keeps the evidence Levyrail read from the post's public page. See AI agents publishing to WordPress."
                 }
               }
             ]
@@ -136,8 +136,8 @@
         <h2 id="check">4. Check the live post</h2>
         <p>
           A success reply from the agent means a request was sent. It does not show that the post is
-          live, or that it is the version you approved. Read the post back from the site and compare
-          it with what was approved.
+          live, or that it is the version you approved. Open the post's public page and compare it
+          with what was approved.
         </p>
         <h2 id="stop">5. Keep a way to stop it</h2>
         <p>
@@ -155,13 +155,13 @@
             reports back with its execution token.
           </li>
           <li>
-            <strong>Levyrail reads the post back</strong> from your site. The receipt says VERIFIED
-            only when the live post matches. If Levyrail cannot tell, the receipt says UNKNOWN and a
-            person reviews it.
+            <strong>Levyrail reads the post's public page</strong> and compares it with what the
+            agent declared. The receipt says VERIFIED only when the live post matches. If Levyrail
+            cannot tell, the receipt says UNKNOWN and a person reviews it.
           </li>
           <li>
-            <strong>A kill switch</strong> stops every agent of an organisation, or one agent key,
-            at once.
+            <strong>A kill switch</strong> refuses new actions from every agent of an organisation,
+            or from one agent key, at once.
           </li>
         </ul>
         <h2 id="questions">Questions</h2>
@@ -173,12 +173,13 @@
         <h3>Can I follow these steps without Levyrail?</h3>
         <p>
           Yes. Steps 1, 2 and 5 need only WordPress. Levyrail adds an approval tied to one version,
-          the read-back from your site and one receipt per post.
+          the read-back of the post's public page and one receipt per post.
         </p>
         <h3>What if the live post does not match what was approved?</h3>
         <p>
           With Levyrail, the receipt does not say VERIFIED, and it keeps the evidence Levyrail read
-          from the site. See <a href="/ai-agents-wordpress">AI agents publishing to WordPress</a>.
+          from the post's public page. See
+          <a href="/ai-agents-wordpress">AI agents publishing to WordPress</a>.
         </p>
         <h2 id="more">Read more</h2>
         <ul>

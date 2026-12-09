@@ -68,7 +68,7 @@
                 "name": "What does Levyrail verify at launch?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified."
+                  "text": "A public page the agent names when it proposes, such as the published post. Levyrail reads it over HTTPS and compares it with what the agent declared. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified."
                 }
               },
               {
@@ -76,7 +76,7 @@
                 "name": "How does my agent connect to Levyrail?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Through the API, the MCP server, the Python or TypeScript SDK, or n8n. Your agent keeps its own tools and access."
+                  "text": "Through the API, the MCP server, or the Python or TypeScript SDK. Your agent keeps its own tools and access."
                 }
               }
             ]
@@ -157,7 +157,7 @@
               <tr>
                 <th scope="row">Fits your own stack</th>
                 <td>Yes, you build it for your stack</td>
-                <td>Connects through API, MCP server, Python or TypeScript SDK, or n8n</td>
+                <td>Connects through API, MCP server, Python or TypeScript SDK</td>
               </tr>
               <tr>
                 <th scope="row">Who builds and maintains it</th>
@@ -185,8 +185,7 @@
                 <th scope="row">Independent check of the result</th>
                 <td>Varies</td>
                 <td>
-                  Yes for WordPress, a public URL and a generic HTTP check; otherwise marked
-                  SELF-REPORTED
+                  Yes, by reading a public page the agent names; otherwise marked SELF-REPORTED
                 </td>
               </tr>
               <tr>
@@ -253,14 +252,15 @@
         </p>
         <h3>What does Levyrail verify at launch?</h3>
         <p>
-          Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked
+          A public page the agent names when it proposes, such as the published post. Levyrail reads
+          it over HTTPS and compares it with what the agent declared. Everything else is marked
           SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent
           never counts as verified.
         </p>
         <h3>How does my agent connect to Levyrail?</h3>
         <p>
-          Through the API, the MCP server, the Python or TypeScript SDK, or n8n. Your agent keeps
-          its own tools and access.
+          Through the API, the MCP server, or the Python or TypeScript SDK. Your agent keeps its own
+          tools and access.
         </p>
         <h2 id="more">Read more</h2>
         <ul>
@@ -271,6 +271,8 @@
           <li>
             <a href="/levyrail-vs-workflow-automation">Levyrail vs workflow automation tools</a>
           </li>
+          <li><a href="/levyrail-vs-api-gateways">Levyrail vs API gateways</a></li>
+          <li><a href="/levyrail-vs-agent-frameworks">Levyrail vs agent frameworks</a></li>
           <li><a href="/glossary">Glossary of AI agent terms</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>

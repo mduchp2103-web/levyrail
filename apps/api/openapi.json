@@ -3227,7 +3227,7 @@
       "get": {
         "operationId": "getReportBranding",
         "summary": "The org's report branding (name, logo, accent, footer), or null before it was saved (session; spec §4.12a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -3397,7 +3397,7 @@
       "put": {
         "operationId": "setReportBranding",
         "summary": "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [

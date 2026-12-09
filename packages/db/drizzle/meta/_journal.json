@@ -554,6 +554,41 @@
       "when": 1796714924277,
       "tag": "0078_chat_delivery_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796821637149,
+      "tag": "0079_report_branding",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796821984249,
+      "tag": "0080_x402_failed_with_transaction",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796822304647,
+      "tag": "0081_wallet_limit_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796822687193,
+      "tag": "0082_connector_provider_webflow",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796823944288,
+      "tag": "0083_oauth_connect_flows",
+      "breakpoints": true
     }
   ]
 }

@@ -52,7 +52,7 @@
                 "name": "What can Levyrail verify at launch?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Posts on WordPress, a public web page, and a simple web check you declare when you propose the action. Other actions are recorded as self-reported until Levyrail can read their result itself. See integrations."
+                  "text": "A public page the agent names when it proposes, such as the published post. Levyrail reads it over HTTPS and compares it with what the agent declared. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. See integrations."
                 }
               },
               {
@@ -68,7 +68,7 @@
                 "name": "What happens when the result is unclear?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The action stays UNKNOWN for a person to review. Levyrail never guesses that it failed. Trying again needs a new proposal and a new approval."
+                  "text": "The action stays UNKNOWN for a person to review. Levyrail never guesses that it failed. Trying again needs a new proposal and a new approval if your policy asks for one."
                 }
               }
             ]
@@ -100,19 +100,20 @@
           not prove the result exists, or that it is the version you approved.
         </p>
         <p>
-          When a client or a manager asks what really happened, the agent's own word is all most
-          teams have.
+          When a client or a manager asks what really happened, often the agent's own word is all
+          you have.
         </p>
         <h2 id="what-levyrail-does">What Levyrail does</h2>
         <ul>
           <li>
             <strong>An independent read.</strong> After the action, Levyrail reads the result back
-            from the source itself, for example the post on your WordPress site.
+            from the source itself, for example the public page of the published post.
           </li>
           <li><strong>Evidence is stored.</strong> What Levyrail read is kept with the receipt.</li>
           <li>
-            <strong>Verified only when it was.</strong> A receipt says VERIFIED only when Levyrail
-            made its own read and stored it. A success reply from the agent does not count.
+            <strong>Verified only when it was.</strong> A receipt says VERIFIED only when every
+            planned check passed on Levyrail's own read, and that read is stored. A success reply
+            from the agent does not count.
           </li>
           <li>
             <strong>Self-reported, in the same type size.</strong> Where Levyrail cannot check, the
@@ -142,9 +143,10 @@
         <h2 id="questions">Questions</h2>
         <h3>What can Levyrail verify at launch?</h3>
         <p>
-          Posts on WordPress, a public web page, and a simple web check you declare when you propose
-          the action. Other actions are recorded as self-reported until Levyrail can read their
-          result itself. See <a href="/integrations">integrations</a>.
+          A public page the agent names when it proposes, such as the published post. Levyrail reads
+          it over HTTPS and compares it with what the agent declared. Everything else is marked
+          SELF-REPORTED, or UNKNOWN when the outcome is unclear. See
+          <a href="/integrations">integrations</a>.
         </p>
         <h3>Why not trust the agent's success reply?</h3>
         <p>
@@ -154,7 +156,7 @@
         <h3>What happens when the result is unclear?</h3>
         <p>
           The action stays UNKNOWN for a person to review. Levyrail never guesses that it failed.
-          Trying again needs a new proposal and a new approval.
+          Trying again needs a new proposal and a new approval if your policy asks for one.
         </p>
         <h2 id="more">Read more</h2>
         <ul>

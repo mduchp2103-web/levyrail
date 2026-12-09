@@ -698,4 +698,19 @@ describePg("result reports (0056, real Postgres)", () => {
       { f: "report_execution_result", def: true, pub: false, auth: false, app: true },
     ]);
   });
+
+  it("failed with an external id stays FAILED for a type that is not a payment (0080 changes x402.payment only)", async () => {
+    for (const k of ["A", "B"] as const) {
+      const s = await started(k);
+      const answer = await report(s, { outcome: "failed", externalActionId: "0xabc123" });
+      expect(answer.executionStatus).toBe("FAILED");
+      expect(
+        await queryRows<{ to: string; reason: string | null }>(
+          pgx.admin,
+          sql`select to_status as to, reason from action_events
+              where action_id = ${s.action}::uuid and axis = 'execution' and source = 'report'`,
+        ),
+      ).toEqual([{ to: "FAILED", reason: null }]);
+    }
+  });
 });

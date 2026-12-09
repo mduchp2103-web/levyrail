@@ -7,6 +7,10 @@ export interface ProblemExtra {
   remediation?: string;
   /** Of a `kill_switch_active` only (api-spec §4.6). */
   scope?: "global" | "org" | "api_key";
+  /** Of a `wallet_limit_exceeded` only (api-spec §4.14): which limit the payment broke. */
+  limit?: "per_payment" | "per_day" | "per_month";
+  /** Of a `wallet_limit_exceeded` for a day or month: what pending proposals hold, atomic units. */
+  held?: string;
 }
 
 /** RFC 9457 response. Never carries a stack trace or an internal message. */

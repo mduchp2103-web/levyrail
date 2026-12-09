@@ -3,6 +3,7 @@ import { API_KEY_SCOPES } from "@levyrail/db";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { FakeEmailSender } from "../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../src/auth/human-check.js";
+import { dbBrandingStore } from "../src/db-branding-store.js";
 import { buildOpenApi, createApp } from "../src/index.js";
 import { PEPPER, call, setupActions } from "./actions-harness.js";
 
@@ -23,7 +24,7 @@ const paths = () => (buildOpenApi() as { paths: Paths }).paths;
 // The sign-in and key routes exist only when their dependencies are wired (ADR-005a; docs/api-spec-v1.md
 // §0), and the app of `setupActions` wires none. This app wires them, so a documented path that is
 // not planned is a route for them as well (magic link, session, API keys, chat links, e-mail checks,
-// sign-in with a provider).
+// sign-in with a provider, the report branding).
 const wiredApp = () =>
   createApp({
     db: t.db,
@@ -40,6 +41,7 @@ const wiredApp = () =>
     },
     chat: { codeKey: new Uint8Array(32) },
     emailChecks: { emailSender: new FakeEmailSender(), appOrigin: "https://app.example.com" },
+    branding: dbBrandingStore(t.db),
     oauthLogin: {
       providers: {
         google: { clientId: "g", clientSecret: "g" },
