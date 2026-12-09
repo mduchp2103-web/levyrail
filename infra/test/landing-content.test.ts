@@ -126,7 +126,7 @@ describe("landing content pages", () => {
       expect(text(main(read(`${slug}.html`))), slug).not.toMatch(
         /one-time token|runs once|resends?|sends? (it|the action) again|Levyrail (runs|executes|sends) /i,
       );
-    expect(t).toMatch(/reads the post back from WordPress itself/);
+    expect(t).toMatch(/reads the post's public page/);
   });
 
   it("the verify page says verified needs Levyrail's own read, and that unknown is never resent", () => {

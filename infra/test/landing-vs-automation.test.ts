@@ -116,7 +116,7 @@ describe("Levyrail vs workflow automation tools", () => {
 
   it("says what is verified at launch, and is fair to automation tools", () => {
     expect(t).toContain(
-      "Levyrail then reads the result back where it can: posts on WordPress, a public web page and a simple web check at launch. Everything else is marked self-reported.",
+      "Levyrail then reads the result back where it can: at launch, a public page the agent names. Everything else is marked self-reported.",
     );
     const gap = plain(/id="gap"[\s\S]*?(?=<h2)/.exec(m)?.[0] ?? "");
     expect(gap).toMatch(/usually show failed steps and send error alerts/);

@@ -52,7 +52,7 @@
                 "name": "Which WordPress sites work?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "WordPress sites served over HTTPS, so Levyrail can read the post back from the site."
+                  "text": "WordPress sites served over HTTPS, so Levyrail can read the post's public page."
                 }
               },
               {
@@ -60,7 +60,7 @@
                 "name": "What does the check compare?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The post as WordPress returns it, against the version you approved: the same post, published, with the approved content."
+                  "text": "The post's public page, against what the agent declared when it proposed: the page loads, and it contains the text the agent declared."
                 }
               },
               {
@@ -92,7 +92,7 @@
         <h1>AI agents publishing to WordPress, safely</h1>
         <p class="lead">
           Your agent writes the post. You approve the exact version. The agent publishes it, and
-          Levyrail reads it back from your site to check.
+          Levyrail reads the post's public page to check.
         </p>
         <h2 id="problem">The problem</h2>
         <p>
@@ -116,8 +116,9 @@
             Levyrail does not publish for you.
           </li>
           <li>
-            <strong>Read back from the site.</strong> Levyrail then reads the post back from
-            WordPress itself and checks that it is the approved version. It stores what it read.
+            <strong>Read back from the public page.</strong> Levyrail then reads the post's public
+            page and checks it against what the agent declared when it proposed. It stores what it
+            read.
           </li>
           <li>
             <strong>One receipt per post.</strong> Who asked, who approved, what was published, what
@@ -132,16 +133,17 @@
           <li><strong>Approve.</strong> A person approves that exact version in the dashboard.</li>
           <li>
             <strong>Publish and check.</strong> The agent publishes it and reports back. Levyrail
-            reads it back; if it matches, the receipt says VERIFIED, with the evidence.
+            reads the post's public page; if it matches, the receipt says VERIFIED, with the
+            evidence.
           </li>
         </ol>
         <h2 id="questions">Questions</h2>
         <h3>Which WordPress sites work?</h3>
-        <p>WordPress sites served over HTTPS, so Levyrail can read the post back from the site.</p>
+        <p>WordPress sites served over HTTPS, so Levyrail can read the post's public page.</p>
         <h3>What does the check compare?</h3>
         <p>
-          The post as WordPress returns it, against the version you approved: the same post,
-          published, with the approved content.
+          The post's public page, against what the agent declared when it proposed: the page loads,
+          and it contains the text the agent declared.
         </p>
         <h3>What if the read-back fails?</h3>
         <p>
