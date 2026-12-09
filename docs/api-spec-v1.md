@@ -1047,6 +1047,7 @@ Codes marked ◇ are named by an ADR; the others are C3's, confirmed by C1. All 
 | `wallet_not_registered` ◇        | 409    | no        | An `x402.payment` for a wallet no person has set limits for (§4.14); nothing is written.                               |
 | `wallet_recipient_not_allowed` ◇ | 409    | no        | The `pay_to` is not on the wallet's list of recipients (§4.14); nothing is written.                                    |
 | `wallet_limit_exceeded` ◇        | 409    | no        | The payment breaks a limit of its wallet; the problem has `limit` and, for a day or month, `held` (§4.14).             |
+| `version_conflict` ◇             | 409    | no        | The wallet limit changed since the form loaded it (§4.14, ADR-009a); nothing is written.                               |
 | `execution_mode_not_allowed`     | 403    | no        | A customer key asked for `managed`.                                                                                    |
 | `kill_switch_active` ◇           | 403    | no        | A kill switch applies; the problem has a `scope` member.                                                               |
 | `policy_changed`                 | 409    | yes       | The org's policy changed while the action was being proposed; send the request again (LEV-012, A6.2).                  |
@@ -1299,7 +1300,8 @@ own limit.
   `WalletLimit`: `network`, `asset`, `wallet`, `max_per_payment`, `max_per_day`, `max_per_month`
   (atomic strings or `null`), `allowed_recipients` (a list of at most 100 addresses, or `null` for
   any), `totals` (`held_today`, `spent_today`, `held_this_month`, `spent_this_month`, atomic
-  strings) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
+  strings), `version` (an integer ≥ 1, the row's own counter: `1` when made, `+1` on every change,
+  ADR-009a) and `updated_at`. Ordered by network, asset and wallet; a query parameter is
   `400 validation_failed`; a read needs no CSRF header.
 - `PUT /v1/wallets/limits` sets the whole object for one wallet key (`network`, `asset`, `wallet`,
   the three limits and `allowed_recipients`; every field required, `null` means no limit of that
@@ -1310,6 +1312,14 @@ validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spell
   one wallet (addresses are lower-cased); an empty `allowed_recipients` list allows no recipient,
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
+- **A save names the version it was made from** (ADR-009a). The body also has `if_version`, which
+  is required: the `version` of the row the form loaded, or `null` to create the row only. Not an
+  integer ≥ 1 and not `null`: `400 validation_failed`. A bad body is `400` whatever the version.
+  The stored state is not the one named (another integer, an integer for a wallet with no row, or
+  `null` for a wallet with one): `409 version_conflict`, not retryable, and nothing is written. The
+  problem names no value of the stored row: read it again (`GET`) and decide again; the server
+  never merges two saves. A lost answer is settled by one `GET`, never by sending the `PUT` again:
+  the sent version plus `1` with the sent values means it applied.
 
 ### 4.15 Chat approval and alert settings (F2, `planned`)
 

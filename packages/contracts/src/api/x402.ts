@@ -124,6 +124,9 @@ export type ReceiptX402 = z.infer<typeof ReceiptX402>;
 
 const AllowedRecipients = z.array(AddressIn).max(100).nullable();
 
+/** The row's own counter (ADR-009a §2.1): `1` for a new row, `+1` on every change. */
+const RowVersion = z.number().int().min(1).max(2_147_483_647);
+
 /** `PUT /v1/wallets/limits`: the whole object; one wallet key; `null` is no limit of that kind. */
 export const SetWalletLimitRequest = z
   .object({
@@ -133,6 +136,11 @@ export const SetWalletLimitRequest = z
     ...Limits,
     /** `null` allows any recipient; a list allows only these (at most 100, no duplicate). */
     allowed_recipients: AllowedRecipients,
+    /**
+     * Required (ADR-009a §2.2): the `version` the form was loaded from, or `null` to create the
+     * row only. Any other stored state is `409 version_conflict`, and nothing changes.
+     */
+    if_version: RowVersion.nullable(),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -166,6 +174,8 @@ export const WalletLimit = z
     ...Limits,
     allowed_recipients: z.array(AddressOut).max(100).nullable(),
     totals: WalletTotals,
+    /** Send it back as `if_version` to save over this row (ADR-009a §2.1). */
+    version: RowVersion,
     updated_at: OutRfc3339,
   })
   .strict();
