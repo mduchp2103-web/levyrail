@@ -6,7 +6,7 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isObj, length, type Obj, zeroCostEstimate } from "./common.js";
+import { UUID, isObj, isTime, length, type Obj, parseTime, zeroCostEstimate } from "./common.js";
 import { plainFieldValue, validFieldName } from "./notion-update-page.js";
 import {
   CONNECTOR_CHECK,
@@ -46,7 +46,6 @@ const MAX_PROPERTIES = 49; // 50 of Notion, less the title
 // A title may hold a line break, nothing else of the control characters (F1c §1).
 // eslint-disable-next-line no-control-regex
 const TITLE_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
-const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 const validTitle = (t: Json | undefined): t is string =>
   typeof t === "string" && t !== "" && length(t) <= MAX_TITLE && !TITLE_CONTROL.test(t);
@@ -173,7 +172,7 @@ const evidence = (
   error: extra.error ?? null,
 });
 
-const minute = (iso: string): number => Math.floor(Date.parse(iso) / 60_000);
+const minute = (iso: unknown): number => Math.floor(parseTime(iso) / 60_000);
 
 const KINDS = ["string", "number", "boolean"] as const;
 /** A plan or an answer is data from storage or a port: its kind is checked, not assumed. */
@@ -203,9 +202,7 @@ const wellFormed = (o: NotionCreatedPageObject): boolean =>
   isObj(o.parent) &&
   isParentKind(o.parent.kind) &&
   canonicalId(o.parent.id) !== null &&
-  typeof o.created_time === "string" &&
-  RFC3339.test(o.created_time) &&
-  !Number.isNaN(Date.parse(o.created_time)) &&
+  isTime(o.created_time) &&
   typeof o.archived === "boolean" &&
   typeof o.in_trash === "boolean" &&
   typeof o.title === "string" &&
@@ -240,6 +237,9 @@ export function judgeNotionCreatedPage(
   const [o] = read.objects;
   if (o === undefined || read.objects.length > 1 || !wellFormed(o)) return unknown("malformed");
   if (o.id !== reported) return unknown("malformed");
+  // An unreadable token time proves nothing about when the page was made (#1053, hard rule 6).
+  const issued = minute(read.context.token_issued_at);
+  if (!Number.isFinite(issued)) return unknown("invalid_plan");
   const names = Object.entries(p.properties);
   const checked = names.length + 1; // the title too
   const mismatch = (failed: string): ConnectorCheckRead => ({
@@ -255,7 +255,6 @@ export function judgeNotionCreatedPage(
     if (got === undefined || got.kind !== want.kind || got.value !== want.value)
       return mismatch("properties");
   }
-  if (!(minute(o.created_time) >= minute(read.context.token_issued_at)))
-    return mismatch("object_older_than_token");
+  if (minute(o.created_time) < issued) return mismatch("object_older_than_token");
   return { result: "pass", evidence: evidence("pass", o, { checked }) };
 }
