@@ -155,6 +155,8 @@ export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiCl
       },
     ],
     ["POST", /^\/v1\/auth\/magic-link$/, () => Promise.resolve({ status: "sent" })],
+    // The providers the real API switches on by configuration (ADR-011 §2.6): both, in the fake.
+    ["GET", /^\/v1\/auth\/providers$/, () => Promise.resolve({ providers: ["google", "github"] })],
     ["GET", /^\/v1\/actions$/, (query) => actions.listActions(listQuery(query))],
     ["GET", /^\/v1\/actions\/([^/]+)$/, (id) => actions.getAction(id)],
     ["GET", /^\/v1\/actions\/([^/]+)\/receipt$/, (id) => actions.getActionReceipt(id)],
