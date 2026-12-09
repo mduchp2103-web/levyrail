@@ -44,6 +44,7 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
   // that was pressed is gone. Once the state is read again, the line it changed takes the focus.
   const switchSection = useRef<HTMLElement>(null);
   const changed = useRef<KillSwitchRequest | null>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     const request = changed.current;
     if (request === null || status.kind === "loading") return;
@@ -55,7 +56,7 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
         : [...(root?.querySelectorAll<HTMLElement>("[data-key-switch]") ?? [])].find(
             (li) => li.dataset.keySwitch === request.api_key_id,
           );
-    refocus(line ?? root?.querySelector("h2"));
+    refocus(notice.current ?? line ?? root?.querySelector("h2"));
   }, [status]);
 
   const readSwitch = useCallback(() => {
@@ -167,7 +168,11 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
             Could not read the switch, so its state is unknown.
           </LoadFailed>
         )}
-        {message !== null && <p role="alert">{message}</p>}
+        {message !== null && (
+          <p role="alert" tabIndex={-1} ref={notice}>
+            {message}
+          </p>
+        )}
         {status.kind === "ready" && org !== null && (
           <>
             {status.value.global.state === "on" && (
