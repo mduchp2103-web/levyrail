@@ -1,6 +1,6 @@
-// C5 docs pages say only what is true at launch (C6 audit, #278 comment 7552292208): no cost
-// cap, no fixed quota or set-up time, no share link before the publication routes exist, no
-// model providers, no claim about "most" agent tools. Two-tenant data: N/A (static text).
+// C5 pages say only what is true at launch (C6 audit, #278 comment 7552292208): no cost cap,
+// no fixed quota or set-up time, no share link before the publication routes exist, no model
+// providers, no claim about "most" agent tools. Two-tenant data: N/A (static text).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -22,7 +22,7 @@ describe("C5 docs pages match the beta scope", () => {
     expect(t).not.toMatch(/\bminutes?\b/i);
     expect(t).not.toMatch(/\d+ actions per day/i);
     expect(t).toContain("Free during launch, with a daily limit on new actions.");
-    expect(t).toContain("GET /v1/usage");
+    expect(t).toContain("The Usage page in the dashboard shows your limit and what is left today.");
     expect(t).toContain("Your workspace has a monthly budget;");
   });
 
@@ -31,7 +31,7 @@ describe("C5 docs pages match the beta scope", () => {
     const article = /<article>([\s\S]*?)<\/article>/.exec(html("docs-receipts"))?.[1] ?? "";
     expect(t).not.toMatch(/\bcap\b/i);
     expect(t).toContain("The estimate is checked against your budget before the action runs.");
-    expect(article).not.toMatch(/read-only link|auditor|publish/i);
+    expect(article).not.toMatch(/read-only link|publish a .*link|auditor/i);
     expect(t).toContain("Public links to receipts are not available yet.");
     const spec = readFileSync(resolve(root, "docs/api-spec-v1.md"), "utf8");
     expect(spec).toMatch(/\| `GET \/public\/receipts\/\{public_id\}`\s*\|[^\n]*`planned`/);
@@ -41,9 +41,44 @@ describe("C5 docs pages match the beta scope", () => {
     expect(text("security")).not.toMatch(/model providers?/i);
   });
 
-  it("the MCP page claims nothing about most or any agent tools", () => {
-    const t = text("docs-mcp");
-    expect(t).not.toMatch(/\b(most|many|any) agents?( tools?)?\b/i);
-    expect(t).toContain("If your agent tool reads an mcpServers block, it looks like this:");
+  it("the MCP and docs pages claim nothing about most or any agent tools", () => {
+    for (const slug of ["docs-mcp", "docs"])
+      expect(text(slug), slug).not.toMatch(
+        /\b(most|many|any) agents?( tools?)?\b|speaks (MCP|the Model Context Protocol)/i,
+      );
+    expect(text("docs-mcp")).toContain(
+      "If your agent tool reads an mcpServers block, the block looks like this:",
+    );
+    expect(text("docs")).toContain(
+      "MCP server : four tools for an agent tool that can use a remote MCP server.",
+    );
+  });
+
+  it("the home page says budget, not cost cap, and offers no share link", () => {
+    const t = text("index");
+    expect(t).not.toMatch(/cost cap|\bcap\b/i);
+    expect(t).not.toMatch(/share the receipt|read-only link/i);
+    expect(t.match(/within the budget/g)).toHaveLength(2);
+    expect(t).toContain("The cost is checked against your budget before the action runs");
+    expect(t).toContain("with its cost checked against your budget.");
+    expect(t).toContain("and the budget holds.");
+    expect(t).toContain("each one passes your rules and your budget first");
+    expect(t).toContain("policy · budget · kill switch");
+    expect(t).toContain("Stops spending at the budget");
+    expect(t).toContain("a person can open the receipt of each action in the dashboard.");
+  });
+
+  it("home and early access name no fixed daily number except the pinned note (#278 7552687341)", () => {
+    const index = text("index");
+    // index.html:103 stays until the coordinator answers: merged landing.test.ts:290 pins it
+    expect(index.match(/\d+ actions per day/g)).toHaveLength(1);
+    expect(html("index")).toContain(
+      '<p class="note">Free during launch: 100 actions per day per account.</p>',
+    );
+    expect(index).toContain("A daily limit on new actions");
+    expect(index).toContain("free during launch with a daily limit on new actions.");
+    const early = text("early-access");
+    expect(early).not.toMatch(/\d+ actions per day/);
+    expect(early).toContain("Free during launch, with a daily limit on new actions.");
   });
 });

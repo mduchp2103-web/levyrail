@@ -117,7 +117,7 @@
               <dt>Approved</dt>
               <dd>by an editor, before it ran</dd>
               <dt>Cost</dt>
-              <dd>within the cost cap</dd>
+              <dd>within the budget</dd>
               <dt>Checked</dt>
               <dd>read back from the site: title and text match</dd>
             </dl>
@@ -156,7 +156,7 @@
             <div class="card">
               <h3>What did it cost?</h3>
               <p>
-                The cost is checked against your cost cap before the action runs, so a cap is a
+                The cost is checked against your budget before the action runs, so the budget is a
                 limit, not a report you read the next morning.
               </p>
             </div>
@@ -184,7 +184,7 @@
             </li>
             <li>
               <strong>Execution</strong
-              ><span>The action runs once, with its cost checked against your cap.</span>
+              ><span>The action runs once, with its cost checked against your budget.</span>
             </li>
             <li>
               <strong>Verification</strong
@@ -221,7 +221,7 @@
               <p>
                 EuroVN runs its own content pipeline in Python, with a Telegram bot. Before it
                 publishes an article or calls a paid API, it asks Levyrail: the policy decides, an
-                editor approves, and a cost cap holds.
+                editor approves, and the budget holds.
               </p>
               <div class="receipt">
                 <div class="receipt-head">
@@ -232,7 +232,7 @@
                   <dt>Approved</dt>
                   <dd>by an editor, before it ran</dd>
                   <dt>Cost</dt>
-                  <dd>within the cost cap</dd>
+                  <dd>within the budget</dd>
                   <dt>Result</dt>
                   <dd>reported by the pipeline; Levyrail did not read it back</dd>
                 </dl>
@@ -279,8 +279,8 @@
               <h3>Run agents for clients, and prove what they did</h3>
               <p>
                 At launch you connect the agent tools you already use without writing code. Your
-                editor approves the sensitive posts, and you can share the receipt of each action
-                with the client.
+                editor approves the sensitive posts, and a person can open the receipt of each
+                action in the dashboard.
               </p>
               <p class="chips">approval · read-back · receipts</p>
             </article>
@@ -288,10 +288,10 @@
               <p class="tag">Businesses</p>
               <h3>Let agents act, inside limits you set</h3>
               <p>
-                Refunds, emails, paid API calls: each one passes your rules and your cost cap first,
+                Refunds, emails, paid API calls: each one passes your rules and your budget first,
                 and a kill switch stops everything at once.
               </p>
-              <p class="chips">policy · cost cap · kill switch</p>
+              <p class="chips">policy · budget · kill switch</p>
             </article>
             <article class="card">
               <p class="tag">Developers</p>
@@ -366,7 +366,7 @@
                   <td class="us">Yes, or says self-reported</td>
                 </tr>
                 <tr>
-                  <th scope="row">Stops spending before the cap</th>
+                  <th scope="row">Stops spending at the budget</th>
                   <td>No, it reports afterwards</td>
                   <td>Rarely</td>
                   <td>Rarely</td>
@@ -397,7 +397,7 @@
           <div class="card price">
             <p class="eyebrow">Pricing</p>
             <h2 id="pricing-h">Free during launch</h2>
-            <p class="big">100 actions per day per account</p>
+            <p class="big">A daily limit on new actions</p>
             <ul>
               <li>Approvals in the dashboard</li>
               <li>A receipt for every action</li>
@@ -450,8 +450,8 @@
           <details>
             <summary>When can I use it?</summary>
             <p>
-              Levyrail launches in January 2027, free during launch with 100 actions per day per
-              account. Join the early access list and we will write to you when your account is
+              Levyrail launches in January 2027, free during launch with a daily limit on new
+              actions. Join the early access list and we will write to you when your account is
               ready.
             </p>
           </details>
