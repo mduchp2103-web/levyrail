@@ -7,10 +7,12 @@ import { OAuthCallbackQuery } from "@levyrail/contracts/api";
 import { type SealedSecret, uuidv7 } from "@levyrail/db";
 import { type FetchLike, OAuthError, newState, sameToken, sha256Hex } from "@levyrail/oauth-core";
 import type { Context, Hono } from "hono";
+import { z } from "zod";
 import type { Env } from "../auth.js";
 import { OAUTH_COOKIE, OAUTH_COOKIE_CLEAR, oauthCookie } from "../auth/oauth-login.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
+import { checkBody, readBounded } from "./actions.js";
 import { type ActiveSession, signedInGate } from "./signed-in.js";
 import {
   type SlackClient,
@@ -116,6 +118,10 @@ export const slackCallbackUrl = (appOrigin: string): string =>
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
+/** `start` takes no body: an empty one or `{}`, anything else is `400 validation_failed`. */
+const NoBody = z.object({}).strict();
+const MAX_BODY = 1024;
+
 export function registerSlackInstallRoutes(app: Hono<Env>, slack: SlackInstallDeps): void {
   const { appOrigin, store } = slack;
   const gate = slack.signedIn;
@@ -125,6 +131,17 @@ export function registerSlackInstallRoutes(app: Hono<Env>, slack: SlackInstallDe
     if (state instanceof Response) return state;
     // The tenant is the session's only (hard rule 2).
     const { orgId, userId } = state.session;
+    // No body (api-spec §4.15); requests are strict, so `{"org_id":…}` is refused, never ignored.
+    const text = await readBounded(c.req.raw, MAX_BODY);
+    if (text === null) return problemResponse(c, "validation_failed", { detail: "body too large" });
+    let json: unknown;
+    try {
+      json = text.trim() === "" ? {} : JSON.parse(text);
+    } catch {
+      return problemResponse(c, "validation_failed", { detail: "body is not JSON" });
+    }
+    const none = checkBody(NoBody, json);
+    if (none instanceof Response) return none;
     const { state: flowState, stateHash } = newState();
     const begun = await store.begin(orgId, {
       userId,
