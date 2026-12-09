@@ -133,6 +133,22 @@ Xong thì C5 gửi link `levyrail-landing.pages.dev` lên #278. **Đức duyệt
    Phải là `301` với `location: https://levyrail.com/privacy`. Trên `levyrail.com` **không** còn
    `x-robots-tag: noindex`.
 
+7. Giới hạn số lần gửi form. Form gửi thư xác nhận tới **bất kỳ email nào** người điền nhập. Turnstile
+   chặn bot, nhưng một người thật có thể giải Turnstile nhiều lần để làm phiền một địa chỉ. Hàm
+   `/api/early-access` không lưu gì nên tự nó không đếm được; hãy để Cloudflare đếm: `levyrail.com` →
+   **Security → WAF → Rate limiting rules** (menu mới có thể tên **Security rules**) → **Create rule**.
+   - Điều kiện: **URI Path** bằng `/api/early-access`, thêm **Request Method** bằng `POST` nếu gói của
+     Đức có ô đó (gói Free có thể chỉ cho URI Path; khi đó chỉ dùng URI Path, form `GET` không gọi hàm này).
+   - Đếm theo **IP**, ngưỡng và khoảng đếm thấp nhất gói cho phép (ví dụ 5 yêu cầu), hành động **Block**.
+     Gói Free có thể cố định khoảng đếm rất ngắn (vài giây), nên quy tắc chỉ làm chậm kẻ gửi dồn dập
+     từ một IP, không chặn hẳn.
+   - Giới hạn còn lại: kẻ dùng nhiều IP vẫn gửi được vài thư. Thư xác nhận ngắn và nói "If you did not
+     ask for this, or want to be removed, reply to this email". Nếu bị lạm dụng, xem **Real-time logs**
+     (bước E.6), hạ ngưỡng, hoặc gỡ tạm form khỏi trang (nhờ C5/C2 một PR bỏ form).
+   - Hostname: widget Turnstile đã giới hạn tên miền ở bước C và token gắn với đúng cặp Site Key và
+     Secret Key của widget đó, nên hàm không cần tự so lại `hostname`; việc đó cũng không ngăn được một
+     người thật giải widget thật.
+
 ## G. Dọn Render
 
 Khi `levyrail.com` đã chạy trên Pages ít nhất một ngày không lỗi: Render dashboard → dịch vụ
