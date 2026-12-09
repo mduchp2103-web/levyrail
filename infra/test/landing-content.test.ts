@@ -1,0 +1,116 @@
+// The content pages of the landing (C6, #278 7544683462): use cases first, then the comparison
+// and "How it works". Each page has its own title and meta description, one h1, links to /faq,
+// /about and the early access form, and is in the sitemap. The content rules: say only what the
+// product does at launch (wallet limits yes, x402 payment checks "being built"), no invented
+// numbers, customers or reviews, no "read-only" claim, no Slack, English only. The checks shared
+// by every page (dead links, footer, no tax claim, no price, no competitor) live in
+// landing.test.ts. Two-tenant data: N/A (static text).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const dir = resolve(import.meta.dirname, "../landing/public");
+const read = (name: string) => readFileSync(resolve(dir, name), "utf8");
+const text = (html: string) =>
+  html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style)[\s\S]*?<\/\1>/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, " ");
+const main = (html: string) => /<main[\s>][\s\S]*?<\/main>/.exec(html)?.[0] ?? "";
+const meta = (html: string, attr: string, key: string) =>
+  new RegExp(`<meta\\s+${attr}="${key}"\\s+content="([^"]*)"`).exec(html)?.[1];
+
+const useCases = [
+  "approve-ai-agent-actions",
+  "verify-ai-agent-actions",
+  "ai-agents-wordpress",
+  "ai-agent-spending-limits",
+];
+const content = [...useCases];
+
+describe("landing content pages", () => {
+  it.each(content)("%s: its own title, description and canonical address", (slug) => {
+    const html = read(`${slug}.html`);
+    const title = /<title>([^<]+)<\/title>/.exec(html)?.[1] ?? "";
+    expect(title).toMatch(/ · Levyrail$/);
+    expect(title.length).toBeLessThanOrEqual(65);
+    const desc = meta(html, "name", "description") ?? "";
+    expect(desc.length).toBeGreaterThanOrEqual(70);
+    expect(desc.length).toBeLessThanOrEqual(170);
+    expect(html).toContain(`<link rel="canonical" href="https://levyrail.com/${slug}" />`);
+    expect(html).toContain(`<meta property="og:url" content="https://levyrail.com/${slug}" />`);
+    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+  });
+
+  it("no two pages share a title or a description", () => {
+    const all = content.map((s) => read(`${s}.html`));
+    const titles = all.map((h) => /<title>([^<]+)<\/title>/.exec(h)?.[1]);
+    const descs = all.map((h) => meta(h, "name", "description"));
+    for (const other of ["index.html", "faq.html", "about.html"]) {
+      titles.push(/<title>([^<]+)<\/title>/.exec(read(other))?.[1]);
+      descs.push(meta(read(other), "name", "description"));
+    }
+    expect(new Set(titles).size).toBe(titles.length);
+    expect(new Set(descs).size).toBe(descs.length);
+  });
+
+  it.each(content)(
+    "%s: links to the FAQ, About and the early access form, and is in the sitemap",
+    (slug) => {
+      const m = main(read(`${slug}.html`));
+      expect(m).toContain('href="/faq"');
+      expect(m).toContain('href="/about"');
+      expect(m).toContain('<a class="btn btn-p" href="/early-access">Get early access</a>');
+      expect(read("sitemap.xml")).toContain(`<loc>https://levyrail.com/${slug}</loc>`);
+    },
+  );
+
+  it("each use case reaches the other three", () => {
+    for (const slug of useCases)
+      for (const other of useCases.filter((o) => o !== slug))
+        expect(main(read(`${slug}.html`)), `${slug} → ${other}`).toContain(`href="/${other}"`);
+  });
+
+  it("each use case has the problem, what Levyrail does, three steps and a few questions", () => {
+    for (const slug of useCases) {
+      const m = main(read(`${slug}.html`));
+      for (const id of ["problem", "what-levyrail-does", "steps", "questions"])
+        expect(m, `${slug}: #${id}`).toContain(`id="${id}"`);
+      const steps = /id="steps"[\s\S]*?<ol>([\s\S]*?)<\/ol>/.exec(m)?.[1] ?? "";
+      expect(steps.match(/<li>/g), slug).toHaveLength(3);
+      expect(m.match(/<h3>/g)?.length ?? 0, slug).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("claims nothing the product does not do at launch, and invents no proof", () => {
+    for (const slug of content) {
+      const t = text(main(read(`${slug}.html`)));
+      expect(t, slug).not.toMatch(/read-only|Slack|Telegram|white-label/i);
+      expect(t, slug).not.toMatch(
+        /customers? (say|love)|trusted by|testimonial|\b\d+[,.]?\d* (teams|companies|agencies|users)\b/i,
+      );
+      expect(t, slug).not.toMatch(/\b(always|100) (safe|secure)\b|unhackable|bank-grade/i);
+    }
+    for (const slug of ["verify-ai-agent-actions", "ai-agent-spending-limits"])
+      expect(text(main(read(`${slug}.html`))), slug).toMatch(/self-reported/i);
+  });
+
+  it("the x402 page says the payment check is not live yet, and that Levyrail moves no money", () => {
+    const t = text(main(read("ai-agent-spending-limits.html")));
+    expect(t).toContain("Checking each x402 payment against them is being built for launch.");
+    expect(t).toContain(
+      "Levyrail holds no keys and no funds, signs nothing and never sends a payment.",
+    );
+    expect(t).toMatch(/A payment is always self-reported, never verified\./);
+    expect(t).toMatch(/A limit binds an agent that asks first\./);
+  });
+
+  it("the verify page says verified needs Levyrail's own read, and that unknown is never resent", () => {
+    const t = text(main(read("verify-ai-agent-actions.html")));
+    expect(t).toMatch(/A success reply from the agent does not count\./);
+    expect(t).toMatch(/Levyrail never resends an action whose outcome it does not know/);
+  });
+});
