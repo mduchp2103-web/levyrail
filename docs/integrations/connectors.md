@@ -82,9 +82,10 @@ You can connect any of the three by pasting a read-only key. Each Shopify type r
 scope: `read_orders` for `shopify.refund_order`, `read_products` for `shopify.publish_product`,
 `read_content` for `shopify.publish_article`.
 
-A pasted Shopify key keeps the read scopes it was granted, as checked at connect (fixed in
-[#1146](https://github.com/mduchp2103-web/levyrail/issues/1146)). A Shopify check whose type needs a
-scope the key does not have ends `unknown` with `scope_missing`.
+A pasted Shopify key keeps the read scopes it was granted, as checked at connect. A Shopify check
+whose type needs a scope the key does not have ends `unknown` with `scope_missing`. A Shopify key
+pasted before this was fixed (issue [#1146](https://github.com/mduchp2103-web/levyrail/issues/1146))
+has no stored scopes: revoke the account and paste the key again.
 
 ### Connect buttons (Notion and Shopify `implemented`; Webflow and Google `planned`)
 
