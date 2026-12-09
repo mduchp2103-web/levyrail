@@ -5,6 +5,8 @@
 // team and the user come from Slack's own fields, never from what was typed (spec §2 step 3).
 
 /** The ids Levyrail gives its own Slack elements: anything else is not ours. */
+import { obj, slackPayloadOf, slackWhoOf } from "./slack-payload.js";
+
 export const SLACK_LINK_IDS = {
   connect: "lr_connect",
   modal: "lr_link",
@@ -23,38 +25,8 @@ export const SLACK_LINK_TEXT = {
     "This code is not valid. A code works once, for 10 minutes: make a new one in the Levyrail dashboard.",
 } as const;
 
-const TEAM_ID = /^T[A-Z0-9]{2,20}$/;
-const USER_ID = /^[UW][A-Z0-9]{2,20}$/;
-/** Slack's `trigger_id` (needed by `views.open`, valid 3 seconds): digits, dots and hex. */
-const TRIGGER_ID = /^[0-9]{1,20}\.[0-9]{1,20}\.[0-9a-f]{16,64}$/;
-
-const obj = (v: unknown): Record<string, unknown> | undefined =>
-  typeof v === "object" && v !== null && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : undefined;
-
-/** The JSON `payload` of an interactivity request, or undefined: one form field and nothing else. */
-function payloadOf(rawBody: string): Record<string, unknown> | undefined {
-  const form = new URLSearchParams(rawBody);
-  const all = form.getAll("payload");
-  if (all.length !== 1 || [...form.keys()].length !== 1) return undefined;
-  try {
-    return obj(JSON.parse(all[0] ?? ""));
-  } catch {
-    return undefined;
-  }
-}
-
-/** Team and user of a payload, as `parseSlackInteraction` reads them: the home team only. */
-function whoOf(p: Record<string, unknown>): { teamId: string; userId: string } | null {
-  const teamId = obj(p["team"])?.["id"];
-  const user = obj(p["user"]);
-  const userId = user?.["id"];
-  if (typeof teamId !== "string" || !TEAM_ID.test(teamId)) return null;
-  if (typeof userId !== "string" || !USER_ID.test(userId)) return null;
-  if (user?.["team_id"] !== teamId) return null;
-  return { teamId, userId };
-}
+/** Slack's `trigger_id` is opaque: a short token with no space (it has no security role). */
+const TRIGGER_ID = /^\S{1,200}$/;
 
 /** The home tab (`views.publish`): the explanation and one Connect button. No data of the org. */
 export function renderSlackHome(): { type: "home"; blocks: Record<string, unknown>[] } {
@@ -104,10 +76,10 @@ export function renderSlackLinkModal(): Record<string, unknown> {
 export function parseSlackConnectPress(
   rawBody: string,
 ): { teamId: string; userId: string; triggerId: string } | null {
-  const p = payloadOf(rawBody);
+  const p = slackPayloadOf(rawBody);
   if (p === undefined || p["type"] !== "block_actions") return null;
   if (obj(p["view"])?.["type"] !== "home") return null;
-  const who = whoOf(p);
+  const who = slackWhoOf(p);
   if (who === null) return null;
   const actions = p["actions"];
   if (!Array.isArray(actions) || actions.length !== 1) return null;
@@ -120,22 +92,24 @@ export function parseSlackConnectPress(
 /**
  * The modal's submission: who submitted and what they typed (at most {@link SLACK_CODE_MAX}
  * characters, not yet spelled: the route normalises it and checks its HMAC, as for Telegram).
+ * `null` means not our modal or not a person of this workspace: the route acknowledges and does
+ * nothing. `typed: null` means our modal with no usable value: the route answers `invalid`.
  */
 export function parseSlackLinkSubmission(
   rawBody: string,
-): { teamId: string; userId: string; typed: string } | null {
-  const p = payloadOf(rawBody);
+): { teamId: string; userId: string; typed: string | null } | null {
+  const p = slackPayloadOf(rawBody);
   if (p === undefined || p["type"] !== "view_submission") return null;
   const view = obj(p["view"]);
   if (view?.["callback_id"] !== SLACK_LINK_IDS.modal) return null;
-  const who = whoOf(p);
+  const who = slackWhoOf(p);
   if (who === null) return null;
   const values = obj(obj(view["state"])?.["values"]);
   const input = obj(obj(values?.[SLACK_LINK_IDS.codeBlock])?.[SLACK_LINK_IDS.codeInput]);
   const typed = input?.["value"];
-  if (typeof typed !== "string") return null;
+  if (typeof typed !== "string") return { ...who, typed: null };
   const trimmed = typed.trim();
-  if (trimmed === "" || trimmed.length > SLACK_CODE_MAX) return null;
+  if (trimmed === "" || trimmed.length > SLACK_CODE_MAX) return { ...who, typed: null };
   return { ...who, typed: trimmed };
 }
 
