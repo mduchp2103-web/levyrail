@@ -19,12 +19,21 @@ export interface RoutePrincipal {
   readonly orgId: string;
   readonly agentId?: string;
   readonly userId?: string;
+  /** Agent keys: the key is a sandbox key (ADR-014 §2.1); absent means a real key. */
+  readonly sandbox?: boolean;
 }
 
-/** The action row if this principal may see it (§1.4), else undefined. */
+/**
+ * The action row if this principal may see it (§1.4), else undefined. An agent key sees only the
+ * actions of its own kind (ADR-014 §2.3): a sandbox action does not exist for a real key, nor a
+ * real one for a sandbox key. A person (no `agentId`) sees both.
+ */
 export async function findOwnedAction(db: Db, principal: RoutePrincipal, actionId: string) {
   const conditions = [eq(actions.orgId, principal.orgId), eq(actions.id, actionId)];
-  if (principal.agentId !== undefined) conditions.push(eq(actions.agentId, principal.agentId));
+  if (principal.agentId !== undefined) {
+    conditions.push(eq(actions.agentId, principal.agentId));
+    conditions.push(eq(actions.sandbox, principal.sandbox === true));
+  }
   const [a] = await db
     .select()
     .from(actions)

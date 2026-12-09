@@ -20,6 +20,8 @@ export type ActionErrorCode =
   | "budget_unavailable"
   | "budget_exceeded"
   | "budget_blocked"
+  /** A sandbox key proposed a type it may not (ADR-014 §2.4); nothing was written. */
+  | "sandbox_type_unsupported"
   /** An `x402.payment` proposal its wallet's limits refused (ADR-009 §2.7); nothing was written. */
   | "wallet_not_registered"
   | "wallet_recipient_not_allowed"
@@ -34,3 +36,10 @@ export class ActionError extends Error {
     super(message);
   }
 }
+
+/** The refusal of a type a sandbox key may not propose (ADR-014 §2.4). */
+export const sandboxTypeUnsupported = (): ActionError =>
+  new ActionError(
+    "sandbox_type_unsupported",
+    "a sandbox key proposes http.request and custom.* only",
+  );
