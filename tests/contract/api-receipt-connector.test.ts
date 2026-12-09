@@ -5,6 +5,7 @@
 import {
   gmailSendMessageAdapter,
   notionUpdatePageAdapter,
+  searchConsoleSubmitSitemapAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
@@ -183,6 +184,7 @@ describe("the contract and the adapters name the same types", () => {
       [notionUpdatePageAdapter, "notion"],
       [slackPostMessageAdapter, "slack"],
       [webflowPublishItemAdapter, "webflow"],
+      [searchConsoleSubmitSitemapAdapter, "search_console"],
     ] as const;
     const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
       "domain" in a.types ? [] : a.types.map(String);
