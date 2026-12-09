@@ -237,7 +237,7 @@ function Answer({ preview, period }: { preview: Preview; period: PreviewPeriod }
           rows shown.
         </p>
       )}
-      <table aria-label="Changes by decision">
+      <table tabIndex={0} aria-label="Changes by decision">
         <thead>
           <tr>
             <th scope="col">Decided then</th>
@@ -255,7 +255,7 @@ function Answer({ preview, period }: { preview: Preview; period: PreviewPeriod }
           ))}
         </tbody>
       </table>
-      <table aria-label="Actions">
+      <table tabIndex={0} aria-label="Actions">
         <thead>
           <tr>
             <th scope="col">Time (UTC)</th>

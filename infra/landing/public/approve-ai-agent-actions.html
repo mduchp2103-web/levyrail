@@ -24,6 +24,58 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/approve-ai-agent-actions",
+            "url": "https://levyrail.com/approve-ai-agent-actions",
+            "name": "Approve AI agent actions before they run · Levyrail",
+            "description": "Let AI agents propose real actions and have a person approve the exact version before it runs. Change the content and the approval no longer applies.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What happens if the agent changes the content after I approve?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The approval no longer applies. Levyrail ties each approval to one version of the action. A changed version must be approved again."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does every action need a person?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Your policy decides. Routine actions can be allowed by a rule, and only the ones that matter wait for a person."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can the agent approve its own action?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Agent keys never hold the right to approve. The MCP server has no tool that approves."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -115,6 +167,7 @@
           <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
           <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
           <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>

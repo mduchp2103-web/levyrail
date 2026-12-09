@@ -28,6 +28,7 @@ const useCases = [
   "verify-ai-agent-actions",
   "ai-agents-wordpress",
   "ai-agent-spending-limits",
+  "ai-agent-kill-switch",
 ];
 const content = [...useCases, "levyrail-vs-approval-tools", "how-it-works"];
 
@@ -192,5 +193,46 @@ describe("landing content pages", () => {
     expect(t).not.toMatch(
       /\b(HumanLayer|gotoHuman|Permit\.io|Orkes|LangGraph|CrewAI|Zapier|n8n|Make\.com)\b/i,
     );
+  });
+
+  it.each(content)(
+    "%s: one JSON-LD block that repeats the page's own title, description and questions",
+    (slug) => {
+      const html = read(`${slug}.html`);
+      const raw = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+      expect(raw).toHaveLength(1);
+      const ld = JSON.parse(raw[0]?.[1] ?? "") as { "@graph": Record<string, unknown>[] };
+      const page = ld["@graph"].find((n) => n["@type"] === "WebPage");
+      expect(page).toMatchObject({
+        "@id": `https://levyrail.com/${slug}`,
+        url: `https://levyrail.com/${slug}`,
+        name: /<title>([^<]+)<\/title>/.exec(html)?.[1],
+        description: (meta(html, "name", "description") ?? "").replace(/&#x27;/g, "'"),
+        inLanguage: "en",
+      });
+      const faq = ld["@graph"].find((n) => n["@type"] === "FAQPage") as {
+        mainEntity: { name: string; acceptedAnswer: { text: string } }[];
+      };
+      const asked = [...main(html).matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+      expect(faq.mainEntity.map((q) => q.name)).toEqual(asked);
+      // the answer as written on the page (spaces aside: a link's tags leave a space in text())
+      const flat = (x: string) => x.replace(/\s+/g, "");
+      for (const q of faq.mainEntity)
+        expect(flat(text(main(html))), q.name).toContain(flat(q.acceptedAnswer.text));
+    },
+  );
+
+  it("the kill switch page says what the switch does and does not, per spec §4.6 and F4", () => {
+    const t = text(main(read("ai-agent-kill-switch.html")));
+    expect(t).toContain("new proposals and execution tokens are refused");
+    expect(t).toContain("Tokens already issued are revoked");
+    expect(t).toContain("Results are still accepted");
+    expect(t).toContain("Levyrail never switches anything back on by itself.");
+    expect(t).toMatch(
+      /An agent that holds other credentials and acts without asking is outside it\./,
+    );
+    expect(t).not.toMatch(/\d+\s?%|percent/i);
+    expect(t).toContain("failed or unknown executions from one key");
+    expect(t).not.toMatch(/Every action is counted|tokens not yet used/);
   });
 });

@@ -178,7 +178,7 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
       {cost.length === 0 ? (
         <p>No cost this month.</p>
       ) : (
-        <table aria-labelledby="report-cost">
+        <table tabIndex={0} aria-labelledby="report-cost">
           <thead>
             <tr>
               <th scope="col">Currency</th>
@@ -215,7 +215,7 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
         <p>No x402 payments this month.</p>
       ) : (
         <>
-          <table aria-labelledby="report-x402">
+          <table tabIndex={0} aria-labelledby="report-x402">
             <thead>
               <tr>
                 <th scope="col">Network</th>
@@ -273,7 +273,7 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
       ) : (
         <>
           {report.more && <p>Showing the newest actions only: more exist this month.</p>}
-          <table aria-labelledby="report-rows">
+          <table tabIndex={0} aria-labelledby="report-rows">
             <thead>
               <tr>
                 <th scope="col">Created</th>

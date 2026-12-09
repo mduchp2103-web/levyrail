@@ -24,6 +24,58 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/ai-agent-spending-limits",
+            "url": "https://levyrail.com/ai-agent-spending-limits",
+            "name": "AI agent spending limits for x402 payments · Levyrail",
+            "description": "Set per-payment, daily and monthly limits on the wallets your AI agents use for x402 payments. Levyrail holds no keys and no funds, and never sends a payment.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does Levyrail hold my funds?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Levyrail does not hold customer funds, holds no wallet keys and makes no tax, invoice or compliance claim."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can an agent pay without asking Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes, if it holds the wallet key and pays outside Levyrail. A limit binds an agent that asks first. Keep the key where only the agent that asks Levyrail can use it."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which networks and assets?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The first version covers one stablecoin on the Base network. Other assets are refused."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -112,6 +164,7 @@
           <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
           <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
           <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>

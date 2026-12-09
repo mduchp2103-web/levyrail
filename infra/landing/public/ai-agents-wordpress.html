@@ -24,6 +24,58 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/ai-agents-wordpress",
+            "url": "https://levyrail.com/ai-agents-wordpress",
+            "name": "AI agents publishing to WordPress safely · Levyrail",
+            "description": "Let an AI agent publish to WordPress with an editor's approval first and an independent read-back after. Each post ends in a receipt with the evidence.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Which WordPress sites work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "WordPress sites served over HTTPS, so Levyrail can read the post back from the site."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does the check compare?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The post as WordPress returns it, against the version the editor approved: the same post, published, with the approved content."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What if the read-back fails?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The receipt does not say verified. If Levyrail cannot tell whether the post went out, the receipt says UNKNOWN and a person reviews it. Levyrail never guesses that it failed."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -101,6 +153,7 @@
           <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
           <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
           <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
