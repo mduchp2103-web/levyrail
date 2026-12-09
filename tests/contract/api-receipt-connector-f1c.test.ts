@@ -119,6 +119,7 @@ function verifiedReceipt(type: F1cType, evidence: object) {
     workflow_id: null,
     type,
     execution_mode: "delegated",
+    sandbox: false,
     evidence_level: "verified",
     target: { kind: "generic", host, url },
     snapshot: {

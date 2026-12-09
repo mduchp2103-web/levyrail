@@ -647,6 +647,7 @@ class _ActionReceiptV1Required(TypedDict):
     workflow_id: str | None
     type: str
     execution_mode: Literal["managed", "delegated"]
+    sandbox: bool
     evidence_level: Literal["self_reported", "observed", "verified"] | None
     target: ActionReceiptV1TargetOption0 | ActionReceiptV1TargetOption1
     snapshot: ActionReceiptV1Snapshot
