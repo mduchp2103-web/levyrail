@@ -274,6 +274,9 @@ describe("Slack installation (api-spec §4.15, fake store)", () => {
     const other = await begun(B);
     expect(await callback({ code: "c", state }, other.cookie)).toBe("?error=oauth_failed");
     expect(await callback({ error: "access_denied", state }, cookie)).toBe("?error=oauth_failed");
+    expect(await callback({ code: "c", error: "access_denied", state }, cookie)).toBe(
+      "?error=oauth_failed",
+    );
     expect(await callback({ state }, cookie)).toBe("?error=oauth_failed");
     expect(await callback({ code: "c".repeat(2049), state }, cookie)).toBe("?error=oauth_failed");
     // The binding cookie and the query are checked before the flow is read.
