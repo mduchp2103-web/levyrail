@@ -6,7 +6,7 @@
     <title>Levyrail vs observability tools for AI agents · Levyrail</title>
     <meta
       name="description"
-      content="Logging and tracing tools show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source and keeps one receipt."
+      content="Logging and tracing tools usually show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source, keeps a receipt."
     />
     <link rel="canonical" href="https://levyrail.com/levyrail-vs-agent-observability" />
     <meta property="og:type" content="article" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="Levyrail vs observability tools for AI agents · Levyrail" />
     <meta
       property="og:description"
-      content="Logging and tracing tools show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source and keeps one receipt."
+      content="Logging and tracing tools usually show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source, keeps a receipt."
     />
     <meta property="og:url" content="https://levyrail.com/levyrail-vs-agent-observability" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -33,7 +33,7 @@
             "@id": "https://levyrail.com/levyrail-vs-agent-observability",
             "url": "https://levyrail.com/levyrail-vs-agent-observability",
             "name": "Levyrail vs observability tools for AI agents · Levyrail",
-            "description": "Logging and tracing tools show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source and keeps one receipt.",
+            "description": "Logging and tracing tools usually show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source, keeps a receipt.",
             "inLanguage": "en",
             "isPartOf": {
               "@type": "WebSite",
@@ -100,7 +100,8 @@
           tools it used, the time and the token use.
         </p>
         <p>
-          That is how you debug an agent and see where it went wrong. Levyrail does not replace it.
+          That is how you debug an agent and see where it went wrong. Many can also alert you when
+          cost or errors spike, after the calls are made. Levyrail does not replace any of this.
         </p>
         <h2 id="gap">Where they stop</h2>
         <p>
@@ -131,13 +132,13 @@
                 <td>No. It records each action and its outcome</td>
               </tr>
               <tr>
-                <th scope="row">Stops an action before it runs</th>
-                <td>No, it records afterwards</td>
-                <td>Yes, when your policy refuses it or asks a person</td>
+                <th scope="row">Refuses an action before it runs</th>
+                <td>Rarely, it records afterwards</td>
+                <td>Yes, when the agent asks first and your policy refuses it or asks a person</td>
               </tr>
               <tr>
                 <th scope="row">A person approves the exact version</th>
-                <td>No</td>
+                <td>Rarely</td>
                 <td>Yes. A change needs a new approval</td>
               </tr>
               <tr>
@@ -147,13 +148,13 @@
               </tr>
               <tr>
                 <th scope="row">Cost checked before the action</th>
-                <td>No, it reports afterwards</td>
+                <td>Rarely, it reports afterwards</td>
                 <td>Yes, against your budget</td>
               </tr>
               <tr>
                 <th scope="row">One switch stops all agents of an organisation</th>
-                <td>No</td>
-                <td>Yes</td>
+                <td>Varies</td>
+                <td>Yes. New actions are refused and issued tokens revoked</td>
               </tr>
               <tr>
                 <th scope="row">One receipt per action</th>

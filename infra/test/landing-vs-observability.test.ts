@@ -41,17 +41,38 @@ describe("Levyrail vs observability tools", () => {
     expect(table).toMatch(/<caption>[\s\S]*check the one you use\.[\s\S]*<\/caption>/);
     expect(table).toContain('<th scope="col">Levyrail</th>');
     expect(table.match(/<th scope="row">/g)?.length ?? 0).toBeGreaterThanOrEqual(5);
+    const row = (head: string) =>
+      [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)]
+        .map((r) =>
+          [...(r[1] ?? "").matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((c) =>
+            text(c[1] ?? "").trim(),
+          ),
+        )
+        .find((cells) => cells[0] === head);
+    // Levyrail checks only where it can read the result back (BETA_SCOPE §1.6, hard rule 6)
+    expect(row("Checks the result at the source")).toEqual([
+      "Checks the result at the source",
+      "Rarely",
+      "Yes where it can read it back, otherwise marked self-reported",
+    ]);
+    // delegated mode (§1.3): Levyrail refuses a proposal; it cannot stop an agent that does not ask
+    expect(row("Refuses an action before it runs")?.[2]).toMatch(/^Yes, when the agent asks first/);
+    // claims about other tools are hedged, never a flat "No"
+    for (const r of [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].slice(1)) {
+      const cells = [...(r[1] ?? "").matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)];
+      expect(text(cells[1]?.[1] ?? "").trim()).not.toMatch(/^No\b/);
+    }
   });
 
   it("names no product and claims only what ships at launch", () => {
     const t = text(main);
     expect(t).not.toMatch(
-      /LangSmith|Langfuse|Helicone|Datadog|Arize|OpenTelemetry|Sentry|Grafana|New Relic|Honeycomb/i,
+      /LangSmith|Langfuse|Helicone|Datadog|Arize|OpenTelemetry|Sentry|Grafana|New Relic|Honeycomb|Weights & Biases|Phoenix|Braintrust|AgentOps|Traceloop|Laminar/i,
     );
     expect(t).toMatch(/self-reported/i);
-    expect(t).toMatch(/Levyrail does not replace it\./);
+    expect(t).toMatch(/Levyrail does not replace any of this\./);
     expect(t).not.toMatch(
-      /Levyrail (will |can )?(publish|run|execute|send|pay)|read-only|Slack|Telegram/i,
+      /Levyrail (will |can )?(publish|run|execute|send|pay)|read-only|Slack|Telegram|white-label/i,
     );
     expect(t).toMatch(
       /Posts on WordPress, a public web page, and a simple web check you declare\./,
@@ -62,6 +83,15 @@ describe("Levyrail vs observability tools", () => {
     const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1];
     if (!raw) throw new Error("no structured data block");
     const g = (JSON.parse(raw) as { "@graph": Record<string, unknown>[] })["@graph"];
+    const page = g.find((n) => n["@type"] === "WebPage");
+    expect(page?.url).toBe(`https://levyrail.com/${slug}`);
+    expect(page?.["@id"]).toBe(`https://levyrail.com/${slug}`);
+    expect(page?.name).toBe(/<title>([^<]+)<\/title>/.exec(html)?.[1]);
+    expect(page?.description).toBe(
+      /<meta\s+name="description"\s+content="([^"]*)"/.exec(html)?.[1]?.replace(/&#x27;/g, "'"),
+    );
+    expect(page?.publisher).toEqual({ "@id": "https://levyrail.com/#org" });
+    expect(g.filter((n) => n["@type"] === "WebPage")).toHaveLength(1);
     const faq = g.find((n) => n["@type"] === "FAQPage");
     const entities = (faq?.mainEntity ?? []) as {
       name: string;
@@ -86,5 +116,7 @@ describe("Levyrail vs observability tools", () => {
       expect(main).toContain(`href="${href}"`);
     expect(main).toContain('<a class="btn btn-p" href="/early-access">Get early access</a>');
     expect(read("sitemap.xml")).toContain(`<loc>https://levyrail.com/${slug}</loc>`);
+    // reachable from the other comparison page, not only from the sitemap
+    expect(read("levyrail-vs-approval-tools.html")).toContain(`href="/${slug}"`);
   });
 });
