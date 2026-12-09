@@ -41,6 +41,7 @@ import type { Env } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { hasDuplicateKeys } from "../duplicate-keys.js";
 import { problemResponse } from "../problems.js";
+import { agentPrincipal } from "./agent-principal.js";
 
 /** ADR-006 §2.1: the worker's built-in adapters, plus `x402.payment`, which is delegated only. */
 const DEFAULT_REGISTRY = createRegistry([
@@ -108,7 +109,11 @@ export async function proposeDelegated(
   deps: ApiDeps,
   body: ProposeGenericActionRequest,
   rawText: string,
-  opts: { readonly now: Date; readonly dailyActionLimit: number },
+  opts: {
+    readonly now: Date;
+    readonly dailyActionLimit: number;
+    readonly sandboxBudgetLimitMicros?: bigint | undefined;
+  },
 ): Promise<Response> {
   const key = c.get("auth");
   const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
@@ -123,7 +128,7 @@ export async function proposeDelegated(
     const out = await withOrg(deps.db, key.orgId, async (tx) => {
       const p = await proposeGenericAction(
         tx,
-        { orgId: key.orgId, agentId },
+        agentPrincipal(key, agentId),
         {
           idempotencyKey: idem.key,
           type: body.type,
@@ -138,6 +143,10 @@ export async function proposeDelegated(
           dailyActionLimit: opts.dailyActionLimit,
           apiKeyId: key.keyId,
           chatButtons: chatButtonsFor(body),
+          // The server's limit of the org's sandbox budget (ADR-014 §2.2), read for a sandbox key only.
+          ...(opts.sandboxBudgetLimitMicros === undefined
+            ? {}
+            : { sandboxBudgetLimitMicros: opts.sandboxBudgetLimitMicros }),
         },
         opts.now,
       );
@@ -182,6 +191,7 @@ export async function proposeDelegated(
       case "budget_exceeded":
       case "budget_blocked":
       case "policy_changed":
+      case "sandbox_type_unsupported":
         return fail(c, e.code);
       case "quota_exceeded": {
         // Retry-After is asked from the database, whose clock decides the quota's day.

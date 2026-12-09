@@ -255,6 +255,12 @@ export const PROBLEMS = {
     title: "This wallet's limits were changed since they were read",
     retryable: false,
   },
+  // Sandbox keys (ADR-014 §2.4): nothing is written.
+  sandbox_type_unsupported: {
+    status: 422,
+    title: "A sandbox key may not propose this type of action",
+    retryable: false,
+  },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 
