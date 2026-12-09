@@ -329,6 +329,15 @@ describe("secrets: none in the file, each one on the service that needs it", () 
         for (const key of keys) expect(names(s.name)).not.toContain(key);
   });
 
+  it("the Slack install app is typed by the founder, never generated, and only the API has it", () => {
+    const keys = ["LEVYRAIL_SLACK_CLIENT_ID", "LEVYRAIL_SLACK_CLIENT_SECRET"];
+    for (const key of keys)
+      expect(vars("levyrail-api").find((v) => v.key === key)).toEqual({ key, sync: false });
+    for (const s of blueprint.services)
+      if (s.name !== "levyrail-api")
+        for (const key of keys) expect(names(s.name)).not.toContain(key);
+  });
+
   it("the Telegram webhook secret is typed by the founder, never generated, and only the API has it", () => {
     // Telegram's setWebhook refuses `+`, `/` and `=`, which Render's generated base64 can hold.
     expect(vars("levyrail-api").find((v) => v.key === "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET")).toEqual({

@@ -161,6 +161,7 @@ export function fakePolicyRoutes(
             data: [
               {
                 ...replayed,
+                sandbox: false,
                 decision_draft: decision,
                 matched_rule_ids: denying,
               },

@@ -31,6 +31,7 @@ export async function readActionsForPreview(
       id: actions.id,
       type: actions.type,
       createdAt: actions.createdAt,
+      sandbox: actions.sandbox,
       decision: actions.policyDecision,
       targetKind: actions.targetKind,
       content: actionSnapshots.content,
@@ -54,6 +55,7 @@ export async function readActionsForPreview(
     action_id: r.id,
     type: r.type,
     created_at: r.createdAt,
+    sandbox: r.sandbox,
     decision_then: r.decision as PolicyDecision,
     subject:
       r.targetKind === "cms_post"

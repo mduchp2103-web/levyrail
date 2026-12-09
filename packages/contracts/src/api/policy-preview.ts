@@ -22,6 +22,8 @@ export const PolicyPreviewRow = z
     action_id: Uuid,
     type: z.string().min(1).max(64),
     created_at: OutRfc3339,
+    /** A sandbox action (ADR-014 §2.6): the preview lists it, marked. */
+    sandbox: z.boolean(),
     /** What the active policy decided at the time. */
     decision_then: Decision,
     /** What the draft decides now; `unreadable` when the stored action cannot be evaluated. */

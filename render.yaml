@@ -81,6 +81,13 @@ services:
         sync: false
       - key: LEVYRAIL_OAUTH_GOOGLE_CONNECT_CLIENT_SECRET
         sync: false
+      # The Levyrail Slack app of the "Add to Slack" install (api-spec §4.15, F2 §6): API only, the worker
+      # reads the sealed bot token and needs no client. Both empty = off; one without the other stops the
+      # API's start-up. The install route also needs sign-in and LEVYRAIL_CONNECTOR_SECRET_KEY.
+      - key: LEVYRAIL_SLACK_CLIENT_ID
+        sync: false
+      - key: LEVYRAIL_SLACK_CLIENT_SECRET
+        sync: false
       # The secret_token that Telegram's setWebhook is given and sends back on every call (F2 spec §6,
       # docs/runbook/telegram-bot.md). Typed, not generated: Telegram allows only A-Z a-z 0-9 _ -
       # (32 to 256 here), and Render's generator makes base64. Unset: the webhook route is off.

@@ -828,6 +828,7 @@ export async function buildReceipt(
     workflow_id: a.workflowId,
     type: a.type,
     execution_mode: a.executionMode,
+    sandbox: a.sandbox,
     evidence_level: a.evidenceLevel,
     target:
       cms === null

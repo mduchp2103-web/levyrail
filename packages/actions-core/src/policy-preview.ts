@@ -84,6 +84,8 @@ export interface PreviewAction {
   readonly action_id: string;
   readonly type: string;
   readonly created_at: Date;
+  /** A sandbox action (ADR-014 §2.6); carried to the row unchanged. */
+  readonly sandbox: boolean;
   /** What the active policy decided at the time, as recorded on the action. */
   readonly decision_then: PolicyDecision;
   readonly subject: PolicySubject;
@@ -95,6 +97,7 @@ export interface PreviewRow {
   readonly action_id: string;
   readonly type: string;
   readonly created_at: Date;
+  readonly sandbox: boolean;
   readonly decision_then: PolicyDecision;
   readonly decision_draft: DraftDecision;
   readonly matched_rule_ids: readonly string[];
@@ -128,6 +131,7 @@ export function previewPolicy(document: unknown, actions: readonly PreviewAction
       action_id: a.action_id,
       type: a.type,
       created_at: a.created_at,
+      sandbox: a.sandbox,
       decision_then: a.decision_then,
       decision_draft: unreadable ? "unreadable" : result.decision,
       matched_rule_ids: unreadable ? [] : result.matched_rules,

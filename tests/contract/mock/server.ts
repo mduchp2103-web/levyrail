@@ -718,6 +718,7 @@ export class MockLevyrail {
       workflow_id: null,
       type: a.snapshot.action_type,
       execution_mode: "delegated",
+      sandbox: false,
       evidence_level: this.evidence(a),
       target: { kind: "generic", ...a.snapshot.target },
       snapshot: { schema: a.snapshot.schema, hash: a.hash, content: a.snapshot },
