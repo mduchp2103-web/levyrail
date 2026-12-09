@@ -49,7 +49,7 @@ describe("UX pass, part 2", () => {
   it("a button that cannot be undone is marked and styled, hover included, with a distinct focus ring", () => {
     const base = rule('button[data-variant="danger"]') ?? "";
     expect(base).toMatch(/border-color:\s*var\(--danger\)/);
-    expect(base).toMatch(/color:\s*var\(--danger\)/);
+    expect(base).toMatch(/(?:^|[;\s])color:\s*var\(--danger\)/);
     expect(base).toMatch(/background:\s*transparent/);
     const hover = rule('button[data-variant="danger"]:hover:not(:disabled)') ?? "";
     expect(hover).toMatch(/background:\s*var\(--danger\)/);
