@@ -14,6 +14,7 @@ import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 import { EMPTY_DRAFT, type Draft, ResolveUnknown } from "./ResolveUnknown.js";
 import type { Resolution, ResolutionApi } from "./resolution.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
   // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
@@ -171,7 +172,7 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     load();
   }
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "loading") return <Loading />;
   if (state.kind === "missing")
     return (
       <p role="alert">
@@ -183,18 +184,14 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     );
   if (state.kind === "failed")
     return (
-      <p role="alert">
-        Could not load the action.{" "}
-        <button
-          type="button"
-          onClick={() => {
-            setNotice(null);
-            load();
-          }}
-        >
-          Try again
-        </button>
-      </p>
+      <LoadFailed
+        onRetry={() => {
+          setNotice(null);
+          load();
+        }}
+      >
+        Could not load the action.
+      </LoadFailed>
     );
 
   const { status, receipt } = state;

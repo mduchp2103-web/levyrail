@@ -31,10 +31,13 @@ and a dashboard route cannot become `internal` after the freeze (§1.9: a change
 breaking change), so it is marked a dashboard route from the start.
 
 `POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
-body of the demo stays `internal`). The six dashboard routes with a route on `main` (magic link, session, API keys) are `planned` too: the
-route exists only when its dependency is wired (ADR-005a), and the app of the API's own test wires
-none. `planned` → `implemented` is the one change of status the freeze allows, so moving them is
-free once that test wires them.
+body of the demo stays `internal`). The seven dashboard routes of sign-in and keys (magic link
+request and verify, session read and end, API keys list, create and revoke) are `implemented`
+too: such a route exists only when its dependency is wired (ADR-005a), and the app of the API's own
+route test (`apps/api/test/openapi-routes.test.ts`) now wires the sign-in and session
+dependencies. A dashboard route that needs another dependency (chat links, e-mail checks, sign-in
+with a provider, connector OAuth) stays `planned` until that test wires it as well.
+`planned` → `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
 OpenAPI document: operations marked `x-levyrail-audience: dashboard`, operations and request
@@ -274,16 +277,16 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `POST /v1/notifications/email-checks`           | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
 | `POST /v1/notifications/email-checks/confirm`   | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
-| `POST /v1/auth/magic-link`                      | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
-| `POST /v1/auth/magic-link/verify`               | none    | –                   | `planned`     | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
+| `POST /v1/auth/magic-link`                      | none    | –                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
+| `POST /v1/auth/magic-link/verify`               | none    | –                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `GET /v1/auth/providers`                        | none    | –                   | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard) |
 | `POST /v1/auth/oauth/{provider}/start`          | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
-| `GET /v1/session`                               | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
-| `DELETE /v1/session`                            | session | –                   | `planned`     | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
-| `GET /v1/api-keys`                              | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
-| `POST /v1/api-keys`                             | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
-| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `planned`     | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
+| `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
+| `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `GET /v1/connectors/accounts`                   | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/accounts`                  | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
@@ -1466,7 +1469,7 @@ answer that names a user (session, API keys, the receipt's approver).
 `GET /v1/auth/providers` → `200 { "providers": [...] }`: the providers whose sign-in is configured
 (`google`, `github`; an open list, `apple` joins after the debut), each once; empty when sign-in is
 not wired or switched off. `start` exists only where sign-in and a provider's app are wired
-(`planned` until then, like the magic link's routes).
+(`planned` until then).
 
 `POST /v1/auth/oauth/{provider}/start` is an HTML **form** (`application/x-www-form-urlencoded`)
 with `turnstile_token` only, counted in the per-IP bucket of the magic-link request. `303` to the
