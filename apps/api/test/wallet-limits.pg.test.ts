@@ -43,6 +43,7 @@ const limits = (over: Record<string, unknown> = {}) => ({
   max_per_day: "1000000",
   max_per_month: null,
   allowed_recipients: [PAYEE_1.toUpperCase().replace("0X", "0x")],
+  if_version: null, // ADR-009a §2.2 (#1075): a create; a replace names the version it read
   ...over,
 });
 
@@ -199,7 +200,12 @@ describePg("wallet limit routes (ADR-009 §2.7, real Postgres)", () => {
       pa,
       "PUT",
       PATH,
-      limits({ wallet: WALLET.toLowerCase(), max_per_payment: null, allowed_recipients: null }),
+      limits({
+        wallet: WALLET.toLowerCase(),
+        max_per_payment: null,
+        allowed_recipients: null,
+        if_version: 1,
+      }),
     );
     expect(second.status).toBe(200);
     expect(WalletLimit.parse(await second.json())).toMatchObject({
@@ -216,7 +222,7 @@ describePg("wallet limit routes (ADR-009 §2.7, real Postgres)", () => {
   it("a change is kept in the history under the user of the session, never one from the request", async () => {
     const { a, pa } = await pair();
     await send(pa, "PUT", PATH, limits());
-    await send(pa, "PUT", PATH, limits({ max_per_day: "5" }));
+    await send(pa, "PUT", PATH, limits({ max_per_day: "5", if_version: 1 }));
     const ev = await queryRows<{ actor_user_id: string; has_before: boolean }>(
       pgx.admin,
       sql`select actor_user_id, (before is not null) as has_before from wallet_limit_events
@@ -343,8 +349,9 @@ describePg("wallet limit routes (ADR-009 §2.7, real Postgres)", () => {
       await queryRows(pgx.admin, sql`select 1 from wallet_limits where wallet = ${again}`),
     ).toHaveLength(1);
     expect(last).not.toBe(again);
-    expect((await send(pa, "PUT", PATH, limits({ wallet: again, max_per_day: "9" }))).status).toBe(
-      200,
-    );
+    expect(
+      (await send(pa, "PUT", PATH, limits({ wallet: again, max_per_day: "9", if_version: 1 })))
+        .status,
+    ).toBe(200);
   });
 });
