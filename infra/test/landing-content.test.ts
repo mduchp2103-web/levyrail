@@ -29,7 +29,7 @@ const useCases = [
   "ai-agents-wordpress",
   "ai-agent-spending-limits",
 ];
-const content = [...useCases];
+const content = [...useCases, "levyrail-vs-approval-tools"];
 
 describe("landing content pages", () => {
   it.each(content)("%s: its own title, description and canonical address", (slug) => {
@@ -132,6 +132,22 @@ describe("landing content pages", () => {
     expect(t).toMatch(/A success reply from the agent does not count\./);
     expect(t).toMatch(
       /Levyrail never guesses that it failed\. Trying again needs a new proposal and a new approval/,
+    );
+  });
+
+  it("the comparison names a type of tool, never a product, and says where Levyrail falls short", () => {
+    const html = read("levyrail-vs-approval-tools.html");
+    const t = text(main(html));
+    expect(t).toContain("When an approval-only tool is enough");
+    expect(t).toMatch(/Approve from a chat app Often Not at launch/);
+    expect(t).toMatch(
+      /Checks the result at the source Rarely Yes where it can read it back, otherwise marked self-reported/,
+    );
+    expect(t).toMatch(/One switch stops all agents of an organisation/);
+    expect(html).toMatch(/<caption>[^<]+<\/caption>/);
+    expect(html.match(/<th scope="row">/g)).toHaveLength(8);
+    expect(t).not.toMatch(
+      /\b(HumanLayer|gotoHuman|Permit\.io|Orkes|LangGraph|CrewAI|Zapier|n8n|Make\.com)\b/i,
     );
   });
 });
