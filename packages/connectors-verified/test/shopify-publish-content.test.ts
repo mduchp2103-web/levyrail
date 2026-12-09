@@ -296,6 +296,24 @@ describe("verification", () => {
   });
 });
 
+describe("an unreadable token time (hard rule 6, C4 on #1034)", () => {
+  it("is unknown / invalid_plan, never a pass", async () => {
+    for (const issued of ["not-a-time", "", "2026-13-45T99:99:99Z"]) {
+      const f = fakeShopifyContent([LIVE_PRODUCT], { shop: SHOP, now: NOW });
+      const params = plan(products, product) as never;
+      const read = await f.port({ token_issued_at: issued, reported_object_id: null })({
+        provider: "shopify",
+        operation: "content",
+        params,
+        action_id: "a1",
+      });
+      const j = judgeShopifyContent(params, read);
+      expect(j.result).toBe("unknown");
+      expect(j.evidence).toMatchObject({ verdict: "unknown", error: "invalid_plan" });
+    }
+  });
+});
+
 describe("an account without the type's scope (F1c §5, D-c1)", () => {
   it("is unknown / scope_missing, never a pass or a fail, and the receipt contract takes the code", () => {
     // the port reads the account's granted scopes; a type it lacks is a read it cannot make
