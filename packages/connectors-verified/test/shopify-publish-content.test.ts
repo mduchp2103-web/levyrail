@@ -1,7 +1,7 @@
 // docs/debut/f1c-notion-shopify-content-spec.md (Draft) §1, §4, §8: `shopify.publish_product` and
 // `shopify.publish_article`. Pure, over a fake Shopify; in no registry until D-c1 to D-c3.
 import { AdapterPayloadError, actionSnapshot, canonicalPayload } from "@levyrail/actions-core";
-import type { ConnectorReadEvidence } from "@levyrail/contracts";
+import type { ConnectorReadEvidence } from "@levyrail/contracts/api";
 import { describe, expect, it } from "vitest";
 import {
   CONNECTOR_READ_ERRORS,

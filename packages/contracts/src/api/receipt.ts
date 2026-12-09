@@ -333,6 +333,8 @@ const ConnectorReadEvidence = z
         "malformed",
         // F1c: the agent reported no id of the page it created
         "reported_missing",
+        // F1c §5 (D-c1): the account lacks the scope the type needs
+        "scope_missing",
         "unrecognised",
       ])
       .nullable(),

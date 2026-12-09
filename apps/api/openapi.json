@@ -14261,6 +14261,7 @@
                                     "not_published",
                                     "malformed",
                                     "reported_missing",
+                                    "scope_missing",
                                     "unrecognised"
                                   ]
                                 },

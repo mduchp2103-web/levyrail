@@ -10,6 +10,9 @@ export const CONNECTOR_READ_ERRORS = [
   "provider_unavailable",
   "read_failed",
   "account_mismatch",
+  // F1c §5 (D-c1): the account was not granted the scope this type needs (Shopify
+  // `read_products` or `read_content`), so the port does not read; never a pass
+  "scope_missing",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
