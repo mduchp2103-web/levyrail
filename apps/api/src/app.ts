@@ -29,7 +29,6 @@ import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
 import { boundedKeyCheckGet, registerConnectorRoutes } from "./routes/connectors.js";
 import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
-import { signedInGate } from "./routes/signed-in.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
 import { registerTelegramWebhook } from "./routes/telegram-webhook.js";
@@ -190,7 +189,7 @@ export function createApp(deps: ApiDeps): Hono<Env> {
     };
     registerConnectOAuthRoutes(app, {
       ...deps.connectOAuth,
-      signedIn: signedInGate(deps),
+      signedIn: { deps },
       key,
       get,
       ...(deps.logger === undefined ? {} : { logger: deps.logger }),
