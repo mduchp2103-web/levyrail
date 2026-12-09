@@ -33,7 +33,7 @@ const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
 function Content({ value }: { value: unknown }) {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
-      <pre tabIndex={0} aria-label="Proposed content">
+      <pre role="region" tabIndex={0} aria-label="Proposed content">
         {JSON.stringify(value, null, 2)}
       </pre>
     );
@@ -43,7 +43,7 @@ function Content({ value }: { value: unknown }) {
         <div key={name}>
           <dt>{name}</dt>
           <dd>
-            <pre tabIndex={0} aria-label={name}>
+            <pre role="region" tabIndex={0} aria-label={name}>
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>

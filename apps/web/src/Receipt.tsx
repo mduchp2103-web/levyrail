@@ -200,7 +200,7 @@ export function ReceiptPage({
                     : "No evidence is stored for this check."}
                 </p>
               ) : (
-                <pre tabIndex={0} aria-label="Evidence">
+                <pre role="region" tabIndex={0} aria-label="Evidence">
                   {JSON.stringify(r.evidence, null, 2)}
                 </pre>
               )}

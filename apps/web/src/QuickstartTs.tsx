@@ -65,7 +65,7 @@ export function QuickstartTs({
     <details>
       <summary>TypeScript</summary>
       {sdkPublished ? (
-        <pre tabIndex={0} aria-label="Install command">
+        <pre role="region" tabIndex={0} aria-label="Install command">
           npm install @levyrail/sdk
         </pre>
       ) : (
@@ -76,7 +76,7 @@ export function QuickstartTs({
         for the token and report. A receipt stays self-reported until Levyrail has stored evidence
         from an independent read.
       </p>
-      <pre tabIndex={0} aria-label="TypeScript quickstart" data-testid="quickstart-ts">
+      <pre role="region" tabIndex={0} aria-label="TypeScript quickstart" data-testid="quickstart-ts">
         {tsScript(origin, expiresAt)}
       </pre>
     </details>
