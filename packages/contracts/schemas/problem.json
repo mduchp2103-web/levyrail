@@ -85,6 +85,7 @@
         "too_many_open_codes",
         "identity_conflict",
         "too_many_open_checks",
+        "slack_already_installed",
         "wallet_not_registered",
         "wallet_recipient_not_allowed",
         "wallet_limit_exceeded",

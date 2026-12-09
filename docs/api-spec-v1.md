@@ -499,26 +499,32 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     type of the action (a CMS post is `cms.publish_post`).
 15. **The events are replayed, the three axes together** (migrations 0028 and 0031, ADR-001c §1,
     ADR-007 §2.3 to §2.5; hard rules 4, 5 and 6). Each event is a step the database allows in the
-    state the axes were in at that moment: - _authorization._ `PENDING → AUTHORIZED` by source `policy` only for an `ALLOW`, by the
-    system, as the first authorization event; by any other source only for a
-    `REQUIRE_APPROVAL`, by the `user` of the `approve` approval shown. `PENDING → REJECTED` is
-    by the `user` of the `reject` approval; an action with an approval never goes
-    `PENDING → EXPIRED | CANCELLED` (an approve row is written with its `AUTHORIZED` event). `PENDING → DENIED` only
-    by source `policy`, by the system, for a `DENY`. `PENDING → REJECTED | EXPIRED | CANCELLED`
-    only for a `REQUIRE_APPROVAL`. `AUTHORIZED → INVALIDATED | CANCELLED | EXPIRED` only while
-    execution is `NOT_STARTED` or `QUEUED`. Nothing else: no status is left twice. - _execution, managed._ `NOT_STARTED → QUEUED` (only an action whose target is a CMS post)
-    and `QUEUED → DISPATCHING` (source `dispatch`) only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
-UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was lost). - _execution, delegated._ `NOT_STARTED → DISPATCHING` by source `token` only while
-    `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report` (a `failed`
-    report of an `x402.payment` that names a transaction goes `→ UNKNOWN`, reason
-    `failed_with_transaction`, §4.14), or
-    `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report) or by a late
-    `report`. The
-    source names `token`, `report` and `token_expiry` are confirmed by C1 (slice S4 writes them). - _leaving `UNKNOWN`_ (never a second attempt, a timer, a late report or a new token):
-    `→ SUCCEEDED` by source `reconcile` (a read-back found the effect); `→ FAILED` by source
-    `operator`, a `user`, reason `confirmed_not_written`; and, delegated only, `→ SUCCEEDED` by
-    source `operator`, a `user`, reason `confirmed_executed`. - _verification._ `→ VERIFIED | FAILED | UNKNOWN` only while execution is `SUCCEEDED`. - _closed._ Once execution is `SUCCEEDED` or `FAILED`, or the action ended before it started
-    (rule 11), only verification events follow.
+    state the axes were in at that moment:
+    - _authorization._ `PENDING → AUTHORIZED` by source `policy` only for an `ALLOW`, by the
+      system, as the first authorization event; by any other source only for a
+      `REQUIRE_APPROVAL`, by the `user` of the `approve` approval shown. `PENDING → REJECTED` is
+      by the `user` of the `reject` approval; an action with an approval never goes
+      `PENDING → EXPIRED | CANCELLED` (an approve row is written with its `AUTHORIZED` event). `PENDING → DENIED` only
+      by source `policy`, by the system, for a `DENY`. `PENDING → REJECTED | EXPIRED | CANCELLED`
+      only for a `REQUIRE_APPROVAL`. `AUTHORIZED → INVALIDATED | CANCELLED | EXPIRED` only while
+      execution is `NOT_STARTED` or `QUEUED`. Nothing else: no status is left twice.
+    - _execution, managed._ `NOT_STARTED → QUEUED` (only an action whose target is a CMS post)
+      and `QUEUED → DISPATCHING` (source `dispatch`) only while `AUTHORIZED`; `QUEUED → NOT_STARTED`; `DISPATCHING → SUCCEEDED | FAILED |
+UNKNOWN` by source `dispatch`, or `→ UNKNOWN` by `claim_jobs` (the worker was lost).
+    - _execution, delegated._ `NOT_STARTED → DISPATCHING` by source `token` only while
+      `AUTHORIZED`; `DISPATCHING → SUCCEEDED | FAILED | UNKNOWN` by source `report` (a `failed`
+      report of an `x402.payment` that names a transaction goes `→ UNKNOWN`, reason
+      `failed_with_transaction`, §4.14), or
+      `→ UNKNOWN` by `token_expiry` (the token expired or was revoked with no report) or by a late
+      `report`. The
+      source names `token`, `report` and `token_expiry` are confirmed by C1 (slice S4 writes them).
+    - _leaving `UNKNOWN`_ (never a second attempt, a timer, a late report or a new token):
+      `→ SUCCEEDED` by source `reconcile` (a read-back found the effect); `→ FAILED` by source
+      `operator`, a `user`, reason `confirmed_not_written`; and, delegated only, `→ SUCCEEDED` by
+      source `operator`, a `user`, reason `confirmed_executed`.
+    - _verification._ `→ VERIFIED | FAILED | UNKNOWN` only while execution is `SUCCEEDED`.
+    - _closed._ Once execution is `SUCCEEDED` or `FAILED`, or the action ended before it started
+      (rule 11), only verification events follow.
 16. **"Reported done, but the read-back does not see it"** (LEV-021,
     docs/debut/f8-verification-mismatch-spec.md §5). `verification.mismatch` is
     `{ claimed_by, recorded_at }` or `null`; it is additive, so a receipt without it reads as `null`.
