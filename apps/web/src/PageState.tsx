@@ -10,19 +10,25 @@ import { refocus } from "./focus.js";
 
 /*
  * Keyboard focus after "Try again" (WCAG 2.4.3). The button goes away when the page reads again,
- * so the browser drops the focus to <body>. Pressing it remembers the element that held the
- * failed state; once a commit shows that place neither loading nor failed, the focus goes to the
- * page's heading, or to the new alert if the read failed again. It moves only if the focus was
- * lost (`refocus`), and only after React has committed (passive effects), never from the request.
+ * so the browser drops the focus to <body>. A press remembers its alert (`origin`), the element
+ * around it (`place`) and a generation. Only a Loading or LoadFailed shown in `place` after the
+ * press belongs to this retry: another read under the same parent (AnomalyAlerts' alerts and
+ * settings) neither holds it up nor takes the focus. Once the pressed alert is gone and no such
+ * Loading is shown, the focus goes to the new alert if the read failed again, else to the page's
+ * heading. It moves only if the focus was lost (`refocus`), and only after React has committed
+ * (passive effects), never from the request. While the pressed alert is still shown (a retry
+ * that keeps it, like ChatAccounts' reload), nothing moves: the focus never goes back to it.
  */
-const loadingShown = new Set<HTMLElement>();
-const failedShown = new Set<HTMLElement>();
-let retried: HTMLElement | null = null;
+const loadingShown = new Map<HTMLElement, number>(); // element → generation when it was shown
+const failedShown = new Map<HTMLElement, number>();
+let generation = 0;
+let retried: { place: HTMLElement; origin: HTMLElement; gen: number } | null = null;
 
-const within = (shown: Set<HTMLElement>, place: HTMLElement) =>
-  [...shown].find((el) => el.isConnected && place.contains(el));
+/** A state shown in `place` since the press of generation `gen`. */
+const shownSince = (shown: Map<HTMLElement, number>, place: HTMLElement, gen: number) =>
+  [...shown].find(([el, g]) => g >= gen && el.isConnected && place.contains(el))?.[0];
 
-/** The nearest h1 around `place`: the screen's heading. */
+/** The nearest h1 around `place`. Assumes one h1 per screen, which every screen has. */
 function heading(place: HTMLElement): HTMLElement | null {
   for (let el: HTMLElement | null = place; el !== null; el = el.parentElement) {
     const h1 = el.querySelector("h1");
@@ -31,35 +37,39 @@ function heading(place: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/** A heading or an alert takes the focus only from script, not from Tab. */
+/**
+ * A heading or an alert takes the focus only from script, not from Tab. The tabindex=-1 stays on
+ * it afterwards, as on the h2 of UsageAndSwitch's kill switch.
+ */
 function focusTarget(el: HTMLElement | null | undefined) {
   if (el !== null && el !== undefined && !el.hasAttribute("tabindex")) el.tabIndex = -1;
   return el;
 }
 
 function settleRetry(): void {
-  const place = retried;
-  if (place === null) return;
-  if (!place.isConnected) {
+  const r = retried;
+  if (r === null) return;
+  if (!r.place.isConnected) {
     retried = null;
     return;
   }
-  if (within(loadingShown, place) !== undefined) return; // still reading
+  if (r.origin.isConnected) return; // the pressed alert is still shown: nothing to move yet
+  if (shownSince(loadingShown, r.place, r.gen) !== undefined) return; // still reading
   retried = null;
-  const failedAgain = within(failedShown, place);
-  refocus(focusTarget(failedAgain ?? heading(place)));
+  const failedAgain = shownSince(failedShown, r.place, r.gen);
+  refocus(focusTarget(failedAgain ?? heading(r.place)));
 }
 
 /**
  * Registers a shown state during the commit (layout effects), so that every passive effect after
  * it sees the whole new page; when the state comes or goes, a pending retry may have settled.
  */
-function useShown(shown: Set<HTMLElement>) {
+function useShown(shown: Map<HTMLElement, number>) {
   const ref = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null) return;
-    shown.add(el);
+    shown.set(el, generation);
     return () => {
       shown.delete(el);
     };
@@ -92,7 +102,9 @@ export function LoadFailed({ children, onRetry }: { children: ReactNode; onRetry
           <button
             type="button"
             onClick={() => {
-              retried = ref.current?.parentElement ?? null;
+              const origin = ref.current;
+              const place = origin?.parentElement;
+              retried = origin && place ? { place, origin, gen: ++generation } : null;
               onRetry();
             }}
           >
