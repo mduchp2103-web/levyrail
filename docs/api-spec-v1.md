@@ -292,9 +292,9 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
-| `GET /v1/clients`                               | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/clients`                              | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
-| `POST /v1/session/client`                       | session | –                   | `planned`     | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `GET /v1/clients`                               | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/clients`                              | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
+| `POST /v1/session/client`                       | session | –                   | `implemented` | C2 · ADR-005 §12 (§6.3a, dashboard)  |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys`                             | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
 | `POST /v1/api-keys/{id}/revoke`                 | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -1567,7 +1567,7 @@ templates use API keys and never see either header. OpenAPI: the response header
 an operation that takes the cookie, the optional request header on its writes, and the code in the
 open set of problems (not a new response status).
 
-### 6.3a Clients of an account (ADR-005 §12; `planned`)
+### 6.3a Clients of an account (ADR-005 §12)
 
 An agency has one account org and up to `LEVYRAIL_FREE_MAX_CLIENTS` client orgs (default 3, the
 sample workspace of sign-up counted). A session is bound to **one** client org, which every session

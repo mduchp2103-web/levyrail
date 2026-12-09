@@ -6554,7 +6554,7 @@
       "get": {
         "operationId": "listClients",
         "summary": "The clients of the account the session may switch to, and which one is the session's (spec §6.3a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -6735,7 +6735,7 @@
       "post": {
         "operationId": "createClient",
         "summary": "Add a client to the account, provisioned as sign-up provisions one; it does not switch (spec §6.3a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -6992,7 +6992,7 @@
       "post": {
         "operationId": "switchSessionClient",
         "summary": "Replace the session with a new one bound to another client of the account; the new session keeps the old one's expiry (spec §6.3a)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
