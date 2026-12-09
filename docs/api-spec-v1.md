@@ -261,6 +261,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
+| `GET /v1/report/branding`                       | session | –                   | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `PUT /v1/report/branding`                       | session | CSRF                | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `POST /v1/chat/links`                           | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
@@ -1124,7 +1126,34 @@ month that is not `YYYY-MM` is `400 validation_failed`.
   personal data).
 
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
-session route, with CSRF, and is specified with the migration that stores it.
+session route, with CSRF (§4.12a).
+
+### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`planned`)
+
+The branding of the white-label report (docs/debut/f3-whitelabel-report-spec.md §3): **one row per
+org**, the org of the session. The body never names an org or a client (hard rule 2).
+
+- **Who:** a session of a person of the org; `PUT` also needs the CSRF header (§6.3).
+  - An agent key is `403 wrong_principal_kind`; a human key is `403 session_required`.
+  - Sessions carry no scopes. F3 §3's "scope `policies:write`" therefore means a person, never an
+    agent; any person of the org may change it, as for connector accounts (§6.6a).
+- **`GET`** answers `200 { "branding": ReportBranding | null }`. `null` means it was never saved.
+- **`PUT`** takes the whole object and answers `200` with the stored `ReportBranding`. The body is
+  closed: an unknown or missing field is `400 validation_failed`, and so is a body over 8 KiB.
+  Every `PUT` replaces the row and appends one event (`report.branding_set`), in one transaction
+  (hard rule 3), even when nothing changed. A repeat is harmless, so after a `503` the page reads
+  the branding again with `GET`.
+
+| Field          | Rule                                                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `display_name` | 1–80 characters after NFC (§1.5), on one line: no line break, no tab, no control character, no bidi override or isolate, no tag character, not blank.                       |
+| `logo_url`     | `null` or an `https` address of at most 500 characters, already in the parser's form (lower-case host, IDN as punycode, no default port), with no userinfo and no fragment. |
+| `accent_color` | `null` or `#rrggbb` in lower case.                                                                                                                                          |
+| `footer_text`  | `null` or at most 300 characters after NFC; a line feed is allowed (CRLF is stored as LF); no tab, no other control character, no bidi or tag character.                    |
+
+`ReportBranding` holds those four fields as stored (normalised) and `updated_at`. The logo is never
+fetched by the server: the page shows it in one `<img>` (F3 §5). The row is **not** erased with an
+action's content (LEV-010): it is the org's own setting.
 
 ### 4.13 VAT information (`vat`, ADR-012, F7)
 
