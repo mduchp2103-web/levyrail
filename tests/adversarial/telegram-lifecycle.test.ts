@@ -1,8 +1,14 @@
-import { ChatIdentityList, ChatLink, ProposeGenericActionResponse } from "@levyrail/contracts/api";
-import { startChatLink, withOrg } from "@levyrail/db";
+import { ProposeGenericActionResponse } from "@levyrail/contracts/api";
+import {
+  confirmChatIdentity,
+  listChatIdentities,
+  revokeChatIdentity,
+  startChatLink,
+  withOrg,
+} from "@levyrail/db";
 import { expect, it } from "vitest";
 import { createApp } from "../../apps/api/src/app.js";
-import { chatCodeHmac } from "../../apps/api/src/routes/chat-code.js";
+import { chatCodeHmac, newChatLinkCode } from "../../apps/api/src/routes/chat-code.js";
 import { TELEGRAM_TEXT } from "../../apps/api/src/routes/telegram-webhook.js";
 import { describePg } from "../../packages/db/test/pg.js";
 import { PRESS_ANSWERS, telegramCallbackData } from "../../packages/notify/src/index.js";
@@ -35,10 +41,19 @@ describePg("Telegram link and prompt lifecycle on PostgreSQL", () => {
         headers: { ...people[side].headers, "Content-Type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
+    // The setup routes are still marked planned in the public OpenAPI at this revision.
+    const user = async (side: Side) => {
+      const { rows } = await f.pg.adminPool.query<{ id: string }>(
+        "select id from users where org_id = $1 and person_id = $2",
+        [f[side].org, people[side].personId],
+      );
+      const row = rows[0];
+      if (!row) throw new Error("Missing session user");
+      return row.id;
+    };
     const identities = async (side: Side) => {
-      const response = await request(side, "/v1/chat/identities");
-      expect(response.status).toBe(200);
-      return ChatIdentityList.parse(await response.json()).identities;
+      const userId = await user(side);
+      return withOrg(f.pg.app, f[side].org, (tx) => listChatIdentities(tx, { userId }));
     };
     const webhook = (payload: unknown) =>
       app.request("/internal/chat/telegram", {
@@ -57,10 +72,17 @@ describePg("Telegram link and prompt lifecycle on PostgreSQL", () => {
           text: `/start ${code}`,
         },
       });
-    const newCode = async (side: Side) => {
-      const response = await request(side, "/v1/chat/links", "POST", { provider: "telegram" });
-      expect(response.status).toBe(201);
-      return ChatLink.parse(await response.json()).code;
+    const newCode = async (side: Side, ttlSeconds = 600, code = newChatLinkCode()) => {
+      const userId = await user(side);
+      await withOrg(f.pg.app, f[side].org, (tx) =>
+        startChatLink(tx, {
+          userId,
+          provider: "telegram",
+          codeHmac: chatCodeHmac(codeKey, code),
+          ttlSeconds,
+        }),
+      );
+      return code;
     };
     const link = async (side: Side) => {
       expect(await (await start(side, await newCode(side))).json()).toMatchObject({
@@ -69,31 +91,20 @@ describePg("Telegram link and prompt lifecycle on PostgreSQL", () => {
       const [identity] = await identities(side);
       if (!identity) throw new Error("Missing pending Telegram identity");
       expect(identity).toMatchObject({ state: "pending", destination: String(accounts[side]) });
+      const userId = await user(side);
       expect(
-        (await request(side, `/v1/chat/identities/${identity.id}/confirm`, "POST")).status,
-      ).toBe(200);
+        await withOrg(f.pg.app, f[side].org, (tx) =>
+          confirmChatIdentity(tx, { userId, identityId: identity.id }),
+        ),
+      ).toBe("live");
       return identity.id;
     };
-    return { f, people, app, request, identities, webhook, start, newCode, link };
+    return { f, user, app, request, identities, webhook, start, newCode, link };
   }
 
   it("refuses an expired link without consuming another org's link", async () => {
-    const { f, people, identities, start, newCode } = await setup();
-    const { rows } = await f.pg.adminPool.query<{ id: string }>(
-      "select id from users where org_id = $1 and person_id = $2",
-      [f.A.org, people.A.personId],
-    );
-    const user = rows[0];
-    if (!user) throw new Error("Missing session user");
-    const short = "01A2B3C4D5";
-    await withOrg(f.pg.app, f.A.org, (tx) =>
-      startChatLink(tx, {
-        userId: user.id,
-        provider: "telegram",
-        codeHmac: chatCodeHmac(codeKey, short),
-        ttlSeconds: 1,
-      }),
-    );
+    const { identities, start, newCode } = await setup();
+    const short = await newCode("A", 1, "01A2B3C4D5");
     const fresh = await newCode("B");
     await new Promise((resolve) => setTimeout(resolve, 1100));
     const expired = await start("A", short);
@@ -110,7 +121,7 @@ describePg("Telegram link and prompt lifecycle on PostgreSQL", () => {
   });
 
   it("rechecks a zero ceiling's currency and a revoked identity against previously delivered buttons", async () => {
-    const { f, app, request, webhook, link } = await setup();
+    const { f, user, app, request, webhook, link } = await setup();
     const aId = await link("A");
     await link("B");
     const settings = async (side: Side, currency: string) => {
@@ -174,7 +185,10 @@ describePg("Telegram link and prompt lifecycle on PostgreSQL", () => {
       text: PRESS_ANSWERS.above_ceiling,
     });
     await settings("A", "USD");
-    expect((await request("A", `/v1/chat/identities/${aId}`, "DELETE")).status).toBe(200);
+    const userId = await user("A");
+    expect(
+      await withOrg(f.pg.app, f.A.org, (tx) => revokeChatIdentity(tx, { userId, identityId: aId })),
+    ).toBe("revoked");
     expect(await press("A", a.prompt, "revoked")).toMatchObject({
       text: PRESS_ANSWERS.not_allowed,
     });
