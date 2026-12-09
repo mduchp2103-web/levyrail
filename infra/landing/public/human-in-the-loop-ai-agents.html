@@ -6,7 +6,7 @@
     <title>Human-in-the-loop approval patterns for AI agents · Levyrail</title>
     <meta
       name="description"
-      content="Seven patterns for keeping a person in charge of what AI agents do: approve by rule, approve the exact version, separate roles, expire, check after, stop."
+      content="Seven ways to keep a person in charge of AI agents: approve by rule, approve the exact version, keep approval away from agent keys, expire, check after, stop."
     />
     <link rel="canonical" href="https://levyrail.com/human-in-the-loop-ai-agents" />
     <meta property="og:type" content="article" />
@@ -17,7 +17,7 @@
     />
     <meta
       property="og:description"
-      content="Seven patterns for keeping a person in charge of what AI agents do: approve by rule, approve the exact version, separate roles, expire, check after, stop."
+      content="Seven ways to keep a person in charge of AI agents: approve by rule, approve the exact version, keep approval away from agent keys, expire, check after, stop."
     />
     <meta property="og:url" content="https://levyrail.com/human-in-the-loop-ai-agents" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -36,7 +36,7 @@
             "@id": "https://levyrail.com/human-in-the-loop-ai-agents",
             "url": "https://levyrail.com/human-in-the-loop-ai-agents",
             "name": "Human-in-the-loop approval patterns for AI agents · Levyrail",
-            "description": "Seven patterns for keeping a person in charge of what AI agents do: approve by rule, approve the exact version, separate roles, expire, check after, stop.",
+            "description": "Seven ways to keep a person in charge of AI agents: approve by rule, approve the exact version, keep approval away from agent keys, expire, check after, stop.",
             "inLanguage": "en",
             "isPartOf": {
               "@type": "WebSite",
@@ -151,7 +151,10 @@
             <strong>The exact version.</strong> Each approval is tied to one version of the action.
             A change needs a new approval.
           </li>
-          <li><strong>Separate roles.</strong> Agent keys never hold the right to approve.</li>
+          <li>
+            <strong>Separate who asks from who approves.</strong> Agent keys never hold the right to
+            approve.
+          </li>
           <li>
             <strong>Short-lived permission.</strong> Once approved, the agent asks for one execution
             token for that action, valid for ten minutes at most.
