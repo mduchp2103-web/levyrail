@@ -59,6 +59,7 @@ const limits = {
   max_per_day: "20000000",
   max_per_month: null,
   allowed_recipients: [PAY_TO],
+  if_version: 3, // ADR-009a §2.2 (#1075): the version the save was made from
 };
 
 describe("an atomic amount", () => {
@@ -186,7 +187,9 @@ describe("the limits of a wallet", () => {
   });
   it("are read with their totals, at most 100 wallets, addresses lower-case", () => {
     const wallet = {
-      ...limits,
+      // `if_version` is a request field, not a row's (ADR-009a)
+      ...Object.fromEntries(Object.entries(limits).filter(([k]) => k !== "if_version")),
+      version: 4,
       totals: {
         held_today: "1250000",
         spent_today: "0",

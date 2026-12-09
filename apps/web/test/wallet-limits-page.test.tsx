@@ -39,6 +39,7 @@ const wallet = (over: Partial<WalletLimit>): WalletLimit => ({
     spent_this_month: "12000000",
   },
   updated_at: "2026-12-08T10:00:00Z",
+  version: 1,
   ...over,
 });
 
