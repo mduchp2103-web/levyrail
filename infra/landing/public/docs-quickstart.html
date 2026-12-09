@@ -50,8 +50,7 @@
           <p class="draft">PRE-LAUNCH · final at launch in January 2027</p>
           <h1>Quickstart, no code</h1>
           <p class="lead">
-            Put Levyrail in front of an agent tool you already use, without writing code. About five
-            minutes once your account is open.
+            Put Levyrail in front of an agent tool you already use, without writing code.
           </p>
           <h2 id="before">What you need</h2>
           <ul>
@@ -78,8 +77,9 @@
               <a href="/docs-mcp">MCP page</a>.
             </li>
             <li>
-              <strong>Set your policy.</strong> Choose what the agent may do alone, what needs a
-              person, and your cost cap.
+              <strong>Set your policy.</strong> Choose what the agent may do alone and what needs a
+              person. Your workspace has a monthly budget; the dashboard shows what is spent and
+              what is held.
             </li>
             <li>
               <strong>Ask the agent for real work.</strong> Before it acts, it proposes the action
@@ -94,7 +94,10 @@
           </ol>
           <h2 id="limits">Good to know</h2>
           <ul>
-            <li>Free during launch: 100 actions per day per account.</li>
+            <li>
+              Free during launch, with a daily limit on new actions.
+              <code>GET /v1/usage</code> shows your limit and what is left today.
+            </li>
             <li>
               The agent cannot approve its own action: there is no tool for that. A person approves,
               in the dashboard.
