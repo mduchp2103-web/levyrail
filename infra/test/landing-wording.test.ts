@@ -34,7 +34,8 @@ describe("C6 pages use launch-accurate wording", () => {
     expect(t).not.toMatch(/cost cap|against a cap|under the cap|above the cap|Set a cap/i);
     expect(t).not.toMatch(/\beditor\b/i);
     expect(t).not.toMatch(/propose and run actions/);
-    expect(t).not.toMatch(/\b(Most|Many) (approval tools|send|agent tools)\b/);
+    expect(t).not.toMatch(/\b(most|many) (approval tools|send|agent tools)\b/i);
+    expect(t).not.toMatch(/must be approved again|needs approval again|or the draft changes/);
   });
 
   it("how-it-works speaks of the actions the agent proposes, and a retry needs approval only if policy asks", () => {
@@ -52,6 +53,16 @@ describe("C6 pages use launch-accurate wording", () => {
     expect(t).toContain(
       "Once the action is allowed or approved, the agent asks for one execution token",
     );
+  });
+
+  it("a changed version is proposed again, and an approval-only tool is one tool", () => {
+    expect(text("approve-ai-agent-actions")).toContain(
+      "The agent must propose the changed version again.",
+    );
+    expect(text("ai-agents-wordpress")).toContain(
+      "Edit it afterwards and the agent must propose it again.",
+    );
+    expect(text("levyrail-vs-approval-tools")).toContain("it takes the agent's word");
   });
 
   it("the kill switch refuses new actions; an agent key cannot switch anything", () => {
