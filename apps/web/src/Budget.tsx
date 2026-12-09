@@ -2,6 +2,7 @@ import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "r
 import { isDefiniteRefusal } from "./api.js";
 import type { BudgetApi, BudgetStatus } from "./budget.js";
 import { formatMicros } from "./money.js";
+import { Loading, LoadFailed } from "./PageState";
 
 type State =
   | { readonly kind: "loading" | "failed" | "missing" | "needs_currency" }
@@ -56,14 +57,11 @@ export function Budget({ api }: { api: BudgetApi }) {
   return (
     <section>
       <h1>Budget</h1>
-      {state.kind === "loading" && <p role="status">Loading the budget…</p>}
+      {state.kind === "loading" && <Loading>Loading the budget…</Loading>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not read the budget, so nothing is known about what is left.{" "}
-          <button type="button" onClick={() => void read(chosen.current)}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void read(chosen.current)}>
+          Could not read the budget, so nothing is known about what is left.
+        </LoadFailed>
       )}
       {state.kind === "missing" && <p>No budget found for this workspace in this currency.</p>}
       {(state.kind === "needs_currency" ||

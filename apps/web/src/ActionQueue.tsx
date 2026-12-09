@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
+import { LoadFailed, Loading } from "./PageState";
 
 const STATES = [
   "PENDING",
@@ -130,19 +131,15 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </tbody>
       </table>
-      {load === "loading" && <p role="status">Loading…</p>}
+      {load === "loading" && <Loading />}
       {load === "failed" && (
-        <p role="alert">
-          Could not load the actions.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              fetchPage(state, items.length === 0 ? null : cursor);
-            }}
-          >
-            Try again
-          </button>
-        </p>
+        <LoadFailed
+          onRetry={() => {
+            fetchPage(state, items.length === 0 ? null : cursor);
+          }}
+        >
+          Could not load the actions.
+        </LoadFailed>
       )}
       {load === "ready" && shown.length === 0 && (
         <p>{cursor === null ? "No actions." : "No matching actions among those loaded so far."}</p>

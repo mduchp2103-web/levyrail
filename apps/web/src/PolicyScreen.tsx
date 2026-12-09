@@ -10,6 +10,7 @@ import type {
   PolicyVersion,
   PublishedPolicy,
 } from "./policy.js";
+import { Loading, LoadFailed } from "./PageState";
 
 type Loaded =
   | { readonly kind: "loading" | "failed" }
@@ -64,14 +65,9 @@ export function PolicyScreen({
   return (
     <section>
       <h1>Policy</h1>
-      {state.kind === "loading" && <p role="status">Loading the policy…</p>}
+      {state.kind === "loading" && <Loading>Loading the policy…</Loading>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not read the policy.{" "}
-          <button type="button" onClick={() => void read()}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>
       )}
       {published !== null && (
         <Published published={published} held={state.kind === "ready" ? state.value : null} />

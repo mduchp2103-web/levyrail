@@ -5,6 +5,7 @@ import type { BrandingApi } from "./branding.js";
 import { formatMicros } from "./money.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
+import { Loading, LoadFailed } from "./PageState";
 
 export const REPORT_PATH = "/report";
 /** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
@@ -118,15 +119,10 @@ export function Report({
           ))}
         </select>
       </label>
-      {state.kind === "loading" && <p role="status">Loading the report…</p>}
+      {state.kind === "loading" && <Loading>Loading the report…</Loading>}
       {state.kind === "bad-month" && <p role="alert">This month cannot be shown.</p>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not load the report.{" "}
-          <button type="button" onClick={() => void read(month)}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void read(month)}>Could not load the report.</LoadFailed>
       )}
       {state.kind === "ready" && (
         <ReportBody report={state.report} current={state.report.month === months[0]} />
