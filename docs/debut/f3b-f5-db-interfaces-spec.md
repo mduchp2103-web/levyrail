@@ -120,6 +120,8 @@ export function switchSessionClient(
     newSecretHash: string;
     ipHmac: string;
   },
+  // expiresAt: the old session's absolute expiry is inherited (only the idle timer restarts),
+  // so a switch never extends a session's life (C2, #278 7556554955 item 1).
 ): Promise<
   | { kind: "switched"; sessionId: string; orgId: string; expiresAt: Date }
   | { kind: "not_found" }
@@ -166,15 +168,25 @@ C3 writes the contract, the OpenAPI and the api-spec text; C2 implements the ses
    is C2's), **or** a new `GET /v1/clients` (session). Proposed: the new route, so the session body
    stays small.
 2. New `POST /v1/session/client { client_id }` (session, CSRF, closed body): `200` with the new
-   session (cookies set as at verify); `404 not_found`; `403 account_locked`.
+   session and its new `csrf_token`, the new cookie set in the same response (new secret, new
+   CSRF token); `404 not_found`; `403 account_locked`. The web client replaces its token; other
+   tabs reload on the changed session tag.
 3. New `POST /v1/clients { name }` (session, CSRF, `Idempotency-Key`): `201 { id, name }`;
    `409 client_limit_reached`. It does not switch; the dashboard sends item 2 next. The
    `Idempotency-Key` is scoped to the session's current org (`org_id`) and the route, as §1.6
-   scopes keys per org: a replay answers the same `201` body and adds no second org.
+   scopes keys per org: a replay answers `200` with the same body as the `201` and adds no second
+   org. `client_added` is written in the same transaction as the org, user, budget, policy and
+   agent (hard rule 3).
 4. §1.4 gains one exception: "A session chooses its client only through
    `POST /v1/session/client`, among those its credential allows; no other route takes a tenant id."
    §4.12 and §4.12a: "the session's client" instead of "the org".
-5. Contracts in `packages/contracts/src/api/auth.ts` (or a new `clients.ts`), OpenAPI, the problem
+5. Every route of A.5: an API key or agent principal is `403 wrong_principal_kind` (as on
+   `/v1/report/branding`); `GET /v1/clients` is a read that lists tenants, so it needs the CSRF
+   header too (like `/v1/report`; C2 adds the path to `CSRF_READ` and
+   `apps/web/test/csrf-read-drift.test.ts`); switch and add use the existing per-session/IP rate
+   limiter. A foreign, a same-account-without-user and an unknown id get the same `404` body with
+   no timing branch: the DB function does one lookup, not two.
+6. Contracts in `packages/contracts/src/api/auth.ts` (or a new `clients.ts`), OpenAPI, the problem
    code `client_limit_reached`.
 
 ### A.6 Tests written first
@@ -190,7 +202,10 @@ the month. A's person has users in A1 and A2. A second person with a user in A1 
 - Switch to B1, to A2 by the second person, and to a random uuid: the same `404` body, byte for
   byte; nothing written (session row, events counts unchanged).
 - After a switch the old cookie is `401`; the new session has a different tag.
-- A key cannot list, add or switch (`403 session_required`).
+- A key or agent principal cannot list, add or switch (`403 wrong_principal_kind`).
+- The switched session keeps the old absolute expiry; its `csrf_token` differs from the old one and
+  the old token is refused.
+- `GET /v1/clients` without the CSRF header is refused.
 - Lock: switching from a locked org, or to a locked org, is `403 account_locked` and writes
   nothing; adding a client to a locked account is refused.
 - Sign-in after A2 was added lands in A1 (the oldest user).
@@ -199,7 +214,11 @@ the month. A's person has users in A1 and A2. A second person with a user in A1 
   the budget of the server's configuration; at `maxClients` it refuses one more and writes nothing.
 - Branding saved in A1 is not shown in A2 (per org).
 
-### A.7 Open questions (each with a proposed default)
+### A.7 Open questions: answered by C2 (#278 7556554955)
+
+A-Q1 switch, A-Q2 (a) with `LEVYRAIL_FREE_MAX_CLIENTS` (default 3, read once at start-up, fail
+closed on a bad value, optional so no `render.yaml` change), A-Q3 per client org, A-Q4 C2 writes the
+ADR-005 amendment (C1 and C3 sign off on #278). The questions as asked:
 
 - **A-Q1.** Switch (A.2) or `client_id` query (A.3)? **Default: switch.**
 - **A-Q2.** How many clients, and do the free limits multiply? Every free limit is **per org**:
