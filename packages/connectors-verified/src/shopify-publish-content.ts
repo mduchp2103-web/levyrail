@@ -6,7 +6,7 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, length, type Obj, zeroCostEstimate } from "./common.js";
+import { UUID, isTime, length, type Obj, parseTime, zeroCostEstimate } from "./common.js";
 import {
   CONNECTOR_CHECK,
   CONNECTOR_READ_PORT,
@@ -50,7 +50,6 @@ const MAX_TITLE = 255;
 // One line: no control character at all (F1c §1).
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
-const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 const validTitle = (t: unknown): t is string =>
   typeof t === "string" && t !== "" && length(t) <= MAX_TITLE && !CONTROL.test(t);
@@ -170,7 +169,7 @@ const evidence = (
 });
 
 const PRODUCT_STATUS: readonly string[] = ["active", "draft", "archived"];
-const second = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
+const second = (iso: unknown): number => Math.floor(parseTime(iso) / 1000);
 const isKind = (k: unknown): boolean => k === "product" || k === "article";
 
 const validPlan = (p: Partial<ShopifyContentReadParams> | null): p is ShopifyContentReadParams =>
@@ -187,15 +186,12 @@ const validPlan = (p: Partial<ShopifyContentReadParams> | null): p is ShopifyCon
   HANDLE.test(p.handle) &&
   validTitle(p.title);
 
-const time = (v: unknown): boolean =>
-  typeof v === "string" && RFC3339.test(v) && !Number.isNaN(Date.parse(v));
-
 const wellFormed = (o: ShopifyContentObject, kind: Kind): boolean =>
   typeof o.id === "string" &&
   DIGITS.test(o.id) &&
   typeof o.handle === "string" &&
   typeof o.title === "string" &&
-  (o.published_at === null || time(o.published_at)) &&
+  (o.published_at === null || isTime(o.published_at)) &&
   (kind === "product"
     ? typeof o.status === "string" && PRODUCT_STATUS.includes(o.status) && o.blog_id === null
     : o.status === null && typeof o.blog_id === "string" && DIGITS.test(o.blog_id));

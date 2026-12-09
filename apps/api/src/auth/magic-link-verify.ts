@@ -4,18 +4,14 @@ import {
   type Db,
   ACCOUNT_LOCKED,
   SIGNUP_THROTTLED,
-  organizations,
   revokeSession,
-  sessionEmail,
   signInWithMagicLink,
-  users,
   withOrg,
 } from "@levyrail/db";
 import { sha256Hex } from "@levyrail/oauth-core";
-import { eq } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { readBounded } from "../routes/actions.js";
-import { clientIp, keyedHash, nameOrNull, tokenHash } from "./identity.js";
+import { clientIp, keyedHash, tokenHash } from "./identity.js";
 import {
   createCounter,
   ipSubject,
@@ -25,8 +21,13 @@ import {
   tooMany,
 } from "./rate-limit.js";
 import { OAUTH_COOKIE_CLEAR, oauthCookie } from "./oauth-login.js";
-import { SESSION_TAG_HEADER, accountLocked } from "./session.js";
-import { csrfToken, newSessionSecret, sessionCookies, sessionTag } from "./session-cookie.js";
+import {
+  SESSION_TTL_SECONDS,
+  accountLocked,
+  newSessionHeaders,
+  readSessionView,
+} from "./session.js";
+import { csrfToken, newSessionSecret } from "./session-cookie.js";
 
 /** What the verify route needs (ADR-005 §2.1–§2.3, §2.5, ADR-005a). */
 export interface VerifyDeps {
@@ -56,8 +57,6 @@ export interface VerifyDeps {
   readonly socketAddress?: (c: Context) => string | undefined;
 }
 
-/** The session lives 8 hours, absolute, no renewal (ADR-005 §2.3). */
-const SESSION_TTL_SECONDS = 8 * 3600;
 const HOUR = 3600;
 const MAX_BODY = 4 * 1024;
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -220,37 +219,25 @@ export function registerMagicLinkVerify(app: Hono, deps: VerifyDeps): void {
 
     // The session is committed. Read what the answer shows, as the session's own org.
     try {
-      const who = await withOrg(deps.db, signedIn.orgId, async (tx) => {
-        const [user] = await tx
-          .select({ id: users.id, displayName: users.displayName })
-          .from(users)
-          .where(eq(users.id, signedIn.userId));
-        const [org] = await tx
-          .select({ id: organizations.id, name: organizations.name })
-          .from(organizations)
-          .where(eq(organizations.id, signedIn.orgId));
-        return { user, org };
+      const who = await readSessionView(deps.db, {
+        sessionId: signedIn.sessionId,
+        secretHash,
+        orgId: signedIn.orgId,
+        userId: signedIn.userId,
       });
-      const email = await sessionEmail(deps.db, signedIn.sessionId, secretHash);
-      if (who.user === undefined || who.org === undefined || email === null)
-        throw new Error("the new session could not be read");
-      // Never longer than the session's life, whatever the two clocks say.
-      const left = Math.floor((signedIn.expiresAt.getTime() - Date.now()) / 1000);
-      const maxAge = Math.min(SESSION_TTL_SECONDS, Math.max(1, left));
-      // The tag of the new session, so the page knows which session it holds (ADR-005 §9 item 2).
-      const headers = new Headers({
-        "Content-Type": "application/json",
-        ...NO_STORE,
-        [SESSION_TAG_HEADER]: sessionTag(deps.sessionSecret, signedIn.sessionId),
+      if (who === null) throw new Error("the new session could not be read");
+      // Both cookies and the tag of the new session, so the page knows which session it holds
+      // (ADR-005 §9 item 2).
+      const headers = newSessionHeaders(deps.sessionSecret, {
+        sessionId: signedIn.sessionId,
+        secret,
+        expiresAt: signedIn.expiresAt,
       });
-      for (const cookie of sessionCookies(deps.sessionSecret, signedIn.sessionId, secret, maxAge))
-        headers.append("Set-Cookie", cookie);
       // The binding has done its work (ADR-011 §2.2).
       if (binding !== undefined) headers.append("Set-Cookie", OAUTH_COOKIE_CLEAR);
       return new Response(
         JSON.stringify({
-          user: { id: who.user.id, display_name: nameOrNull(who.user.displayName), email },
-          org: { id: who.org.id, name: who.org.name },
+          ...who,
           csrf_token: csrfToken(deps.sessionSecret, signedIn.sessionId),
           expires_at: signedIn.expiresAt.toISOString(),
         }),
