@@ -97,6 +97,12 @@ export interface ApiDeps {
    * audit row, no reason). The limit applies to every org until plans exist (hard rule 16).
    */
   readonly dailyActionLimit?: number;
+  /**
+   * The limit an org's sandbox budget is made with on its first sandbox hold (ADR-014 §2.2;
+   * `LEVYRAIL_SANDBOX_BUDGET_MICROS` at wiring), bigint micro-units. Absent: a sandbox key's
+   * proposal cannot take a hold and fails (a wiring error, never a silent real hold).
+   */
+  readonly sandboxBudgetLimitMicros?: bigint;
   /** Clock of the action routes; default: the system clock. */
   readonly now?: () => Date;
   /**

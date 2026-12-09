@@ -1,0 +1,13 @@
+# 2026-12-09: a focus `waitFor` after a failed refresh, with the default 1 s timeout (PR #1122 run)
+
+Not a product bug. A merged test timed out on CI under load. This file also records the rule-9 edit (merged test edited; OK by C4 at #278 7565125640).
+
+| Cột                     | Nội dung                                                                                                                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Ngày                    | 09/12/2026                                                                                                                                                                                                                                 |
+| PR gốc                  | The test `apps/web/test/keyboard-moved-on.test.tsx:159` ("a keyboard refresh that fails puts the focus on the title"), already on `main`. It went red in the `tests (rest)` CI run of PR #1122 (C1, 20:04Z), a PR that does not touch it.  |
+| Lỗi                     | `waitFor(() => expect(focused()?.textContent).toBe("Your chat accounts"))` gave up after 1021 ms, against the 1000 ms default. Focus was still on the body: the passive effect that moves it had not run yet. Green on `main` and locally. |
+| Nguyên nhân             | The same as escape 2026-12-09-1100: a default `waitFor` timeout (1 s) on a wait that covers a failed fetch, a render and a passive effect on a loaded runner. Pattern 27 says to wait, but the wait needs a budget.                        |
+| Test mới                | #1137, commit 652d3025 (C5): `{ timeout: 5000 }` on that one `waitFor`. The assertion is unchanged.                                                                                                                                        |
+| Sửa test đã có (luật 9) | OK by C4, #278 7565125640, for exactly that line, in its own commit, reviewed as core (C4, 7565747645). Other focus `waitFor` candidates were listed in #1137 unchanged; each needs a red CI run before it is changed.                     |
+| Mục checklist mới       | None. Pattern 27 now says every focus `waitFor` in a whole-app or fetch-driven test gets an explicit timeout.                                                                                                                              |

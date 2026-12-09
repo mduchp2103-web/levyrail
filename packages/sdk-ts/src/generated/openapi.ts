@@ -270,7 +270,7 @@ export interface paths {
         };
         /** The org's x402 wallets: their limits and what is held and spent today and this month (session; spec §4.14) */
         get: operations["listWalletLimits"];
-        /** Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14) */
+        /** Set the limits of one wallet, the whole object, from the version named in `if_version` (`null` creates the row) (session, a person of the org; spec §4.14, ADR-009a) */
         put: operations["setWalletLimit"];
         post?: never;
         delete?: never;
@@ -1248,6 +1248,7 @@ export interface components {
             max_per_day: string | null;
             max_per_month: string | null;
             allowed_recipients: string[] | null;
+            if_version: number | null;
         };
         X402Report: {
             network: string;
@@ -2179,6 +2180,7 @@ export interface components {
             };
             /** Format: date-time */
             updated_at: string;
+            version: number;
         };
         WalletLimitList: {
             data: {
@@ -2197,6 +2199,7 @@ export interface components {
                 };
                 /** Format: date-time */
                 updated_at: string;
+                version: number;
             }[];
             more: boolean;
             assets?: {
@@ -4192,7 +4195,7 @@ export interface operations {
                     "application/json": components["schemas"]["WalletLimit"];
                 };
             };
-            /** @description validation_failed (a network or an asset outside the closed list is one) */
+            /** @description validation_failed (a network or an asset outside the closed list is one, as is a missing or malformed `if_version`) */
             400: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */
@@ -4225,7 +4228,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description version_conflict: another save of this wallet came first; nothing was written (ADR-009a §2.2), or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            /** @description version_conflict: the wallet is not at `if_version` (another save came first, `null` for a wallet that has a row, or a version for one that has none); nothing was written (ADR-009a §2.2), or session_changed (Levyrail-Expected-Session is not the session's tag) */
             409: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */

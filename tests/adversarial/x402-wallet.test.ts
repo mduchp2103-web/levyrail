@@ -41,9 +41,12 @@ describePg("x402 wallet from signed-in limits to the spend ledger", () => {
   const limitBody = (
     limit: bigint,
     currency: (typeof assets)[number] = assets[0],
+    // ADR-009a §2.2: `null` creates; a replace names the version it was read at.
+    ifVersion: number | null = null,
   ): SetWalletLimitRequest => ({
     ...currency,
     wallet,
+    if_version: ifVersion,
     max_per_payment: limit.toString(),
     max_per_day: limit.toString(),
     max_per_month: limit.toString(),
@@ -179,7 +182,9 @@ describePg("x402 wallet from signed-in limits to the spend ledger", () => {
     const beforeToken = await pay("A", 7n, "approved");
     const otherOrg = await pay("B", 7n, "independent");
     expect((await decide("A", beforeToken, "approve")).status).toBe(201);
-    expect((await limits("A", limitBody(6n))).status).toBe(200);
+    const [read] = await list("A");
+    if (read === undefined) throw new Error("A's limit was not stored");
+    expect((await limits("A", limitBody(6n, assets[0], read.version))).status).toBe(200);
     expect((await decide("A", beforeApproval, "approve")).status).toBe(201);
     expect(await list("A")).toMatchObject([{ totals: { held_today: "7" } }]);
     for (const p of [beforeApproval, beforeToken]) {

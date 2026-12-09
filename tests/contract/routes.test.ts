@@ -28,6 +28,13 @@ const app = createApp({
   },
   telegram: { webhookSecret: "w".repeat(32) },
   branding: {} as never,
+  clients: {} as never,
+  rateLimit: {
+    ipHashKey: "k".repeat(32),
+    socketAddress: () => "203.0.113.7",
+    ipPerMinute: 10,
+    keyPerMinute: 10,
+  },
   connectOAuth: {
     providers: { notion: { clientId: "n", clientSecret: "n" } },
     flows: {} as never,

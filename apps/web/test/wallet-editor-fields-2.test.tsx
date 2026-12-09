@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { ApiProblem } from "../src/api.js";
 import { checkForm } from "../src/WalletEditor.js";
 import { WalletLimits } from "../src/WalletLimits.js";
 import type { WalletAsset, WalletLimit, WalletsApi } from "../src/wallets.js";
@@ -25,6 +26,7 @@ const saved = (wallet: string): WalletLimit => ({
   allowed_recipients: null,
   totals: { held_today: "0", spent_today: "0", held_this_month: "0", spent_this_month: "0" },
   updated_at: "2026-12-08T10:00:00Z",
+  version: 1,
 });
 function fake(data: WalletLimit[], more: boolean): { api: WalletsApi; puts: unknown[] } {
   const puts: unknown[] = [];
@@ -61,19 +63,30 @@ describe("the wallet form's own refusals mark their field (review nits of #972)"
     expect(puts).toEqual([]);
   });
 
-  it("a new wallet when more exist than are listed marks and focuses the replace tick", async () => {
-    const { api, puts } = fake([saved(addr("b"))], true);
+  it("a new wallet when more exist than are listed: a create refused as taken takes the focus and keeps the draft", async () => {
+    const puts: unknown[] = [];
+    const api: WalletsApi = {
+      listWalletLimits: () =>
+        Promise.resolve({ data: [saved(addr("b"))], more: true, assets: [TOKEN] }),
+      setWalletLimit: (b) => {
+        puts.push(b);
+        return Promise.reject(new ApiProblem({ status: 409, code: "version_conflict" }));
+      },
+    };
     render(<WalletLimits api={api} />);
     const scope = await editor();
     type(scope, "Wallet address", addr("c"));
     type(scope, "Per payment, in TUSD", "2");
     fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
-    const reason = await within(scope).findByRole("alert");
-    const tick = within(scope).getByLabelText("Replace its limits if it has some");
-    expect(tick.getAttribute("aria-invalid")).toBe("true");
-    expect(tick.getAttribute("aria-describedby")).toBe(reason.id);
-    expect(document.activeElement).toBe(tick);
-    expect(puts).toEqual([]);
+    const reason = await screen.findByText(
+      "This wallet already has limits that are not shown here; nothing was changed.",
+    );
+    expect(reason.getAttribute("role")).toBe("alert");
+    expect(document.activeElement).toBe(reason);
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({ wallet: addr("c"), if_version: null });
+    expect(within(scope).getByLabelText<HTMLInputElement>("Wallet address").value).toBe(addr("c"));
+    expect(within(scope).getByLabelText<HTMLInputElement>("Per payment, in TUSD").value).toBe("2");
   });
 
   it("the field is already marked invalid when it takes focus", async () => {
