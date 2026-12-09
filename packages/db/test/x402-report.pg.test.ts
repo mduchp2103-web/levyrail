@@ -627,7 +627,7 @@ describePg("the x402 block of a result report (0062, real Postgres)", () => {
     expect((await stored(bare.action)).spend).toEqual(["HELD", "SPENT:20"]);
     // Without a transaction, `failed` is still a failure and a release.
     const plain = await start(a, 5n);
-    expect((await report(plain, "failed")).executionStatus).toBe("FAILED");
+    expect(await report(plain, "failed")).toMatchObject({ executionStatus: "FAILED" });
     expect(await execution(plain.action)).toEqual({
       status: "FAILED",
       events: ["FAILED:report:-"],
