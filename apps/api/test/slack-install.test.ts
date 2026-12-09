@@ -35,6 +35,7 @@ let grant: Record<string, unknown> = {};
 let slackStatus = 200;
 let logged: unknown[] = [];
 let completeThrows = false;
+let finds = 0;
 
 const liveOf = (orgId: string) => rows.find((r) => r.orgId === orgId && !r.revoked);
 /** A fake of C1's functions with their stated meaning (packages/db/src/chat/slack.ts, 0091). */
@@ -46,6 +47,7 @@ const store: SlackInstallStore = {
     return Promise.resolve("begun");
   },
   find: (hash) => {
+    finds++;
     const f = flows.get(hash);
     return Promise.resolve(f === undefined || f.consumed ? null : { orgId: f.orgId });
   },
@@ -138,6 +140,7 @@ beforeEach(() => {
   slackStatus = 200;
   logged = [];
   completeThrows = false;
+  finds = 0;
 });
 
 const session = (t: Tenant | null, method: string, path: string) =>
@@ -238,8 +241,12 @@ describe("Slack installation (api-spec §4.15, fake store)", () => {
     expect(await callback({ code: "c", state }, other.cookie)).toBe("?error=oauth_failed");
     expect(await callback({ error: "access_denied", state }, cookie)).toBe("?error=oauth_failed");
     expect(await callback({ state }, cookie)).toBe("?error=oauth_failed");
+    expect(await callback({ code: "c".repeat(2049), state }, cookie)).toBe("?error=oauth_failed");
+    // The binding cookie and the query are checked before the flow is read.
+    expect(finds).toBe(0);
     flows.clear();
     expect(await callback({ code: "c", state }, cookie)).toBe("?error=oauth_failed");
+    expect(finds).toBe(1);
     expect(fetched).toEqual([]);
     expect(rows).toEqual([]);
   });
