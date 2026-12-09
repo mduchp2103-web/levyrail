@@ -40,6 +40,9 @@ class LevyrailError(Exception):
         detail: str | None = None,
         remediation: str | None = None,
         errors: tuple[FieldError, ...] | None = None,
+        scope: str | None = None,
+        limit: str | None = None,
+        held: str | None = None,
         retry_after_seconds: int | None = None,
         outcome_unknown: bool = False,
         idempotency_key: str | None = None,
@@ -56,6 +59,13 @@ class LevyrailError(Exception):
         self.detail = detail
         self.remediation = remediation
         self.errors = errors
+        #: Of a ``kill_switch_active``: which switch applies, ``global``, ``org`` or ``api_key``.
+        self.scope = scope
+        #: Of a ``wallet_limit_exceeded``: ``per_payment``, ``per_day`` or ``per_month``.
+        self.limit = limit
+        #: Of a ``wallet_limit_exceeded`` for ``per_day`` or ``per_month``: what pending proposals
+        #: hold of that limit, in atomic units of the asset. A decimal string: use ``int(held)``.
+        self.held = held
         #: Seconds the server asked to wait, from ``Retry-After``.
         self.retry_after_seconds = retry_after_seconds
         #: The request changes state and the answer is not one the API itself gave (a gateway

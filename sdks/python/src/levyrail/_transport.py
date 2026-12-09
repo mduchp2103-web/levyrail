@@ -41,6 +41,8 @@ _MAX_TIMEOUT_MS = 86_400_000
 #: 5xx problem codes of the spec that say nothing was written (section 1.7, 1.8).
 _NOTHING_WRITTEN = frozenset({"cms_unavailable", "kill_switch_busy"})
 _PROBLEM_JSON = re.compile(r"application/problem\+json(?:\s*;|\Z)", re.IGNORECASE)
+# An amount in atomic units of an asset: a decimal string, never a number (spec section 4.14).
+_ATOMIC = re.compile(r"0|[1-9][0-9]{0,77}")
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _PATH = re.compile(r"[A-Za-z0-9._~/{}%:@!$&'()*+,;=-]+")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
@@ -443,6 +445,7 @@ class Transport:
                 v = value.get(name)
                 return v if isinstance(v, str) else None
 
+            held = text_of("held")
             error = LevyrailError(
                 status=status,
                 code=code,
@@ -451,6 +454,9 @@ class Transport:
                 detail=text_of("detail"),
                 remediation=text_of("remediation"),
                 errors=errors,
+                scope=text_of("scope"),
+                limit=text_of("limit"),
+                held=held if held is not None and _ATOMIC.fullmatch(held) else None,
                 retry_after_seconds=seconds,
                 **known(maybe_done),
             )
