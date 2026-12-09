@@ -304,6 +304,8 @@ const ConnectorReadEvidence = z
         "object_reused",
         "text",
         "properties",
+        // F1c: the title of a created page, product or article
+        "title",
         "unrecognised",
       ])
       .nullable(),
@@ -329,6 +331,10 @@ const ConnectorReadEvidence = z
         "item_not_found",
         "not_published",
         "malformed",
+        // F1c: the agent reported no id of the page it created
+        "reported_missing",
+        // F1c §5 (D-c1): the account lacks the scope the type needs
+        "scope_missing",
         "unrecognised",
       ])
       .nullable(),
