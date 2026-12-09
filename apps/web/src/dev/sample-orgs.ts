@@ -149,7 +149,7 @@ export const SAMPLE_SCREENS: readonly FakeScreensOrg[] = [
         {
           id: id(0xb2001),
           channel: "slack",
-          destination: "https://hooks.slack.com/services/T000/B000/fake",
+          destination: "C0FAKE0000B",
           events: ["kill_switch_on"],
           enabled: false,
         },
