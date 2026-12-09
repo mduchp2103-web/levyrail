@@ -29,7 +29,7 @@ const useCases = [
   "ai-agents-wordpress",
   "ai-agent-spending-limits",
 ];
-const content = [...useCases];
+const content = [...useCases, "how-it-works"];
 
 describe("landing content pages", () => {
   it.each(content)("%s: its own title, description and canonical address", (slug) => {
@@ -126,5 +126,45 @@ describe("landing content pages", () => {
     const t = text(main(read("verify-ai-agent-actions.html")));
     expect(t).toMatch(/A success reply from the agent does not count\./);
     expect(t).toMatch(/Levyrail never resends an action whose outcome it does not know/);
+  });
+
+  it("How it works: six steps in order, a kill switch, and a drawn diagram with a text equivalent", () => {
+    const html = read("how-it-works.html");
+    const m = main(html);
+    const heads = [...m.matchAll(/<h2 id="([a-z-]+)">/g)].map((x) => x[1]);
+    expect(heads.slice(0, 9)).toEqual([
+      "overview",
+      "propose",
+      "policy",
+      "approve",
+      "token",
+      "verify",
+      "receipt",
+      "kill-switch",
+      "questions",
+    ]);
+    const svg = /<svg[\s\S]*?<\/svg>/.exec(m)?.[0] ?? "";
+    expect(svg).toMatch(/role="img"/);
+    expect(svg).toMatch(/aria-labelledby="flow-title flow-desc"/);
+    expect(svg).toContain('<title id="flow-title">');
+    expect(svg).toContain('<desc id="flow-desc">');
+    for (const step of [
+      "Propose",
+      "Policy",
+      "Approve",
+      "Token",
+      "Verify",
+      "Receipt",
+      "Kill switch",
+    ])
+      expect(svg, step).toMatch(new RegExp(`>\\s*${step}\\s*</text>`));
+    // drawn here: nothing loaded, nothing run
+    expect(svg).not.toMatch(/<script|<image|<use|<foreignObject|href="http|<style/i);
+    const t = text(m);
+    expect(t).toContain("Agent keys cannot approve.");
+    expect(t).toMatch(/expires within ten minutes/);
+    expect(t).toMatch(/never sends the action again on its own/);
+    expect(t).toMatch(/Your agent runs the approved action itself/);
+    expect(t).not.toMatch(/Levyrail publishes/);
   });
 });
