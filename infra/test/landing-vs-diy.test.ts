@@ -96,7 +96,7 @@ describe("Levyrail vs building agent approvals yourself", () => {
     const answers = [...questions.matchAll(/<\/h3>\s*<p>([\s\S]*?)<\/p>/g)].map((x) =>
       plain(x[1] ?? ""),
     );
-    expect(h3s.length).toBeGreaterThanOrEqual(3);
+    expect(h3s.length).toBe(4);
     expect(entities.map((e) => e.name)).toEqual(h3s);
     expect(entities.map((e) => String((e.acceptedAnswer as Node).text))).toEqual(answers);
   });
@@ -117,7 +117,7 @@ describe("Levyrail vs building agent approvals yourself", () => {
       [
         "Full control over how it works",
         "Yes",
-        "You set the rules, the budgets and who approves; the steps stay the same",
+        "You set the rules, and what is allowed without a person; the steps stay the same",
       ],
       [
         "Fits your own stack",
@@ -154,7 +154,7 @@ describe("Levyrail vs building agent approvals yourself", () => {
       [
         "Kill switch for all agents or one API key",
         "Up to you",
-        "Yes. Only a person turns it back on",
+        "Yes. Levyrail never switches it off; a person of your organisation does",
       ],
       ["One receipt per action", "Your own logs", "Yes"],
     ]);
@@ -184,7 +184,7 @@ describe("Levyrail vs building agent approvals yourself", () => {
 
   it("says only what Levyrail does at launch", () => {
     expect(t).toContain(
-      "Every action goes the same way: policy, approval by a person, execution by the agent, an independent check, and one receipt.",
+      "Every action goes the same way: policy, approval by a person when your policy asks, execution by the agent, an independent check where one is possible, and one receipt.",
     );
     expect(t).toContain(
       "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified.",
