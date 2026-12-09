@@ -230,6 +230,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk-ts
     devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       n8n-workflow:
         specifier: 2.48.2
         version: 2.48.2(zod@3.25.76)

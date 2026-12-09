@@ -9,11 +9,13 @@
       content="Nine short answers about Levyrail: what it is, who it is for, how it works, where your data is."
     />
     <link rel="canonical" href="https://levyrail.com/faq" />
+    <meta property="og:type" content="website" />
     <meta property="og:title" content="FAQ · Levyrail" />
     <meta
       property="og:description"
       content="Nine short answers about Levyrail: what it is, who it is for, how it works, where your data is."
     />
+    <meta property="og:url" content="https://levyrail.com/faq" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#f5f4f0" />
@@ -21,6 +23,95 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "FAQPage",
+            "@id": "https://levyrail.com/faq",
+            "url": "https://levyrail.com/faq",
+            "name": "Frequently asked questions",
+            "inLanguage": "en",
+            "publisher": { "@id": "https://levyrail.com/#org" },
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Levyrail is a control layer for AI agents. Before an agent takes a real action (publishing a post, issuing a refund, paying for an API), Levyrail checks it against your rules and, when needed, asks a person to approve. After the action, Levyrail checks the result itself and issues a receipt that says whether the work was verified or only reported by the agent."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Who is it for?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Teams and agencies that let AI agents act on live systems for themselves or their clients, and need to show what the agents did."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How is it different from other agent approval tools?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Most tools stop at “approve before”. Levyrail also verifies after: it reads back the outcome itself and marks each receipt as verified or self-reported, so you are not relying on the agent's own word."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does it work?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Your agent connects through MCP or the Python SDK. Each action is proposed to Levyrail, checked against your policy and spending limits, approved in the dashboard when needed, executed with a short-lived token, then verified. A kill switch stops all agents of an organisation at once."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where is my data?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The API, workers and database run in Frankfurt, Germany. API keys are stored only as keyed hashes. WordPress access uses a dedicated Author-only account you can revoke at any time. At launch, you can ask for your account and its data to be deleted."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How much does it cost?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Free during launch, with a daily action limit. Paid plans follow after launch."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Who built Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How was it built?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Levyrail is built by a solo founder running a team of AI coding agents under the same rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before it merges, tested by an independent tester, and the whole system is audited before release. Every design decision is recorded as an architecture decision record."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Is it hard to build something like this?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The hard parts are the ones users never see: making approvals impossible to bypass, keeping each customer's data isolated at the database level, handling payments and spending limits safely, and verifying results instead of trusting them. Levyrail has hundreds of tests that try to break these protections, including tests written by an independent tester."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>

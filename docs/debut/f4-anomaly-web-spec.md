@@ -90,11 +90,12 @@ carries its `X-CSRF-Token`.
   replaced by yours").
 - **After every save, accepted or not, the page reads the settings again** and shows the stored
   values next to the form as typed. The save message: a 4xx answer says "Settings not changed
-  (<code>)", and so does a `503` whose code is `service_unavailable` (api-spec §4.6a: nothing was
-  changed); anything else (a timeout, another 5xx, a 503 without that code, no answer) says "No
-  clear answer arrived, so the settings may or may not have changed. The values shown are what the
-  server has now." The 503 rule is a **new case** next to `isDefiniteRefusal` (which today counts
-  4xx only): it is added in the implementation PR (§6) with its own test, and the switch screen keeps its rule.
+  (<code>)"; anything else (a `503`, a timeout, another 5xx, no answer) says "No clear answer
+  arrived, so the settings may or may not have changed. The values shown are what the server has
+  now." A `503 service_unavailable` is **not** read as "not changed": the API's time budget
+  (`apps/api/src/app.ts`) answers the same status and code while the save may still commit (hard
+  rule 5). The PUT is a whole replace, so the read that follows shows what is saved, with no new
+  code (C3, #278 7537195342). `isDefiniteRefusal` stays 4xx only.
 - Turning a switch off is the existing control, unchanged; this feature adds no way to turn one
   off or on from the alert list.
 - Timestamps are shown in UTC, labelled as such.
@@ -116,8 +117,8 @@ Checked on 5 Dec against the merged text; nothing here needs a new contract chan
    `kill_switch.scope` (with `kill_switch.api_key_id` written as the key label of §1).
 4. **Settings answer:** the effective values with `source` (`default` or `set`) per rule,
    `updated_at` (null while all are defaults); `overage` has only `enabled` and `source`.
-5. **Save:** the whole object, `200` with the stored settings, no `version`, `503
-service_unavailable` means nothing was changed (§3).
+5. **Save:** the whole object, `200` with the stored settings, no `version`. A `503
+service_unavailable` is answered by reading the settings again (§3).
 6. **Still open (C1):** the three routes exist only in the contract (`planned`); the screen needs
    them on `main` and in `apps/web/src/generated/openapi.ts` (`pnpm generate`) first.
 
@@ -153,8 +154,8 @@ per org, answering what the contract will.
    (percentage) and `1000` (count) are accepted and sent as JSON integers; Save stays disabled
    until a value differs from the stored one; the whole object is sent; the note about a concurrent
    save is shown next to the form; an `on` switch with no `set_by` shows no "who set it" sentence.
-9. Save outcomes: a 4xx and a 503 `service_unavailable` show "Settings not changed (<code>)"; a
-   timeout, a 500 and a 503 with another code show "No clear answer…", never "not changed"; in both the settings are read again and the stored values show
+9. Save outcomes: a 4xx shows "Settings not changed (<code>)"; a timeout, a 500 and any 503
+   (`service_unavailable` included) show "No clear answer…", never "not changed"; in both the settings are read again and the stored values show
    beside the form as typed. A refusal (`wrong_principal_kind`, `forbidden_scope`,
    `csrf_failed`) shows its code and keeps the form. No request to turn a switch off is ever sent
    by this section.

@@ -1,4 +1,6 @@
 import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { AnomalyAlerts, RULES } from "./AnomalyAlerts.js";
+import type { AnomalyApi } from "./anomaly.js";
 import { isDefiniteRefusal } from "./api.js";
 import {
   type AccountApi,
@@ -9,6 +11,7 @@ import {
   type SwitchState,
   type Usage,
 } from "./planned-account.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 type Loaded<T> =
@@ -19,7 +22,7 @@ type Loaded<T> =
  * workspace and of each of its keys (ADR-008 §2.5, api-spec §4.6). The switch shown is always what the API last answered: after a change, also
  * one whose answer was lost, the state is read again and never assumed.
  */
-export function UsageAndSwitch({ api }: { api: Api }) {
+export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi }) {
   const [usage, setUsage] = useState<Loaded<Usage>>({ kind: "loading" });
   const [status, setStatus] = useState<Loaded<KillSwitchStatus>>({ kind: "loading" });
   const [reason, setReason] = useState("");
@@ -41,7 +44,8 @@ export function UsageAndSwitch({ api }: { api: Api }) {
       },
     );
   }, [api]);
-  useEffect(() => {
+  const readUsage = useCallback(() => {
+    setUsage({ kind: "loading" });
     api.getUsage().then(
       (value) => {
         setUsage({ kind: "ready", value });
@@ -50,6 +54,9 @@ export function UsageAndSwitch({ api }: { api: Api }) {
         setUsage({ kind: "failed" });
       },
     );
+  }, [api]);
+  const readKeys = useCallback(() => {
+    setKeys({ kind: "loading" });
     listAllApiKeys(api).then(
       (value) => {
         setKeys({ kind: "ready", value });
@@ -58,8 +65,12 @@ export function UsageAndSwitch({ api }: { api: Api }) {
         setKeys({ kind: "failed" });
       },
     );
+  }, [api]);
+  useEffect(() => {
+    readUsage();
+    readKeys();
     void readSwitch();
-  }, [api, readSwitch]);
+  }, [readUsage, readKeys, readSwitch]);
 
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
@@ -104,8 +115,10 @@ export function UsageAndSwitch({ api }: { api: Api }) {
       <h1>Usage and kill switch</h1>
       <section aria-label="Usage">
         <h2>Actions today</h2>
-        {usage.kind === "loading" && <p role="status">Loading…</p>}
-        {usage.kind === "failed" && <p role="alert">Could not load the usage.</p>}
+        {usage.kind === "loading" && <Loading />}
+        {usage.kind === "failed" && (
+          <LoadFailed onRetry={readUsage}>Could not load the usage.</LoadFailed>
+        )}
         {usage.kind === "ready" && actions !== null && (
           <>
             <p>
@@ -122,14 +135,11 @@ export function UsageAndSwitch({ api }: { api: Api }) {
       </section>
       <section aria-label="Kill switch">
         <h2>Kill switch</h2>
-        {status.kind === "loading" && <p role="status">Reading the switch…</p>}
+        {status.kind === "loading" && <Loading>Reading the switch…</Loading>}
         {status.kind === "failed" && (
-          <p role="alert">
-            Could not read the switch, so its state is unknown.{" "}
-            <button type="button" onClick={() => void readSwitch()}>
-              Try again
-            </button>
-          </p>
+          <LoadFailed onRetry={() => void readSwitch()}>
+            Could not read the switch, so its state is unknown.
+          </LoadFailed>
         )}
         {message !== null && <p role="alert">{message}</p>}
         {status.kind === "ready" && org !== null && (
@@ -147,10 +157,12 @@ export function UsageAndSwitch({ api }: { api: Api }) {
                   ? "Workspace switch OFF, but another switch above or below still applies."
                   : "Workspace switch OFF."}
             </p>
+            {org.state === "on" && setBy(org) !== "" && <p>{setBy(org).trim()}</p>}
             <ul>
               {status.value.api_keys.map((k) => (
                 <li key={k.api_key_id}>
                   Key {k.api_key_id}: switch {k.state} since {k.since}
+                  {k.state === "on" && setBy(k) !== "" && `.${setBy(k)}`}
                 </li>
               ))}
             </ul>
@@ -183,9 +195,11 @@ export function UsageAndSwitch({ api }: { api: Api }) {
               A key's own switch refuses new proposals and execution tokens of that key only; the
               other keys of the workspace go on.
             </p>
-            {keys.kind === "loading" && <p role="status">Loading the keys…</p>}
+            {keys.kind === "loading" && <Loading>Loading the keys…</Loading>}
             {keys.kind === "failed" && (
-              <p role="alert">Could not list the keys, so no key can be switched from here.</p>
+              <LoadFailed onRetry={readKeys}>
+                Could not list the keys, so no key can be switched from here.
+              </LoadFailed>
             )}
             {keys.kind === "ready" && chosen === undefined && <p>No key to switch.</p>}
             {chosen !== undefined && (
@@ -236,6 +250,24 @@ export function UsageAndSwitch({ api }: { api: Api }) {
           </>
         )}
       </section>
+      {alerts !== undefined && <AnomalyAlerts api={alerts} keys={keys} />}
     </section>
   );
+}
+
+/**
+ * Who turned an `on` switch on, as the answer says (LEV-019 web spec §4.1): Levyrail by a rule,
+ * or a person. No `set_by` (a row written before LEV-019) states nothing; an unknown value is
+ * printed as sent.
+ */
+function setBy(s: { set_by?: string | null; rule?: string | null }): string {
+  if (s.set_by === undefined || s.set_by === null || s.set_by === "") return "";
+  if (s.set_by === "system")
+    return ` Turned on by Levyrail, by the rule ${
+      s.rule === undefined || s.rule === null || s.rule === ""
+        ? "not reported"
+        : `${RULES[s.rule] ?? s.rule} (${s.rule})`
+    }, not by a person.`;
+  if (s.set_by === "person") return " Turned on by a person.";
+  return ` Set by: ${s.set_by}.`;
 }

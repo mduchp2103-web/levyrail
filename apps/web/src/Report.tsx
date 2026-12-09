@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { BrandingSettings } from "./BrandingSettings.js";
+import type { BrandingApi } from "./branding.js";
 import { formatMicros } from "./money.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const REPORT_PATH = "/report";
+/** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
+export const CLIENT_REPORT_PATH = "/report/client";
 
 type State =
   | { readonly kind: "loading" | "failed" | "bad-month" }
   | { readonly kind: "ready"; readonly report: MonthlyReport };
 
 /** An amount as text, never a `number` (hard rule 1); an unreadable one says so. */
-const money = (micros: string, currency: string) =>
+export const money = (micros: string, currency: string) =>
   `${formatMicros(micros) ?? "unreadable amount"} ${currency}`;
 
-function rowCost(cost: ReportRow["cost"]): string {
+export function rowCost(cost: ReportRow["cost"]): string {
   // A cost that is not known yet is "pending", never 0 (hard rule 7).
   if (cost.state === "pending") return "pending";
   if (cost.state === "not_applicable" || cost.amount === null) return "none";
@@ -26,7 +31,7 @@ function rowCost(cost: ReportRow["cost"]): string {
     : `${total}, metered (${money(self_reported_micros, currency)} self-reported)`;
 }
 
-const COUNTS: readonly (readonly [
+export const COUNTS: readonly (readonly [
   keyof Omit<MonthlyReport["totals"], "succeeded_by_evidence">,
   string,
 ])[] = [
@@ -55,7 +60,16 @@ export function lastMonths(now: Date): string[] {
   });
 }
 
-export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: () => Date }) {
+export function Report({
+  api,
+  branding,
+  now = () => new Date(),
+}: {
+  api: ReportApi;
+  /** The branding of the client version (F3 §3); the section is left out without it. */
+  branding?: BrandingApi;
+  now?: () => Date;
+}) {
   // Worked out on every render, so a page left open into a new UTC month offers it.
   const months = lastMonths(now());
   const [month, setMonth] = useState(months[0] ?? "");
@@ -105,19 +119,23 @@ export function Report({ api, now = () => new Date() }: { api: ReportApi; now?: 
           ))}
         </select>
       </label>
-      {state.kind === "loading" && <p role="status">Loading the report…</p>}
+      {state.kind === "loading" && <Loading>Loading the report…</Loading>}
       {state.kind === "bad-month" && <p role="alert">This month cannot be shown.</p>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not load the report.{" "}
-          <button type="button" onClick={() => void read(month)}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void read(month)}>Could not load the report.</LoadFailed>
       )}
       {state.kind === "ready" && (
         <ReportBody report={state.report} current={state.report.month === months[0]} />
       )}
+      {branding !== undefined && (
+        <p>
+          <Link className="go" to={CLIENT_REPORT_PATH}>
+            Client version
+          </Link>
+          : this month under your name, to print or save as a PDF.
+        </p>
+      )}
+      {branding !== undefined && <BrandingSettings api={branding} />}
     </section>
   );
 }
@@ -156,7 +174,7 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
       {cost.length === 0 ? (
         <p>No cost this month.</p>
       ) : (
-        <table aria-labelledby="report-cost">
+        <table tabIndex={0} aria-labelledby="report-cost">
           <thead>
             <tr>
               <th scope="col">Currency</th>
@@ -193,7 +211,7 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
         <p>No x402 payments this month.</p>
       ) : (
         <>
-          <table aria-labelledby="report-x402">
+          <table tabIndex={0} aria-labelledby="report-x402">
             <thead>
               <tr>
                 <th scope="col">Network</th>
@@ -251,7 +269,7 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
       ) : (
         <>
           {report.more && <p>Showing the newest actions only: more exist this month.</p>}
-          <table aria-labelledby="report-rows">
+          <table tabIndex={0} aria-labelledby="report-rows">
             <thead>
               <tr>
                 <th scope="col">Created</th>
@@ -270,7 +288,9 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
                 <tr key={r.action_id}>
                   <td>{r.created_at}</td>
                   <td>
-                    <Link to={`/actions/${encodeURIComponent(r.action_id)}`}>{r.type}</Link>
+                    <Link className="go" to={`/actions/${encodeURIComponent(r.action_id)}`}>
+                      {r.type}
+                    </Link>
                   </td>
                   <td>{r.target ?? "none"}</td>
                   <td>{r.agent_name}</td>

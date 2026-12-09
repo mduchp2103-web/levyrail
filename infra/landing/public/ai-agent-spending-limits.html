@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI agent spending limits for x402 payments · Levyrail</title>
+    <meta
+      name="description"
+      content="Set per-payment, daily and monthly limits on the wallets your AI agents use for x402 payments. Levyrail holds no keys and no funds, and never sends a payment."
+    />
+    <link rel="canonical" href="https://levyrail.com/ai-agent-spending-limits" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="AI agent spending limits for x402 payments · Levyrail" />
+    <meta
+      property="og:description"
+      content="Set per-payment, daily and monthly limits on the wallets your AI agents use for x402 payments. Levyrail holds no keys and no funds, and never sends a payment."
+    />
+    <meta property="og:url" content="https://levyrail.com/ai-agent-spending-limits" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/ai-agent-spending-limits",
+            "url": "https://levyrail.com/ai-agent-spending-limits",
+            "name": "AI agent spending limits for x402 payments · Levyrail",
+            "description": "Set per-payment, daily and monthly limits on the wallets your AI agents use for x402 payments. Levyrail holds no keys and no funds, and never sends a payment.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does Levyrail hold my funds?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Levyrail does not hold customer funds, holds no wallet keys and makes no tax, invoice or compliance claim."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can an agent pay without asking Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes, if it holds the wallet key and pays outside Levyrail. A limit binds an agent that asks first. Keep the key where only the agent that asks Levyrail can use it."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Which networks and assets?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The first version covers one stablecoin on the Base network. Other assets are refused."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>AI agent spending limits for x402 payments</h1>
+        <p class="lead">
+          Agents can now pay for APIs on their own with x402. A person sets the limits of each
+          wallet. At launch, the agent asks Levyrail before it pays.
+        </p>
+        <h2 id="problem">The problem</h2>
+        <p>
+          x402 lets an agent pay for a resource per request, from its own wallet. That is useful,
+          and risky: an agent in a loop can pay again and again.
+        </p>
+        <p>A budget you read the next morning is a report, not a limit.</p>
+        <h2 id="status">What is ready</h2>
+        <p>
+          Wallet limits are built. Checking each x402 payment against them is being built for
+          launch. Until then, nothing on this page moves money.
+        </p>
+        <h2 id="what-levyrail-does">What Levyrail does</h2>
+        <ul>
+          <li>
+            <strong>Limits a person sets.</strong> For each wallet: a per-payment, daily and monthly
+            limit, and an optional list of allowed recipients. Set in the dashboard, by a person.
+          </li>
+          <li>
+            <strong>Default deny.</strong> A wallet with no limits set is refused. An agent key can
+            never raise its own limit.
+          </li>
+          <li>
+            <strong>At launch: checked before the money moves.</strong> The agent asks Levyrail
+            before each payment. A payment over a limit is refused before anyone is asked to approve
+            it. The limit is checked again at approval and before the agent gets its token.
+          </li>
+          <li>
+            <strong>Your wallet, your keys.</strong> Levyrail holds no keys and no funds, signs
+            nothing and never sends a payment. The agent pays with its own wallet, then reports.
+          </li>
+          <li>
+            <strong>Honest receipts.</strong> The receipt shows what was asked, the limits at that
+            moment and what the agent reported. A payment is always self-reported, never verified.
+          </li>
+        </ul>
+        <h2 id="steps">Three steps</h2>
+        <ol>
+          <li>
+            <strong>Set limits.</strong> A person sets the wallet's limits and allowed recipients in
+            the dashboard.
+          </li>
+          <li>
+            <strong>Ask first, at launch.</strong> Before it pays, the agent proposes the payment.
+            Levyrail checks the limits; a person approves if your policy asks.
+          </li>
+          <li>
+            <strong>Pay and report, at launch.</strong> The agent pays with its own wallet and
+            reports the transaction with its token. The receipt records it.
+          </li>
+        </ol>
+        <h2 id="questions">Questions</h2>
+        <h3>Does Levyrail hold my funds?</h3>
+        <p>
+          No. Levyrail does not hold customer funds, holds no wallet keys and makes no tax, invoice
+          or compliance claim.
+        </p>
+        <h3>Can an agent pay without asking Levyrail?</h3>
+        <p>
+          Yes, if it holds the wallet key and pays outside Levyrail. A limit binds an agent that
+          asks first. Keep the key where only the agent that asks Levyrail can use it.
+        </p>
+        <h3>Which networks and assets?</h3>
+        <p>
+          The first version covers one stablecoin on the Base network. Other assets are refused.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
+          <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          <li><a href="/what-is-x402">Guide: what x402 is and how to cap agent spending</a></li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

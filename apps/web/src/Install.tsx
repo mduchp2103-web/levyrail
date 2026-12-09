@@ -88,7 +88,10 @@ export function Install({
       {endpoint === null ? (
         <p>
           The one-click install is not available yet. Use the developer path:{" "}
-          <Link to="/start">Get started</Link>.
+          <Link className="go" to="/start">
+            Get started
+          </Link>
+          .
         </p>
       ) : (
         <>

@@ -4,9 +4,11 @@
  * imports this file only when `import.meta.env.DEV` is true; the production bundle never
  * contains it (test/bundle-fakes.test.ts). Everything shown comes from the sample data below.
  */
+import type { ReportBranding, SetReportBranding } from "../branding.js";
 import { ApiProblem, type ApiClient } from "../api.js";
 import { createFakeAccountApi } from "../fake-account.js";
 import { createFakeApi, type FakeAction } from "../fake-api.js";
+import { sampleReport } from "./sample-report.js";
 import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
@@ -113,6 +115,8 @@ export function createFakeClient(): ApiClient {
     },
   };
 
+  // The report branding of the one fake org (api-spec §4.12a): none until it is saved.
+  let branding: ReportBranding | null = null;
   const routes: Route[] = [
     ["GET", /^\/v1\/session$/, () => actions.getSession()],
     [
@@ -188,8 +192,62 @@ export function createFakeClient(): ApiClient {
         });
       },
     ],
+    [
+      "POST",
+      /^\/v1\/policy\/preview$/,
+      (_, body) => {
+        const document = (body as { document?: PolicyDocument } | undefined)?.document;
+        if (document === undefined || !Array.isArray(document.rules))
+          return Promise.reject(
+            new ApiProblem({ status: 422, code: "invalid_policy", detail: "rules must be a list" }),
+          );
+        // Two fixed sample actions: the fake does not decide anything, it only shows the shapes.
+        const denied = document.rules.some((r) => r.effect === "DENY");
+        return Promise.resolve({
+          data: [
+            {
+              action_id: "00000000-0000-4000-8000-0000000000a1",
+              type: "payment.send",
+              created_at: "2026-12-08T09:00:00.000Z",
+              decision_then: "REQUIRE_APPROVAL",
+              decision_draft: denied ? "DENY" : "REQUIRE_APPROVAL",
+              matched_rule_ids: denied ? ["fake-rule"] : [],
+            },
+          ],
+          totals: [
+            { then: "REQUIRE_APPROVAL", draft: denied ? "DENY" : "REQUIRE_APPROVAL", count: 1 },
+          ],
+          require_approval_net: denied ? -1 : 0,
+          more: false,
+        });
+      },
+    ],
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
+    [
+      "GET",
+      /^\/v1\/report$/,
+      (query) =>
+        Promise.resolve(
+          sampleReport(
+            new URLSearchParams(query).get("month") ?? new Date().toISOString().slice(0, 7),
+            new Date(),
+          ),
+        ),
+    ],
+    [
+      "GET",
+      /^\/v1\/report\/branding$/,
+      () => Promise.resolve({ branding: structuredClone(branding) }),
+    ],
+    [
+      "PUT",
+      /^\/v1\/report\/branding$/,
+      (_, body) => {
+        branding = { ...(body as SetReportBranding), updated_at: new Date().toISOString() };
+        return Promise.resolve(structuredClone(branding));
+      },
+    ],
   ];
 
   return {

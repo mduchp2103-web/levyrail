@@ -75,6 +75,8 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
   if (read.result === "unavailable") return unknown(read.code);
   if (read.truncated) return unknown("list_truncated");
   const issued = second(read.context.token_issued_at);
+  // An unreadable token time proves nothing about when a refund was made (hard rule 6).
+  if (!Number.isFinite(issued)) return unknown("invalid_plan");
 
   const check = (o: Candidate, matched_by: Matched): ConnectorCheckRead => {
     const mismatch = (failed: string): ConnectorCheckRead => ({

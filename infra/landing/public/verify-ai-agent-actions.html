@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Verify what your AI agent actually did · Levyrail</title>
+    <meta
+      name="description"
+      content="An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps what it read and labels the receipt verified, self-reported or unknown."
+    />
+    <link rel="canonical" href="https://levyrail.com/verify-ai-agent-actions" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Verify what your AI agent actually did · Levyrail" />
+    <meta
+      property="og:description"
+      content="An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps what it read and labels the receipt verified, self-reported or unknown."
+    />
+    <meta property="og:url" content="https://levyrail.com/verify-ai-agent-actions" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/verify-ai-agent-actions",
+            "url": "https://levyrail.com/verify-ai-agent-actions",
+            "name": "Verify what your AI agent actually did · Levyrail",
+            "description": "An agent saying “done” is not proof. Levyrail reads the result back at the source, keeps what it read and labels the receipt verified, self-reported or unknown.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What can Levyrail verify at launch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Posts on WordPress, a public web page, and a simple web check you declare when you propose the action. Other actions are recorded as self-reported until Levyrail can read their result itself. See integrations."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Why not trust the agent's success reply?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "A success reply says a request was accepted. It does not show that the post exists, or that its title and text match what was approved."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What happens when the result is unclear?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The action stays UNKNOWN for a person to review. Levyrail never guesses that it failed. Trying again needs a new proposal and a new approval."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Verify what your AI agent actually did</h1>
+        <p class="lead">
+          An agent says “published”. Levyrail checks for itself, keeps what it found, and says
+          plainly when it could not check.
+        </p>
+        <h2 id="problem">The problem</h2>
+        <p>
+          Agents report their own success. A success reply only means a request was sent. It does
+          not prove the result exists, or that it is the version you approved.
+        </p>
+        <p>
+          When a client or a manager asks what really happened, the agent's own word is all most
+          teams have.
+        </p>
+        <h2 id="what-levyrail-does">What Levyrail does</h2>
+        <ul>
+          <li>
+            <strong>An independent read.</strong> After the action, Levyrail reads the result back
+            from the source itself, for example the post on your WordPress site.
+          </li>
+          <li><strong>Evidence is stored.</strong> What Levyrail read is kept with the receipt.</li>
+          <li>
+            <strong>Verified only when it was.</strong> A receipt says VERIFIED only when Levyrail
+            made its own read and stored it. A success reply from the agent does not count.
+          </li>
+          <li>
+            <strong>Self-reported, in the same type size.</strong> Where Levyrail cannot check, the
+            receipt says SELF-REPORTED.
+          </li>
+          <li>
+            <strong>Unknown waits for a person.</strong> If the outcome is unclear, for example the
+            agent never reported, the receipt says UNKNOWN. Levyrail never guesses that it failed; a
+            person reviews it.
+          </li>
+        </ul>
+        <h2 id="steps">Three steps</h2>
+        <ol>
+          <li>
+            <strong>Act.</strong> The agent does the approved work itself and reports the result
+            with its token.
+          </li>
+          <li>
+            <strong>Read back.</strong> Levyrail reads the result from the source and compares it
+            with what was approved.
+          </li>
+          <li>
+            <strong>Label.</strong> The receipt says VERIFIED with the evidence, SELF-REPORTED, or
+            UNKNOWN.
+          </li>
+        </ol>
+        <h2 id="questions">Questions</h2>
+        <h3>What can Levyrail verify at launch?</h3>
+        <p>
+          Posts on WordPress, a public web page, and a simple web check you declare when you propose
+          the action. Other actions are recorded as self-reported until Levyrail can read their
+          result itself. See <a href="/integrations">integrations</a>.
+        </p>
+        <h3>Why not trust the agent's success reply?</h3>
+        <p>
+          A success reply says a request was accepted. It does not show that the post exists, or
+          that its title and text match what was approved.
+        </p>
+        <h3>What happens when the result is unclear?</h3>
+        <p>
+          The action stays UNKNOWN for a person to review. Levyrail never guesses that it failed.
+          Trying again needs a new proposal and a new approval.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
+          <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          <li>
+            <a href="/human-in-the-loop-ai-agents">Guide: human-in-the-loop approval patterns</a>
+          </li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

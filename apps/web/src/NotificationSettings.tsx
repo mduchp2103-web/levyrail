@@ -12,6 +12,7 @@ import {
   type ChatIdentity,
   toMicros,
 } from "./notifications.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const NOTIFICATIONS_PATH = "/settings/notifications";
 
@@ -287,14 +288,11 @@ export function NotificationSettings({
       <h1 id="notifications-title" ref={title} tabIndex={-1}>
         Notifications
       </h1>
-      {load === "loading" && <p role="status">Loading…</p>}
+      {load === "loading" && <Loading />}
       {load === "failed" && (
-        <p role="alert">
-          Could not load the notification settings.{" "}
-          <button type="button" onClick={() => void reload()}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void reload()}>
+          Could not load the notification settings.
+        </LoadFailed>
       )}
       {load === "ready" && draft !== null && (
         <>
@@ -360,7 +358,7 @@ export function NotificationSettings({
               </h2>
               {draft.destinations.length === 0 && <p>No destinations yet.</p>}
               {draft.destinations.length > 0 && (
-                <table aria-labelledby="alerts-title">
+                <table tabIndex={0} aria-labelledby="alerts-title">
                   <thead>
                     <tr>
                       <th scope="col">Destination</th>

@@ -2,6 +2,8 @@ import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "r
 import { isDefiniteRefusal } from "./api.js";
 import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
+import { refocus } from "./focus.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -22,6 +24,9 @@ export function ApiKeys({ api }: { api: Api }) {
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const latest = useRef(0);
+  // Where the focus goes when the control that had it is gone (keyboard, WCAG 2.4.3).
+  const title = useRef<HTMLHeadingElement>(null);
+  const dialog = useRef<HTMLParagraphElement>(null);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -64,6 +69,7 @@ export function ApiKeys({ api }: { api: Api }) {
     }
     await reload();
     setBusy(false);
+    refocus(title.current); // the Create button stays disabled while a new key is shown
   }
 
   async function revoke(id: string) {
@@ -81,12 +87,20 @@ export function ApiKeys({ api }: { api: Api }) {
     }
     await reload();
     setBusy(false);
+    refocus(title.current); // the confirmation that had the focus is gone
   }
 
   const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
+  // The question opens above the list and the Revoke button that was pressed is disabled.
+  const asking = toConfirm?.id;
+  useEffect(() => {
+    if (asking !== undefined) dialog.current?.focus();
+  }, [asking]);
   return (
     <section>
-      <h1>API keys</h1>
+      <h1 id="keys-title" ref={title} tabIndex={-1}>
+        API keys
+      </h1>
       {created !== null && (
         <div role="status">
           <p>
@@ -98,6 +112,7 @@ export function ApiKeys({ api }: { api: Api }) {
             type="button"
             onClick={() => {
               setCreated(null);
+              title.current?.focus(); // this button goes away
             }}
           >
             I have copied it
@@ -139,17 +154,23 @@ export function ApiKeys({ api }: { api: Api }) {
       </form>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm revoke">
+        <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toConfirm.prefix}… (
           {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
           are refused at once.{" "}
-          <button type="button" disabled={busy} onClick={() => void revoke(toConfirm.id)}>
+          <button
+            type="button"
+            data-variant="danger"
+            disabled={busy}
+            onClick={() => void revoke(toConfirm.id)}
+          >
             Confirm: revoke {toConfirm.prefix}
           </button>{" "}
           <button
             type="button"
             onClick={() => {
               setConfirming(null);
+              title.current?.focus(); // this button goes away
             }}
           >
             Keep the key
@@ -157,10 +178,19 @@ export function ApiKeys({ api }: { api: Api }) {
         </p>
       )}
       {message !== null && <p role="alert">{message}</p>}
-      {load === "loading" && <p role="status">Loading…</p>}
-      {load === "failed" && <p role="alert">Could not load the keys.</p>}
+      {load === "loading" && <Loading />}
+      {load === "failed" && (
+        <LoadFailed
+          onRetry={() => {
+            setLoad("loading");
+            void reload();
+          }}
+        >
+          Could not load the keys.
+        </LoadFailed>
+      )}
       {load === "ready" && keys.length === 0 && <p>No keys yet.</p>}
-      <table>
+      <table tabIndex={0} aria-labelledby="keys-title">
         <thead>
           <tr>
             <th>Key</th>

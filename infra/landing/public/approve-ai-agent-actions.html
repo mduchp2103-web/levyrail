@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Approve AI agent actions before they run · Levyrail</title>
+    <meta
+      name="description"
+      content="Let AI agents propose real actions and have a person approve the exact version before it runs. Change the content and the approval no longer applies."
+    />
+    <link rel="canonical" href="https://levyrail.com/approve-ai-agent-actions" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Approve AI agent actions before they run · Levyrail" />
+    <meta
+      property="og:description"
+      content="Let AI agents propose real actions and have a person approve the exact version before it runs. Change the content and the approval no longer applies."
+    />
+    <meta property="og:url" content="https://levyrail.com/approve-ai-agent-actions" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/approve-ai-agent-actions",
+            "url": "https://levyrail.com/approve-ai-agent-actions",
+            "name": "Approve AI agent actions before they run · Levyrail",
+            "description": "Let AI agents propose real actions and have a person approve the exact version before it runs. Change the content and the approval no longer applies.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What happens if the agent changes the content after I approve?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "The approval no longer applies. Levyrail ties each approval to one version of the action. A changed version must be approved again."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does every action need a person?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Your policy decides. Routine actions can be allowed by a rule, and only the ones that matter wait for a person."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can the agent approve its own action?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Agent keys never hold the right to approve. The MCP server has no tool that approves."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Approve AI agent actions before they run</h1>
+        <p class="lead">
+          Your agent proposes. Your rules decide. When a person has to say yes, they approve the
+          exact action that will run, and nothing else.
+        </p>
+        <h2 id="problem">The problem</h2>
+        <p>
+          An agent that can publish a post, send a refund or call a paid API can also get it wrong.
+          Once it has run, it is too late.
+        </p>
+        <p>
+          Asking for a yes in a chat is not enough. Nothing ties that yes to what actually runs. The
+          agent can change the text after you agreed, and nobody would know.
+        </p>
+        <h2 id="what-levyrail-does">What Levyrail does</h2>
+        <ul>
+          <li>
+            <strong>Your rules decide first.</strong> Each action is checked against your policy and
+            your cost cap. The policy allows it, refuses it, or asks a person.
+          </li>
+          <li>
+            <strong>A person approves the exact version.</strong> The approver sees the action as it
+            will run and approves it in the dashboard.
+          </li>
+          <li>
+            <strong>Change it and the approval is gone.</strong> If the content, the target or the
+            draft changes before it runs, the approval no longer applies. The new version needs a
+            new approval.
+          </li>
+          <li>
+            <strong>The agent cannot approve itself.</strong> Agent keys can propose and run
+            actions. Only a person can approve.
+          </li>
+          <li>
+            <strong>One token per approved action.</strong> After approval, the agent gets one
+            execution token for that action, valid for ten minutes at most. Trying again means a new
+            proposal and a new approval.
+          </li>
+          <li>
+            <strong>A kill switch.</strong> Switch off an organisation or one agent key at once: new
+            actions are refused and tokens already issued are revoked.
+          </li>
+        </ul>
+        <h2 id="steps">Three steps</h2>
+        <ol>
+          <li>
+            <strong>Propose.</strong> Your agent sends the action to Levyrail, through MCP, the
+            Python SDK or the REST API.
+          </li>
+          <li>
+            <strong>Approve.</strong> Levyrail checks your policy and cost cap. If a person has to
+            approve, they do it in the dashboard.
+          </li>
+          <li>
+            <strong>Run and record.</strong> The agent does the approved work itself and reports the
+            result with its token. The receipt records the rule that matched, who approved and when.
+          </li>
+        </ol>
+        <h2 id="questions">Questions</h2>
+        <h3>What happens if the agent changes the content after I approve?</h3>
+        <p>
+          The approval no longer applies. Levyrail ties each approval to one version of the action.
+          A changed version must be approved again.
+        </p>
+        <h3>Does every action need a person?</h3>
+        <p>
+          No. Your policy decides. Routine actions can be allowed by a rule, and only the ones that
+          matter wait for a person.
+        </p>
+        <h3>Can the agent approve its own action?</h3>
+        <p>
+          No. Agent keys never hold the right to approve. The MCP server has no tool that approves.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
+          <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          <li>
+            <a href="/human-in-the-loop-ai-agents">Guide: human-in-the-loop approval patterns</a>
+          </li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

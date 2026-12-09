@@ -34,7 +34,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **The key travels in `Authorization: Bearer <agent key>`** and nowhere else (not a query string,
   not a body field). The entry **forwards** it to `LEVYRAIL_API_URL`: it never verifies, stores or
   logs the key, and the API decides whether it is valid, its tenant and its scopes. A request with no
-  such header, or one that is not `Bearer lr_…` (at most 256 characters), is `401` without a call
+  such header, or one that is not `Bearer lr_…` (the key at most 255 characters), is `401` without a call
   (there is nothing to forward); a key the API refuses reaches the agent as the
   API's own error in the tool result, unchanged.
 - **No state between requests.** Every request builds its own SDK client and its own server from its
@@ -47,7 +47,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty). **No key is configured here**: this entry
   holds none.
-- **The tools are the same three and there is no approval tool.** Errors and results never contain
+- **The tools are the same four and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
   own limits and quotas still apply to the key on top of these.
@@ -219,10 +219,11 @@ earlier, but the token lives at most 600 s, so a long task would end in `UNKNOWN
 
 ## Errors and the unknown outcome
 
-A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status`
-(`null` for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key`
-and, when the API sent one, `retry_after_seconds` and the field `errors`. It never contains the
-key, the request body or the URL's credentials.
+A failed call is a tool result with `isError: true` whose text is JSON with `code`, `status` (`null`
+for a network failure), `retryable`, `outcome_unknown`, `attempts`, `idempotency_key` and, when the
+API sent them, `retry_after_seconds`, the field `errors`, `scope` (of a `kill_switch_active`), and
+`limit` and `held` (of a `wallet_limit_exceeded`; `held` is a decimal string of atomic units). It
+never contains the key, the request body or the URL's credentials.
 
 - The server makes one `Idempotency-Key` per `propose_action` call (or uses `idempotency_key`
   if given) and the SDK resends with that same key and body (spec §1.8).
