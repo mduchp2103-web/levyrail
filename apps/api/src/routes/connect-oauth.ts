@@ -54,7 +54,8 @@ export type ConnectOutcome = "connected" | "flow_invalid" | "connector_exists" |
 
 /**
  * C1's flow functions (issue #953 item 2), injected so this route is built and tested on fakes
- * until they exist. `begin` runs as the session's user; `find` reads a live, unconsumed flow by its
+ * until they exist. `begin` runs as the session's user and stores nothing when that session is no
+ * longer live for its user and org or the org is locked (`not_allowed`); `find` reads a live, unconsumed flow by its
  * state hash and provider without consuming it (the org is needed to seal the token); `complete`
  * consumes it and stores the account in one statement, checking the flow's session, its user's
  * role and the org's lock, and that the account's org and host are the flow's.
@@ -68,7 +69,7 @@ export interface ConnectFlowStore {
     readonly stateHash: string;
     readonly host: string | null;
     readonly ttlSeconds: number;
-  }): Promise<void>;
+  }): Promise<"begun" | "not_allowed">;
   find(stateHash: string, provider: ConnectProvider): Promise<ConnectFlow | null>;
   complete(input: {
     readonly stateHash: string;
@@ -161,7 +162,7 @@ export function registerConnectOAuthRoutes(
     if (live !== null) return problemResponse(c, "connector_exists");
 
     const { state: flowState, stateHash } = newState();
-    await connect.flows.begin({
+    const begun = await connect.flows.begin({
       orgId,
       userId,
       sessionId,
@@ -170,6 +171,9 @@ export function registerConnectOAuthRoutes(
       host,
       ttlSeconds: CONNECT_FLOW_TTL_SECONDS,
     });
+    // The session ended or the org was locked after the gate: no flow, no consent page. No answer
+    // is documented for this race (api-spec §6.6b); the gate's own for a locked org is the closest.
+    if (begun === "not_allowed") return problemResponse(c, "account_locked");
     const authorize_url = connectAuthorizeUrl(provider, {
       clientId: client.clientId,
       redirectUri: connectCallbackUrl(appOrigin, provider),

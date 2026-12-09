@@ -75,9 +75,12 @@ describePg("connect buttons (ADR-011 §2.5, real Postgres, fake flow functions)"
   let tokenStatus = 200;
   let scopes: KeyCheckAnswer = { status: 200, body: { type: "bot" } };
   let logged: unknown[] = [];
+  /** What the fake `begin` answers: `not_allowed` stands for a session ended or an org locked. */
+  let beginAnswer: "begun" | "not_allowed" = "begun";
 
   const store: ConnectFlowStore = {
     begin: (f) => {
+      if (beginAnswer === "not_allowed") return Promise.resolve("not_allowed");
       flows.set(f.stateHash, {
         orgId: f.orgId,
         userId: f.userId,
@@ -87,7 +90,7 @@ describePg("connect buttons (ADR-011 §2.5, real Postgres, fake flow functions)"
         expiresAt: Date.now() + f.ttlSeconds * 1000,
         consumed: false,
       });
-      return Promise.resolve();
+      return Promise.resolve("begun");
     },
     find: (hash, provider) => {
       const f = flows.get(hash);
@@ -162,6 +165,7 @@ describePg("connect buttons (ADR-011 §2.5, real Postgres, fake flow functions)"
     tokenStatus = 200;
     scopes = { status: 200, body: { type: "bot" } };
     logged = [];
+    beginAnswer = "begun";
   });
 
   const signIn = async (t: DelegatedTenant): Promise<Person> => {
@@ -428,6 +432,16 @@ describePg("connect buttons (ADR-011 §2.5, real Postgres, fake flow functions)"
     expect(
       (await app.request("/v1/connectors/oauth/notion/start", { method: "POST" })).status,
     ).toBe(401);
+    expect(flows.size).toBe(0);
+  });
+
+  it("start: a flow the database refuses to begin is 403 account_locked and opens nothing", async () => {
+    const { pa } = await pair();
+    beginAnswer = "not_allowed";
+    const r = await start(pa, "notion");
+    expect(r.status).toBe(403);
+    expect(((await r.json()) as { code: string }).code).toBe("account_locked");
+    expect(r.headers.get("Set-Cookie")).toBeNull();
     expect(flows.size).toBe(0);
   });
 });

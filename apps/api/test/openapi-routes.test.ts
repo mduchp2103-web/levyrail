@@ -23,7 +23,7 @@ const paths = () => (buildOpenApi() as { paths: Paths }).paths;
 // The sign-in and key routes exist only when their dependencies are wired (ADR-005a; docs/api-spec-v1.md
 // §0), and the app of `setupActions` wires none. This app wires them, so a documented path that is
 // not planned is a route for them as well (magic link, session, API keys, chat links, e-mail checks,
-// sign-in with a provider).
+// sign-in with a provider, the connect buttons).
 const wiredApp = () =>
   createApp({
     db: t.db,
@@ -45,6 +45,16 @@ const wiredApp = () =>
         google: { clientId: "g", clientSecret: "g" },
         github: { clientId: "h", clientSecret: "h" },
       },
+    },
+    connectOAuth: {
+      providers: { notion: { clientId: "n", clientSecret: "n" } },
+      flows: {
+        begin: () => Promise.resolve("not_allowed"),
+        find: () => Promise.resolve(null),
+        complete: () => Promise.resolve("flow_invalid"),
+      },
+      fetch: () => Promise.reject(new Error("no provider in this test")),
+      appOrigin: "https://app.example.com",
     },
   });
 

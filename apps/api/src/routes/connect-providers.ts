@@ -104,3 +104,49 @@ export async function exchangeConnectCode(
     throw new OAuthError("oauth_failed");
   return token;
 }
+
+/** A configuration mistake of the connect buttons. The message names the variable, never a value. */
+export class ConnectConfigError extends Error {
+  override readonly name = "ConnectConfigError";
+}
+
+/**
+ * The connect apps that are on (ADR-011 §2.7), by the rules of the login providers: a provider is
+ * on only when both `LEVYRAIL_OAUTH_<P>_CLIENT_ID` and `…_CLIENT_SECRET` are set; one without the
+ * other stops the start-up; both empty is off; each is 8 to 512 printable characters and the
+ * secret is never the id. Empty when none is on.
+ */
+export function connectClientsFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Partial<Record<ConnectProvider, ConnectClient>> {
+  const clients: Partial<Record<ConnectProvider, ConnectClient>> = {};
+  for (const provider of CONNECT_PROVIDERS) {
+    const idName = `LEVYRAIL_OAUTH_${provider.toUpperCase()}_CLIENT_ID`;
+    const secretName = `LEVYRAIL_OAUTH_${provider.toUpperCase()}_CLIENT_SECRET`;
+    const id = env[idName];
+    const secret = env[secretName];
+    if (id === undefined && secret === undefined) continue;
+    if (id?.trim() === "" && secret?.trim() === "") continue;
+    for (const [name, value, other] of [
+      [idName, id, secretName],
+      [secretName, secret, idName],
+    ] as const) {
+      if (value === undefined) throw new ConnectConfigError(`${name} is required with ${other}`);
+      if (!/^[!-~]{8,512}$/.test(value))
+        throw new ConnectConfigError(`${name} must be 8 to 512 printable characters, no spaces`);
+    }
+    if (id === secret) throw new ConnectConfigError(`${secretName} must not equal ${idName}`);
+    clients[provider] = { clientId: id as string, clientSecret: secret as string };
+  }
+  return clients;
+}
+
+/** `fetch` bounded in time (10 s), following no redirect: what `providerJson` expects. */
+export const boundedConnectFetch: FetchLike = async (url, init) => {
+  const res = await fetch(url, {
+    ...init,
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+  });
+  return { status: res.status, text: () => res.text() };
+};

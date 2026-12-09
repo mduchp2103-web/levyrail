@@ -6,6 +6,12 @@ import * as schema from "@levyrail/db";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { createApp } from "./app.js";
+import { dbConnectFlowStore } from "./db-connect-flow-store.js";
+import {
+  ConnectConfigError,
+  boundedConnectFetch,
+  connectClientsFromEnv,
+} from "./routes/connect-providers.js";
 import {
   AuthConfigError,
   type SignInConfig,
@@ -143,7 +149,8 @@ export function startupDiagnostic(e: unknown): string {
     e instanceof AuthConfigError ||
     e instanceof StartupError ||
     e instanceof RuntimeEnvError ||
-    e instanceof RoleGuardError
+    e instanceof RoleGuardError ||
+    e instanceof ConnectConfigError
   )
     return `${e.name}: ${e.message}`;
   return "api stopped: unexpected error (details withheld)";
@@ -261,6 +268,8 @@ export async function main(
   // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
   const runtimeEnv = checkApiStartup(env).env;
   const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
+  // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
+  const connectClients = connectClientsFromEnv(env);
   const pool = createPool(config);
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);
@@ -333,6 +342,18 @@ export async function main(
     ...(auth.chatCodeKey === null ? {} : { chat: { codeKey: auth.chatCodeKey } }),
     // The login providers (ADR-011 §2.7) work through the sign-in routes: without them, none.
     ...(auth.oauth === null || signIn === null ? {} : { oauthLogin: auth.oauth }),
+    // The connect buttons (ADR-011 §2.5) end on the dashboard's connectors page: without sign-in
+    // settings (its origin) or a provider that is on, the two routes are not there.
+    ...(signIn === null || Object.keys(connectClients).length === 0
+      ? {}
+      : {
+          connectOAuth: {
+            providers: connectClients,
+            flows: dbConnectFlowStore(db),
+            fetch: boundedConnectFetch,
+            appOrigin: signIn.appOrigin,
+          },
+        }),
     // The Telegram webhook (F2 spec §6): the secret Telegram sends back; the route also needs `chat`.
     ...(auth.telegramWebhookSecret === null
       ? {}
