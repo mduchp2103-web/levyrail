@@ -3,15 +3,17 @@
 // `shopify.publish_article`. Each goes propose (agent key) → approval → execution token → report
 // with the external id → the worker's verify job (`connector_read` through the port, a fake
 // provider over HTTPS) → the receipt as JSON. Real PostgreSQL; tenants A and B, two Search
-// Console sites each, each tenant with its own Notion token and its own shop.
+// Console sites each, each tenant with its own Notion token and its own shop. Every Notion and
+// Shopify account is made as a person makes it: `POST /v1/connectors/accounts` with a session,
+// the key checked against the fake provider, whose answer alone decides the Shopify read scopes
+// stored with the account (escape #1146, pattern 28).
 import { createHash, randomBytes } from "node:crypto";
+import { ConnectorAccount } from "@levyrail/contracts/api";
 import {
   type ApiKeyScope,
-  type ConnectorProvider,
   type ShopifyReadScope,
   actions,
   claimJobs,
-  connectConnectorAccount,
   executionTokens,
   oauthBeginConnect,
   oauthCompleteConnect,
@@ -20,6 +22,15 @@ import {
 } from "@levyrail/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import {
+  SESSION_COOKIE,
+  csrfToken,
+  newSessionSecret,
+  sealSession,
+} from "../../apps/api/src/auth/session-cookie.js";
+import { createApp } from "../../apps/api/src/index.js";
+import type { KeyCheckGet } from "../../packages/connectors-verified/src/index.js";
+import { boundedGet } from "../../packages/bounded-http/src/index.js";
 import { type WorkerDeps, runJob } from "../../apps/worker/src/index.js";
 import {
   PROVIDER_HOSTS,
@@ -43,6 +54,7 @@ const SECRET = {
   access: "ya29.ACCESS_TOKEN_OF_GOOGLE",
   client: "CLIENT_SECRET_OF_LEVYRAIL",
 };
+const SESSION_SECRET = "session-secret-of-the-f1c-e2e".repeat(2);
 const GOOGLE = { clientId: "client-id-of-levyrail", clientSecret: SECRET.client };
 const SHOP = { A: "a-shop.myshopify.com", B: "b-shop.myshopify.com" } as const;
 const SITES = [
@@ -112,33 +124,12 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
   const tenantOf = (f: F, side: Side) => (side === "A" ? f.A : f.B);
   const human = (f: F, side: Side) => (side === "A" ? f.keys.humanA : f.keys.humanB);
 
-  /** A Notion or Shopify account through the real DB function, its secret sealed with the key. */
-  const connect = async (
-    f: F,
-    side: Side,
-    provider: ConnectorProvider,
-    secret: string,
-    host: string | null = null,
-    readScopes: readonly ShopifyReadScope[] | null = null,
-  ) => {
-    const t = tenantOf(f, side);
-    const id = crypto.randomUUID();
-    await connectConnectorAccount(f.pg.app, t.org, {
-      id,
-      userId: t.user,
-      provider,
-      label: "Main",
-      host,
-      readScopes,
-      sealed: sealConnectorSecret(key, { orgId: t.org, accountId: id, provider, host }, secret),
-    });
-  };
-
-  /** A Search Console account as it is stored: through the Google connect flow of a signed-in owner. */
-  const connectSearchConsole = async (f: F, side: Side, host: string, secret: string) => {
+  /** A signed-in owner of `side`'s org: a person, a user of the org and a live session. */
+  const signIn = async (f: F, side: Side) => {
     const t = tenantOf(f, side);
     const name = `${t.org}-${String(++n)}`;
-    const fresh = () => createHash("sha256").update(randomBytes(16)).digest("hex");
+    const ipHmac = createHash("sha256").update(randomBytes(16)).digest("hex");
+    const { secret, secretHash } = newSessionSecret();
     const [u] = await queryRows<{ id: string; person: string }>(
       f.pg.admin,
       sql`with p as (insert into people (id, email) values (gen_random_uuid(), ${`${name}@example.com`}) returning id)
@@ -150,15 +141,130 @@ describePg("F1c and Search Console connector types, propose to receipt (#1122)",
     const [session] = await queryRows<{ id: string }>(
       f.pg.admin,
       sql`insert into sessions (id, org_id, user_id, person_id, secret_hash, ip_hmac, created_at, expires_at)
-          select gen_random_uuid(), ${t.org}::uuid, ${u.id}::uuid, ${u.person}::uuid, ${fresh()}, ${fresh()},
+          select gen_random_uuid(), ${t.org}::uuid, ${u.id}::uuid, ${u.person}::uuid, ${secretHash}, ${ipHmac},
                  x.at, x.at + interval '1 hour' from (select clock_timestamp() as at) x
           returning id`,
     );
     if (session === undefined) throw new Error("no session");
-    const stateHash = fresh();
-    const begun = await oauthBeginConnect(f.pg.app, t.org, {
+    return {
       userId: u.id,
       sessionId: session.id,
+      headers: {
+        Cookie: `${SESSION_COOKIE}=${sealSession(SESSION_SECRET, session.id, secret)}`,
+        "X-CSRF-Token": csrfToken(SESSION_SECRET, session.id),
+      },
+    };
+  };
+
+  /**
+   * The key check's GET as the route's `boundedKeyCheckGet` makes it (one host, no redirect,
+   * 1 MiB), to the fake provider's port: the bounded reader with the site's CA and loopback DNS.
+   */
+  const keyCheckGet: KeyCheckGet = async (host, path, headers) => {
+    const r = await boundedGet(
+      `https://${host}:${String(site.port)}${path}`,
+      {
+        devPrivateHosts: new Set<string>(PROVIDER_HOSTS),
+        ca: site.ca,
+        lookup: providerLookup,
+        env: { LEVYRAIL_ENV: "development" },
+        allowedHosts: new Set([host]),
+        maxRedirects: 0,
+        maxBytes: 1024 * 1024,
+        headers,
+      },
+      "application/json",
+    );
+    if (r.kind === "error")
+      return r.error === "http_error" ? { status: r.status, body: null } : "unavailable";
+    return { status: r.status, body: JSON.parse(r.body.toString("utf8")) as unknown };
+  };
+
+  /**
+   * A Notion or Shopify account through the real route `POST /v1/connectors/accounts`, by a
+   * signed-in owner of `side`'s org. The route checks the key with one GET to the fake provider
+   * and seals it with the worker's key. For Shopify, `grants` is what the fake shop answers for
+   * this key: the stored read scopes must be exactly that answer, never a value the test hands
+   * to the database. The key check is the one request it makes; it is taken out of `site.seen`,
+   * so a case still proves that its read sent nothing.
+   */
+  const connect = async (
+    f: F,
+    side: Side,
+    provider: "notion" | "shopify",
+    secret: string,
+    host: string | null = null,
+    grants: readonly ShopifyReadScope[] = [],
+  ) => {
+    const check =
+      provider === "shopify"
+        ? { host: host ?? "", path: "/admin/oauth/access_scopes.json" }
+        : { host: "api.notion.com", path: "/v1/users/me" };
+    site.routes.set(`${check.host} ${check.path}`, {
+      status: 200,
+      json:
+        provider === "shopify"
+          ? { access_scopes: grants.map((handle) => ({ handle })) }
+          : { object: "user", type: "bot", bot: {} },
+    });
+    const owner = await signIn(f, side);
+    const app = createApp({
+      db: f.pg.app,
+      session: { sessionSecret: SESSION_SECRET },
+      connectors: { key, get: keyCheckGet },
+    });
+    const before = site.seen.length;
+    const r = await app.request("/v1/connectors/accounts", {
+      method: "POST",
+      headers: { ...owner.headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        provider,
+        label: "Main",
+        ...(host === null ? {} : { host }),
+        secret,
+        read_only_confirmed: true,
+      }),
+    });
+    expect(r.status, await r.clone().text()).toBe(201);
+    const account = ConnectorAccount.parse(await r.json());
+    expect(account).toMatchObject({ provider, host, revoked_at: null });
+    // The check was one GET, to this provider's host, with this tenant's own key.
+    const asked = site.seen.splice(before);
+    expect(asked.map((x) => `${x.method} ${x.host} ${x.path}`)).toEqual([
+      `GET ${check.host} ${check.path}`,
+    ]);
+    const sent =
+      provider === "shopify"
+        ? asked[0]?.headers["x-shopify-access-token"]
+        : asked[0]?.headers.authorization;
+    expect(sent).toBe(provider === "shopify" ? secret : `Bearer ${secret}`);
+    // Stored as the shop answered: the scopes come from the check (as a set: the database keeps
+    // its own order).
+    const [row] = await queryRows<{
+      org: string;
+      user: string;
+      scopes: string[] | null;
+    }>(
+      f.pg.admin,
+      sql`select org_id as org, created_by_user_id as "user", read_scopes as scopes
+          from connector_accounts where id = ${account.id}::uuid`,
+    );
+    expect({ ...row, scopes: row?.scopes?.slice().sort() ?? null }).toEqual({
+      org: tenantOf(f, side).org,
+      user: owner.userId,
+      scopes: provider === "shopify" ? [...grants].sort() : null,
+    });
+  };
+
+  /** A Search Console account as it is stored: through the Google connect flow of a signed-in owner. */
+  const connectSearchConsole = async (f: F, side: Side, host: string, secret: string) => {
+    const t = tenantOf(f, side);
+    const fresh = () => createHash("sha256").update(randomBytes(16)).digest("hex");
+    const owner = await signIn(f, side);
+    const stateHash = fresh();
+    const begun = await oauthBeginConnect(f.pg.app, t.org, {
+      userId: owner.userId,
+      sessionId: owner.sessionId,
       provider: "google",
       stateHash,
       host,
