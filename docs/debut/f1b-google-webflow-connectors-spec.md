@@ -1,6 +1,6 @@
 # Debut feature 1b: Webflow, Search Console and Business Profile read-backs, and the connect buttons
 
-Status: **agreed by the founder (§8); C4 pre-reads §3 and §4.2; C1 confirms §7 (database).** Owner: C3 (assigned on #278, 7533170019, which moves the connect routes of ADR-011 §6
+Status: **agreed by the founder (§8); C4 pre-reads §3 and §4.2 (not a merge gate of this docs PR: each slice is a `core` PR for C4); C1 confirms §7 (database).** Owner: C3 (assigned on #278, 7533170019, which moves the connect routes of ADR-011 §6
 slice 6 from C1 to C3; C1 keeps the database functions and the worker port, §7). Extends `docs/debut/f1-connectors-spec.md` (F1)
 and ADR-011 §2.5; everything F1 says about the port, the evidence key, the receipt and the sealed
 secret holds here unchanged unless a section below says otherwise. No code before this spec is
@@ -16,11 +16,11 @@ Three providers whose effect an agent of a marketing or web agency produces ever
 by Levyrail with a credential of the customer that cannot write, in `delegated` mode (F1 D1: the
 agent writes with its own credential; Levyrail only reads):
 
-| Provider         | What the agent does              | Levyrail reads back               | How the customer connects                          |
-| ---------------- | -------------------------------- | --------------------------------- | -------------------------------------------------- |
-| Webflow          | updates and publishes a CMS item | the **live** item                 | pastes a site token (F1 §5b) or the connect button |
-| Search Console   | submits a sitemap                | the sitemap's last submission     | the connect button (Google), read-only scope       |
-| Business Profile | publishes a post on a location   | nothing at the debut if D8 is (b) | **decision D8** (§8): no read-only scope exists    |
+| Provider         | What the agent does              | Levyrail reads back           | How the customer connects                          |
+| ---------------- | -------------------------------- | ----------------------------- | -------------------------------------------------- |
+| Webflow          | updates and publishes a CMS item | the **live** item             | pastes a site token (F1 §5b) or the connect button |
+| Search Console   | submits a sitemap                | the sitemap's last submission | the connect button (Google), read-only scope       |
+| Business Profile | publishes a post on a location   | nothing at the debut (D8 (b)) | **decision D8** (§8): no read-only scope exists    |
 
 And the connect buttons of ADR-011 §2.5 (`/v1/connectors/oauth/{provider}/start|callback`, today
 `planned`) for Notion, Shopify, Webflow and Google (Search Console), built by C3 on C1's flow functions (§7).
@@ -30,15 +30,15 @@ And the connect buttons of ADR-011 §2.5 (`/v1/connectors/oauth/{provider}/start
 Each is one pure adapter in `packages/connectors-verified` with `modes: ["delegated"]`,
 capabilities `execute: false, observe: true, verify: true, report_cost: false`, cost estimate `0`
 (F1 §2a), a closed list of error codes (`422 invalid_payload`), `unknown_field` and
-`missing_field` as everywhere, and an optional `account`. Under D8 (b), `business_profile.create_post`
+`missing_field` as everywhere, and an optional `account`. At the debut (D8 (b)), `business_profile.create_post`
 is like `gmail.send_message` (F1 §4b): capabilities `observe: false, verify: false`, an empty plan,
-no `account`, always `self_reported`; its "verified by" column applies only under D8 (a).
+no `account`, always `self_reported`; its "verified by" column is the design for after the debut, once Google grants the API access.
 
-| Type                            | Payload                                                                                                                                         | Target host                    | Verified by (one `GET`)                                                                         |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `webflow.publish_item`          | `collection_id`, `item_id` (24 lower-case hex each, to check), `fields` (1 to 50 keys; string, safe integer or boolean, the limits of F1 §4a.4) | `api.webflow.com`              | `GET /v2/collections/{collection_id}/items/{item_id}/live` (primary locale; to check)           |
-| `search_console.submit_sitemap` | `site_url` (`sc-domain:<host>` or an `https://` URL prefix ending in `/`), `feedpath` (an `https` URL under that site, ≤ 2048)                  | `searchconsole.googleapis.com` | `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (both path-escaped; to check)         |
-| `business_profile.create_post`  | `location` (`accounts/<digits>/locations/<digits>`), `summary_sha256` (64 lower-case hex), `topic_type` (`STANDARD`, `EVENT`, `OFFER`)          | `mybusiness.googleapis.com`    | `GET /v4/{location}/localPosts/{post_id}` (`post_id` `^[0-9]{1,30}$`, reported); only if D8 (a) |
+| Type                            | Payload                                                                                                                                         | Target host                    | Verified by (one `GET`)                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `webflow.publish_item`          | `collection_id`, `item_id` (24 lower-case hex each, to check), `fields` (1 to 50 keys; string, safe integer or boolean, the limits of F1 §4a.4) | `api.webflow.com`              | `GET /v2/collections/{collection_id}/items/{item_id}/live` (primary locale; to check)            |
+| `search_console.submit_sitemap` | `site_url` (`sc-domain:<host>` or an `https://` URL prefix ending in `/`), `feedpath` (an `https` URL under that site, ≤ 2048)                  | `searchconsole.googleapis.com` | `GET /webmasters/v3/sites/{site_url}/sitemaps/{feedpath}` (both path-escaped; to check)          |
+| `business_profile.create_post`  | `location` (`accounts/<digits>/locations/<digits>`), `summary_sha256` (64 lower-case hex), `topic_type` (`STANDARD`, `EVENT`, `OFFER`)          | `mybusiness.googleapis.com`    | `GET /v4/{location}/localPosts/{post_id}` (`post_id` `^[0-9]{1,30}$`, reported); after the debut |
 
 Codes: Webflow `invalid_collection_id`, `invalid_item_id`, `invalid_fields`; Search Console
 `invalid_site_url`, `invalid_feedpath` (not `https`, not under `site_url`, or a fragment);
@@ -83,7 +83,7 @@ count that is not an integer string). Before that addition a receipt would show 
    (hex; no customer domain in the key or the receipt, and no `|` or `@` of a URL to confuse it).
    Evidence: the three times, `isPending`, the counts of errors and warnings, never the URL. Stated limit: a resubmission of
    the same sitemap by a person after the token passes; Google keeps one record per sitemap.
-3. **Business Profile (only if D8 is (a)).** The post's `name` is under the payload's `location`
+3. **Business Profile (after the debut, not built now, D8).** The post's `name` is under the payload's `location`
    (`wrong_parent`); `state` is `LIVE` (`PROCESSING` ends `unknown` / `pending`, `REJECTED` ends
    `mismatch` / `status`); `createTime` after the token; the SHA-256 of the returned `summary`
    equals `summary_sha256` (`text`; the port hashes and discards the text, as Slack's, F1 §4b;
@@ -106,8 +106,8 @@ count that is not an integer string). Before that addition a receipt would show 
 2. **Google (Search Console).** There is no key to paste: Google issues a one-hour access token
    and, only with `access_type=offline` (and reliably only with `prompt=consent`, both sent at
    `start`), a **refresh token**. ADR-011 §2.5 says a slice that meets a refresh token **stops**
-   until an amendment decides the refresh, so Search Console needs **ADR-011b** (C1, core, §7.2)
-   before any code. Proposed content:
+   until an amendment decides the refresh, so Search Console needs **ADR-011b** (written by C3, reviewed by C4 as `core`, database part confirmed by C1; §8)
+   before any code. Its content, as agreed here:
    - **Storing.** The refresh token is sealed exactly as a connector secret (F1 §5a.2, same AAD,
      `key_id`); the access token of the callback is used for the ownership read below and dropped.
    - **The refresh.** The worker's port exchanges the refresh token for an access token on each
@@ -141,7 +141,7 @@ count that is not an integer string). Before that addition a receipt would show 
      `search_console`: `connector_exists` and `?connected=search_console` use the account's name.
    - **One site per org** (one live account per org and provider, F1 §5) is too few for an agency
      (hard rule 16): proposed for `search_console` only, one live account per org **and host**
-     (decision D10, C1's index). Then an account of `search_console` is resolved by its `host` =
+     (D10, C1's index). Then an account of `search_console` is resolved by its `host` =
      the payload's `site_url`, not by "the org's only account" (F1 §5): no live account for that
      site is `no_credential` and nothing is sent; `connector_exists` is judged per (org, host);
      `connector_secret_for` takes the host as a second argument for this provider (§7.1).
@@ -149,7 +149,7 @@ count that is not an integer string). Before that addition a receipt would show 
    ways before Google verifies the app (weeks): the consent screen in **testing** (only listed test
    users, at most 100, and their refresh tokens expire after 7 days: a weekly reconnect), or in
    **production, unverified** (a warning screen, at most 100 users, refresh tokens do not expire on
-   that count). Proposed: production, unverified, with the founder's own sites first.
+   that count). Decided (D7): production, unverified, with the founder's own sites first.
 
 ## 5. The connect buttons (ADR-011 §2.5, built by C3)
 
@@ -175,7 +175,7 @@ client from sign-in, so the sign-in consent screen never asks for Search Console
    for a second action → `object_reused`; a Search Console `site_url` that is not the account's
    records **no** request at the fake; a Google 403 with `quotaExceeded` is `provider_unavailable`;
    a sitemap whose `lastDownloaded` is older than `lastSubmitted` is `pending`; an unknown Webflow scope is refused; a Webflow `404` is `item_not_found`, a null `lastPublished` is
-   `not_published`, a non-integer `errors` is `malformed` (all `unknown`); with D10, a payload
+   `not_published`, a non-integer `errors` is `malformed` (all `unknown`); with several sites (D10), a payload
    `site_url` of no live account is `no_credential` and sends nothing.
 3. Google refresh (after ADR-011b): the port makes exactly one `POST`, to the token host only,
    and no adapter operation can send the token body elsewhere; a refresh answer over 1 MiB or with
@@ -192,14 +192,14 @@ client from sign-in, so the sign-in consent screen never asks for Search Console
 ## 7. What this needs from others (asked on #278 before code)
 
 1. **C1, migration:** `connector_accounts` and `connector_evidence_keys` accept `webflow`,
-   `search_console` and (if D8 (a)) `business_profile`; `host` required for `search_console` (the
-   `site_url`; one live account per org and host if D10, with `connector_secret_for(provider, host)` resolving by
+   `search_console` (`business_profile` only after the debut, D8); `host` required for `search_console` (the
+   `site_url`; one live account per org and host (D10), with `connector_secret_for(provider, host)` resolving by
    host for `search_console`); `oauth_flows` accepts `connect` for
    `webflow` and `google` (`host` = the `site_url` for `google`); the two connect
    functions of ADR-011 §2.4 for `connect` (`oauth_begin_connect`, `oauth_complete_connect`, which
    checks the session, the role and the org lock and calls `connect_connector_account` in one
    statement); a `needs_reconnect` mark with its event for §4.2.
-2. **C1, ADR-011b** (refresh tokens, §4.2), or C1 hands it to C3 to write and C4 reviews it.
+2. **C1 confirms the database part of ADR-011b** (refresh tokens, §4.2), which C3 writes and C4 reviews.
 3. **C1, worker:** the port's three new reads and the Google refresh, one registry line each.
 4. **C2:** the variables of §5 in `render.yaml` (the Google connect pair on the worker too), the Google and Webflow apps in
    `docs/runbook/oauth-apps.md`, and the connect screen's buttons.
@@ -207,7 +207,7 @@ client from sign-in, so the sign-in consent screen never asks for Search Console
 ## 8. Founder decisions (#278 7535917813, 9 Dec 2026, 01:30 Warsaw: all as proposed)
 
 - **D6: order.** Webflow (paste) → connect buttons (Notion, Shopify, Webflow) → Search Console
-  (after ADR-011b) → Business Profile.
+  with its Google connect button (after ADR-011b) → Business Profile.
 - **D7: Search Console at the debut on an unverified Google app** (production mode, warning screen,
   ≤ 100 users, §4.3); the founder applies for Google's verification.
 - **D8: Business Profile (b).** `business_profile.create_post` ends `self_reported` at the debut,
