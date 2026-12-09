@@ -3113,7 +3113,14 @@ export const anomalyLocks = pgTable("anomaly_locks", {
 });
 
 // F1 connectors (docs/debut/f1-connectors-spec.md §5, §5a; issue #789): migration 0059.
-export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "gmail", "slack"] as const;
+export const CONNECTOR_PROVIDERS = [
+  "stripe",
+  "shopify",
+  "notion",
+  "gmail",
+  "slack",
+  "webflow",
+] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
 /**
