@@ -2,6 +2,8 @@
 export interface AgentPrincipal {
   readonly orgId: string;
   readonly agentId: string;
+  /** The key is a sandbox key (ADR-014 §2.1); absent means a real key. */
+  readonly sandbox?: boolean;
 }
 
 export interface UserPrincipal {

@@ -366,6 +366,10 @@ export async function settleConnectorObjects<C extends ConnectorCheck>(
 /** The connector types whose provider host is the customer's own, and the payload key naming it. */
 const PER_CUSTOMER_HOST: Record<string, { provider: ConnectorProvider; key: string }> = {
   "shopify.refund_order": { provider: "shopify", key: "shop" },
+  // F1c (issue #1046): the same shop, the same refusal. Search Console has no entry: an org has
+  // one account per site and the read picks it by the payload's site, or sends nothing.
+  "shopify.publish_product": { provider: "shopify", key: "shop" },
+  "shopify.publish_article": { provider: "shopify", key: "shop" },
 };
 
 /**
