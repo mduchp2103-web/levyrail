@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
+import { EmptyState } from "./EmptyState.js";
 import { LoadFailed, Loading } from "./PageState.js";
 
 const STATES = [
@@ -144,20 +145,21 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
         </LoadFailed>
       )}
       {load === "ready" && shown.length === 0 && (
-        <p>{cursor === null ? "No actions." : "No matching actions among those loaded so far."}</p>
-      )}
-      {load === "ready" &&
-        cursor === null &&
-        (state === "" || state === "PENDING") &&
-        items.length === 0 && (
-          // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING, so
-          // an empty list does not say the workspace is new, and the API does not say whether the
-          // account is: a question and a link, never a redirect.
+        <EmptyState>
           <p>
-            New here? <Link to="/start">Get started</Link>: create an agent key and propose a first
-            action.
+            {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
           </p>
-        )}
+          {cursor === null && (state === "" || state === "PENDING") && items.length === 0 && (
+            // Nothing waiting (or nothing at all) points to the way in. The page opens on PENDING,
+            // so an empty list does not say the workspace is new, and the API does not say whether
+            // the account is: a question and a link, never a redirect.
+            <p>
+              New here? <Link to="/start">Get started</Link>: create an agent key and propose a
+              first action.
+            </p>
+          )}
+        </EmptyState>
+      )}
       {load === "ready" && cursor !== null && (
         <button
           type="button"
