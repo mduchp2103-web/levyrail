@@ -193,4 +193,31 @@ describe("landing content pages", () => {
       /\b(HumanLayer|gotoHuman|Permit\.io|Orkes|LangGraph|CrewAI|Zapier|n8n|Make\.com)\b/i,
     );
   });
+
+  it.each(content)(
+    "%s: one JSON-LD block that repeats the page's own title, description and questions",
+    (slug) => {
+      const html = read(`${slug}.html`);
+      const raw = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+      expect(raw).toHaveLength(1);
+      const ld = JSON.parse(raw[0]?.[1] ?? "") as { "@graph": Record<string, unknown>[] };
+      const page = ld["@graph"].find((n) => n["@type"] === "WebPage");
+      expect(page).toMatchObject({
+        "@id": `https://levyrail.com/${slug}`,
+        url: `https://levyrail.com/${slug}`,
+        name: /<title>([^<]+)<\/title>/.exec(html)?.[1],
+        description: (meta(html, "name", "description") ?? "").replace(/&#x27;/g, "'"),
+        inLanguage: "en",
+      });
+      const faq = ld["@graph"].find((n) => n["@type"] === "FAQPage") as {
+        mainEntity: { name: string; acceptedAnswer: { text: string } }[];
+      };
+      const asked = [...main(html).matchAll(/<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
+      expect(faq.mainEntity.map((q) => q.name)).toEqual(asked);
+      // the answer as written on the page (spaces aside: a link's tags leave a space in text())
+      const flat = (x: string) => x.replace(/\s+/g, "");
+      for (const q of faq.mainEntity)
+        expect(flat(text(main(html))), q.name).toContain(flat(q.acceptedAnswer.text));
+    },
+  );
 });
