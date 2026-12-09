@@ -3,7 +3,7 @@ import { uuidv7 } from "@levyrail/contracts";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
 import { cmsDrafts, cmsSites, workflows } from "../schema.js";
-import { ActionError } from "./errors.js";
+import { ActionError, sandboxTypeUnsupported } from "./errors.js";
 import type { AgentPrincipal } from "./principals.js";
 
 export interface OpenedWorkflow {
@@ -19,6 +19,8 @@ export interface OpenedWorkflow {
  * Opens a workflow and hands it one free draft of the site (blueprint §3 step 1). Idempotent on
  * (org, agent, key): the same key with the same input returns the existing workflow; with other
  * input it is a conflict. No free draft → `no_draft_available`, before any model call.
+ * A sandbox key opens none (ADR-014 §2.4): a workflow serves managed actions only and takes a
+ * real draft of the site; refused before the replay lookup, which reads real workflows.
  * Run inside `withOrg(db, principal.orgId, …)`.
  */
 export async function openWorkflow(
@@ -27,6 +29,7 @@ export async function openWorkflow(
   input: { readonly idempotencyKey: string; readonly siteId: string },
   now: Date,
 ): Promise<OpenedWorkflow> {
+  if (principal.sandbox === true) throw sandboxTypeUnsupported();
   const fingerprint = jcsSha256({ site_id: input.siteId });
   const replay = async (): Promise<OpenedWorkflow | undefined> => {
     const [w] = await db
