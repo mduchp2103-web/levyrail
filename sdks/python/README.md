@@ -69,8 +69,9 @@ except LevyrailNetworkError as e:  # no answer
     print(e.timed_out, e.outcome_unknown, e.idempotency_key)
 ```
 
-A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of
-a `wallet_limit_exceeded` (`held` is a decimal string of atomic units: `int(e.held)`).
+A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of a
+`wallet_limit_exceeded` (`held` only for `per_day` or `per_month`, a decimal string of atomic units:
+`int(e.held)`).
 
 Answers are plain `dict`s; amounts are strings of micro-units, and a number with a fraction (the
 contract has none) is read as a `Decimal`, never a `float`.

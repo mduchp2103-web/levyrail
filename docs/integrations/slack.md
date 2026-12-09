@@ -101,8 +101,9 @@ the route's job (planned).
 - Deciding a Slack press: `resolve_chat_press` for Slack and the checks of F2 §4 steps 2–5 (C1).
 - Installing the app in a workspace (OAuth, per-workspace bot token held as a `credential_ref`).
 - Sending the message and the views (`views.publish`, `views.open`) and posting to `response_url`.
-- The dashboard's Slack parts: a Slack link-code button, Slack identities shown as Slack in "Your
-  chat accounts", and Slack channels in alert settings (these screens exist for Telegram).
+- The dashboard's Slack parts: a Slack link-code button, Slack identities labelled Slack (not
+  Telegram) in "Your chat accounts", and Slack channels in alert settings (these screens exist for
+  Telegram).
 
 Scopes, the exact install flow and the remaining environment variables are to be decided; follow
 issue #947.
