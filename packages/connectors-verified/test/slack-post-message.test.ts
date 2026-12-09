@@ -193,6 +193,21 @@ describe("what a read proves (spec §4a)", () => {
       }),
     );
 
+  it("an unreadable time is unknown, never a pass (hard rule 6, #1038)", async () => {
+    for (const bad of ["not-a-time", "", "2026-13-45T99:99:99Z"]) {
+      // the token's time: nothing can be said about when the message was posted
+      const token = await read(fakeSlack([MSG]), ID, bad);
+      expect(token.result).toBe("unknown");
+      expect(token.evidence).toMatchObject({ verdict: "unknown", error: "invalid_plan" });
+      // the message's own time, the one the agent named and the one a search would find
+      const named = await read(fakeSlack([{ ...MSG, posted_at: bad }]));
+      expect(named.result).toBe("unknown");
+      expect(named.evidence).toMatchObject({ verdict: "unknown", error: "malformed" });
+      const found = await read(fakeSlack([{ ...MSG, posted_at: bad }]), null);
+      expect(found.result).toBe("unknown");
+    }
+  });
+
   it("passes for the message the agent named: this channel, this text hash, after the token", async () => {
     const f = fakeSlack([MSG]);
     const r = await read(f);

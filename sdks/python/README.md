@@ -4,7 +4,8 @@ Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1
 rule of §1.8, the same as the TypeScript SDK ([`packages/sdk-ts`](../../packages/sdk-ts)). Python
 3.10 or later, standard library only; the types (`levyrail.schemas`, `TypedDict`s) are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) by `python tools/generate_schemas.py`.
-Private for now: it is not published to PyPI.
+MIT. Published to PyPI as `levyrail` once the founder approves the first release
+(`.github/workflows/publish.yml`); until then install it from this repository.
 
 ## Quickstart (against the local mock)
 
@@ -68,8 +69,9 @@ except LevyrailNetworkError as e:  # no answer
     print(e.timed_out, e.outcome_unknown, e.idempotency_key)
 ```
 
-A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of
-a `wallet_limit_exceeded` (`held` is a decimal string of atomic units: `int(e.held)`).
+A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of a
+`wallet_limit_exceeded` (`held` only for `per_day` or `per_month`, a decimal string of atomic units:
+`int(e.held)`).
 
 Answers are plain `dict`s; amounts are strings of micro-units, and a number with a fraction (the
 contract has none) is read as a `Decimal`, never a `float`.

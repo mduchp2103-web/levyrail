@@ -75,6 +75,8 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
   if (read.result === "unavailable") return unknown(read.code);
   if (read.truncated) return unknown("list_truncated");
   const issued = second(read.context.token_issued_at);
+  // An unreadable token time proves nothing about when a refund was made (hard rule 6).
+  if (!Number.isFinite(issued)) return unknown("invalid_plan");
 
   const check = (o: Candidate, matched_by: Matched): ConnectorCheckRead => {
     const mismatch = (failed: string): ConnectorCheckRead => ({
@@ -87,6 +89,7 @@ export function judgeRefunds(want: Expected, read: ConnectorRead<Candidate>): Co
     if (o.currency !== want.currency) return mismatch("currency");
     if (o.amount_minor !== want.amount_minor) return mismatch("amount");
     const made = second(o.created_at);
+    if (!Number.isFinite(made)) return unknown("malformed", o, matched_by);
     if (made < issued) return mismatch("object_older_than_token");
     if (made === issued) return unknown("same_second_as_token", o, matched_by);
     return { result: "pass", evidence: evidence(provider, "pass", o, { matched_by }) };
