@@ -18,6 +18,7 @@ import {
 import {
   gmailSendMessageAdapter,
   notionUpdatePageAdapter,
+  webflowPublishItemAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
@@ -103,6 +104,7 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   stripeRefundAdapter,
   shopifyRefundAdapter,
   notionUpdatePageAdapter,
+  webflowPublishItemAdapter,
   slackPostMessageAdapter,
   gmailSendMessageAdapter,
   customAdapter,
