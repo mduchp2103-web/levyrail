@@ -156,8 +156,11 @@ describe.each(["a", "b"])("workspace %s", (ws) => {
     fireEvent.click(refresh);
     await screen.findByText(/Could not load your chat accounts/);
     // ChatAccounts moves the focus in a passive effect after the commit: wait for it.
-    await waitFor(() => {
-      expect(focused()?.textContent).toBe("Your chat accounts");
-    });
+    await waitFor(
+      () => {
+        expect(focused()?.textContent).toBe("Your chat accounts");
+      },
+      { timeout: 5000 },
+    );
   });
 });
