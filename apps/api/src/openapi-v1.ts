@@ -141,6 +141,8 @@ const REQUESTS = {
   MagicLinkRequest: api.MagicLinkRequest,
   VerifyRequest: api.VerifyRequest,
   CreateApiKeyRequest: api.CreateApiKeyRequest,
+  SwitchClientRequest: api.SwitchClientRequest,
+  CreateClientRequest: api.CreateClientRequest,
   PublicationRequest: api.PublicationRequest,
   VatFacts: api.VatFacts,
   SetWalletLimitRequest: api.SetWalletLimitRequest,
@@ -175,6 +177,9 @@ const RESPONSES = {
   MagicLinkResponse: api.MagicLinkResponse,
   VerifyResponse: api.VerifyResponse,
   SessionResponse: api.SessionResponse,
+  ClientList: api.ClientList,
+  SwitchClientResponse: api.SwitchClientResponse,
+  CreatedClient: api.CreatedClient,
   ListApiKeysResponse: api.ListApiKeysResponse,
   CreateApiKeyResponse: api.CreateApiKeyResponse,
   ConnectorAccount: api.ConnectorAccount,
@@ -631,6 +636,11 @@ const CHAT_IDENTITY_ID = pathParam(
   undefined,
   "The id of one of the caller's chat identities.",
 );
+/** The three client routes of ADR-005 §12 (spec §6.3a): who is refused, and the shared bucket. */
+const clientRoute403 = (locked: string) =>
+  `csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (${locked})`;
+const CLIENT_ROUTE_429 =
+  "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -1136,6 +1146,79 @@ const DEFS: readonly Def[] = [
     credential: "session",
     audience: "dashboard",
     ok: [["204", "Signed out"]],
+  },
+  // ADR-005 §12: an agency chooses its client by switching the session (spec §6.3a). Session only:
+  // an agent key is 403 wrong_principal_kind, a person's key 403 session_required (item 16).
+  {
+    method: "get",
+    path: "/v1/clients",
+    id: "listClients",
+    status: "planned",
+    summary:
+      "The clients of the account the session may switch to, and which one is the session's (spec §6.3a)",
+    credential: "session",
+    audience: "dashboard",
+    // it lists tenants, so a read asks for the token too (ADR-005 §12 item 8)
+    csrfOnRead: true,
+    forbiddenCodes: clientRoute403("the account is locked"),
+    ok: [["200", "The clients", "ClientList"]],
+    errors: { "429": "rate_limited (per session and per IP)" },
+  },
+  {
+    method: "post",
+    path: "/v1/clients",
+    id: "createClient",
+    status: "planned",
+    summary:
+      "Add a client to the account, provisioned as sign-up provisions one; it does not switch (spec §6.3a)",
+    credential: "session",
+    audience: "dashboard",
+    request: "CreateClientRequest",
+    idempotent: true,
+    forbiddenCodes: clientRoute403("the account is locked; nothing is written"),
+    ok: [
+      ["201", "Created", "CreatedClient"],
+      ["200", "Replay: the same body as the 201", "CreatedClient"],
+    ],
+    errors: {
+      "409":
+        "idempotency_key_mismatch or client_limit_reached (the account has LEVYRAIL_FREE_MAX_CLIENTS clients, the sample workspace counted; nothing was written)",
+      "429": CLIENT_ROUTE_429,
+    },
+  },
+  {
+    method: "post",
+    path: "/v1/session/client",
+    id: "switchSessionClient",
+    setsSession: true,
+    status: "planned",
+    summary:
+      "Replace the session with a new one bound to another client of the account; the new session keeps the old one's expiry (spec §6.3a)",
+    credential: "session",
+    audience: "dashboard",
+    request: "SwitchClientRequest",
+    forbiddenCodes: clientRoute403(
+      "the session's or the chosen client's org is locked; nothing is written",
+    ),
+    ok: [
+      [
+        "200",
+        "Switched: the new session, its CSRF token and cookies; the old session is revoked",
+        "SwitchClientResponse",
+        {
+          "Set-Cookie": {
+            description:
+              "The cookies of the new session, as at sign-in (spec §6.2); one header for each.",
+            schema: { type: "string" },
+          },
+        },
+      ],
+    ],
+    errors: {
+      "404":
+        "not_found (the generic body of spec §1.4: another account's client, a client without a user of this person, or no such id)",
+      "429": CLIENT_ROUTE_429,
+    },
   },
   {
     method: "get",

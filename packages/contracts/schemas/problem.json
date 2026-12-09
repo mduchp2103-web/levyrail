@@ -65,6 +65,7 @@
         "account_locked",
         "session_changed",
         "key_limit_reached",
+        "client_limit_reached",
         "not_publishable",
         "unknown_action_type",
         "invalid_payload",
