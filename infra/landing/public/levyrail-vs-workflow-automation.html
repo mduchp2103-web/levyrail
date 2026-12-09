@@ -52,7 +52,7 @@
                 "name": "Can I use Levyrail with my automation tool?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Many teams use these together. Any workflow that can make an HTTP call can ask Levyrail before a step, do the work itself, then report the result."
+                  "text": "Yes. You can use both together. Any workflow that can make an HTTP call with an agent API key can propose the action to Levyrail, wait for the approval, do the work itself, then report the result."
                 }
               },
               {
@@ -92,7 +92,7 @@
         <h1>Levyrail vs workflow automation tools</h1>
         <p class="lead">
           Automation tools run the steps of a workflow. Levyrail decides whether a step may go ahead
-          and checks what actually happened. Many teams use these together.
+          and checks what actually happened. You can use both together.
         </p>
         <h2 id="automation">What workflow automation does</h2>
         <p>
@@ -102,13 +102,17 @@
         <p>That saves a lot of manual work, and it keeps a history of each run.</p>
         <h2 id="gap">Where it stops</h2>
         <p>
-          An automation tool does what the workflow says. A person approving a step is usually
-          something you build yourself, if you build it at all.
+          An automation tool does what the workflow says. Some offer an approval step you add
+          yourself; in others you build it.
         </p>
         <p>
           The run history shows that a step was sent and what the other app replied. It often does
           not show that the result exists, that it matches what was approved, or that the step
           stayed inside a budget.
+        </p>
+        <p>
+          These tools usually show failed steps and send error alerts, but an unclear result often
+          counts as a failure, and some retry a timed-out step.
         </p>
         <h2 id="compare">Side by side</h2>
         <div class="table-wrap narrow">
@@ -141,7 +145,7 @@
               </tr>
               <tr>
                 <th scope="row">The approval covers one exact version</th>
-                <td>Rarely</td>
+                <td>Varies</td>
                 <td>Yes. A change needs a new approval</td>
               </tr>
               <tr>
@@ -151,7 +155,7 @@
               </tr>
               <tr>
                 <th scope="row">Says when the outcome is unknown</th>
-                <td>Rarely</td>
+                <td>Shows errors; an unclear result usually looks like a failure</td>
                 <td>Yes. A person reviews it; Levyrail never guesses</td>
               </tr>
               <tr>
@@ -201,8 +205,9 @@
         <h2 id="questions">Questions</h2>
         <h3>Can I use Levyrail with my automation tool?</h3>
         <p>
-          Yes. Many teams use these together. Any workflow that can make an HTTP call can ask
-          Levyrail before a step, do the work itself, then report the result.
+          Yes. You can use both together. Any workflow that can make an HTTP call with an agent API
+          key can propose the action to Levyrail, wait for the approval, do the work itself, then
+          report the result.
         </p>
         <h3>Does Levyrail replace my automation tool?</h3>
         <p>
