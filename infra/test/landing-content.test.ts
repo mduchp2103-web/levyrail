@@ -249,5 +249,8 @@ describe("landing content pages", () => {
     const t = text(m);
     expect(t).toContain("Levyrail cannot stop an agent that never asks.");
     expect(t).toContain("No tool can approve, change the policy or use the kill switch.");
+    expect(t).toMatch(/marked self-reported unless Levyrail checks it itself/);
+    expect(t).not.toMatch(/works only for an approved action|any MCP agent/i);
+    expect(read("mcp-agent-approval.html")).not.toMatch(/any MCP agent/i);
   });
 });

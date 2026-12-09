@@ -6,7 +6,7 @@
     <title>Human approval for MCP agents · Levyrail</title>
     <meta
       name="description"
-      content="Add Levyrail to any MCP agent as a remote server. The agent proposes before it acts, a person approves in the dashboard, and every action ends in a receipt."
+      content="Add Levyrail as a remote server to an MCP client that can send a header. The agent proposes before it acts, a person approves, and each action ends in a receipt."
     />
     <link rel="canonical" href="https://levyrail.com/mcp-agent-approval" />
     <meta property="og:type" content="article" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="Human approval for MCP agents · Levyrail" />
     <meta
       property="og:description"
-      content="Add Levyrail to any MCP agent as a remote server. The agent proposes before it acts, a person approves in the dashboard, and every action ends in a receipt."
+      content="Add Levyrail as a remote server to an MCP client that can send a header. The agent proposes before it acts, a person approves, and each action ends in a receipt."
     />
     <meta property="og:url" content="https://levyrail.com/mcp-agent-approval" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -33,7 +33,7 @@
             "@id": "https://levyrail.com/mcp-agent-approval",
             "url": "https://levyrail.com/mcp-agent-approval",
             "name": "Human approval for MCP agents · Levyrail",
-            "description": "Add Levyrail to any MCP agent as a remote server. The agent proposes before it acts, a person approves in the dashboard, and every action ends in a receipt.",
+            "description": "Add Levyrail as a remote server to an MCP client that can send a header. The agent proposes before it acts, a person approves, and each action ends in a receipt.",
             "inLanguage": "en",
             "isPartOf": {
               "@type": "WebSite",
@@ -52,7 +52,7 @@
                 "name": "What if the agent ignores the answer and acts anyway?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Levyrail cannot stop an agent that never asks. It can refuse to record that action as approved: report_result works only for an action that was allowed or approved."
+                  "text": "Levyrail cannot stop an agent that never asks. report_result is refused unless the action was allowed or approved, so an action nobody allowed cannot be recorded as done."
                 }
               },
               {
@@ -118,7 +118,7 @@
           <li>
             <strong>The result is recorded.</strong> After the work,
             <code>report_result</code> records the outcome. It handles the execution token itself,
-            so the agent never holds it, and it works only for an approved action.
+            so the agent never holds it. It is refused unless the action was allowed or approved.
           </li>
           <li>
             <strong>Limits.</strong> 120 requests per minute per key on the MCP server, on top of
@@ -137,15 +137,16 @@
           </li>
           <li>
             <strong>Act and report.</strong> The agent does the work, then calls
-            <code>report_result</code>. The receipt shows the rule, the approval and the outcome.
+            <code>report_result</code>. The receipt shows the rule, the approval and the outcome,
+            marked self-reported unless Levyrail checks it itself.
           </li>
         </ol>
         <h2 id="questions">Questions</h2>
         <h3>What if the agent ignores the answer and acts anyway?</h3>
         <p>
-          Levyrail cannot stop an agent that never asks. It can refuse to record that action as
-          approved: <code>report_result</code> works only for an action that was allowed or
-          approved.
+          Levyrail cannot stop an agent that never asks. <code>report_result</code> is refused
+          unless the action was allowed or approved, so an action nobody allowed cannot be recorded
+          as done.
         </p>
         <h3>Can the agent approve its own action?</h3>
         <p>No. There is no approval tool, and agent keys never hold the right to approve.</p>
