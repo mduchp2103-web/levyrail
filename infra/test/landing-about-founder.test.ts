@@ -69,7 +69,8 @@ describe("/about: How Levyrail is built", () => {
       "No agent merges its own core change without the reviewer's sign-off at the exact commit.",
       "Every merge requires the full CI suite (GitHub Actions, PostgreSQL 17) to pass on the exact commit being merged.",
       "The API, workers, MCP server and database run on Render in Frankfurt.",
-      "Before launch, the whole system goes through a dedicated security audit.",
+      "Before launch, the whole system goes through a dedicated security audit by a separate AI model.",
+      "Load tests are written for k6 and must pass on staging before launch.",
       "someone has to approve what an agent does before it acts, and check what it actually did after.",
     ])
       expect(section).toContain(s);
@@ -83,6 +84,8 @@ describe("/about: How Levyrail is built", () => {
       "More approval channels, Google and GitHub sign-in, and SDK packages on npm and PyPI are not live yet.",
     );
     expect(section).not.toMatch(/Telegram|OAuth|trusted publishing|are published to/i);
+    // k6 is written, not run yet (#278 7563242939)
+    expect(section).not.toContain("Load is tested with k6");
   });
 
   it("keeps the pull-request count and EuroVN as first user out of the text", () => {

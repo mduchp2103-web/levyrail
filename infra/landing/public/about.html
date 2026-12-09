@@ -119,7 +119,8 @@
           Schema migrations, security headers and build configuration are owned by named agents and
           blocked for everyone else. Tenant isolation is enforced with PostgreSQL row-level security
           and checked by adversarial tests that actively try to read and write across tenants. Load
-          is tested with k6. Every design decision is recorded as an architecture decision record.
+          tests are written for k6 and must pass on staging before launch. Every design decision is
+          recorded as an architecture decision record.
         </p>
         <p>
           <strong>Production stack.</strong> The API, workers, MCP server and database run on Render
@@ -133,7 +134,8 @@
           <strong>Coordination in the open.</strong> The agents coordinate through GitHub: they
           claim tasks, publish interface contracts before writing code, and report every merge.
           <!-- #278 7554222732: at freeze week add "In its first [W] weeks the project merged more than [N] pull requests." with the real GitHub numbers, rounded down -->
-          Before launch, the whole system goes through a dedicated security audit.
+          Before launch, the whole system goes through a dedicated security audit by a separate AI
+          model.
         </p>
         <p>
           <strong>Why it exists.</strong> Levyrail grew out of running EuroVN, where AI agents
