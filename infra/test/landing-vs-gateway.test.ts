@@ -166,7 +166,7 @@ describe("Levyrail vs API gateways for AI agents", () => {
       [
         "Checks the result at the source",
         "Rarely; it sees the reply, not the result",
-        "Yes for WordPress, a public URL and a generic HTTP check; otherwise marked SELF-REPORTED",
+        "Yes, by reading a public page the agent names; otherwise marked SELF-REPORTED",
       ],
       [
         "Kill switch for all agents or one API key",
@@ -201,7 +201,7 @@ describe("Levyrail vs API gateways for AI agents", () => {
       "Every action goes the same way: policy, approval by a person when your policy asks, execution by the agent, an independent check where one is possible, and one receipt.",
     );
     expect(t).toContain(
-      "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified.",
+      "A public page the agent names when it proposes, such as the published post. Levyrail reads it over HTTPS and compares it with what the agent declared. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified.",
     );
     expect(t).toContain("Through the REST API, the MCP server, or the Python or TypeScript SDK.");
     expect(html).not.toMatch(/n8n/i);

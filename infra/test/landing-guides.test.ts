@@ -115,7 +115,7 @@ describe("landing guides", () => {
   it("the WordPress guide says the agent publishes and Levyrail reads the post back", () => {
     const t = text(main(read("guide-ai-agent-wordpress.html")));
     expect(t).toContain("The agent publishes, not Levyrail.");
-    expect(t).toMatch(/Levyrail reads the post back from your site/);
+    expect(t).toMatch(/Levyrail reads the post's public page/);
     expect(t).toMatch(/The receipt says VERIFIED only when the live post matches\./);
     expect(t).toContain("Do not share your administrator login.");
   });

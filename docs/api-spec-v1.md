@@ -36,7 +36,7 @@ body of the demo stays `internal`). The dashboard routes that have a route on `m
 revoke, chat links and identities (§4.15), e-mail checks (§4.15), and sign-in with a provider
 (§6.2a). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (connector OAuth, branding, publication) stays `planned`. `planned` →
+route on `main` yet (connector OAuth, publication) stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
@@ -264,8 +264,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
-| `GET /v1/report/branding`                       | session | –                   | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
-| `PUT /v1/report/branding`                       | session | CSRF                | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `POST /v1/chat/links`                           | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
@@ -1143,7 +1143,7 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF (§4.12a).
 
-### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`planned`)
+### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`implemented`)
 
 The branding of the white-label report (docs/debut/f3-whitelabel-report-spec.md §3): **one row per
 org**, the org of the session. The body never names an org or a client (hard rule 2).
@@ -1201,7 +1201,7 @@ never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `nul
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
-### 4.14 x402 payments and wallet limits (`planned`; the two limit routes are `implemented`)
+### 4.14 x402 payments and wallet limits (`implemented`; the receipt's `x402` block is `planned`)
 
 ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
 asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,
@@ -1249,7 +1249,7 @@ The limit is checked again at the approval and at the token, against the row as 
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
 issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets (proposal: C1 confirms it on the route PR, a different answer changes this file first):
+caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**
