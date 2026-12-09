@@ -75,4 +75,23 @@ describe("the frame's layout rules", () => {
     expect(phone).toMatch(/header \.account span \{[^}]*flex: 1 0 100%/);
     expect(phone).not.toMatch(/header \.account span \{[^}]*display: none/);
   });
+
+  it("the scrolling row leaves room for the focus ring above the links", () => {
+    const nav = /\nheader nav \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(nav).toMatch(/padding: 6px 12px;/);
+  });
+
+  it("between 641 and 959px the sections wrap, so a mouse reaches every one", () => {
+    const mid =
+      /@media \(min-width: 641px\) and \(max-width: 959px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(mid).toMatch(/header nav \{[^}]*flex-wrap: wrap;[^}]*overflow: visible/);
+  });
+
+  it("prints without the sidebar column or a one-page-tall header", () => {
+    const print = [...css.matchAll(/@media print \{([\s\S]*?)\n\}/g)]
+      .map((m) => m[1] ?? "")
+      .join("\n");
+    expect(print).toMatch(/\.shell \{[^}]*display: block/);
+    expect(print).toMatch(/header \{[^}]*position: static;[^}]*height: auto/);
+  });
 });

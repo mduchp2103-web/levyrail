@@ -145,7 +145,9 @@ header nav {
   overflow-x: auto;
   scrollbar-width: none;
   margin: 0 -16px;
-  padding: 0 12px 6px;
+  /* Room above and below the links: a scroll box clips whatever passes its edge, so the
+     focus ring (3px + 2px offset) needs the 6px. */
+  padding: 6px 12px;
 }
 header nav a {
   display: inline-flex;
@@ -196,6 +198,13 @@ header > [role="alert"] {
     order: 5;
     flex: 1 0 100%;
     padding-bottom: 8px;
+  }
+}
+@media (min-width: 641px) and (max-width: 959px) {
+  /* A small laptop window: no swipe and no scrollbar, so the sections wrap instead. */
+  header nav {
+    flex-wrap: wrap;
+    overflow: visible;
   }
 }
 @media (min-width: 960px) {
@@ -461,6 +470,14 @@ label > select {
   header nav,
   header button {
     display: none;
+  }
+  /* A landscape page is wider than 960px: no sidebar column and no one-page-tall header. */
+  .shell {
+    display: block;
+  }
+  header {
+    position: static;
+    height: auto;
   }
 }
 /* The client version of the report (F3 §5): the agency's accent, and a clean printed page. */
