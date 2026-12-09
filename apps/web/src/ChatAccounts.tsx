@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import type { ChatApi, ChatIdentity, ChatLink } from "./notifications.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Load = "loading" | "ready" | "failed" | "unavailable";
 
@@ -164,7 +165,7 @@ export function ChatAccounts({
         Your chat accounts
       </h2>
       {load === "unavailable" && <p>Linking a chat account is not available yet.</p>}
-      {load === "loading" && <p role="status">Loading…</p>}
+      {load === "loading" && <Loading />}
       {load === "ready" && (
         <>
           <p>
@@ -229,12 +230,7 @@ export function ChatAccounts({
         </div>
       )}
       {load === "failed" && (
-        <p role="alert">
-          Could not load your chat accounts.{" "}
-          <button type="button" onClick={() => void reload()}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void reload()}>Could not load your chat accounts.</LoadFailed>
       )}
       {message !== null && (
         <p role="alert">

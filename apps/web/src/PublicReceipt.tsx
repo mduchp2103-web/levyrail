@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -82,10 +83,10 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
     };
   }, [client, publicId]);
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "loading") return <Loading />;
   if (state.kind === "missing")
     return <p role="alert">Not found. This receipt does not exist or is not public.</p>;
-  if (state.kind === "failed") return <p role="alert">Could not load the receipt.</p>;
+  if (state.kind === "failed") return <LoadFailed>Could not load the receipt.</LoadFailed>;
   const { receipt } = state;
   const passed = receipt.verification.checks;
   return (

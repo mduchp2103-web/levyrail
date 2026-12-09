@@ -2,6 +2,7 @@ import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "r
 import { isDefiniteRefusal } from "./api.js";
 import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -162,8 +163,17 @@ export function ApiKeys({ api }: { api: Api }) {
         </p>
       )}
       {message !== null && <p role="alert">{message}</p>}
-      {load === "loading" && <p role="status">Loading…</p>}
-      {load === "failed" && <p role="alert">Could not load the keys.</p>}
+      {load === "loading" && <Loading />}
+      {load === "failed" && (
+        <LoadFailed
+          onRetry={() => {
+            setLoad("loading");
+            void reload();
+          }}
+        >
+          Could not load the keys.
+        </LoadFailed>
+      )}
       {load === "ready" && keys.length === 0 && <p>No keys yet.</p>}
       <table tabIndex={0} aria-label="API keys">
         <thead>

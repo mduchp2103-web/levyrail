@@ -8,6 +8,7 @@ import {
   type ReportBranding,
   toBranding,
 } from "./branding.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Loaded =
   | { readonly kind: "loading" | "failed" | "unavailable" }
@@ -118,15 +119,12 @@ export function BrandingSettings({ api }: { api: BrandingApi }) {
         The client version of this report will carry your name, not Levyrail&apos;s. Your logo will
         be shown from its own address and is never fetched by Levyrail.
       </p>
-      {loaded.kind === "loading" && <p role="status">Reading the branding…</p>}
+      {loaded.kind === "loading" && <Loading>Reading the branding…</Loading>}
       {loaded.kind === "unavailable" && <p>Branding is not available on this server yet.</p>}
       {loaded.kind === "failed" && (
-        <p role="alert">
-          Could not read the branding, so it is not shown.{" "}
-          <button type="button" onClick={() => void read(form === null)}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void read(form === null)}>
+          Could not read the branding, so it is not shown.
+        </LoadFailed>
       )}
       {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
       {stored === null && <p data-testid="stored-branding">No branding saved yet.</p>}
