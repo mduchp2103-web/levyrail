@@ -106,6 +106,9 @@ export function ApiKeys({ api }: { api: Api }) {
   useEffect(() => {
     if (asking !== undefined) dialog.current?.focus();
   }, [asking]);
+  // Loaded and no key: the empty state only, never a header-only table under it.
+  const empty = load === "ready" && keys.length === 0;
+
   return (
     <section>
       <h1 id="keys-title" ref={title} tabIndex={-1}>
@@ -203,14 +206,13 @@ export function ApiKeys({ api }: { api: Api }) {
           Could not load the keys.
         </LoadFailed>
       )}
-      {load === "ready" && keys.length === 0 && (
+      {empty && (
         <EmptyState>
           <p>No keys yet.</p>
           <p>A key&apos;s secret is shown once, when you create it.</p>
         </EmptyState>
       )}
-      {/* An empty list shows its empty state only, never a header-only table under it. */}
-      {!(load === "ready" && keys.length === 0) && (
+      {!empty && (
         <table tabIndex={0} aria-labelledby="keys-title">
           <thead>
             <tr>

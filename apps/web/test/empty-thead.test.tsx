@@ -1,7 +1,7 @@
 // An empty list shows its empty state and no table: a header row with no body rows under the empty
 // state looks broken. Two workspaces each: the empty one has no table and no column headers, the
-// one with data still has its table. Loading and failed states are not covered here.
-import { cleanup, render, screen } from "@testing-library/react";
+// one with data still has its table. While loading or after a failure the header stays, as before.
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionQueue } from "../src/ActionQueue.js";
 import { ApiKeys } from "../src/ApiKeys.js";
@@ -51,6 +51,50 @@ describe("an empty list renders no header-only table", () => {
     await screen.findByText("lr_test_bbbbbbbb…");
     expect(screen.getByRole("table", { name: "API keys" })).not.toBeNull();
     expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    expect(screen.queryByText("No keys yet.")).toBeNull();
+  });
+
+  it("work queue: the header stays while loading and after a failure", async () => {
+    render(<ActionQueue api={{ listActions: () => new Promise(() => undefined) }} />);
+    expect(screen.getByRole("table")).not.toBeNull();
+    expect(screen.queryByText("No actions.")).toBeNull();
+    cleanup();
+
+    render(<ActionQueue api={{ listActions: () => Promise.reject(new Error("down")) }} />);
+    await screen.findByText("Could not load the actions.");
+    expect(screen.getByRole("table")).not.toBeNull();
+  });
+
+  it("work queue: an empty first page with more to load shows no table until the next page loads", async () => {
+    const calls: (string | undefined)[] = [];
+    const api = {
+      listActions: (q: { cursor?: string }) => {
+        calls.push(q.cursor);
+        return q.cursor === undefined
+          ? Promise.resolve({ data: [], next_cursor: "c1" })
+          : new Promise<never>(() => undefined);
+      },
+    };
+    render(<ActionQueue api={api} />);
+    await screen.findByText("No matching actions among those loaded so far.");
+    expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(calls).toEqual([undefined, "c1"]);
+    expect(screen.getByRole("table")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("API keys: the header stays while loading and after a failure", async () => {
+    const base = createFakeAccountApi(twoAccounts());
+    base.signInAs(ORG_B);
+    render(<ApiKeys api={{ ...base, listApiKeys: () => new Promise(() => undefined) }} />);
+    expect(screen.getByRole("table", { name: "API keys" })).not.toBeNull();
+    expect(screen.queryByText("No keys yet.")).toBeNull();
+    cleanup();
+
+    render(<ApiKeys api={{ ...base, listApiKeys: () => Promise.reject(new Error("down")) }} />);
+    await screen.findByText("Could not load the keys.");
+    expect(screen.getByRole("table", { name: "API keys" })).not.toBeNull();
     expect(screen.queryByText("No keys yet.")).toBeNull();
   });
 });

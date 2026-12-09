@@ -72,6 +72,8 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
   // A delegated action has no site; it is listed under "All" and never becomes a filter option.
   const sites = [...new Set(items.flatMap((a) => (a.site_id === null ? [] : [a.site_id])))].sort();
   const shown = site === "" ? items : items.filter((a) => a.site_id === site);
+  // Loaded and nothing to show: the empty state only, never a header-only table above it.
+  const empty = load === "ready" && shown.length === 0;
 
   return (
     <section>
@@ -104,8 +106,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </select>
       </label>
-      {/* An empty list shows its empty state only, never a header-only table above it. */}
-      {!(load === "ready" && shown.length === 0) && (
+      {!empty && (
         <table tabIndex={0} aria-labelledby="approvals-title">
           <thead>
             <tr>
@@ -147,7 +148,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           Could not load the actions.
         </LoadFailed>
       )}
-      {load === "ready" && shown.length === 0 && (
+      {empty && (
         <EmptyState>
           <p>
             {cursor === null ? "No actions." : "No matching actions among those loaded so far."}
