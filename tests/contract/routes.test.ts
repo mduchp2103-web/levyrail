@@ -134,6 +134,8 @@ describe("the routes of the app, every dependency wired", () => {
         "createConnectorAccount",
         "endSession",
         "getMonthlyReport",
+        "getReportBranding",
+        "setReportBranding",
         "getSession",
         "listApiKeys",
         "listWalletLimits",

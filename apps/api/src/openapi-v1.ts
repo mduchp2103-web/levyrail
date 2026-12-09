@@ -150,6 +150,7 @@ const REQUESTS = {
   ConnectorOAuthStartRequest: api.ConnectorOAuthStartRequest,
   CreateChatLinkRequest: api.CreateChatLinkRequest,
   PutNotificationSettingsRequest: api.PutNotificationSettingsRequest,
+  PutReportBrandingRequest: api.PutReportBrandingRequest,
   CreateEmailCheckRequest: api.CreateEmailCheckRequest,
   ConfirmEmailCheckRequest: api.ConfirmEmailCheckRequest,
 } as const;
@@ -163,6 +164,8 @@ const RESPONSES = {
   PublishPolicyResponse: api.PublishPolicyResponse,
   PolicyPreviewResponse: api.PolicyPreviewResponse,
   MonthlyReport: api.MonthlyReport,
+  ReportBrandingResponse: api.ReportBrandingResponse,
+  ReportBranding: api.ReportBranding,
   KillSwitchRecord: api.KillSwitchRecord,
   KillSwitchStatus: api.KillSwitchStatus,
   AnomalyAlertList: api.AnomalyAlertList,
@@ -852,6 +855,29 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     query: "ReportQuery",
     ok: [["200", "The report", "MonthlyReport"]],
+  },
+  {
+    method: "get",
+    path: "/v1/report/branding",
+    id: "getReportBranding",
+    status: "planned",
+    summary:
+      "The org's report branding (name, logo, accent, footer), or null before it was saved (session; spec §4.12a)",
+    credential: "session",
+    audience: "dashboard",
+    ok: [["200", "The branding", "ReportBrandingResponse"]],
+  },
+  {
+    method: "put",
+    path: "/v1/report/branding",
+    id: "setReportBranding",
+    status: "planned",
+    summary:
+      "Replace the org's report branding, the whole object; recorded as an event (session, a person of the org; spec §4.12a)",
+    credential: "session",
+    audience: "dashboard",
+    request: "PutReportBrandingRequest",
+    ok: [["200", "The stored branding", "ReportBranding"]],
   },
   {
     method: "get",
