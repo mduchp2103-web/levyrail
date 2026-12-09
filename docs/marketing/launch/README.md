@@ -28,19 +28,20 @@ If the site's wording changes before launch, change these drafts to match. The s
 
 Replace each one exactly, then delete it from this list. Never publish a post with a `[...]` left in it.
 
-| Placeholder        | What goes there                                      | Where to take it from                       |
-| ------------------ | ---------------------------------------------------- | ------------------------------------------- |
-| `[N]`              | Merged pull requests, rounded down ("more than [N]") | GitHub, freeze week                         |
-| `[W]`              | Weeks since the first commit                         | GitHub, freeze week                         |
-| `[DEMO_VIDEO_URL]` | The demo video                                       | `docs/marketing/video-scripts.md`, once cut |
-| `[BLOG_URL]`       | Where "How I built Levyrail" is published            | dev.to or Medium, once posted               |
+| Placeholder        | What goes there                                                                    | Where to take it from                       |
+| ------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------- |
+| `[N]`              | Merged pull requests, rounded down ("more than [N]")                               | GitHub, freeze week                         |
+| `[W]`              | Weeks since the first commit                                                       | GitHub, freeze week                         |
+| `[DEMO_VIDEO_URL]` | The demo video                                                                     | `docs/marketing/video-scripts.md`, once cut |
+| `[BLOG_URL]`       | Where "How I built Levyrail" is published                                          | dev.to or Medium, once posted               |
+| `[PYPI_NOTE]`      | Nothing if `pip install levyrail` works on the day; otherwise " (not on PyPI yet)" | PyPI, the day of posting                    |
 
 ## Rules for every post
 
 - Only what is true on production on the day the post goes out. Anything not live yet is either left
   out or said as "not live yet". Today that covers: approval channels other than the dashboard,
   Google and GitHub sign-in, SDK packages on npm and PyPI, and connecting agent tools without code
-  (the site says "being built for launch"). Check the list in `to-enable.md` (its own PR) in freeze week.
+  (the site says "being built for launch"). Check the list in `to-enable.md` (in this folder once its PR merges) in freeze week.
 - No invented numbers, customers, logos, quotes or testimonials. Numbers are placeholders until
   they are read from GitHub or production.
 - Do not say EuroVN uses Levyrail until EuroVN's pipeline really runs through it.
@@ -48,5 +49,5 @@ Replace each one exactly, then delete it from this list. Never publish a post wi
   it for a success reply from the agent.
 - Levyrail holds no customer funds and makes no tax, invoice or compliance claim. Do not imply
   otherwise ("compliant", "audit-ready for regulators", "secure your payments").
-- Links point to `https://levyrail.com/` pages that exist. The call to action is
-  `https://levyrail.com/early-access` until sign-up is open to everyone.
+- Links point to `https://levyrail.com/` pages that exist. The posts link the home page, whose call
+  to action is early access until sign-up is open to everyone; switch it in freeze week (`to-enable.md`, item A).

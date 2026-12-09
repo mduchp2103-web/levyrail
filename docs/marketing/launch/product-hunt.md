@@ -10,7 +10,7 @@ Levyrail
 
 First choice:
 
-> Approve AI agent actions before. Verify them after.
+> Approve AI agent actions before they run. Verify after.
 
 Alternatives:
 
@@ -36,7 +36,7 @@ Artificial Intelligence · Developer Tools · Productivity
 
 > Hi Product Hunt, I'm Duc, the founder of Levyrail.
 >
-> I run EuroVN, an AI-run news and data service for Vietnamese people in the EU. Running agents on
+> I run EuroVN, an AI-run economic news and data service for Vietnamese people in the EU. Running agents on
 > live systems made one gap obvious to me. Someone has to approve what an agent does before it acts.
 > And someone has to check what it actually did after. An agent saying "done" is not proof.
 >
@@ -52,13 +52,13 @@ Artificial Intelligence · Developer Tools · Productivity
 >    place.
 >
 > Receipts are honest about what was checked. **Verified** means Levyrail read the result back
-> itself. **Self-reported** means it only has the agent's word. **Unknown** means the outcome is not
-> clear yet, and a person reviews it. Levyrail never retries a risky action on its own.
+> itself. **Self-reported** means it only has the agent's (or a person's) word. **Unknown** means the outcome is not
+> clear yet, and a person reviews it. Levyrail never resends an action whose outcome is unknown.
 >
 > The demo shows an agent publishing a post on a WordPress site. Levyrail reads the post back from
 > the site and the receipt says verified, with the evidence.
 >
-> Developers connect through a versioned REST API, a Python SDK or an MCP server. Approvals are given
+> Developers connect through a versioned REST API, a Python SDK[PYPI_NOTE] or an MCP server. Approvals are given
 > in the dashboard.
 >
 > It is free during launch, with a limit of 100 new actions per day per account. Paid plans come later

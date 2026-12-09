@@ -3,7 +3,7 @@
 > Draft — not published. Read the rules in [README.md](README.md) first.
 
 Posted from Đức's own profile. The bio lines are the approved text from `about.html` (#278
-7557113595), changed only from "he" to "I"; keep every fact and phrase as approved. Put the link in the post, not in a comment.
+7557113595), changed from "he" to "I" and reordered so the founding sentence follows the background; keep every fact and phrase as approved. Put the link in the post, not in a comment.
 
 ## Post
 
@@ -25,8 +25,10 @@ Posted from Đức's own profile. The bio lines are the approved text from `abou
 >
 > A bit about me: I'm a Warsaw-based founder building infrastructure for AI agents. Born in Vietnam, I
 > came to Poland as a student, supported myself through work, and I'm now studying at the University
-> of Warsaw. I also run EuroVN (eurovn.com), an AI-run economic news and data service for Vietnamese
-> people in the EU. Running agents there every day is where the idea for Levyrail came from.
+> of Warsaw. I founded Levyrail, a control layer that requires approval before AI agents act and
+> independently verifies what they actually did, and EuroVN (eurovn.com), an AI-run economic news
+> and data service for Vietnamese people in the EU. Running agents at EuroVN every day is where the
+> idea for Levyrail came from.
 >
 > I run Levyrail as an AI-native engineering operation: six to seven coding agents from Anthropic and
 > OpenAI working in parallel under separation of duties, independent review, adversarial testing and

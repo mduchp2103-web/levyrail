@@ -32,14 +32,13 @@ when you mention your own product.
 > 2. The person approves the exact action. The approval is bound to the content and target, so if
 >    either changes afterwards, it no longer applies.
 > 3. The action runs once, after its cost is checked against a budget.
-> 4. Levyrail reads the result back from the source on its own and stores what it read.
+> 4. Where it can, Levyrail reads the result back from the source on its own and stores what it read.
 > 5. One receipt per action: who asked, who approved, what happened, what was checked, what it cost.
 >
 > The receipt says "verified" only when Levyrail read the result back itself. Otherwise it says
-> "self-reported", or "unknown" when the outcome is unclear and a person needs to look. It never
-> retries a risky action on its own.
+> "self-reported", or "unknown" when the outcome is unclear and a person needs to look. It never resends an action whose outcome is unknown.
 >
-> It connects over a REST API, a Python SDK or an MCP server, and approvals are given in the
+> It connects over a REST API, a Python SDK[PYPI_NOTE] or an MCP server, and approvals are given in the
 > dashboard. Free during launch: https://levyrail.com/
 >
 > I'm curious how others here handle this today. Do you gate actions with a human step, check
