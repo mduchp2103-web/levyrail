@@ -422,6 +422,152 @@ describePg("connector_read port (real Postgres, fake providers)", () => {
     ).toEqual({ result: "unavailable", code: "read_failed" });
   });
 
+  it("Webflow: the live item of each tenant with its own token; only the named fields come back; no account, no call", async () => {
+    const COLLECTION = "5f".repeat(12);
+    const ITEM = { a: "a1".repeat(12), b: "b2".repeat(12) };
+    const t = {
+      a: await delegatedTenant(pgx, "CrWa", 1_000_000n),
+      b: await delegatedTenant(pgx, "CrWb", 1_000_000n),
+    };
+    await connect(t.a, "webflow", "wf_SECRET_OF_A");
+    await connect(t.b, "webflow", "wf_SECRET_OF_B");
+    const req = (
+      s: StartedAction,
+      item: string,
+      collection = COLLECTION,
+    ): ConnectorReadRequest => ({
+      provider: "webflow",
+      operation: "live_item",
+      params: {
+        provider: "webflow",
+        collection: { id: collection },
+        item: { id: item },
+        fields: {
+          name: { kind: "string", value: "x" },
+          stock: { kind: "number", value: "1" },
+          featured: { kind: "boolean", value: "true" },
+          ratio: { kind: "number", value: "1" },
+          missing: { kind: "string", value: "x" },
+        },
+      },
+      action_id: s.action,
+    });
+    for (const k of ["a", "b"] as const)
+      site.routes.set(`api.webflow.com /v2/collections/${COLLECTION}/items/${ITEM[k]}/live`, {
+        status: 200,
+        json: {
+          id: ITEM[k],
+          lastPublished: "2027-01-15T08:01:00.123Z",
+          lastUpdated: "2027-01-15T08:00:00.000Z",
+          isDraft: false,
+          isArchived: false,
+          fieldData: {
+            name: `Item of ${k}`,
+            stock: 7,
+            featured: true,
+            ratio: 0.5,
+            body: "CUSTOMER CONTENT",
+            image: { url: "https://cdn.example/x.png" },
+          },
+        },
+      });
+    const started = {
+      a: await startDelegated(pgx.app, t.a, t.a.keys[0]),
+      b: await startDelegated(pgx.app, t.b, t.b.keys[0]),
+    };
+    for (const k of ["a", "b"] as const) {
+      site.seen.length = 0;
+      const got = await call(t[k], req(started[k], ITEM[k]));
+      expect(got).toEqual({
+        result: "ok",
+        context: { token_issued_at: await issuedAt(started[k]), reported_object_id: null },
+        objects: [
+          {
+            id: ITEM[k],
+            last_published: "2027-01-15T08:01:00.123Z",
+            is_draft: false,
+            is_archived: false,
+            // A fraction is not a whole number, an object is not a plain kind: both absent.
+            fields: {
+              name: { kind: "string", value: `Item of ${k}` },
+              stock: { kind: "number", value: "7" },
+              featured: { kind: "boolean", value: "true" },
+            },
+          },
+        ],
+        truncated: false,
+      });
+      expect(JSON.stringify(got)).not.toContain("CUSTOMER CONTENT");
+      expect(site.seen).toHaveLength(1);
+      expect(site.seen[0]).toMatchObject({
+        method: "GET",
+        host: "api.webflow.com",
+        path: `/v2/collections/${COLLECTION}/items/${ITEM[k]}/live`,
+      });
+      expect(site.seen[0]?.headers.authorization).toBe(`Bearer wf_SECRET_OF_${k.toUpperCase()}`);
+    }
+    // 404: the item is not live in that collection. No object, and not an error.
+    expect(await call(t.a, req(started.a, "c3".repeat(12)))).toMatchObject({
+      result: "ok",
+      objects: [],
+    });
+    // An id that is not a Webflow id never becomes a path: nothing is sent.
+    site.seen.length = 0;
+    for (const bad of [
+      "../../sites",
+      "A1".repeat(12),
+      "a1".repeat(11),
+      `${"a1".repeat(12)}/live`,
+    ]) {
+      expect(await call(t.a, req(started.a, bad))).toEqual({
+        result: "unavailable",
+        code: "read_failed",
+      });
+      expect(await call(t.a, req(started.a, ITEM.a, bad))).toEqual({
+        result: "unavailable",
+        code: "read_failed",
+      });
+    }
+    expect(site.seen).toEqual([]);
+    // An answer without the item's own flags, or with a time that is not one, is not read as an item.
+    for (const json of [
+      { id: ITEM.a, lastPublished: null, isArchived: false, fieldData: {} },
+      { id: ITEM.a, lastPublished: "yesterday", isDraft: false, isArchived: false, fieldData: {} },
+      { lastPublished: null, isDraft: false, isArchived: false, fieldData: {} },
+    ]) {
+      site.routes.set(`api.webflow.com /v2/collections/${COLLECTION}/items/${ITEM.a}/live`, {
+        status: 200,
+        json,
+      });
+      expect(await call(t.a, req(started.a, ITEM.a))).toEqual({
+        result: "unavailable",
+        code: "read_failed",
+      });
+    }
+    // Never published: the item is read, with no publish time.
+    site.routes.set(`api.webflow.com /v2/collections/${COLLECTION}/items/${ITEM.a}/live`, {
+      status: 200,
+      json: { id: ITEM.a, lastPublished: null, isDraft: true, isArchived: false, fieldData: {} },
+    });
+    expect(await call(t.a, req(started.a, ITEM.a))).toMatchObject({
+      result: "ok",
+      objects: [{ id: ITEM.a, last_published: null, is_draft: true, fields: {} }],
+    });
+    // A tenant with no Webflow account (a of the suite): no_credential and nothing is sent.
+    site.seen.length = 0;
+    const other = await startDelegated(pgx.app, a, a.keys[0]);
+    expect(await call(a, req(other, ITEM.a))).toEqual({
+      result: "unavailable",
+      code: "no_credential",
+    });
+    // B's action read as A: not an action of A, so nothing is read.
+    expect(await call(t.a, req(started.b, ITEM.b))).toEqual({
+      result: "unavailable",
+      code: "read_failed",
+    });
+    expect(site.seen).toEqual([]);
+  });
+
   it("a revoked account: later reads end no_credential", async () => {
     const c = await delegatedTenant(pgx, "CrC", 1_000_000n);
     const acc = await connect(c, "stripe", "rk_test_C");

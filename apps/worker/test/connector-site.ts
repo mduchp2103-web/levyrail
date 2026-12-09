@@ -13,6 +13,7 @@ export const PROVIDER_HOSTS = [
   "api.stripe.com",
   "api.notion.com",
   "slack.com",
+  "api.webflow.com",
   "a-shop.myshopify.com",
   "b-shop.myshopify.com",
   "evil.myshopify.com",

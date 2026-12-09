@@ -174,7 +174,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "set_kill_switch(text, uuid, text, uuid, text)",
   "set_notification_settings(uuid, boolean, bigint, text, jsonb)",
   "set_report_branding(uuid, text, text, text, text)",
-  "set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[])",
+  "set_wallet_limit(uuid, text, text, text, numeric, numeric, numeric, text[], integer)",
   "set_webhook_endpoint_active(uuid, boolean, timestamp with time zone)",
   "shred_pii_subject(uuid, text, text, timestamp with time zone)",
   "start_call(uuid)",

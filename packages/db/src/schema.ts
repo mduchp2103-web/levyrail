@@ -3113,7 +3113,14 @@ export const anomalyLocks = pgTable("anomaly_locks", {
 });
 
 // F1 connectors (docs/debut/f1-connectors-spec.md §5, §5a; issue #789): migration 0059.
-export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "gmail", "slack"] as const;
+export const CONNECTOR_PROVIDERS = [
+  "stripe",
+  "shopify",
+  "notion",
+  "gmail",
+  "slack",
+  "webflow",
+] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
 /**
@@ -3263,9 +3270,12 @@ export const walletLimits = pgTable(
     updatedByUserId: uuid("updated_by_user_id")
       .notNull()
       .references(() => users.id),
+    /** The row's own counter (ADR-009a §2.1): 1 when created, +1 on every save. */
+    version: integer("version").notNull().default(1),
   },
   (t) => [
     primaryKey({ name: "wallet_limits_pk", columns: [t.orgId, t.network, t.asset, t.wallet] }),
+    check("wallet_limits_version", sql`${t.version} >= 1`),
     ...walletKeyChecks("wallet_limits", t),
     check(
       "wallet_limits_not_negative",

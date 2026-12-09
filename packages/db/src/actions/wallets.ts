@@ -26,6 +26,8 @@ export interface WalletLimitInput extends WalletKey {
 }
 
 export interface WalletLimit extends WalletLimitInput {
+  /** The row's own counter (ADR-009a §2.1): 1 when created, +1 on every save. */
+  readonly version: number;
   readonly updatedAt: Date;
   /** What counts against the limits today and this month (UTC, database clock). */
   readonly totals: {
@@ -41,6 +43,18 @@ export class WalletLimitInvalid extends Error {
   override readonly name = "WalletLimitInvalid";
   constructor(readonly reason: "invalid_wallet_key" | "invalid_amount" | "invalid_recipients") {
     super(reason);
+  }
+}
+
+/**
+ * The save was not made from the stored version (ADR-009a §2.2): an integer that is not the
+ * row's version, an integer for a wallet with no row, or `null` for a wallet that has one.
+ * Nothing was written. The route answers `409 version_conflict`.
+ */
+export class WalletVersionConflict extends Error {
+  override readonly name = "WalletVersionConflict";
+  constructor() {
+    super("version_conflict");
   }
 }
 
@@ -119,6 +133,7 @@ interface LimitRow {
   max_per_month: string | null;
   allowed_recipients: string[] | null;
   updated_at: Date | string;
+  version: number;
   held_today: string;
   spent_today: string;
   held_this_month: string;
@@ -133,6 +148,7 @@ const limitOf = (r: LimitRow): WalletLimit => ({
   maxPerDay: big(r.max_per_day),
   maxPerMonth: big(r.max_per_month),
   allowedRecipients: r.allowed_recipients,
+  version: r.version,
   updatedAt: new Date(r.updated_at),
   totals: {
     heldToday: BigInt(r.held_today),
@@ -148,7 +164,7 @@ const readLimits = (tx: Db, orgId: string, limit: number, key?: WalletKey) =>
     tx,
     sql`with clock as (select (clock_timestamp() at time zone 'UTC')::date as d)
         select l.network, l.asset, l.wallet, l.max_per_payment::text, l.max_per_day::text,
-               l.max_per_month::text, l.allowed_recipients, l.updated_at,
+               l.max_per_month::text, l.allowed_recipients, l.updated_at, l.version,
                coalesce(sum(s.amount) filter (where e.kind is null and s.counted_day = c.d), 0)::text as held_today,
                coalesce(sum(e.counted_amount) filter (where e.kind = 'SPENT' and s.counted_day = c.d), 0)::text as spent_today,
                coalesce(sum(s.amount) filter (where e.kind is null), 0)::text as held_this_month,
@@ -183,6 +199,7 @@ export async function listWalletLimits(
  * Sets the limits of one wallet of `orgId` as its user `userId` (ADR-009 §2.4): the whole row is
  * replaced, and the change is appended to `wallet_limit_events` in the same transaction.
  * Throws {@link WalletLimitInvalid}; a user of another org is refused by the database.
+ * It names no version: see `putWalletLimit` for what that means.
  */
 export async function setWalletLimit(
   db: Db,
@@ -198,11 +215,22 @@ export async function setWalletLimit(
  * from the event the same call appended (`before` is null for a new row), in the same
  * transaction and under the row lock of the write, so it cannot race another writer.
  */
+/**
+ * `ifVersion` (ADR-009a §2.2): an integer replaces the row only if that is still its version;
+ * `null` creates the row only. Otherwise {@link WalletVersionConflict}, and nothing is written.
+ *
+ * Left out: the save names the version the row has at that moment, read in the same
+ * transaction (so it replaces whatever is there, as before 0081; a save that races another one
+ * between the read and the write is a conflict too). That is for seeds and fixtures, and for
+ * the route until its contract carries `if_version` (C3, on top of this); a session route must
+ * pass the version the person saw.
+ */
 export async function putWalletLimit(
   db: Db,
   orgId: string,
   userId: string,
   input: WalletLimitInput,
+  ifVersion?: number | null,
 ): Promise<{ limit: WalletLimit; created: boolean }> {
   const num = (v: bigint | null) => (v === null ? null : v.toString());
   const recipients =
@@ -214,11 +242,22 @@ export async function putWalletLimit(
         )}]::text[]`;
   try {
     return await withOrg(db, orgId, async (tx) => {
+      let from = ifVersion;
+      if (from === undefined) {
+        const [now] = await rowsOf<{ version: number }>(
+          tx,
+          sql`select version from wallet_limits
+               where org_id = ${orgId}::uuid and network = ${input.network}
+                 and asset = lower(${input.asset}) and wallet = lower(${input.wallet})`,
+        );
+        from = now?.version ?? null;
+      }
       const [set] = await rowsOf<{ network: string; asset: string; wallet: string }>(
         tx,
         sql`select network, asset, wallet from set_wallet_limit(${userId}::uuid, ${input.network},
               ${input.asset}, ${input.wallet}, ${num(input.maxPerPayment)}::numeric,
-              ${num(input.maxPerDay)}::numeric, ${num(input.maxPerMonth)}::numeric, ${recipients})`,
+              ${num(input.maxPerDay)}::numeric, ${num(input.maxPerMonth)}::numeric, ${recipients},
+              ${from}::integer)`,
       );
       if (set === undefined) throw new Error("set_wallet_limit returned no row");
       const [r] = await readLimits(tx, orgId, 1, set);
@@ -234,7 +273,11 @@ export async function putWalletLimit(
       return { limit: limitOf(r), created: event.created };
     });
   } catch (e) {
+    // A create that lost to another under REPEATABLE READ or SERIALIZABLE (C4's nit on #964).
+    for (let x: unknown = e, depth = 0; x instanceof Error && depth < 8; x = x.cause, depth++)
+      if ((x as { code?: unknown }).code === "40001") throw new WalletVersionConflict();
     for (const m of messages(e)) {
+      if (m.includes("wallet limit: version_conflict:")) throw new WalletVersionConflict();
       const r = /wallet limit: (invalid_wallet_key|invalid_amount|invalid_recipients):/.exec(m);
       if (r !== null)
         throw new WalletLimitInvalid(
