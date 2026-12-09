@@ -96,7 +96,7 @@ checked: **never** a title, a property value or a handle (customer content, F1 Â
 same minute, with the same title, and whose id the agent reports, passes; Notion does not say who
 created a page through which integration in a form the read can trust. (b) Shopify: a person who
 publishes the object by hand after the token, with the approved title, passes in the same way.
-Both are the "self-reported id" limit of F1, recorded in the receipt's `matched_by`.
+Both are the "self-reported id" limit of F1. These types carry no `matched_by` on the evidence: Notion rests on the reported page id, Shopify on the approved `handle`.
 
 ## 5. The credential and its scope
 
