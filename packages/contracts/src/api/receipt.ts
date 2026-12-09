@@ -270,8 +270,9 @@ const ConnectorReadEvidence = z
     /** Slack: when the message was posted. */
     posted_at: OutRfc3339.nullable(),
     // Added with Search Console (F1b §3.2), after the shape above was published: optional, so a
-    // receipt or a client written against the earlier shape still parses. The server always
-    // writes them (null when they do not apply).
+    // receipt or a client written against the earlier shape still parses. The server writes them
+    // for Search Console evidence only (null when Google gave none), and never for another
+    // provider, whose evidence keeps its earlier shape.
     /** Search Console: when the sitemap was last submitted. */
     submitted_at: OutRfc3339.nullable().optional(),
     /** Search Console: when Google last downloaded the sitemap. */

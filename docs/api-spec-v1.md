@@ -466,7 +466,8 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     read of the provider with the customer's read-only key, never an `http_check`. Its evidence is one
     closed shape for every provider (`fetched_at`, `provider`, `verdict` `pass` / `mismatch` / `unknown`,
     `object_id`, `object_status`, `amount_minor` and `currency`, `created_at`, `last_edited_time`,
-    `posted_at`, `submitted_at`, `downloaded_at`, `errors_count`, `warnings_count`,
+    `posted_at`, `submitted_at`, `downloaded_at`, `errors_count`, `warnings_count` (these four
+    optional, and present for Search Console evidence only),
     `properties_checked`, `failed`, `matched_by`, `error`; a key that does not apply is
     null; for Webflow `last_edited_time` is when the item was last published, and the errors
     `item_not_found` (the live item is not in the payload's collection) and `not_published` (it was

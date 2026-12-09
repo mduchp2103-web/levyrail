@@ -361,10 +361,16 @@ export function verificationItem(
           created_at: at(e.created_at),
           last_edited_time: at(e.last_edited_time),
           posted_at: at(e.posted_at),
-          submitted_at: at(e.submitted_at),
-          downloaded_at: at(e.downloaded_at),
-          errors_count: pattern(e.errors_count, /^(0|[1-9][0-9]{0,18})$/),
-          warnings_count: pattern(e.warnings_count, /^(0|[1-9][0-9]{0,18})$/),
+          // Search Console's keys are written for its evidence only: every other receipt keeps the
+          // exact shape it had before they were added (F1b §3.2).
+          ...(provider === "search_console"
+            ? {
+                submitted_at: at(e.submitted_at),
+                downloaded_at: at(e.downloaded_at),
+                errors_count: pattern(e.errors_count, /^(0|[1-9][0-9]{0,18})$/),
+                warnings_count: pattern(e.warnings_count, /^(0|[1-9][0-9]{0,18})$/),
+              }
+            : {}),
           properties_checked: pattern(e.properties_checked, /^[0-9]{1,2}$/),
           failed: known<ConnectorFailed>(CONNECTOR_FAILED, e.failed),
           matched_by: oneOf(CONNECTOR_MATCHED_BY, e.matched_by),
