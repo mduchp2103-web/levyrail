@@ -14,6 +14,8 @@ export const PROVIDER_HOSTS = [
   "api.notion.com",
   "slack.com",
   "api.webflow.com",
+  "oauth2.googleapis.com",
+  "searchconsole.googleapis.com",
   "a-shop.myshopify.com",
   "b-shop.myshopify.com",
   "evil.myshopify.com",
@@ -45,20 +47,34 @@ export async function startConnectorSite() {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  const seen: { method: string; host: string; path: string; headers: IncomingHttpHeaders }[] = [];
+  const seen: {
+    method: string;
+    host: string;
+    path: string;
+    headers: IncomingHttpHeaders;
+    /** The request body as sent (a form of the token exchange); empty for a GET. */
+    body: string;
+  }[] = [];
   /** `"<host> <path with query>"` → the answer; anything else is 404. */
   const routes = new Map<string, Answer>();
   const server = createServer({ cert, key }, (req, res) => {
     const host = (req.headers.host ?? "").split(":")[0] ?? "";
     const path = req.url ?? "/";
-    seen.push({ method: req.method ?? "", host, path, headers: req.headers });
-    const a = routes.get(`${host} ${path}`);
-    if (a === "hang") return;
-    if (a === undefined) res.writeHead(404, { "content-type": "application/json" }).end("{}");
-    else if ("redirect" in a) res.writeHead(302, { location: a.redirect }).end();
-    else if ("json" in a)
-      res.writeHead(a.status, { "content-type": "application/json" }).end(JSON.stringify(a.json));
-    else res.writeHead(a.status).end(a.text);
+    const entry = { method: req.method ?? "", host, path, headers: req.headers, body: "" };
+    seen.push(entry);
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => {
+      entry.body += chunk;
+    });
+    req.on("end", () => {
+      const a = routes.get(`${host} ${path}`);
+      if (a === "hang") return;
+      if (a === undefined) res.writeHead(404, { "content-type": "application/json" }).end("{}");
+      else if ("redirect" in a) res.writeHead(302, { location: a.redirect }).end();
+      else if ("json" in a)
+        res.writeHead(a.status, { "content-type": "application/json" }).end(JSON.stringify(a.json));
+      else res.writeHead(a.status).end(a.text);
+    });
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

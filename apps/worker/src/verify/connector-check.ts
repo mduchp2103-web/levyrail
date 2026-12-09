@@ -8,6 +8,7 @@ import {
   type ConnectorReadRequest,
   CONNECTOR_CHECK,
   judgeNotionPage,
+  judgeSearchConsoleSitemap,
   judgeShopifyRefund,
   judgeSlackMessage,
   judgeStripeRefund,
@@ -21,6 +22,7 @@ const OPERATION = {
   notion: "page",
   slack: "channel_history",
   webflow: "live_item",
+  search_console: "sitemap",
 } as const;
 type Provider = keyof typeof OPERATION;
 
@@ -59,6 +61,11 @@ export function judgeConnectorRead(
       return judgeSlackMessage(params, read as Parameters<typeof judgeSlackMessage>[1]);
     case "webflow":
       return judgeWebflowItem(params, read as Parameters<typeof judgeWebflowItem>[1]);
+    case "search_console":
+      return judgeSearchConsoleSitemap(
+        params,
+        read as Parameters<typeof judgeSearchConsoleSitemap>[1],
+      );
     default:
       return { result: "unknown", evidence: { provider: null, verdict: "unknown", error: "invalid_plan" } }; // prettier-ignore
   }

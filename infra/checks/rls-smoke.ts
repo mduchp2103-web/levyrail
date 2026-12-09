@@ -154,6 +154,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "levyrail_schema_has(text)",
   "levyrail_schema_version()",
   "list_chat_deliveries(uuid)",
+  "list_session_clients(uuid, text)",
   "mark_connector_needs_reconnect(uuid, text)",
   "oauth_begin_connect(uuid, uuid, text, text, text, interval)",
   "oauth_complete_connect(text, text, uuid, uuid, text, text, text, bytea, bytea, text[])",
