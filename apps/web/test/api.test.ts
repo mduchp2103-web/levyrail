@@ -37,16 +37,36 @@ describe("api client (ADR-005 §2.3)", () => {
     expect(calls.some((c) => header(c, "Authorization") !== undefined)).toBe(false);
   });
 
-  it("sends X-CSRF-Token on GET /v1/api-keys too (spec §6.1, §6.4), but not on other reads", async () => {
+  it("sends X-CSRF-Token on the reads the API guards with it, and on no other read", async () => {
     const calls: Call[] = [];
+    const paths = [
+      "/v1/api-keys?limit=100",
+      "/v1/report",
+      "/v1/report?month=2026-12",
+      "/v1/connectors/accounts",
+      "/v1/api-keys/abc",
+      "/v1/session",
+      "/v1/reports",
+      "/v1/connectors/accounts/x",
+    ];
     const api = createApiClient(
-      fakeFetch([() => json(200, {}), () => json(200, {}), () => json(200, {})], calls),
+      fakeFetch(
+        paths.map(() => () => json(200, {})),
+        calls,
+      ),
       cookie,
     );
-    await api.request("GET", "/v1/api-keys?limit=100");
-    await api.request("GET", "/v1/api-keys/abc");
-    await api.request("GET", "/v1/session");
-    expect(calls.map((c) => header(c, "X-CSRF-Token"))).toEqual(["csrf/value", undefined, undefined]);
+    for (const p of paths) await api.request("GET", p);
+    expect(calls.map((c) => header(c, "X-CSRF-Token") !== undefined)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("turns a problem into ApiProblem with its code", async () => {
