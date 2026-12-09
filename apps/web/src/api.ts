@@ -72,6 +72,8 @@ export class StaleResponse extends Error {
 
 const CSRF_COOKIE = "__Host-levyrail_csrf";
 const READS = new Set(["GET", "HEAD"]);
+// The key list is the one read the API protects with the CSRF token (spec §6.1, §6.4).
+const CSRF_READ = /\/v1\/api-keys(?:\?|$)/;
 
 export function readCsrfCookie(cookie: string): string | null {
   for (const part of cookie.split(";")) {
@@ -112,9 +114,12 @@ export function createApiClient(
       const mine = SESSION_ASK(method, path) ? ++asked : 0;
       const headers: Record<string, string> = { Accept: "application/json" };
       if (body !== undefined) headers["Content-Type"] = "application/json";
-      if (!READS.has(method)) {
+      const sendsCsrf = !READS.has(method) || (method === "GET" && CSRF_READ.test(path));
+      if (sendsCsrf) {
         const csrf = readCsrfCookie(cookie());
         if (csrf !== null) headers["X-CSRF-Token"] = csrf;
+      }
+      if (!READS.has(method)) {
         // Optional for the API; it refuses with 409 session_changed when the cookie is another's.
         if (tag !== null) headers["Levyrail-Expected-Session"] = tag;
       }

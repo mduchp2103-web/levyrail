@@ -37,6 +37,18 @@ describe("api client (ADR-005 §2.3)", () => {
     expect(calls.some((c) => header(c, "Authorization") !== undefined)).toBe(false);
   });
 
+  it("sends X-CSRF-Token on GET /v1/api-keys too (spec §6.1, §6.4), but not on other reads", async () => {
+    const calls: Call[] = [];
+    const api = createApiClient(
+      fakeFetch([() => json(200, {}), () => json(200, {}), () => json(200, {})], calls),
+      cookie,
+    );
+    await api.request("GET", "/v1/api-keys?limit=100");
+    await api.request("GET", "/v1/api-keys/abc");
+    await api.request("GET", "/v1/session");
+    expect(calls.map((c) => header(c, "X-CSRF-Token"))).toEqual(["csrf/value", undefined, undefined]);
+  });
+
   it("turns a problem into ApiProblem with its code", async () => {
     const api = createApiClient(
       fakeFetch([() => json(429, { code: "rate_limited", title: "Too many" })], []),
