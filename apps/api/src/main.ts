@@ -4,6 +4,7 @@ import { RuntimeEnvError } from "@levyrail/contracts";
 import {
   type Db,
   KILL_SWITCH_WAIT_MS,
+  connectorKeyFromEnv,
   createPinnedPool,
   sealSlackInstallationSecret,
 } from "@levyrail/db";
@@ -29,7 +30,7 @@ import {
   boundedConnectFetch,
   connectClientsFromEnv,
 } from "./routes/connect-providers.js";
-import { slackClientFromEnv } from "./routes/slack-install-provider.js";
+import { slackClientFromEnv, slackInstallOffNotice } from "./routes/slack-install-provider.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
 import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
@@ -284,6 +285,14 @@ export async function main(
   const connectClients = connectClientsFromEnv(env);
   // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
   const slackClient = slackClientFromEnv(env);
+  // The pair set but the install routes absent (no sign-in, or in app.ts no connector key): one
+  // fixed line, so a deploy does not find them silently missing. Never a value.
+  const slackOff = slackInstallOffNotice({
+    client: slackClient,
+    signIn: auth.signIn !== null,
+    connectorKey: slackClient !== null && auth.signIn !== null && connectorKeyFromEnv(env) !== null,
+  });
+  if (slackOff !== null) console.error(slackOff);
   const pool = createPool(config);
   const signIn = auth.signIn;
   const authPool = signIn === null ? null : createAuthPool(config, signIn);

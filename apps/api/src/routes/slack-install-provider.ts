@@ -41,6 +41,22 @@ export function slackClientFromEnv(
   return { clientId: id as string, clientSecret: secret as string };
 }
 
+/**
+ * Why the install routes are absent although the Slack pair is set, as one fixed line for the
+ * start-up log (the routes need sign-in settings and, in app.ts, the connector key); null when the
+ * pair is not set or nothing is missing. Never a value of a variable.
+ */
+export function slackInstallOffNotice(input: {
+  readonly client: SlackClient | null;
+  readonly signIn: boolean;
+  readonly connectorKey: boolean;
+}): string | null {
+  if (input.client === null) return null;
+  if (!input.signIn) return "slack install off: sign-in is off";
+  if (!input.connectorKey) return "slack install off: no connector key";
+  return null;
+}
+
 /** Slack's consent page: the bot scopes only, no `user_scope`. */
 export function slackAuthorizeUrl(input: {
   readonly clientId: string;
