@@ -337,7 +337,11 @@ describe("landing pages: what the page may and may not say", () => {
   it("does not say who wrote the code, and names no competitor", () => {
     for (const page of pages) {
       const t = text(read(page));
-      expect(t, page).not.toMatch(/\b(Claude|Codex|ChatGPT|Copilot|AI-written|written by AI)\b/i);
+      // /about names the tester's provider, as the founder approved (#278 7554223211)
+      const named = page === "about.html" ? t.replace(/OpenAI Codex/g, "") : t;
+      expect(named, page).not.toMatch(
+        /\b(Claude|Codex|ChatGPT|Copilot|AI-written|written by AI)\b/i,
+      );
       expect(t, page).not.toMatch(/\b(LangSmith|Langfuse|Helicone|HumanLayer|Datadog|Arize)\b/i);
     }
   });
@@ -440,7 +444,13 @@ describe("landing pages: what the page may and may not say", () => {
     expect(t).not.toMatch(/encrypt/i);
     expect(t).not.toMatch(/backup/i);
     for (const page of pages.filter((p) => !["security.html", "faq.html"].includes(p)))
-      expect(text(read(page)), page).not.toMatch(/Frankfurt|Author-only|keyed hash/);
+      expect(
+        // /about names the hosting region, as the founder approved (#278 7554223211)
+        page === "about.html"
+          ? text(read(page)).replace("run on Render in Frankfurt.", "")
+          : text(read(page)),
+        page,
+      ).not.toMatch(/Frankfurt|Author-only|keyed hash/);
   });
 
   it("About and FAQ carry the founder's text (#278 7516092610), with only the confirmed facts", () => {

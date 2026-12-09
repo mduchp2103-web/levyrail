@@ -50,12 +50,12 @@
             "@id": "https://levyrail.com/about#founder",
             "name": "Duc Do",
             "alternateName": "Đỗ Minh Đức",
+            "jobTitle": "Founder",
+            "description": "Duc Do (Đỗ Minh Đức) is a Warsaw-based founder building infrastructure for AI agents.",
             "worksFor": { "@id": "https://levyrail.com/#org" },
-            "address": {
-              "@type": "PostalAddress",
-              "addressLocality": "Warsaw",
-              "addressCountry": "PL"
-            }
+            "affiliation": { "@type": "CollegeOrUniversity", "name": "University of Warsaw" },
+            "nationality": { "@type": "Country", "name": "Vietnam" },
+            "homeLocation": { "@type": "Place", "name": "Warsaw, Poland" }
           }
         ]
       }
@@ -80,12 +80,66 @@
         </p>
         <h2 id="who">Who built Levyrail?</h2>
         <p>Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland.</p>
+        <p id="founder">
+          Duc Do (Đỗ Minh Đức) is a Warsaw-based founder building infrastructure for AI agents. He
+          founded Levyrail, a control layer that requires approval before AI agents act and
+          independently verifies what they actually did, and EuroVN (eurovn.com), an AI-run economic
+          news and data service for Vietnamese people in the EU. He runs Levyrail as an AI-native
+          engineering operation: six to seven coding agents from Anthropic and OpenAI working in
+          parallel under separation of duties, independent review, adversarial testing and
+          database-level tenant isolation. Born in Vietnam, he came to Poland as a student,
+          supported himself through work, and is now studying at the University of Warsaw.
+        </p>
         <h2 id="how-built">How was it built?</h2>
         <p>
           Levyrail is built by a solo founder running a team of AI coding agents under the same
           rules Levyrail enforces: every change is proposed, reviewed by a separate reviewer before
           it merges, tested by an independent tester, and the whole system is audited before
           release. Every design decision is recorded as an architecture decision record.
+        </p>
+        <h2 id="how-levyrail-is-built">How Levyrail is built</h2>
+        <p>
+          <strong>One founder, a parallel team of AI agents.</strong> Levyrail is built by a single
+          founder directing six to seven AI coding agents that work at the same time, each with a
+          fixed role and a fixed part of the codebase: database and core logic, platform and
+          infrastructure, connectors and protocol integrations, the web dashboard, content, a
+          dedicated reviewer, and an independent tester.
+        </p>
+        <p>
+          <strong>Separation of duties across models.</strong> Roles are assigned deliberately
+          across models and providers. Core database work runs on the most capable model, reviews
+          come from a separate reviewer agent, and adversarial tests are written by an agent from a
+          different provider (OpenAI Codex), so that the author, the reviewer and the tester do not
+          share the same blind spots. No agent merges its own core change without the reviewer's
+          sign-off at the exact commit.
+        </p>
+        <p>
+          <strong>Engineering rules, enforced on every change.</strong> Every merge requires the
+          full CI suite (GitHub Actions, PostgreSQL 17) to pass on the exact commit being merged.
+          Schema migrations, security headers and build configuration are owned by named agents and
+          blocked for everyone else. Tenant isolation is enforced with PostgreSQL row-level security
+          and checked by adversarial tests that actively try to read and write across tenants. Load
+          is tested with k6. Every design decision is recorded as an architecture decision record.
+        </p>
+        <p>
+          <strong>Production stack.</strong> The API, workers, MCP server and database run on Render
+          in Frankfurt. The public site runs on Cloudflare Pages, with Cloudflare Turnstile against
+          bots. Transactional email goes through Resend. Approvals are given in the dashboard, and
+          agents connect over MCP or the SDKs. More approval channels, Google and GitHub sign-in,
+          and SDK packages on npm and PyPI are not live yet.
+          <!-- #278 7554222732: replace the last sentence with the approved wording, one channel at a time, once each runs on production -->
+        </p>
+        <p>
+          <strong>Coordination in the open.</strong> The agents coordinate through GitHub: they
+          claim tasks, publish interface contracts before writing code, and report every merge.
+          <!-- #278 7554222732: at freeze week add "In its first [W] weeks the project merged more than [N] pull requests." with the real GitHub numbers, rounded down -->
+          Before launch, the whole system goes through a dedicated security audit.
+        </p>
+        <p>
+          <strong>Why it exists.</strong> Levyrail grew out of running EuroVN, where AI agents
+          collect, score and rewrite economic news every day for Vietnamese readers across Europe.
+          Running agents on live systems made the gap obvious: someone has to approve what an agent
+          does before it acts, and check what it actually did after.
         </p>
         <h2 id="hard">Is it hard to build something like this?</h2>
         <p>
