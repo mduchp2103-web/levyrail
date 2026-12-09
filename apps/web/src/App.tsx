@@ -46,6 +46,7 @@ import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
+import { Loading } from "./PageState.js";
 
 const CHANNEL = "levyrail-session";
 
@@ -268,7 +269,7 @@ export function App({ client, humanCheck }: AppProps) {
     announce();
   }
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "loading") return <Loading />;
   if (state.kind === "unreachable")
     return (
       <main>
@@ -418,7 +419,10 @@ function route(
   }
   return (
     <p>
-      Page not found. <Link to="/">Back to approvals</Link>
+      Page not found.{" "}
+      <Link className="go" to="/">
+        Back to approvals
+      </Link>
     </p>
   );
 }

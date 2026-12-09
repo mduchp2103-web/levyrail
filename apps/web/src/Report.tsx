@@ -5,6 +5,7 @@ import type { BrandingApi } from "./branding.js";
 import { formatMicros } from "./money.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const REPORT_PATH = "/report";
 /** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */
@@ -118,23 +119,20 @@ export function Report({
           ))}
         </select>
       </label>
-      {state.kind === "loading" && <p role="status">Loading the report…</p>}
+      {state.kind === "loading" && <Loading>Loading the report…</Loading>}
       {state.kind === "bad-month" && <p role="alert">This month cannot be shown.</p>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not load the report.{" "}
-          <button type="button" onClick={() => void read(month)}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void read(month)}>Could not load the report.</LoadFailed>
       )}
       {state.kind === "ready" && (
         <ReportBody report={state.report} current={state.report.month === months[0]} />
       )}
       {branding !== undefined && (
         <p>
-          <Link to={CLIENT_REPORT_PATH}>Client version</Link>: this month under your name, to print
-          or save as a PDF.
+          <Link className="go" to={CLIENT_REPORT_PATH}>
+            Client version
+          </Link>
+          : this month under your name, to print or save as a PDF.
         </p>
       )}
       {branding !== undefined && <BrandingSettings api={branding} />}
@@ -290,7 +288,9 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
                 <tr key={r.action_id}>
                   <td>{r.created_at}</td>
                   <td>
-                    <Link to={`/actions/${encodeURIComponent(r.action_id)}`}>{r.type}</Link>
+                    <Link className="go" to={`/actions/${encodeURIComponent(r.action_id)}`}>
+                      {r.type}
+                    </Link>
                   </td>
                   <td>{r.target ?? "none"}</td>
                   <td>{r.agent_name}</td>

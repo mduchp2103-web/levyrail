@@ -11,6 +11,7 @@ import {
   type SwitchState,
   type Usage,
 } from "./planned-account.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 type Loaded<T> =
@@ -43,7 +44,8 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
       },
     );
   }, [api]);
-  useEffect(() => {
+  const readUsage = useCallback(() => {
+    setUsage({ kind: "loading" });
     api.getUsage().then(
       (value) => {
         setUsage({ kind: "ready", value });
@@ -52,6 +54,9 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
         setUsage({ kind: "failed" });
       },
     );
+  }, [api]);
+  const readKeys = useCallback(() => {
+    setKeys({ kind: "loading" });
     listAllApiKeys(api).then(
       (value) => {
         setKeys({ kind: "ready", value });
@@ -60,8 +65,12 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
         setKeys({ kind: "failed" });
       },
     );
+  }, [api]);
+  useEffect(() => {
+    readUsage();
+    readKeys();
     void readSwitch();
-  }, [api, readSwitch]);
+  }, [readUsage, readKeys, readSwitch]);
 
   async function change(e: SyntheticEvent, request: KillSwitchRequest) {
     e.preventDefault();
@@ -106,8 +115,10 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
       <h1>Usage and kill switch</h1>
       <section aria-label="Usage">
         <h2>Actions today</h2>
-        {usage.kind === "loading" && <p role="status">Loading…</p>}
-        {usage.kind === "failed" && <p role="alert">Could not load the usage.</p>}
+        {usage.kind === "loading" && <Loading />}
+        {usage.kind === "failed" && (
+          <LoadFailed onRetry={readUsage}>Could not load the usage.</LoadFailed>
+        )}
         {usage.kind === "ready" && actions !== null && (
           <>
             <p>
@@ -124,14 +135,11 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
       </section>
       <section aria-label="Kill switch">
         <h2>Kill switch</h2>
-        {status.kind === "loading" && <p role="status">Reading the switch…</p>}
+        {status.kind === "loading" && <Loading>Reading the switch…</Loading>}
         {status.kind === "failed" && (
-          <p role="alert">
-            Could not read the switch, so its state is unknown.{" "}
-            <button type="button" onClick={() => void readSwitch()}>
-              Try again
-            </button>
-          </p>
+          <LoadFailed onRetry={() => void readSwitch()}>
+            Could not read the switch, so its state is unknown.
+          </LoadFailed>
         )}
         {message !== null && <p role="alert">{message}</p>}
         {status.kind === "ready" && org !== null && (
@@ -187,9 +195,11 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
               A key's own switch refuses new proposals and execution tokens of that key only; the
               other keys of the workspace go on.
             </p>
-            {keys.kind === "loading" && <p role="status">Loading the keys…</p>}
+            {keys.kind === "loading" && <Loading>Loading the keys…</Loading>}
             {keys.kind === "failed" && (
-              <p role="alert">Could not list the keys, so no key can be switched from here.</p>
+              <LoadFailed onRetry={readKeys}>
+                Could not list the keys, so no key can be switched from here.
+              </LoadFailed>
             )}
             {keys.kind === "ready" && chosen === undefined && <p>No key to switch.</p>}
             {chosen !== undefined && (

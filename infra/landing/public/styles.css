@@ -60,6 +60,11 @@ a:hover {
   outline-offset: 3px;
   border-radius: 4px;
 }
+/* Rust on near-black is about 2:1; the ring on a dark ground is the light accent (3:1 or more). */
+.dark :focus-visible,
+footer :focus-visible {
+  outline-color: var(--dark-accent);
+}
 .wrap {
   max-width: 1160px;
   margin: 0 auto;
@@ -84,6 +89,8 @@ a:hover {
 code {
   font-family: var(--mono);
   font-size: 0.92em;
+  /* A long call in running text wraps instead of widening a phone's page. */
+  overflow-wrap: break-word;
 }
 
 /* Header */
@@ -103,6 +110,7 @@ code {
 .brand {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
   gap: 10px;
   font-weight: 650;
   font-size: 19px;
@@ -447,6 +455,16 @@ table {
   min-width: 720px;
   font-size: 15px;
 }
+/* A table of three short columns fits a phone; it wraps instead of scrolling. */
+.table-wrap.narrow table {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .table-wrap.narrow th,
+  .table-wrap.narrow td {
+    padding: 12px 10px;
+  }
+}
 caption {
   text-align: left;
   padding: 18px 20px 0;
@@ -533,18 +551,24 @@ td.us {
 /* FAQ */
 .faq details {
   border-bottom: 1px solid var(--line);
-  padding: 20px 0;
+  padding: 12px 0;
 }
+/* The question is the tap target: 44px tall, same spacing as before. */
 .faq summary {
   cursor: pointer;
   font-weight: 650;
   font-size: 18px;
-  min-height: 28px;
+  min-height: 44px;
+  padding: 8px 0;
 }
 .faq details p {
   color: var(--muted);
-  margin: 12px 0 0;
+  margin: 4px 0 8px;
   max-width: 760px;
+}
+.faq details + p > a {
+  display: inline-block;
+  padding: 10px 0;
 }
 
 /* CTA band */
@@ -583,12 +607,13 @@ footer ul {
   padding: 0;
   margin: 0;
   display: grid;
-  gap: 4px;
+  gap: 0;
 }
+/* 44px tap targets: 15px x 1.6 line + 2 x 10px. */
 footer a {
   color: var(--dark-ink);
   display: inline-block;
-  padding: 6px 0;
+  padding: 10px 0;
 }
 footer a:hover {
   color: var(--dark-accent);
@@ -672,8 +697,8 @@ footer h2 {
   align-items: start;
 }
 .check input {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   margin: 2px 0 0;
   accent-color: var(--ink);
 }
@@ -794,6 +819,7 @@ footer h2 {
 }
 .docs-nav a {
   display: block;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: 8px;
   text-decoration: none;
@@ -810,6 +836,18 @@ footer h2 {
 }
 .docs h1 {
   font-size: clamp(34px, 4.4vw, 48px);
+}
+/* A code block that scrolls sideways is a focusable region, so a keyboard can scroll it. */
+.code {
+  overflow-x: auto;
+  border-radius: 14px;
+  margin: 14px 0;
+}
+.code pre {
+  margin: 0;
+  overflow-x: visible;
+  width: max-content;
+  min-width: 100%;
 }
 pre {
   background: var(--dark);
@@ -836,5 +874,20 @@ pre code {
   }
   .docs-nav {
     position: static;
+  }
+}
+
+/* "Read more" link lists: each link is a 44px tap target. */
+#more + ul a {
+  display: inline-block;
+  padding: 10px 0;
+}
+#more + ul li {
+  margin: 0;
+}
+/* A two-column table in a text page fits the column on a wide screen instead of scrolling 10px. */
+@media (min-width: 761px) {
+  .page .table-wrap table {
+    min-width: 0;
   }
 }

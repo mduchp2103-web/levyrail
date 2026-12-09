@@ -30,6 +30,8 @@ body {
   color: var(--ink);
   font: 400 16px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
+  /* An id or a hash in running text breaks rather than widening the page on a phone. */
+  overflow-wrap: break-word;
 }
 a {
   color: inherit;
@@ -37,6 +39,18 @@ a {
 }
 a:hover {
   color: var(--accent);
+}
+/* A link that stands on its own (way back, way on, a row's name) and the toggle of a <details>:
+   a 44px touch target, like the buttons. A link inside a sentence keeps the line's height. */
+a.go {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+summary {
+  min-height: 44px;
+  padding-block: 10px; /* stays a list item, so the disclosure triangle stays */
+  cursor: pointer;
 }
 :focus-visible {
   outline: 3px solid var(--accent);
@@ -243,7 +257,10 @@ tbody tr:last-child > * {
 }
 dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label
+     column takes at most 40%: an agent names the fields of its content, and a long name must not
+     squeeze the value being approved to nothing. */
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: 6px 20px;
 }
 dl > div {
@@ -251,9 +268,11 @@ dl > div {
 }
 dt {
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* What the page says about the state of a request. */
@@ -299,7 +318,7 @@ dd {
     font-size: 24px;
   }
   dl {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
   dd {

@@ -7,8 +7,8 @@ Levyrail records what happened as one receipt. This page takes you through the w
 [`apps/api/openapi.json`](../../apps/api/openapi.json); where they differ, they win.
 
 > **Status.** Every route below is marked in the spec: `implemented` runs today, `planned` is
-> specified and ships with its ticket (accounts: LEV-006; generic actions: LEV-012/013). Until a
-> route ships, the call answers `404 not_found`. A route's status is the `x-levyrail-status` field of its
+> specified and ships with its ticket (a dashboard route stays `planned` until its dependency is
+> wired, api-spec §0). Until a route ships, the call answers `404 not_found`. A route's status is the `x-levyrail-status` field of its
 > OpenAPI operation. After the `api-v1-freeze` tag a route's shape only grows (additive changes),
 > so the calls on this page keep working.
 
@@ -151,6 +151,7 @@ All errors are `application/problem+json` with a stable `code`; see
 - Connecting a read-only key so receipts can be verified: [connectors](connectors.md).
 - Paying with x402 under a wallet limit ([x402](x402.md), planned) and VAT information on a receipt
   ([vat](vat.md), planned).
+- Approving or rejecting from Slack ([slack](slack.md), planned).
 - Policies (what is allowed without a person) and the kill switch: spec §4.5 and §4.6.
 - SDKs for TypeScript and Python, an MCP server and an n8n node follow the freeze; they wrap
   exactly the calls on this page, including its retry rule.

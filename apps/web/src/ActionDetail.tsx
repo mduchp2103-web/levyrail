@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   approverLabel,
@@ -14,6 +14,7 @@ import type { StatusAdditions } from "./planned.js";
 import { Link } from "./router.js";
 import { EMPTY_DRAFT, type Draft, ResolveUnknown } from "./ResolveUnknown.js";
 import type { Resolution, ResolutionApi } from "./resolution.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 type Api = Pick<LevyrailApi, "getAction" | "getActionReceipt" | "decideApproval"> &
   // Without it the page offers no cancel (a caller that cannot cancel does not get the button).
@@ -31,6 +32,7 @@ const CHANGED = new Set(["snapshot_mismatch", "not_pending", "action_expired"]);
 
 /** Proposal content is shown as text, never as markup (dashboard-screens.md). */
 function Content({ value }: { value: unknown }) {
+  const base = useId();
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return (
       <pre role="region" tabIndex={0} aria-label="Proposed content">
@@ -39,11 +41,11 @@ function Content({ value }: { value: unknown }) {
     );
   return (
     <dl>
-      {Object.entries(value).map(([name, v]) => (
+      {Object.entries(value).map(([name, v], i) => (
         <div key={name}>
-          <dt>{name}</dt>
+          <dt id={`${base}-${String(i)}`}>{name}</dt>
           <dd>
-            <pre role="region" tabIndex={0} aria-label={name}>
+            <pre role="region" tabIndex={0} aria-labelledby={`${base}-${String(i)}`}>
               {typeof v === "string" ? v : JSON.stringify(v, null, 2)}
             </pre>
           </dd>
@@ -170,28 +172,26 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     load();
   }
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "loading") return <Loading />;
   if (state.kind === "missing")
     return (
       <p role="alert">
         Not found. The action does not exist or is not visible to you.{" "}
-        <Link to="/">Back to approvals</Link>
+        <Link className="go" to="/">
+          Back to approvals
+        </Link>
       </p>
     );
   if (state.kind === "failed")
     return (
-      <p role="alert">
-        Could not load the action.{" "}
-        <button
-          type="button"
-          onClick={() => {
-            setNotice(null);
-            load();
-          }}
-        >
-          Try again
-        </button>
-      </p>
+      <LoadFailed
+        onRetry={() => {
+          setNotice(null);
+          load();
+        }}
+      >
+        Could not load the action.
+      </LoadFailed>
     );
 
   const { status, receipt } = state;
@@ -275,7 +275,9 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
       <h2>Proposed content</h2>
       <Content value={snapshot.content} />
       <p>
-        <Link to={`/actions/${encodeURIComponent(id)}/receipt`}>Receipt</Link>
+        <Link className="go" to={`/actions/${encodeURIComponent(id)}/receipt`}>
+          Receipt
+        </Link>
       </p>
       {!consistent && (
         <p role="alert">

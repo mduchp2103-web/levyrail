@@ -10,6 +10,7 @@ import {
   type WalletLimitList,
   type WalletsApi,
 } from "./wallets.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const WALLETS_PATH = "/wallets";
 
@@ -87,15 +88,10 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
         in to this dashboard, never by an agent or an API key. Payments are made by your own wallet:
         Levyrail holds no funds.
       </p>
-      {state.kind === "loading" && <p role="status">Loading…</p>}
+      {state.kind === "loading" && <Loading />}
       {state.kind === "unavailable" && <p>Wallet limits are not available on this server yet.</p>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not load the wallet limits.{" "}
-          <button type="button" onClick={() => void reload()}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void reload()}>Could not load the wallet limits.</LoadFailed>
       )}
       {state.kind === "ready" && <WalletTable list={state.list} />}
       {state.kind === "ready" &&

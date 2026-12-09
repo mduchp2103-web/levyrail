@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 const STATES = [
   "PENDING",
@@ -73,7 +74,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
 
   return (
     <section>
-      <h1>Approvals</h1>
+      <h1 id="approvals-title">Approvals</h1>
       <label>
         State
         <select
@@ -102,7 +103,7 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </select>
       </label>
-      <table tabIndex={0} aria-label="Approvals">
+      <table tabIndex={0} aria-labelledby="approvals-title">
         <thead>
           <tr>
             <th>Action</th>
@@ -118,7 +119,9 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           {shown.map((a) => (
             <tr key={a.action_id}>
               <td>
-                <Link to={`/actions/${encodeURIComponent(a.action_id)}`}>{a.type}</Link>
+                <Link className="go" to={`/actions/${encodeURIComponent(a.action_id)}`}>
+                  {a.type}
+                </Link>
               </td>
               <td>{a.site_id ?? "none"}</td>
               <td>{a.post_id ?? "none"}</td>
@@ -130,19 +133,15 @@ export function ActionQueue({ api }: { api: Pick<PlannedApi, "listActions"> }) {
           ))}
         </tbody>
       </table>
-      {load === "loading" && <p role="status">Loading…</p>}
+      {load === "loading" && <Loading />}
       {load === "failed" && (
-        <p role="alert">
-          Could not load the actions.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              fetchPage(state, items.length === 0 ? null : cursor);
-            }}
-          >
-            Try again
-          </button>
-        </p>
+        <LoadFailed
+          onRetry={() => {
+            fetchPage(state, items.length === 0 ? null : cursor);
+          }}
+        >
+          Could not load the actions.
+        </LoadFailed>
       )}
       {load === "ready" && shown.length === 0 && (
         <p>{cursor === null ? "No actions." : "No matching actions among those loaded so far."}</p>

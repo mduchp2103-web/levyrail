@@ -170,6 +170,9 @@ function failure(e: unknown, idempotencyKey: string | null): Record<string, unkn
       idempotency_key: e.idempotencyKey ?? idempotencyKey,
       ...(e.retryAfterSeconds === undefined ? {} : { retry_after_seconds: e.retryAfterSeconds }),
       ...(e.errors === undefined ? {} : { errors: e.errors }),
+      ...(e.scope === undefined ? {} : { scope: e.scope }),
+      ...(e.limit === undefined ? {} : { limit: e.limit }),
+      ...(e.held === undefined ? {} : { held: e.held }),
     };
   if (e instanceof LevyrailNetworkError)
     return {

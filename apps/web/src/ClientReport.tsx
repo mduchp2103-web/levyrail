@@ -11,6 +11,7 @@ import type { BrandingApi, ReportBranding } from "./branding.js";
 import type { MonthlyReport, ReportApi } from "./report.js";
 import { CLIENT_REPORT_PATH, COUNTS, lastMonths, money, REPORT_PATH, rowCost } from "./Report.js";
 import { Link } from "./router.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 export { CLIENT_REPORT_PATH };
 
@@ -118,15 +119,19 @@ export function ClientReport({
 
   const back = (
     <p className="screen-only">
-      <Link to={REPORT_PATH}>Back to the report</Link>
+      <Link className="go" to={REPORT_PATH}>
+        Back to the report
+      </Link>
     </p>
   );
   // The month and the print hint only once there is a page under the agency's name to print.
   const controls = (
     <div className="screen-only">
       <p>
-        <Link to={REPORT_PATH}>Back to the report</Link> · Print this page, or save it as a PDF from
-        the browser&apos;s print dialog.
+        <Link className="go" to={REPORT_PATH}>
+          Back to the report
+        </Link>{" "}
+        · Print this page, or save it as a PDF from the browser&apos;s print dialog.
       </p>
       <label>
         Month (UTC){" "}
@@ -168,25 +173,21 @@ export function ClientReport({
     return (
       <section>
         {named ? controls : back}
-        <p role="alert">
-          Could not load the client version.{" "}
-          <button
-            type="button"
-            onClick={() => {
-              if (brand.kind === "failed") readBrand();
-              if (report.kind !== "ready") readReport(month);
-            }}
-          >
-            Try again
-          </button>
-        </p>
+        <LoadFailed
+          onRetry={() => {
+            if (brand.kind === "failed") readBrand();
+            if (report.kind !== "ready") readReport(month);
+          }}
+        >
+          Could not load the client version.
+        </LoadFailed>
       </section>
     );
   if (brand.kind !== "ready" || brand.value === null || report.kind !== "ready")
     return (
       <section>
         {named ? controls : back}
-        <p role="status">Loading the client version…</p>
+        <Loading>Loading the client version…</Loading>
       </section>
     );
 
