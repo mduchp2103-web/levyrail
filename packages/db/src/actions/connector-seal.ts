@@ -52,23 +52,45 @@ const aad = (b: ConnectorSealBinding): Buffer =>
     "utf8",
   );
 
+/** AES-256-GCM over `secret` with `data` as the additional authenticated data. */
+function seal(key: ConnectorKey, data: Buffer, secret: string): SealedSecret {
+  const plain = Buffer.from(secret, "utf8");
+  if (plain.length < 1 || plain.length > CONNECTOR_SECRET_MAX_BYTES)
+    throw new ConnectorKeyError("a connector secret is 1 to 4096 bytes");
+  const nonce = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key.key, nonce);
+  c.setAAD(data);
+  return {
+    keyId: key.id,
+    nonce,
+    ciphertext: Buffer.concat([c.update(plain), c.final(), c.getAuthTag()]),
+  };
+}
+
+/** The plain text, or null: another key id, other authenticated data, or changed bytes. */
+function open(key: ConnectorKey, data: Buffer, sealed: SealedSecret): string | null {
+  if (sealed.keyId !== key.id || sealed.nonce.length !== 12 || sealed.ciphertext.length < 17)
+    return null;
+  try {
+    const body = Buffer.from(sealed.ciphertext);
+    const d = createDecipheriv("aes-256-gcm", key.key, Buffer.from(sealed.nonce));
+    d.setAAD(data);
+    d.setAuthTag(body.subarray(body.length - 16));
+    return Buffer.concat([d.update(body.subarray(0, body.length - 16)), d.final()]).toString(
+      "utf8",
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** Seals `secret` for exactly this account. The plain text is not kept anywhere. */
 export function sealConnectorSecret(
   key: ConnectorKey,
   binding: ConnectorSealBinding,
   secret: string,
 ): SealedSecret {
-  const plain = Buffer.from(secret, "utf8");
-  if (plain.length < 1 || plain.length > CONNECTOR_SECRET_MAX_BYTES)
-    throw new ConnectorKeyError("a connector secret is 1 to 4096 bytes");
-  const nonce = randomBytes(12);
-  const c = createCipheriv("aes-256-gcm", key.key, nonce);
-  c.setAAD(aad(binding));
-  return {
-    keyId: key.id,
-    nonce,
-    ciphertext: Buffer.concat([c.update(plain), c.final(), c.getAuthTag()]),
-  };
+  return seal(key, aad(binding), secret);
 }
 
 /**
@@ -81,17 +103,37 @@ export function openConnectorSecret(
   binding: ConnectorSealBinding,
   sealed: SealedSecret,
 ): string | null {
-  if (sealed.keyId !== key.id || sealed.nonce.length !== 12 || sealed.ciphertext.length < 17)
-    return null;
-  try {
-    const body = Buffer.from(sealed.ciphertext);
-    const d = createDecipheriv("aes-256-gcm", key.key, Buffer.from(sealed.nonce));
-    d.setAAD(aad(binding));
-    d.setAuthTag(body.subarray(body.length - 16));
-    return Buffer.concat([d.update(body.subarray(0, body.length - 16)), d.final()]).toString(
-      "utf8",
-    );
-  } catch {
-    return null;
-  }
+  return open(key, aad(binding), sealed);
+}
+
+/** Whose bot token this is (F2 §6, api-spec §4.15): the org, the installation row and the workspace. */
+export interface SlackInstallationSealBinding {
+  readonly orgId: string;
+  readonly installationId: string;
+  readonly teamId: string;
+}
+
+const slackAad = (b: SlackInstallationSealBinding): Buffer =>
+  Buffer.from(`slack-installation:${b.orgId}:${b.installationId}:${b.teamId}`, "utf8");
+
+/**
+ * Seals the bot token of a Slack installation for exactly this org, installation and workspace,
+ * with the same key as the connector secrets. A token moved to another row does not open, and a
+ * connector secret never opens as a Slack token (nor the reverse): the bound data differ.
+ */
+export function sealSlackInstallationSecret(
+  key: ConnectorKey,
+  binding: SlackInstallationSealBinding,
+  token: string,
+): SealedSecret {
+  return seal(key, slackAad(binding), token);
+}
+
+/** The bot token, or null when it cannot be opened with this key for this installation. */
+export function openSlackInstallationSecret(
+  key: ConnectorKey,
+  binding: SlackInstallationSealBinding,
+  sealed: SealedSecret,
+): string | null {
+  return open(key, slackAad(binding), sealed);
 }
