@@ -7,6 +7,7 @@
  */
 import { ApiProblem } from "./api.js";
 import { AGENT_NAME } from "./planned-account.js";
+import type { AnomalyAlert, AnomalyApi, AnomalySettings, SetAnomalySettings } from "./anomaly.js";
 import type { AccountApi, ApiKey, KillSwitchRecord, KillSwitchStatus } from "./planned-account.js";
 
 export interface FakeAccount {
@@ -15,8 +16,10 @@ export interface FakeAccount {
   readonly keys: ApiKey[];
   readonly dailyLimit: number;
   readonly usedToday: number;
+  /** Anomaly alerts of the org, newest first (LEV-019); none when absent. */
+  readonly alerts?: readonly AnomalyAlert[];
 }
-export interface FakeAccountApi extends AccountApi {
+export interface FakeAccountApi extends AccountApi, AnomalyApi {
   signInAs(orgId: string | null): void;
   /** The operator's switch; tenants only ever see its state. */
   setGlobalSwitch(state: "on" | "off"): void;
@@ -47,6 +50,27 @@ export function createFakeAccountApi(
   let globalState: "on" | "off" = "off";
   let current: FakeAccount | null = null;
   let serial = 0;
+  /** Saved anomaly settings per org; an org without one has the defaults (F4 spec D1, D2). */
+  const anomaly = new Map<string, { body: SetAnomalySettings; at: string }>();
+  const settingsOf = (orgId: string): AnomalySettings => {
+    const row = anomaly.get(orgId);
+    if (row === undefined)
+      return {
+        spend_rate: { enabled: true, threshold: 50, auto_switch: "off", source: "default" },
+        failure_burst: { enabled: true, threshold: 5, auto_switch: "on", source: "default" },
+        overage: { enabled: true, source: "default" },
+        updated_at: null,
+      };
+    const { body, at } = row;
+    return {
+      spend_rate: { ...body.spend_rate, source: "set" },
+      failure_burst: { ...body.failure_burst, source: "set" },
+      overage: { ...body.overage, source: "set" },
+      updated_at: at,
+    };
+  };
+  const whole = (n: unknown, max: number) =>
+    typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= max;
   const account = (): FakeAccount => {
     if (current === null) throw problem(401, "unauthorized");
     return current;
@@ -141,6 +165,20 @@ export function createFakeAccountApi(
           }),
           global: { state: globalState },
         };
+      }),
+    listAnomalyAlerts: () =>
+      later(() => {
+        const all = account().alerts ?? [];
+        return { data: structuredClone(all.slice(0, 100)), more: all.length > 100 };
+      }),
+    getAnomalySettings: () => later(() => settingsOf(account().orgId)),
+    setAnomalySettings: (body) =>
+      later(() => {
+        const a = account();
+        if (!whole(body.spend_rate.threshold, 100) || !whole(body.failure_burst.threshold, 1000))
+          throw problem(400, "validation_failed");
+        anomaly.set(a.orgId, { body: structuredClone(body), at: now().toISOString() });
+        return settingsOf(a.orgId);
       }),
     setKillSwitch: (body) =>
       later(() => {
