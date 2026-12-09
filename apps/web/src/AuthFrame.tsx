@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 /**
  * The frame of every page a signed-out person sees (sign-in, the sign-in link, loading, a locked
@@ -38,6 +38,8 @@ export function AuthFrame({
 
 /** The landing's mark (infra/landing/public/logo.svg), drawn inline: no request, no CSP change. */
 export function Logo({ size = 32 }: { size?: number }) {
+  // One id per drawing: two logos on a page must not share the clip path's id.
+  const clip = useId();
   return (
     <svg
       className="logo"
@@ -48,12 +50,12 @@ export function Logo({ size = 32 }: { size?: number }) {
       focusable="false"
     >
       <defs>
-        <clipPath id="levyrail-logo-clip">
+        <clipPath id={clip}>
           <circle cx="60" cy="60" r="52" />
         </clipPath>
       </defs>
       <circle cx="60" cy="60" r="52" fill="#111" />
-      <g clipPath="url(#levyrail-logo-clip)" stroke="#fff" strokeLinecap="round" fill="none">
+      <g clipPath={`url(#${clip})`} stroke="#fff" strokeLinecap="round" fill="none">
         <path
           d="M44.3 120.8A108.2 108.2 0 0 1 120.8 44.3M22.2 114.9A131 131 0 0 1 114.9 22.2"
           strokeWidth="5"

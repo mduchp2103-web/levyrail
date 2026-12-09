@@ -416,6 +416,7 @@ label > select {
 /* Signed-out pages (AuthFrame): the landing's mark, one centred card, the way back below. */
 .auth {
   min-height: 100vh;
+  min-height: 100dvh; /* the phone's browser bars are not page */
   display: flex;
   flex-direction: column;
   align-items: center;
