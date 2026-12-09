@@ -224,6 +224,12 @@ export const PROBLEMS = {
     title: "The user already has three open e-mail checks",
     retryable: false,
   },
+  // F2 §6 (spec §4.15): the org already has a live Slack installation; revoke it first.
+  slack_already_installed: {
+    status: 409,
+    title: "The org already has a live Slack installation",
+    retryable: false,
+  },
   // x402 wallet limits (ADR-009 §2.7): refused at propose with the status of `budget_exceeded`;
   // nothing is written and no other wallet's or tenant's figure is shown.
   wallet_not_registered: {

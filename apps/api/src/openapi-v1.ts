@@ -203,6 +203,8 @@ const RESPONSES = {
   ChatLink: api.ChatLink,
   ChatIdentity: api.ChatIdentity,
   ChatIdentityList: api.ChatIdentityList,
+  SlackInstallStartResponse: api.SlackInstallStartResponse,
+  SlackInstallationRead: api.SlackInstallationRead,
   NotificationSettings: api.NotificationSettings,
   EmailCheckAccepted: api.EmailCheckAccepted,
   EmailCheckResult: api.EmailCheckResult,
@@ -641,6 +643,9 @@ const clientRoute403 = (locked: string) =>
   `csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked (${locked})`;
 const CLIENT_ROUTE_429 =
   "rate_limited (per session and per IP; the add and the switch also share one bucket of 30 per person per hour)";
+/** The Slack installation routes of the session (spec §4.15; F2 §6): who is refused. */
+const SLACK_INSTALL_403 =
+  "csrf_failed, wrong_principal_kind (an agent key), session_required (a person's key) or account_locked";
 const DEFS: readonly Def[] = [
   // The routes that run today answer the public v1 shapes (`ActionStatusV1`, `ActionReceiptV1`),
   // for a managed and a delegated action alike (LEV-014, issue #351).
@@ -1347,6 +1352,67 @@ const DEFS: readonly Def[] = [
     audience: "dashboard",
     params: [CHAT_IDENTITY_ID],
     ok: [["200", "The identity, revoked", "ChatIdentity"]],
+  },
+  // F2 §6: the org installs Levyrail's Slack app once, per workspace (spec §4.15). The start and
+  // the callback are the connect button's pair (§6.6b); the routes exist only when Slack is wired.
+  {
+    method: "post",
+    path: "/v1/chat/slack/install",
+    id: "startSlackInstall",
+    status: "planned",
+    summary:
+      "Start installing Slack: stores the flow for this session's org and user and answers Slack's consent page (spec §4.15; F2 §6)",
+    credential: "session",
+    audience: "dashboard",
+    forbiddenCodes: SLACK_INSTALL_403,
+    ok: [["200", "The address to open", "SlackInstallStartResponse"]],
+    errors: {
+      "409": "slack_already_installed (the org already has a live installation: revoke it first)",
+    },
+  },
+  {
+    method: "get",
+    path: "/v1/chat/slack/install/callback",
+    id: "completeSlackInstall",
+    status: "planned",
+    summary:
+      "Where Slack sends the browser back; identified by the flow and its binding cookie, never by a cookie of the session; every case is a 303 to the notification settings (spec §4.15; F2 §6)",
+    credential: "none",
+    audience: "dashboard",
+    query: "OAuthCallbackQuery",
+    ok: [
+      [
+        "303",
+        "To `/settings/notifications?slack=installed` or `/settings/notifications?error=<code>`, `<code>` one of `oauth_failed`, `provider_unavailable`, `slack_already_installed`, `slack_team_taken` or `account_locked`",
+        undefined,
+        LOCATION("The web's notification settings page."),
+      ],
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/chat/slack/installation",
+    id: "getSlackInstallation",
+    status: "planned",
+    summary: "The org's live Slack installation, or null (spec §4.15; F2 §6)",
+    credential: "session",
+    audience: "dashboard",
+    // it names a workspace, so a read asks for the token too (spec §4.15)
+    csrfOnRead: true,
+    forbiddenCodes: SLACK_INSTALL_403,
+    ok: [["200", "The installation, or null", "SlackInstallationRead"]],
+  },
+  {
+    method: "delete",
+    path: "/v1/chat/slack/installation",
+    id: "revokeSlackInstallation",
+    status: "planned",
+    summary:
+      "Revoke the org's live Slack installation, its sealed token and the org's Slack identities of that workspace; a second call answers the same (spec §4.15; F2 §6)",
+    credential: "session",
+    audience: "dashboard",
+    forbiddenCodes: SLACK_INSTALL_403,
+    ok: [["200", "Revoked: the installation is null", "SlackInstallationRead"]],
   },
   {
     method: "get",

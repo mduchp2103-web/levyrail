@@ -73,8 +73,9 @@ export class StaleResponse extends Error {
 const CSRF_COOKIE = "__Host-levyrail_csrf";
 const READS = new Set(["GET", "HEAD"]);
 // Reads the API guards with the CSRF token as well: the key list (spec §6.1, §6.4) and the routes
-// behind `signedInGate` (apps/api/src/routes/signed-in.ts: "CSRF is asked of every method").
-const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|connectors\/accounts)(?:[?#]|$)/;
+// behind `signedInGate` (apps/api/src/routes/signed-in.ts: "CSRF is asked of every method"), and
+// the client list, which names tenants (ADR-005 §12 item 8).
+const CSRF_READ = /^(?:.*\/)?v1\/(?:api-keys|report|connectors\/accounts|clients)(?:[?#]|$)/;
 
 export function readCsrfCookie(cookie: string): string | null {
   for (const part of cookie.split(";")) {
