@@ -34,7 +34,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **The key travels in `Authorization: Bearer <agent key>`** and nowhere else (not a query string,
   not a body field). The entry **forwards** it to `LEVYRAIL_API_URL`: it never verifies, stores or
   logs the key, and the API decides whether it is valid, its tenant and its scopes. A request with no
-  such header, or one that is not `Bearer lr_…` (at most 256 characters), is `401` without a call
+  such header, or one that is not `Bearer lr_…` (the key at most 255 characters), is `401` without a call
   (there is nothing to forward); a key the API refuses reaches the agent as the
   API's own error in the tool result, unchanged.
 - **No state between requests.** Every request builds its own SDK client and its own server from its
@@ -47,7 +47,7 @@ transport, **stateless**: a `POST` carries one JSON-RPC message and the answer i
 - **Configuration, from the environment only:** `LEVYRAIL_API_URL` (as for stdio), `PORT` (default
   3000), `LEVYRAIL_MCP_ALLOWED_ORIGINS` (default empty). **No key is configured here**: this entry
   holds none.
-- **The tools are the same three and there is no approval tool.** Errors and results never contain
+- **The tools are the same four and there is no approval tool.** Errors and results never contain
   the key (the redaction of the tools applies, and a transport error names no value).
 - **Rate limits of this entry** (below): by the key first, by the client's address second. The API's
   own limits and quotas still apply to the key on top of these.

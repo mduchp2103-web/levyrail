@@ -1,3 +1,82 @@
-# levyrail
+# Levyrail
 
-Levyrail is an action control layer for AI agents: an agent proposes an action (first workflow: publishing a WordPress post), a person approves the exact version on a dashboard, a worker executes only that approved version, an independent verifier reads the result back, and one receipt links approval, execution, evidence and cost. The goal is a live portfolio demo running one real workflow end to end. The blueprint is [docs/LEVYRAIL_FINAL_VI.md](docs/LEVYRAIL_FINAL_VI.md) (Vietnamese); decisions live in [docs/adr/](docs/adr/). Levyrail started as an EU VAT layer for agent payments; that tax code will move to `archive/`.
+**Approve what your AI agents do before they act, and get verified proof of what they actually did after.**
+
+Levyrail is a control layer for AI agents. An agent proposes an action (publish a post, call a paid
+API, issue a refund). Your policy decides, and a person approves the exact version when needed. The
+agent does the work itself and reports. Levyrail then reads the result back from the source where it
+can, and every action ends in one receipt: who asked, who approved, what happened, what was checked,
+and what it cost.
+
+- Website: [levyrail.com](https://levyrail.com) · [How it works](https://levyrail.com/how-it-works) ·
+  [Docs](https://levyrail.com/docs) · [FAQ](https://levyrail.com/faq)
+- Status: **pre-launch.** Levyrail launches in January 2027, free during launch with a daily action
+  limit. [Get early access](https://levyrail.com/early-access).
+
+## What a receipt says
+
+| Label           | Meaning                                                                    |
+| --------------- | -------------------------------------------------------------------------- |
+| `VERIFIED`      | Levyrail made its own read of the result at the source and stored it.      |
+| `SELF-REPORTED` | What the agent said. Levyrail could not check it.                          |
+| `UNKNOWN`       | Not clear yet. Levyrail never guesses that it failed; a person reviews it. |
+
+At launch, Levyrail can verify posts on WordPress, a public web page, and a simple web check you
+declare. Everything else is self-reported. A success reply from the agent never counts as verified.
+
+## Connect an agent
+
+Your agent talks to the Levyrail API at `https://api.levyrail.com/v1` with an agent key from the
+dashboard. Three ways in:
+
+- **REST API.** Any agent that can make an HTTP call. Start with the
+  [quickstart](docs/integrations/quickstart.md) (`curl`, from proposal to receipt).
+- **MCP server.** Four tools for an MCP client: `propose_action`, `check_budget`, `get_receipt`,
+  `report_result`. None of them approves: a person does. See
+  [docs/integrations/mcp-server.md](docs/integrations/mcp-server.md).
+- **Python SDK.** Typed calls, standard library only, Python 3.10 or later. Not on PyPI yet; until
+  launch, use it from this repository: [sdks/python](sdks/python).
+
+Templates for LangChain, Make and Zapier, and an n8n node, are in [templates](templates) and
+[integrations/n8n](integrations/n8n). They are not tested inside those tools yet.
+
+## Run it locally
+
+You need Node.js 24 or later and pnpm 10.
+
+```sh
+pnpm install
+pnpm lint && pnpm typecheck && pnpm test
+```
+
+Tests that need a real PostgreSQL run only when `DATABASE_URL` is set; without it they are skipped.
+To try the API calls without a server, the contract mock prints a URL
+and two keys:
+
+```sh
+pnpm exec tsx tests/contract/mock/cli.ts
+```
+
+## Repository map
+
+| Path                                         | What it is                                                  |
+| -------------------------------------------- | ----------------------------------------------------------- |
+| `apps/api`                                   | The public API v1 (`apps/api/openapi.json` is the contract) |
+| `apps/worker`                                | Background jobs: verification, recovery, chat messages      |
+| `apps/web`                                   | The dashboard                                               |
+| `packages/*`                                 | Shared code: database, contracts, money, connectors, SDK    |
+| `sdks/python`                                | The Python SDK                                              |
+| `infra/landing`                              | The website at levyrail.com                                 |
+| [`docs/api-spec-v1.md`](docs/api-spec-v1.md) | The API specification                                       |
+| [`docs/adr`](docs/adr)                       | Architecture decision records                               |
+
+## Licence
+
+The SDKs will be published under the MIT licence.
+
+## Who builds it
+
+Levyrail was founded by Duc Do (Đỗ Minh Đức), based in Warsaw, Poland. Contact:
+[dev@levyrail.com](mailto:dev@levyrail.com).
+
+Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
