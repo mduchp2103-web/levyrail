@@ -1,9 +1,9 @@
 // ADR-009 §2.5 as amended on 8/12 (issue #845 item 2, migration 0080): a `failed` report on an
 // x402.payment that names a transaction is not a release. The execution goes UNKNOWN
 // (`failed_with_transaction`), the wallet hold stays HELD, and the day stays full; a `failed`
-// report with no transaction still releases. Two tenants. The merged API registry does not expose
-// x402.payment via POST /v1/actions yet (PR #1013 does), so the proposal goes through the ordinary
-// DB proposal, as in x402-wallet.test.ts; the report goes through the real result route.
+// report with no transaction still releases. Two tenants. The proposal goes through the ordinary
+// DB proposal, as in x402-wallet.test.ts (POST /v1/actions for x402.payment has its own tests since
+// #1013); the report goes through the real result route.
 import { type SetWalletLimitRequest, WalletLimitList } from "@levyrail/contracts/api";
 import { proposeGenericAction, verifyApiKey, withOrg } from "@levyrail/db";
 import { beforeEach, expect, it } from "vitest";
@@ -197,9 +197,10 @@ describePg(
           limit: "per_day",
           held: 10n,
         });
-      expect(WalletLimitList.parse(await json(await readLimits("A"))).data).toMatchObject([
-        { totals: { held_today: "10" } },
-      ]);
+      for (const side of ["A", "B"] as const)
+        expect(WalletLimitList.parse(await json(await readLimits(side))).data).toMatchObject([
+          { totals: { held_today: "10" } },
+        ]);
     });
 
     it("control: a failed report without a transaction releases the hold, per tenant", async () => {
