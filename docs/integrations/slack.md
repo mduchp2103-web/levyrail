@@ -73,9 +73,9 @@ to it with redirects refused.
 
 A press counts only from a linked Slack account. Linking goes like this:
 
-1. In the dashboard (Settings, Notifications), the person makes a link code (route
-   `POST /v1/chat/links` with `provider: "slack"`, api-spec §4.15). A code works once, for 10
-   minutes.
+1. The person makes a link code (route `POST /v1/chat/links` with `provider: "slack"`, api-spec
+   §4.15). The route accepts Slack today; the dashboard's Notifications screen makes only Telegram
+   codes so far, and its Slack button is planned. A code works once, for 10 minutes.
 2. In Slack, the Levyrail app's **Home tab** explains what the app does and shows one **Connect**
    button (action id `lr_connect`). It shows no data of the org.
 3. Connect opens a modal, **Link to Levyrail**, with one input "Code from the dashboard" (at most
@@ -94,12 +94,15 @@ the route's job (planned).
 ## Not done yet
 
 - The webhook route `POST /internal/chat/slack` and its wiring of the checks above.
-- The database part for Slack: `slack_installations`, and Slack support in `resolve_chat_press` and
-  in redeeming a link code (issue #947). The shared tables for identities, link codes and prompts
-  already exist and accept `slack`.
+- The database part for Slack: `slack_installations`, and Slack support in `resolve_chat_press`
+  (issue #947). `redeem_chat_link_code` already takes `slack`; binding a code to the workspace's
+  installation is part of #947. The shared tables for identities, link codes and prompts already
+  exist and accept `slack`.
 - Deciding a Slack press: `resolve_chat_press` for Slack and the checks of F2 §4 steps 2–5 (C1).
 - Installing the app in a workspace (OAuth, per-workspace bot token held as a `credential_ref`).
 - Sending the message and the views (`views.publish`, `views.open`) and posting to `response_url`.
+- The dashboard's Slack parts: a Slack link-code button, Slack identities shown as Slack in "Your
+  chat accounts", and Slack channels in alert settings (these screens exist for Telegram).
 
 Scopes, the exact install flow and the remaining environment variables are to be decided; follow
 issue #947.
