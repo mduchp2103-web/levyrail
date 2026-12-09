@@ -87,6 +87,12 @@ export interface AuthConfig {
     readonly maxClients: number;
     /** `LEVYRAIL_RL_CLIENTS_PER_HOUR` (ADR-005 §12 item 11, default 30): adds and switches per person. */
     readonly clientsPerHour: number;
+    /**
+     * `LEVYRAIL_SANDBOX_BUDGET_MICROS` (ADR-014 §2.2, default 1 000 000): the limit of the sandbox
+     * budget an org gets on its first sandbox hold, in micro-units. A bigint: money is never a JS
+     * number (hard rule 1). The server's setting, never a request field.
+     */
+    readonly sandboxBudgetMicros: bigint;
   };
 }
 
@@ -488,6 +494,12 @@ export function loadAuthConfig(env: Env, mode: RuntimeEnv, databaseUrl: string):
       freeDailyActions: int(env, "LEVYRAIL_FREE_DAILY_ACTIONS", 100, 0, 999_999),
       maxClients: int(env, "LEVYRAIL_FREE_MAX_CLIENTS", 3, 1, 1000),
       clientsPerHour: int(env, "LEVYRAIL_RL_CLIENTS_PER_HOUR", 30, 1, 100_000),
+      sandboxBudgetMicros: micros(
+        env,
+        "LEVYRAIL_SANDBOX_BUDGET_MICROS",
+        1_000_000n,
+        1_000_000_000_000_000n,
+      ),
     },
   };
 }
