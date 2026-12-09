@@ -52,42 +52,61 @@ export function PolicyPreview({
   const [period, setPeriod] = useState<PreviewPeriod>(7);
   const [result, setResult] = useState<Result>({ kind: "none" });
   const [notice, setNotice] = useState<string | null>(null);
+  const [reading, setReading] = useState("");
+  /** Counts the previews and what is on screen: an answer from an earlier one is dropped. */
   const latest = useRef(0);
+  /** Counts the reads of the current policy: only a change to the text or the session drops one. */
+  const readSeq = useRef(0);
   useEffect(() => {
     latest.current++; // another api (a new session or tenant): nothing of the earlier one stays
+    readSeq.current++;
     setResult({ kind: "none" });
     setNotice(null);
+    setReading("");
     return () => {
       latest.current++; // an answer that arrives after unmount is dropped
+      readSeq.current++;
     };
   }, [api]);
 
   /** A result belongs to the text and the period it was run with: any change removes it. */
-  function clear() {
+  function dropResult() {
     latest.current++;
     setResult({ kind: "none" });
   }
+  /** The text changed (typed, or a click that sends nothing): a read still on its way is stale. */
+  function clear() {
+    dropResult();
+    readSeq.current++;
+    setReading("");
+  }
 
   /**
-   * Start from the policy in force. An answer that arrives after the person typed, changed the
-   * period, ran a preview or the session changed is dropped: `clear()` and the api effect advance
-   * `latest`, so nothing typed is ever overwritten.
+   * Start from the policy in force. The answer is dropped if the person typed, ran a preview, or
+   * the session changed meanwhile (`clear()`, `run()` and the api effect advance `readSeq`), so
+   * nothing typed is ever overwritten. A period change does not matter to the text, so it does not
+   * drop the read. A result on screen stays until the text really is replaced.
    */
   async function useCurrent() {
     if (api.getPolicy === undefined) return;
-    const mine = ++latest.current;
+    const mine = ++readSeq.current;
     setNotice(null);
-    setResult({ kind: "none" });
+    setReading("Reading the current policy…");
     try {
       const policy = await api.getPolicy();
-      if (mine !== latest.current) return;
+      if (mine !== readSeq.current) return;
       if (policy.version === null) {
+        setReading("");
         setNotice("No policy has been published yet, so there is nothing to copy.");
         return;
       }
+      dropResult();
       setText(JSON.stringify(policy.document, null, 2));
+      setReading(`Version ${String(policy.version)} is in the draft box.`);
     } catch {
-      if (mine === latest.current) setNotice("The current policy could not be read.");
+      if (mine !== readSeq.current) return;
+      setReading("");
+      setNotice("The current policy could not be read.");
     }
   }
 
@@ -105,6 +124,8 @@ export function PolicyPreview({
       setNotice("The draft must be a JSON object, so nothing was sent.");
       return;
     }
+    readSeq.current++; // a read still on its way must not replace the text this preview used
+    setReading("");
     const mine = ++latest.current;
     const asked = period;
     setNotice(null);
@@ -173,7 +194,7 @@ export function PolicyPreview({
           value={period}
           disabled={result.kind === "running"}
           onChange={(e) => {
-            clear();
+            dropResult();
             setPeriod(e.target.value === "30" ? 30 : 7);
           }}
         >
@@ -189,7 +210,7 @@ export function PolicyPreview({
         Run preview
       </button>
       {notice !== null && <p role="alert">{notice}</p>}
-      <p role="status">{result.kind === "running" ? "Running the preview…" : ""}</p>
+      <p role="status">{result.kind === "running" ? "Running the preview…" : reading}</p>
       {result.kind === "done" && <Answer preview={result.preview} period={result.period} />}
     </section>
   );

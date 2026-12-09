@@ -285,7 +285,7 @@ describe("the preview screen, 'Use the current policy'", () => {
     expect(screen.getByRole("button", { name: "Use the current policy" })).toBeTruthy();
   });
 
-  it("puts the current document in the box, as JSON the publish screen accepts", async () => {
+  it("puts the current document in the box as JSON", async () => {
     render(<PolicyPreview api={{ ...base, getPolicy: () => Promise.resolve(CURRENT) }} />);
     useCurrent();
     await vi.waitFor(() => {
@@ -363,6 +363,94 @@ describe("the preview screen, 'Use the current policy'", () => {
       await Promise.resolve();
     });
     expect(box().value).toBe("");
+  });
+
+  const deferred = () => {
+    let resolve: (p: PolicyVersion) => void = () => undefined;
+    let reject: (e: unknown) => void = () => undefined;
+    const promise = new Promise<PolicyVersion>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it("a late failure after the person typed shows no notice beside their text", async () => {
+    const d = deferred();
+    render(<PolicyPreview api={{ ...base, getPolicy: () => d.promise }} />);
+    useCurrent();
+    typeDoc("typed meanwhile");
+    await act(async () => {
+      d.reject(new Error("down"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("The current policy could not be read.")).toBeNull();
+    expect(box().value).toBe("typed meanwhile");
+  });
+
+  it("a late 'no policy' answer after the person typed shows no notice either", async () => {
+    const d = deferred();
+    render(<PolicyPreview api={{ ...base, getPolicy: () => d.promise }} />);
+    useCurrent();
+    typeDoc("typed meanwhile");
+    await act(async () => {
+      d.resolve({ version: null });
+      await Promise.resolve();
+    });
+    expect(screen.queryByText(/No policy has been published yet/)).toBeNull();
+    expect(box().value).toBe("typed meanwhile");
+  });
+
+  it("a period change while reading does not lose the read", async () => {
+    const d = deferred();
+    render(<PolicyPreview api={{ ...base, getPolicy: () => d.promise }} />);
+    useCurrent();
+    fireEvent.change(screen.getByLabelText(/^Look back/), { target: { value: "30" } });
+    await act(async () => {
+      d.resolve(CURRENT);
+      await Promise.resolve();
+    });
+    expect(JSON.parse(box().value)).toEqual(CURRENT.document);
+    expect(screen.getByLabelText<HTMLSelectElement>(/^Look back/).value).toBe("30");
+  });
+
+  it("a preview run while reading is not followed by the read overwriting the text it used", async () => {
+    const d = deferred();
+    render(<PolicyPreview api={{ ...base, getPolicy: () => d.promise }} />);
+    typeDoc(DOC);
+    useCurrent();
+    run();
+    await screen.findByRole("region", { name: /^Preview of the last 7 days/ });
+    await act(async () => {
+      d.resolve(CURRENT);
+      await Promise.resolve();
+    });
+    expect(box().value).toBe(DOC);
+    expect(screen.getByRole("region", { name: /^Preview of the last 7 days/ })).toBeTruthy();
+  });
+
+  it("says it is reading, then which version is in the box (announced as a status)", async () => {
+    const d = deferred();
+    render(<PolicyPreview api={{ ...base, getPolicy: () => d.promise }} />);
+    useCurrent();
+    expect(screen.getByRole("status").textContent).toBe("Reading the current policy…");
+    await act(async () => {
+      d.resolve(CURRENT);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("status").textContent).toBe("Version 3 is in the draft box.");
+    typeDoc("changed");
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("keeps a result that is still right when the policy cannot be read", async () => {
+    render(<PolicyPreview api={{ ...base, getPolicy: () => Promise.reject(new Error("down")) }} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByRole("region", { name: /^Preview of the last 7 days/ });
+    useCurrent();
+    await screen.findByText("The current policy could not be read.");
+    expect(screen.getByRole("region", { name: /^Preview of the last 7 days/ })).toBeTruthy();
   });
 
   it("works through the whole app over the fake: fill, run", async () => {
