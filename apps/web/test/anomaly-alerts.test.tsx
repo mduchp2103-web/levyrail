@@ -595,8 +595,10 @@ describe("settings, after the review of 12fb65b0", () => {
     show(api);
     await settingsForm();
     type(BURST, "8");
-    fireEvent.click(saveButton());
-    fireEvent.click(saveButton());
+    const form = saveButton().closest("form");
+    if (form === null) throw new Error("no form");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
     await section().findByText(/^Settings saved/);
     expect(sent).toHaveLength(1);
   });
@@ -632,9 +634,37 @@ describe("settings, after the review of 12fb65b0", () => {
     } as unknown as AnomalyAlert;
     show(setup(ORG_A, accounts([odd, alert(2, { rule: "slow_drift" })])).api);
     const [first, second] = await items();
-    expect(first).toContain("Observed 12 EUR");
+    expect(first).toContain("Observed 12 (sent as a number) EUR");
     expect(first).toContain("limit not reported EUR");
     expect(second).toContain("slow_drift: Subject not reported.");
+  });
+});
+
+describe("an api change during a save", () => {
+  it("the previous api's save does not replace the new api's settings", async () => {
+    let release: (() => void) | null = null;
+    const older = setup(ORG_A, accounts(), (a) => ({
+      setAnomalySettings: (body) =>
+        new Promise((resolve) => {
+          release = () => {
+            resolve(a.setAnomalySettings(body));
+          };
+        }),
+    }));
+    const newer = setup(ORG_B);
+    const { rerender } = render(<UsageAndSwitch api={older.api} alerts={older.api} />);
+    await settingsForm();
+    type(BURST, "9");
+    fireEvent.click(saveButton());
+    rerender(<UsageAndSwitch api={newer.api} alerts={newer.api} />);
+    await settingsForm();
+    await act(async () => {
+      release?.();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(section().getByTestId("stored-settings").textContent).toContain("threshold 5,");
+    expect(section().getByLabelText<HTMLInputElement>(BURST).value).toBe("5");
+    expect(section().queryByText(/^Settings saved/)).toBeNull();
   });
 });
 

@@ -30,7 +30,7 @@ const money = (micros: unknown): string =>
   typeof micros === "string" && micros !== ""
     ? (formatMicros(micros) ?? micros)
     : typeof micros === "number"
-      ? String(micros)
+      ? `${String(micros)} (sent as a number)`
       : NOT_REPORTED;
 
 /** A key as the switch selector above writes it; a key not in the list is its raw id. */
@@ -133,6 +133,8 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
   const sending = useRef(false);
   const latestAlerts = useRef(0);
   const latestSettings = useRef(0);
+  /** Bumped when `api` changes: a save of the previous api must not touch this one's screen. */
+  const generation = useRef(0);
 
   const readAlerts = useCallback(() => {
     const mine = ++latestAlerts.current;
@@ -171,6 +173,7 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
     [api],
   );
   useEffect(() => {
+    generation.current += 1;
     setForm(null);
     setMessage(null);
     readAlerts();
@@ -211,6 +214,7 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
     e.preventDefault();
     if (sending.current || body === null || !changed) return;
     sending.current = true;
+    const mine = generation.current;
     setBusy(true);
     setMessage(null);
     let said: { text: string; alert: boolean };
@@ -226,6 +230,11 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
             text: "No clear answer arrived, so the settings may or may not have changed.",
             alert: true,
           };
+    }
+    if (mine !== generation.current) {
+      sending.current = false;
+      setBusy(false);
+      return;
     }
     const read = await readSettings(false);
     setMessage({
