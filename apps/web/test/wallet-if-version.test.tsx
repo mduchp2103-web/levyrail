@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ApiProblem, type ApiClient } from "../src/api.js";
 import { FAKE_ASSETS, fakeScreenRoutes } from "../src/dev/fake-screens.js";
 import { ORG, ORG_B, SAMPLE_SCREENS } from "../src/dev/sample-orgs.js";
-import { CONFLICT, EXISTS, WalletLimits } from "../src/WalletLimits.js";
+import { CONFLICT, CREATED, EXISTS, WalletLimits } from "../src/WalletLimits.js";
 import {
   type SetWalletLimit,
   type WalletLimit,
@@ -240,6 +240,146 @@ describe.each([
     expect(screen.queryByText(new RegExp(`^${CONFLICT}`))).toBeNull();
     // The late answer did not load the table again either.
     expect(gets).toBe(getsBefore);
+  });
+
+  it("a create answered 409 while the list is complete reloads in a fresh form: someone gave the wallet limits after the form opened", async () => {
+    const { as, puts } = server();
+    const theirsBefore = await as(other).listWalletLimits();
+    const before = await as(mine).listWalletLimits();
+    expect(before.more).toBe(false);
+    const [sample] = before.data;
+    if (sample === undefined) throw new Error("no sample wallet");
+    const fresh = `0x${"7".repeat(40)}`;
+    render(<WalletLimits api={as(mine)} />);
+    const scope = await editor();
+    fireEvent.change(within(scope).getByLabelText("Token"), {
+      target: { value: `${sample.network} ${sample.asset}` },
+    });
+    type(scope, "Wallet address", fresh);
+    fireEvent.change(within(scope).getByLabelText(/^Per payment/), { target: { value: "2" } });
+    // Between the load and the save, another person of the workspace creates the same wallet.
+    await as(mine).setWalletLimit({
+      ...requestOf(sample),
+      wallet: fresh,
+      max_per_payment: "5000000",
+      if_version: null,
+    });
+    const stored = await as(mine).listWalletLimits();
+    save(scope);
+    const alert = await screen.findByText(`${CREATED} The table now shows the current limits.`);
+    expect(alert.getAttribute("role")).toBe("alert");
+    await waitFor(() => {
+      expect(focused()).toBe(alert);
+    });
+    expect(screen.queryByText(EXISTS)).toBeNull();
+    expect(puts.at(-1)).toEqual({
+      org: mine,
+      body: expect.objectContaining({
+        wallet: fresh,
+        max_per_payment: "2000000",
+        if_version: null,
+      }) as unknown,
+    });
+    // A fresh form, and the table shows the other person's limits: "5 USDC", not the draft's 2.
+    expect(scope.isConnected).toBe(false);
+    const next = await editor();
+    expect(within(next).getByLabelText<HTMLSelectElement>("Wallet").value).toBe("");
+    expect(within(next).queryByDisplayValue(fresh)).toBeNull();
+    expect(screen.getByRole("table").textContent).toContain(fresh);
+    expect(await as(mine).listWalletLimits()).toEqual(stored);
+    expect(stored.data.find((w) => w.wallet === fresh)).toMatchObject({
+      max_per_payment: "5000000",
+      version: 1,
+    });
+    expect(await as(other).listWalletLimits()).toEqual(theirsBefore);
+  });
+
+  it("a late answer that the save applied, from a form a reload replaced, causes no reload and no message", async () => {
+    const { as } = server();
+    let gets = 0;
+    let answer: (() => void) | undefined;
+    const base = as(mine);
+    const first: WalletsApi = {
+      listWalletLimits: () => base.listWalletLimits(),
+      // The save applies, but its answer arrives only after the page has loaded again.
+      setWalletLimit: (b) =>
+        base.setWalletLimit(b).then(
+          (saved) =>
+            new Promise((resolve) => {
+              answer = () => {
+                resolve(saved);
+              };
+            }),
+        ),
+    };
+    const second = as(mine);
+    const counted: WalletsApi = {
+      listWalletLimits: () => {
+        gets += 1;
+        return second.listWalletLimits();
+      },
+      setWalletLimit: (b) => second.setWalletLimit(b),
+    };
+    const { rerender } = render(<WalletLimits api={first} />);
+    const scope = await openSample(first, mine);
+    fireEvent.change(within(scope).getByLabelText(/^Per day/), { target: { value: "42" } });
+    save(scope);
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    rerender(<WalletLimits api={counted} />);
+    await openSample(counted, mine);
+    const getsBefore = gets;
+    answer?.();
+    await new Promise((r) => setTimeout(r, 0));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByText(/^Saved/)).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(gets).toBe(getsBefore);
+  });
+
+  it("the reload after a save, overtaken by a later load, says nothing when it ends", async () => {
+    const { as } = server();
+    const base = as(mine);
+    let lists = 0;
+    let release: (() => void) | undefined;
+    const first: WalletsApi = {
+      // The first load answers at once; the reload after the save hangs until released.
+      listWalletLimits: () => {
+        lists += 1;
+        if (lists === 1) return base.listWalletLimits();
+        return base.listWalletLimits().then(
+          (list) =>
+            new Promise((resolve) => {
+              release = () => {
+                resolve(list);
+              };
+            }),
+        );
+      },
+      setWalletLimit: (b) => base.setWalletLimit(b),
+    };
+    const { rerender } = render(<WalletLimits api={first} />);
+    const scope = await openSample(base, mine);
+    fireEvent.change(within(scope).getByLabelText(/^Per day/), { target: { value: "42" } });
+    save(scope);
+    await waitFor(() => {
+      expect(release).toBeDefined();
+    });
+    // Another load (another api, as after a new session) overtakes the reload after the save.
+    rerender(<WalletLimits api={as(mine)} />);
+    await openSample(as(mine), mine);
+    release?.();
+    await new Promise((r) => setTimeout(r, 0));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByText(/^Saved/)).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

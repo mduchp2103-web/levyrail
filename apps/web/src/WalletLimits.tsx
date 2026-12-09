@@ -19,12 +19,17 @@ export const WALLETS_PATH = "/wallets";
 /** `409 version_conflict` (ADR-009a §2.2, §5.7), in plain words: nothing of this save was written. */
 export const CONFLICT = "These limits were changed elsewhere and your save was not applied.";
 /**
- * `409 version_conflict` on a create (`if_version: null`): the wallet already has a row this page
- * does not list (beyond the 100 shown, or created meanwhile). A reload would not show it, so the
- * draft stays.
+ * `409 version_conflict` on a create (`if_version: null`) while more wallets exist than are listed:
+ * the wallet may be one beyond the 100 shown, which a reload would not show either, so the draft
+ * stays.
  */
 export const EXISTS =
   "This wallet already has limits that are not shown here; nothing was changed.";
+/**
+ * `409 version_conflict` on a create while the list is complete: someone else gave the wallet
+ * limits after the form opened. The reloaded table shows them, as after a `CONFLICT`.
+ */
+export const CREATED = "This wallet was given limits elsewhere and your save was not applied.";
 
 type State =
   | { readonly kind: "loading" | "failed" | "unavailable" }
@@ -133,31 +138,41 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
               setMessage((m) => (m?.alert === true ? m : null));
             }}
             onDone={(outcome: SaveOutcome) => {
-              // `round` is this form's (its key): a save sent from a form that a later load or save
-              // has replaced says nothing here.
+              // `round` is this form's (its key). An answer of any kind (saved, unknown, refused,
+              // conflict) to a save sent from a form that a later load or save has replaced is
+              // dropped: no message, no reload. A load that replaced the form may be of another
+              // workspace (a new `api`), where that answer means nothing.
               if (round !== rounds.current) return;
               setMessage(null);
-              if (outcome.kind === "refused" || outcome.kind === "exists") {
+              const more = state.list.more;
+              if (outcome.kind === "refused" || (outcome.kind === "exists" && more)) {
                 setMessage({
                   alert: true,
                   text: outcome.kind === "exists" ? EXISTS : outcome.text,
                 });
                 return;
               }
-              const more = state.list.more;
-              // Saved, unknown or a version conflict: show what the server has now, in a new form.
+              // Saved, unknown, a version conflict, or a create of a wallet given limits since the
+              // form opened (the full list shows it): show what the server has now, in a new form.
               // An unknown save is not sent again (hard rule 5); a conflict wrote nothing (ADR-009a
               // §2.2, §5.7).
-              void reload().then((load) => {
-                if (outcome.kind === "conflict") {
+              const sent = reload();
+              // The round of this reload: once a later load replaces it, its end says nothing here,
+              // except after an unknown save. That one is always said, so the person checks the
+              // wallet before saving again (hard rule 5).
+              const reloaded = rounds.current;
+              void sent.then((load) => {
+                if (reloaded !== rounds.current && outcome.kind !== "unknown") return;
+                if (outcome.kind === "conflict" || outcome.kind === "exists") {
+                  const lead = outcome.kind === "conflict" ? CONFLICT : CREATED;
                   setMessage({
                     alert: true,
                     text:
                       load === "loaded"
-                        ? `${CONFLICT} The table now shows the current limits.`
+                        ? `${lead} The table now shows the current limits.`
                         : load === "failed"
-                          ? `${CONFLICT} The limits could not be reloaded: load them again before you edit.`
-                          : CONFLICT,
+                          ? `${lead} The limits could not be reloaded: load them again before you edit.`
+                          : lead,
                   });
                   return;
                 }
