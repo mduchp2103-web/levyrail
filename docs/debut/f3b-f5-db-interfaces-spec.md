@@ -169,12 +169,14 @@ C3 writes the contract, the OpenAPI and the api-spec text; C2 implements the ses
    body stays small (C2's CSRF answer, item 5, assumes it).
 2. New `POST /v1/session/client { client_id }` (session, CSRF, closed body): `200` with the new
    session and its new `csrf_token`, the new cookie set in the same response (new secret, new
-   CSRF token); `404 not_found`; `403 account_locked`. The web client replaces its token; other
+   CSRF token, the old session's absolute `expires_at`); `404 not_found`; `403 account_locked`;
+   `409 session_changed` (ADR-005 §12). The web client replaces its token; other
    tabs reload on the changed session tag.
 3. New `POST /v1/clients { name }` (session, CSRF, `Idempotency-Key`): `201 { id, name }`;
    `409 client_limit_reached`. It does not switch; the dashboard sends item 2 next. The
-   `Idempotency-Key` is scoped to the session's current org (`org_id`) and the route, as §1.6
-   scopes keys per org: a replay answers `200` with the same body as the `201` and adds no second
+   `Idempotency-Key` is scoped to the **account** org and the route (ADR-005 §12 item 9), so the
+   same key after a switch is still a replay; C1's `add_client_org` stores it in the transaction
+   that adds the org (#278 7559849483): a replay answers `200` with the same body as the `201` and adds no second
    org. `client_added` is written in the same transaction as the org, user, budget, policy and
    agent (hard rule 3).
 4. §1.4 gains one exception: "A session chooses its client only through
@@ -184,10 +186,10 @@ C3 writes the contract, the OpenAPI and the api-spec text; C2 implements the ses
    (as on `/v1/report/branding`, api-spec §4.12a); `GET /v1/clients` is a read that lists tenants, so it needs the CSRF
    header too (like `/v1/report`; C2 adds the path to `CSRF_READ` and
    `apps/web/test/csrf-read-drift.test.ts`); switch and add use the existing per-session/IP rate
-   limiter. A foreign, a same-account-without-user and an unknown id get the same `404` body with
+   limiter and share one bucket `clients:<person id>` of 30 per hour (ADR-005 §12 item 11). A foreign, a same-account-without-user and an unknown id get the same `404` body with
    no timing branch: the DB function does one lookup, not two.
-6. Contracts in `packages/contracts/src/api/auth.ts` (or a new `clients.ts`), OpenAPI, the problem
-   code `client_limit_reached`.
+6. Contracts in `packages/contracts/src/api/clients.ts`, OpenAPI and api-spec §6.3a, the problem
+   code `client_limit_reached`: merged in #1106. Where this spec and ADR-005 §12 differ, the ADR wins.
 
 ### A.6 Tests written first
 
