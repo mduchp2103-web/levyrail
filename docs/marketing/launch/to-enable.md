@@ -4,7 +4,7 @@
 
 The landing says only what runs on production today. Each item below is a sentence that is held back,
 or worded as "at launch", "coming" or "not live yet", until its feature runs on production. In freeze
-week the owner of each page switches the items on in one pass.
+week the owner of each page (CLAUDE.md rule 15) switches the items on in one pass.
 
 ## How to use this list
 
@@ -23,25 +23,40 @@ Line numbers are from `main` on 9 December 2026. Search for the quoted text if t
 
 - [ ] `index.html:90` eyebrow "Launching January 2027", and `index.html:466` "Launching January 2027.
       One email when your account is ready."
-- [ ] `index.html:455`, FAQ "When can I use it?": "Join the early access list and we will write to you
-      when your account is ready."
+- [ ] `index.html:454–456`, FAQ "When can I use it?": "Levyrail launches in January 2027, … Join the early
+      access list and we will write to you when your account is ready."
 - [ ] Every "Get early access" button (`/early-access`, on every page): sign-up instead, once sign-up
-      is open to everyone. The early-access form stays until then.
+      is open to everyone. The early-access form stays until then. The form is also a
+      function: `_routes.json:3` routes `/early-access` to `infra/landing/functions/`, covered by
+      `landing-function.test.ts`.
 - [ ] Banner "PRE-LAUNCH · final at launch in January 2027" on `docs.html`, `docs-api.html`,
       `docs-mcp.html`, `docs-python.html`, `docs-quickstart.html` and `docs-receipts.html` (line 50 on
       each).
 - [ ] `docs-quickstart.html:58` "Accounts open at launch; get early access and we will write when
       yours is ready."
 - [ ] `integrations.html:41` "when accounts open in January 2027".
-- [ ] `status.html:9`, `:16` and `:40`: "Status page coming at launch." Switch on with the real status
-      page.
+- [ ] `status.html:9` and `:16` (meta): "The Levyrail status page comes at launch in January 2027. Until
+      then there is no public service to report on."; `status.html:40` "Status page coming at launch.";
+      `status.html:42` "Levyrail opens in January 2027. Until then there is no public service to report on."
+      Switch on with the real status page.
 - [ ] `terms.html:113`: "This draft will be replaced by the final terms before the launch." Check
       `privacy.html:43` and `terms.html:43` ("still being built, this page says so") as well.
-- [ ] `faq.html:163`, `faq.html:75` (JSON-LD) and `security.html:56`: "At launch, you can ask for your
-      account and its data to be deleted." → present tense.
+- [ ] `faq.html:163` and `faq.html:75` (JSON-LD): "At launch, you can ask for your account and its data
+      to be deleted."; `security.html:56`: "At launch: on request by email, we delete your account and
+      its data." → present tense.
+- [ ] `early-access.html:9`, `:16` (meta) and `:40`: "Launching January 2027".
+- [ ] `thanks.html:34`: "when your account is ready, in January 2027."
+- [ ] `docs.html:58–59`: "Levyrail opens in January 2027. These pages describe the service as it will be
+      at launch".
+- [ ] `security.html:40`: "What we can say today, before launch."
+- [ ] `privacy.html:39` and `terms.html:39`: banner "DRAFT · not yet reviewed by a lawyer".
+- [ ] `about.html:122` ("must pass on staging before launch") and `about.html:137` ("Before launch, the
+      whole system goes through a dedicated security audit"): after launch these must have happened,
+      or be reworded.
 
-Tests: `infra/test/landing.test.ts` pins "Launching January 2027", "PRE-LAUNCH" and "Status page
-coming". Several tests pin `/early-access` links (`landing.test.ts`, `landing-content.test.ts`,
+Tests: `infra/test/landing.test.ts` pins "Launching January 2027", "PRE-LAUNCH", "Status page
+coming" and "comes at launch" (around line 374), the `security.html` sentence (around line 430) and the
+`faq.html` JSON-LD answer (around line 484). Several tests pin `/early-access` links (`landing.test.ts`, `landing-content.test.ts`,
 `landing-function.test.ts`, `landing-scope-audit.test.ts`, the `landing-vs-*.test.ts` and
 `landing-guides*.test.ts` files).
 
@@ -55,7 +70,9 @@ coming". Several tests pin `/early-access` links (`landing.test.ts`, `landing-co
 - [ ] Do not add a sentence saying EuroVN uses Levyrail until EuroVN's pipeline really runs through
       it.
 
-Tests: `landing.test.ts` pins "sample data".
+Tests: `landing.test.ts` (around line 296) requires `index.html` to have as many `class="receipt"` as
+"Illustration · sample data" labels, and to mention EuroVN. Replacing one receipt at a time breaks
+that count, so change the test in the same PR.
 
 ## C. Connecting agent tools without code
 
@@ -65,8 +82,10 @@ Tests: `landing.test.ts` pins "sample data".
 - [ ] `index.html:388`, comparison table: "Yes, at launch".
 - [ ] `index.html:431–432`, FAQ "Do I need to write code?": "that is being built now".
 
-Tests: `landing.test.ts` pins "being built for launch" and "Yes, at launch".
-`landing-x402-facts.test.ts` also pins "being built for launch".
+Tests: `landing.test.ts` (around lines 305–317) requires `index.html` to say "being built for launch",
+"at launch" and "Yes, at launch". The "at launch" check also blocks item K on `index.html`.
+`landing-x402-facts.test.ts` forbids "being built for launch" and "at launch" on the x402 pages; do not
+add them there.
 
 ## D. SDK packages
 
@@ -81,7 +100,9 @@ Tests: `landing.test.ts` pins "being built for launch" and "Yes, at launch".
 - [ ] Both: `about.html:130`, "and SDK packages on npm and PyPI are not live yet". Switch each one on
       only when it is published (keyless trusted publishing).
 
-Tests: `landing.test.ts` pins "Not on PyPI yet". `landing-about-founder.test.ts` pins "not live yet".
+Tests: `landing.test.ts` pins "Not on PyPI yet" and the integrations SDK row word for word (around line
+394). `landing-about-founder.test.ts` pins "not live yet" and forbids "trusted publishing" and "are
+published to" in the `about.html` section, so new wording there changes that test too.
 
 ## E. Approval channels other than the dashboard
 
@@ -111,6 +132,10 @@ Tests: `landing-about-founder.test.ts` (it also forbids OAuth wording on `about.
 - [ ] Slack (install and approve): the same. This also changes item E.
 - [ ] n8n node, Stripe refunds, Gmail: only if they are on production by freeze week.
 
+Tests: `landing.test.ts` (around lines 380–409) requires exactly 6 rows in the "At launch" table, each of
+n8n, Shopify, Notion, Stripe, Gmail, Slack and Telegram under "Coming soon" and not under "At launch",
+and "Not available at launch." Every move changes that test.
+
 The integration docs themselves belong to C3 (`docs/integrations/**`).
 
 ## H. Sandbox keys (ADR-014)
@@ -128,8 +153,8 @@ Tests: `landing-x402-facts.test.ts` pins "is coming".
 
 - [ ] `about.html:136` (HTML comment, #278 7554222732): add "In its first [W] weeks the project merged
       more than [N] pull requests." with the real GitHub numbers, rounded down.
-- [ ] The same [N] and [W] in `docs/marketing/how-i-built-levyrail.md` and the launch post drafts in
-      this folder.
+- [ ] The same [N] and [W] in `docs/marketing/how-i-built-levyrail.md` and the launch post drafts
+      (#1142, `docs/marketing/launch/`).
 
 ## K. "At launch" wording after launch
 
@@ -141,5 +166,5 @@ it to present tense in one pass, keeping the facts:
 - [ ] "What can Levyrail verify at launch?" on `verify-ai-agent-actions.html`.
 - [ ] `glossary.html:91` and `:210`: "How Levyrail works at launch".
 - [ ] `levyrail-vs-workflow-automation.html:202`: "at launch, a public page the agent names".
-- [ ] `integrations.html`: the "At launch" heading, its table caption and the lead "We only list a tool
+- [ ] `integrations.html:9` and `:16` (meta: "at launch"), and `integrations.html`: the "At launch" heading, its table caption and the lead "We only list a tool
       as at launch when it exists today".
