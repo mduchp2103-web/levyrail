@@ -87,7 +87,7 @@ export function ApiKeys({ api }: { api: Api }) {
   const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
   return (
     <section>
-      <h1>API keys</h1>
+      <h1 id="keys-title">API keys</h1>
       {created !== null && (
         <div role="status">
           <p>
@@ -175,7 +175,7 @@ export function ApiKeys({ api }: { api: Api }) {
         </LoadFailed>
       )}
       {load === "ready" && keys.length === 0 && <p>No keys yet.</p>}
-      <table tabIndex={0} aria-label="API keys">
+      <table tabIndex={0} aria-labelledby="keys-title">
         <thead>
           <tr>
             <th>Key</th>
