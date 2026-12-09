@@ -137,6 +137,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[])",
   "connector_secret_for(text)",
+  "connector_secret_for(text, text)",
   "expire_action(uuid)",
   "expire_execution_token(uuid)",
   "find_api_key(text)",

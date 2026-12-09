@@ -25,7 +25,12 @@ const codeOf = (e: unknown): string | undefined => {
 };
 const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
 const bytes = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
-/** A list of read handles as a `text[]` literal parameter; the database checks every handle. */
+/**
+ * A list of read handles as a `text[]` literal parameter. JSON string escaping is not the array
+ * literal's in general; it is enough here because the column's CHECK accepts only the three plain
+ * handles of `SHOPIFY_READ_SCOPES`, so any element that would need other escaping is refused by
+ * the database anyway.
+ */
 export const scopesParam = (v: readonly string[] | null | undefined): string | null =>
   v == null ? null : `{${v.map((x) => JSON.stringify(x)).join(",")}}`;
 
@@ -180,12 +185,18 @@ const accountColumns = {
   read_scopes: connectorAccounts.readScopes,
 };
 
-/** The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. */
+/**
+ * The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. For
+ * `search_console` an org has one account per site: `host` (the canonical site URL) selects it,
+ * and without it the answer is null. Every other provider ignores `host`.
+ */
 export async function connectorAccountFor(
   tx: Db,
   orgId: string,
   provider: ConnectorProvider,
+  host: string | null = null,
 ): Promise<ConnectorAccount | null> {
+  if (provider === "search_console" && host === null) return null;
   const [r] = await tx
     .select(accountColumns)
     .from(connectorAccounts)
@@ -194,6 +205,9 @@ export async function connectorAccountFor(
         eq(connectorAccounts.orgId, orgId),
         eq(connectorAccounts.provider, provider),
         isNull(connectorAccounts.revokedAt),
+        provider === "search_console" && host !== null
+          ? eq(connectorAccounts.host, host)
+          : undefined,
       ),
     );
   return r === undefined ? null : accountOf(r);
@@ -223,10 +237,14 @@ export interface ConnectorSecretRead {
 /**
  * The sealed secret of the session's org's live account at `provider`, or null (nothing
  * connected, or revoked). For the worker's read port only; `tx` is inside `withOrg`.
+ * An org has one account per Search Console site: for `search_console`, `host` (the canonical
+ * site URL of the action) selects it, and without it the answer is null. Every other provider
+ * ignores `host`.
  */
 export async function connectorSecretFor(
   tx: Db,
   provider: ConnectorProvider,
+  host: string | null = null,
 ): Promise<ConnectorSecretRead | null> {
   const [r] = await rowsOf<{
     account_id: string;
@@ -237,7 +255,7 @@ export async function connectorSecretFor(
     nonce: Uint8Array;
     ciphertext: Uint8Array;
     read_scopes: string[] | null;
-  }>(tx, sql`select * from connector_secret_for(${provider})`);
+  }>(tx, sql`select * from connector_secret_for(${provider}, ${host})`);
   if (r === undefined) return null;
   return {
     accountId: r.account_id,

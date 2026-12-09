@@ -10,7 +10,11 @@ import { withOrg } from "../tenancy.js";
  * started it; nothing the provider answers chooses or changes that org (hard rule 2).
  * Every hash is a hex SHA-256; no state and no token reaches the database unsealed.
  */
-export type ConnectFlowProvider = "notion" | "shopify" | "webflow";
+/**
+ * `google` is the Search Console connect (ADR-011b): its flow's `host` is the canonical site URL
+ * and the account it stores has provider `search_console` (seal the secret for that provider).
+ */
+export type ConnectFlowProvider = "notion" | "shopify" | "webflow" | "google";
 
 const rows = async <T>(db: Db, query: ReturnType<typeof sql>): Promise<T[]> => {
   const result: unknown = await db.execute(query);
@@ -24,7 +28,7 @@ export interface OauthBeginConnect {
   readonly provider: ConnectFlowProvider;
   /** Hex SHA-256 of the `state` (32 random bytes). A state starts one flow. */
   readonly stateHash: string;
-  /** The Shopify shop (`name.myshopify.com`); null for every other provider. */
+  /** The Shopify shop (`name.myshopify.com`), the Search Console site of `google`; else null. */
   readonly host: string | null;
   /** Lifetime of the flow in seconds: 1 to 600 (ADR-011 §2.1). */
   readonly ttlSeconds: number;
@@ -33,13 +37,14 @@ export interface OauthBeginConnect {
 /**
  * Stores the connect flow that `start` is about to send to the provider, for `orgId` (from the
  * session, never from the request). `not_allowed`: `sessionId` is not a live session of exactly
- * this user and org, or the org is locked; nothing is stored.
+ * this user and org, or the org is locked; nothing is stored. `connector_limit` (`google` only):
+ * the org already has 50 live Search Console accounts (ADR-011b §2.1); nothing is stored.
  */
 export async function oauthBeginConnect(
   db: Db,
   orgId: string,
   flow: OauthBeginConnect,
-): Promise<"begun" | "not_allowed"> {
+): Promise<"begun" | "not_allowed" | "connector_limit"> {
   const [r] = await withOrg(db, orgId, (tx) =>
     rows<{ outcome: string }>(
       tx,
@@ -49,7 +54,9 @@ export async function oauthBeginConnect(
     ),
   );
   const outcome = r?.outcome;
-  if (outcome === "begun" || outcome === "not_allowed") return outcome;
+  if (outcome === "begun" || outcome === "not_allowed" || outcome === "connector_limit") {
+    return outcome;
+  }
   throw new Error("oauth_begin_connect returned an unknown outcome");
 }
 
@@ -97,11 +104,14 @@ export interface OauthCompleteConnect {
  *   changed.
  * - `not_allowed`: the flow's session is no longer live, its user is no longer of the org, or the
  *   org is locked. The flow is used up; nothing is stored.
- * - `connector_exists`: the org already has a live account of this provider (also when a
- *   concurrent connect won). The flow is used up; nothing is stored.
+ * - `connector_exists`: the org already has a live account of this provider, for `google` of this
+ *   site (also when a concurrent connect won). The flow is used up; nothing is stored.
+ * - `connector_limit` (`google` only): the org has 50 live Search Console accounts, counted under
+ *   the org's lock. The flow is used up; nothing is stored.
  * An `orgId` or `host` that is not the flow's throws and changes nothing (the flow stays good).
  */
-export type OauthConnectOutcome = "connected" | "flow_invalid" | "connector_exists" | "not_allowed";
+export type OauthConnectOutcome =
+  "connected" | "flow_invalid" | "connector_exists" | "not_allowed" | "connector_limit";
 
 /** The callback's one database statement: consumes the flow, checks, stores the account. */
 export async function oauthCompleteConnect(
@@ -120,7 +130,8 @@ export async function oauthCompleteConnect(
     outcome === "connected" ||
     outcome === "flow_invalid" ||
     outcome === "connector_exists" ||
-    outcome === "not_allowed"
+    outcome === "not_allowed" ||
+    outcome === "connector_limit"
   ) {
     return outcome;
   }

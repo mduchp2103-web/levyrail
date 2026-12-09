@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   type ConnectFlowProvider,
+  type ConnectorProvider,
   type Db,
   type OauthCompleteConnect,
   connectorAccountFor,
@@ -119,7 +120,7 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
     sealed: sealed(7),
     ...over,
   });
-  const live = (t: Signed, provider: ConnectFlowProvider) =>
+  const live = (t: Signed, provider: ConnectorProvider) =>
     withOrg(app, t.org, (tx) => connectorAccountFor(tx, t.org, provider));
   const flow = async (stateHash: string) => {
     const [r] = await admin<Record<string, unknown>>(
@@ -268,8 +269,12 @@ describePg("OAuth connect flows at the database (0083, real Postgres)", () => {
       sql`insert into oauth_flows (id, purpose, provider, state_hash, ip_hmac, created_at, expires_at)
           values (gen_random_uuid(), 'login', 'google', ${login}, ${a.ip}, now(), now() + interval '5 minutes')`,
     );
-    await expectDbError(oauthCompleteConnect(app, completion(a, login, "google" as ConnectFlowProvider)), /invalid argument/); // prettier-ignore
-    expect(await oauthFindConnect(app, login, "google" as ConnectFlowProvider)).toBeNull();
+    // Edited for 0085 (ADR-011b): `google` is now a connect provider, so a login flow of Google is
+    // not an invalid argument but simply no connect flow; it is not used up.
+    expect(await oauthCompleteConnect(app, completion(a, login, "google", { host: "sc-domain:example.com" }))).toBe("flow_invalid"); // prettier-ignore
+    expect((await flow(login))?.consumed).toBe(false);
+    await expectDbError(oauthCompleteConnect(app, completion(a, login, "stripe" as ConnectFlowProvider)), /invalid argument/); // prettier-ignore
+    expect(await oauthFindConnect(app, login, "google")).toBeNull();
     expect(await stored()).toEqual(before);
     // The untouched flow still works.
     expect(await oauthCompleteConnect(app, completion(a, f.stateHash, "notion"))).toBe("connected");
