@@ -27,6 +27,7 @@ const app = createApp({
     },
   },
   telegram: { webhookSecret: "w".repeat(32) },
+  branding: {} as never,
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */
