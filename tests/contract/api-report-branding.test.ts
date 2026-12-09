@@ -26,8 +26,7 @@ describe("PUT /v1/report/branding body", () => {
     expect(put({ client_id: "01900000-0000-7000-8000-000000000001" })).toBe(false);
     expect(put({ org_id: "01900000-0000-7000-8000-000000000001" })).toBe(false);
     for (const key of Object.keys(ok)) {
-      const body: Record<string, unknown> = { ...ok };
-      delete body[key];
+      const body = Object.fromEntries(Object.entries(ok).filter(([k]) => k !== key));
       expect(PutReportBrandingRequest.safeParse(body).success, key).toBe(false);
     }
   });
