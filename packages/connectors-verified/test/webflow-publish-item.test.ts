@@ -90,7 +90,7 @@ describe("webflow.publish_item prepare", () => {
     for (const bad of [[], "name", null, 5, true])
       expect(refused({ ...ok, fields: bad }), String(bad)).toBe("invalid_fields $.fields");
     for (const bad of [null, [], {}, "x".repeat(2001), "a\u0000b"])
-      expect(refused({ ...ok, fields: { name: bad } }), String(bad)).toBe(
+      expect(refused({ ...ok, fields: { name: bad } }), JSON.stringify(bad)).toBe(
         "invalid_fields $.fields.name",
       );
     expect(refused({ ...ok, fields: { "a\nb": "x" } })).toBe("invalid_fields $.fields.a\nb");
@@ -303,10 +303,8 @@ describe("what a live read proves (F1b §3.1)", () => {
   it("an item of another collection is a 404: unknown item_not_found, never a fail", async () => {
     const f = item({ collection_id: "6512a3f4b5c6d7e8f9a0b1ee" });
     const r = await read(f);
-    expect(r).toEqual({
-      result: "unknown",
-      evidence: expect.objectContaining({ error: "item_not_found", object_id: null }),
-    });
+    expect(r.result).toBe("unknown");
+    expect(r.evidence).toMatchObject({ error: "item_not_found", object_id: null });
     expect(f.calls).toHaveLength(1); // the read was of the payload's collection only
     expect((await read(fakeWebflow([]))).evidence).toMatchObject({ error: "item_not_found" });
   });
@@ -341,7 +339,8 @@ describe("what a live read proves (F1b §3.1)", () => {
   it("a plan that is not Webflow's is unknown invalid_plan and reads nothing", async () => {
     const f = fakeWebflow([LIVE]);
     const port = f.port({ token_issued_at: T0, reported_object_id: null });
-    for (const bad of [null, {}, { ...plan(), provider: "notion" }, { ...plan(), fields: {} }])
+    const good = plan() as Record<string, unknown>;
+    for (const bad of [null, {}, { ...good, provider: "notion" }, { ...good, fields: {} }])
       expect(judgeWebflowItem(bad, await port(req())).evidence.error).toBe("invalid_plan");
   });
 });

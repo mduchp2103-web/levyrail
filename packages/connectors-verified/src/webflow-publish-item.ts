@@ -6,7 +6,7 @@ import {
   type ObserveResult,
   type PlannedCheck,
 } from "@levyrail/actions-core";
-import { UUID, isObj, type Obj, zeroCostEstimate } from "./common.js";
+import { UUID, isObj, zeroCostEstimate } from "./common.js";
 import { plainFieldValue, validFieldName } from "./notion-update-page.js";
 import {
   CONNECTOR_CHECK,
@@ -72,7 +72,7 @@ export const webflowPublishItemAdapter: Adapter = {
     const out: Record<string, Json> = {
       collection_id: collection as string,
       item_id: item as string,
-      fields: fields as Obj,
+      fields,
     };
     if (payload.account !== undefined) {
       if (typeof payload.account !== "string" || !UUID.test(payload.account))
