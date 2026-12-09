@@ -45,6 +45,9 @@ try {
 }
 ```
 
+A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of
+a `wallet_limit_exceeded` (`held` is a decimal string of atomic units: `BigInt(e.held)`).
+
 ## What it resends, and what it never does
 
 - Any `GET` is resent after a network error, a timeout, a problem with `retryable: true` or a gateway
