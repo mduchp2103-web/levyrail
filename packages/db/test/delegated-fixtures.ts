@@ -74,7 +74,7 @@ export async function startDelegated(
   app: Db,
   t: DelegatedTenant,
   key: string,
-  o: { cap?: bigint; token?: boolean; plan?: string[] } = {},
+  o: { cap?: bigint; token?: boolean; plan?: string[]; sandbox?: boolean } = {},
 ): Promise<StartedAction> {
   const name = `d${String(++serial)}`;
   const cap = o.cap ?? 1_000n;
@@ -91,6 +91,8 @@ export async function startDelegated(
         targetKind: "generic",
         executionMode: "delegated",
         ...(o.plan === undefined ? {} : { plannedChecks: o.plan }),
+        // ADR-014: `key` is then a sandbox key and `t.budget` the org's sandbox budget.
+        ...(o.sandbox === true ? { sandbox: true } : {}),
         snapshotSchema: "levyrail.action.v1",
         snapshotHash: hex(`snap:${name}`),
         expiresAt: new Date(T0.getTime() + HOUR),
