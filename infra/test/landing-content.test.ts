@@ -115,10 +115,11 @@ describe("landing content pages", () => {
     expect(t).toMatch(/A limit binds an agent that asks first\./);
   });
 
-  it("the WordPress page names the Author role, as the security page does", () => {
-    expect(text(main(read("ai-agents-wordpress.html")))).toContain(
-      "a dedicated WordPress user with the Author role. You can revoke it at any time.",
-    );
+  it("the WordPress page says the agent publishes and Levyrail only reads back (delegated mode, BETA_SCOPE §1.3)", () => {
+    const t = text(main(read("ai-agents-wordpress.html")));
+    expect(t).toContain("Levyrail does not publish for you.");
+    expect(t).not.toMatch(/Levyrail publishes|Author/);
+    expect(t).toMatch(/reads the post back from WordPress itself/);
   });
 
   it("the verify page says verified needs Levyrail's own read, and that unknown is never resent", () => {
@@ -133,11 +134,11 @@ describe("landing content pages", () => {
     expect(t).toContain("When an approval-only tool is enough");
     expect(t).toMatch(/Approve from a chat app Often Not at launch/);
     expect(t).toMatch(
-      /Checks the result at the source No Yes where it can read it back, otherwise marked self-reported/,
+      /Checks the result at the source Rarely Yes where it can read it back, otherwise marked self-reported/,
     );
+    expect(t).toMatch(/One switch stops all agents of an organisation/);
     expect(html).toMatch(/<caption>[^<]+<\/caption>/);
-    expect(html.match(/<th scope="row">/g)?.length).toBeGreaterThanOrEqual(6);
-    // no product names: only the words of the table and page, checked against a list of known names
+    expect(html.match(/<th scope="row">/g)).toHaveLength(8);
     expect(t).not.toMatch(
       /\b(HumanLayer|gotoHuman|Permit\.io|Orkes|LangGraph|CrewAI|Zapier|n8n|Make\.com)\b/i,
     );
