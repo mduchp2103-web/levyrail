@@ -218,18 +218,31 @@ const publicUrlResult = resultOf("public_url", PublicUrl).superRefine((r, ctx) =
 
 /**
  * `connector_read` (docs/debut/f1-connectors-spec.md §4a, §6): the one read of a connector action
- * (Stripe, Shopify, Notion, Slack), made with the customer's read-only key. What is stored is ids,
+ * (Stripe, Shopify, Notion, Slack, Webflow), made with the customer's read-only key. What is stored is ids,
  * statuses, amounts and times, and the verdict of the judge: never a name, a property value, a
  * message text or a hash. One flat shape for every provider; a key that does not apply is null. A
  * stored value this contract does not know is shown as `unrecognised`, never copied.
  */
-export const CONNECTOR_PROVIDERS = ["stripe", "shopify", "notion", "slack"] as const;
+export const CONNECTOR_PROVIDERS = [
+  "stripe",
+  "shopify",
+  "notion",
+  "slack",
+  "webflow",
+  "search_console",
+] as const;
 /** The action types that are read back, and the provider each is read from. */
 export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS)[number]> = {
   "stripe.refund": "stripe",
   "shopify.refund_order": "shopify",
   "notion.update_page": "notion",
   "slack.post_message": "slack",
+  "webflow.publish_item": "webflow",
+  "search_console.submit_sitemap": "search_console",
+  // F1c (docs/debut/f1c-notion-shopify-content-spec.md §6): the same one read, by the same provider.
+  "notion.create_page": "notion",
+  "shopify.publish_product": "shopify",
+  "shopify.publish_article": "shopify",
 };
 const ConnectorReadEvidence = z
   .object({
@@ -256,10 +269,29 @@ const ConnectorReadEvidence = z
       .regex(/^[A-Z]{3}$/)
       .nullable(),
     created_at: OutRfc3339.nullable(),
-    /** Notion: when the page was last edited (to the minute). */
+    /** Notion: when the page was last edited (to the minute); Webflow: when the item was last published. */
     last_edited_time: OutRfc3339.nullable(),
     /** Slack: when the message was posted. */
     posted_at: OutRfc3339.nullable(),
+    // Added with Search Console (F1b §3.2), after the shape above was published: optional, so a
+    // receipt or a client written against the earlier shape still parses. The server writes them
+    // for Search Console evidence only (null when Google gave none), and never for another
+    // provider, whose evidence keeps its earlier shape.
+    /** Search Console: when the sitemap was last submitted. */
+    submitted_at: OutRfc3339.nullable().optional(),
+    /** Search Console: when Google last downloaded the sitemap. */
+    downloaded_at: OutRfc3339.nullable().optional(),
+    /** Search Console: the errors and warnings Google found on that download, a count as text. */
+    errors_count: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .nullable()
+      .optional(),
+    warnings_count: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,18})$/)
+      .nullable()
+      .optional(),
     /** Notion: how many properties were compared, a count and nothing of their names or values. */
     properties_checked: z
       .string()
@@ -276,6 +308,8 @@ const ConnectorReadEvidence = z
         "object_reused",
         "text",
         "properties",
+        // F1c: the title of a created page, product or article
+        "title",
         "unrecognised",
       ])
       .nullable(),
@@ -298,6 +332,13 @@ const ConnectorReadEvidence = z
         "reported_not_in_payment",
         "reported_not_in_channel",
         "same_second_as_token",
+        "item_not_found",
+        "not_published",
+        "malformed",
+        // F1c: the agent reported no id of the page it created
+        "reported_missing",
+        // F1c §5 (D-c1): the account lacks the scope the type needs
+        "scope_missing",
         "unrecognised",
       ])
       .nullable(),

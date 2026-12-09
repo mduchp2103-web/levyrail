@@ -3,7 +3,8 @@
 Typed calls of the public v1 API ([`docs/api-spec-v1.md`](../../docs/api-spec-v1.md)) with the retry
 rule of §1.8. No runtime dependency (Node 20+: global `fetch` and `crypto`); the types are generated from
 [`apps/api/openapi.json`](../../apps/api/openapi.json) (`pnpm --filter @levyrail/sdk generate`).
-Private workspace package for now: it is not published to npm.
+MIT. Published to npm as `@levyrail/sdk` once the founder approves the first release
+(`.github/workflows/publish.yml`); until then use it from this repository.
 
 ## Quickstart (against the local mock)
 
@@ -44,6 +45,10 @@ try {
   else if (e instanceof LevyrailNetworkError) console.log(e.timedOut, e.outcomeUnknown); // no answer
 }
 ```
+
+A problem's own members come with it: `scope` of a `kill_switch_active`, and `limit` and `held` of a
+`wallet_limit_exceeded` (`held` only for `per_day` or `per_month`, a decimal string of atomic units:
+`BigInt(e.held)`).
 
 ## What it resends, and what it never does
 

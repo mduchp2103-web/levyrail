@@ -1,16 +1,39 @@
 {
   "name": "@levyrail/sdk",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Levyrail TypeScript SDK: typed calls of the public v1 API with the retry rule of docs/api-spec-v1.md §1.8.",
+  "version": "0.1.0",
+  "description": "Levyrail TypeScript SDK: typed calls of the public v1 API with the retry rule of docs/api-spec-v1.md \u00a71.8.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mduchp2103-web/levyrail.git",
+    "directory": "packages/sdk-ts"
+  },
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
     "generate": "openapi-typescript ../../apps/api/openapi.json -o src/generated/openapi.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --coverage"
+    "test": "vitest run --coverage",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "devDependencies": {
     "openapi-typescript": "7.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
   }
 }

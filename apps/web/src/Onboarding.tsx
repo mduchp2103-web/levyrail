@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { refocus } from "./focus.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
@@ -154,6 +155,16 @@ export function Onboarding({
     };
   }, [api, pollMs, started, watching]);
 
+  // Keyboard focus (WCAG 2.4.3): the key's button is replaced by the key, then the key by a note,
+  // so the step's heading takes the focus the pressed button had.
+  const keyTitle = useRef<HTMLHeadingElement>(null);
+  const keyBefore = useRef(keyState);
+  useLayoutEffect(() => {
+    const from = keyBefore.current;
+    keyBefore.current = keyState;
+    if (from !== keyState && from !== "none") refocus(keyTitle.current);
+  }, [keyState]);
+
   async function createKey() {
     setKeyState("creating");
     setMessage(null);
@@ -191,7 +202,9 @@ export function Onboarding({
           </p>
         </li>
         <li>
-          <h2>Create an agent key</h2>
+          <h2 ref={keyTitle} tabIndex={-1}>
+            Create an agent key
+          </h2>
           {keyState === "none" || keyState === "creating" ? (
             <button
               type="button"
@@ -206,7 +219,9 @@ export function Onboarding({
                 In your terminal run the line below, paste the key at the empty prompt and press
                 Enter. This keeps the key out of your shell history. The key is shown once.
               </p>
-              <pre>read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY</pre>
+              <pre role="region" tabIndex={0} aria-label="Command that reads the key">
+                read -rs LEVYRAIL_API_KEY &amp;&amp; export LEVYRAIL_API_KEY
+              </pre>
               <code data-testid="new-key">{key.key}</code>
               <button
                 type="button"
@@ -231,14 +246,21 @@ export function Onboarding({
           <p>
             Run this in the same terminal. Your agent proposes; Levyrail decides by your policy.
           </p>
-          <pre data-testid="script">{script.propose}</pre>
+          <pre
+            role="region"
+            tabIndex={0}
+            aria-label="Script that proposes an action"
+            data-testid="script"
+          >
+            {script.propose}
+          </pre>
         </li>
         <li>
           <h2>Approve it</h2>
           {phase.kind === "done" ? (
             <p>
               Your first action arrived.{" "}
-              <Link to={`/actions/${encodeURIComponent(phase.actionId)}`}>
+              <Link className="go" to={`/actions/${encodeURIComponent(phase.actionId)}`}>
                 Review and approve it
               </Link>
             </p>
@@ -256,7 +278,14 @@ export function Onboarding({
             After the approval your agent asks for an execution token, does its own work, and
             reports the result. Levyrail records what your agent reports as self-reported.
           </p>
-          <pre data-testid="script-execute">{script.execute}</pre>
+          <pre
+            role="region"
+            tabIndex={0}
+            aria-label="Script that executes and reports"
+            data-testid="script-execute"
+          >
+            {script.execute}
+          </pre>
         </li>
       </ol>
       <QuickstartTs

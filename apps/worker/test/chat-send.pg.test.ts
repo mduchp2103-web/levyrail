@@ -28,7 +28,8 @@ import {
   freshPostgres,
   queryRows,
 } from "../../../packages/db/test/pg.js";
-import { type TelegramSend, sendChatDeliveries } from "../src/index.js";
+import { type TelegramSend, loadConfig, sendChatDeliveries } from "../src/index.js";
+import { chatSendSettings } from "../src/main.js";
 
 type K = "A" | "B";
 const registry = createRegistry([httpRequestAdapter]);
@@ -394,5 +395,55 @@ describePg("the worker sends chat deliveries (real Postgres)", () => {
     };
     expect(await run(send)).toEqual({ sent: 0, retry: 0, unknown: 0, failed: 0, unrecorded: 1 });
     expect((await rows(a))[0]).toMatchObject({ status: "unknown", reason: "no_answer", ref: null });
+  });
+
+  it("the process's own settings: with a token the bot of the environment sends and the link is the configured origin; without one nothing is called", async () => {
+    const TOKEN = "123456789:AAH0bcdefGhIJKlmNoPQRsTUVwxyZ-12345";
+    const seen: {
+      url: string;
+      body: { chat_id: string; reply_markup: TelegramMessage["reply_markup"] };
+    }[] = [];
+    const fakeFetch = ((url: unknown, init?: { body?: unknown }) => {
+      seen.push({ url: String(url), body: JSON.parse(String(init?.body)) as never });
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true, result: { message_id: 900 + seen.length } }), {
+          status: 200,
+        }),
+      );
+    }) as typeof fetch;
+    const a = await propose("A");
+    const b = await propose("B");
+    const on = chatSendSettings(
+      loadConfig({
+        LEVYRAIL_TELEGRAM_BOT_TOKEN: TOKEN,
+        LEVYRAIL_APP_ORIGIN: "https://dash.example.test",
+      }),
+      fakeFetch,
+    );
+    expect(await on.run(app)).toEqual({ sent: 2, retry: 0, unknown: 0, failed: 0, unrecorded: 0 });
+    expect(seen.map((c) => c.url)).toEqual(
+      Array(2).fill(`https://api.telegram.org/bot${TOKEN}/sendMessage`),
+    );
+    expect(seen.map((c) => c.body.chat_id).sort()).toEqual([CHAT.A, CHAT.B]);
+    for (const [k, id] of [
+      ["A", a],
+      ["B", b],
+    ] as const) {
+      const call = seen.find((c) => c.body.chat_id === CHAT[k]);
+      const urls = (call?.body.reply_markup.inline_keyboard ?? [])
+        .flat()
+        .flatMap((x) => x.url ?? []);
+      expect(urls).toEqual([`https://dash.example.test/actions/${id}`]);
+      expect((await rows(id)).map((r) => r.status)).toEqual(["sent"]);
+    }
+
+    seen.length = 0;
+    const c = await propose("A");
+    const off = chatSendSettings(loadConfig({}), fakeFetch);
+    expect(await off.run(app)).toEqual({ sent: 0, retry: 0, unknown: 0, failed: 1, unrecorded: 0 });
+    expect(seen).toEqual([]);
+    expect((await rows(c)).map((r) => [r.status, r.reason])).toEqual([
+      ["failed", "channel_not_available"],
+    ]);
   });
 });

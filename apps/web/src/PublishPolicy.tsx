@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { refocus } from "./focus.js";
 import type { PolicyPublishApi, PublishedPolicy } from "./policy.js";
 
 type Phase =
@@ -53,6 +54,24 @@ export function PublishPolicy({
   const alive = useRef(true);
   /** Counts sessions: an answer that belongs to an earlier api (tenant switch) is dropped. */
   const epoch = useRef(0);
+  // Keyboard focus (WCAG 2.4.3): each step replaces the button that was pressed, so what the step
+  // says takes the focus. A publish that succeeded is said by the page above (PolicyScreen).
+  const summary = useRef<HTMLParagraphElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const unknownRef = useRef<HTMLParagraphElement>(null);
+  const readBack = useRef<HTMLParagraphElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const before = useRef<Phase["kind"]>("edit");
+  useLayoutEffect(() => {
+    const from = before.current;
+    before.current = phase.kind;
+    if (from === phase.kind) return;
+    if (phase.kind === "confirm") refocus(summary.current);
+    else if (phase.kind === "unknown") refocus(unknownRef.current);
+    else if (phase.kind === "edit" && from === "confirm") refocus(reviewButton.current);
+    else if (phase.kind === "edit" && from === "sending") refocus(noticeRef.current);
+    else if (phase.kind === "edit" && from === "unknown") refocus(readBack.current);
+  }, [phase.kind]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -118,7 +137,7 @@ export function PublishPolicy({
     return (
       <section aria-label="Publish a version">
         <h2>Publish a new version</h2>
-        <p role="alert">
+        <p role="alert" ref={unknownRef} tabIndex={-1}>
           It may or may not have been published. Read the policy again before sending anything.
         </p>
         <button
@@ -151,12 +170,16 @@ export function PublishPolicy({
           }}
         />
       </label>
-      {notice !== null && <p role="alert">{notice}</p>}
+      {notice !== null && (
+        <p role="alert" ref={noticeRef} tabIndex={-1}>
+          {notice}
+        </p>
+      )}
       {current === undefined && (
         <p role="status">The policy has not been read, so a version cannot be published yet.</p>
       )}
       {afterUnknown && phase.kind === "edit" && current !== undefined && (
-        <p role="status">
+        <p role="status" ref={readBack} tabIndex={-1}>
           {current === sentFrom
             ? `The policy read back is still ${label(current)}: the publish may still land, so read again before sending the same document.`
             : `The policy read back is now ${label(current)}; it was ${label(sentFrom)} when you sent.`}
@@ -165,6 +188,7 @@ export function PublishPolicy({
       {phase.kind === "edit" ? (
         <button
           type="button"
+          ref={reviewButton}
           disabled={text.trim() === "" || current === undefined}
           onClick={review}
         >
@@ -172,7 +196,7 @@ export function PublishPolicy({
         </button>
       ) : (
         <>
-          <p>
+          <p ref={summary} tabIndex={-1}>
             {phase.rules} {phase.rules === 1 ? "rule" : "rules"}, {phase.allows} of them ALLOW: no
             approval is needed for an action an ALLOW rule matches, unless a DENY or
             REQUIRE_APPROVAL rule also matches. A version is published once and never edited; a

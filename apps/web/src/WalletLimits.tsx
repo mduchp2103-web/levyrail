@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { refocus } from "./focus.js";
+import { type SaveOutcome, WalletEditor } from "./WalletEditor.js";
 import {
   ATOMIC,
   atomicToDecimal,
@@ -9,6 +11,7 @@ import {
   type WalletLimitList,
   type WalletsApi,
 } from "./wallets.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const WALLETS_PATH = "/wallets";
 
@@ -40,19 +43,34 @@ function recipients(list: WalletLimit["allowed_recipients"]): string {
  * this workspace, and what it has held and spent. The org comes from the session (hard rule 2);
  * amounts are atomic strings shown exactly in the token's decimals (hard rule 1).
  */
+/** What became of one load of the list. */
+type Load = "loaded" | "failed" | "superseded";
+
 export function WalletLimits({ api }: { api: WalletsApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
+  // A new form after each save that was sent: nothing typed is left ready to be sent again.
+  const [round, setRound] = useState(0);
   const latest = useRef(0);
+  // Keyboard focus (WCAG 2.4.3): a save disables the form and, once sent, replaces it, so the Save
+  // button loses the focus. The answer takes it, which also has it read out.
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (message !== null) refocus(messageRef.current);
+  }, [message]);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
     setState({ kind: "loading" });
+    // Resolves to what became of this load: a newer one may have overtaken it.
     return api.listWalletLimits().then(
-      (list) => {
-        if (mine === latest.current) setState({ kind: "ready", list });
+      (list): Load => {
+        if (mine !== latest.current) return "superseded";
+        setState({ kind: "ready", list });
+        return "loaded";
       },
-      (err: unknown) => {
-        if (mine !== latest.current) return;
+      (err: unknown): Load => {
+        if (mine !== latest.current) return "superseded";
         // Only the API's own word means the route is not served; a 404 from anything in between
         // (a proxy, the static site) can be tried again.
         const apis404 =
@@ -60,6 +78,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
           err.problem.status === 404 &&
           err.problem.code === "not_found";
         setState({ kind: apis404 ? "unavailable" : "failed" });
+        return "failed";
       },
     );
   }, [api]);
@@ -76,17 +95,65 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
         in to this dashboard, never by an agent or an API key. Payments are made by your own wallet:
         Levyrail holds no funds.
       </p>
-      {state.kind === "loading" && <p role="status">Loading…</p>}
+      {state.kind === "loading" && <Loading />}
       {state.kind === "unavailable" && <p>Wallet limits are not available on this server yet.</p>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not load the wallet limits.{" "}
-          <button type="button" onClick={() => void reload()}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void reload()}>Could not load the wallet limits.</LoadFailed>
       )}
       {state.kind === "ready" && <WalletTable list={state.list} />}
+      {state.kind === "ready" &&
+        (state.list.assets === undefined || state.list.assets.length === 0 ? (
+          <p>Limits cannot be set here until this server lists the tokens it accepts.</p>
+        ) : (
+          <WalletEditor
+            key={round}
+            api={api}
+            wallets={state.list.data}
+            assets={state.list.assets}
+            more={state.list.more}
+            onEdit={() => {
+              // A "Saved." is about the last save, not the edit now under way.
+              setMessage((m) => (m?.alert === true ? m : null));
+            }}
+            onDone={(outcome: SaveOutcome) => {
+              setMessage(null);
+              if (outcome.kind === "refused") {
+                setMessage({ alert: true, text: outcome.text });
+                return;
+              }
+              setRound((r) => r + 1);
+              const more = state.list.more;
+              // Saved or unknown: show what the server has now. An unknown save is not sent again
+              // (hard rule 5).
+              void reload().then((load) => {
+                const unknown = "No clear answer arrived, so the limits may or may not be saved.";
+                setMessage(
+                  outcome.kind === "saved"
+                    ? {
+                        alert: false,
+                        text:
+                          load === "failed" ? "Saved. The table could not be refreshed." : "Saved.",
+                      }
+                    : {
+                        alert: true,
+                        text:
+                          load === "loaded"
+                            ? `${unknown} The table shows what the server has now: check the wallet before you save again${more ? " (a wallet beyond the 100 shown cannot be checked here)" : ""}.`
+                            : load === "failed"
+                              ? `${unknown} The limits could not be reloaded: load them again and check the wallet before you save again.`
+                              : `${unknown} Check the wallet before you save again.`,
+                      },
+                );
+              });
+            }}
+          />
+        ))}
+      {/* Outside the form: it is replaced while the page reloads. */}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
+          {message.text}
+        </p>
+      )}
     </section>
   );
 }
@@ -104,7 +171,7 @@ function WalletTable({ list }: { list: WalletLimitList }) {
       {data.length === 0 ? (
         <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
       ) : (
-        <table aria-labelledby="wallets-title">
+        <table tabIndex={0} aria-labelledby="wallets-title">
           <thead>
             <tr>
               <th scope="col">Wallet</th>
