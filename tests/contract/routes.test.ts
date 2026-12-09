@@ -34,6 +34,15 @@ const app = createApp({
     fetch: {} as never,
     appOrigin: "https://app.example.test",
   },
+  // The Slack installation also needs the connector sealing key (spec §4.15).
+  connectors: { key: {} as never, get: {} as never },
+  slackInstall: {
+    client: { clientId: "slack-id", clientSecret: "slack-secret" },
+    store: {} as never,
+    fetch: {} as never,
+    appOrigin: "https://app.example.test",
+    seal: {} as never,
+  },
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */
