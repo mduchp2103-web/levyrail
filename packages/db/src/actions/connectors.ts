@@ -25,7 +25,12 @@ const codeOf = (e: unknown): string | undefined => {
 };
 const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
 const bytes = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
-/** A list of read handles as a `text[]` literal parameter; the database checks every handle. */
+/**
+ * A list of read handles as a `text[]` literal parameter. JSON string escaping is not the array
+ * literal's in general; it is enough here because the column's CHECK accepts only the three plain
+ * handles of `SHOPIFY_READ_SCOPES`, so any element that would need other escaping is refused by
+ * the database anyway.
+ */
 export const scopesParam = (v: readonly string[] | null | undefined): string | null =>
   v == null ? null : `{${v.map((x) => JSON.stringify(x)).join(",")}}`;
 
