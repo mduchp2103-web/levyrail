@@ -149,10 +149,17 @@ describe("verification", () => {
 
   it("each failing check is a mismatch with its code", async () => {
     const cases: [A, unknown, FakeContent, string][] = [
-      [products, product, { ...LIVE_PRODUCT, title: "Winter Boots" }, "text"],
+      [products, product, { ...LIVE_PRODUCT, title: "Winter Boots" }, "title"],
       [products, product, { ...LIVE_PRODUCT, status: "draft" }, "status"],
       [products, product, { ...LIVE_PRODUCT, status: "archived" }, "status"],
-      [articles, article, { ...LIVE_ARTICLE, title: "Launch" }, "text"],
+      [articles, article, { ...LIVE_ARTICLE, title: "Launch" }, "title"],
+      // published before the token: the stronger verdict wins over a wrong title or status
+      [
+        products,
+        product,
+        { ...LIVE_PRODUCT, title: "Other", published_at: "2026-12-04T09:00:00.000Z" },
+        "object_older_than_token",
+      ],
     ];
     for (const [a, payload, item, failed] of cases) {
       const { j } = await judge(a, payload, [item]);
@@ -168,6 +175,23 @@ describe("verification", () => {
       [products, product, [LIVE_PRODUCT], "truncated", "read_truncated"],
       [products, product, [LIVE_PRODUCT], "twice", "malformed"],
       [products, product, [{ ...LIVE_PRODUCT, published_at: null }], "ok", "not_published"],
+      // a draft the agent never published: not live, so unknown (it may still be published)
+      [
+        products,
+        product,
+        [{ ...LIVE_PRODUCT, status: "draft", published_at: null }],
+        "ok",
+        "not_published",
+      ],
+      [
+        articles,
+        article,
+        [{ ...LIVE_ARTICLE, title: "x", published_at: null }],
+        "ok",
+        "not_published",
+      ],
+      [products, product, [{ ...LIVE_PRODUCT, status: "Active" }], "ok", "malformed"],
+      [products, product, [{ ...LIVE_PRODUCT, status: "on sale" }], "ok", "malformed"],
       // scheduled for later than the read: the port gives it as not published
       [
         products,
@@ -195,7 +219,32 @@ describe("verification", () => {
     }
   });
 
-  it("another account's shop: the port sends nothing (two tenants, F1c §8.5)", async () => {
+  it("every mismatch and pass names an object id, as the receipt contract requires", async () => {
+    const items: [A, unknown, FakeContent][] = [
+      [products, product, LIVE_PRODUCT],
+      [products, product, { ...LIVE_PRODUCT, status: "draft" }],
+      [products, product, { ...LIVE_PRODUCT, title: "x" }],
+      [articles, article, { ...LIVE_ARTICLE, published_at: "2026-12-04T09:00:00.000Z" }],
+    ];
+    for (const [a, payload, item] of items) {
+      const { j } = await judge(a, payload, [item]);
+      expect(j.result).not.toBe("unknown");
+      expect(j.evidence.object_id).toMatch(/^[0-9]+@/);
+    }
+  });
+
+  it("an article the port returns from another blog is wrong_parent (judge level)", () => {
+    const params = plan(articles, article);
+    const read = {
+      result: "ok",
+      context: { token_issued_at: T0, reported_object_id: null },
+      objects: [{ ...LIVE_ARTICLE, blog_id: "999" }].map(({ shop: _s, kind: _k, ...o }) => o),
+      truncated: false,
+    } as const;
+    expect(judgeShopifyContent(params, read).evidence).toMatchObject({ failed: "wrong_parent" });
+  });
+
+  it("another account's shop: the port sends nothing (the account binds the shop, F1 §5)", async () => {
     const { j, calls } = await judge(
       products,
       product,

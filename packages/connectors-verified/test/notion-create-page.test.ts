@@ -1,5 +1,7 @@
 // docs/debut/f1c-notion-shopify-content-spec.md (Draft) §1, §4, §8: `notion.create_page`. Pure, over a
 // fake Notion; the adapter is in no registry until the founder's D-c1 to D-c3 and C1's port.
+// §8.5 (an object verified for org A is not reused for org B) is the worker's evidence key, not
+// this package's: it is tested where the key is written.
 import { AdapterPayloadError, actionSnapshot, canonicalPayload } from "@levyrail/actions-core";
 import { describe, expect, it } from "vitest";
 import {
@@ -153,13 +155,19 @@ describe("notion.create_page verification", () => {
     expect((await judge(page, { payload })).j.result).toBe("pass");
   });
 
+  it("a database page whose title property (named Name) differs fails as title", async () => {
+    const payload = { parent: { database_id: DB }, title: "Row" };
+    const page = { ...PAGE, parent: { kind: "database" as const, id: DB }, title: "Row 2" };
+    expect((await judge(page, { payload })).j.evidence).toMatchObject({ failed: "title" });
+  });
+
   it("each failing check is a mismatch with its code, never a pass", async () => {
     const cases: [Partial<FakeCreatedPage>, string][] = [
       [{ parent: { kind: "page", id: DB } }, "wrong_parent"],
       [{ parent: { kind: "database", id: PARENT } }, "wrong_parent"],
       [{ archived: true }, "status"],
       [{ in_trash: true }, "status"],
-      [{ title: "Brief: Q1 launch " }, "properties"],
+      [{ title: "Brief: Q1 launch " }, "title"],
       [{ properties: { Status: { kind: "string", value: "Done" } } }, "properties"],
       [{ properties: {} }, "properties"],
       [{ created_time: "2026-12-05T09:59:00.000Z" }, "object_older_than_token"],
