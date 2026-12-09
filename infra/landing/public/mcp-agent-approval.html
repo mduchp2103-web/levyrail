@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Human approval for MCP agents · Levyrail</title>
+    <meta
+      name="description"
+      content="Add Levyrail to any MCP agent as a remote server. The agent proposes before it acts, a person approves in the dashboard, and every action ends in a receipt."
+    />
+    <link rel="canonical" href="https://levyrail.com/mcp-agent-approval" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Human approval for MCP agents · Levyrail" />
+    <meta
+      property="og:description"
+      content="Add Levyrail to any MCP agent as a remote server. The agent proposes before it acts, a person approves in the dashboard, and every action ends in a receipt."
+    />
+    <meta property="og:url" content="https://levyrail.com/mcp-agent-approval" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/mcp-agent-approval",
+            "url": "https://levyrail.com/mcp-agent-approval",
+            "name": "Human approval for MCP agents · Levyrail",
+            "description": "Add Levyrail to any MCP agent as a remote server. The agent proposes before it acts, a person approves in the dashboard, and every action ends in a receipt.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What if the agent ignores the answer and acts anyway?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Levyrail cannot stop an agent that never asks. It can refuse to record that action as approved: report_result works only for an action that was allowed or approved."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can the agent approve its own action?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. There is no approval tool, and agent keys never hold the right to approve."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Where are the setup steps?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "In the MCP server docs, with the configuration block most agent tools accept."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Human approval for MCP agents</h1>
+        <p class="lead">
+          Add one remote MCP server to your agent. Before it acts, it asks Levyrail. A person
+          approves what matters, and the result is recorded.
+        </p>
+        <h2 id="problem">The problem</h2>
+        <p>
+          An MCP agent can call any tool it has, the moment it decides to. A confirm prompt in a
+          chat window asks one person, follows no rules and leaves no record.
+        </p>
+        <p>When something goes wrong, nobody can say who allowed it, or which version ran.</p>
+        <h2 id="what-levyrail-does">What Levyrail does</h2>
+        <ul>
+          <li>
+            <strong>Four tools.</strong> <code>propose_action</code>, <code>check_budget</code>,
+            <code>report_result</code> and <code>get_receipt</code>. Your agent key decides the
+            workspace; no tool takes a tenant or a key.
+          </li>
+          <li>
+            <strong>An answer before it acts.</strong> <code>propose_action</code> returns ALLOW,
+            REQUIRE_APPROVAL or DENY, by your policy. It runs nothing.
+          </li>
+          <li>
+            <strong>A person approves.</strong> When approval is needed, a person approves the exact
+            version in the dashboard. No tool can approve, change the policy or use the kill switch.
+          </li>
+          <li>
+            <strong>The result is recorded.</strong> After the work,
+            <code>report_result</code> records the outcome. It handles the execution token itself,
+            so the agent never holds it, and it works only for an approved action.
+          </li>
+          <li>
+            <strong>Limits.</strong> 120 requests per minute per key on the MCP server, on top of
+            the API's own quotas.
+          </li>
+        </ul>
+        <h2 id="steps">Three steps</h2>
+        <ol>
+          <li>
+            <strong>Add the server.</strong> Add Levyrail as a remote MCP server, with your agent
+            key in the Authorization header.
+          </li>
+          <li>
+            <strong>Propose.</strong> Before a real action, the agent calls
+            <code>propose_action</code> and waits for ALLOW or a person's approval.
+          </li>
+          <li>
+            <strong>Act and report.</strong> The agent does the work, then calls
+            <code>report_result</code>. The receipt shows the rule, the approval and the outcome.
+          </li>
+        </ol>
+        <h2 id="questions">Questions</h2>
+        <h3>What if the agent ignores the answer and acts anyway?</h3>
+        <p>
+          Levyrail cannot stop an agent that never asks. It can refuse to record that action as
+          approved: <code>report_result</code> works only for an action that was allowed or
+          approved.
+        </p>
+        <h3>Can the agent approve its own action?</h3>
+        <p>No. There is no approval tool, and agent keys never hold the right to approve.</p>
+        <h3>Where are the setup steps?</h3>
+        <p>
+          In the <a href="/docs-mcp">MCP server docs</a>, with the configuration block most agent
+          tools accept.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

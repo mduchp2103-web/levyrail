@@ -29,6 +29,7 @@ const useCases = [
   "ai-agents-wordpress",
   "ai-agent-spending-limits",
   "ai-agent-kill-switch",
+  "mcp-agent-approval",
 ];
 const content = [...useCases, "levyrail-vs-approval-tools", "how-it-works"];
 
@@ -234,5 +235,19 @@ describe("landing content pages", () => {
     expect(t).not.toMatch(/\d+\s?%|percent/i);
     expect(t).toContain("failed or unknown executions from one key");
     expect(t).not.toMatch(/Every action is counted|tokens not yet used/);
+  });
+
+  it("the MCP page names exactly the four tools of the server, none that approves, and its honest limit", () => {
+    const m = main(read("mcp-agent-approval.html"));
+    const tools = (
+      JSON.parse(
+        readFileSync(resolve(dir, "../../../sdks/python/src/levyrail/tools.json"), "utf8"),
+      ) as { name: string }[]
+    ).map((t) => t.name);
+    const named = [...new Set([...m.matchAll(/<code>([a-z]+_[a-z_]+)<\/code>/g)].map((x) => x[1]))];
+    expect(named.sort()).toEqual([...tools].sort());
+    const t = text(m);
+    expect(t).toContain("Levyrail cannot stop an agent that never asks.");
+    expect(t).toContain("No tool can approve, change the policy or use the kill switch.");
   });
 });
