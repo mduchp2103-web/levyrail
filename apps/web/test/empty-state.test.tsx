@@ -1,6 +1,7 @@
 // Designed empty states (dashboard design pass, item 2): an empty list shows a small drawing that
 // assistive technology never reads, the approved words unchanged in the same paragraph, and the
-// page's way forward still reachable. Two workspaces: only the empty one shows it.
+// page's way forward still reachable. Where tenant data is involved (API keys), two workspaces:
+// only the empty one shows it; the work queue and budget cases use an empty stub.
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionQueue } from "../src/ActionQueue.js";

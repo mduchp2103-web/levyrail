@@ -530,6 +530,8 @@ label > select {
   .empty-state {
     border: 0;
     padding: 0;
+    background: none;
+    max-width: none;
   }
 }
 /* The client version of the report (F3 §5): the agency's accent, and a clean printed page. */
