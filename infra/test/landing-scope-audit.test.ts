@@ -85,9 +85,19 @@ describe("C5 docs pages match the beta scope", () => {
   });
 
   it("WordPress read-back is described as the demo; on a customer site Levyrail reads a page they name (#278 7553464172)", () => {
-    for (const slug of ["index", "integrations"]) {
-      expect(text(slug)).not.toMatch(/reads the post back|read back from the site/i);
+    for (const slug of ["index", "integrations", "docs-receipts"]) {
+      expect(text(slug)).not.toMatch(/read( the post)? back from the (site|website)/i);
     }
+    // "title and text match" stays only on the receipt inside the labelled WordPress demo.
+    expect(text("index").match(/title and text match/g)).toHaveLength(1);
+    expect(text("index")).toMatch(
+      /A demo WordPress site .*independent read of the post: title and text match/,
+    );
+    expect(text("integrations")).not.toMatch(/reads the post back/i);
+    expect(text("index")).toContain("In our demo, an agent publishes a post on a WordPress site.");
+    expect(text("docs-receipts")).toContain(
+      "for example a public page you named, read by Levyrail after the action.",
+    );
     expect(text("index")).toContain(
       "On your own site, Levyrail reads a public HTTPS page you name, such as the published post.",
     );
