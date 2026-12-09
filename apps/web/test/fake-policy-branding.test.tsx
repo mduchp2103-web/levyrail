@@ -202,8 +202,8 @@ describe("the dev fake checks policy and branding requests as the spec does", ()
 });
 
 describe("the dev fake's made-up tokens", () => {
-  it("say they are fake, and every sample wallet uses one of them", () => {
-    expect(FAKE_ASSETS.map((a) => a.symbol)).toEqual(["USDC (fake)", "USDC (fake)"]);
+  // The symbol stays contract-shaped (^[A-Za-z0-9]{1,16}$); the FAKE DATA notice says it is fake.
+  it("every sample wallet uses one of them", () => {
     const assets = FAKE_ASSETS.map((a) => a.asset);
     for (const w of SAMPLE_SCREENS.flatMap((o) => o.wallets)) expect(assets).toContain(w.asset);
   });

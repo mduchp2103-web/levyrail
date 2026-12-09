@@ -124,16 +124,20 @@ describePg("tenant leak — every route with a path parameter", () => {
     expect(withParameter).toEqual(expect.arrayContaining([...sweptDelegated]));
   });
 
-  for (const route of withParameter.filter(
-    (r) =>
-      !(r in swept) &&
-      !archived.has(r) &&
-      !sweptBySession.has(r) &&
-      !providerParameter.has(r) &&
-      !sweptDelegated.has(r) &&
-      !(notServed as readonly string[]).includes(r),
-  ))
-    it.todo(`${route}: another tenant gets the same 404 as for a missing id (not swept yet)`);
+  // No it.todo after 17 Dec 2026 (README): a new route with a path parameter fails here until it
+  // is put in a sweep table, with a real call, by C4.
+  it("every route with a path parameter is in a sweep table (a new route fails until swept)", () => {
+    const unswept = withParameter.filter(
+      (r) =>
+        !(r in swept) &&
+        !archived.has(r) &&
+        !sweptBySession.has(r) &&
+        !providerParameter.has(r) &&
+        !sweptDelegated.has(r) &&
+        !(notServed as readonly string[]).includes(r),
+    );
+    expect(unswept).toEqual([]);
+  });
 
   it.each(Object.keys(swept))(
     "%s: other tenant and parent agency get the 404 of a missing id",

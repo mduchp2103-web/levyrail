@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Levyrail vs building agent approvals yourself · Levyrail</title>
+    <meta
+      name="description"
+      content="Building your own approval step gives full control. Levyrail adds approval of the exact content, an independent check after and one receipt per action."
+    />
+    <link rel="canonical" href="https://levyrail.com/levyrail-vs-building-it-yourself" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Levyrail vs building agent approvals yourself · Levyrail" />
+    <meta
+      property="og:description"
+      content="Building your own approval step gives full control. Levyrail adds approval of the exact content, an independent check after and one receipt per action."
+    />
+    <meta property="og:url" content="https://levyrail.com/levyrail-vs-building-it-yourself" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/levyrail-vs-building-it-yourself",
+            "url": "https://levyrail.com/levyrail-vs-building-it-yourself",
+            "name": "Levyrail vs building agent approvals yourself · Levyrail",
+            "description": "Building your own approval step gives full control. Levyrail adds approval of the exact content, an independent check after and one receipt per action.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Can I build this myself?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. An approval step and a log are a fair start. The harder parts are binding the approval to the exact content, a one-time execution token, an independent check of the result, a kill switch and cost tracking, and keeping them working as your agents change."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Levyrail do the work for my agent?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Levyrail never executes the action. Your agent does the work with its own access and reports the result. Levyrail checks it where it can and keeps one receipt."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does Levyrail verify at launch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How does my agent connect to Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Through the API, the MCP server, the Python or TypeScript SDK, or n8n. Your agent keeps its own tools and access."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Levyrail vs building agent approvals yourself</h1>
+        <p class="lead">
+          A team can add its own approval step, audit log and checks to an agent. Levyrail offers
+          that layer as a service. This page compares the two by type of work, so you can choose.
+        </p>
+        <h2 id="diy">What an in-house build gives you</h2>
+        <p>
+          You decide every detail. The approval step lives where your team already works, and it
+          fits your stack, your data and your agents exactly.
+        </p>
+        <p>If your agents do a few simple things, a small build may be all you need.</p>
+        <h2 id="cost">What you take on</h2>
+        <p>An approval button is the easy part. Around it, someone has to build and maintain:</p>
+        <ul>
+          <li>a policy that decides which actions need a person, and which a rule may allow;</li>
+          <li>
+            an approval bound to the exact content and target, so a change after approval needs a
+            new one;
+          </li>
+          <li>a one-time execution token, so an approval cannot be used twice;</li>
+          <li>
+            an independent check that reads the result back, instead of trusting the agent's success
+            reply;
+          </li>
+          <li>a clear UNKNOWN state when the outcome is unclear, with no automatic resend;</li>
+          <li>
+            a budget check before approval, and cost that is never shown as zero while it is
+            pending;
+          </li>
+          <li>a kill switch, and one receipt per action that ties all of this together.</li>
+        </ul>
+        <p>
+          Each part is possible. Together they are a product of their own, and they need care each
+          time your agents change.
+        </p>
+        <h2 id="compare">Side by side</h2>
+        <div class="table-wrap narrow" tabindex="0" role="group" aria-labelledby="compare">
+          <table>
+            <caption>
+              What each way usually gives. An in-house build can do more with work; it depends on
+              what you build.
+            </caption>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">In-house build</th>
+                <th scope="col">Levyrail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Full control over how it works</th>
+                <td>Yes</td>
+                <td>
+                  You set the rules, and what is allowed without a person; the steps stay the same
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Fits your own stack</th>
+                <td>Yes, you build it for your stack</td>
+                <td>Connects through API, MCP server, Python or TypeScript SDK, or n8n</td>
+              </tr>
+              <tr>
+                <th scope="row">Who builds and maintains it</th>
+                <td>Your team</td>
+                <td>Levyrail; you keep your rules up to date</td>
+              </tr>
+              <tr>
+                <th scope="row">A person approves before the agent acts</th>
+                <td>Up to you</td>
+                <td>Yes, when your policy asks</td>
+              </tr>
+              <tr>
+                <th scope="row">The approval covers the exact content and target</th>
+                <td>Possible, with work</td>
+                <td>Yes. Any change after approval invalidates it</td>
+              </tr>
+              <tr>
+                <th scope="row">One execution token per action</th>
+                <td>Possible, with work</td>
+                <td>
+                  Yes. Issued once a rule allows it or a person approves; valid at most 10 minutes
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Independent check of the result</th>
+                <td>Varies</td>
+                <td>
+                  Yes for WordPress, a public URL and a generic HTTP check; otherwise marked
+                  SELF-REPORTED
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Says when the outcome is unknown</th>
+                <td>Up to you</td>
+                <td>Yes. Marked UNKNOWN for a person to review</td>
+              </tr>
+              <tr>
+                <th scope="row">Budget checked before approval</th>
+                <td>Possible, with work</td>
+                <td>Yes. An action over budget is refused when the agent proposes it</td>
+              </tr>
+              <tr>
+                <th scope="row">Kill switch for all agents or one API key</th>
+                <td>Up to you</td>
+                <td>Yes. Levyrail never switches it off; a person of your organisation does</td>
+              </tr>
+              <tr>
+                <th scope="row">One receipt per action</th>
+                <td>Your own logs</td>
+                <td>Yes</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h2 id="when-enough">When your own build is enough</h2>
+        <ul>
+          <li>
+            Your agents do a few simple things, and nothing goes public or costs money without a
+            person already in the loop.
+          </li>
+          <li>Your team has time to build the checks and keep them working.</li>
+          <li>Your own logs are all the proof anyone asks you for.</li>
+        </ul>
+        <h2 id="when-levyrail">When you need Levyrail</h2>
+        <ul>
+          <li>
+            Agents can publish, change or spend, and a person must approve the exact content first.
+          </li>
+          <li>You must show what was done and checked, not just what the agent reported.</li>
+          <li>You want cost checked against a budget before approval, not after.</li>
+          <li>
+            You want one switch that stops every agent of an organisation, or one API key, at once.
+          </li>
+          <li>Your team would rather work on the agent than on the layer around it.</li>
+        </ul>
+        <p>
+          Every action goes the same way: policy, approval by a person when your policy asks,
+          execution by the agent, an independent check where one is possible, and one receipt.
+          Levyrail does not do the work. Your agent does it with its own access, using one execution
+          token per action, and reports the result.
+        </p>
+        <h2 id="questions">Questions</h2>
+        <h3>Can I build this myself?</h3>
+        <p>
+          Yes. An approval step and a log are a fair start. The harder parts are binding the
+          approval to the exact content, a one-time execution token, an independent check of the
+          result, a kill switch and cost tracking, and keeping them working as your agents change.
+        </p>
+        <h3>Does Levyrail do the work for my agent?</h3>
+        <p>
+          No. Levyrail never executes the action. Your agent does the work with its own access and
+          reports the result. Levyrail checks it where it can and keeps one receipt.
+        </p>
+        <h3>What does Levyrail verify at launch?</h3>
+        <p>
+          Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked
+          SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent
+          never counts as verified.
+        </p>
+        <h3>How does my agent connect to Levyrail?</h3>
+        <p>
+          Through the API, the MCP server, the Python or TypeScript SDK, or n8n. Your agent keeps
+          its own tools and access.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/docs-receipts">What a receipt holds</a></li>
+          <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+          <li><a href="/levyrail-vs-agent-observability">Levyrail vs observability tools</a></li>
+          <li>
+            <a href="/levyrail-vs-workflow-automation">Levyrail vs workflow automation tools</a>
+          </li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

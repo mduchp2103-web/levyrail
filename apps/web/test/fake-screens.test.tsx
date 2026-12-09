@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createChatApi } from "../src/notifications.js";
 import { createWalletsApi } from "../src/wallets.js";
@@ -18,7 +18,7 @@ const SCREENS: readonly (readonly [path: string, a: readonly string[], b: readon
   [
     "/settings/notifications",
     ["ops@example.test", "Telegram @dev_sample"],
-    ["hooks.slack.com/services/T000/B000/fake", "Telegram @second_sample"],
+    ["C0FAKE0000B", "Telegram @second_sample"],
   ],
   [
     "/wallets",
@@ -53,6 +53,22 @@ describe("the dev fake answers every dashboard screen, per workspace", () => {
       });
 });
 
+describe("the Wallets route of the dev fake", () => {
+  it("is reached by the menu", async () => {
+    window.history.replaceState(null, "", "/");
+    render(
+      <Root
+        client={createFakeClient()}
+        notice={FAKE_NOTICE}
+        humanCheck={() => Promise.reject(new Error("unused"))}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("link", { name: "Wallets" }));
+    await screen.findByRole("heading", { level: 1, name: "Wallet limits" });
+    expect(window.location.pathname).toBe("/wallets");
+  });
+});
+
 describe("the dev fake keeps the workspaces apart", () => {
   it("another workspace's chat account is the generic 404, and its own is not", async () => {
     const a = createChatApi(createFakeClient(A));
@@ -69,10 +85,20 @@ describe("the dev fake keeps the workspaces apart", () => {
     const a = createWalletsApi(createFakeClient(A));
     const [w] = (await a.listWalletLimits()).data;
     if (w === undefined) throw new Error("no sample wallet");
-    const saved = await a.setWalletLimit({ ...w, max_per_day: "7000000" });
+    // The request's own fields only: the answer's totals and updated_at are refused (§4.14).
+    const request = {
+      network: w.network,
+      asset: w.asset,
+      wallet: w.wallet,
+      max_per_payment: w.max_per_payment,
+      max_per_day: w.max_per_day,
+      max_per_month: w.max_per_month,
+      allowed_recipients: w.allowed_recipients,
+    };
+    const saved = await a.setWalletLimit({ ...request, max_per_day: "7000000" });
     expect(saved.totals).toEqual(w.totals);
     expect((await a.listWalletLimits()).data[0]?.max_per_day).toBe("7000000");
-    await expect(a.setWalletLimit({ ...w, max_per_day: "1.5" })).rejects.toMatchObject({
+    await expect(a.setWalletLimit({ ...request, max_per_day: "1.5" })).rejects.toMatchObject({
       problem: { status: 400, code: "validation_failed" },
     });
   });
