@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Levyrail vs observability tools for AI agents · Levyrail</title>
+    <meta
+      name="description"
+      content="Logging and tracing tools show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source and keeps one receipt."
+    />
+    <link rel="canonical" href="https://levyrail.com/levyrail-vs-agent-observability" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="Levyrail vs observability tools for AI agents · Levyrail" />
+    <meta
+      property="og:description"
+      content="Logging and tracing tools show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source and keeps one receipt."
+    />
+    <meta property="og:url" content="https://levyrail.com/levyrail-vs-agent-observability" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/levyrail-vs-agent-observability",
+            "url": "https://levyrail.com/levyrail-vs-agent-observability",
+            "name": "Levyrail vs observability tools for AI agents · Levyrail",
+            "description": "Logging and tracing tools show what an agent did after the fact. Levyrail decides before it acts, checks the result at the source and keeps one receipt.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does Levyrail replace my logging or tracing tool?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Keep it for debugging. Levyrail adds the decision before the action, the check after it and one receipt per action."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does Levyrail record every prompt and model call?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Levyrail records actions: what the agent proposed, the rule that matched, who approved, what the agent reported, what Levyrail checked and the cost."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "What does Levyrail verify at launch?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Posts on WordPress, a public web page, and a simple web check you declare. Other actions are recorded as self-reported until Levyrail can read their result itself."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>Levyrail vs observability tools for AI agents</h1>
+        <p class="lead">
+          Observability tools record what an agent did. Levyrail sits in front of the action: it
+          decides first, then checks what happened. Many teams use both.
+        </p>
+        <h2 id="observability">What observability tools do</h2>
+        <p>
+          Logging and tracing tools record each step of an agent: the prompts, the model calls, the
+          tools it used, the time and the token use.
+        </p>
+        <p>
+          That is how you debug an agent and see where it went wrong. Levyrail does not replace it.
+        </p>
+        <h2 id="gap">Where they stop</h2>
+        <p>
+          They record. They usually do not stop an action before it runs, ask a person, or hold a
+          cost cap.
+        </p>
+        <p>
+          What they keep is what the agent said and did on its side. They usually do not read the
+          result back from the system the agent changed.
+        </p>
+        <h2 id="compare">Side by side</h2>
+        <div class="table-wrap narrow">
+          <table>
+            <caption>
+              What each type of tool usually does. Observability tools vary; check the one you use.
+            </caption>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">Observability tools</th>
+                <th scope="col">Levyrail</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Records each step of the agent</th>
+                <td>Yes, in detail</td>
+                <td>No. It records each action and its outcome</td>
+              </tr>
+              <tr>
+                <th scope="row">Stops an action before it runs</th>
+                <td>No, it records afterwards</td>
+                <td>Yes, when your policy refuses it or asks a person</td>
+              </tr>
+              <tr>
+                <th scope="row">A person approves the exact version</th>
+                <td>No</td>
+                <td>Yes. A change needs a new approval</td>
+              </tr>
+              <tr>
+                <th scope="row">Checks the result at the source</th>
+                <td>Rarely</td>
+                <td>Yes where it can read it back, otherwise marked self-reported</td>
+              </tr>
+              <tr>
+                <th scope="row">Cost checked before the action</th>
+                <td>No, it reports afterwards</td>
+                <td>Yes, against your budget</td>
+              </tr>
+              <tr>
+                <th scope="row">One switch stops all agents of an organisation</th>
+                <td>No</td>
+                <td>Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">One receipt per action</th>
+                <td>Spread across traces</td>
+                <td>Yes</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h2 id="when-enough">When an observability tool is enough</h2>
+        <ul>
+          <li>
+            You are building and testing an agent, and you need to see why it did what it did.
+          </li>
+          <li>The agent does not change anything real: no posts, no emails, no payments.</li>
+          <li>Nobody outside your team asks for proof of what the agent did.</li>
+        </ul>
+        <h2 id="when-levyrail">When you need Levyrail too</h2>
+        <ul>
+          <li>The agent acts on live systems, and some actions need a person's yes first.</li>
+          <li>You must show a client or a manager what really happened, checked at the source.</li>
+          <li>
+            Agents spend money, and a budget must hold before the spending, not in a report
+            afterwards.
+          </li>
+        </ul>
+        <h2 id="questions">Questions</h2>
+        <h3>Does Levyrail replace my logging or tracing tool?</h3>
+        <p>
+          No. Keep it for debugging. Levyrail adds the decision before the action, the check after
+          it and one receipt per action.
+        </p>
+        <h3>Does Levyrail record every prompt and model call?</h3>
+        <p>
+          No. Levyrail records actions: what the agent proposed, the rule that matched, who
+          approved, what the agent reported, what Levyrail checked and the cost.
+        </p>
+        <h3>What does Levyrail verify at launch?</h3>
+        <p>
+          Posts on WordPress, a public web page, and a simple web check you declare. Other actions
+          are recorded as self-reported until Levyrail can read their result itself.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/docs-receipts">How receipts work</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
