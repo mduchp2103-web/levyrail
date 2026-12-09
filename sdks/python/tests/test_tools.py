@@ -186,6 +186,29 @@ def test_retry_after_is_kept(fake: Fake) -> None:
     assert err["retry_after_seconds"] == 7
 
 
+def test_a_problem_keeps_its_scope_limit_and_held(fake: Fake) -> None:
+    """api-spec 4.6 and 4.14: the agent sees which limit or switch refused it; held is a string."""
+    problem = {"Content-Type": "application/problem+json"}
+    c = client(
+        fake,
+        (
+            409,
+            b'{"code":"wallet_limit_exceeded","retryable":false,'
+            b'"limit":"per_day","held":"100000000000000000001"}',
+            problem,
+        ),
+        (403, b'{"code":"kill_switch_active","retryable":false,"scope":"org"}', problem),
+    )
+    wallet = first_line(tools.run_tool(c, "check_budget", {}))
+    assert (wallet["limit"], wallet["held"], "scope" in wallet) == (
+        "per_day",
+        "100000000000000000001",
+        False,
+    )
+    switch = first_line(tools.run_tool(c, "check_budget", {}))
+    assert (switch["scope"], "limit" in switch, "held" in switch) == ("org", False, False)
+
+
 def test_check_budget_with_and_without_a_currency(fake: Fake) -> None:
     c = client(fake, reply(200, {"ok": 1}), reply(200, {"ok": 2}))
     assert first_line(tools.run_tool(c, "check_budget", None)) == {"ok": 1}
