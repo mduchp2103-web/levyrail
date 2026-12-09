@@ -1697,7 +1697,7 @@ export const oauthFlows = pgTable(
     hexSha256Check("oauth_flows", t.ipHmac, "ip_hmac"),
     check(
       "oauth_flows_purpose",
-      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END)`,
+      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END) OR (${t.purpose} = 'slack_install' AND ${t.provider} = 'slack' AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND ${t.host} IS NULL)`,
     ),
     check(
       "oauth_flows_times",
