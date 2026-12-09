@@ -1,10 +1,10 @@
 // The content pages of the landing (C6, #278 7544683462): use cases first, then the comparison
 // and "How it works". Each page has its own title and meta description, one h1, links to /faq,
 // /about and the early access form, and is in the sitemap. The content rules: say only what the
-// product does at launch (wallet limits yes, x402 payment checks "being built"), no invented
-// numbers, customers or reviews, no "read-only" claim, no Slack, English only. The checks shared
-// by every page (dead links, footer, no tax claim, no price, no competitor) live in
-// landing.test.ts. Two-tenant data: N/A (static text).
+// product does at launch (wallet limits and x402 payment checks yes, the receipt's x402 block
+// "coming"), no invented numbers, customers or reviews, no "read-only" claim, no Slack, English
+// only. The checks shared by every page (dead links, footer, no tax claim, no price, no
+// competitor) live in landing.test.ts. Two-tenant data: N/A (static text).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -100,16 +100,16 @@ describe("landing content pages", () => {
       expect(text(main(read(`${slug}.html`))), slug).toMatch(/self-reported/i);
   });
 
-  it("the x402 page says the payment check is not live yet, and that Levyrail moves no money", () => {
+  it("the x402 page says what the payment check does, and that Levyrail moves no money", () => {
     const t = text(main(read("ai-agent-spending-limits.html")));
     const m = main(read("ai-agent-spending-limits.html"));
-    // the "not live yet" section comes before the flow it qualifies, and each step of the flow says when
+    // the "what works today" section comes before the flow it qualifies, and no step of the live flow is hedged
     expect(m.indexOf('id="status"')).toBeGreaterThan(0);
     expect(m.indexOf('id="status"')).toBeLessThan(m.indexOf('id="what-levyrail-does"'));
     const steps = /id="steps"[\s\S]*?<\/ol>/.exec(m)?.[0] ?? "";
-    expect(steps.match(/at launch/g)).toHaveLength(2);
-    expect(t).toMatch(/At launch, the agent asks Levyrail before it pays\./);
-    expect(t).toContain("Checking each x402 payment against them is being built for launch.");
+    expect(steps.match(/at launch/g)).toBeNull();
+    expect(t).toMatch(/The agent asks Levyrail before it pays\./);
+    expect(t).toContain("Each x402 payment the agent proposes is checked against them.");
     expect(t).toContain(
       "Levyrail holds no keys and no funds, signs nothing and never sends a payment.",
     );

@@ -2,7 +2,7 @@
 // pages (landing-content.test.ts): own title and description, one h1, links to /faq, /about and the
 // early access form, in the sitemap, structured data that matches the page. General advice is
 // allowed; what is said about Levyrail must be what it does at launch: the agent acts and Levyrail
-// only reads back (BETA_SCOPE §1.3), x402 payment checks are "being built", no Slack, no invented
+// only reads back (BETA_SCOPE §1.3), x402 payment checks say what main does, no Slack, no invented
 // numbers. The checks shared by every page live in landing.test.ts.
 // Two-tenant data: N/A (static text).
 import { readFileSync, readdirSync } from "node:fs";
@@ -120,9 +120,9 @@ describe("landing guides", () => {
     expect(t).toContain("Do not share your administrator login.");
   });
 
-  it("the x402 guide says the payment check is not live yet and that Levyrail moves no money", () => {
+  it("the x402 guide says what the payment check does and that Levyrail moves no money", () => {
     const t = text(main(read("what-is-x402.html")));
-    expect(t).toContain("Checking each x402 payment against them is being built for launch.");
+    expect(t).toContain("The agent proposes each x402 payment first.");
     expect(t).toContain("Levyrail never moves money.");
     expect(t).not.toMatch(/until then|later|will move/i);
     expect(t).toContain("Levyrail holds no keys and no funds, and signs nothing.");
