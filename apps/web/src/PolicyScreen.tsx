@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { refocus } from "./focus.js";
 import { formatMicros } from "./money.js";
 import { PREVIEW_PATH } from "./PolicyPreview.js";
 import { PublishPolicy } from "./PublishPolicy.js";
@@ -37,6 +38,11 @@ export function PolicyScreen({
   const [readAt, setReadAt] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedPolicy | null>(null);
   const latest = useRef(0);
+  // The Publish button is gone once a version is published: the answer takes the focus.
+  const publishedRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (published !== null) refocus(publishedRef.current);
+  }, [published]);
   /** Resolves true when this read's answer is the one now shown. */
   const read = useCallback((): Promise<boolean> => {
     const mine = ++latest.current;
@@ -70,7 +76,11 @@ export function PolicyScreen({
         <LoadFailed onRetry={() => void read()}>Could not read the policy.</LoadFailed>
       )}
       {published !== null && (
-        <Published published={published} held={state.kind === "ready" ? state.value : null} />
+        <Published
+          published={published}
+          held={state.kind === "ready" ? state.value : null}
+          focusRef={publishedRef}
+        />
       )}
       {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
       {publish !== undefined && (
@@ -196,12 +206,14 @@ function Rule({ rule }: { rule: PolicyRule }) {
 function Published({
   published,
   held,
+  focusRef,
 }: {
   published: PublishedPolicy;
   held: PolicyVersion | null;
+  focusRef: RefObject<HTMLParagraphElement | null>;
 }) {
   return (
-    <p role="status">
+    <p role="status" ref={focusRef} tabIndex={-1}>
       Published: the server answered version {published.version} (hash{" "}
       <code>{published.document_hash}</code>).
       {held === null

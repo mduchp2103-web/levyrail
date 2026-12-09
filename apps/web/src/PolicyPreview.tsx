@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { refocus } from "./focus.js";
 import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
 import type {
@@ -52,6 +53,21 @@ export function PolicyPreview({
   const [period, setPeriod] = useState<PreviewPeriod>(7);
   const [result, setResult] = useState<Result>({ kind: "none" });
   const [notice, setNotice] = useState<string | null>(null);
+  // Keyboard focus (WCAG 2.4.3): the Run button is disabled while the preview runs, which drops
+  // its focus. The answer, or what went wrong, takes it back, which also has it read out.
+  const runButton = useRef<HTMLButtonElement>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  const answerRef = useRef<HTMLParagraphElement>(null);
+  const ran = useRef(false);
+  useLayoutEffect(() => {
+    if (result.kind === "running") ran.current = true;
+    else if (ran.current) {
+      ran.current = false;
+      refocus(
+        result.kind === "done" ? answerRef.current : (noticeRef.current ?? runButton.current),
+      );
+    }
+  }, [result]);
   const [reading, setReading] = useState("");
   /** Counts the previews and what is on screen: an answer from an earlier one is dropped. */
   const latest = useRef(0);
@@ -207,27 +223,44 @@ export function PolicyPreview({
       </label>{" "}
       <button
         type="button"
+        ref={runButton}
         disabled={text.trim() === "" || result.kind === "running"}
         onClick={() => void run()}
       >
         Run preview
       </button>
-      {notice !== null && <p role="alert">{notice}</p>}
+      {notice !== null && (
+        <p role="alert" ref={noticeRef} tabIndex={-1}>
+          {notice}
+        </p>
+      )}
       <p role="status">{result.kind === "running" ? "Running the preview…" : reading}</p>
-      {result.kind === "done" && <Answer preview={result.preview} period={result.period} />}
+      {result.kind === "done" && (
+        <Answer preview={result.preview} period={result.period} focusRef={answerRef} />
+      )}
     </section>
   );
 }
 
-function Answer({ preview, period }: { preview: Preview; period: PreviewPeriod }) {
+function Answer({
+  preview,
+  period,
+  focusRef,
+}: {
+  preview: Preview;
+  period: PreviewPeriod;
+  focusRef: RefObject<HTMLParagraphElement | null>;
+}) {
   if (preview.data.length === 0) {
     return (
-      <p role="status">No actions in the last {period} days, so there is nothing to compare.</p>
+      <p role="status" ref={focusRef} tabIndex={-1}>
+        No actions in the last {period} days, so there is nothing to compare.
+      </p>
     );
   }
   return (
     <div role="region" aria-label={`Preview of the last ${period} days`}>
-      <p role="status">
+      <p role="status" ref={focusRef} tabIndex={-1}>
         Last {period} days: {preview.data.length} {preview.data.length === 1 ? "action" : "actions"}
         . {changeSentence(preview.require_approval_net)}
       </p>

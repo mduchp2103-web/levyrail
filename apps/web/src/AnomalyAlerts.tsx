@@ -1,4 +1,13 @@
-import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { refocus } from "./focus.js";
 import {
   type AnomalyAlert,
   type AnomalyAlertList,
@@ -136,6 +145,12 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
   const latestSettings = useRef(0);
   /** Bumped when `api` changes: a save of the previous api must not touch this one's screen. */
   const generation = useRef(0);
+  // Keyboard focus (WCAG 2.4.3): a save leaves its button disabled (nothing is changed any more),
+  // which drops the focus. The answer takes it, which also has it read out.
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (message !== null) refocus(messageRef.current);
+  }, [message]);
 
   const readAlerts = useCallback(() => {
     const mine = ++latestAlerts.current;
@@ -291,7 +306,11 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
           Could not read the settings, so they are not shown.
         </LoadFailed>
       )}
-      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
+          {message.text}
+        </p>
+      )}
       {stored !== null && (
         <p data-testid="stored-settings">
           Stored now: Spending fast {onOff(stored.spend_rate.enabled)}, threshold{" "}
