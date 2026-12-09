@@ -40,7 +40,8 @@ export interface ChatPress {
 /**
  * Whose prompt a press is for: NO org context and no credential, so call it on the tenant pool
  * itself. `null` says nothing about the prompt: unknown, without buttons, not this account's,
- * an identity that is no longer live. Slack is `null` until installations exist.
+ * an identity that is no longer live, a Slack identity whose workspace is not a live
+ * installation of the prompt's org. For Slack, `externalId` is `<team_id>:<user_id>`.
  */
 export async function resolveChatPress(
   db: Db,
