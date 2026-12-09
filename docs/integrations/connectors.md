@@ -77,9 +77,51 @@ Verification reads the provider with a key **you** connect. The routes are `impl
 | `provider_unavailable` | 503    | The check timed out or the provider answered 429 or 5xx. Nothing is stored; retry it.                                                                          |
 | `service_unavailable`  | 503    | This server has no key to seal secrets with: connecting is not configured there.                                                                               |
 
-Today you connect any of the three by pasting a read-only key. Connecting by signing in to the
-provider (OAuth) is **planned** and needs its own decision first; it will use the same account
-object and the same read-only rule.
+Today you connect any of the three by pasting a read-only key.
+
+### Connect buttons (`planned`)
+
+The dashboard will also connect an account when you sign in to the provider, instead of pasting a
+key (api-spec [§6.6b](../api-spec-v1.md), ADR-011 §2.5). It is **not served yet**; this is what it
+will do. It stores the same account object as a pasted key, under the same read-only rule:
+a grant that can write is refused, and nothing is stored.
+
+1. `POST /v1/connectors/oauth/{provider}/start` (session and CSRF) answers `200 { "authorize_url" }`.
+   The dashboard opens that address.
+2. You approve at the provider. The provider sends you back to
+   `GET /v1/connectors/oauth/{provider}/callback`, which always answers `303`:
+   - to `/connectors?connected=<provider>` when the account is stored;
+   - to `/connectors?error=<code>` when it is not.
+
+| Provider  | `start` body     | What you grant                                       | Checked before storing                                                                                     |
+| --------- | ---------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `notion`  | none             | Read the pages you pick                              | The same check as a pasted key.                                                                            |
+| `shopify` | `{ "shop" }`     | `read_orders`                                        | The `shop` matches the one you started with. Shopify's signature is valid. The same check as a pasted key. |
+| `webflow` | none             | `cms:read` and `sites:read`, nothing else            | Every scope of the token is one of those two, and `cms:read` is there. One read of the site answers.       |
+| `google`  | `{ "site_url" }` | `webmasters.readonly`, nothing else (Search Console) | You own `site_url`: Google gives you a permission level other than "unverified user" on it.                |
+
+Search Console is different from the others:
+
+- **One account per site.** The provider `google` stores an account of provider
+  `search_console`, one per site, and up to 50 live sites per org. `site_url` is
+  `sc-domain:<domain>` or an `https://` URL prefix. Levyrail keeps one form of it (lower-case
+  host, no default port, a `/` at the end), so two spellings of one site are one account.
+- **The grant can stop working.** Levyrail keeps only Google's refresh token, sealed like any
+  key. Google can drop the grant: you removed it, changed your password, or the same Google
+  account granted Levyrail too many times. Then reads of that site end `unknown` /
+  `no_credential`, and the dashboard asks you to reconnect that one site.
+- **Disconnecting.** It deletes Levyrail's copy of the grant. It does not end the grant at Google:
+  to do that, remove Levyrail under Google Account → Security → Third-party apps.
+
+Errors after `/connectors?error=`:
+
+- `oauth_denied`: you declined at the provider.
+- `oauth_failed`: the flow is invalid, used or expired, or the provider's answer is not usable.
+- `provider_unavailable`
+- `scope_refused`: the grant asks for more, or other, than the table says.
+- `connector_exists`
+- `credential_refused`: the check of the last column failed.
+- `rate_limited`
 
 ## `stripe.refund`
 
