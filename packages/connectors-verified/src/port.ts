@@ -91,6 +91,30 @@ export interface NotionPageReadParams {
 }
 
 /**
+ * A page the agent created (F1c §4), as the port normalises it from `GET /v1/pages/{reported id}`:
+ * its parent, its creation time, its trash state, its title (the text of the property whose type
+ * is `title`, whatever its name) and **only the other properties the plan named**.
+ */
+export interface NotionCreatedPageObject {
+  readonly id: string;
+  readonly parent: { readonly kind: "page" | "database"; readonly id: string };
+  /** RFC 3339; Notion rounds it to the minute. */
+  readonly created_time: string;
+  readonly archived: boolean;
+  readonly in_trash: boolean;
+  readonly title: string;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/** The plan of `notion.create_page`: the port reads the page id the agent reported, nothing else. */
+export interface NotionCreatedPageReadParams {
+  readonly provider: "notion";
+  readonly parent: { readonly kind: "page" | "database"; readonly id: string };
+  readonly title: string;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/**
  * A Slack message as the port normalises it: the SHA-256 of its text, never the text, and no user,
  * no attachment, no thread. `id` is `<channel>:<ts>`, unique in the workspace.
  */
@@ -172,6 +196,13 @@ export interface NotionReadRequest {
   readonly provider: "notion";
   readonly operation: "page";
   readonly params: NotionPageReadParams;
+  readonly action_id: string;
+}
+/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+export interface NotionCreatedPageReadRequest {
+  readonly provider: "notion";
+  readonly operation: "created_page";
+  readonly params: NotionCreatedPageReadParams;
   readonly action_id: string;
 }
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */
