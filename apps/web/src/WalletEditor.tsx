@@ -57,7 +57,7 @@ function refusalText(code: string): string {
 }
 
 /** The form field a reason is about, so only that field is marked and focused. */
-export type WalletField = keyof WalletForm | "replaceOk";
+export type WalletField = keyof WalletForm;
 
 /**
  * The whole PUT body from the form, or the first reason it cannot be sent. Amounts become atomic
@@ -138,8 +138,10 @@ export function checkForm(
 export type SaveOutcome =
   | { kind: "saved" }
   | { kind: "refused"; text: string }
-  /** `409 version_conflict` (ADR-009a §2.2): another save came first; nothing was written. */
+  /** `409 version_conflict` on a replace (ADR-009a §2.2): another save came first; nothing written. */
   | { kind: "conflict" }
+  /** `409 version_conflict` on a create (`if_version: null`): the wallet has a row not listed here. */
+  | { kind: "exists" }
   | { kind: "unknown" };
 
 /** `checkForm` without the field: the whole PUT body, or the first reason it cannot be sent. */
@@ -209,7 +211,6 @@ export function WalletEditor({
     if (error !== null) fields.current[error.field]?.focus();
   }, [error]);
   const [busy, setBusy] = useState(false);
-  const [replaceOk, setReplaceOk] = useState(false);
   // The PUT is sent at most once per press, whatever the DOM lets through (hard rule 5).
   const sending = useRef(false);
   const asset = assets.find((a) => tokenOf(a) === form.token);
@@ -244,13 +245,6 @@ export function WalletEditor({
       );
       return;
     }
-    if (choice === NEW && more && !replaceOk) {
-      refuse(
-        "Tick “Replace its limits if it has some” first: this wallet may be one not shown above.",
-        "replaceOk",
-      );
-      return;
-    }
     sending.current = true;
     setBusy(true);
     let outcome: SaveOutcome;
@@ -261,7 +255,7 @@ export function WalletEditor({
       outcome = !isDefiniteRefusal(err)
         ? { kind: "unknown" }
         : err.problem.status === 409 && err.problem.code === "version_conflict"
-          ? { kind: "conflict" }
+          ? { kind: request.body.if_version === null ? "exists" : "conflict" }
           : { kind: "refused", text: refusalText(err.problem.code) };
     }
     sending.current = false;
@@ -294,7 +288,6 @@ export function WalletEditor({
                 ),
               );
               setError(null);
-              setReplaceOk(false);
               onEdit();
             }}
           >
@@ -424,26 +417,13 @@ export function WalletEditor({
         {choice === NEW && more && (
           <p>
             More wallets have limits than the 100 shown above, so a wallet not shown above may
-            already have limits; saving replaces them.{" "}
-            <label>
-              <input
-                {...fault("replaceOk")}
-                type="checkbox"
-                checked={replaceOk}
-                onChange={(e) => {
-                  setReplaceOk(e.target.checked);
-                  setError(null);
-                  onEdit();
-                }}
-              />{" "}
-              Replace its limits if it has some
-            </label>
+            already have limits. If it has, this save is refused and nothing is changed.
           </p>
         )}
-        {/* No precondition on the PUT yet: #958. */}
+        {/* ADR-009a §2.4: a save names the version it was made from. */}
         <p>
-          Saving replaces all of this wallet&apos;s limits. Another person&apos;s save made since
-          you opened this form will be replaced by yours.
+          Saving replaces all of this wallet&apos;s limits. If someone else saved since this form
+          opened, your save is refused and the current limits are reloaded.
         </p>
         {error !== null && (
           <p role="alert" id={errorId}>

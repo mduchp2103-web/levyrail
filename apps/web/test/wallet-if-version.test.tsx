@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiProblem, type ApiClient } from "../src/api.js";
-import { fakeScreenRoutes } from "../src/dev/fake-screens.js";
+import { FAKE_ASSETS, fakeScreenRoutes } from "../src/dev/fake-screens.js";
 import { ORG, ORG_B, SAMPLE_SCREENS } from "../src/dev/sample-orgs.js";
-import { CONFLICT, WalletLimits } from "../src/WalletLimits.js";
+import { CONFLICT, EXISTS, WalletLimits } from "../src/WalletLimits.js";
 import {
   type SetWalletLimit,
   type WalletLimit,
@@ -240,6 +240,57 @@ describe.each([
     expect(screen.queryByText(new RegExp(`^${CONFLICT}`))).toBeNull();
     // The late answer did not load the table again either.
     expect(gets).toBe(getsBefore);
+  });
+});
+
+describe("a create is decided by the workspace's own rows (ADR-009a §2.3, hard rule 2)", () => {
+  // Workspace B's sample wallet: the same address on the same token, created from workspace A.
+  const [mainnet] = FAKE_ASSETS;
+  const sameAsB = WALLET[ORG_B].wallet;
+
+  it("A creates a wallet that B already has: accepted at version 1, B's row untouched", async () => {
+    const { as, puts } = server();
+    const theirsBefore = await as(ORG_B).listWalletLimits();
+    expect(theirsBefore.data.map((w) => w.wallet)).toContain(sameAsB);
+    render(<WalletLimits api={as(ORG)} />);
+    const scope = await editor();
+    fireEvent.change(within(scope).getByLabelText("Token"), {
+      target: { value: `${mainnet.network} ${mainnet.asset}` },
+    });
+    type(scope, "Wallet address", sameAsB);
+    fireEvent.change(within(scope).getByLabelText(/^Per payment/), { target: { value: "3" } });
+    save(scope);
+    await screen.findByText("Saved.");
+    expect(screen.queryByText(EXISTS)).toBeNull();
+    expect(puts).toEqual([
+      {
+        org: ORG,
+        body: expect.objectContaining({ wallet: sameAsB, if_version: null }) as unknown,
+      },
+    ]);
+    const mine = (await as(ORG).listWalletLimits()).data.find((w) => w.wallet === sameAsB);
+    expect(mine).toMatchObject({ max_per_payment: "3000000", version: 1 });
+    expect(await as(ORG_B).listWalletLimits()).toEqual(theirsBefore);
+  });
+
+  it("on the fake: A's create is a 409 only once A has that wallet itself", async () => {
+    const { as } = server();
+    const theirsBefore = await as(ORG_B).listWalletLimits();
+    const create = {
+      network: mainnet.network,
+      asset: mainnet.asset,
+      wallet: sameAsB,
+      max_per_payment: "1",
+      max_per_day: null,
+      max_per_month: null,
+      allowed_recipients: null,
+      if_version: null,
+    };
+    expect((await as(ORG).setWalletLimit(create)).version).toBe(1);
+    await expect(as(ORG).setWalletLimit(create)).rejects.toMatchObject({
+      problem: { status: 409, code: "version_conflict" },
+    });
+    expect(await as(ORG_B).listWalletLimits()).toEqual(theirsBefore);
   });
 });
 

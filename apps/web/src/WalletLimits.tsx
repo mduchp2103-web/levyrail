@@ -18,6 +18,13 @@ export const WALLETS_PATH = "/wallets";
 
 /** `409 version_conflict` (ADR-009a §2.2, §5.7), in plain words: nothing of this save was written. */
 export const CONFLICT = "These limits were changed elsewhere and your save was not applied.";
+/**
+ * `409 version_conflict` on a create (`if_version: null`): the wallet already has a row this page
+ * does not list (beyond the 100 shown, or created meanwhile). A reload would not show it, so the
+ * draft stays.
+ */
+export const EXISTS =
+  "This wallet already has limits that are not shown here; nothing was changed.";
 
 type State =
   | { readonly kind: "loading" | "failed" | "unavailable" }
@@ -130,8 +137,11 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
               // has replaced says nothing here.
               if (round !== rounds.current) return;
               setMessage(null);
-              if (outcome.kind === "refused") {
-                setMessage({ alert: true, text: outcome.text });
+              if (outcome.kind === "refused" || outcome.kind === "exists") {
+                setMessage({
+                  alert: true,
+                  text: outcome.kind === "exists" ? EXISTS : outcome.text,
+                });
                 return;
               }
               const more = state.list.more;
