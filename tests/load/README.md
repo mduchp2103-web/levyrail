@@ -1,59 +1,58 @@
-# Load test plan (LEV-018, E4) — C4
+# Local load test (LEV-018, E4)
 
-Status: **plan only**. The k6 script comes when `POST /v1/actions/{id}/execution-token` and
-`POST /v1/actions/{id}/result` exist (api-spec v1 §4.2, §4.3: `planned` on 30/11). Runs on
-staging 18–21 Dec (`docs/BETA_SCOPE.md`).
+Status: script ready.
 
 ## Target (BETA_SCOPE, LEV-018)
 
-- p95 < 500 ms for **propose**, **token** and **result**, at **50 requests/s for 10 minutes**.
-- None of the four failures afterwards: double execution, data leaking between tenants, a
-  budget exceeded, an approval bypassed.
-- No error other than the expected `429` of the scenario that tests the limits.
+- p95 < 500 ms for **propose**, **token** and **result** at **50 requests/s for 10 minutes**.
+- No double execution, cross-tenant read, exceeded budget or bypassed approval. The workload asserts the documented responses to a denied cross-tenant read and a duplicate token request.
+- No unexpected HTTP errors. The separate quota scenario expects `429` at normal limits.
 
-## Shape
+## Run the short smoke
 
-One delegated workflow per virtual user, the way a customer's agent runs it:
+With Node 24, pnpm and k6 installed, run from the repository root:
 
-1. `POST /v1/actions` (propose, delegated, `Idempotency-Key`, estimate `"0"`–`"5000"` micros).
-2. Decision: a policy `ALLOW` for most actions; 10 % go through a human approve
-   (`POST /v1/approvals/{id}/decision`) so the approval path is measured too.
-3. `POST /v1/actions/{id}/execution-token` (a 5 % share is sent twice at once, with two keys).
-4. `POST /v1/actions/{id}/result` with a reported cost and a `provider_request_id`
-   (a 5 % share is reported twice at once; 2 % reuse a `provider_request_id` across two
-   actions of one org).
-5. `GET /v1/actions/{id}` and the receipt.
+```sh
+pnpm install --frozen-lockfile
+pnpm exec tsx tests/load/smoke.js
+```
 
-The request rate is a constant-arrival-rate executor at 50 req/s summed over steps 1–5, plus a
-ramp of 1 minute. Two tenants at least, each with two sites and two agent keys; every request
-carries the key of its own tenant. 2 % of reads use the other tenant's action id on purpose.
+Set `K6_BIN` if k6 is outside `PATH`. The smoke starts two disposable instances of the contract mock, one with `ALLOW` and one requiring approval, and runs six workflows on each. It exercises token races, result replay, duplicate provider IDs and receipt reads. A third mock with a one-action quota checks the expected 429 and `Retry-After`. The mock models caller ownership in a single org. A two-org PostgreSQL fixture is needed for evidence of tenant isolation, budget and pool behavior.
 
-Nothing in the run writes to a real WordPress: only delegated actions (the customer executes),
-so no external call is made by Levyrail.
+## Run the full profile on a disposable local stack
 
-## Limits on staging (founder decision, 30/11, issue #278: option a)
+1. Point `LEVYRAIL_BASE_URL` to a local stack on `http://127.0.0.1:PORT`. The entry point accepts this loopback origin and disables redirects. Use dedicated local data. Start the stack and verify `/ready` before the run.
+2. Provision two orgs with two sites and two distinct agent keys each. Set `LOAD_A_AGENT_1`, `LOAD_A_AGENT_2`, `LOAD_B_AGENT_1`, `LOAD_B_AGENT_2`, `LOAD_A_HUMAN` and `LOAD_B_HUMAN` in the runner environment. The two human credentials stand for the operators in this synthetic run. Keep both out of agent configuration. In both orgs, allow `custom.load_fast` and require human approval for `custom.load_review`. Use only fixture actions and fresh USD budgets, with enough room for both completed spend and concurrent holds. Set the test stack's throughput limits for the profile in its local environment.
+3. Run k6. Pick a fresh lowercase identifier for each run.
 
-30 000 requests in 10 minutes cross the Free limits on purpose: 100 actions per org per UTC
-day (`LEVYRAIL_FREE_DAILY_ACTIONS`, ADR-005 §2.10) and the per-key and per-IP rate limits
-(§2.5). Decided: the limits are raised **on staging only**, through environment variables, by
-C7's runbook, for the time of the run, and set back right after. One separate short scenario
-checks that `429` still comes at the normal limits.
+```sh
+export LOAD_RUN_ID=local-a01
+K6_NO_USAGE_REPORT=true k6 run tests/load/delegated.js
+```
 
-## Checks after the run (SQL on staging, read only)
+Set `LOAD_SMOKE=1` for the six-workflow PostgreSQL smoke before running the long profile. Use a fresh `LOAD_RUN_ID` for the long run.
 
-- Every action has at most one execution token row, at most one execution event to a final
-  state, and at most one report counted (`provider_request_id` once per org).
-- Per org: spent + held ≤ limit for every budget; no hold left `RESERVED` for an action that
-  ended.
-- No read of tenant B's action by tenant A returned anything but the generic `404`
-  (counted in k6 as a check, and cross-checked in the access log).
-- Every action that got a token has a recorded approval or a stored `ALLOW` decision.
-- `pg_stat_activity`: no connection left idle in transaction; pool not exhausted
-  (`/ready` stays 200).
+The profile ramps for one minute, then schedules 577 workflows/minute for 10 minutes. Five baseline requests per workflow plus 10% approvals, 5% parallel token requests and 5% parallel reports yield approximately 50 HTTP requests/sec. Two actions in every 100 share a provider request ID in one org. Two percent of action reads check a preseeded fixture belonging to the other org. A token pair uses separate keys and must yield one token. A report pair reuses its key and must return the same result. All actions are delegated, their execution outcomes are synthetic and the load generates no real WordPress writes.
+
+Each primary route requires p95 below 500 ms. A failed assertion, unexpected status, dropped iteration or unexpected HTTP failure fails the run. Check the `levyrail_workload_requests` count against the sustained iteration rate when recording results.
+
+## Verify local PostgreSQL after the run
+
+Use a read-only login or connection and the same two target org IDs. The audit assumes whole-unit metering and clean fixture budgets, as used in this profile. It checks issuance, terminal execution events, counted reports and usage, snapshot-bound approval, holds, budget totals and idle transactions.
+
+```sh
+psql "$DATABASE_URL" -v run_id="$LOAD_RUN_ID" \
+  -v org_a="$LOAD_ORG_A" -v org_b="$LOAD_ORG_B" -f tests/load/audit.sql
+```
+
+Use the k6 foreign-fixture checks for HTTP visibility and inspect the local stack's `/ready` and logs after the run to confirm pool health. Record the SHA, local stack configuration, workload counters and SQL result. The contract mock smoke is a protocol check. Run the full profile and audit only on a disposable local stack.
+
+## Limits on staging (founder decision, 30/11, #278, option a)
+
+The separate staging run in `docs/BETA_SCOPE.md` is planned for 18–21 December and requires the staging opt-in tracked in [#996](https://github.com/mduchp2103-web/levyrail/issues/996). For that run, use C7's runbook to raise the Free daily action quota (`LEVYRAIL_FREE_DAILY_ACTIONS`, ADR-005 §2.10) and the per-key and per-IP limits (§2.5) on staging only, through environment variables. Restore the normal limits immediately afterward and run the separate short scenario that expects `429` at those limits.
 
 ## Safety
 
-- Staging only, never production. Test orgs are created for the run and listed in the report;
-  their data is removed only by the operator script of LEV-010, with the founder's approval.
-- Keys come from the environment of the k6 runner, never from the repository.
-- CI does not run the load test (Actions minutes, Brief 34c §6).
+- This script accepts loopback only. Production is excluded from all load runs.
+- For the separately authorized staging run, list the disposable test orgs in the report. Remove their data only through the LEV-010 operator script with the founder's approval.
+- Put credentials in the runner environment and keep them out of the repository. CI does not run load tests (Brief 34c §6).
