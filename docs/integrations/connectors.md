@@ -381,8 +381,9 @@ also shows `verified`.
 Status: the payloads and their read-backs are defined (spec
 [F1c](../debut/f1c-notion-shopify-content-spec.md)). Not yet done: the worker's reads, the check that
 a `shop` is your account's at propose, the receipt line below, and the Shopify scopes
-(`shopify.publish_product` will need `read_products` and `shopify.publish_article` `read_content`,
-proposed in F1 §5c). Until then the API refuses the three types (`422 unknown_action_type`).
+(`shopify.publish_product` will need `read_products` and `shopify.publish_article` `read_content`:
+decided in F1c §5, pending the F1 §5b amendment). Until then the API refuses the three types
+(`422 unknown_action_type`).
 
 ```json
 {
@@ -397,12 +398,12 @@ proposed in F1 §5c). Until then the API refuses the three types (`422 unknown_a
 }
 ```
 
-| Field        | Rule (`notion.create_page`)                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------------- |
-| `parent`     | `{ "page_id": … }` or `{ "database_id": … }`: a lower-case UUID with hyphens.                     |
-| `title`      | 1 to 2000 characters; a line break is allowed, no other control character.                        |
-| `properties` | Optional; if present, 1 to 49 properties with the rules of `notion.update_page` (title excluded). |
-| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                           |
+| Field        | Rule (`notion.create_page`)                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `parent`     | `{ "page_id": … }` or `{ "database_id": … }`: a lower-case UUID with hyphens.                                    |
+| `title`      | 1 to 2000 characters; a line break is allowed, no other control character.                                       |
+| `properties` | Optional; if present, 1 to 49 properties with the rules of `notion.update_page`; the page title goes in `title`. |
+| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                                          |
 
 ```json
 {
@@ -458,7 +459,8 @@ One object verifies one action (`object_reused` for a second).
 Two limits to know. On Notion, a page that someone else created under the same parent, in the same
 minute and with the same title passes if your agent reports its id. On Shopify, an object that a
 person publishes by hand after your token, with the approved title, shows `verified` in the same
-way. Both rest on the id or handle your agent reports, as the receipt's `matched_by` records.
+way. On Notion this rests on the page id your agent reports; on Shopify on the handle in the
+approved payload.
 
 ## `gmail.send_message`
 
