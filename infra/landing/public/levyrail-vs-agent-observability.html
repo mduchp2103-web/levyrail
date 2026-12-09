@@ -68,7 +68,7 @@
                 "name": "What does Levyrail verify at launch?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Posts on WordPress, a public web page, and a simple web check you declare. Other actions are recorded as self-reported until Levyrail can read their result itself."
+                  "text": "Posts on WordPress, a public web page, and a simple web check you declare. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear."
                 }
               }
             ]
@@ -92,7 +92,7 @@
         <h1>Levyrail vs observability tools for AI agents</h1>
         <p class="lead">
           Observability tools record what an agent did. Levyrail sits in front of the action: it
-          decides first, then checks what happened. Many teams use both.
+          decides first, then checks what happened. You can use both.
         </p>
         <h2 id="observability">What observability tools do</h2>
         <p>
@@ -100,13 +100,13 @@
           tools it used, the time and the token use.
         </p>
         <p>
-          That is how you debug an agent and see where it went wrong. Many can also alert you when
+          That is how you debug an agent and see where it went wrong. Some can also alert you when
           cost or errors spike, after the calls are made. Levyrail does not replace any of this.
         </p>
         <h2 id="gap">Where they stop</h2>
         <p>
           They record. They usually do not stop an action before it runs, ask a person, or hold a
-          cost cap.
+          budget.
         </p>
         <p>
           What they keep is what the agent said and did on its side. They usually do not read the
@@ -194,16 +194,23 @@
         </p>
         <h3>What does Levyrail verify at launch?</h3>
         <p>
-          Posts on WordPress, a public web page, and a simple web check you declare. Other actions
-          are recorded as self-reported until Levyrail can read their result itself.
+          Posts on WordPress, a public web page, and a simple web check you declare. Everything else
+          is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear.
         </p>
         <h2 id="more">Read more</h2>
         <ul>
           <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
           <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
           <li><a href="/docs-receipts">How receipts work</a></li>
+          <li>
+            <a href="/levyrail-vs-workflow-automation">Levyrail vs workflow automation tools</a>
+          </li>
+          <li><a href="/levyrail-vs-building-it-yourself">Levyrail vs building it yourself</a></li>
+          <li><a href="/levyrail-vs-api-gateways">Levyrail vs API gateways</a></li>
+          <li><a href="/levyrail-vs-agent-frameworks">Levyrail vs agent frameworks</a></li>
           <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
         </ul>
@@ -239,6 +246,16 @@
             <li><a href="/terms">Terms</a></li>
             <li><a href="/status">Status</a></li>
             <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
           </ul>
         </div>
         <p class="fine">

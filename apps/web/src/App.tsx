@@ -84,6 +84,18 @@ export function App({ client, humanCheck }: AppProps) {
   const [oauthErrorPassed, setOauthErrorPassed] = useState(false);
   const path = usePath();
 
+  // WCAG 2.4.3: after a move to another page (not the first load), the focus starts at the new
+  // content instead of staying on the link that was pressed. A screen that put the focus inside
+  // its content itself (its effects run first) keeps it.
+  const main = useRef<HTMLElement>(null);
+  const shownPath = useRef(path);
+  useEffect(() => {
+    if (shownPath.current === path) return;
+    shownPath.current = path;
+    if (main.current === null || main.current.contains(document.activeElement)) return;
+    main.current.focus();
+  }, [path]);
+
   const stateNow = useRef(state);
   stateNow.current = state;
   // One channel per tab: a channel does not hear its own messages, the other tabs do.
@@ -339,12 +351,25 @@ export function App({ client, humanCheck }: AppProps) {
   // The client version is handed to someone who has no login: no app header, no Levyrail name.
   if (path === CLIENT_REPORT_PATH)
     return (
-      <main key={`${session.org.id}:${session.user.id}`}>
+      <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
         <ClientReport api={screens} />
       </main>
     );
   return (
     <>
+      {/* WCAG 2.4.1: the first stop of the keyboard jumps past the header to the page. */}
+      <a
+        className="skip-link"
+        href="#main"
+        onClick={(e) => {
+          // A modified click (new tab, new window) stays the browser's, as with every Link.
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault(); // no "#main" in the address, which the router would not know
+          main.current?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <header>
         <Link to="/" current={false}>
           Levyrail
@@ -370,7 +395,9 @@ export function App({ client, humanCheck }: AppProps) {
         {signOutFailed && <p role="alert">Could not sign out. You are still signed in.</p>}
       </header>
       {/* Keyed by org and user: a change of tenant remounts every signed-in screen. */}
-      <main key={`${session.org.id}:${session.user.id}`}>{route(path, screens, session)}</main>
+      <main key={`${session.org.id}:${session.user.id}`} id="main" tabIndex={-1} ref={main}>
+        {route(path, screens, session)}
+      </main>
     </>
   );
 }

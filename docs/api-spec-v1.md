@@ -479,7 +479,13 @@ Scope `receipts:read`, same visibility as §3.1. Body: schema `levyrail.receipt.
     never published) are added to the closed list; for Search Console `object_id` is a SHA-256 of
     the site and the sitemap with the submission time, `object_status` is `pending` or
     `downloaded`, the times and the counts of errors and warnings are Google's, `item_not_found`
-    is a sitemap Google does not list and `malformed` a count that is not a whole number): ids, statuses, amounts and times, never a name, a property value, a message text or a
+    is a sitemap Google does not list and `malformed` a count that is not a whole number; the
+    receipt contract also already carries the values of the F1c types
+    (docs/debut/f1c-notion-shopify-content-spec.md), which `POST /v1/actions` does **not** accept
+    yet: the check `title` (the created page, product or article does not have the approved title)
+    is added to the `failed` list, and the errors `reported_missing` (the agent reported no id of
+    the page it created) and `scope_missing` (the account's read-only key lacks the scope the type
+    needs, F1c §5) are added to the closed list): ids, statuses, amounts and times, never a name, a property value, a message text or a
     hash. The result is the verdict (`pass`, `fail` for a mismatch, `unknown`); a mismatch is
     positive evidence (an object and the `failed` check, no error); an unknown names the `error`
     that stopped the verdict, never a `failed` check; each closed list has `unrecognised` for a
@@ -1195,7 +1201,7 @@ never parses it), `vies` (`result`, `checked_at`, `consultation_number`, or `nul
 absent `vat` as `null`. `reason`, `vies.result` and `note` are open sets: a client shows a value it
 does not know as "see the dashboard".
 
-### 4.14 x402 payments and wallet limits (`planned`; the two limit routes are `implemented`)
+### 4.14 x402 payments and wallet limits (`implemented`; the receipt's `x402` block is `planned`)
 
 ADR-009 and docs/debut/f6-x402-wallet-limit-spec.md. An agent that pays for a resource with x402
 asks first: it proposes an action of type `x402.payment`, then pays only with the execution token,
@@ -1243,7 +1249,7 @@ The limit is checked again at the approval and at the token, against the row as 
 recipient removed, a lower per-payment limit or a closed wallet (every limit zero) invalidates the
 action, with the closed reason `wallet_limit_changed`, and releases the hold. **Once a token is
 issued the agent may pay, and a limit lowered after that moment cannot recall it.** What each
-caller gets (proposal: C1 confirms it on the route PR, a different answer changes this file first):
+caller gets:
 
 - _At the token_ (`POST /v1/actions/{id}/execution-token`, §4.2): `409 action_not_executable` with
   `detail` `wallet_limit_changed`. The `INVALIDATED` status and the `RELEASED` hold are **committed**

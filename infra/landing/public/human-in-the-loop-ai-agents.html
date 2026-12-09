@@ -6,7 +6,7 @@
     <title>Human-in-the-loop approval patterns for AI agents · Levyrail</title>
     <meta
       name="description"
-      content="Seven patterns for keeping a person in charge of what AI agents do: approve by rule, approve the exact version, separate roles, expire, check after, stop."
+      content="Seven ways to keep a person in charge of AI agents: approve by rule, approve the exact version, keep approval away from agent keys, expire, check after, stop."
     />
     <link rel="canonical" href="https://levyrail.com/human-in-the-loop-ai-agents" />
     <meta property="og:type" content="article" />
@@ -17,7 +17,7 @@
     />
     <meta
       property="og:description"
-      content="Seven patterns for keeping a person in charge of what AI agents do: approve by rule, approve the exact version, separate roles, expire, check after, stop."
+      content="Seven ways to keep a person in charge of AI agents: approve by rule, approve the exact version, keep approval away from agent keys, expire, check after, stop."
     />
     <meta property="og:url" content="https://levyrail.com/human-in-the-loop-ai-agents" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -36,7 +36,7 @@
             "@id": "https://levyrail.com/human-in-the-loop-ai-agents",
             "url": "https://levyrail.com/human-in-the-loop-ai-agents",
             "name": "Human-in-the-loop approval patterns for AI agents · Levyrail",
-            "description": "Seven patterns for keeping a person in charge of what AI agents do: approve by rule, approve the exact version, separate roles, expire, check after, stop.",
+            "description": "Seven ways to keep a person in charge of AI agents: approve by rule, approve the exact version, keep approval away from agent keys, expire, check after, stop.",
             "inLanguage": "en",
             "isPartOf": {
               "@type": "WebSite",
@@ -55,7 +55,7 @@
                 "name": "What is the difference between in the loop and on the loop?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "In the loop, a person decides before the action. On the loop, a person watches and can stop it. Many teams use both: approval for risky actions, a stop switch for the rest."
+                  "text": "In the loop, a person decides before the action. On the loop, a person watches and can stop it. You can use both: approval for risky actions, a stop switch for the rest."
                 }
               },
               {
@@ -151,9 +151,12 @@
             <strong>The exact version.</strong> Each approval is tied to one version of the action.
             A change needs a new approval.
           </li>
-          <li><strong>Separate roles.</strong> Agent keys never hold the right to approve.</li>
           <li>
-            <strong>Short-lived permission.</strong> After approval the agent gets one execution
+            <strong>Separate who asks from who approves.</strong> Agent keys never hold the right to
+            approve.
+          </li>
+          <li>
+            <strong>Short-lived permission.</strong> Once approved, the agent asks for one execution
             token for that action, valid for ten minutes at most.
           </li>
           <li>
@@ -166,7 +169,7 @@
         <h3>What is the difference between in the loop and on the loop?</h3>
         <p>
           In the loop, a person decides before the action. On the loop, a person watches and can
-          stop it. Many teams use both: approval for risky actions, a stop switch for the rest.
+          stop it. You can use both: approval for risky actions, a stop switch for the rest.
         </p>
         <h3>Does every action need a person?</h3>
         <p>
@@ -197,6 +200,7 @@
           <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
           <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
         </ul>
@@ -232,6 +236,16 @@
             <li><a href="/terms">Terms</a></li>
             <li><a href="/status">Status</a></li>
             <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
           </ul>
         </div>
         <p class="fine">

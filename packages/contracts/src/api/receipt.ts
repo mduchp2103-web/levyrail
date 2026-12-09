@@ -239,6 +239,10 @@ export const CONNECTOR_TYPE_PROVIDER: Record<string, (typeof CONNECTOR_PROVIDERS
   "slack.post_message": "slack",
   "webflow.publish_item": "webflow",
   "search_console.submit_sitemap": "search_console",
+  // F1c (docs/debut/f1c-notion-shopify-content-spec.md §6): the same one read, by the same provider.
+  "notion.create_page": "notion",
+  "shopify.publish_product": "shopify",
+  "shopify.publish_article": "shopify",
 };
 const ConnectorReadEvidence = z
   .object({
