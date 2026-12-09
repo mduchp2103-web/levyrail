@@ -34,7 +34,11 @@ describePg("POST /v1/actions with x402.payment (api-spec §4.14, real Postgres)"
   beforeAll(async () => {
     pgx = await freshPostgres();
     // No `registry`: the route's built-in one is the one under test.
-    app = createApp({ db: pgx.app, apiKey: { pepper: PEPPER }, logger: { error: () => undefined } });
+    app = createApp({
+      db: pgx.app,
+      apiKey: { pepper: PEPPER },
+      logger: { error: () => undefined },
+    });
   });
   afterAll(async () => {
     await pgx.close();
