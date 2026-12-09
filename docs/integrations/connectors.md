@@ -6,7 +6,7 @@ and the receipt says `verified` only when the provider confirms it. Levyrail nev
 actions and never holds a key that can write: your agent does the write with its own credential
 (`delegated` mode, see the quickstart).
 
-Design: `docs/debut/f1-connectors-spec.md` and `docs/debut/f1b-google-webflow-connectors-spec.md`. This page is the public contract of the payloads.
+Design: `docs/debut/f1-connectors-spec.md`, `docs/debut/f1b-google-webflow-connectors-spec.md` and `docs/debut/f1c-notion-shopify-content-spec.md`. This page is the public contract of the payloads.
 
 ## Try it against the mock
 
@@ -379,9 +379,10 @@ also shows `verified`.
 ## Content writes: `notion.create_page`, `shopify.publish_product`, `shopify.publish_article`
 
 Status: the payloads and their read-backs are defined (spec
-[F1c](../debut/f1c-notion-shopify-content-spec.md)); the worker does not run these reads yet, so
-until it does the API refuses the three types (`422 unknown_action_type`). A Shopify account will
-also need `read_products` or `read_content` (proposed in F1 §5c).
+[F1c](../debut/f1c-notion-shopify-content-spec.md)). Not yet done: the worker's reads, the check that
+a `shop` is your account's at propose, the receipt line below, and the Shopify scopes
+(`shopify.publish_product` will need `read_products` and `shopify.publish_article` `read_content`,
+proposed in F1 §5c). Until then the API refuses the three types (`422 unknown_action_type`).
 
 ```json
 {
@@ -395,6 +396,13 @@ also need `read_products` or `read_content` (proposed in F1 §5c).
   "expires_at": "2026-12-10T00:00:00Z"
 }
 ```
+
+| Field        | Rule (`notion.create_page`)                                                                       |
+| ------------ | ------------------------------------------------------------------------------------------------- |
+| `parent`     | `{ "page_id": … }` or `{ "database_id": … }`: a lower-case UUID with hyphens.                     |
+| `title`      | 1 to 2000 characters; a line break is allowed, no other control character.                        |
+| `properties` | Optional; if present, 1 to 49 properties with the rules of `notion.update_page` (title excluded). |
+| `account`    | Optional. Your connected Notion account (UUID); the only one if absent.                           |
 
 ```json
 {
@@ -410,20 +418,25 @@ also need `read_products` or `read_content` (proposed in F1 §5c).
 }
 ```
 
-| Type                      | Fields                                                                                                                                                                                                                           |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `notion.create_page`      | `parent`: `{ "page_id" }` or `{ "database_id" }`, a lower-case UUID. `title`: 1 to 2000 characters (a line break is allowed, no other control character). `properties`: optional, at most 49, the rules of `notion.update_page`. |
-| `shopify.publish_product` | `shop`: `<shop>.myshopify.com` in lower case, your account's shop. `handle`: 1 to 255 of `a-z`, `0-9` and `-`, starting and ending with a letter or digit. `title`: 1 to 255 characters, one line.                               |
-| `shopify.publish_article` | As a product, plus `blog_id`: the blog's numeric id.                                                                                                                                                                             |
+| Field     | Rule (`shopify.publish_product`, `shopify.publish_article`)                                        |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `shop`    | Exactly `<name>.myshopify.com` (lower case, no scheme, port or path). Must be your connected shop. |
+| `blog_id` | Article only. Plain digits, no leading zero (a string).                                            |
+| `handle`  | 1 to 255 of `a-z`, `0-9` and `-`, starting and ending with a letter or digit.                      |
+| `title`   | 1 to 255 characters, one line, no control character.                                               |
+| `account` | Optional. Your connected Shopify account (UUID); the only one if absent.                           |
 
-Each also takes `account` (optional: your connected account of that provider, the only one if
-absent). A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missing_field`,
+A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missing_field`,
 `invalid_parent`, `invalid_title`, `invalid_properties` (Notion), `invalid_shop`, `invalid_handle`,
-`invalid_blog` (Shopify), `invalid_account`. The estimate is `0`.
+`invalid_blog` (Shopify), `invalid_account`. A `shop` that is not your account's will be refused at
+propose (`422`, code `account_mismatch`) and again when the read is made, as for
+`shopify.refund_order`. The estimate is `0`.
 
 Your agent creates or publishes with its own token. For Notion it reports the new page's id at
-`POST /v1/actions/{id}/result`; with no id the action ends `unknown` (`reported_missing`). Levyrail
-then reads the object with your read-only credential and shows `verified` only if:
+`POST /v1/actions/{id}/result`; with no id the action ends `unknown` (`reported_missing`). Share the
+parent page or database with your read-only Notion integration, or every read is `unknown`
+(`item_not_found`). Levyrail then reads the object with your read-only credential and shows
+`verified` only if:
 
 - **Notion:** the page is under the parent you named, has your title (and properties), is neither
   archived nor in the trash, and was created at or after the minute your token was issued (Notion
@@ -431,14 +444,21 @@ then reads the object with your read-only credential and shows `verified` only i
 - **Shopify:** exactly one product (or article in that blog) has your handle, it has your title, a
   product is `active`, and it was **published after** your token was issued, by the second. One
   published in the token's own second is `unknown` (`same_second_as_token`); one published earlier
-  is a `mismatch`, even with the right title. A draft or a scheduled one is `unknown`
-  (`not_published`): it may still go live. `updated_at` never counts.
+  is a `mismatch`, even with the right title. One not yet published (no publication time, or a
+  scheduled one) is `unknown` (`not_published`): it may still go live. A product that is published
+  but not `active` (draft or archived) is a `mismatch` (`status`). `updated_at` never counts.
 
 An object that cannot be found is `unknown` (`item_not_found`), never a fail. A Shopify account
 without the scope for the type ends `unknown` (`scope_missing`). **The page or article body is not
-checked**, only its title, place and state, and the receipt says so. The evidence holds the object
-id, its time, its state and a count of the fields checked: never a title, a property value or a
-handle. One object verifies one action (`object_reused` for a second).
+checked**, only its title, place and state, and the receipt will say so. The evidence holds the
+object id, its time and its state, and for Notion how many fields were checked: never a title, a
+property value or a handle. A Shopify object that is not yet published has no id in the evidence.
+One object verifies one action (`object_reused` for a second).
+
+Two limits to know. On Notion, a page that someone else created under the same parent, in the same
+minute and with the same title passes if your agent reports its id. On Shopify, an object that a
+person publishes by hand after your token, with the approved title, shows `verified` in the same
+way. Both rest on the id or handle your agent reports, as the receipt's `matched_by` records.
 
 ## `gmail.send_message`
 
