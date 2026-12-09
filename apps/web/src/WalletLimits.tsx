@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { refocus } from "./focus.js";
 import { type SaveOutcome, WalletEditor } from "./WalletEditor.js";
 import {
   ATOMIC,
@@ -51,6 +52,12 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
   // A new form after each save that was sent: nothing typed is left ready to be sent again.
   const [round, setRound] = useState(0);
   const latest = useRef(0);
+  // Keyboard focus (WCAG 2.4.3): a save disables the form and, once sent, replaces it, so the Save
+  // button loses the focus. The answer takes it, which also has it read out.
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (message !== null) refocus(messageRef.current);
+  }, [message]);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -142,7 +149,11 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
           />
         ))}
       {/* Outside the form: it is replaced while the page reloads. */}
-      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
+          {message.text}
+        </p>
+      )}
     </section>
   );
 }
