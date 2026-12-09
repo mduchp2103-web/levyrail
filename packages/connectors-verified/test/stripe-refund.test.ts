@@ -224,6 +224,32 @@ describe("what a read proves (spec §4a)", () => {
     }
   });
 
+  it("a refund whose created_at is unreadable is unknown, never a pass (hard rule 6, #1038)", async () => {
+    // the fake stamps a valid time, so the port's answer is changed after the read
+    const badRead = async (reported: string | null, bad: string) => {
+      const got = await fakeStripe([REFUND]).port({
+        token_issued_at: T0,
+        reported_object_id: reported,
+      })({
+        provider: "stripe",
+        operation: "refunds_for_payment",
+        params: plan() as never,
+        action_id: "a1",
+      });
+      if (got.result !== "ok") throw new Error("the fake read");
+      return judgeStripeRefund(plan(), {
+        ...got,
+        objects: got.objects.map((o) => ({ ...o, created_at: bad })),
+      });
+    };
+    for (const bad of ["not-a-time", "", "2026-13-45T99:99:99Z"]) {
+      const named = await badRead("re_1", bad);
+      expect(named.result).toBe("unknown");
+      expect(named.evidence).toMatchObject({ verdict: "unknown", error: "malformed" });
+      expect((await badRead(null, bad)).result).toBe("unknown");
+    }
+  });
+
   it("passes for the refund the agent named: right payment, amount, currency, made after the token", async () => {
     const f = fakeStripe([REFUND]);
     const r = await read(f);
