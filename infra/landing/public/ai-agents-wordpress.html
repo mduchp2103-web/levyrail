@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI agents publishing to WordPress safely · Levyrail</title>
+    <meta
+      name="description"
+      content="Let an AI agent publish to WordPress with an editor&#x27;s approval first and an independent read-back after. Each post ends in a receipt with the evidence."
+    />
+    <link rel="canonical" href="https://levyrail.com/ai-agents-wordpress" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="AI agents publishing to WordPress safely · Levyrail" />
+    <meta
+      property="og:description"
+      content="Let an AI agent publish to WordPress with an editor&#x27;s approval first and an independent read-back after. Each post ends in a receipt with the evidence."
+    />
+    <meta property="og:url" content="https://levyrail.com/ai-agents-wordpress" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>AI agents publishing to WordPress, safely</h1>
+        <p class="lead">
+          Your agent writes the post. An editor approves the exact version. The agent publishes it,
+          and Levyrail reads it back from your site to check.
+        </p>
+        <h2 id="problem">The problem</h2>
+        <p>
+          Giving an agent your WordPress login means every mistake goes live at once, on your site
+          or your client's.
+        </p>
+        <p>
+          Afterwards it is hard to say who allowed the post, which version went out, and whether it
+          really appeared as written.
+        </p>
+        <h2 id="what-levyrail-does">What Levyrail does</h2>
+        <ul>
+          <li>
+            <strong>The editor approves the exact post.</strong> The agent proposes the post. An
+            editor approves that version in the dashboard. Edit it afterwards and it needs approval
+            again.
+          </li>
+          <li>
+            <strong>The agent publishes, not Levyrail.</strong> After approval, the agent publishes
+            that version with its own WordPress access and reports back with its execution token.
+            Levyrail does not publish for you.
+          </li>
+          <li>
+            <strong>Read back from the site.</strong> Levyrail then reads the post back from
+            WordPress itself and checks that it is the approved version. It stores what it read.
+          </li>
+          <li>
+            <strong>One receipt per post.</strong> Who asked, who approved, what was published, what
+            was checked and what it cost.
+          </li>
+        </ul>
+        <h2 id="steps">Three steps</h2>
+        <ol>
+          <li>
+            <strong>Propose.</strong> Your agent proposes the post to Levyrail before it publishes.
+          </li>
+          <li><strong>Approve.</strong> An editor approves that exact version in the dashboard.</li>
+          <li>
+            <strong>Publish and check.</strong> The agent publishes it and reports back. Levyrail
+            reads it back; if it matches, the receipt says VERIFIED, with the evidence.
+          </li>
+        </ol>
+        <h2 id="questions">Questions</h2>
+        <h3>Which WordPress sites work?</h3>
+        <p>WordPress sites served over HTTPS, so Levyrail can read the post back from the site.</p>
+        <h3>What does the check compare?</h3>
+        <p>
+          The post as WordPress returns it, against the version the editor approved: the same post,
+          published, with the approved content.
+        </p>
+        <h3>What if the read-back fails?</h3>
+        <p>
+          The receipt does not say verified. If Levyrail cannot tell whether the post went out, the
+          receipt says UNKNOWN and a person reviews it. Levyrail never guesses that it failed.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
