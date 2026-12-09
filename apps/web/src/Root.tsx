@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { App, type AppProps } from "./App.js";
 import { createApiClient } from "./api.js";
-import { PublicReceiptPage } from "./PublicReceipt.js";
+import { PublicReceiptFrame, PublicReceiptPage } from "./PublicReceipt.js";
 import { usePath } from "./router.js";
 
 /**
@@ -14,7 +14,12 @@ const NOT_PUBLIC = "Not found. This receipt does not exist or is not public.";
 export function Root({ client, humanCheck, notice }: AppProps & { readonly notice?: string }) {
   return (
     <>
-      {notice !== undefined && <p role="note">{notice}</p>}
+      {/* In a landmark of its own, so no content of the page is outside one (axe "region"). */}
+      {notice !== undefined && (
+        <aside aria-label="Development notice">
+          <p role="note">{notice}</p>
+        </aside>
+      )}
       <Screens
         {...(client === undefined ? {} : { client })}
         {...(humanCheck === undefined ? {} : { humanCheck })}
@@ -40,7 +45,11 @@ function Screens({ client, humanCheck }: AppProps) {
     } catch {
       // A malformed escape is not an id.
     }
-    return <p role="alert">{NOT_PUBLIC}</p>;
+    return (
+      <PublicReceiptFrame>
+        <p role="alert">{NOT_PUBLIC}</p>
+      </PublicReceiptFrame>
+    );
   }
   return <App client={api} {...(humanCheck === undefined ? {} : { humanCheck })} />;
 }

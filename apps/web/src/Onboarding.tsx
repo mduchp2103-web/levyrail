@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
+import { refocus } from "./focus.js";
 import type { AccountApi, CreatedApiKey } from "./planned-account.js";
 import type { PlannedApi } from "./planned.js";
 import { QuickstartTs } from "./QuickstartTs.js";
@@ -154,6 +155,16 @@ export function Onboarding({
     };
   }, [api, pollMs, started, watching]);
 
+  // Keyboard focus (WCAG 2.4.3): the key's button is replaced by the key, then the key by a note,
+  // so the step's heading takes the focus the pressed button had.
+  const keyTitle = useRef<HTMLHeadingElement>(null);
+  const keyBefore = useRef(keyState);
+  useLayoutEffect(() => {
+    const from = keyBefore.current;
+    keyBefore.current = keyState;
+    if (from !== keyState && from !== "none") refocus(keyTitle.current);
+  }, [keyState]);
+
   async function createKey() {
     setKeyState("creating");
     setMessage(null);
@@ -191,7 +202,9 @@ export function Onboarding({
           </p>
         </li>
         <li>
-          <h2>Create an agent key</h2>
+          <h2 ref={keyTitle} tabIndex={-1}>
+            Create an agent key
+          </h2>
           {keyState === "none" || keyState === "creating" ? (
             <button
               type="button"

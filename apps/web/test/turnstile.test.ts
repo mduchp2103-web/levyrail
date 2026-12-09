@@ -6,6 +6,8 @@ type Options = {
   action: string;
   callback: (t: string) => void;
   "error-callback": () => void;
+  "timeout-callback": () => void;
+  "expired-callback": () => void;
 };
 const w = window as unknown as { turnstile?: unknown };
 
@@ -75,6 +77,21 @@ describe("Turnstile in the browser (ADR-005 §2.6)", () => {
     await expect(pending).rejects.toThrow("turnstile failed");
     expect(removed).toEqual(["widget-1"]);
   });
+
+  it.each(["timeout-callback", "expired-callback"] as const)(
+    "%s removes the widget and rejects, so the form is not left waiting",
+    async (name) => {
+      const { api, rendered, removed } = fakeTurnstile();
+      w.turnstile = api;
+      const pending = turnstileCheck(() => document.createElement("div"), "k")();
+      await vi.waitFor(() => {
+        expect(rendered).toHaveLength(1);
+      });
+      rendered[0]?.options[name]();
+      await expect(pending).rejects.toThrow("turnstile failed");
+      expect(removed).toEqual(["widget-1"]);
+    },
+  );
 
   it("with no element to render into it fails instead of rendering anywhere", async () => {
     const { api, rendered } = fakeTurnstile();

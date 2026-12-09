@@ -3,10 +3,10 @@ import http from "k6/http";
 import { check } from "k6";
 import { scenario } from "k6/execution";
 import { Counter } from "k6/metrics";
+import { loadOrigin } from "./target.js";
 
-const base = __ENV.LEVYRAIL_BASE_URL;
-if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base ?? ""))
-  throw new Error("Use an HTTP loopback origin (127.0.0.1 with an explicit port)");
+// Loopback by default; staging only with LOAD_TARGET=staging and its exact origin (#996).
+const base = loadOrigin(__ENV);
 const smoke = __ENV.LOAD_SMOKE === "1";
 const quotaSmoke = __ENV.LOAD_QUOTA_SMOKE === "1";
 const run = __ENV.LOAD_RUN_ID;

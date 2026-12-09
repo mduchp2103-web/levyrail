@@ -21,7 +21,7 @@ Set `K6_BIN` if k6 is outside `PATH`. The smoke starts two disposable instances 
 
 ## Run the full profile on a disposable local stack
 
-1. Point `LEVYRAIL_BASE_URL` to a local stack on `http://127.0.0.1:PORT`. The entry point accepts this loopback origin and disables redirects. Use dedicated local data. Start the stack and verify `/ready` before the run.
+1. Point `LEVYRAIL_BASE_URL` to a local stack on `http://127.0.0.1:PORT`. The entry point accepts this loopback origin (or, with `LOAD_TARGET=staging`, only the staging API: see below) and disables redirects (`maxRedirects: 0`). Use dedicated local data. Start the stack and verify `/ready` before the run.
 2. Provision two orgs with two sites and two distinct agent keys each. Set `LOAD_A_AGENT_1`, `LOAD_A_AGENT_2`, `LOAD_B_AGENT_1`, `LOAD_B_AGENT_2`, `LOAD_A_HUMAN` and `LOAD_B_HUMAN` in the runner environment. The two human credentials stand for the operators in this synthetic run. Keep both out of agent configuration. In both orgs, allow `custom.load_fast` and require human approval for `custom.load_review`. Use only fixture actions and fresh USD budgets, with enough room for both completed spend and concurrent holds. Set the test stack's throughput limits for the profile in its local environment.
 3. Run k6. Pick a fresh lowercase identifier for each run.
 
@@ -49,10 +49,10 @@ Use the k6 foreign-fixture checks for HTTP visibility and inspect the local stac
 
 ## Limits on staging (founder decision, 30/11, #278, option a)
 
-The separate staging run in `docs/BETA_SCOPE.md` is planned for 18–21 December and requires the staging opt-in tracked in [#996](https://github.com/mduchp2103-web/levyrail/issues/996). For that run, use C7's runbook to raise the Free daily action quota (`LEVYRAIL_FREE_DAILY_ACTIONS`, ADR-005 §2.10) and the per-key and per-IP limits (§2.5) on staging only, through environment variables. Restore the normal limits immediately afterward and run the separate short scenario that expects `429` at those limits.
+The separate staging run in `docs/BETA_SCOPE.md` is planned for 18–21 December and uses the staging switch: `LOAD_TARGET=staging` with `LEVYRAIL_BASE_URL=https://levyrail-api.onrender.com`, exactly (`tests/load/target.js`, #996). For that run, use C2's runbook (C7's area moved to C2) to raise the Free daily action quota (`LEVYRAIL_FREE_DAILY_ACTIONS`, ADR-005 §2.10) and the per-key and per-IP limits (§2.5) on staging only, through environment variables. Restore the normal limits immediately afterward and run the separate short scenario that expects `429` at those limits.
 
 ## Safety
 
-- This script accepts loopback only. Production is excluded from all load runs.
+- The script accepts a loopback origin by default, and the staging API only with `LOAD_TARGET=staging` and its exact origin. Every other origin is refused, and production has no switch: it is excluded from all load runs. `tests/critical/load-target.test.js` pins this guard in CI.
 - For the separately authorized staging run, list the disposable test orgs in the report. Remove their data only through the LEV-010 operator script with the founder's approval.
 - Put credentials in the runner environment and keep them out of the repository. CI does not run load tests (Brief 34c §6).

@@ -39,16 +39,19 @@ defence in depth, not a bug.
 
 ## How to close it (in this order, each step its own small PR)
 
-1. **Done: `'unsafe-inline'` was not needed.** The built `apps/web` was served with the CSP above and
-   loaded in Chromium: no "Refused to apply inline style" from the app. React 19 applies every
+1. **Done: `'unsafe-inline'` was not needed.** The built `apps/web` was served with the CSP above
+   and loaded in Chromium: no "Refused to apply inline style" from the app. React 19 applies every
    `style` prop through the CSSOM (`style.setProperty` / `style[name] =` in the bundle; there is no
    `setAttribute("style")`, no `<style>` and no `dangerouslySetInnerHTML` in `apps/web/src`), and a
    CSP does not block the CSSOM. Only `ClientReport.tsx` (`--accent`) and `WalletEditor.tsx`
    (`display: block`) use `style` props. `render.yaml` now sends `style-src 'self'` and
-   `infra/test/render-blueprint.test.ts` pins it exactly. What this test did not cover: the signed-in
-   screens with real data and the Turnstile widget (Cloudflare lists only `script-src` and
-   `frame-src` for it, and it runs in its own iframe). Check the browser console once on staging after
-   the next Blueprint sync, and revert the one line if something is refused.
+   `infra/test/render-blueprint.test.ts` pins it exactly. What this test did not cover: the
+   signed-in screens with real data and the Turnstile widget (Cloudflare lists only `script-src` and
+   `frame-src` for it, and it runs in its own iframe). Check the browser console once on staging
+   after the next Blueprint sync, and if something is refused, put `'unsafe-inline'` back in
+   `render.yaml` and the pinned `style-src` assertion in `infra/test/render-blueprint.test.ts`
+   together (they fail together by design), then replace the offending `style` prop and remove
+   `'unsafe-inline'` again in both places.
    - Do not reach for a nonce or a hash: a static site has no per-response nonce, and hashes change
      on every build.
 2. **Narrow `img-src` only after step 1.** Browsers enforce every CSP header they receive, so a

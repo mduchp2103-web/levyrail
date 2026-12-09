@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem, type ApiClient, isDefiniteRefusal } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
+import { Loading } from "./PageState.js";
 
 /** `POST /v1/notifications/email-checks/confirm` (docs/api-spec-v1.md §4.15). */
 export type EmailCheckResult = components["schemas"]["EmailCheckResult"];
@@ -112,7 +113,7 @@ export function EmailCheck({ api }: { api: EmailCheckApi }) {
   return (
     <section aria-labelledby="email-check-title">
       <h1 id="email-check-title">Confirm an address for alerts</h1>
-      {phase.kind === "reading" && <p role="status">Reading the link…</p>}
+      {phase.kind === "reading" && <Loading>Reading the link…</Loading>}
       {phase.kind === "no-token" && (
         <p role="alert">
           This page opens from the link in the e-mail we sent. Open that link again, or ask the

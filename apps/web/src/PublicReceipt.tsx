@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand
@@ -52,6 +53,19 @@ function isPublicReceipt(a: unknown): a is PublicReceipt {
 }
 
 /**
+ * The page around a public receipt that is not shown (loading, not found, failed): one landmark
+ * and one heading, which is not the receipt's own heading, since no receipt is shown.
+ */
+export function PublicReceiptFrame({ children }: { children: ReactNode }) {
+  return (
+    <main>
+      <h1>Public receipt</h1>
+      {children}
+    </main>
+  );
+}
+
+/**
  * Public receipt, for signed-out readers (spec LEV-005 §3.1). This screen asks only the public
  * route — never the session, never the private receipt — and it prints the allowlisted fields
  * one by one, so a field the answer should not carry is not shown either. An answer that is not
@@ -82,10 +96,25 @@ export function PublicReceiptPage({ client, publicId }: { client: ApiClient; pub
     };
   }, [client, publicId]);
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  // Until a receipt is shown the page still has its landmark and its one heading (axe).
+  if (state.kind === "loading")
+    return (
+      <PublicReceiptFrame>
+        <Loading />
+      </PublicReceiptFrame>
+    );
   if (state.kind === "missing")
-    return <p role="alert">Not found. This receipt does not exist or is not public.</p>;
-  if (state.kind === "failed") return <p role="alert">Could not load the receipt.</p>;
+    return (
+      <PublicReceiptFrame>
+        <p role="alert">Not found. This receipt does not exist or is not public.</p>
+      </PublicReceiptFrame>
+    );
+  if (state.kind === "failed")
+    return (
+      <PublicReceiptFrame>
+        <LoadFailed>Could not load the receipt.</LoadFailed>
+      </PublicReceiptFrame>
+    );
   const { receipt } = state;
   const passed = receipt.verification.checks;
   return (

@@ -30,6 +30,8 @@ body {
   color: var(--ink);
   font: 400 16px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
+  /* An id or a hash in running text breaks rather than widening the page on a phone. */
+  overflow-wrap: break-word;
 }
 a {
   color: inherit;
@@ -79,6 +81,35 @@ code {
 pre {
   max-width: 100%;
   overflow-x: auto;
+}
+
+/* "Skip to content": out of sight until it has the focus, then a 44px target above the header. */
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The target of the skip link and of a page change: focused by script, not a control to mark. */
+main:focus {
+  outline: none;
 }
 
 /* The bar above every signed-in screen: name, navigation, who is signed in. */
@@ -255,7 +286,10 @@ tbody tr:last-child > * {
 }
 dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label
+     column takes at most 40%: an agent names the fields of its content, and a long name must not
+     squeeze the value being approved to nothing. */
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: 6px 20px;
 }
 dl > div {
@@ -263,9 +297,11 @@ dl > div {
 }
 dt {
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* What the page says about the state of a request. */
@@ -288,8 +324,10 @@ dd {
 [role="note"] {
   color: var(--muted);
 }
-/* The page's own notice above the header (not a note inside a section). */
-#root > [role="note"] {
+/* The page's own notice above the header (not a note inside a section); the dev notice sits in
+   an <aside> so that it is inside a landmark. */
+#root > [role="note"],
+#root > aside > [role="note"] {
   margin: 0;
   padding: 8px 20px;
   background: var(--warn);
@@ -311,7 +349,7 @@ dd {
     font-size: 24px;
   }
   dl {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
   dd {

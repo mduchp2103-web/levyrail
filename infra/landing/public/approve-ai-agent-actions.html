@@ -52,7 +52,7 @@
                 "name": "What happens if the agent changes the content after I approve?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "The approval no longer applies. Levyrail ties each approval to one version of the action. A changed version must be approved again."
+                  "text": "The approval no longer applies and the action ends. Levyrail ties each approval to one version of the action. The agent must propose the changed version again."
                 }
               },
               {
@@ -107,25 +107,25 @@
         <ul>
           <li>
             <strong>Your rules decide first.</strong> Each action is checked against your policy and
-            your cost cap. The policy allows it, refuses it, or asks a person.
+            your budget. The policy allows it, refuses it, or asks a person.
           </li>
           <li>
             <strong>A person approves the exact version.</strong> The approver sees the action as it
             will run and approves it in the dashboard.
           </li>
           <li>
-            <strong>Change it and the approval is gone.</strong> If the content, the target or the
-            draft changes before it runs, the approval no longer applies. The new version needs a
-            new approval.
+            <strong>Change it and the approval is gone.</strong> If the content or the target
+            changes before it runs, the approval no longer applies. The agent must propose the new
+            version again.
           </li>
           <li>
-            <strong>The agent cannot approve itself.</strong> Agent keys can propose and run
-            actions. Only a person can approve.
+            <strong>The agent cannot approve itself.</strong> Agent keys can propose actions and
+            report results. Only a person can approve.
           </li>
           <li>
-            <strong>One token per approved action.</strong> After approval, the agent gets one
-            execution token for that action, valid for ten minutes at most. Trying again means a new
-            proposal and a new approval.
+            <strong>One token per action.</strong> Once the action is allowed or approved, the agent
+            asks for one execution token for it, valid for ten minutes at most. Trying again means a
+            new proposal, and a new approval if your policy asks for one.
           </li>
           <li>
             <strong>A kill switch.</strong> Switch off an organisation or one agent key at once: new
@@ -139,7 +139,7 @@
             Python SDK or the REST API.
           </li>
           <li>
-            <strong>Approve.</strong> Levyrail checks your policy and cost cap. If a person has to
+            <strong>Approve.</strong> Levyrail checks your policy and budget. If a person has to
             approve, they do it in the dashboard.
           </li>
           <li>
@@ -150,8 +150,8 @@
         <h2 id="questions">Questions</h2>
         <h3>What happens if the agent changes the content after I approve?</h3>
         <p>
-          The approval no longer applies. Levyrail ties each approval to one version of the action.
-          A changed version must be approved again.
+          The approval no longer applies and the action ends. Levyrail ties each approval to one
+          version of the action. The agent must propose the changed version again.
         </p>
         <h3>Does every action need a person?</h3>
         <p>
@@ -169,7 +169,11 @@
           <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
           <li><a href="/ai-agent-kill-switch">A kill switch for AI agents</a></li>
           <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          <li>
+            <a href="/human-in-the-loop-ai-agents">Guide: human-in-the-loop approval patterns</a>
+          </li>
           <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/glossary">Glossary of AI agent terms</a></li>
           <li><a href="/faq">Frequently asked questions</a></li>
           <li><a href="/about">About Levyrail</a></li>
         </ul>
@@ -205,6 +209,16 @@
             <li><a href="/terms">Terms</a></li>
             <li><a href="/status">Status</a></li>
             <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/how-it-works">How Levyrail works</a></li>
+            <li><a href="/levyrail-vs-approval-tools">Levyrail vs approval-only tools</a></li>
+            <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+            <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+            <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+            <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
           </ul>
         </div>
         <p class="fine">

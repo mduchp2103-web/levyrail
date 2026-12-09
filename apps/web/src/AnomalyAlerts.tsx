@@ -1,4 +1,13 @@
-import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { refocus } from "./focus.js";
 import {
   type AnomalyAlert,
   type AnomalyAlertList,
@@ -10,6 +19,7 @@ import {
 import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
 import type { ApiKey } from "./planned-account.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Loaded<T> =
   { readonly kind: "loading" | "failed" } | { readonly kind: "ready"; readonly value: T };
@@ -135,6 +145,12 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
   const latestSettings = useRef(0);
   /** Bumped when `api` changes: a save of the previous api must not touch this one's screen. */
   const generation = useRef(0);
+  // Keyboard focus (WCAG 2.4.3): a save leaves its button disabled (nothing is changed any more),
+  // which drops the focus. The answer takes it, which also has it read out.
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (message !== null) refocus(messageRef.current);
+  }, [message]);
 
   const readAlerts = useCallback(() => {
     const mine = ++latestAlerts.current;
@@ -266,14 +282,9 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
         that is off gives no alert. Times are in UTC.
       </p>
       {off.length > 0 && <p>Rules that are off, so they give no alert: {off.join(", ")}.</p>}
-      {alerts.kind === "loading" && <p role="status">Loading the alerts…</p>}
+      {alerts.kind === "loading" && <Loading>Loading the alerts…</Loading>}
       {alerts.kind === "failed" && (
-        <p role="alert">
-          Could not load the alerts.{" "}
-          <button type="button" onClick={readAlerts}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={readAlerts}>Could not load the alerts.</LoadFailed>
       )}
       {alerts.kind === "ready" && alerts.value.data.length === 0 && <p>No alerts in the list.</p>}
       {alerts.kind === "ready" && alerts.value.data.length > 0 && (
@@ -289,16 +300,17 @@ export function AnomalyAlerts({ api, keys }: { api: AnomalyApi; keys: Loaded<rea
       {alerts.kind === "ready" && alerts.value.more && <p>Older alerts exist.</p>}
 
       <h3>Alert settings</h3>
-      {settings.kind === "loading" && <p role="status">Reading the settings…</p>}
+      {settings.kind === "loading" && <Loading>Reading the settings…</Loading>}
       {settings.kind === "failed" && (
-        <p role="alert">
-          Could not read the settings, so they are not shown.{" "}
-          <button type="button" onClick={() => void readSettings(form === null)}>
-            Try again
-          </button>
+        <LoadFailed onRetry={() => void readSettings(form === null)}>
+          Could not read the settings, so they are not shown.
+        </LoadFailed>
+      )}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
+          {message.text}
         </p>
       )}
-      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
       {stored !== null && (
         <p data-testid="stored-settings">
           Stored now: Spending fast {onOff(stored.spend_rate.enabled)}, threshold{" "}

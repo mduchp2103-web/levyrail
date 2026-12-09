@@ -2,6 +2,8 @@ import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "r
 import { isDefiniteRefusal } from "./api.js";
 import { AGENT_NAME_PATTERN, listAllApiKeys } from "./planned-account.js";
 import type { AccountApi, ApiKey, CreatedApiKey, NewApiKey } from "./planned-account.js";
+import { refocus } from "./focus.js";
+import { LoadFailed, Loading } from "./PageState.js";
 
 type Api = Pick<AccountApi, "listApiKeys" | "createApiKey" | "revokeApiKey">;
 type Load = "loading" | "ready" | "failed";
@@ -22,6 +24,10 @@ export function ApiKeys({ api }: { api: Api }) {
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const latest = useRef(0);
+  // Where the focus goes when the control that had it is gone (keyboard, WCAG 2.4.3).
+  const title = useRef<HTMLHeadingElement>(null);
+  const dialog = useRef<HTMLParagraphElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -39,6 +45,14 @@ export function ApiKeys({ api }: { api: Api }) {
   useEffect(() => {
     void reload();
   }, [reload]);
+  // Where the focus goes once a create or revoke has settled and the page shows its answer: a
+  // refusal or an unclear answer takes it, else the title (the pressed control is gone or disabled).
+  const settled = useRef(false);
+  useEffect(() => {
+    if (busy || !settled.current) return;
+    settled.current = false;
+    refocus(notice.current ?? title.current);
+  }, [busy]);
 
   async function create(e: SyntheticEvent) {
     e.preventDefault();
@@ -63,6 +77,7 @@ export function ApiKeys({ api }: { api: Api }) {
       );
     }
     await reload();
+    settled.current = true;
     setBusy(false);
   }
 
@@ -80,13 +95,21 @@ export function ApiKeys({ api }: { api: Api }) {
       );
     }
     await reload();
+    settled.current = true;
     setBusy(false);
   }
 
   const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
+  // The question opens above the list and the Revoke button that was pressed is disabled.
+  const asking = toConfirm?.id;
+  useEffect(() => {
+    if (asking !== undefined) dialog.current?.focus();
+  }, [asking]);
   return (
     <section>
-      <h1>API keys</h1>
+      <h1 id="keys-title" ref={title} tabIndex={-1}>
+        API keys
+      </h1>
       {created !== null && (
         <div role="status">
           <p>
@@ -98,6 +121,7 @@ export function ApiKeys({ api }: { api: Api }) {
             type="button"
             onClick={() => {
               setCreated(null);
+              title.current?.focus(); // this button goes away
             }}
           >
             I have copied it
@@ -139,7 +163,7 @@ export function ApiKeys({ api }: { api: Api }) {
       </form>
       {toConfirm !== undefined && (
         // Away from the Revoke button, so the second click of a double click cannot confirm.
-        <p role="alertdialog" aria-label="Confirm revoke">
+        <p role="alertdialog" aria-label="Confirm revoke" ref={dialog} tabIndex={-1}>
           Revoke {toConfirm.prefix}… (
           {toConfirm.kind === "agent" ? toConfirm.agent_name : "human key"})? Requests with this key
           are refused at once.{" "}
@@ -155,17 +179,31 @@ export function ApiKeys({ api }: { api: Api }) {
             type="button"
             onClick={() => {
               setConfirming(null);
+              title.current?.focus(); // this button goes away
             }}
           >
             Keep the key
           </button>
         </p>
       )}
-      {message !== null && <p role="alert">{message}</p>}
-      {load === "loading" && <p role="status">Loading…</p>}
-      {load === "failed" && <p role="alert">Could not load the keys.</p>}
+      {message !== null && (
+        <p role="alert" tabIndex={-1} ref={notice}>
+          {message}
+        </p>
+      )}
+      {load === "loading" && <Loading />}
+      {load === "failed" && (
+        <LoadFailed
+          onRetry={() => {
+            setLoad("loading");
+            void reload();
+          }}
+        >
+          Could not load the keys.
+        </LoadFailed>
+      )}
       {load === "ready" && keys.length === 0 && <p>No keys yet.</p>}
-      <table tabIndex={0} aria-label="API keys">
+      <table tabIndex={0} aria-labelledby="keys-title">
         <thead>
           <tr>
             <th>Key</th>

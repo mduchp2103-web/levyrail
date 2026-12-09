@@ -1,17 +1,43 @@
 {
   "name": "@levyrail/mcp-server",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Levyrail MCP server (stdio): propose_action, check_budget and get_receipt over the public v1 API, through @levyrail/sdk.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mduchp2103-web/levyrail.git",
+    "directory": "packages/mcp-server"
+  },
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --coverage"
+    "test": "vitest run --coverage",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json"
   },
   "dependencies": {
     "@levyrail/sdk": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "zod": "4.6.7"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "levyrail-mcp": "./dist/main.js"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
   }
 }

@@ -226,9 +226,25 @@ cat > /dev/null
       expect(argv, secret).not.toContain(secret);
   });
 
-  it("defaults the port and leaves sslmode to libpq when the URL says nothing", () => {
+  it("defaults the port when the URL says nothing", () => {
     expect(call("postgres://u:pw@10.0.0.5/main").code).toBe(0);
-    expect(seen()).toContain("host=10.0.0.5\nport=5432\ndb=main\nssl=unset\n");
+    expect(seen()).toContain("host=10.0.0.5\nport=5432\ndb=main\n");
+  });
+
+  it("without ?sslmode= a remote host gets sslmode=require, this machine keeps the libpq default", () => {
+    const ssl = (u: string) => {
+      const r = call(u);
+      expect(r.code, r.err).toBe(0);
+      return /ssl=(.*)\n/.exec(seen())?.[1];
+    };
+    expect(ssl("postgres://u:pw@10.0.0.5/main")).toBe("require");
+    expect(ssl("postgres://u:pw@db.example.com:5432/main")).toBe("require");
+    expect(ssl("postgres://u:pw@localhost/main")).toBe("unset");
+    expect(ssl("postgres://u:pw@127.0.0.1:5432/main")).toBe("unset");
+    expect(ssl("postgres://u:pw@[::1]:5432/main")).toBe("unset");
+    // what the URL says always wins, remote or not
+    expect(ssl("postgres://u:pw@db.example.com/main?sslmode=verify-full")).toBe("verify-full");
+    expect(ssl("postgres://u:pw@localhost/main?sslmode=disable")).toBe("disable");
   });
 
   it("refuses a URL it cannot split, without echoing it", () => {

@@ -13,6 +13,7 @@ import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, DelegatedExecution, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
 type State =
@@ -95,7 +96,7 @@ export function ReceiptPage({
   }, [api, id]);
   useEffect(load, [load]);
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "loading") return <Loading />;
   if (state.kind === "missing")
     return (
       <p role="alert">
@@ -106,14 +107,7 @@ export function ReceiptPage({
       </p>
     );
   if (state.kind === "failed")
-    return (
-      <p role="alert">
-        Could not load the receipt.{" "}
-        <button type="button" onClick={load}>
-          Try again
-        </button>
-      </p>
-    );
+    return <LoadFailed onRetry={load}>Could not load the receipt.</LoadFailed>;
 
   const { receipt } = state;
   const { authorization, execution, verification, cost } = receipt;
