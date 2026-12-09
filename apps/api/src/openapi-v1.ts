@@ -708,7 +708,8 @@ const DEFS: readonly Def[] = [
         "forbidden_scope, wrong_principal_kind, execution_mode_not_allowed, kill_switch_active or account_locked",
       "409":
         "idempotency_key_mismatch, draft_not_editable, action_already_open, budget_exceeded, budget_blocked, wallet_not_registered, wallet_recipient_not_allowed, wallet_limit_exceeded (an `x402.payment` only; `limit` names which limit, spec §4.14) or policy_changed (the org's policy changed while proposing: send it again)",
-      "422": "invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable",
+      "422":
+        "invalid_expiry, unknown_action_type, invalid_payload, budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16)",
       "429": "rate_limited or quota_exceeded",
       "502": "cms_unavailable",
     },
@@ -1480,7 +1481,10 @@ const DEFS: readonly Def[] = [
     params: [ACTION_ID],
     request: "PublicationRequest",
     ok: [["200", "Recorded", "PublicationResponse"]],
-    errors: { "409": "not_publishable" },
+    errors: {
+      "409":
+        "not_publishable or sandbox_receipt_not_public (the action was proposed with a sandbox key, spec §4.16)",
+    },
   },
   {
     method: "get",

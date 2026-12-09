@@ -255,10 +255,15 @@ export const PROBLEMS = {
     title: "This wallet's limits were changed since they were read",
     retryable: false,
   },
-  // Sandbox keys (ADR-014 §2.4): nothing is written.
+  // Sandbox keys (ADR-014 §2.4, §2.6; docs/api-spec-v1.md §4.16): nothing is written.
   sandbox_type_unsupported: {
     status: 422,
     title: "A sandbox key may not propose this type of action",
+    retryable: false,
+  },
+  sandbox_receipt_not_public: {
+    status: 409,
+    title: "The receipt of a sandbox action cannot be made public",
     retryable: false,
   },
   internal: { status: 500, title: "Internal error", retryable: true },
