@@ -135,6 +135,7 @@ describe.each(WORKSPACES)("wallet limits (workspace %s)", (ws) => {
       ...body,
       totals: { held_today: "0", spent_today: "0", held_this_month: "0", spent_this_month: "0" },
       updated_at: "2026-12-09T10:00:00Z",
+      version: 1,
     });
 
   it("a refusal takes the focus, and a second save's answer takes it again", async () => {

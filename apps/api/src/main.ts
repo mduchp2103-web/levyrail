@@ -24,7 +24,7 @@ import {
   connectClientsFromEnv,
 } from "./routes/connect-providers.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
-import { slackSigningSecretOf } from "./routes/slack-webhook.js";
+import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -272,16 +272,7 @@ export async function main(
   const runtimeEnv = checkApiStartup(env).env;
   const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
   // The Slack webhook (F2 spec §6): its signing secret, never equal to another key.
-  const slackSigningSecret = slackSigningSecretOf(
-    env,
-    [
-      env.LEVYRAIL_SESSION_SECRET,
-      env.LEVYRAIL_IP_HASH_KEY,
-      env.LEVYRAIL_API_KEY_PEPPER,
-      env.LEVYRAIL_CHAT_CODE_KEY,
-      env.LEVYRAIL_TELEGRAM_WEBHOOK_SECRET,
-    ].filter((v): v is string => v !== undefined),
-  );
+  const slackSigningSecret = slackSigningSecretOf(env, slackOtherSecretsOf(env));
   // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
   const connectClients = connectClientsFromEnv(env);
   const pool = createPool(config);
@@ -390,6 +381,7 @@ export async function main(
     maxClients: auth.limits.maxClients,
     clientsPerHour: auth.limits.clientsPerHour,
     dailyActionLimit: auth.limits.freeDailyActions,
+    sandboxBudgetLimitMicros: auth.limits.sandboxBudgetMicros,
     auth:
       signIn === null || authDb === null || mailSender === null
         ? { disabled: true }
