@@ -321,6 +321,23 @@ describe("what a live read proves (F1b §3.1)", () => {
     expect(r.evidence).toMatchObject({ error: "read_failed" });
   });
 
+  it("the key and the time are one canonical spelling of the publish (C4 review of #957)", async () => {
+    const a = await read(item({ last_published: "2026-12-09T10:01:05.123Z" }));
+    const b = await read(item({ last_published: "2026-12-09T11:01:05.123+01:00" }));
+    expect(a.evidence.object_id).toBe(`${ITEM}@2026-12-09T10:01:05.123Z`);
+    expect(b.evidence.object_id).toBe(a.evidence.object_id);
+    expect(b.evidence.last_edited_time).toBe("2026-12-09T10:01:05.123Z");
+  });
+
+  it("an unreadable token time is unknown, never a pass; an unreadable stamp names no object", async () => {
+    const r = await read(fakeWebflow([LIVE]), "not a time");
+    expect(r.result).toBe("unknown");
+    expect(r.evidence).toMatchObject({ error: "invalid_plan" });
+    const bad = await read(item({ last_published: "yesterday", is_draft: true }));
+    expect(bad.result).toBe("unknown");
+    expect(bad.evidence).toMatchObject({ error: "read_failed", object_id: null, failed: null });
+  });
+
   it("no answer is unknown with the port's reason, never a fail", async () => {
     for (const [mode, error] of [
       ["no_credential", "no_credential"],

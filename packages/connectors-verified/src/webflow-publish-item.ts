@@ -148,10 +148,15 @@ const evidence = (
   provider: "webflow",
   verdict,
   // One publish of one item verifies one action (F1b §3.1, as Notion's page edit, F1 §4a.5).
-  object_id: o === null || o.last_published === null ? null : `${o.id}@${o.last_published}`,
+  // The key is built from the parsed time, one canonical spelling, so two spellings of the same
+  // publish cannot slip past the used-once key (C4 review of #957).
+  object_id:
+    o === null || canonical(o.last_published) === null
+      ? null
+      : `${o.id}@${canonical(o.last_published) ?? ""}`,
   object_status: o === null ? null : statusOf(o),
   // The receipt's one "last changed" time: for Webflow, when the item was last published.
-  last_edited_time: o?.last_published ?? null,
+  last_edited_time: o === null ? null : canonical(o.last_published),
   // A count only: never a field name or value (customer content, F1 §4).
   properties_checked: extra.checked === undefined ? null : String(extra.checked),
   failed: extra.failed ?? null,
@@ -159,6 +164,12 @@ const evidence = (
 });
 
 const ms = (iso: string): number => Date.parse(iso);
+/** RFC 3339 in one spelling (`toISOString`), or null when it is not a time. */
+const canonical = (iso: string | null): string | null => {
+  if (iso === null) return null;
+  const t = ms(iso);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+};
 const second = (iso: string): number => Math.floor(ms(iso) / 1000);
 
 const KINDS = ["string", "number", "boolean"] as const;
@@ -206,6 +217,11 @@ export function judgeWebflowItem(
   if (o === undefined || read.objects.length > 1) return unknown("ambiguous");
   const checked = Object.keys(p.fields).length;
   if (o.last_published === null) return unknown("not_published", o);
+  // Before any verdict: a mismatch names its object, so the stamp must be a time.
+  const publishedMs = ms(o.last_published);
+  if (!Number.isFinite(publishedMs)) return unknown("read_failed", o);
+  const issuedMs = ms(read.context.token_issued_at);
+  if (!Number.isFinite(issuedMs)) return unknown("invalid_plan", o);
   const mismatch = (failed: string): ConnectorCheckRead => ({
     result: "fail",
     evidence: evidence("mismatch", o, { failed, checked }),
@@ -217,9 +233,6 @@ export function judgeWebflowItem(
     if (got === undefined || got.kind !== want.kind || got.value !== want.value)
       return mismatch("properties");
   }
-  const issuedMs = ms(read.context.token_issued_at);
-  const publishedMs = ms(o.last_published);
-  if (!Number.isFinite(publishedMs)) return unknown("read_failed", o);
   if (publishedMs < issuedMs) {
     if (second(o.last_published) < Math.floor(issuedMs / 1000))
       return mismatch("object_older_than_token");
