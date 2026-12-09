@@ -447,6 +447,16 @@ table {
   min-width: 720px;
   font-size: 15px;
 }
+/* A table of three short columns fits a phone; it wraps instead of scrolling. */
+.table-wrap.narrow table {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .table-wrap.narrow th,
+  .table-wrap.narrow td {
+    padding: 12px 10px;
+  }
+}
 caption {
   text-align: left;
   padding: 18px 20px 0;
