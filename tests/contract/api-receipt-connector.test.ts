@@ -8,6 +8,7 @@ import {
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  webflowPublishItemAdapter,
 } from "../../packages/connectors-verified/src/index.js";
 import {
   ActionReceiptV1,
@@ -62,6 +63,7 @@ const TYPES = {
   "notion.update_page": ["notion", "api.notion.com", "https://api.notion.com/v1/pages"],
   "slack.post_message": ["slack", "slack.com", "https://slack.com/api/chat.postMessage"],
   "gmail.send_message": ["gmail", "gmail.googleapis.com", "https://gmail.googleapis.com/gmail/v1"],
+  "webflow.publish_item": ["webflow", "api.webflow.com", "https://api.webflow.com/v2/collections"],
 } as const;
 type ConnectorType = keyof typeof TYPES;
 
@@ -180,6 +182,7 @@ describe("the contract and the adapters name the same types", () => {
       [shopifyRefundAdapter, "shopify"],
       [notionUpdatePageAdapter, "notion"],
       [slackPostMessageAdapter, "slack"],
+      [webflowPublishItemAdapter, "webflow"],
     ] as const;
     const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
       "domain" in a.types ? [] : a.types.map(String);
