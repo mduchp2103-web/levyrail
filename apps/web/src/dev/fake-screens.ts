@@ -11,7 +11,14 @@ import type {
   NotificationSettings,
   NotificationSettingsInput,
 } from "../notifications.js";
-import { ADDRESS, ATOMIC, type SetWalletLimit, type WalletLimit } from "../wallets.js";
+import { MAX_MICROS } from "../notifications.js";
+import {
+  ADDRESS,
+  ATOMIC,
+  type SetWalletLimit,
+  type WalletAsset,
+  type WalletLimit,
+} from "../wallets.js";
 
 export interface FakeScreensOrg {
   readonly orgId: string;
@@ -23,7 +30,7 @@ export interface FakeScreensOrg {
 type Answer = (id: string, body: unknown) => Promise<unknown>;
 
 /** The tokens the fake accepts (ADR-009 §2.3): USDC on Base and on its test network. */
-export const FAKE_ASSETS = [
+export const FAKE_ASSETS: readonly WalletAsset[] = [
   {
     network: "eip155:8453",
     asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
@@ -51,11 +58,16 @@ function validSettings(b: NotificationSettingsInput | undefined): boolean {
   const c = b.chat_ceiling;
   if (
     c !== null &&
-    !(/^(0|[1-9][0-9]{0,18})$/.test(c.amount_micros) && /^[A-Z]{3}$/.test(c.currency))
+    !(
+      /^(0|[1-9][0-9]{0,18})$/.test(c.amount_micros) &&
+      BigInt(c.amount_micros) <= MAX_MICROS &&
+      /^[A-Z]{3}$/.test(c.currency)
+    )
   )
     return false;
   return b.destinations.every(
     (d) =>
+      typeof d.enabled === "boolean" &&
       ["telegram", "slack", "email"].includes(d.channel) &&
       d.destination.trim() !== "" &&
       d.events.length > 0 &&
@@ -66,6 +78,8 @@ function validSettings(b: NotificationSettingsInput | undefined): boolean {
 function validWallet(b: SetWalletLimit | undefined): boolean {
   return (
     b !== undefined &&
+    typeof b.asset === "string" &&
+    typeof b.wallet === "string" &&
     FAKE_ASSETS.some((a) => a.network === b.network && a.asset === b.asset.toLowerCase()) &&
     ADDRESS.test(b.wallet) &&
     amount(b.max_per_payment) &&
