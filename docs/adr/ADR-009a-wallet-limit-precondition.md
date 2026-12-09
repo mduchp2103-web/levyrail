@@ -69,16 +69,26 @@ change below is made together on the API and the web.
 ### 2.3 Database (C1, one migration)
 
 - `wallet_limits.version integer not null default 1`. The CHECK `version >= 1`.
-- `set_wallet_limit(...)` gains `p_if_version integer` (null = create only). It does the following
-  in this order, in one transaction:
-  1. lock the row;
-  2. compare the version;
-  3. raise `version_conflict` on a mismatch, before any write;
-  4. otherwise upsert with `version = version + 1` (or `1`);
-  5. write the event, which holds the old and new version.
+- `set_wallet_limit(...)` gains `p_if_version integer` (null = create only). It has two paths, in
+  one transaction each, and never writes before the version is settled:
+  - **Replace** (`p_if_version` is an integer):
+    1. lock the row with `SELECT … FOR UPDATE`;
+    2. no row, or a version that is not `p_if_version`: raise `version_conflict`;
+    3. otherwise `UPDATE … SET version = version + 1`;
+    4. write the event, which holds the old and the new version.
+  - **Create** (`p_if_version` is null). There is no row to lock, so the lock cannot be the check:
+    1. a plain `INSERT … ON CONFLICT (org_id, network, asset, wallet) DO NOTHING RETURNING`,
+       with `version = 1`;
+    2. if no row comes back, another save created it first: raise `version_conflict`;
+    3. otherwise write the event.
 
-  The existing refusals (`invalid_wallet_key`, `invalid_amount`, `invalid_recipients`) keep their
-  order before the version check, so a bad body is a `400` whatever the version.
+    The `DO UPDATE` upsert of today (`0060_wallet_limits.sql`) goes away: it is how a second
+    create would silently replace the first. With `DO NOTHING`, the unique key is the one place
+    where two creates meet, and only one of them inserts.
+
+- On both paths the existing refusals (`invalid_wallet_key`, `invalid_amount`,
+  `invalid_recipients`) come before the version check, so a bad body is a `400` whatever the
+  version.
 
 - RLS and the org binding are unchanged. The wallet key includes `org_id`, so a version of org A's
   row can never match or move org B's (hard rule 2).
@@ -118,7 +128,8 @@ Money stays atomic strings (rule 1); this changes no amount.
    `n + 1`. The second answers `409 version_conflict`, and the row, its event list and its version
    are unchanged.
 2. The same two saves at the same time (two connections, `READ COMMITTED` and `REPEATABLE READ`):
-   exactly one passes.
+   exactly one passes. Two `if_version: null` saves at the same time on a new wallet: exactly one
+   `201` and one `409`, one row at version `1`, one event (C4's finding on #964).
 3. `if_version: null` on a wallet that has a row is `409`; on a new wallet it is `201` with
    version `1`. An integer on a wallet with no row is `409`.
 4. Two tenants with the same `network`, `asset` and `wallet`: org B's save with org A's version
