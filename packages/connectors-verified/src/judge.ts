@@ -1,3 +1,4 @@
+import { isTime, parseTime } from "./common.js";
 import type { ConnectorCheckRead, ConnectorRead } from "./port.js";
 
 /** A refund of any provider, reduced to what the checks of spec §4a compare. */
@@ -35,7 +36,8 @@ const evidence = (
   object_status: o?.status ?? null,
   amount_minor: o?.amount_minor ?? null,
   currency: o?.currency ?? null,
-  created_at: o?.created_at ?? null,
+  // Only a time is stored as one (#1053): an unreadable stamp is null, never the raw value.
+  created_at: isTime(o?.created_at) ? o.created_at : null,
   failed: extra.failed ?? null,
   matched_by: extra.matched_by ?? null,
   error: extra.error ?? null,
@@ -47,7 +49,7 @@ export const invalidPlan = (provider: string): ConnectorCheckRead => ({
   evidence: evidence(provider, "unknown", null, { error: "invalid_plan" }),
 });
 
-const second = (iso: string): number => Math.floor(Date.parse(iso) / 1000);
+const second = (v: unknown): number => Math.floor(parseTime(v) / 1000);
 
 /**
  * What a read of the parent's refunds proves about THIS action (spec §4a, hard rule 6): the object

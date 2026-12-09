@@ -193,6 +193,23 @@ describe("what a read proves (spec §4a)", () => {
       }),
     );
 
+  it("a time that is not a string is unknown, and never stored as one (#1053)", async () => {
+    // what Date.parse would coerce into a time after the token
+    for (const bad of [[MSG.posted_at], 2027, Date.parse("2027-01-01T00:00:00Z")]) {
+      const named = await read(fakeSlack([{ ...MSG, posted_at: bad as never }]));
+      expect(named.evidence).toMatchObject({
+        verdict: "unknown",
+        error: "malformed",
+        posted_at: null,
+      });
+      expect((await read(fakeSlack([{ ...MSG, posted_at: bad as never }]), null)).result).toBe(
+        "unknown",
+      );
+      const token = await read(fakeSlack([MSG]), ID, bad as never);
+      expect(token.evidence).toMatchObject({ verdict: "unknown", error: "invalid_plan" });
+    }
+  });
+
   it("an unreadable time is unknown, never a pass (hard rule 6, #1038)", async () => {
     for (const bad of ["not-a-time", "", "2026-13-45T99:99:99Z"]) {
       // the token's time: nothing can be said about when the message was posted

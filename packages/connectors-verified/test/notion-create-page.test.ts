@@ -197,6 +197,30 @@ describe("notion.create_page verification", () => {
     }
   });
 
+  it("a created time or a token time that is not an RFC 3339 string is unknown (#1053)", async () => {
+    for (const bad of [[PAGE.created_time], 2027, "2027"]) {
+      const { j } = await judge({ ...PAGE, created_time: bad as never });
+      expect(j.evidence, JSON.stringify(bad)).toMatchObject({
+        verdict: "unknown",
+        error: "malformed",
+      });
+    }
+    const f = fakeNotionCreated([PAGE]);
+    const params = plan() as never;
+    for (const bad of ["not a time", 2026, [T0], "2026"]) {
+      const read = await f.port({ token_issued_at: bad as never, reported_object_id: NEW })({
+        provider: "notion",
+        operation: "created_page",
+        params,
+        action_id: "a1",
+      });
+      expect(judgeNotionCreatedPage(params, read).evidence, JSON.stringify(bad)).toMatchObject({
+        verdict: "unknown",
+        error: "invalid_plan",
+      });
+    }
+  });
+
   it("a page that answers for another id than the reported one is a broken answer", async () => {
     const f = fakeNotionCreated([PAGE]);
     const params = plan() as never;
