@@ -147,6 +147,17 @@ The order is by risk.
 8. **Receipt `object_id`.** The receipt formatter accepts a plain SHA as `object_id`, and percent-encoding of ids is an open nit from #959. Can a crafted `object_id` mislead a reader of the printed receipt?
 9. **Auth limits.** Do the per-IP ceilings on magic link, verify and sign-up hold behind the proxy (`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on staging), and can the client address be spoofed with `X-Forwarded-For`? See `docs/lev-005/runbook-staging.md`, check W: a `0` setting weakens the IP limit, and the web and direct paths have different hop counts.
 
+## 4a. Pre-audit of 9/12 (C4, read-only)
+
+On `main` at `3575c90e` and `763da3e4`. All seven surfaces of §1 were read. The findings are on issue #771. Nothing blocks except #845 item 2, which blocks #1013. The audit starts from them, not from zero:
+
+- [Round 1: x402/wallets/RLS, Telegram/Slack webhooks, auth/OAuth/sessions](https://github.com/mduchp2103-web/levyrail/issues/771#issuecomment-7551128465), with a [correction](https://github.com/mduchp2103-web/levyrail/issues/771#issuecomment-7551261281).
+- [Round 2: MCP and public routes, outbox and worker calls](https://github.com/mduchp2103-web/levyrail/issues/771#issuecomment-7551344673). This answers question 3 of §4: on Render the MCP limits count the proxy, so yes, while `LEVYRAIL_MCP_TRUSTED_PROXY_HOPS` is unset.
+- Red tests, waiting for their fix PRs (rule 9: taken unchanged):
+  - `claude/c4-adv-judges-nan` (#1053);
+  - `claude/c4-adv-auth-audit`;
+  - `claude/c4-adv-x402-audit`.
+
 ## 5. Links
 
 - [Codex test matrix and runtime follow-ups](../lev-001/test-matrix.md)
