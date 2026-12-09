@@ -16,6 +16,10 @@ import { EmptyState } from "./EmptyState.js";
 
 export const WALLETS_PATH = "/wallets";
 
+/** `409 version_conflict` (ADR-009a §2.2), in plain words. */
+export const CONFLICT =
+  "These limits were changed elsewhere. Reload to see the current limits, then edit again.";
+
 type State =
   | { readonly kind: "loading" | "failed" | "unavailable" }
   | { readonly kind: "ready"; readonly list: WalletLimitList };
@@ -49,7 +53,12 @@ type Load = "loaded" | "failed" | "superseded";
 
 export function WalletLimits({ api }: { api: WalletsApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
+  // `reload`: the message offers to load the table again (a save refused as made from an old copy).
+  const [message, setMessage] = useState<{
+    alert: boolean;
+    text: string;
+    reload?: boolean;
+  } | null>(null);
   // A new form after each save that was sent: nothing typed is left ready to be sent again.
   const [round, setRound] = useState(0);
   const latest = useRef(0);
@@ -122,6 +131,12 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
                 setMessage({ alert: true, text: outcome.text });
                 return;
               }
+              // ADR-009a §2.2: nothing was written. The draft stays in the form, so the person can
+              // see what they typed; a reload shows the current limits and a new form.
+              if (outcome.kind === "conflict") {
+                setMessage({ alert: true, text: CONFLICT, reload: true });
+                return;
+              }
               setRound((r) => r + 1);
               const more = state.list.more;
               // Saved or unknown: show what the server has now. An unknown save is not sent again
@@ -153,6 +168,28 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
       {message !== null && (
         <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
           {message.text}
+          {message.reload === true && (
+            <>
+              {" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setMessage(null);
+                  setRound((r) => r + 1);
+                  void reload().then((load) => {
+                    if (load === "superseded") return;
+                    setMessage(
+                      load === "loaded"
+                        ? { alert: false, text: "Reloaded: the table shows the current limits." }
+                        : { alert: true, text: "The limits could not be reloaded." },
+                    );
+                  });
+                }}
+              >
+                Reload
+              </button>
+            </>
+          )}
         </p>
       )}
     </section>

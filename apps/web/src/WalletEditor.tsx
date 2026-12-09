@@ -66,6 +66,8 @@ export type WalletField = keyof WalletForm | "replaceOk";
 export function checkForm(
   form: WalletForm,
   assets: readonly WalletAsset[],
+  /** The `version` of the row this form was loaded from, or null for a new wallet (ADR-009a). */
+  ifVersion: number | null = null,
 ): { body: SetWalletLimit } | { error: string; field: WalletField } {
   const asset = assets.find((a) => tokenOf(a) === form.token);
   if (asset === undefined) return { field: "token", error: "Choose a token." };
@@ -128,19 +130,25 @@ export function checkForm(
       max_per_day: amounts[1] ?? null,
       max_per_month: amounts[2] ?? null,
       allowed_recipients: allowed,
+      if_version: ifVersion,
     },
   };
 }
 
 export type SaveOutcome =
-  { kind: "saved" } | { kind: "refused"; text: string } | { kind: "unknown" };
+  | { kind: "saved" }
+  | { kind: "refused"; text: string }
+  /** `409 version_conflict` (ADR-009a §2.2): another save came first; nothing was written. */
+  | { kind: "conflict" }
+  | { kind: "unknown" };
 
 /** `checkForm` without the field: the whole PUT body, or the first reason it cannot be sent. */
 export function toRequest(
   form: WalletForm,
   assets: readonly WalletAsset[],
+  ifVersion: number | null = null,
 ): { body: SetWalletLimit } | { error: string } {
-  const checked = checkForm(form, assets);
+  const checked = checkForm(form, assets, ifVersion);
   return "error" in checked ? { error: checked.error } : checked;
 }
 
@@ -217,7 +225,9 @@ export function WalletEditor({
     e.preventDefault();
     if (sending.current) return;
     onEdit();
-    const request = checkForm(form, assets);
+    // The save names the version it was made from: null creates the row only (ADR-009a §2.2).
+    const loaded = editable.find((w) => keyOf(w) === choice);
+    const request = checkForm(form, assets, choice === NEW ? null : (loaded?.version ?? null));
     if ("error" in request) {
       refuse(request.error, request.field);
       return;
@@ -243,9 +253,11 @@ export function WalletEditor({
       await api.setWalletLimit(request.body);
       outcome = { kind: "saved" };
     } catch (err) {
-      outcome = isDefiniteRefusal(err)
-        ? { kind: "refused", text: refusalText(err.problem.code) }
-        : { kind: "unknown" };
+      outcome = !isDefiniteRefusal(err)
+        ? { kind: "unknown" }
+        : err.problem.status === 409 && err.problem.code === "version_conflict"
+          ? { kind: "conflict" }
+          : { kind: "refused", text: refusalText(err.problem.code) };
     }
     sending.current = false;
     setBusy(false);
