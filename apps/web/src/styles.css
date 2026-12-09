@@ -257,8 +257,10 @@ tbody tr:last-child > * {
 }
 dl {
   display: grid;
-  /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. */
-  grid-template-columns: max-content minmax(0, 1fr);
+  /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. The label
+     column takes at most 40%: an agent names the fields of its content, and a long name must not
+     squeeze the value being approved to nothing. */
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: 6px 20px;
 }
 dl > div {
@@ -266,6 +268,7 @@ dl > div {
 }
 dt {
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 dd {
   margin: 0;
