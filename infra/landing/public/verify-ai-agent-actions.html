@@ -67,13 +67,17 @@
             receipt says SELF-REPORTED.
           </li>
           <li>
-            <strong>Unknown waits for a person.</strong> If the outcome is unclear, the receipt says
-            UNKNOWN. Levyrail does not send the action again on its own; a person reviews it.
+            <strong>Unknown waits for a person.</strong> If the outcome is unclear, for example the
+            agent never reported, the receipt says UNKNOWN. Levyrail never guesses that it failed; a
+            person reviews it.
           </li>
         </ul>
         <h2 id="steps">Three steps</h2>
         <ol>
-          <li><strong>Act.</strong> The approved action runs once, with its one-time token.</li>
+          <li>
+            <strong>Act.</strong> The agent does the approved work itself and reports the result
+            with its token.
+          </li>
           <li>
             <strong>Read back.</strong> Levyrail reads the result from the source and compares it
             with what was approved.
@@ -97,8 +101,8 @@
         </p>
         <h3>What happens when the result is unclear?</h3>
         <p>
-          The action stays UNKNOWN for a person to review. Levyrail never resends an action whose
-          outcome it does not know, so nothing runs twice by accident.
+          The action stays UNKNOWN for a person to review. Levyrail never guesses that it failed.
+          Trying again needs a new proposal and a new approval.
         </p>
         <h2 id="more">Read more</h2>
         <ul>

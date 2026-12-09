@@ -1,6 +1,6 @@
 # tests/e2e — the customer journey over HTTP
 
-Owner: C6 (docs/WORKING_AGREEMENT.md §1, Brief 34d; taken over from C4). LEV-018.
+Owner: C4 (CLAUDE.md rule 15; handed back by C6 when it stopped). LEV-018.
 
 One journey, the one a beta customer follows (docs/BETA_SCOPE.md §1): sign-up by magic link →
 API key → sample workflow → propose a delegated action → approve → execution token → result
@@ -37,17 +37,23 @@ Without `E2E_OUTBOX_SECRET` those steps are skipped with a warning. `E2E_HUMAN_T
 the fake human-check token (default `fake-human-token`). The secret is never written in this
 directory.
 
+The VERIFIED step (step 7) needs a URL that the worker's `http_check` can read and that answers
+200: `E2E_VERIFY_URL=https://…`, plus `E2E_VERIFY_TEXT=<text>` to also check that the body
+contains it. Without `E2E_VERIFY_URL` that one case is skipped; the UNKNOWN case (an unreadable
+target) always runs. The worker must be running, or the verification never leaves `NOT_CHECKED`.
+
 - **Local stack:** `infra/docker-compose.yml`, profile `action-control`, once the API and worker
   images build from the repository (issue #176, C7/C2), or the API started with `tsx` against a
   migrated PostgreSQL 17 (`LEVYRAIL_ENV=staging`, the variables above).
 - **Staging:** from 18 Dec (BETA_SCOPE §2); e2e must pass there by 21 Dec.
 
-C6 runs the journey once per session and writes the result in its `docs/progress/` file.
+C4 runs the journey once per session and writes the result in its `docs/progress/` file.
 
 ## Rules
 
 - A step whose endpoint does not exist yet is an `it.todo` naming the ADR section that defines
-  it. When the endpoint merges, C6 turns it into a real step (PR reviewed by C1).
+  it. When the endpoint merges, C4 turns it into a real step (PR reviewed by one subagent on another
+  model, rule 14).
 - Nobody edits a step to make it pass (rule 9). A red step is a bug in the source; its owner
   fixes it.
 - No secret in this directory: keys are created by the journey itself through the API.
