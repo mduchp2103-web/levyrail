@@ -7,8 +7,10 @@ import {
   type ConnectorRead,
   type ConnectorReadRequest,
   CONNECTOR_CHECK,
+  judgeNotionCreatedPage,
   judgeNotionPage,
   judgeSearchConsoleSitemap,
+  judgeShopifyContent,
   judgeShopifyRefund,
   judgeSlackMessage,
   judgeStripeRefund,
@@ -33,13 +35,25 @@ const providerOf = (params: unknown): Provider | null => {
     : null;
 };
 
+/**
+ * The F1c plans (a page the agent created; a product or article it published) share their
+ * provider with an F1 plan and differ in shape: a Notion plan with a `parent`, a Shopify plan
+ * with a `kind`. Plans are written by the adapters' `verification_plan`, never by a payload.
+ */
+const f1c = (provider: Provider | null, params: unknown): "created_page" | "content" | null => {
+  const p = params as Record<string, unknown>;
+  if (provider === "notion" && Object.hasOwn(p, "parent")) return "created_page";
+  if (provider === "shopify" && Object.hasOwn(p, "kind")) return "content";
+  return null;
+};
+
 /** The request a plan's params ask for, or null when they name no provider this worker reads. */
 export function connectorRequest(params: unknown, actionId: string): ConnectorReadRequest | null {
   const provider = providerOf(params);
   if (provider === null) return null;
   return {
     provider,
-    operation: OPERATION[provider],
+    operation: f1c(provider, params) ?? OPERATION[provider],
     params,
     action_id: actionId,
   } as ConnectorReadRequest;
@@ -50,7 +64,13 @@ export function judgeConnectorRead(
   params: unknown,
   read: ConnectorRead<unknown>,
 ): ConnectorCheckRead {
-  switch (providerOf(params)) {
+  const provider = providerOf(params);
+  const content = f1c(provider, params);
+  if (content === "created_page")
+    return judgeNotionCreatedPage(params, read as Parameters<typeof judgeNotionCreatedPage>[1]);
+  if (content === "content")
+    return judgeShopifyContent(params, read as Parameters<typeof judgeShopifyContent>[1]);
+  switch (provider) {
     case "stripe":
       return judgeStripeRefund(params, read as Parameters<typeof judgeStripeRefund>[1]);
     case "shopify":
