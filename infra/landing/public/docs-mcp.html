@@ -53,7 +53,8 @@
           </p>
           <h2 id="connect">Connect</h2>
           <p>A remote MCP server over streamable HTTP. Most agent tools take a block like this:</p>
-          <pre><code>{
+          <div class="code" tabindex="0" role="group" aria-labelledby="connect">
+            <pre><code>{
   &quot;mcpServers&quot;: {
     &quot;levyrail&quot;: {
       &quot;url&quot;: &quot;https://mcp.levyrail.com/mcp&quot;,
@@ -61,12 +62,13 @@
     }
   }
 }</code></pre>
+          </div>
           <p>
             The key travels only in the <code>Authorization</code> header. The server forwards it to
             the API and never stores or logs it.
           </p>
           <h2 id="tools">The four tools</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0" role="group" aria-labelledby="tools">
             <table>
               <caption>
                 Tools of the Levyrail MCP server

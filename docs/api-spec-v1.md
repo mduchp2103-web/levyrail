@@ -31,13 +31,13 @@ and a dashboard route cannot become `internal` after the freeze (§1.9: a change
 breaking change), so it is marked a dashboard route from the start.
 
 `POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
-body of the demo stays `internal`). The seven dashboard routes of sign-in and keys (magic link
-request and verify, session read and end, API keys list, create and revoke) are `implemented`
-too: such a route exists only when its dependency is wired (ADR-005a), and the app of the API's own
-route test (`apps/api/test/openapi-routes.test.ts`) now wires the sign-in and session
-dependencies. A dashboard route that needs another dependency (chat links, e-mail checks, sign-in
-with a provider, connector OAuth) stays `planned` until that test wires it as well.
-`planned` → `implemented` is the one change of status the freeze allows.
+body of the demo stays `internal`). The dashboard routes that have a route on `main` are
+`implemented` too: magic link request and verify, session read and end, API keys list, create and
+revoke, chat links and identities (§4.15), e-mail checks (§4.15), and sign-in with a provider
+(§6.2a). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
+own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
+route on `main` yet (connector OAuth, branding, publication) stays `planned`. `planned` →
+`implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
 OpenAPI document: operations marked `x-levyrail-audience: dashboard`, operations and request
@@ -268,20 +268,20 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/report/branding`                       | session | CSRF                | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
-| `POST /v1/chat/links`                           | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
-| `GET /v1/chat/identities`                       | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
-| `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
-| `DELETE /v1/chat/identities/{id}`               | session | –                   | `planned`     | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/links`                           | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `GET /v1/chat/identities`                       | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `POST /v1/chat/identities/{id}/confirm`         | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
+| `DELETE /v1/chat/identities/{id}`               | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
 | `GET /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `PUT /v1/notifications/settings`                | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
-| `POST /v1/notifications/email-checks`           | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
-| `POST /v1/notifications/email-checks/confirm`   | session | –                   | `planned`     | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks`           | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
+| `POST /v1/notifications/email-checks/confirm`   | session | –                   | `implemented` | C3 · F2 §5 (§4.15, dashboard)        |
 | `GET /v1/usage`                                 | any     | `actions:read`      | `implemented` | C2 · ADR-005 §2.10 (§6.5)            |
 | `POST /v1/auth/magic-link`                      | none    | –                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `POST /v1/auth/magic-link/verify`               | none    | –                   | `implemented` | C2 · ADR-005 §2.1 (§6.2, dashboard)  |
 | `GET /v1/auth/providers`                        | none    | –                   | `implemented` | C1 · ADR-011 §2.6 (§6.2a, dashboard) |
-| `POST /v1/auth/oauth/{provider}/start`          | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
-| `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `planned`     | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
+| `POST /v1/auth/oauth/{provider}/start`          | none    | –                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
+| `GET /v1/auth/oauth/{provider}/callback`        | none    | –                   | `implemented` | C1 · ADR-011 §2.2 (§6.2a, dashboard) |
 | `GET /v1/session`                               | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `DELETE /v1/session`                            | session | –                   | `implemented` | C2 · ADR-005 §2.3 (§6.3, dashboard)  |
 | `GET /v1/api-keys`                              | session | –                   | `implemented` | C2 · ADR-005 §2.9 (§6.4, dashboard)  |
@@ -1314,7 +1314,7 @@ validation_failed`, as is a body over 16 KiB (413 is not used, §1.9). Two spell
   `null` allows any. A row is never deleted: a wallet is closed by
   setting every limit to zero. Every change is kept in an append-only history.
 
-### 4.15 Chat approval and alert settings (F2, `planned`)
+### 4.15 Chat approval and alert settings (F2, `implemented`)
 
 docs/debut/f2-chat-approval-spec.md (§2 linking, §5 settings, §7 routes; founder decisions D1–D5).
 Every route here is a **session** of a person of the org (`audience: dashboard`, CSRF on writes):
@@ -1323,7 +1323,7 @@ comes from the session, never from the body (hard rule 2). Unknown fields are re
 `400 validation_failed`.
 
 **Linking (§2).** The four routes below exist only when the HMAC key of link codes
-(`LEVYRAIL_CHAT_CODE_KEY`, at least 32 bytes) is wired; they stay `planned` until it is.
+(`LEVYRAIL_CHAT_CODE_KEY`, at least 32 bytes) is wired; they are absent (404) until it is.
 
 - `POST /v1/chat/links` `{ "provider": "telegram" | "slack" }` → `201`
   `{ "code", "expires_at" }`. `code` is 10 characters of Crockford's base-32 alphabet
@@ -1377,7 +1377,7 @@ org's token is the generic `404 not_found`. Neither the token nor a path that ho
 logged. Because the first route sends mail to any address, it is limited before it exists: at most
 5 per user per hour and 20 per org per day (`429 rate_limited`, `Retry-After`), and a fourth open
 check of the same user is `409 too_many_open_checks`. Both routes exist only when an e-mail sender and the
-dashboard origin are wired; they stay `planned` until they are.
+dashboard origin are wired; they are absent (404) until they are.
 
 **Provider webhooks.** `POST /internal/chat/telegram` and `POST /internal/chat/slack` are **not** in
 this document or the SDKs (like `/internal/e2e/outbox`): they carry no credential and are checked
@@ -1464,12 +1464,12 @@ normal form (trimmed, lower case); `csrf_token` is opaque, 16 to 256 characters 
 The org `name` is text. `display_name` of a user is text or `null` (a user who has no name), in every
 answer that names a user (session, API keys, the receipt's approver).
 
-### 6.2a Sign-in with a provider (ADR-011 §2.2, §2.6; `GET /v1/auth/providers` `implemented`, the rest `planned`)
+### 6.2a Sign-in with a provider (ADR-011 §2.2, §2.6; all `implemented`)
 
 `GET /v1/auth/providers` → `200 { "providers": [...] }`: the providers whose sign-in is configured
 (`google`, `github`; an open list, `apple` joins after the debut), each once; empty when sign-in is
 not wired or switched off. `start` exists only where sign-in and a provider's app are wired
-(`planned` until then).
+(the route is absent until then).
 
 `POST /v1/auth/oauth/{provider}/start` is an HTML **form** (`application/x-www-form-urlencoded`)
 with `turnstile_token` only, counted in the per-IP bucket of the magic-link request. `303` to the

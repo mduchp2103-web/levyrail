@@ -5379,7 +5379,7 @@
       "post": {
         "operationId": "startOAuthSignIn",
         "summary": "Start sign-in with a provider: an HTML form with the human check; redirects to the provider (ADR-011 §2.2, §2.6)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -5511,7 +5511,7 @@
       "get": {
         "operationId": "completeOAuthSignIn",
         "summary": "Where the provider sends the browser back; every case is a 303, to the web's callback page with a one-time token in the fragment or to the sign-in page with an error code (ADR-011 §2.2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "none",
         "x-levyrail-audience": "dashboard",
         "security": [],
@@ -7850,7 +7850,7 @@
       "post": {
         "operationId": "createChatLink",
         "summary": "A one-time code, valid 10 minutes, that the caller sends to Levyrail's bot to link a chat identity (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -8074,7 +8074,7 @@
       "get": {
         "operationId": "listChatIdentities",
         "summary": "The caller's own chat identities, newest first, at most 20 (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -8246,7 +8246,7 @@
       "post": {
         "operationId": "confirmChatIdentity",
         "summary": "Confirm a pending identity of the caller; it becomes live (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -8492,7 +8492,7 @@
       "delete": {
         "operationId": "revokeChatIdentity",
         "summary": "Revoke an identity of the caller; a revoked identity answers the same body again (spec §4.15; F2 §2)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -9088,7 +9088,7 @@
       "post": {
         "operationId": "createEmailCheck",
         "summary": "Send a link to an address so a person can confirm it receives alerts (spec §4.15; F2 §5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
@@ -9312,7 +9312,7 @@
       "post": {
         "operationId": "confirmEmailCheck",
         "summary": "Confirm an address with the single-use token of its link, sent in the body; opening the link verifies nothing (spec §4.15; F2 §5)",
-        "x-levyrail-status": "planned",
+        "x-levyrail-status": "implemented",
         "x-levyrail-kind": "session",
         "x-levyrail-audience": "dashboard",
         "security": [
