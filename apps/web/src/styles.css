@@ -112,48 +112,150 @@ main:focus {
   outline: none;
 }
 
-/* The bar above every signed-in screen: name, navigation, who is signed in. */
+/* The frame of every signed-in screen. On a phone: a bar on top, the logo and the account on
+   one line, the sections on one line that scrolls sideways. From 960px: a column on the left,
+   the sections one under the other, the account at the bottom. */
 header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 20px;
-  padding: 12px 20px;
+  gap: 4px 16px;
+  padding: 8px 16px 0;
   background: var(--card);
   border-bottom: 1px solid var(--line);
 }
 header > a:first-child {
   display: inline-flex;
   align-items: center;
+  gap: 10px;
   min-height: 44px;
   font-weight: 700;
   font-size: 18px;
+  letter-spacing: -0.01em;
   text-decoration: none;
 }
+header > a:first-child:hover {
+  color: var(--ink);
+}
 header nav {
+  order: 3;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  flex: 1 1 auto;
+  gap: 4px;
+  flex: 1 0 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  /* Room above and below the links: a scroll box clips whatever passes its edge, so the
+     focus ring (3px + 2px offset) needs the 6px. */
+  padding: 6px 12px;
 }
 header nav a {
   display: inline-flex;
   align-items: center;
   min-height: 44px; /* a touch target, like the buttons */
+  padding: 0 12px;
+  border-radius: 999px;
+  white-space: nowrap;
   text-decoration: none;
   color: var(--muted);
 }
-header nav a[aria-current="page"] {
+header nav a:hover {
+  background: var(--bg);
   color: var(--ink);
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-color: var(--accent);
-  text-decoration-thickness: 2px;
 }
-header > span {
+header nav a[aria-current="page"] {
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+header .account {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  margin-left: auto;
+  min-width: 0;
+}
+header .account span {
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
+}
+header > [role="alert"] {
+  order: 4;
+  flex: 1 0 100%;
+  margin: 0 0 8px;
+}
+@media (max-width: 640px) {
+  /* The sign-out stays beside the logo; who is signed in, and where, goes under the sections. */
+  header .account {
+    display: contents;
+  }
+  header .account button {
+    margin-left: auto;
+  }
+  header .account span {
+    order: 5;
+    flex: 1 0 100%;
+    padding-bottom: 8px;
+  }
+}
+@media (min-width: 641px) and (max-width: 959px) {
+  /* A small laptop window: no swipe and no scrollbar, so the sections wrap instead. */
+  header nav {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+@media (min-width: 960px) {
+  .shell {
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100vh;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 16px;
+    padding: 20px 16px;
+    border-bottom: 0;
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  header > a:first-child {
+    padding: 0 8px;
+  }
+  header nav {
+    order: 0;
+    flex: 0 0 auto;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  header nav a {
+    border-radius: 10px;
+  }
+  header .account {
+    margin: auto 0 0;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  header > [role="alert"] {
+    order: 0;
+    flex: 0 0 auto;
+  }
+  .shell > main {
+    width: 100%;
+    padding: 32px 40px 64px;
+  }
 }
 
 main {
@@ -368,6 +470,14 @@ label > select {
   header nav,
   header button {
     display: none;
+  }
+  /* A landscape page is wider than 960px: no sidebar column and no one-page-tall header. */
+  .shell {
+    display: block;
+  }
+  header {
+    position: static;
+    height: auto;
   }
 }
 /* The client version of the report (F3 §5): the agency's accent, and a clean printed page. */
