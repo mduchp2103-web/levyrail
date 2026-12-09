@@ -75,7 +75,10 @@ describe("after Try again succeeds, the focus is on the heading", () => {
       // Each workspace sees its own keys: none in A, one in B.
       if (org === ORG_A) screen.getByText("No keys yet.");
       else screen.getByText("lr_test_bbbbbbbb…");
-      expect(focused()).toBe(heading());
+      // The focus moves in a passive effect after the commit: wait for it.
+      await waitFor(() => {
+        expect(focused()).toBe(heading());
+      });
     });
 
     it(`usage (${org.slice(-1)})`, async () => {
@@ -83,7 +86,10 @@ describe("after Try again succeeds, the focus is on the heading", () => {
       const usage = screen.getByRole("region", { name: "Usage" });
       await pressTryAgain(usage);
       await within(usage).findByText(/actions used/);
-      expect(focused()).toBe(heading());
+      // The focus moves in a passive effect after the commit: wait for it.
+      await waitFor(() => {
+        expect(focused()).toBe(heading());
+      });
     });
   }
 
@@ -95,7 +101,10 @@ describe("after Try again succeeds, the focus is on the heading", () => {
         expect(screen.queryByRole("status")).toBeNull();
       });
       expect(screen.queryByText("Could not read the policy.", { exact: false })).toBeNull();
-      expect(focused()).toBe(heading());
+      // The focus moves in a passive effect after the commit: wait for it.
+      await waitFor(() => {
+        expect(focused()).toBe(heading());
+      });
     });
   }
 });
@@ -110,7 +119,10 @@ describe("after Try again fails again", () => {
         expect(within(usage).queryByRole("status")).toBeNull();
       });
       const again = within(usage).getByRole("alert");
-      expect(focused()).toBe(again);
+      // The focus moves in a passive effect after the commit: wait for it.
+      await waitFor(() => {
+        expect(focused()).toBe(again);
+      });
     });
   }
 });
