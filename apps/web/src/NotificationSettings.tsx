@@ -1,6 +1,14 @@
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type SyntheticEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import { ChatAccounts } from "./ChatAccounts.js";
+import { refocus } from "./focus.js";
 import { formatMicros } from "./money.js";
 import {
   ALERT_EVENTS,
@@ -90,6 +98,20 @@ export function NotificationSettings({
   );
   const latest = useRef(0);
   const title = useRef<HTMLHeadingElement>(null);
+  // Keyboard focus (WCAG 2.4.3): the form is disabled while a request is in flight, which drops
+  // the focus of the button that was pressed. Once it is back, the answer takes the focus.
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  const emailNoteRef = useRef<HTMLParagraphElement>(null);
+  const pressed = useRef<"save" | "check" | null>(null);
+  useLayoutEffect(() => {
+    if (busy || pressed.current === null) return;
+    const which = pressed.current;
+    pressed.current = null;
+    if (which === "save") refocus(messageRef.current ?? saveButton.current);
+    else refocus(emailNoteRef.current ?? checkButton.current);
+  }, [busy]);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -135,6 +157,7 @@ export function NotificationSettings({
       setMessage({ alert: true, text: "Each destination needs at least one alert." });
       return;
     }
+    pressed.current = "save";
     setBusy(true);
     setMessage(null);
     setChatNote(null);
@@ -168,6 +191,7 @@ export function NotificationSettings({
   async function sendCheck() {
     const address = email.trim();
     if (address === "") return;
+    pressed.current = "check";
     setBusy(true);
     setEmailNote(null);
     try {
@@ -227,6 +251,8 @@ export function NotificationSettings({
     }));
     setEmail("");
     setEmailNote({ alert: false, text: "Added. Save to keep it." });
+    // The emptied box disables the button that was pressed: go to the list the address joined.
+    alertsTitle.current?.focus();
   }
 
   const addable =
@@ -412,6 +438,8 @@ export function NotificationSettings({
                                 ...x,
                                 destinations: x.destinations.filter((_, j) => j !== i),
                               }));
+                              // This button goes with its row: the list's heading takes the focus.
+                              alertsTitle.current?.focus();
                             }}
                           >
                             Remove {labelOf(d)}
@@ -446,6 +474,7 @@ export function NotificationSettings({
               </label>{" "}
               <button
                 type="button"
+                ref={checkButton}
                 disabled={busy || email.trim() === ""}
                 onClick={() => void sendCheck()}
               >
@@ -462,7 +491,9 @@ export function NotificationSettings({
                 add it once the link has been used. At most 20 destinations.
               </p>
               {emailNote !== null && (
-                <p role={emailNote.alert ? "alert" : "status"}>{emailNote.text}</p>
+                <p role={emailNote.alert ? "alert" : "status"} ref={emailNoteRef} tabIndex={-1}>
+                  {emailNote.text}
+                </p>
               )}
             </fieldset>
           </form>
@@ -517,7 +548,7 @@ export function NotificationSettings({
               </fieldset>
             </form>
           )}
-          <button type="submit" form="notification-settings" disabled={busy}>
+          <button type="submit" form="notification-settings" ref={saveButton} disabled={busy}>
             Save
           </button>{" "}
           <button
@@ -535,7 +566,7 @@ export function NotificationSettings({
       )}
       {/* Outside the form: an unknown save must stay said even when the reload fails. */}
       {message !== null && (
-        <p role={message.alert ? "alert" : "status"}>
+        <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
           {message.text}
           {message.unknown === true &&
             load === "ready" &&
