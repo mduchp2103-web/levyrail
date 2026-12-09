@@ -435,4 +435,15 @@ describe("setting a wallet's limits on /wallets", () => {
     await within(scope).findByText(/no limit of any kind/);
     expect(puts).toEqual([]);
   });
+
+  it("says a save replaces the wallet's limits whole and can replace another person's save", async () => {
+    const { api } = fake([]);
+    render(<WalletLimits api={api} />);
+    const scope = await editor();
+    expect(
+      within(scope).getByText(
+        "Saving replaces all of this wallet's limits. Another person's save made at the same time can be replaced by yours (#958).",
+      ),
+    ).toBeTruthy();
+  });
 });
