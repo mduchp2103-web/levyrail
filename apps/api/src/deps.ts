@@ -117,12 +117,12 @@ export interface ApiDeps {
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.
    */
   readonly emailChecks?: EmailCheckRouteDeps;
-  /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   /**
    * The report branding of the org (F3 §3, api-spec §4.12a). Absent → the two routes are not
-   * registered (they stay `planned`).
+   * registered.
    */
   readonly branding?: BrandingStore;
+  /** `LEVYRAIL_FREE_MAX_KEYS` (ADR-005 §2.9): unrevoked API keys per org; default 10. */
   readonly maxLiveKeys?: number;
 }
 

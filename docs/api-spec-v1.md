@@ -36,7 +36,7 @@ body of the demo stays `internal`). The dashboard routes that have a route on `m
 revoke, chat links and identities (§4.15), e-mail checks (§4.15), and sign-in with a provider
 (§6.2a). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (connector OAuth, branding, publication) stays `planned`. `planned` →
+route on `main` yet (connector OAuth, publication) stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
@@ -264,8 +264,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `PUT /v1/anomaly/settings`                      | human   | `kill_switch:write` | `implemented` | C1 · LEV-019 §3 (§4.6a)              |
 | `POST /v1/policy/preview`                       | session | –                   | `implemented` | C1 · F5 §2, §5 (§4.5a, dashboard)    |
 | `GET /v1/report`                                | session | –                   | `implemented` | C1 · F3 §2, §4 (§4.12, dashboard)    |
-| `GET /v1/report/branding`                       | session | –                   | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
-| `PUT /v1/report/branding`                       | session | CSRF                | `planned`     | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `GET /v1/report/branding`                       | session | –                   | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
+| `PUT /v1/report/branding`                       | session | CSRF                | `implemented` | C3 contract, C1 · F3 §3 (§4.12a)     |
 | `GET /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `PUT /v1/wallets/limits`                        | session | –                   | `implemented` | C3 · ADR-009 §2.7 (§4.14, dashboard) |
 | `POST /v1/chat/links`                           | session | –                   | `implemented` | C3 · F2 §2 (§4.15, dashboard)        |
@@ -1143,7 +1143,7 @@ month that is not `YYYY-MM` is `400 validation_failed`.
 The branding of the report (name, logo, accent, footer) is not part of this route: it is its own
 session route, with CSRF (§4.12a).
 
-### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`planned`)
+### 4.12a `GET` and `PUT /v1/report/branding` — the report's branding (`implemented`)
 
 The branding of the white-label report (docs/debut/f3-whitelabel-report-spec.md §3): **one row per
 org**, the org of the session. The body never names an org or a client (hard rule 2).
