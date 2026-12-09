@@ -43,13 +43,19 @@ export async function startChatLink(
  * for its user's confirmation in the dashboard. `invalid`: unknown, used, expired or another
  * provider's code (counted). `throttled`: 5 wrong codes of this account or 200 of the whole
  * system this hour; nothing was looked up, and the bot answers nothing.
+ * Slack (migration 0088): the code's org must have a live installation of the account's
+ * workspace; otherwise `invalid`, counted, and the code is not used up. A Slack account or
+ * destination of another shape is the caller's bug and throws.
  */
 export async function redeemChatLinkCode(
   db: Db,
   redeem: {
     readonly provider: ChatProvider;
     readonly externalId: string;
-    /** Where a private message goes (Telegram: the private chat id). */
+    /**
+     * Where a private message goes (Telegram: the private chat id; Slack: the direct-message
+     * conversation `D…`). For Slack `externalId` is `<team_id>:<user_id>` from the signed request.
+     */
     readonly destination: string;
     /** The handle the dashboard shows: 1 to 64 characters of plain text. */
     readonly destinationLabel: string;

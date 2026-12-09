@@ -7,6 +7,7 @@ import {
   chatIdentities,
   chatLinkCodes,
   confirmChatIdentity,
+  installSlackWorkspace,
   listChatIdentities,
   redeemChatLinkCode,
   revokeChatIdentity,
@@ -111,7 +112,23 @@ describePg("chat link codes and identities (real Postgres)", () => {
     const wrongProvider = code();
     await start("B", ten.B.user, wrongProvider, 600, "slack");
     expect(await redeem(wrongProvider, "2001", "telegram")).toBe("invalid");
-    expect(await redeem(wrongProvider, "2001", "slack")).toBe("pending");
+    // 0088 (f2 §6, #947): a Slack code links only inside its org's own installation, with the
+    // account and the direct message as Slack names them.
+    await installSlackWorkspace(app, ten.B.org, {
+      id: crypto.randomUUID(),
+      userId: ten.B.user,
+      teamId: "T0CHATLINK",
+      sealed: { keyId: "k1", nonce: new Uint8Array(12), ciphertext: new Uint8Array(40) },
+    });
+    expect(
+      await redeemChatLinkCode(app, {
+        provider: "slack",
+        externalId: "T0CHATLINK:U02001",
+        destination: "D0CHATLINK",
+        destinationLabel: "@handle_2001",
+        codeHmac: wrongProvider,
+      }),
+    ).toBe("pending");
 
     // Expired: written by the owner with a creation time in the past (the app role cannot).
     const old = code();

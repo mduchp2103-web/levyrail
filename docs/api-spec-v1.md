@@ -33,10 +33,10 @@ breaking change), so it is marked a dashboard route from the start.
 `POST /v1/actions` is `implemented` since A5a (the delegated body of §4.1 is served; the managed
 body of the demo stays `internal`). The dashboard routes that have a route on `main` are
 `implemented` too: magic link request and verify, session read and end, API keys list, create and
-revoke, chat links and identities (§4.15), e-mail checks (§4.15), and sign-in with a provider
-(§6.2a). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
+revoke, chat links and identities (§4.15), e-mail checks (§4.15), sign-in with a provider
+(§6.2a), and the connect buttons (§6.6b). Such a route exists only when its dependency is wired (ADR-005a), and the app of the API's
 own route test (`apps/api/test/openapi-routes.test.ts`) wires all of them. A dashboard route with no
-route on `main` yet (connector OAuth, publication) stays `planned`. `planned` →
+route on `main` yet (publication) stays `planned`. `planned` →
 `implemented` is the one change of status the freeze allows.
 
 SDKs, the MCP server and the templates are generated from the **public projection** of the
@@ -290,8 +290,8 @@ Paths marked "proposal" are C3's; C1 confirms them on the PR that merges §4 (§
 | `GET /v1/connectors/accounts`                   | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `POST /v1/connectors/accounts`                  | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
 | `DELETE /v1/connectors/accounts/{id}`           | session | –                   | `implemented` | C1 · F1 §5b (§6.6a, dashboard)       |
-| `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
-| `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `planned`     | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `POST /v1/connectors/oauth/{provider}/start`    | session | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
+| `GET /v1/connectors/oauth/{provider}/callback`  | none    | –                   | `implemented` | C1 · ADR-011 §2.5 (§6.6b, dashboard) |
 | `POST /v1/actions/{id}/publication`             | session | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6, proposal)  |
 | `GET /public/receipts/{public_id}`              | none    | –                   | `planned`     | C2 · ADR-005 §2.11 (§6.6)            |
 
@@ -1616,7 +1616,7 @@ Problem answers (all but the shape are added to `PROBLEMS` by C1 with the routes
 | `provider_unavailable` | 503    | yes       | The check timed out or the provider answered 429 or 5xx. Nothing is stored; try again.                                                                              |
 | `rate_limited`         | 429    | yes       | More than ten `POST`s per org per hour, refused ones included (`Retry-After` in seconds).                                                                           |
 
-### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `planned`)
+### 6.6b Connect buttons (ADR-011 §2.5, §2.6; `implemented`)
 
 `POST /v1/connectors/oauth/{provider}/start` (session, CSRF; `notion` or `shopify`, any other
 `404`) takes `{ "shop" }` for Shopify only (`^[a-z0-9][a-z0-9-]{0,59}\.myshopify\.com$`) or no
