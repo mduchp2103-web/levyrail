@@ -2,7 +2,7 @@ import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "r
 import { isDefiniteRefusal } from "./api.js";
 import type { BudgetApi, BudgetStatus } from "./budget.js";
 import { formatMicros } from "./money.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type State =
   | { readonly kind: "loading" | "failed" | "missing" | "needs_currency" }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import type { ChatApi, ChatIdentity, ChatLink } from "./notifications.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Load = "loading" | "ready" | "failed" | "unavailable";
 

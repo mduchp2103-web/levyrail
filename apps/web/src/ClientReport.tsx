@@ -11,7 +11,7 @@ import type { BrandingApi, ReportBranding } from "./branding.js";
 import type { MonthlyReport, ReportApi } from "./report.js";
 import { CLIENT_REPORT_PATH, COUNTS, lastMonths, money, REPORT_PATH, rowCost } from "./Report.js";
 import { Link } from "./router.js";
-import { LoadFailed, Loading } from "./PageState";
+import { LoadFailed, Loading } from "./PageState.js";
 
 export { CLIENT_REPORT_PATH };
 

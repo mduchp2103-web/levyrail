@@ -5,7 +5,7 @@ import type { BrandingApi } from "./branding.js";
 import { formatMicros } from "./money.js";
 import type { MonthlyReport, ReportApi, ReportRow } from "./report.js";
 import { Link } from "./router.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const REPORT_PATH = "/report";
 /** The client version of the report (ClientReport.tsx); kept here so the two files do not import each other. */

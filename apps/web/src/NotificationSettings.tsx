@@ -12,7 +12,7 @@ import {
   type ChatIdentity,
   toMicros,
 } from "./notifications.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const NOTIFICATIONS_PATH = "/settings/notifications";
 

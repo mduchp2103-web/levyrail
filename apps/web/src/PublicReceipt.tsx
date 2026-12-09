@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { isDefiniteRefusal, type ApiClient } from "./api.js";
 import { fillPath } from "./levyrail-api.js";
-import { LoadFailed, Loading } from "./PageState";
+import { LoadFailed, Loading } from "./PageState.js";
 
 /**
  * `GET /public/receipts/{public_id}` (api-spec §6.6, ADR-005 §2.11): `planned`, typed by hand

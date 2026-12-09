@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionStatus } from "./levyrail-api.js";
 import type { PlannedApi } from "./planned.js";
 import { Link } from "./router.js";
-import { LoadFailed, Loading } from "./PageState";
+import { LoadFailed, Loading } from "./PageState.js";
 
 const STATES = [
   "PENDING",

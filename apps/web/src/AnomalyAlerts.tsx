@@ -10,7 +10,7 @@ import {
 import { isDefiniteRefusal } from "./api.js";
 import { formatMicros } from "./money.js";
 import type { ApiKey } from "./planned-account.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Loaded<T> =
   { readonly kind: "loading" | "failed" } | { readonly kind: "ready"; readonly value: T };

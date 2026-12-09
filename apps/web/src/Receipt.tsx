@@ -13,7 +13,7 @@ import { describeTarget } from "./levyrail-api.js";
 import type { ActionReceipt, DelegatedExecution, LevyrailApi } from "./levyrail-api.js";
 import type { ReceiptAdditions } from "./planned.js";
 import { Link } from "./router.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Receipt = ActionReceipt & ReceiptAdditions;
 type State =

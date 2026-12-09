@@ -10,7 +10,7 @@ import type {
   PolicyVersion,
   PublishedPolicy,
 } from "./policy.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Loaded =
   | { readonly kind: "loading" | "failed" }

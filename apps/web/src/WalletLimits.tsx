@@ -10,7 +10,7 @@ import {
   type WalletLimitList,
   type WalletsApi,
 } from "./wallets.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const WALLETS_PATH = "/wallets";
 

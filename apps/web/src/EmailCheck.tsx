@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem, type ApiClient, isDefiniteRefusal } from "./api.js";
 import type { components, paths } from "./generated/openapi.js";
-import { Loading } from "./PageState";
+import { Loading } from "./PageState.js";
 
 /** `POST /v1/notifications/email-checks/confirm` (docs/api-spec-v1.md §4.15). */
 export type EmailCheckResult = components["schemas"]["EmailCheckResult"];

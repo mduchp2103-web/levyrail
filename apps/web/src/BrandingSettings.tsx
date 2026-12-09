@@ -8,7 +8,7 @@ import {
   type ReportBranding,
   toBranding,
 } from "./branding.js";
-import { Loading, LoadFailed } from "./PageState";
+import { Loading, LoadFailed } from "./PageState.js";
 
 type Loaded =
   | { readonly kind: "loading" | "failed" | "unavailable" }

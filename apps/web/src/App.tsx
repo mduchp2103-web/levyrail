@@ -46,7 +46,7 @@ import { createBudgetApi, type BudgetApi } from "./budget.js";
 import { createResolutionApi, type ResolutionApi } from "./resolution.js";
 import { UsageAndSwitch } from "./UsageAndSwitch.js";
 import { turnstileCheck, type HumanCheck } from "./turnstile.js";
-import { Loading } from "./PageState";
+import { Loading } from "./PageState.js";
 
 const CHANNEL = "levyrail-session";
 
