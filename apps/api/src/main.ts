@@ -16,6 +16,7 @@ import { type EmailSender, OutboxEmailSender, consoleEmailSender } from "./auth/
 import { fakeHumanCheck, turnstileHumanCheck } from "./auth/human-check.js";
 import { resendEmailSender } from "./auth/resend-sender.js";
 import { dbBrandingStore } from "./db-branding-store.js";
+import { dbClientsStore } from "./db-clients-store.js";
 import { dbConnectFlowStore } from "./db-connect-flow-store.js";
 import {
   ConnectConfigError,
@@ -321,6 +322,8 @@ export async function main(
       : null;
   // One sender for the sign-in message and the address check of the notification settings.
   const mailSender = signIn === null ? null : (outbox ?? emailSender(signIn.email));
+  // The sign-in pool as a Db, shared by the sign-in routes and the client routes (switch, add).
+  const authDb = authPool === null ? null : (drizzle(authPool, { schema }) as unknown as Db);
   const app = createApp({
     db,
     apiKey: apiKeyOptions(runtimeEnv, config.apiKeyPepper),
@@ -369,15 +372,16 @@ export async function main(
     // The report branding (F3 §3, api-spec §4.12a): two session routes over migration 0079.
     branding: dbBrandingStore(db),
     maxLiveKeys: auth.limits.maxLiveKeys,
-    // The client routes (ADR-005 §12) are wired with their store once C1's functions land (0089).
+    // The client routes (ADR-005 §12, migration 0089): only with the sign-in pool (they replace sessions).
+    ...(authDb === null ? {} : { clients: dbClientsStore(db, authDb) }),
     maxClients: auth.limits.maxClients,
     clientsPerHour: auth.limits.clientsPerHour,
     dailyActionLimit: auth.limits.freeDailyActions,
     auth:
-      signIn === null || authPool === null || mailSender === null
+      signIn === null || authDb === null || mailSender === null
         ? { disabled: true }
         : {
-            authDb: drizzle(authPool, { schema }) as unknown as Db,
+            authDb,
             limitDb: db,
             humanCheck:
               signIn.humanCheck.kind === "fake"
