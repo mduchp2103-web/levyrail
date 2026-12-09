@@ -6,7 +6,7 @@
     <title>AI agents publishing to WordPress safely · Levyrail</title>
     <meta
       name="description"
-      content="Let an AI agent publish to WordPress with an editor&#x27;s approval first and a read-back check after. Each post ends in a receipt with the evidence."
+      content="Let an AI agent publish to WordPress with an editor&#x27;s approval first and an independent read-back after. Each post ends in a receipt with the evidence."
     />
     <link rel="canonical" href="https://levyrail.com/ai-agents-wordpress" />
     <meta property="og:type" content="article" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="AI agents publishing to WordPress safely · Levyrail" />
     <meta
       property="og:description"
-      content="Let an AI agent publish to WordPress with an editor&#x27;s approval first and a read-back check after. Each post ends in a receipt with the evidence."
+      content="Let an AI agent publish to WordPress with an editor&#x27;s approval first and an independent read-back after. Each post ends in a receipt with the evidence."
     />
     <meta property="og:url" content="https://levyrail.com/ai-agents-wordpress" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -39,8 +39,8 @@
       <div class="wrap">
         <h1>AI agents publishing to WordPress, safely</h1>
         <p class="lead">
-          Your agent writes the post. An editor approves the exact version. Levyrail publishes that
-          version, then reads it back from your site to check.
+          Your agent writes the post. An editor approves the exact version. The agent publishes it,
+          and Levyrail reads it back from your site to check.
         </p>
         <h2 id="problem">The problem</h2>
         <p>
@@ -54,22 +54,18 @@
         <h2 id="what-levyrail-does">What Levyrail does</h2>
         <ul>
           <li>
-            <strong>A separate WordPress account.</strong> You connect the site with a dedicated
-            WordPress user with the Author role, which you can revoke at any time. Your own login
-            stays yours.
-          </li>
-          <li>
             <strong>The editor approves the exact post.</strong> The agent proposes the post. An
             editor approves that version in the dashboard. Edit it afterwards and it needs approval
             again.
           </li>
           <li>
-            <strong>Only the approved version is published.</strong> Levyrail publishes the post
-            that was approved, once.
+            <strong>One approved version, published once.</strong> The agent gets a one-time token
+            for that version and publishes it with its own WordPress access. Levyrail does not
+            publish for you.
           </li>
           <li>
             <strong>Read back from the site.</strong> Levyrail then reads the post back from
-            WordPress and checks that the title and text match. It stores what it read.
+            WordPress itself and checks that it is the approved version. It stores what it read.
           </li>
           <li>
             <strong>One receipt per post.</strong> Who asked, who approved, what was published, what
@@ -78,32 +74,27 @@
         </ul>
         <h2 id="steps">Three steps</h2>
         <ol>
-          <li><strong>Connect.</strong> Connect your WordPress site with a dedicated account.</li>
           <li>
-            <strong>Approve.</strong> Your agent proposes a post. An editor approves it in the
-            dashboard.
+            <strong>Propose.</strong> Your agent proposes the post to Levyrail before it publishes.
           </li>
+          <li><strong>Approve.</strong> An editor approves that exact version in the dashboard.</li>
           <li>
-            <strong>Publish and check.</strong> Levyrail publishes the approved version and reads it
-            back. If the title and text match, the receipt says VERIFIED, with the evidence.
+            <strong>Publish and check.</strong> The agent publishes it with its one-time token.
+            Levyrail reads it back; if it matches, the receipt says VERIFIED, with the evidence.
           </li>
         </ol>
         <h2 id="questions">Questions</h2>
         <h3>Which WordPress sites work?</h3>
-        <p>
-          WordPress sites served over HTTPS, with Application Passwords turned on, where you can
-          create a user for Levyrail.
-        </p>
+        <p>WordPress sites served over HTTPS, so Levyrail can read the post back from the site.</p>
         <h3>What does the check compare?</h3>
         <p>
-          The title and text of the post as WordPress returns them, against the version the editor
-          approved.
+          The post as WordPress returns it, against the version the editor approved: the same post,
+          published, with the approved content.
         </p>
         <h3>What if the read-back fails?</h3>
         <p>
           The receipt does not say verified. If Levyrail cannot tell whether the post went out, the
-          receipt says UNKNOWN and a person reviews it. Levyrail does not publish it again on its
-          own.
+          receipt says UNKNOWN and a person reviews it. Nothing is sent again on its own.
         </p>
         <h2 id="more">Read more</h2>
         <ul>

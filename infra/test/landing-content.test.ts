@@ -115,10 +115,11 @@ describe("landing content pages", () => {
     expect(t).toMatch(/A limit binds an agent that asks first\./);
   });
 
-  it("the WordPress page names the Author role, as the security page does", () => {
-    expect(text(main(read("ai-agents-wordpress.html")))).toContain(
-      "a dedicated WordPress user with the Author role, which you can revoke at any time",
-    );
+  it("the WordPress page says the agent publishes and Levyrail only reads back (delegated mode, BETA_SCOPE §1.3)", () => {
+    const t = text(main(read("ai-agents-wordpress.html")));
+    expect(t).toContain("Levyrail does not publish for you.");
+    expect(t).not.toMatch(/Levyrail publishes|Author/);
+    expect(t).toMatch(/reads the post back from WordPress itself/);
   });
 
   it("the verify page says verified needs Levyrail's own read, and that unknown is never resent", () => {
