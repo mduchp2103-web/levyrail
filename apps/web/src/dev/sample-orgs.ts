@@ -114,7 +114,7 @@ export const SAMPLE_SCREENS: readonly FakeScreensOrg[] = [
     wallets: [
       {
         network: "eip155:84532",
-        asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+        asset: "0x00000000000000000000000000000000000a55e2",
         wallet: "0x00000000000000000000000000000000000a0001",
         max_per_payment: "1000000",
         max_per_day: "5000000",
@@ -169,7 +169,7 @@ export const SAMPLE_SCREENS: readonly FakeScreensOrg[] = [
     wallets: [
       {
         network: "eip155:8453",
-        asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        asset: "0x00000000000000000000000000000000000a55e1",
         wallet: "0x00000000000000000000000000000000000b0001",
         max_per_payment: "200000",
         max_per_day: null,

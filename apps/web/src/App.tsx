@@ -362,6 +362,8 @@ export function App({ client, humanCheck }: AppProps) {
         className="skip-link"
         href="#main"
         onClick={(e) => {
+          // A modified click (new tab, new window) stays the browser's, as with every Link.
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault(); // no "#main" in the address, which the router would not know
           main.current?.focus();
         }}
