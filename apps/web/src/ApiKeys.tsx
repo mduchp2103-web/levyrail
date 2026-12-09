@@ -106,6 +106,9 @@ export function ApiKeys({ api }: { api: Api }) {
   useEffect(() => {
     if (asking !== undefined) dialog.current?.focus();
   }, [asking]);
+  // Loaded and no key: the empty state only, never a header-only table under it.
+  const empty = load === "ready" && keys.length === 0;
+
   return (
     <section>
       <h1 id="keys-title" ref={title} tabIndex={-1}>
@@ -203,50 +206,52 @@ export function ApiKeys({ api }: { api: Api }) {
           Could not load the keys.
         </LoadFailed>
       )}
-      {load === "ready" && keys.length === 0 && (
+      {empty && (
         <EmptyState>
           <p>No keys yet.</p>
           <p>A key&apos;s secret is shown once, when you create it.</p>
         </EmptyState>
       )}
-      <table tabIndex={0} aria-labelledby="keys-title">
-        <thead>
-          <tr>
-            <th>Key</th>
-            <th>Kind</th>
-            <th>Agent or user</th>
-            <th>Scopes</th>
-            <th>Created</th>
-            <th>State</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(load === "failed" ? [] : keys).map((k) => (
-            <tr key={k.id}>
-              <td>{k.prefix}…</td>
-              <td>{k.kind}</td>
-              <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
-              <td>{k.scopes.join(", ")}</td>
-              <td>{k.created_at}</td>
-              <td>
-                {k.revoked_at !== null ? (
-                  `revoked ${k.revoked_at}`
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busy || confirming !== null}
-                    onClick={() => {
-                      setConfirming(k.id);
-                    }}
-                  >
-                    Revoke
-                  </button>
-                )}
-              </td>
+      {!empty && (
+        <table tabIndex={0} aria-labelledby="keys-title">
+          <thead>
+            <tr>
+              <th>Key</th>
+              <th>Kind</th>
+              <th>Agent or user</th>
+              <th>Scopes</th>
+              <th>Created</th>
+              <th>State</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {(load === "failed" ? [] : keys).map((k) => (
+              <tr key={k.id}>
+                <td>{k.prefix}…</td>
+                <td>{k.kind}</td>
+                <td>{k.kind === "agent" ? k.agent_name : k.user?.display_name}</td>
+                <td>{k.scopes.join(", ")}</td>
+                <td>{k.created_at}</td>
+                <td>
+                  {k.revoked_at !== null ? (
+                    `revoked ${k.revoked_at}`
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy || confirming !== null}
+                      onClick={() => {
+                        setConfirming(k.id);
+                      }}
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }
