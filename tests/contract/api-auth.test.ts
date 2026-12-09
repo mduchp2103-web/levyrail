@@ -225,6 +225,7 @@ describe("API keys", () => {
     kind: "agent",
     agent_name: "sample-agent",
     scopes: AGENT_SCOPES,
+    sandbox: false,
     created_at: T,
     revoked_at: null,
   };

@@ -1209,6 +1209,8 @@ export interface components {
             /** @constant */
             kind: "agent";
             agent_name: string;
+            /** @constant */
+            sandbox?: true;
         } | {
             /** @constant */
             kind: "human";
@@ -1940,6 +1942,7 @@ export interface components {
             kind: "agent";
             agent_name: string;
             scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+            sandbox: boolean;
             key: string;
         } | {
             /** Format: uuid */
@@ -2057,6 +2060,7 @@ export interface components {
             kind: "agent";
             agent_name: string;
             scopes: ("actions:write" | "actions:read" | "receipts:read")[];
+            sandbox: boolean;
         } | {
             /** Format: uuid */
             id: string;
