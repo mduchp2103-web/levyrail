@@ -42,32 +42,56 @@ reports (`POST /v1/actions/{id}/result`, with the created object's id for Notion
 ## 4. What a read must prove (hard rule 6)
 
 `VERIFIED` only if all of these hold. A failing check is `mismatch` (the end is `self_reported`,
-reason `mismatch`); no usable answer is `unknown`, never a pass and never a fail.
+reason `mismatch`); no usable answer is `unknown`, never a pass and never a fail. The provider APIs
+are pinned (Notion-Version and the Shopify Admin REST version, the same as F1); the REST Admin API
+is legacy for new public apps but serves custom-app tokens (to check before launch).
 
-1. **Found, once.** Notion: the agent reported a page id (none: `unknown` / `no_reported_id`); a
-   `404` (deleted, or not shared with Levyrail's integration) is `unknown` / `item_not_found`.
-   Shopify: the read by handle returns exactly one object; none is `unknown` / `item_not_found`,
-   two are `unknown` / `ambiguous`.
-2. **Belongs to the payload.** Notion: the page's parent is the payload's (`wrong_parent`). Shopify
-   article: its `blog_id` is the payload's (`wrong_parent`); the handle is the payload's.
-3. **Made or changed for this action.** Notion: `created_time` (rounded to the minute by Notion) is
-   at or after the token's minute, as F1 §4a.4 (`object_older_than_token`); an edit does not count:
-   this type creates. Shopify: `updated_at` after the token **by the second**; the same second is
-   `unknown` / `same_second_as_token`, as F1 §4a.1.
-4. **What was approved.** The title equals the payload's exactly (`title`); Notion properties as F1
-   §4a.4 (`properties`); not archived or in the trash (`status`).
-5. **Live.** Shopify product: `status` is `active` (else `mismatch` / `status`) and `published_at`
-   is set; a null `published_at` is `unknown` / `not_published` (it may be published a moment
-   later, as Webflow in F1b). Article: `published_at` set, else `unknown` / `not_published`.
-6. **Used once.** The evidence key is `(org_id, provider, object_id)` with
-   `object_id = "<id>@<created_time or updated_at>"` (F1 §4a.5): one write verifies one action;
-   another action naming it is `mismatch` / `object_reused`.
+1. **Found.** Notion: the agent reported a page id (none: `unknown` / `reported_missing`, the F1b
+   code); a `404` (deleted, or not shared with Levyrail's integration) is `unknown` /
+   `item_not_found`. Shopify: the read by handle returns one object; none is `unknown` /
+   `item_not_found`. A handle is unique per shop (and per blog), so two objects can only be a broken
+   answer: `unknown` / `malformed`.
+2. **Belongs to the payload and the account.** `shop` and `account` are checked at prepare against
+   the org's own account (hard rule 2): another org's or another account's shop is refused, and the
+   read goes only to the account's own shop. Notion: the page's parent is the payload's
+   (`wrong_parent`; to check: a page in a database may name its parent as a `data_source_id` from
+   Notion-Version 2025-09-03). Shopify article: its `blog_id` is the payload's (`wrong_parent`);
+   a `blog_id` of another shop's blog finds nothing in this shop (`item_not_found`).
+3. **Made for this action.**
+   - Notion: `created_time` at or after the token's minute (Notion rounds it to the minute; F1
+     §4a.4 keeps the same stated one-minute window). An edit does not count: this type creates.
+   - Shopify: **`published_at` after the token, by the second** (F1 §4a.1; the same second is
+     `unknown` / `same_second_as_token`). `updated_at` is never part of the proof: a person editing
+     an object that was already live would move it. An object live before the token is `mismatch` /
+     `object_older_than_token`, even with the right title: publishing it again is not proven.
+4. **What was approved.** The title equals the payload's exactly, compared as the provider returns
+   it (to check: whether either provider trims or normalises a title; if so the comparison uses the
+   same rule) (`title`). Notion: the title is the property whose type is `title` (named `title`
+   under a page, any name under a database); other properties as F1 §4a.4 (`properties`); not
+   `archived` and not `in_trash` (both read; `status`).
+5. **Live.** Shopify product: `status` is `active` (else `mismatch` / `status`). `published_at` must
+   be set and not later than the read; null or in the future (scheduled) is `unknown` /
+   `not_published`, as Webflow in F1b. Article: the same rule on its `published_at`. "Live" means
+   published, as the provider records it; it is not a claim about a sales channel or a search
+   engine (to check: which publication the product's `published_at` follows).
+6. **Used once.** The evidence key is `(org_id, provider, object_id)` (F1 §4a.3) with a value that
+   never moves after the write: Notion `<page id>@<created_time>`, Shopify `<id>@<published_at>`.
+   Another action naming the same write is `mismatch` / `object_reused`.
 7. **A broken answer.** A field missing or of the wrong type, a time that is not RFC 3339, an id of
    the wrong form: `unknown` / `malformed`. The port's own failures (time-out, 429, 5xx, `401`,
    cut answer) keep their codes (F1 §4).
 
+`item_not_found`, `not_published`, `reported_missing` and `scope_missing` join the closed codes of
+the receipt evidence; the contract, OpenAPI and both SDKs change in the same PR (as F1b §3).
+
 The evidence holds the provider, the object id, its time, its status and a count of the fields
 checked: **never** a title, a property value or a handle (customer content, F1 §4a.5).
+
+**Known limits, stated:** (a) Notion: a page that a person created under the same parent in the
+same minute, with the same title, and whose id the agent reports, passes; Notion does not say who
+created a page through which integration in a form the read can trust. (b) Shopify: a person who
+publishes the object by hand after the token, with the approved title, passes in the same way.
+Both are the "self-reported id" limit of F1, recorded in the receipt's `matched_by`.
 
 ## 5. The credential and its scope
 
@@ -78,7 +102,10 @@ checked: **never** a title, a property value or a handle (customer content, F1 �
   (F1 §5b). These types need `read_products` and `read_content`. **D-c1** decides. Proposed:
   allow any subset of `read_orders`, `read_products`, `read_content` (still no `write_` scope, still
   refused otherwise), and a type whose scope the account lacks ends `unknown` / `scope_missing` at
-  the read, never a pass. That changes F1 §5b's check (C1's code) and the account's shown scopes.
+  the read, never a pass. That changes F1 §5b's check (C1's code) and what an account means, so it
+  needs an F1 amendment (or an ADR) agreed by C1 before code (hard rule 8). To check: that
+  `access_scopes.json` names them `read_products` and `read_content`, and that `read_content`
+  covers blogs and articles.
 
 ## 6. What the receipt says
 
@@ -91,7 +118,7 @@ JSON's `notes`). No new receipt field: the four F1b optional fields stay Search 
 - **D-c1.** Widen a Shopify account to `read_products` and `read_content` as §5? (No means Shopify
   content stays `http.request`.)
 - **D-c2.** Are these three types in the debut, or after? (The adapters are pure and can wait
-  behind the type list; the worker wiring is C1's.)
+  behind the type list; the worker wiring and the port reads are C1's work, on C1's time.)
 - **D-c3.** The body unchecked (§1): acceptable, stated in the receipt, or should the page body be
   hashed as plain text (more reads, a fragile match)? Proposed: unchecked.
 
@@ -108,4 +135,10 @@ Pure, over fakes of the Notion and Shopify servers (`test/support/fake-notion.ts
 4. Prepare refuses: an unknown field, a missing one, a bad UUID, handle, shop, `blog_id`, title or
    property (`invalid_payload` codes as F1).
 5. Two tenants, two sites: an object id verified for org A does not count as reused for org B; a
-   `shop` of another account is refused at prepare.
+   `shop` of another account is refused at prepare, and nothing is sent; org B's `blog_id` read
+   with org A's account finds nothing.
+6. Shopify: a product live before the token, with the approved handle and title, then edited by a
+   person after the token, is not `VERIFIED` (`object_older_than_token`). A scheduled
+   `published_at` in the future is `unknown` / `not_published`.
+7. Notion: a page under a database whose title property is named `Name` passes; a page in the trash
+   is `status`.
