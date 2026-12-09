@@ -189,26 +189,39 @@ export function ActionDetail({ api, id }: { api: Api; id: string }) {
     load();
   }
 
-  if (state.kind === "loading") return <Loading />;
+  // Until the action is shown its type is not known: the page still has its one h1 (#1033).
+  if (state.kind === "loading")
+    return (
+      <>
+        <h1>Action</h1>
+        <Loading />
+      </>
+    );
   if (state.kind === "missing")
     return (
-      <p role="alert">
-        Not found. The action does not exist or is not visible to you.{" "}
-        <Link className="go" to="/">
-          Back to approvals
-        </Link>
-      </p>
+      <>
+        <h1>Action</h1>
+        <p role="alert">
+          Not found. The action does not exist or is not visible to you.{" "}
+          <Link className="go" to="/">
+            Back to approvals
+          </Link>
+        </p>
+      </>
     );
   if (state.kind === "failed")
     return (
-      <LoadFailed
-        onRetry={() => {
-          setNotice(null);
-          load();
-        }}
-      >
-        Could not load the action.
-      </LoadFailed>
+      <>
+        <h1>Action</h1>
+        <LoadFailed
+          onRetry={() => {
+            setNotice(null);
+            load();
+          }}
+        >
+          Could not load the action.
+        </LoadFailed>
+      </>
     );
 
   const { status, receipt } = state;
