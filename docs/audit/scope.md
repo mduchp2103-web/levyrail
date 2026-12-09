@@ -1,0 +1,148 @@
+# Audit 16/12 — scope
+
+Owner: C4. This is the input for the independent audit of 16 Dec 2026. It lists what an attacker can reach, the invariants that must hold, which files to read first, and the questions that are still open.
+
+- **Audit SHA:** the `main` commit pinned on the morning of 16/12. It is written here when the audit starts.
+- **What the audit reads:** the code at that SHA, this file, and [the Codex test matrix](../lev-001/test-matrix.md) with its runtime follow-ups of 7/12 and 8/12.
+- **What the audit does not repeat:** the matrix already lists evidence. The audit does not re-test that evidence; it looks for what the matrix does not cover.
+
+**Out of scope**
+
+- Billing and tax claims: Levyrail makes none (CLAUDE.md rule 10).
+- Render and Cloudflare account settings: their owner is the founder.
+- The landing pages (`apps/web` static pages), except their CSP.
+
+## 1. Attack surface
+
+Every row is reachable from the internet on staging. "Generic 404" means that a foreign id, a wrong secret or a missing object gets the same byte-for-byte answer as an unknown id (rule 2).
+
+### 1.1 Public API (`apps/api`, Hono)
+
+**Middleware order is in `apps/api/src/app.ts`:**
+
+1. the request deadline (the kill-switch POST gets its own budget);
+2. the `closed` gate;
+3. the per-IP rate limit on `/v1/*`;
+4. the session tag.
+
+**Auth classes**
+
+- **none:** no credential.
+- **agent:** an agent API key, `Bearer lr_…`.
+- **human:** a human key or a session cookie.
+- **secret:** a shared secret in a header.
+
+| Area                  | Routes                                                                                                     | Auth                              | Main files                                                                       | Existing tests                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Liveness              | `GET /health`, `GET /ready`                                                                                | none                              | `app.ts`, `ready.ts`, `startup.ts`                                               | `apps/api/test`                                                         |
+| Sign-in by magic link | `POST /v1/auth/magic-link`, `POST /v1/auth/magic-link/verify`                                              | none + human check (Turnstile)    | `auth/magic-link*.ts`, `auth/human-check.ts`, `auth/rate-limit.ts`               | `tests/adversarial/api-sign-in-keys`, `api-session-csrf`                |
+| OAuth sign-in         | `GET /v1/auth/providers`, `POST /v1/auth/oauth/:provider/start`, `GET …/callback`                          | none, then state + PKCE           | `auth/oauth-login.ts`, `packages/oauth-core/**`                                  | ADR-011 tests in `apps/api/test`                                        |
+| Session               | `GET`/`DELETE /v1/session`                                                                                 | cookie                            | `auth/session.ts`, `auth/session-cookie.ts`, `role-guard.ts`                     | `api-session-csrf`                                                      |
+| API keys              | `GET`/`POST /v1/api-keys`, `POST /v1/api-keys/:id/revoke`                                                  | human                             | `auth/api-keys.ts`, `duplicate-keys.ts`                                          | `key-mode`, `api-sign-in-keys`                                          |
+| Propose               | `POST /v1/actions`, `POST /v1/workflows`                                                                   | agent                             | `routes/actions.ts`, `packages/actions-core/**`                                  | `api-proposal-normalization`, `api-idempotency`, `api-tenant-isolation` |
+| Read                  | `GET /v1/actions/:id`, `GET /v1/actions/:id/receipt`                                                       | agent (own actions) / human (org) | `routes/actions-read.ts`, `receipt-json.ts`                                      | `approval-receipt`, `erased-receipt-api`                                |
+| Decide                | `POST /v1/approvals/:action_id/decision`, `POST /v1/actions/:id/cancel`, `POST /v1/actions/:id/resolution` | human                             | `routes/actions.ts`, `routes/resolution.ts`                                      | `api-approval-binding`, `api-cancel-race`                               |
+| Delegated execution   | `POST /v1/actions/:id/execution-token`, `POST /v1/actions/:id/result`                                      | agent + `lrx1.` token             | `routes/execution-token.ts`, `routes/execution-result.ts`, `routes/delegated.ts` | `execution-token-rotation`, `delegated-edge`, `delegated-after-merge`   |
+| Policy, kill switch   | `GET /v1/policy`, `POST /v1/policy/versions`, `POST /v1/policy/preview`, `GET`/`POST /v1/kill-switch`      | human                             | `routes/policy*.ts`, `routes/kill-switch.ts`                                     | `anomaly-kill-switch`                                                   |
+| Budget, usage, report | `GET /v1/budget`, `GET /v1/usage`, `GET /v1/report`, anomaly routes                                        | agent / human                     | `routes/budget.ts`, `usage.ts`, `report.ts`, `anomaly.ts`                        | `period-budget`, `monthly-report`                                       |
+| Wallet limits (x402)  | `GET`/`PUT /v1/wallets/limits`                                                                             | human                             | `routes/wallets.ts`, `packages/x402-payment/**`                                  | `x402-wallet`, `x402-payment`                                           |
+| Connectors            | `GET`/`POST /v1/connectors/accounts`, `DELETE …/:id`                                                       | human                             | `routes/connectors.ts`, `packages/connectors*/**`                                | `connector-accounts`                                                    |
+| Chat linking          | `POST /v1/chat/links`, `GET /v1/chat/identities`, `POST …/:id/confirm`, `DELETE …/:id`                     | human                             | `routes/chat.ts`, `routes/chat-code.ts`                                          | `telegram-lifecycle`, `notify`                                          |
+| Notifications         | `GET`/`PUT /v1/notifications/settings`, `POST /v1/notifications/email-checks[/confirm]`                    | human                             | `routes/notification-settings.ts`, `routes/email-checks.ts`                      | `notify`                                                                |
+
+### 1.2 Webhooks and internal routes
+
+- **Telegram webhook, `POST /internal/chat/telegram`** (`routes/telegram-webhook.ts`)
+  - Authenticated by `X-Telegram-Bot-Api-Secret-Token`, compared in constant time.
+  - Replayed updates and concurrent button presses must give one decision.
+  - A prompt button is rechecked against the current settings, link state and ceiling currency (ADR-013).
+  - Tests: `telegram-lifecycle`, `notify`.
+- **E2E outbox, `GET /internal/e2e/outbox` and `GET /internal/e2e/client-address`** (`auth/e2e-*.ts`)
+  - Exists only with the `outbox` email provider in development or staging; `loadAuthConfig` decides.
+  - A wrong secret answers as an unknown path.
+  - Audit point: prove these routes cannot be mounted with `LEVYRAIL_ENV=production`.
+
+### 1.3 Other entry points
+
+- **MCP server** (`packages/mcp-server`, HTTP transport in `http.ts`)
+  - Stateless. Forwards `Bearer lr_…` to the API and never echoes the key.
+  - Checks `Origin` against `LEVYRAIL_MCP_ALLOWED_ORIGINS`.
+  - Has its own IP rate limit (`rate-limit.ts`). The test matrix notes that IP ceilings are shared.
+  - Tests: `mcp-http`, `mcp-rate-limit`.
+- **x402**
+  - `packages/x402-middleware` runs in the customer's server and signs the events it reports (`sign.ts`).
+  - `packages/x402-payment` holds the asset list and atomic amounts.
+  - The wallet limits and payment holds live in the DB (ADR-009, ADR-009a).
+  - The test matrix (8/12) says the production proposal registry and the HTTP payment result wiring still need evidence before x402 is enabled.
+- **Outbound calls** (SSRF surface)
+  - The verifier's `http_check` and the `public_url` check use `packages/bounded-http`: every hop's address is checked, no credentials, size and redirect caps.
+  - Connector and OAuth token exchanges use `packages/oauth-core`.
+  - The WordPress adapter is `packages/cms-wordpress`.
+- **Email**
+  - The magic link and email checks go through `auth/email-sender.ts` and `auth/resend-sender.ts`.
+  - Audit points: the link's token is single-use and bound to the address, and the per-IP and per-address ceilings hold.
+- **Database (RLS)**
+  - Runtime roles `levyrail_app` and `levyrail_auth` (ADR-005a), both NOINHERIT with `SET ROLE`.
+  - RLS on every tenant table; migrations are in `packages/db/drizzle/` (0000–0078 at the time of writing).
+  - Tests: `rls-catalog`, `rls-write-catalog`, `tenant-isolation`.
+- **Worker** (`apps/worker`)
+  - Claims jobs, dispatches executions, runs verification and housekeeping, and sends chat deliveries.
+  - It acts on stored state only, so the audit reads it for rules 3, 5 and 6, not as an entry point.
+
+## 2. Invariants that must hold
+
+Each one is a CLAUDE.md hard rule. The audit tries to break it and reports a failing test when it can.
+
+1. **Money.** No amount is a JS `number`. Amounts are `bigint` micro-units or decimal strings at the edge, with rounding only in `packages/money` (rule 1).
+2. **Tenant scope comes from the credential.** No org, client or agent id is read from a body or query. A foreign object answers with the generic 404, byte for byte. RLS is on every table, with a same-tenant check on parent references (rules 2 and 16).
+3. **Append-only events.** A state change, its event and its job or outbox row commit in one transaction (rule 3).
+4. **Approval binding.** An approval is bound to the snapshot hash. A change before dispatch makes it INVALIDATED. This applies on every channel: dashboard, Telegram, API (rule 4, ADR-013).
+5. **No blind resend.** A mutating external call with an unknown outcome is never sent again automatically. The attempt is recorded before the call, and recovery is a read-only reconciliation or UNKNOWN (rule 5).
+6. **Verification is independent.** VERIFIED needs stored evidence from a read of the declared target; missing evidence gives UNKNOWN (rule 6, LEV-013 §5).
+7. **Cost values.** Estimated, reserved, metered and reconciled cost are separate values. A pending cost is never shown as 0. Usage is recorded once per provider request id (rule 7).
+8. **Secrets.** Secrets are reached only through `credential_ref`, sealed with AAD and decrypted on the server. No secret appears in logs, errors or receipts (rule 10).
+9. **Default deny.** A missing policy, an unreadable policy or the kill switch gives DENY. An ALLOW always names a rule (ADR-008).
+10. **Tokens.** An execution token is issued once per action and replays idempotently. A token of tenant A is useless with tenant B's key. A wallet-limit change after approval is rechecked at token issue (ADR-007, ADR-009a).
+
+## 3. Core files to read first
+
+The order is by risk.
+
+1. `packages/db/drizzle/*.sql`: RLS policies, `SECURITY DEFINER` functions and their `search_path`, and grants to the runtime roles. Then `packages/db/src/**`: `withOrg` and the tenant functions.
+2. Credential and session handling:
+   - `apps/api/src/auth.ts`, `apps/api/src/role-guard.ts`;
+   - `apps/api/src/auth/session*.ts`, `apps/api/src/auth/api-keys.ts`;
+   - `apps/api/src/auth/oauth-login.ts`, `packages/oauth-core/src/**`.
+3. Approval and dispatch:
+   - `apps/api/src/routes/actions.ts`;
+   - `apps/api/src/routes/execution-token.ts`, `apps/api/src/routes/execution-result.ts`;
+   - `packages/actions-core/**`.
+4. `apps/api/src/routes/telegram-webhook.ts` and `routes/chat*.ts`, plus `packages/notify/**`.
+5. The worker and outbound calls:
+   - `apps/worker/src/**`: dispatch, recovery, the verifier;
+   - `packages/bounded-http/src/**`, `packages/cms-wordpress/**`.
+6. Money and budget:
+   - `packages/money/**`, `packages/x402-payment/**`;
+   - `apps/api/src/routes/budget.ts`, `apps/api/src/routes/wallets.ts`;
+   - the ledger SQL (ADR-004a, `0060_wallet_limits.sql`).
+7. `packages/mcp-server/src/http.ts` and `packages/mcp-server/src/rate-limit.ts`.
+8. `apps/api/src/auth/e2e-*.ts` and `loadAuthConfig` in `apps/api/src/auth/config.ts`: the production gating.
+
+## 4. Open questions for the audit
+
+1. **PG17-only settings.** The migrate job sets `transaction_timeout`, which exists only on PostgreSQL 17. Staging runs 17. Does any path depend on a PG17 behaviour that the PG16 used in some local runs hides?
+2. **Serialization retries.** Under REPEATABLE READ, which writes can raise `40001`, and does every caller retry or fail closed? (This came from the #964 review as a nit.)
+3. **MCP IP ceilings.** The MCP server's IP ceilings are shared across tenants (test matrix 8/12). Is that a cross-tenant denial-of-service path?
+4. **Telegram membership downgrade.** Codex lists the membership-role downgrade as an open risk on #974. Is a downgraded person's already-delivered button rechecked against their role at press time?
+5. **x402 enablement.** What evidence does x402 need before it is enabled: the proposal registry and the HTTP payment result wiring (test matrix 8/12)?
+6. **Erased receipts.** What does the authorized HTTP projection of an erased receipt show (outside the LEV-010 run)?
+7. **CSP hardening.** `apps/web` allows `unsafe-inline` styles and `img-src https:`. Is there an HTML or CSS injection path that turns this into a data leak? (This came from the #967 review.)
+8. **Receipt `object_id`.** The receipt formatter accepts a plain SHA as `object_id`, and percent-encoding of ids is an open nit from #959. Can a crafted `object_id` mislead a reader of the printed receipt?
+9. **Auth limits.** Do the per-IP ceilings on magic link, verify and sign-up hold behind the proxy (`LEVYRAIL_TRUSTED_PROXY_HOPS=2` on staging), and can the client address be spoofed with `X-Forwarded-For`?
+
+## 5. Links
+
+- [Codex test matrix and runtime follow-ups](../lev-001/test-matrix.md)
+- `tests/adversarial/` (Codex) and `tests/critical/` (C4): every finding of the audit becomes a test there that is red before the fix and green after.
+- [Escapes](../escapes.md): bugs found after merge.
+- [Review checklist](../review-checklist.md), [API spec v1](../api-spec-v1.md), [ADRs](../adr/).
