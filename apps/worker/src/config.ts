@@ -19,6 +19,39 @@ export interface WorkerConfig {
   readonly devPrivateHosts: readonly string[];
   /** This process and its release, written to `worker_heartbeats` (LEV-005 §1.6). */
   readonly heartbeat: { readonly workerId: string; readonly releaseSha: string };
+  /**
+   * The sender of chat deliveries (F2 spec §3, §5). `null`: no bot token is set, the sender still
+   * runs and every Telegram delivery ends `channel_not_available`. The token is a secret: this
+   * object is never printed.
+   */
+  readonly chatSender: { readonly telegramBotToken: string; readonly appOrigin: string } | null;
+}
+
+/** The format BotFather issues: the bot's numeric id, a colon, 30 to 64 URL-safe characters. */
+const TELEGRAM_BOT_TOKEN = /^[0-9]{5,20}:[A-Za-z0-9_-]{30,64}$/;
+/** `https://host[:port]`, lower case, no path, no trailing slash, no credentials. */
+const APP_ORIGIN = /^https:\/\/[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{1,5})?$/;
+
+/**
+ * - `LEVYRAIL_TELEGRAM_BOT_TOKEN` unset or empty: the sender has no bot, and nothing else is read.
+ * - Set: it must have BotFather's format, and `LEVYRAIL_APP_ORIGIN` (the dashboard the message
+ *   links to) is then required. A message whose link is wrong is worse than no message, so a bad
+ *   origin refuses start-up instead of failing every delivery.
+ * No message here ever holds the token's value.
+ */
+function chatSender(env: Record<string, string | undefined>): WorkerConfig["chatSender"] {
+  const token = env.LEVYRAIL_TELEGRAM_BOT_TOKEN ?? "";
+  if (token === "") return null;
+  if (!TELEGRAM_BOT_TOKEN.test(token))
+    throw new ConfigError(
+      "LEVYRAIL_TELEGRAM_BOT_TOKEN must be a bot token as BotFather issues it (<bot id>:<secret>)",
+    );
+  const appOrigin = env.LEVYRAIL_APP_ORIGIN ?? "";
+  if (!APP_ORIGIN.test(appOrigin))
+    throw new ConfigError(
+      "LEVYRAIL_APP_ORIGIN is required with LEVYRAIL_TELEGRAM_BOT_TOKEN: https://<host>, no path and no trailing slash",
+    );
+  return { telegramBotToken: token, appOrigin };
 }
 
 const WORKER_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -110,6 +143,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     cmsDeadlineMs: 0,
     devPrivateHosts: runtime.devPrivateHosts,
     heartbeat: identity(env),
+    chatSender: chatSender(env),
   };
   // The public-page check runs with the configured timeout; the adapter with its own deadline.
   // A dispatch makes two CMS calls (read, write) and a verify job two requests (read-back,

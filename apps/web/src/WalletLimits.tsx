@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiProblem } from "./api.js";
+import { refocus } from "./focus.js";
 import { type SaveOutcome, WalletEditor } from "./WalletEditor.js";
 import {
   ATOMIC,
@@ -10,6 +11,7 @@ import {
   type WalletLimitList,
   type WalletsApi,
 } from "./wallets.js";
+import { Loading, LoadFailed } from "./PageState.js";
 
 export const WALLETS_PATH = "/wallets";
 
@@ -50,6 +52,12 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
   // A new form after each save that was sent: nothing typed is left ready to be sent again.
   const [round, setRound] = useState(0);
   const latest = useRef(0);
+  // Keyboard focus (WCAG 2.4.3): a save disables the form and, once sent, replaces it, so the Save
+  // button loses the focus. The answer takes it, which also has it read out.
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (message !== null) refocus(messageRef.current);
+  }, [message]);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -87,15 +95,10 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
         in to this dashboard, never by an agent or an API key. Payments are made by your own wallet:
         Levyrail holds no funds.
       </p>
-      {state.kind === "loading" && <p role="status">Loading…</p>}
+      {state.kind === "loading" && <Loading />}
       {state.kind === "unavailable" && <p>Wallet limits are not available on this server yet.</p>}
       {state.kind === "failed" && (
-        <p role="alert">
-          Could not load the wallet limits.{" "}
-          <button type="button" onClick={() => void reload()}>
-            Try again
-          </button>
-        </p>
+        <LoadFailed onRetry={() => void reload()}>Could not load the wallet limits.</LoadFailed>
       )}
       {state.kind === "ready" && <WalletTable list={state.list} />}
       {state.kind === "ready" &&
@@ -146,7 +149,11 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
           />
         ))}
       {/* Outside the form: it is replaced while the page reloads. */}
-      {message !== null && <p role={message.alert ? "alert" : "status"}>{message.text}</p>}
+      {message !== null && (
+        <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
+          {message.text}
+        </p>
+      )}
     </section>
   );
 }
@@ -164,7 +171,7 @@ function WalletTable({ list }: { list: WalletLimitList }) {
       {data.length === 0 ? (
         <p>No wallet has limits yet. An x402 payment from a wallet without limits is refused.</p>
       ) : (
-        <table aria-labelledby="wallets-title">
+        <table tabIndex={0} aria-labelledby="wallets-title">
           <thead>
             <tr>
               <th scope="col">Wallet</th>

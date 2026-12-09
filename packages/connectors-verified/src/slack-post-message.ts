@@ -182,6 +182,8 @@ export function judgeSlackMessage(
   if (read.truncated) return unknown("list_truncated");
   const issuedMs = ms(read.context.token_issued_at);
   const issued = Math.floor(issuedMs / 1000);
+  // An unreadable token time proves nothing about when a message was posted (hard rule 6).
+  if (!Number.isFinite(issuedMs)) return unknown("invalid_plan");
 
   const check = (o: SlackMessageObject, matched_by: Matched): ConnectorCheckRead => {
     const mismatch = (failed: string): ConnectorCheckRead => ({
@@ -190,6 +192,7 @@ export function judgeSlackMessage(
     });
     if (o.channel !== p.channel) return mismatch("wrong_parent");
     if (o.text_sha256 !== p.text_sha256) return mismatch("text");
+    if (!Number.isFinite(ms(o.posted_at))) return unknown("malformed", o, matched_by);
     if (ms(o.posted_at) < issuedMs) {
       if (second(o.posted_at) < issued) return mismatch("object_older_than_token");
       return unknown("same_second_as_token", o, matched_by);

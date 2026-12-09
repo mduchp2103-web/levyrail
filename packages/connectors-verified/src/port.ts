@@ -10,6 +10,9 @@ export const CONNECTOR_READ_ERRORS = [
   "provider_unavailable",
   "read_failed",
   "account_mismatch",
+  // F1c §5 (D-c1): the account was not granted the scope this type needs (Shopify
+  // `read_products` or `read_content`), so the port does not read; never a pass
+  "scope_missing",
 ] as const;
 export type ConnectorReadError = (typeof CONNECTOR_READ_ERRORS)[number];
 
@@ -88,6 +91,59 @@ export interface NotionPageReadParams {
   readonly page: { readonly id: string };
   /** What the proposal says each named property must hold; the port returns only these names. */
   readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/**
+ * A page the agent created (F1c §4), as the port normalises it from `GET /v1/pages/{reported id}`:
+ * its parent, its creation time, its trash state, its title (the text of the property whose type
+ * is `title`, whatever its name) and **only the other properties the plan named**.
+ */
+export interface NotionCreatedPageObject {
+  readonly id: string;
+  readonly parent: { readonly kind: "page" | "database"; readonly id: string };
+  /** RFC 3339; Notion rounds it to the minute. */
+  readonly created_time: string;
+  readonly archived: boolean;
+  readonly in_trash: boolean;
+  readonly title: string;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/** The plan of `notion.create_page`: the port reads the page id the agent reported, nothing else. */
+export interface NotionCreatedPageReadParams {
+  readonly provider: "notion";
+  readonly parent: { readonly kind: "page" | "database"; readonly id: string };
+  readonly title: string;
+  readonly properties: { readonly [name: string]: NotionPropertyValue };
+}
+
+/**
+ * A Shopify product or blog article (F1c §4), as the port normalises it from
+ * `products.json?handle=` or `blogs/{blog_id}/articles.json?handle=`: ids as digit strings, no
+ * body, no image, no vendor. A `published_at` later than the read (a scheduled publication) is
+ * given as `null` by the port: it is not live yet.
+ */
+export interface ShopifyContentObject {
+  readonly id: string;
+  readonly handle: string;
+  readonly title: string;
+  /** Product: `active`, `draft` or `archived`; article: `null` (an article has no status). */
+  readonly status: string | null;
+  /** Article: its blog's id; product: `null`. */
+  readonly blog_id: string | null;
+  /** RFC 3339, or `null` when not published. */
+  readonly published_at: string | null;
+}
+
+export interface ShopifyContentReadParams {
+  readonly provider: "shopify";
+  /** As `ShopifyRefundReadParams.shop`: the port reads only the connected account's shop. */
+  readonly shop: string;
+  readonly kind: "product" | "article";
+  /** Article only; `null` for a product. */
+  readonly blog_id: string | null;
+  readonly handle: string;
+  readonly title: string;
 }
 
 /**
@@ -172,6 +228,20 @@ export interface NotionReadRequest {
   readonly provider: "notion";
   readonly operation: "page";
   readonly params: NotionPageReadParams;
+  readonly action_id: string;
+}
+/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+export interface NotionCreatedPageReadRequest {
+  readonly provider: "notion";
+  readonly operation: "created_page";
+  readonly params: NotionCreatedPageReadParams;
+  readonly action_id: string;
+}
+/** F1c: joins `ConnectorReadRequest` when C1 wires the port (as Webflow and Search Console). */
+export interface ShopifyContentReadRequest {
+  readonly provider: "shopify";
+  readonly operation: "content";
+  readonly params: ShopifyContentReadParams;
   readonly action_id: string;
 }
 /** The recent history of the channel after the token was issued (a mock until a Slack app exists). */

@@ -4,17 +4,23 @@
  * imports this file only when `import.meta.env.DEV` is true; the production bundle never
  * contains it (test/bundle-fakes.test.ts). Everything shown comes from the sample data below.
  */
+import type { SetAnomalySettings } from "../anomaly.js";
 import type { ReportBranding, SetReportBranding } from "../branding.js";
 import { ApiProblem, type ApiClient } from "../api.js";
 import { createFakeAccountApi } from "../fake-account.js";
 import { createFakeApi, type FakeAction } from "../fake-api.js";
+import { sampleReport } from "./sample-report.js";
+import { fakeScreenRoutes } from "./fake-screens.js";
+import { ALERTS_A, ALERTS_B, KEY_B, ORG, ORG_B, SAMPLE_SCREENS } from "./sample-orgs.js";
 import type { ActionStatus } from "../levyrail-api.js";
 import type { ResolveRequest } from "../resolution.js";
 import type { NewApiKey, KillSwitchRequest } from "../planned-account.js";
 import type { PolicyDocument, PolicyVersion } from "../policy.js";
 
-const ORG = "00000000-0000-4000-8000-00000000000a";
 const USER = { id: "00000000-0000-4000-8000-0000000000aa", display_name: "dev" };
+const USER_B = { id: "00000000-0000-4000-8000-0000000000bb", display_name: "dev-b" };
+/** The two sample workspaces; the first is signed in unless a test asks for the other. */
+export const FAKE_ORGS = [ORG, ORG_B] as const;
 const SITE = "00000000-0000-4000-8000-0000000000a1";
 
 function sample(n: number, authorization: string, execution: string, more: Partial<FakeAction>) {
@@ -63,7 +69,7 @@ type Route = [
   answer: (id: string, body: unknown) => Promise<unknown>,
 ];
 
-export function createFakeClient(): ApiClient {
+export function createFakeClient(orgId: (typeof FAKE_ORGS)[number] = ORG): ApiClient {
   const actions = createFakeApi(
     [
       {
@@ -93,15 +99,42 @@ export function createFakeClient(): ApiClient {
           }),
         ],
       },
+      {
+        session: {
+          user: { ...USER_B, email: "dev-b@example.test" },
+          org: { id: ORG_B, name: "Second workspace (fake data)" },
+          expires_at: "2099-01-01T00:00:00Z",
+          locked: false,
+        },
+        actions: [],
+      },
     ],
     { now: () => new Date() },
   );
   const account = createFakeAccountApi(
-    [{ orgId: ORG, user: USER, keys: [], dailyLimit: 100, usedToday: 3 }],
+    [
+      {
+        orgId: ORG,
+        user: USER,
+        keys: [],
+        dailyLimit: 100,
+        usedToday: 3,
+        alerts: ALERTS_A,
+      },
+      {
+        orgId: ORG_B,
+        user: USER_B,
+        keys: [KEY_B],
+        dailyLimit: 20,
+        usedToday: 17,
+        alerts: ALERTS_B,
+      },
+    ],
     { now: () => new Date() },
   );
-  actions.signInAs(ORG);
-  account.signInAs(ORG);
+  let signedIn: string | null = orgId;
+  actions.signInAs(orgId);
+  account.signInAs(orgId);
 
   let policy: PolicyVersion = {
     version: 1,
@@ -124,6 +157,7 @@ export function createFakeClient(): ApiClient {
       async () => {
         await actions.deleteSession();
         account.signInAs(null);
+        signedIn = null;
       },
     ],
     ["POST", /^\/v1\/auth\/magic-link$/, () => Promise.resolve({ status: "sent" })],
@@ -150,22 +184,6 @@ export function createFakeClient(): ApiClient {
     ["POST", /^\/v1\/api-keys$/, (_, body) => account.createApiKey(body as NewApiKey)],
     ["POST", /^\/v1\/api-keys\/([^/]+)\/revoke$/, (id) => account.revokeApiKey(id)],
     ["GET", /^\/v1\/usage$/, () => account.getUsage()],
-    [
-      "GET",
-      /^\/v1\/budget$/,
-      () =>
-        Promise.resolve({
-          budget_id: "00000000-0000-4000-8000-0000000000b1",
-          currency: "USD",
-          period: { start: "2026-12-01T00:00:00Z", end: "2027-01-01T00:00:00Z" },
-          limit_micros: "50000000",
-          spent_micros: "1234567",
-          held_micros: "250000",
-          available_micros: "48515433",
-          blocked: false,
-          blocked_reason: null,
-        }),
-    ],
     ["GET", /^\/v1\/policy$/, () => Promise.resolve(policy)],
     [
       "POST",
@@ -222,7 +240,30 @@ export function createFakeClient(): ApiClient {
       },
     ],
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
+    ["GET", /^\/v1\/anomaly\/alerts$/, () => account.listAnomalyAlerts()],
+    ["GET", /^\/v1\/anomaly\/settings$/, () => account.getAnomalySettings()],
+    [
+      "PUT",
+      /^\/v1\/anomaly\/settings$/,
+      (_, body) => account.setAnomalySettings(body as SetAnomalySettings),
+    ],
+    ...fakeScreenRoutes(
+      SAMPLE_SCREENS,
+      () => signedIn,
+      () => new Date(),
+    ),
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
+    [
+      "GET",
+      /^\/v1\/report$/,
+      (query) =>
+        Promise.resolve(
+          sampleReport(
+            new URLSearchParams(query).get("month") ?? new Date().toISOString().slice(0, 7),
+            new Date(),
+          ),
+        ),
+    ],
     [
       "GET",
       /^\/v1\/report\/branding$/,
