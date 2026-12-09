@@ -94,9 +94,13 @@ describePg("Slack installations (0087, real Postgres)", () => {
       res.rows.map((r) => Object.values(r)).map(([k, v]) => [String(k), Number(v)]),
     );
   };
-  /** A Slack identity of `userId` in the given state, linked through the real functions. */
+  /**
+   * A Slack identity of `userId`, linked through the real functions: the provider account is
+   * `<team>:<user>` and the destination a direct-message conversation of its own.
+   */
   const identity = async (t: Signed, userId: string, externalId: string, confirm: boolean) => {
     const codeHmac = hex(`slack-code:${String(++n)}`);
+    const destination = `D0LINK${String(n).padStart(4, "0")}`;
     await withOrg(app, t.org, (tx) =>
       startChatLink(tx, { userId, provider: "slack", codeHmac, ttlSeconds: 600 }),
     );
@@ -104,19 +108,36 @@ describePg("Slack installations (0087, real Postgres)", () => {
       await redeemChatLinkCode(app, {
         provider: "slack",
         externalId,
-        destination: externalId,
+        destination,
         destinationLabel: "someone",
         codeHmac,
       }),
     ).toBe("pending");
     const mine = await withOrg(app, t.org, (tx) => listChatIdentities(tx, { userId }));
-    const id = mine.find((i) => i.destination === externalId && i.state === "pending")?.id ?? "";
+    const id = mine.find((i) => i.destination === destination && i.state === "pending")?.id ?? "";
     if (confirm) {
       expect(
         await withOrg(app, t.org, (tx) => confirmChatIdentity(tx, { userId, identityId: id })),
       ).toBe("live");
     }
     return id;
+  };
+  /** An identity written as the owner: one the link itself would not make. */
+  const planted = async (
+    t: Signed,
+    userId: string,
+    provider: string,
+    externalId: string,
+    isLive: boolean,
+  ) => {
+    const [r] = await admin<{ id: string }>(
+      sql`insert into chat_identities (id, org_id, user_id, provider, external_id, destination, destination_label, state, linked_at)
+          values (gen_random_uuid(), ${t.org}::uuid, ${userId}::uuid, ${provider}, ${externalId}, ${`D0PLANT${String(++n).padStart(4, "0")}`}, 'someone', 'pending', clock_timestamp())
+          returning id`,
+    );
+    if (r === undefined) throw new Error("no identity");
+    if (isLive) await admin(sql`update chat_identities set state = 'live', confirmed_at = clock_timestamp() where id = ${r.id}::uuid`); // prettier-ignore
+    return r.id;
   };
   const states = (ids: string[]) =>
     Promise.all(
@@ -259,14 +280,10 @@ describePg("Slack installations (0087, real Postgres)", () => {
     const aLive = await identity(a, a.owner, `${ta}:U0LIVE`, true);
     const aPending = await identity(a, a.second, `${ta}:U0PEND`, false);
     // Not of this workspace, not of this provider, not of this org.
-    const aOtherTeam = await identity(a, a.second, `${tb}9:U0OTHER`, false);
-    const [tg] = await admin<{ id: string }>(
-      sql`insert into chat_identities (id, org_id, user_id, provider, external_id, destination, destination_label, state, linked_at)
-          values (gen_random_uuid(), ${a.org}::uuid, ${a.owner}::uuid, 'telegram', ${`${ta}:U0LIVE`}, 'chat-1', 'tg', 'pending', clock_timestamp())
-          returning id`,
-    );
-    const bLive = await identity(b, b.owner, `${ta}:U0BLIVE`, true);
-    const ids = [aLive, aPending, aOtherTeam, tg?.id ?? "", bLive];
+    const aOtherTeam = await planted(a, a.second, "slack", `${tb}9:U0OTHER`, false);
+    const aTelegram = await planted(a, a.owner, "telegram", `${ta}:U0LIVE`, false);
+    const bLive = await planted(b, b.owner, "slack", `${ta}:U0BLIVE`, true);
+    const ids = [aLive, aPending, aOtherTeam, aTelegram, bLive];
 
     await revokeSlackInstallation(app, a.org, { userId: a.owner, installationId: id });
     expect(await states(ids)).toEqual([
