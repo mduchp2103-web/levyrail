@@ -26,7 +26,8 @@ const paths = () => (buildOpenApi() as { paths: Paths }).paths;
 // The sign-in and key routes exist only when their dependencies are wired (ADR-005a; docs/api-spec-v1.md
 // §0), and the app of `setupActions` wires none. This app wires them, so a documented path that is
 // not planned is a route for them as well (magic link, session, API keys, chat links, e-mail checks,
-// sign-in with a provider, the report branding, the connect buttons, the Slack installation).
+// sign-in with a provider, the report branding, the client list, the connect buttons, the Slack
+// installation).
 const wiredApp = () =>
   createApp({
     db: t.db,
@@ -44,6 +45,13 @@ const wiredApp = () =>
     chat: { codeKey: new Uint8Array(32) },
     emailChecks: { emailSender: new FakeEmailSender(), appOrigin: "https://app.example.com" },
     branding: dbBrandingStore(t.db),
+    clients: {} as never,
+    rateLimit: {
+      ipHashKey: "k".repeat(32),
+      socketAddress: () => "203.0.113.7",
+      ipPerMinute: 10,
+      keyPerMinute: 10,
+    },
     oauthLogin: {
       providers: {
         google: { clientId: "g", clientSecret: "g" },

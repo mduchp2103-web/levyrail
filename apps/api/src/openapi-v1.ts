@@ -911,7 +911,7 @@ const DEFS: readonly Def[] = [
     id: "setWalletLimit",
     status: "implemented",
     summary:
-      "Set the limits of one wallet, the whole object; creates the row the first time (session, a person of the org; spec §4.14)",
+      "Set the limits of one wallet, the whole object, from the version named in `if_version` (`null` creates the row) (session, a person of the org; spec §4.14, ADR-009a)",
     credential: "session",
     audience: "dashboard",
     request: "SetWalletLimitRequest",
@@ -920,9 +920,10 @@ const DEFS: readonly Def[] = [
       ["200", "Replaced", "WalletLimit"],
     ],
     errors: {
-      "400": "validation_failed (a network or an asset outside the closed list is one)",
+      "400":
+        "validation_failed (a network or an asset outside the closed list is one, as is a missing or malformed `if_version`)",
       "409":
-        "version_conflict: another save of this wallet came first; nothing was written (ADR-009a §2.2)",
+        "version_conflict: the wallet is not at `if_version` (another save came first, `null` for a wallet that has a row, or a version for one that has none); nothing was written (ADR-009a §2.2)",
     },
   },
   {
@@ -1160,7 +1161,7 @@ const DEFS: readonly Def[] = [
     method: "get",
     path: "/v1/clients",
     id: "listClients",
-    status: "planned",
+    status: "implemented",
     summary:
       "The clients of the account the session may switch to, and which one is the session's (spec §6.3a)",
     credential: "session",
@@ -1175,7 +1176,7 @@ const DEFS: readonly Def[] = [
     method: "post",
     path: "/v1/clients",
     id: "createClient",
-    status: "planned",
+    status: "implemented",
     summary:
       "Add a client to the account, provisioned as sign-up provisions one; it does not switch (spec §6.3a)",
     credential: "session",
@@ -1198,7 +1199,7 @@ const DEFS: readonly Def[] = [
     path: "/v1/session/client",
     id: "switchSessionClient",
     setsSession: true,
-    status: "planned",
+    status: "implemented",
     summary:
       "Replace the session with a new one bound to another client of the account; the new session keeps the old one's expiry (spec §6.3a)",
     credential: "session",

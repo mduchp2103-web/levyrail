@@ -45,6 +45,7 @@ const row = (wallet: string, over: Partial<WalletLimit> = {}): WalletLimit => ({
   allowed_recipients: null,
   totals: NO_TOTALS,
   updated_at: "2026-12-08T10:00:00Z",
+  version: 1,
   ...over,
 });
 
@@ -105,6 +106,7 @@ describe("the request a wallet form makes (api-spec §4.14 PUT)", () => {
         max_per_day: null,
         max_per_month: "0",
         allowed_recipients: null,
+        if_version: null,
       },
     });
     const whole = toRequest(form({ token: `${COIN.network} ${COIN.asset}`, perDay: "3" }), [COIN]);
@@ -165,6 +167,7 @@ describe("setting a wallet's limits on /wallets", () => {
         max_per_day: null,
         max_per_month: null,
         allowed_recipients: null,
+        if_version: null,
       },
     ]);
     expect(await screen.findByText(addr("a"))).toBeTruthy();
@@ -302,20 +305,34 @@ describe("setting a wallet's limits on /wallets", () => {
     expect(within(scope).getByLabelText<HTMLInputElement>("Wallet address").value).toBe("");
   });
 
-  it("with more than 100 wallets, a new wallet is saved only once the person accepts it may replace limits", async () => {
-    const { api, puts } = fake([row(addr("b"))], undefined, { more: true });
+  it("with more than 100 wallets, a new wallet is sent as a create only: a hidden wallet's limits are refused, never replaced", async () => {
+    const { api, puts } = fake(
+      [row(addr("b"))],
+      () => Promise.reject(new ApiProblem({ status: 409, code: "version_conflict" })),
+      {
+        more: true,
+      },
+    );
     render(<WalletLimits api={api} />);
     const scope = await editor();
     expect(scope.textContent).toContain("a wallet not shown above may already have limits");
+    expect(scope.textContent).toContain("If it has, this save is refused and nothing is changed.");
     type(scope, "Wallet address", addr("a"));
     type(scope, "Per payment, in TUSD", "1");
     fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
-    await within(scope).findByText(/Tick .Replace its limits if it has some./);
-    expect(puts).toEqual([]);
-    fireEvent.click(within(scope).getByLabelText("Replace its limits if it has some"));
-    fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
-    await screen.findByText("Saved.");
+    await screen.findByText(
+      "This wallet already has limits that are not shown here; nothing was changed.",
+    );
     expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({
+      wallet: addr("a"),
+      max_per_payment: "1000000",
+      if_version: null,
+    });
+    // The draft is kept: the same form, with what was typed.
+    expect(scope.isConnected).toBe(true);
+    expect(within(scope).getByLabelText<HTMLInputElement>("Wallet address").value).toBe(addr("a"));
+    expect(within(scope).getByLabelText<HTMLInputElement>("Per payment, in TUSD").value).toBe("1");
   });
 
   it("no limit of any kind and any recipient needs an explicit tick", async () => {
@@ -436,15 +453,16 @@ describe("setting a wallet's limits on /wallets", () => {
     expect(puts).toEqual([]);
   });
 
-  it("says a save replaces the wallet's limits whole and can replace another person's save", async () => {
+  it("says a save replaces the wallet's limits whole, and that a save made after someone else's is refused", async () => {
     const { api } = fake([]);
     render(<WalletLimits api={api} />);
     const scope = await editor();
     expect(
       within(scope).getByText(
-        "Saving replaces all of this wallet's limits. Another person's save made since you opened this form will be replaced by yours.",
+        "Saving replaces all of this wallet's limits. If someone else saved since this form opened, your save is refused and the current limits are reloaded.",
       ),
     ).toBeTruthy();
+    expect(within(scope).queryByText(/replaced by yours/)).toBeNull();
   });
 
   it("a wallet whose limits cannot be read exactly is not offered, so a limit never turns into none", async () => {
@@ -500,17 +518,28 @@ describe("setting a wallet's limits on /wallets", () => {
     expect(plain.puts).toHaveLength(1);
   });
 
-  it("the replace tick stays through a change of the typed address", async () => {
-    const { api, puts } = fake([], undefined, { more: true });
+  it("a create refused because a hidden wallet has limits keeps the changed address and values, sent once", async () => {
+    const { api, puts } = fake(
+      [],
+      () => Promise.reject(new ApiProblem({ status: 409, code: "version_conflict" })),
+      {
+        more: true,
+      },
+    );
     render(<WalletLimits api={api} />);
     const scope = await editor();
+    expect(within(scope).queryByLabelText("Replace its limits if it has some")).toBeNull();
     type(scope, "Wallet address", addr("a"));
-    fireEvent.click(within(scope).getByLabelText("Replace its limits if it has some"));
     type(scope, "Wallet address", addr("f"));
     type(scope, "Per payment, in TUSD", "1");
     fireEvent.click(within(scope).getByRole("button", { name: "Save these limits" }));
-    await screen.findByText("Saved.");
-    expect(puts[0]?.wallet).toBe(addr("f"));
+    await screen.findByText(
+      "This wallet already has limits that are not shown here; nothing was changed.",
+    );
+    expect(puts).toHaveLength(1);
+    expect(puts[0]).toMatchObject({ wallet: addr("f"), if_version: null });
+    expect(within(scope).getByLabelText<HTMLInputElement>("Wallet address").value).toBe(addr("f"));
+    expect(within(scope).getByLabelText<HTMLInputElement>("Per payment, in TUSD").value).toBe("1");
   });
 
   it("the 'No limit of any kind' save sends no limit at all; an empty recipient list needs no tick", async () => {
