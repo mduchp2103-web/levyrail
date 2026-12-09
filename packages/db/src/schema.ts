@@ -1694,7 +1694,7 @@ export const oauthFlows = pgTable(
     hexSha256Check("oauth_flows", t.ipHmac, "ip_hmac"),
     check(
       "oauth_flows_purpose",
-      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' ELSE ${t.host} IS NULL END)`,
+      sql`(${t.purpose} = 'login' AND ${t.provider} IN ('google', 'github') AND ${t.orgId} IS NULL AND ${t.userId} IS NULL AND ${t.sessionId} IS NULL AND ${t.host} IS NULL) OR (${t.purpose} = 'connect' AND ${t.provider} IN ('notion', 'shopify', 'webflow', 'google') AND ${t.orgId} IS NOT NULL AND ${t.userId} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND CASE ${t.provider} WHEN 'shopify' THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$' WHEN 'google' THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$' ELSE ${t.host} IS NULL END)`,
     ),
     check(
       "oauth_flows_times",
@@ -3120,6 +3120,7 @@ export const CONNECTOR_PROVIDERS = [
   "gmail",
   "slack",
   "webflow",
+  "search_console",
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 
@@ -3158,9 +3159,13 @@ export const connectorAccounts = pgTable(
     readScopes: text("read_scopes").array(),
   },
   (t) => [
+    // One live account per org and provider; for Search Console one per site (ADR-011b §2.5).
     uniqueIndex("connector_accounts_live_unique")
       .on(t.orgId, t.provider)
-      .where(sql`${t.revokedAt} IS NULL`),
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} <> 'search_console'`),
+    uniqueIndex("connector_accounts_live_site_unique")
+      .on(t.orgId, t.provider, t.host)
+      .where(sql`${t.revokedAt} IS NULL AND ${t.provider} = 'search_console'`),
     unique("connector_accounts_credential_ref_unique").on(t.credentialRef),
     oneOf("connector_accounts", t.provider, "provider", CONNECTOR_PROVIDERS),
     check(
@@ -3171,6 +3176,8 @@ export const connectorAccounts = pgTable(
       "connector_accounts_host",
       sql`CASE ${t.provider} WHEN 'shopify'
         THEN ${t.host} IS NOT NULL AND ${t.host} ~ '^[a-z0-9][a-z0-9-]{0,59}\\.myshopify\\.com$'
+        WHEN 'search_console'
+        THEN ${t.host} IS NOT NULL AND octet_length(${t.host}) <= 2048 AND ${t.host} ~ '^(sc-domain:[a-z0-9.-]{1,253}|https://[^[:space:]]+/)$'
         ELSE ${t.host} IS NULL END`,
     ),
     check("connector_accounts_ref", sql`${t.credentialRef} = 'connector/' || ${t.id}::text`),
