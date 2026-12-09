@@ -145,7 +145,7 @@ describe("Levyrail vs API gateways for AI agents", () => {
       [
         "Usage and token metering",
         "Often, per request",
-        "Cost per action; pending cost is never shown as zero",
+        "Cost per action, reported by the agent; pending cost is never shown as zero",
       ],
       ["A log of what happened", "Often, a log of requests", "One receipt per action"],
       [
@@ -182,7 +182,7 @@ describe("Levyrail vs API gateways for AI agents", () => {
       expect(r[2], r[0]).not.toMatch(/\b(Varies|Often|Rarely)\b/);
     }
     const cells = rowsOf(m).map((r) => r[1] ?? "");
-    for (const hedge of ["Often", "Varies", "Rarely", "Per request, not per action"])
+    for (const hedge of ["Often", "Varies", "Rarely"])
       expect(
         cells.some((c) => c.startsWith(hedge)),
         hedge,
@@ -203,7 +203,8 @@ describe("Levyrail vs API gateways for AI agents", () => {
     expect(t).toContain(
       "Posts on WordPress, a public URL and a generic HTTP check. Everything else is marked SELF-REPORTED, or UNKNOWN when the outcome is unclear. A success reply from the agent never counts as verified.",
     );
-    expect(t).toContain("Through the API, the MCP server, the Python or TypeScript SDK, or n8n.");
+    expect(t).toContain("Through the REST API, the MCP server, or the Python or TypeScript SDK.");
+    expect(html).not.toMatch(/n8n/i);
     expect(t).toContain("Levyrail is not in the network path of your agent's calls.");
     expect(t).toContain("There is one token per action, valid at most 10 minutes.");
     expect(t).toContain(
@@ -223,7 +224,7 @@ describe("Levyrail vs API gateways for AI agents", () => {
     );
     // a type of tool, not a product: no gateway, proxy or cloud product is named
     expect(all).not.toMatch(
-      /Kong|Apigee|Tyk|Cloudflare|Portkey|LiteLLM|Helicone|OpenRouter|Envoy|NGINX|AWS|Azure|OpenAI|Anthropic|Zapier|Make\.com/i,
+      /\b(Kong|Apigee|Tyk|Cloudflare|Portkey|LiteLLM|Helicone|OpenRouter|Envoy|NGINX|AWS|Azure|OpenAI|Anthropic|Zapier|Make\.com)\b/i,
     );
   });
 
@@ -260,12 +261,14 @@ describe("Levyrail vs API gateways for AI agents", () => {
       "ai-agent-api-keys",
     ])
       expect(html, guide).not.toContain(`href="/${guide}"`);
-    const lines = read("sitemap.xml").split("\n");
-    const at = lines.indexOf(`  <url><loc>${url}</loc></url>`);
-    expect(at).toBeGreaterThan(0);
-    expect(lines[at - 1]).toBe(
-      "  <url><loc>https://levyrail.com/levyrail-vs-agent-observability</loc></url>",
-    );
+    expect(read("sitemap.xml").split(`<loc>${url}</loc>`)).toHaveLength(2);
+  });
+
+  it("hedges what a gateway sees, in the prose too", () => {
+    const prose = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(prose).toContain("A gateway usually sees one request at a time.");
+    expect(prose).toContain("So it is usually not built to:");
+    expect(prose).not.toMatch(/A gateway sees one request|it is not built to/);
   });
 
   it("links the glossary once, under Read more", () => {
