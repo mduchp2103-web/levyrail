@@ -168,6 +168,16 @@ describe("the dev fake checks policy and branding requests as the spec does", ()
     );
   });
 
+  it("a publish body with an unknown field is a 400 naming it, and nothing is published", async () => {
+    const client = createFakeClient(A);
+    await expect(
+      client.request("POST", "/v1/policy/versions", { document: DRAFT, org_id: "x" }),
+    ).rejects.toMatchObject(
+      refused(400, "validation_failed", [{ path: "/org_id", message: "unknown field" }]),
+    );
+    expect((await createPolicyApi(client).getPolicy()).version).toBe(1);
+  });
+
   it("a published document is stored as a copy of what the caller sent", async () => {
     const client = createFakeClient(A);
     const sent = structuredClone(DRAFT);

@@ -36,6 +36,21 @@ describe("the dev fake answers the monthly report per workspace", () => {
       if (r.cost.amount) expect(typeof r.cost.amount.amount_micros).toBe("string");
   });
 
+  it.each([A, B])(
+    "workspace %s: the cost line sums its rows by state, as the API does",
+    async (orgId) => {
+      const r = await month(orgId);
+      const sum = (state: string) =>
+        r.rows
+          .filter((x) => x.cost.state === state)
+          .reduce((t, x) => t + BigInt(x.cost.amount?.amount_micros ?? "0"), 0n)
+          .toString();
+      expect(r.cost[0]?.metered_micros).toBe(sum("metered"));
+      expect(r.cost[0]?.reconciled_micros).toBe(sum("reconciled"));
+    },
+  );
+
+  // A regression guard: workspace B's month has its own validation, which must stay.
   it("workspace B refuses a month that is not YYYY-MM, as the API does", async () => {
     await expect(month(B, "2026-13")).rejects.toMatchObject({
       problem: { status: 400, code: "validation_failed" },
@@ -47,7 +62,7 @@ describe("the dev fake answers the monthly report per workspace", () => {
       const client = createFakeClient(orgId);
       await client.request("DELETE", "/v1/session");
       await expect(client.request("GET", "/v1/report?month=2026-11")).rejects.toMatchObject({
-        problem: { status: 401 },
+        problem: { status: 401, code: "unauthorized" },
       });
     }
   });

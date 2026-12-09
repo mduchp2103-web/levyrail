@@ -144,9 +144,10 @@ export function sampleReportB(month: string, now: Date): MonthlyReport {
     cost: [
       {
         currency: "USD",
-        metered_micros: "80000",
+        // A reconciled action counts only in reconciled_micros, as the API sums it.
+        metered_micros: "0",
         self_reported_micros: "0",
-        measured_micros: "80000",
+        measured_micros: "0",
         reconciled_micros: "80000",
         pending_actions: 1,
       },

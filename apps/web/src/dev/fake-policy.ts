@@ -67,6 +67,13 @@ function draft(body: unknown): PolicyDocument {
   return document;
 }
 
+/** Requests are closed (api-spec §1.6): a top-level field not in `known` is a 400. */
+function closed(body: unknown, known: readonly string[]): void {
+  const unknown = isObject(body) ? Object.keys(body).filter((k) => !known.includes(k)) : [];
+  if (unknown.length > 0)
+    throw invalid(unknown.map((k) => ({ path: `/${k}`, message: "unknown field" })));
+}
+
 /** Requests are strict (api-spec §1.6): an unknown or missing field is refused. */
 function brandingBody(body: unknown): Omit<ReportBranding, "updated_at"> {
   if (!isObject(body)) throw invalid([{ path: "", message: "must be an object" }]);
@@ -112,6 +119,7 @@ export function fakePolicyRoutes(
       (_, body) =>
         later(() => {
           const o = org();
+          closed(body, ["document"]);
           // Stored as a copy: a caller changing the object it sent does not change the policy.
           const document = structuredClone(draft(body));
           const version = (o.policy.version ?? 0) + 1;
@@ -135,11 +143,7 @@ export function fakePolicyRoutes(
         later(() => {
           const { replayed } = org();
           // The request is closed (api-spec §4.5a): only document and period_days.
-          const unknown = isObject(body)
-            ? Object.keys(body).filter((k) => k !== "document" && k !== "period_days")
-            : [];
-          if (unknown.length > 0)
-            throw invalid(unknown.map((k) => ({ path: `/${k}`, message: "unknown field" })));
+          closed(body, ["document", "period_days"]);
           const days = isObject(body) ? body.period_days : undefined;
           if (days !== 7 && days !== 30)
             throw invalid([{ path: "/period_days", message: "must be 7 or 30" }]);
