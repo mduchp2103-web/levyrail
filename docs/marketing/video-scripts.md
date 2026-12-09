@@ -2,9 +2,11 @@
 
 Owner: C6 (content). Status: draft for the founder. Recording window for the launch demo: 27–31 Dec.
 
+Draft for the founder (LEV-018: the founder delivers the final script).
+
 ## Tóm tắt cho anh Đức
 
-- **Video ra mắt (~86 giây):** agent định hoàn tiền 500 € cho khách (shop demo, Stripe chế độ test) → policy chặn lại và hỏi người → người duyệt trên Telegram → agent xin execution token → agent tự hoàn tiền → receipt ghi VERIFIED (Levyrail tự đọc lại khoản hoàn tiền từ Stripe) → 5–8 giây cuối là kill switch.
+- **Video ra mắt (~86 giây):** agent định hoàn tiền 500 € cho khách (shop demo, Stripe chế độ test) → policy chặn lại và hỏi người → người duyệt trên Telegram → agent xin execution token → agent tự hoàn tiền → receipt ghi VERIFIED (Levyrail tự đọc lại khoản hoàn tiền từ Stripe) → 5 giây cuối: kill switch, kèm thẻ kết.
 - **Phụ thuộc lớn:** duyệt qua Telegram và connector hoàn tiền Stripe nằm trong "debut features 18/12 – 18/1" của BETA_SCOPE, **hôm nay chưa chạy trên production**. Màn hình dashboard để kết nối tài khoản Stripe cũng chưa có trong `apps/web`. Trước 27/12 C1 và C2 phải xác nhận từng mục ở phần "Pre-recording checklist". Nếu thiếu mục nào: quay **bản dự phòng** (duyệt trên dashboard, agent đăng bài WordPress, Levyrail đọc lại trang công khai → VERIFIED).
 - **10 video ngắn (30–60 giây, 9:16, phụ đề cứng):** mỗi video một ý, lấy từ một trang landing có sẵn, cấu trúc hook 3 giây → vấn đề → Levyrail → CTA "Get early access" (levyrail.com/early-access).
 - Không số liệu bịa, không khách hàng, không logo, không tên đối thủ, không nhắc kênh chat nào ngoài Telegram; số 500 € luôn có nhãn "Demo shop".
@@ -17,7 +19,7 @@ Owner: C6 (content). Status: draft for the founder. Recording window for the lau
 - Never say "guarantee", "compliant" or "certified"; no tax, invoice or legal claims. Levyrail holds no customer funds and never runs the action: say "the agent does it", never "Levyrail refunds".
 - Every amount in a demo is labelled **Demo shop** on screen (top-left badge for the whole video).
 - No face and no voice needed. Captions are burned in. Optional voice lines are given; if used, they say the same as the on-screen text.
-- Approver display name on screen: a demo user (e.g. "Demo approver"), not a real person's name or e-mail. Blur API keys, tokens, Stripe ids beyond the prefix, and any e-mail address.
+- Display name of the person who approves, on screen: a demo user (e.g. "Demo approver"), not a real person's name or e-mail. Blur API keys, tokens, Stripe ids beyond the prefix, and any e-mail address.
 
 ## 1. Launch demo video (about 86 s)
 
@@ -25,9 +27,9 @@ Use: landing page hero, Product Hunt, LinkedIn. Master at 16:9, 1920×1080; cut 
 
 ### Set-up before you press record
 
-- Browser (left, ~60% of the screen): Levyrail dashboard, signed in as the demo approver, org "Demo shop". Tabs ready: Policy, Actions, the receipt of the action (opened later), Usage and switch.
+- Browser (left, ~60% of the screen): Levyrail dashboard, signed in as the demo user, org "Demo shop". Tabs ready: Policy, Actions, the receipt of the action (opened later), Usage and switch.
 - Terminal (right, ~40%): a short agent script (Python SDK or TypeScript SDK) that prints one line per step. Font size 18+; dark theme; prompt shortened to `$`.
-- Telegram: Telegram Desktop window, or the phone mirrored to the screen, with the private chat of the Levyrail bot open. The demo approver's Telegram account is already linked and confirmed in the dashboard.
+- Telegram: Telegram Desktop window, or the phone mirrored to the screen, with the private chat of the Levyrail bot open. The demo user's Telegram account is already linked and confirmed in the dashboard, and the org's chat delivery is on (needed for a button press to decide).
 - Stripe (test mode): a 500.00 EUR test payment exists in the demo shop's account. The agent holds its own restricted Stripe test key that can create refunds; Levyrail has the demo shop's separate connected key that can only list refunds. Neither key is ever on screen.
 - Policy published: `stripe.refund` → `REQUIRE_APPROVAL` (by action type; there is no amount threshold in the debut, see checklist item C1-4).
 - Do one full dry run on production and delete nothing: the dry run's receipt is your backup footage.
@@ -41,17 +43,18 @@ Use: landing page hero, Product Hunt, LinkedIn. Master at 16:9, 1920×1080; cut 
 | 9–14 s  | Dashboard, Policy tab: the rule `stripe.refund → ask a person` highlighted.                                                                                                                                                                                     | **Your rule: refunds need a person.**                               | "Your policy says a refund needs a person."                                  |
 | 14–24 s | Telegram: the bot's message arrives. Visible: action type `stripe.refund`, agent name, amount `500.00 EUR`, payment `pi_…`, reason, expiry time, the summary marked "the agent's own words", buttons Approve / Reject / Open in dashboard. Slow zoom on amount. | **The person sees the exact refund.**                               | "The person sees exactly what will run: amount, payment and reason."         |
 | 24–30 s | Tap **Approve**. The message edits itself to show it was approved.                                                                                                                                                                                              | **Approved in Telegram. This version only.**                        | "They approve it in Telegram."                                               |
-| 30–35 s | Stay on the approved message (or the dashboard action, status AUTHORIZED).                                                                                                                                                                                      | **Change the amount, and the approval is gone.**                    | "If anything changes, the approval no longer applies."                       |
+| 30–35 s | Stay on the approved message (or the dashboard action, status AUTHORIZED).                                                                                                                                                                                      | **A different amount needs a new approval.**                        | "A different refund would be a new proposal, with a new approval."           |
 | 35–43 s | Terminal: `request execution token` → `token issued · expires in 10 min`. Token value blurred.                                                                                                                                                                  | **The agent gets one token. Ten minutes at most.**                  | "Now the agent asks for one execution token."                                |
 | 43–53 s | Terminal: `calling Stripe with the agent's own key…` → `refund re_… succeeded` → `report result: succeeded, external id re_…`.                                                                                                                                  | **The agent does the refund itself.**                               | "The agent makes the refund with its own access, then reports it."           |
 | 53–58 s | Terminal line stays; overlay only.                                                                                                                                                                                                                              | **"Succeeded" from the agent is not proof.**                        | "But the agent's word is not proof."                                         |
 | 58–70 s | Dashboard: the receipt. Pan top to bottom: policy `REQUIRE_APPROVAL`, approved by Demo approver via `telegram` with time, execution `SUCCEEDED`, verification **VERIFIED**, check `connector_read` = pass, evidence: refund id, status, amount, currency.       | **Levyrail checks with Stripe itself. VERIFIED, with evidence.**    | "Levyrail reads the refund back from Stripe itself and keeps what it found." |
 | 70–74 s | Hold on the receipt header.                                                                                                                                                                                                                                     | **One action. One receipt.**                                        | "One receipt: the rule, the person, the result, the check."                  |
-| 74–82 s | Dashboard, Usage and switch: switch the **organisation** off, reason "demo". Cut to terminal: the agent's next `propose` → `403 kill_switch_active`.                                                                                                            | **Kill switch: new actions refused. Issued tokens revoked.**        | "And if an agent goes wrong: one switch stops it."                           |
-| 82–86 s | End card on the brand background, logo.                                                                                                                                                                                                                         | **Trust your agents. Verify their work.** levyrail.com/early-access | —                                                                            |
+| 74–81 s | Dashboard, Usage and switch: switch the **organisation** off, reason "demo".                                                                                                                                                                                    | **Kill switch: new actions refused. Issued tokens revoked.**        | "And if an agent goes wrong: one switch stops it."                           |
+| 81–86 s | Terminal: the agent's next `propose` → `403 kill_switch_active`. End card text and logo overlaid as a lower third on the brand background.                                                                                                                      | **Trust your agents. Verify their work.** levyrail.com/early-access | —                                                                            |
 
 Notes:
 
+- In Telegram, zoom on the amount only, not on the estimate or the chat-limit line.
 - If the receipt shows a cost block, do not zoom on it: a refund is not a Levyrail cost (the estimate of a connector action is a known `0`), which needs explaining that this video has no time for.
 - After recording, switch the organisation's kill switch off again (only a person can), so the demo org keeps working.
 - **If the Stripe check is not live but everything else is**, the receipt would honestly say **SELF-REPORTED**, not VERIFIED. Do not publish that version as the launch video (the story is the check). Record the fallback below instead.
@@ -66,7 +69,7 @@ Same structure, about 80 s. Dashboard approval instead of Telegram; a WordPress 
 | 3–9 s   | Terminal: propose → `REQUIRE_APPROVAL · PENDING`.                                                                                                                                     | **It asks Levyrail first.**                                         |
 | 9–14 s  | Dashboard, Policy tab: rule for this action type → ask a person.                                                                                                                      | **Your rule: posts need a person.**                                 |
 | 14–26 s | Dashboard, Actions queue → open the action: the exact title, text and target site. Click **Approve**.                                                                                 | **The person approves the exact version.**                          |
-| 26–31 s | Same screen, status AUTHORIZED.                                                                                                                                                       | **Change one word, and the approval is gone.**                      |
+| 26–31 s | Same screen, status AUTHORIZED.                                                                                                                                                       | **A changed post needs a new approval.**                            |
 | 31–39 s | Terminal: token issued, expires in 10 min.                                                                                                                                            | **One token. Ten minutes at most.**                                 |
 | 39–48 s | Terminal: the agent publishes with its own WordPress access → reports `succeeded`.                                                                                                    | **The agent publishes, not Levyrail.**                              |
 | 48–52 s | Overlay.                                                                                                                                                                              | **"Published" from the agent is not proof.**                        |
@@ -81,18 +84,18 @@ Each item: confirmed **live on production** (not staging, not local) by the name
 
 **Launch demo (refund story)**
 
-| #    | Depends on                                                                                                                                                                                                                                                            | Who confirms                                                | Today (9 Dec)                                                                                                                                                                                                       |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C1-1 | `stripe.refund` action type, delegated mode: propose, token, result report.                                                                                                                                                                                           | C1                                                          | Debut feature 1 (BETA_SCOPE §2, 18 Dec – 18 Jan). Code exists on `main` (`packages/connectors-verified`); not on production.                                                                                        |
-| C1-2 | The worker's Stripe refund check (`connector_read`) writes stored evidence and the receipt reaches **VERIFIED** (api-spec §3.2 rule 13; F1 spec §1). Needs `LEVYRAIL_CONNECTOR_SECRET_KEY` set on the API and the worker.                                             | C1                                                          | Specified; must be proven end to end on production with a Stripe test key (`rk_test_` is accepted, F1 spec §5b).                                                                                                    |
-| C1-3 | Connecting the demo shop's Stripe account: `POST /v1/connectors/accounts` is implemented (session only).                                                                                                                                                              | C1 (route), C2 (screen)                                     | **No dashboard screen for it in `apps/web` today.** Without it, connect once by a session request off camera.                                                                                                       |
-| C1-4 | Policy `stripe.refund → REQUIRE_APPROVAL` publishes and decides as shown. An amount threshold ("over X € needs a person") is **not** in the debut (F1 spec §2a); the video must not claim one.                                                                        | C1                                                          | Rule by action type exists in the policy language.                                                                                                                                                                  |
-| C1-5 | Kill switch (org) refuses propose with `403 kill_switch_active` and revokes issued tokens.                                                                                                                                                                            | C1                                                          | Route implemented (api-spec §4.6).                                                                                                                                                                                  |
-| C2-1 | Telegram approval: bot deployed with webhook secret, linking flow (dashboard code → `/start <code>` → confirm in dashboard), message with buttons for `stripe.refund`, a press decides the same snapshot, the message edits itself after the decision (F2 spec §2–4). | C2 (deploy, link screen), C1 (worker sender, decision path) | Debut feature 2 (BETA_SCOPE §2). Code exists on `main` (`apps/api/src/routes/telegram-webhook.ts`, `apps/worker/src/chat-send.ts`, `apps/web/src/ChatAccounts.tsx`); not on production. F2 spec still says "draft". |
-| C2-2 | Receipt page shows `approval.channel = telegram`, the `connector_read` check and its evidence fields (refund id, status, amount, currency) in readable form.                                                                                                          | C2                                                          | To confirm: `apps/web/src/evidence.ts` has no connector rendering today.                                                                                                                                            |
-| C2-3 | Dashboard Usage and switch screen turns the org switch on and off.                                                                                                                                                                                                    | C2                                                          | Screen exists (`UsageAndSwitch.tsx`); confirm on production.                                                                                                                                                        |
-| C3-1 | The SDK (Python or TypeScript) used in the terminal can send a `stripe.refund` payload and a result with `external_action_id`.                                                                                                                                        | C3                                                          | To confirm.                                                                                                                                                                                                         |
-| F-1  | Founder: Stripe test-mode account for the demo shop, one 500.00 EUR test payment, a restricted key for the agent that can create refunds, a separate restricted key for Levyrail that can only list refunds.                                                          | Founder                                                     | —                                                                                                                                                                                                                   |
+| #    | Depends on                                                                                                                                                                                                                                                                                                                                 | Who confirms                                                | Today (9 Dec)                                                                                                                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1-1 | `stripe.refund` action type, delegated mode: propose, token, result report.                                                                                                                                                                                                                                                                | C1                                                          | Debut feature 1 (BETA_SCOPE §2, 18 Dec – 18 Jan). Code exists on `main` (`packages/connectors-verified`); not on production.                                                                                        |
+| C1-2 | The worker's Stripe refund check (`connector_read`) writes stored evidence and the receipt reaches **VERIFIED** (api-spec §3.2 rule 13; F1 spec §1). Needs `LEVYRAIL_CONNECTOR_SECRET_KEY` set on the API and the worker.                                                                                                                  | C1                                                          | Specified; must be proven end to end on production with a Stripe test key (`rk_test_` is accepted, F1 spec §5b).                                                                                                    |
+| C1-3 | Connecting the demo shop's Stripe account: `POST /v1/connectors/accounts` is implemented (session only).                                                                                                                                                                                                                                   | C1 (route), C2 (screen)                                     | **No dashboard screen for it in `apps/web` today.** Without it, connect once by a session request off camera.                                                                                                       |
+| C1-4 | Policy `stripe.refund → REQUIRE_APPROVAL` publishes and decides as shown. An amount threshold ("over X € needs a person") is **not** in the debut (F1 spec §2a); the video must not claim one.                                                                                                                                             | C1                                                          | Rule by action type exists in the policy language.                                                                                                                                                                  |
+| C1-5 | Kill switch (org) refuses propose with `403 kill_switch_active` and revokes issued tokens.                                                                                                                                                                                                                                                 | C1                                                          | Route implemented (api-spec §4.6).                                                                                                                                                                                  |
+| C2-1 | Telegram approval: bot deployed with webhook secret, linking flow (dashboard code → `/start <code>` → confirm in dashboard), message with buttons for `stripe.refund`, the org's chat delivery is on (needed for a button press to decide), a press decides the same snapshot, the message edits itself after the decision (F2 spec §2–4). | C2 (deploy, link screen), C1 (worker sender, decision path) | Debut feature 2 (BETA_SCOPE §2). Code exists on `main` (`apps/api/src/routes/telegram-webhook.ts`, `apps/worker/src/chat-send.ts`, `apps/web/src/ChatAccounts.tsx`); not on production. F2 spec still says "draft". |
+| C2-2 | Receipt page shows `approval.channel = telegram`, the `connector_read` check and its evidence fields (refund id, status, amount, currency) in readable form.                                                                                                                                                                               | C2                                                          | To confirm: `apps/web/src/evidence.ts` has no connector rendering today.                                                                                                                                            |
+| C2-3 | Dashboard Usage and switch screen turns the org switch on and off.                                                                                                                                                                                                                                                                         | C2                                                          | Screen exists (`UsageAndSwitch.tsx`); confirm on production.                                                                                                                                                        |
+| C3-1 | The SDK (Python or TypeScript) used in the terminal can send a `stripe.refund` payload and a result with `external_action_id`.                                                                                                                                                                                                             | C3                                                          | `packages/sdk-ts/examples/stripe-refund.ts` already exists on `main`; left to confirm: the Python side, and running it against production.                                                                          |
+| F-1  | Founder: Stripe test-mode account for the demo shop, one 500.00 EUR test payment, a restricted key for the agent that can create refunds, a separate restricted key for Levyrail that can only list refunds.                                                                                                                               | Founder                                                     | —                                                                                                                                                                                                                   |
 
 **Fallback demo (WordPress post)**
 
@@ -108,7 +111,7 @@ Common format for all ten:
 
 - 1080×1920, captions burned in (large, high contrast, inside the safe area: nothing in the top 250 px or bottom 400 px).
 - Footage: screen recordings of the dashboard, receipt and terminal, plus plain text cards on the brand background. No stock footage, no faces.
-- End card (last 3–4 s): **Get early access** · levyrail.com/early-access.
+- End card (last 5–8 s): **Get early access** · levyrail.com/early-access.
 - Record each from production after launch; if a beat needs a debut feature that is not live yet, replace that beat with a text card or move the short later in the calendar.
 
 **Posting notes (all ten):**
@@ -123,11 +126,11 @@ Common format for all ten:
 ### S1. "Done" is not proof
 
 - **Length:** 40 s · **Source page:** /verify-ai-agent-actions
-- **Hook (0–3 s):** "Your agent says 'published'. Did it?"
+- **Hook (0–3 s):** 'Your agent says "published". Did it?'
 
 | Time    | Beat                                                        | On-screen text                                             |
 | ------- | ----------------------------------------------------------- | ---------------------------------------------------------- |
-| 0–3 s   | Terminal: agent prints `status: success`.                   | **Your agent says "published". Did it?**                   |
+| 0–3 s   | Terminal: agent prints `status: published`.                 | **Your agent says "published". Did it?**                   |
 | 3–12 s  | Text card.                                                  | **A success reply only means a request was sent.**         |
 | 12–26 s | Receipt: verification VERIFIED, the check and its evidence. | **Levyrail reads the result back from the source itself.** |
 | 26–34 s | Receipt legend or text card with the three labels.          | **VERIFIED · SELF-REPORTED · UNKNOWN. Said plainly.**      |
@@ -136,17 +139,18 @@ Common format for all ten:
 ### S2. Approve the exact version
 
 - **Length:** 45 s · **Source page:** /approve-ai-agent-actions (glossary: invalidated approval)
-- **Hook (0–3 s):** "You approved the post. Then the agent changed it."
+- **Hook (0–3 s):** "You approved it. Then the agent changed it."
 
-| Time    | Beat                                                                                                            | On-screen text                                              |
-| ------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| 0–3 s   | Text card over a blurred dashboard.                                                                             | **You approved it. Then the agent changed it.**             |
-| 3–12 s  | Text card.                                                                                                      | **A yes in a chat is not tied to what actually runs.**      |
-| 12–28 s | Dashboard: an approved action; the agent proposes a changed version; the old approval shows as no longer valid. | **Change the content or target, and the approval is gone.** |
-| 28–38 s | Dashboard: the new version waiting for a person.                                                                | **The new version needs a new approval.**                   |
-| 38–45 s | End card.                                                                                                       | **Get early access**                                        |
+| Time    | Beat                                                                                               | On-screen text                                                      |
+| ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 0–3 s   | Text card over a blurred dashboard.                                                                | **You approved it. Then the agent changed it.**                     |
+| 3–12 s  | Text card.                                                                                         | **A yes in a chat is not tied to what actually runs.**              |
+| 12–20 s | Dashboard, Actions list: the first action, approved, with its exact content open.                  | **The approval covers this exact version only.**                    |
+| 20–28 s | Same list: a second, separate action from the same agent with the changed content, status PENDING. | **A changed version is a new proposal. It needs a new approval.**   |
+| 28–38 s | Open the second action: its own content, no approval yet; a person decides on it.                  | **Nothing runs until a person approves the version that will run.** |
+| 38–45 s | End card.                                                                                          | **Get early access**                                                |
 
-Dependency: the invalidated state must be visible in the dashboard on production (C2). If not, use text cards for 12–28 s.
+Film two real, separate actions: in delegated mode the payload is fixed when the action is proposed, so a changed version is a new action, and the first one is not shown as invalidated. Dependency: the Actions list and action detail on production (C2). If they are not live, use text cards for 12–38 s; never mock a screen.
 
 ### S3. One switch
 
@@ -194,21 +198,21 @@ Dependency: if the automatic switch (debut feature 4) is live, add "Levyrail can
 - **Length:** 50 s · **Source page:** /ai-agents-wordpress
 - **Hook (0–3 s):** "Would you give an agent your client's WordPress login?"
 
-| Time    | Beat                                                                         | On-screen text                                                         |
-| ------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 0–3 s   | Text card over a blurred WordPress post.                                     | **Would you give an agent your client's WordPress login?**             |
-| 3–10 s  | Text card.                                                                   | **Every mistake goes live at once.**                                   |
-| 10–22 s | Dashboard: the post proposed by the agent; the editor approves that version. | **An editor approves the exact post.**                                 |
-| 22–30 s | Terminal: the agent publishes with its own access and reports.               | **The agent publishes, not Levyrail.**                                 |
-| 30–44 s | Receipt: VERIFIED with the evidence of the read-back.                        | **Levyrail reads it back from the site. VERIFIED only if it matches.** |
-| 44–50 s | End card.                                                                    | **Get early access**                                                   |
+| Time    | Beat                                                                       | On-screen text                                                         |
+| ------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 0–3 s   | Text card over a blurred WordPress post.                                   | **Would you give an agent your client's WordPress login?**             |
+| 3–10 s  | Text card.                                                                 | **Every mistake goes live at once.**                                   |
+| 10–22 s | Dashboard: the post proposed by the agent; a person approves that version. | **A person approves the exact post.**                                  |
+| 22–30 s | Terminal: the agent publishes with its own access and reports.             | **The agent publishes, not Levyrail.**                                 |
+| 30–44 s | Receipt: VERIFIED with the evidence of the read-back.                      | **Levyrail reads it back from the site. VERIFIED only if it matches.** |
+| 44–50 s | End card.                                                                  | **Get early access**                                                   |
 
 Dependency: same as fallback item FB-2.
 
 ### S7. One receipt, four questions
 
 - **Length:** 45 s · **Source pages:** /ai-agent-audit-trail, /docs-receipts
-- **Hook (0–3 s):** "A client asks what your agent did. What do you show them?"
+- **Hook (0–3 s):** "A client asks what your agent did. What do you show?"
 
 | Time    | Beat                                                   | On-screen text                                                                                           |
 | ------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
@@ -221,7 +225,7 @@ Dependency: same as fallback item FB-2.
 ### S8. Pending is not zero
 
 - **Length:** 40 s · **Source pages:** /glossary (Budget, Pending cost), /how-it-works
-- **Hook (0–3 s):** "Your dashboard says the agent cost 0. Does it?"
+- **Hook (0–3 s):** '"Cost: 0". Is it?'
 
 | Time    | Beat                                                                                      | On-screen text                                              |
 | ------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -251,7 +255,7 @@ Dependency: MCP server with `report_result` live on production (C3). Show a term
 
 ### S10. Approval alone stops at the yes
 
-- **Length:** 40 s · **Source pages:** /levyrail-vs-approval-tools (also vs-building-it-yourself)
+- **Length:** 40 s · **Source pages:** /levyrail-vs-approval-tools (also /levyrail-vs-building-it-yourself)
 - **Hook (0–3 s):** "Someone said yes. Then what happened?"
 
 | Time    | Beat                                                | On-screen text                                                                |
