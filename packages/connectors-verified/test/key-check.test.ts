@@ -86,7 +86,7 @@ describe("checkPastedKey", () => {
   });
 
   it.each([
-    ["no read_orders", scopes("read_products")],
+    ["none of the three read handles", scopes("read_customers")],
     ["no list", { status: 200, body: {} }],
     ["a scope that is not an object", { status: 200, body: { access_scopes: ["read_orders"] } }],
     ["a body that is not JSON", { status: 200, body: null }],
