@@ -112,6 +112,10 @@ describe("landing guides, second set", () => {
     }
   });
 
+  it.each(guides)("%s: no doubled punctuation", (slug) => {
+    expect(text(main(read(`${slug}.html`)))).not.toMatch(/\?\./);
+  });
+
   it("the first guides link to the new ones too", () => {
     for (const slug of first)
       for (const g of guides) expect(main(read(`${slug}.html`)), slug).toContain(`href="/${g}"`);
@@ -119,7 +123,13 @@ describe("landing guides, second set", () => {
 
   it("the approval guide says cost is checked before anyone is asked", () => {
     const t = text(main(read("when-should-ai-agent-ask-approval.html")));
-    expect(t).toMatch(/An action over its cap is refused before anyone is asked\./);
+    expect(t).toMatch(
+      /An action that does not fit your budget is refused before anyone is asked\./,
+    );
+    // the description names the same four questions as the page
+    const html = read("when-should-ai-agent-ask-approval.html");
+    expect(meta(html, "name", "description")).toMatch(/and whether it is new\.$/);
+    expect(t).toContain("Is it new?");
     expect(t).toMatch(/the policy allows it, refuses it, or asks a person\./);
   });
 
@@ -133,8 +143,13 @@ describe("landing guides, second set", () => {
   it("the API keys guide matches the kill switch and key rules of the API spec", () => {
     const t = text(main(read("ai-agent-api-keys.html")));
     expect(t).toMatch(/It never holds the right to approve\./);
-    expect(t).toMatch(/Switch off one agent key, or the whole organisation\./);
-    expect(t).toMatch(/Levyrail never turns a switch back off by itself\./);
+    expect(t).toMatch(/Stop one agent key, or the whole organisation\./);
+    expect(t).toMatch(
+      /only a person of your organisation\. Levyrail never lets a stopped agent run again by itself\./,
+    );
+    // a person may also use a human API key (api-spec §4.6): never "dashboard only"
+    expect(t).not.toMatch(/signed in to the dashboard|switch (it )?off again/i);
+    expect(t).toMatch(/Once the action is allowed or approved/);
     expect(t).toMatch(/valid for ten minutes at most\./);
   });
 });

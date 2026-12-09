@@ -6,7 +6,7 @@
     <title>When should an AI agent ask for approval? · Levyrail</title>
     <meta
       name="description"
-      content="A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and how sure the agent is."
+      content="A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and whether it is new."
     />
     <link rel="canonical" href="https://levyrail.com/when-should-ai-agent-ask-approval" />
     <meta property="og:type" content="article" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="When should an AI agent ask for approval? · Levyrail" />
     <meta
       property="og:description"
-      content="A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and how sure the agent is."
+      content="A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and whether it is new."
     />
     <meta property="og:url" content="https://levyrail.com/when-should-ai-agent-ask-approval" />
     <meta property="og:image" content="https://levyrail.com/og.png" />
@@ -33,7 +33,7 @@
             "@id": "https://levyrail.com/when-should-ai-agent-ask-approval",
             "url": "https://levyrail.com/when-should-ai-agent-ask-approval",
             "name": "When should an AI agent ask for approval? · Levyrail",
-            "description": "A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and how sure the agent is.",
+            "description": "A simple test for which AI agent actions need a person first: can it be undone, who sees it, what it costs, and whether it is new.",
             "inLanguage": "en",
             "isPartOf": {
               "@type": "WebSite",
@@ -68,7 +68,7 @@
                 "name": "Does an action allowed by a rule still get checked?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "With Levyrail, yes. The result is read back where Levyrail can, and the receipt says VERIFIED, SELF-REPORTED or UNKNOWN. See verify what your agent did."
+                  "text": "With Levyrail, yes. The result is read back where Levyrail can, and the receipt says how far it could check: VERIFIED, OBSERVED or SELF-REPORTED, or UNKNOWN when the outcome is unclear. See verify what your agent did."
                 }
               }
             ]
@@ -103,19 +103,19 @@
         <h2 id="four-questions">Four questions</h2>
         <ol>
           <li>
-            <strong>Can it be undone?.</strong> A draft can be deleted. A sent email, a refund or a
+            <strong>Can it be undone?</strong> A draft can be deleted. A sent email, a refund or a
             payment cannot. The harder an action is to undo, the more it needs a person first.
           </li>
           <li>
-            <strong>Who will see it?.</strong> A note in your own system is private. A post on a
+            <strong>Who will see it?</strong> A note in your own system is private. A post on a
             client's site or a reply to a customer is public. Public actions need more care.
           </li>
           <li>
-            <strong>What does it cost?.</strong> Set a cap. Below it, a rule can allow the action.
+            <strong>What does it cost?</strong> Set a cap. Below it, a rule can allow the action.
             Above it, a person decides, or the action is refused.
           </li>
           <li>
-            <strong>Is it new?.</strong> The first time an agent does something, a person should
+            <strong>Is it new?</strong> The first time an agent does something, a person should
             look. Once the pattern is known, a rule can take over.
           </li>
         </ol>
@@ -141,8 +141,8 @@
             or asks a person.
           </li>
           <li>
-            <strong>Cost is checked first.</strong> An action over its cap is refused before anyone
-            is asked.
+            <strong>Budget before people.</strong> An action that does not fit your budget is
+            refused before anyone is asked.
           </li>
           <li>
             <strong>The person approves the exact version.</strong> A change needs a new approval.
@@ -164,9 +164,9 @@
         </p>
         <h3>Does an action allowed by a rule still get checked?</h3>
         <p>
-          With Levyrail, yes. The result is read back where Levyrail can, and the receipt says
-          VERIFIED, SELF-REPORTED or UNKNOWN. See
-          <a href="/verify-ai-agent-actions">verify what your agent did</a>.
+          With Levyrail, yes. The result is read back where Levyrail can, and the receipt says how
+          far it could check: VERIFIED, OBSERVED or SELF-REPORTED, or UNKNOWN when the outcome is
+          unclear. See <a href="/verify-ai-agent-actions">verify what your agent did</a>.
         </p>
         <h2 id="more">Read more</h2>
         <ul>
@@ -182,7 +182,7 @@
             >
           </li>
           <li>
-            <a href="/ai-agent-audit-trail">How to keep an audit trail of what AI agents do</a>
+            <a href="/ai-agent-audit-trail">How to keep an audit trail of AI agent actions</a>
           </li>
           <li><a href="/ai-agent-api-keys">How to give an AI agent API keys safely</a></li>
           <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
