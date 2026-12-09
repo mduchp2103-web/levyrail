@@ -237,4 +237,50 @@ describePg("the client routes over dbClientsStore (ADR-005 §12, real Postgres)"
     );
     expect(bud).toEqual({ n: "1", limit: BUDGET.toString() });
   });
+
+  it("after a switch the report is the new client's, and the old client's is out of reach", async () => {
+    const a = await signUp("rp");
+    const added = await send("POST", "/v1/clients", a.s, { name: "Rp Two" }, randomUUID());
+    const two = ((await added.json()) as { id: string }).id;
+    const month = new Date().toISOString().slice(0, 7);
+    const budgetOf = async (org: string) =>
+      (await admin<{ id: string }>(sql`select id from budgets where org_id = ${org}::uuid`))[0]?.id;
+    const reportBudget = async (s: Signed) => {
+      const r = await send("GET", `/v1/report?month=${month}`, s);
+      expect(r.status).toBe(200);
+      return ((await r.json()) as { budget: { budget_id: string } | null }).budget?.budget_id;
+    };
+    expect(await reportBudget(a.s)).toBe(await budgetOf(a.c1));
+    const r = await send("POST", "/v1/session/client", a.s, { client_id: two });
+    expect(r.status).toBe(200);
+    const next = handedOut(r);
+    const [first, second] = [await budgetOf(a.c1), await budgetOf(two)];
+    expect(first).not.toBe(second);
+    expect(await reportBudget(next)).toBe(second);
+    expect((await send("GET", `/v1/report?month=${month}`, a.s)).status).toBe(401);
+  });
+
+  it("an add key used before a switch is a replay after it: 200, the same body, no new client", async () => {
+    const a = await signUp("rs");
+    const key = randomUUID();
+    const first = await send("POST", "/v1/clients", a.s, { name: "Rs Two" }, key);
+    expect(first.status).toBe(201);
+    const body = (await first.json()) as { id: string; name: string };
+    const swapped = await send("POST", "/v1/session/client", a.s, { client_id: body.id });
+    expect(swapped.status).toBe(200);
+    const next = handedOut(swapped);
+    const count = async () =>
+      Number(
+        (
+          await admin<{ n: string }>(
+            sql`select count(*)::text as n from organizations where parent_org_id = ${a.account}::uuid`,
+          )
+        )[0]?.n,
+      );
+    const before = await count();
+    const again = await send("POST", "/v1/clients", next, { name: "Rs Two" }, key);
+    expect(again.status).toBe(200);
+    expect((await again.json()) as unknown).toEqual(body);
+    expect(await count()).toBe(before);
+  });
 });
