@@ -88,6 +88,22 @@ describe("parseSlackConnectPress", () => {
   });
   it("is not read as an approval press, and an approval press is not read as Connect", () => {
     expect(parseSlackInteraction(body(press()))).toBeNull();
+    const approve = {
+      type: "block_actions",
+      ...WHO,
+      view: { type: "home" },
+      trigger_id: TRIGGER,
+      actions: [{ action_id: "lr_approve", value: "0b6f3a52-6c8e-4d1a-9b2f-7e4c1d0a9f31" }],
+    };
+    expect(parseSlackInteraction(body(approve))?.decision).toBe("approve");
+    expect(parseSlackConnectPress(body(approve))).toBeNull();
+    expect(parseSlackInteraction(body(submit("ABCDEFGHJK")))).toBeNull();
+  });
+  it("Slack's trigger id is opaque: any short token without space is taken", () => {
+    for (const t of ["abc", "1.2.x-Y_z", "t".repeat(200)])
+      expect(parseSlackConnectPress(body(press({ trigger_id: t })))?.triggerId).toBe(t);
+    for (const t of ["", "a b", "t".repeat(201), 42])
+      expect(parseSlackConnectPress(body(press({ trigger_id: t })))).toBeNull();
   });
 });
 
@@ -103,17 +119,49 @@ describe("parseSlackLinkSubmission", () => {
     const s = parseSlackLinkSubmission(body(submit("T9Z9Z9Z9Z U9Z9Z9Z9Z")));
     expect(s?.teamId).toBe("T0A1B2C3D");
     expect(s?.userId).toBe("U0123ABCD");
+    const other = submit("T0A1B2C3D U0123ABCD", {
+      team: { id: "T7Y7Y7Y7Y" },
+      user: { id: "U7Y7Y7Y7Y", team_id: "T7Y7Y7Y7Y" },
+    });
+    const o = parseSlackLinkSubmission(body(other));
+    expect(o?.teamId).toBe("T7Y7Y7Y7Y");
+    expect(o?.userId).toBe("U7Y7Y7Y7Y");
   });
-  it("empty, too long or not a string: nothing", () => {
+  it("our modal with an empty, too long or odd value: the route answers invalid (typed null)", () => {
     for (const v of ["", "   ", "x".repeat(SLACK_CODE_MAX + 1), 12, null, undefined])
-      expect(parseSlackLinkSubmission(body(submit(v)))).toBeNull();
+      expect(parseSlackLinkSubmission(body(submit(v)))).toEqual({
+        teamId: "T0A1B2C3D",
+        userId: "U0123ABCD",
+        typed: null,
+      });
+    const noState = submit("x", { view: { callback_id: SLACK_LINK_IDS.modal } });
+    expect(parseSlackLinkSubmission(body(noState))?.typed).toBeNull();
+    const wrongBlock = submit("x", {
+      view: {
+        callback_id: SLACK_LINK_IDS.modal,
+        state: { values: { other: { [SLACK_LINK_IDS.codeInput]: { value: "ABCDEFGHJK" } } } },
+      },
+    });
+    expect(parseSlackLinkSubmission(body(wrongBlock))?.typed).toBeNull();
+    const wrongAction = submit("x", {
+      view: {
+        callback_id: SLACK_LINK_IDS.modal,
+        state: { values: { [SLACK_LINK_IDS.codeBlock]: { other: { value: "ABCDEFGHJK" } } } },
+      },
+    });
+    expect(parseSlackLinkSubmission(body(wrongAction))?.typed).toBeNull();
     expect(parseSlackLinkSubmission(body(submit("x".repeat(SLACK_CODE_MAX))))?.typed).toHaveLength(
       SLACK_CODE_MAX,
     );
   });
   it("another modal, another type, another workspace or a bad body: nothing", () => {
-    const other = submit("ABCDEFGHJK", { view: { callback_id: "someone_else", state: {} } });
+    const good = submit("ABCDEFGHJK") as { view: Record<string, unknown> };
+    const other = { ...good, view: { ...good.view, callback_id: "someone_else" } };
+    expect(parseSlackLinkSubmission(body(good))?.typed).toBe("ABCDEFGHJK");
     expect(parseSlackLinkSubmission(body(other))).toBeNull();
+    expect(parseSlackLinkSubmission(body(press()))).toBeNull();
+    const twice = `${body(submit("ABCDEFGHJK"))}&${body(submit("ABCDEFGHJK"))}`;
+    expect(parseSlackLinkSubmission(twice)).toBeNull();
     expect(
       parseSlackLinkSubmission(body(submit("ABCDEFGHJK", { type: "block_actions" }))),
     ).toBeNull();
@@ -121,6 +169,30 @@ describe("parseSlackLinkSubmission", () => {
     expect(parseSlackLinkSubmission(body(guest))).toBeNull();
     for (const raw of ["", "payload=%7B", `${body(submit("ABCDEFGHJK"))}&extra=1`])
       expect(parseSlackLinkSubmission(raw)).toBeNull();
+  });
+});
+
+describe("one identity rule for every Slack parser (hard rule 2)", () => {
+  const BAD: Record<string, unknown>[] = [
+    { user: { id: "U0123ABCD" } },
+    { user: { id: "U0123ABCD", team_id: "T9Z9Z9Z9Z" } },
+    { user: { id: "B0123ABCD", team_id: "T0A1B2C3D" } },
+    { user: { id: "U0123ABCD", team_id: 12 } },
+    { team: null, enterprise: { id: "E0A1B2C3D" } },
+    { team: { id: "t0a1b2c3d" } },
+  ];
+  const approve = (over: Record<string, unknown>) => ({
+    type: "block_actions",
+    ...WHO,
+    actions: [{ action_id: "lr_approve", value: "0b6f3a52-6c8e-4d1a-9b2f-7e4c1d0a9f31" }],
+    ...over,
+  });
+  it("each bad identity is refused by the press, the Connect and the submission parsers", () => {
+    for (const over of BAD) {
+      expect(parseSlackInteraction(body(approve(over)))).toBeNull();
+      expect(parseSlackConnectPress(body(press(over)))).toBeNull();
+      expect(parseSlackLinkSubmission(body(submit("ABCDEFGHJK", over)))).toBeNull();
+    }
   });
 });
 
