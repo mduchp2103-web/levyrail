@@ -15,6 +15,7 @@ import {
 import {
   gmailSendMessageAdapter,
   notionUpdatePageAdapter,
+  webflowPublishItemAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
@@ -45,6 +46,7 @@ const DEFAULT_REGISTRY = createRegistry([
   stripeRefundAdapter,
   shopifyRefundAdapter,
   notionUpdatePageAdapter,
+  webflowPublishItemAdapter,
   slackPostMessageAdapter,
   gmailSendMessageAdapter,
   // api-spec §4.14, ADR-009: the proposal takes the wallet hold in the database (`wallet_hold()`).
