@@ -28,6 +28,7 @@ import { createLevyrailApi, type LevyrailApi } from "./levyrail-api.js";
 import { ReceiptPage } from "./Receipt.js";
 import { REPORT_PATH, Report } from "./Report.js";
 import { createReportApi, type ReportApi } from "./report.js";
+import { type BrandingApi, createBrandingApi } from "./branding.js";
 import { WALLETS_PATH, WalletLimits } from "./WalletLimits.js";
 import { createWalletsApi, type WalletsApi } from "./wallets.js";
 import { createPlannedApi, type PlannedApi } from "./planned.js";
@@ -124,6 +125,7 @@ export function App({ client, humanCheck }: AppProps) {
       ...createNotificationsApi(api),
       ...createChatApi(api),
       ...createReportApi(api),
+      ...createBrandingApi(api),
       ...createWalletsApi(api),
       ...createAnomalyApi(api),
     }),
@@ -363,6 +365,7 @@ function route(
     NotificationsApi &
     ChatApi &
     ReportApi &
+    BrandingApi &
     WalletsApi &
     AnomalyApi,
   session: SignedIn,
@@ -383,7 +386,7 @@ function route(
   if (path === "/policy") return <PolicyScreen api={api} publish={api} />;
   if (path === PREVIEW_PATH) return <PolicyPreview api={api} />;
   if (path === EMAIL_CHECK_PATH) return <EmailCheck api={api} />;
-  if (path === REPORT_PATH) return <Report api={api} />;
+  if (path === REPORT_PATH) return <Report api={api} branding={api} />;
   if (path === WALLETS_PATH) return <WalletLimits api={api} />;
   if (path === NOTIFICATIONS_PATH)
     return (
