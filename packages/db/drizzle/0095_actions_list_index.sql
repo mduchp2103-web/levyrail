@@ -1,0 +1,1 @@
+CREATE INDEX "actions_org_created_idx" ON "actions" USING btree ("org_id","created_at","id");

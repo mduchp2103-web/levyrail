@@ -2181,6 +2181,9 @@ export const actions = pgTable(
       .on(t.siteId, t.postId)
       .where(sql`${t.closedAt} IS NULL`),
     index("actions_workflow_idx").on(t.workflowId),
+    // The list of `GET /v1/actions` (api-spec §4.8): an org's actions, newest first, ties by id;
+    // ascending, read backwards, so that it matches `ORDER BY created_at DESC, id DESC` exactly.
+    index("actions_org_created_idx").on(t.orgId, t.createdAt, t.id),
   ],
 );
 
