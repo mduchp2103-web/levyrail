@@ -11,6 +11,7 @@ export * from "./anomaly.js";
 export * from "./connectors.js";
 export * from "./report.js";
 export * from "./branding.js";
+export * from "./clients.js";
 export * from "./policy-preview.js";
 export * from "./vat.js";
 export * from "./x402.js";

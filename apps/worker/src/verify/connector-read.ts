@@ -4,6 +4,9 @@
 // and its live account row and goes only to the provider's fixed host, or for Shopify to the
 // host of that row: never to a host a payload names. Nothing of the answer is kept but ids,
 // statuses, amounts and times.
+//
+// Search Console alone makes one request more (ADR-011b §2.2): the stored refresh token is
+// exchanged first, by one form `POST` to Google's token endpoint, a constant of this file.
 import { createHash } from "node:crypto";
 import {
   type ConnectorPort,
@@ -11,6 +14,8 @@ import {
   type ConnectorReadError,
   type ConnectorReadRequest,
   type NotionPropertyValue,
+  canonicalFeedpath,
+  canonicalSearchConsoleSite,
   microsToMinor,
 } from "@levyrail/connectors-verified";
 import {
@@ -20,11 +25,13 @@ import {
   connectorSecretFor,
   executionReports,
   executionTokens,
+  markConnectorNeedsReconnect,
   openConnectorSecret,
   withOrg,
 } from "@levyrail/db";
 import { and, desc, eq, isNotNull } from "drizzle-orm";
-import { type BoundedGetOptions, boundedGet } from "@levyrail/bounded-http";
+import { type BoundedGetOptions, boundedGet, boundedPostForm } from "@levyrail/bounded-http";
+import type { GoogleConnectClient } from "./google-client.js";
 
 export const CONNECTOR_READ_MAX_BYTES = 1024 * 1024;
 const FIXED_HOST = {
@@ -32,7 +39,13 @@ const FIXED_HOST = {
   notion: "api.notion.com",
   slack: "slack.com",
   webflow: "api.webflow.com",
+  search_console: "searchconsole.googleapis.com",
 };
+/** Where a refresh token is exchanged (ADR-011b §2.2): no request, plan or answer changes it. */
+const GOOGLE_TOKEN_HOST = "oauth2.googleapis.com";
+const GOOGLE_TOKEN_PATH = "/token";
+/** An access token as a header may carry it. */
+const ACCESS_TOKEN = /^[!-~]{1,4096}$/;
 /** A Webflow object id (F1b §2): 24 lower-case hex characters, never a path. */
 const WEBFLOW_ID = /^[0-9a-f]{24}$/;
 const SHOPIFY_API = "2025-01";
@@ -45,6 +58,10 @@ export interface ConnectorReadDeps {
   readonly read: Omit<BoundedGetOptions, "allowedHosts" | "maxRedirects" | "maxBytes" | "headers">;
   /** Development and tests only: the TCP port of a local fake provider. */
   readonly devPort?: number;
+  /** Google's connect app (ADR-011b §2.2). Absent: a Search Console read ends `no_credential`. */
+  readonly google?: GoogleConnectClient | null;
+  /** One outcome code per line, never a value (ADR-011b §2.3). Default: the worker's log. */
+  readonly log?: (code: string) => void;
 }
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
@@ -102,6 +119,20 @@ async function read(
   req: ConnectorReadRequest,
 ): Promise<ConnectorRead<unknown>> {
   const provider: ConnectorProvider = req.provider;
+  // An org has one account per Search Console site. The plan's site must be the canonical form
+  // already (ADR-011b §2.1a): another spelling is refused here, before anything is looked up.
+  let site: string | null = null;
+  if (req.provider === "search_console") {
+    site = canonicalSearchConsoleSite(req.params.site.url);
+    if (
+      // A request that is not the type's (a plan from elsewhere) is refused, not narrowed away.
+      (req.operation as string) !== "sitemap" ||
+      site === null ||
+      site !== req.params.site.url ||
+      canonicalFeedpath(req.params.feedpath, site) !== req.params.feedpath
+    )
+      throw new Unavailable("read_failed");
+  }
   const found = await withOrg(deps.db, orgId, async (tx) => {
     const [token] = await tx
       .select({ issuedAt: executionTokens.issuedAt })
@@ -119,7 +150,11 @@ async function read(
       )
       .orderBy(desc(executionReports.reportedAt))
       .limit(1);
-    return { token, reported: report?.id ?? null, secret: await connectorSecretFor(tx, provider) };
+    return {
+      token,
+      reported: report?.id ?? null,
+      secret: await connectorSecretFor(tx, provider, site),
+    };
   });
   // No token: the action is not one of this org that an agent was allowed to run.
   if (found.token === undefined) throw new Unavailable("read_failed");
@@ -139,13 +174,19 @@ async function read(
     if (account.host === null || req.params.shop !== account.host)
       throw new Unavailable("account_mismatch");
     host = account.host;
-  } else host = FIXED_HOST[req.provider];
+  } else {
+    // The account the function chose is the one of the plan's site, or nothing is sent.
+    if (req.provider === "search_console" && account.host !== site)
+      throw new Unavailable("account_mismatch");
+    host = FIXED_HOST[req.provider];
+  }
 
+  const port = deps.devPort === undefined ? "" : `:${String(deps.devPort)}`;
   const get = async (
     path: string,
     headers: Record<string, string>,
   ): Promise<{ status: "ok"; body: Json } | { status: "not_found" }> => {
-    const origin = `https://${host}${deps.devPort === undefined ? "" : `:${String(deps.devPort)}`}`;
+    const origin = `https://${host}${port}`;
     const r = await boundedGet(
       `${origin}${path}`,
       {
@@ -272,6 +313,75 @@ async function read(
         };
       });
       return ok(objects, body.has_more === true);
+    }
+    case "search_console": {
+      const google = deps.google ?? null;
+      if (google === null) throw new Unavailable("no_credential");
+      const log =
+        deps.log ??
+        ((code: string) => {
+          console.log(`worker connector read: ${code}`);
+        });
+      // The one POST (ADR-011b §2.2, §2.3): never retried within a read.
+      const answer = await boundedPostForm(
+        `https://${GOOGLE_TOKEN_HOST}${port}${GOOGLE_TOKEN_PATH}`,
+        {
+          ...deps.read,
+          allowedHosts: new Set([GOOGLE_TOKEN_HOST]),
+          maxBytes: CONNECTOR_READ_MAX_BYTES,
+        },
+        new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: secret,
+          client_id: google.clientId,
+          client_secret: google.clientSecret,
+        }),
+      );
+      if (answer.kind === "error") throw new Unavailable("provider_unavailable");
+      let grant: Json;
+      try {
+        grant = JSON.parse(answer.body.toString("utf8")) as Json;
+      } catch {
+        throw new Unavailable("provider_unavailable");
+      }
+      if (!isObj(grant)) throw new Unavailable("provider_unavailable");
+      if (answer.status === 400 && grant.error === "invalid_grant") {
+        // Google refused the stored grant: only a person can connect again (§2.5).
+        await markConnectorNeedsReconnect(deps.db, orgId, account.accountId, "invalid_grant");
+        log("google_invalid_grant");
+        throw new Unavailable("no_credential");
+      }
+      const access = str(grant.access_token);
+      if (answer.status !== 200 || access === null || !ACCESS_TOKEN.test(access))
+        throw new Unavailable("provider_unavailable");
+      // §2.4: a rotated refresh token is not stored; the event is said, never the value.
+      if (grant.refresh_token !== undefined) log("google_refresh_rotated");
+      const enc = encodeURIComponent;
+      const r = await get(
+        `/webmasters/v3/sites/${enc(req.params.site.url)}/sitemaps/${enc(req.params.feedpath)}`,
+        { authorization: `Bearer ${access}` },
+      );
+      if (r.status === "not_found") return ok([], false);
+      const body = bodyOf(r);
+      const path = str(body.path);
+      // Absent reads as not pending; the judge still needs a download after the submission.
+      const pending = body.isPending === undefined ? false : body.isPending;
+      if (path === null || typeof pending !== "boolean") throw new Unavailable("read_failed");
+      // Google's int64 counts as text; anything else is left for the judge to call malformed.
+      const count = (v: Json | undefined): string => str(v) ?? idOf(v) ?? "";
+      return ok(
+        [
+          {
+            path,
+            last_submitted: str(body.lastSubmitted),
+            last_downloaded: str(body.lastDownloaded),
+            is_pending: pending,
+            errors: count(body.errors),
+            warnings: count(body.warnings),
+          },
+        ],
+        false,
+      );
     }
     case "webflow": {
       const collection = req.params.collection.id;

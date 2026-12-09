@@ -146,6 +146,10 @@ describe("the routes of the app, every dependency wired", () => {
         "setNotificationSettings",
         "createEmailCheck",
         "confirmEmailCheck",
+        // ADR-005 §12: the client switch
+        "listClients",
+        "createClient",
+        "switchSessionClient",
         // F2 §6: the Slack installation
         "startSlackInstall",
         "completeSlackInstall",

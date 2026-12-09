@@ -3,6 +3,7 @@ import { ApiProblem } from "./api.js";
 import { refocus } from "./focus.js";
 import type { PolicyApi } from "./policy.js";
 import { Link } from "./router.js";
+import { EmptyState } from "./EmptyState.js";
 import type {
   PolicyPreview as Preview,
   PolicyPreviewApi,
@@ -253,9 +254,11 @@ function Answer({
 }) {
   if (preview.data.length === 0) {
     return (
-      <p role="status" ref={focusRef} tabIndex={-1}>
-        No actions in the last {period} days, so there is nothing to compare.
-      </p>
+      <EmptyState>
+        <p role="status" ref={focusRef} tabIndex={-1}>
+          No actions in the last {period} days, so there is nothing to compare.
+        </p>
+      </EmptyState>
     );
   }
   return (

@@ -20,6 +20,7 @@ import {
 } from "./planned-account.js";
 import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
+import { EmptyState } from "./EmptyState.js";
 
 type Api = Pick<AccountApi, "getUsage" | "getKillSwitch" | "setKillSwitch" | "listApiKeys">;
 type Loaded<T> =
@@ -232,7 +233,11 @@ export function UsageAndSwitch({ api, alerts }: { api: Api; alerts?: AnomalyApi 
                 Could not list the keys, so no key can be switched from here.
               </LoadFailed>
             )}
-            {keys.kind === "ready" && chosen === undefined && <p>No key to switch.</p>}
+            {keys.kind === "ready" && chosen === undefined && (
+              <EmptyState>
+                <p>No key to switch.</p>
+              </EmptyState>
+            )}
             {chosen !== undefined && (
               <form
                 onSubmit={(e) =>

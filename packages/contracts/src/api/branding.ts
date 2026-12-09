@@ -13,8 +13,10 @@ import { OutRfc3339, freeText } from "./common.js";
 const noTab = (s: string): boolean => !s.includes("\t");
 const noLineBreak = (s: string): boolean => !/[\n\r\t]/.test(s);
 
-/** 1–80 readable characters on one line, after NFC (spec §1.5). */
-const DisplayName = freeText(80).refine(noLineBreak, { message: "one line: no line break or tab" });
+/** 1–80 readable characters on one line, after NFC (spec §1.5). Also a client's name (ADR-005 §12). */
+export const DisplayName = freeText(80).refine(noLineBreak, {
+  message: "one line: no line break or tab",
+});
 /** At most 300 readable characters; a line feed is allowed, a tab is not. */
 const FooterText = freeText(300).refine(noTab, { message: "no tab" });
 
