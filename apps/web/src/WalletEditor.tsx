@@ -353,6 +353,10 @@ export function WalletEditor({
             </label>
           </p>
         )}
+        <p>
+          Saving replaces all of this wallet&apos;s limits. Another person&apos;s save made at the
+          same time can be replaced by yours (#958).
+        </p>
         {error !== null && <p role="alert">{error}</p>}
         <button type="submit">Save these limits</button>
       </fieldset>
