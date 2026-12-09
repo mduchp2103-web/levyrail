@@ -11,6 +11,7 @@ import {
   actions,
   apiKeys,
   findOwnedAction,
+  openWorkflow,
   prepareProposal,
   proposeGenericAction,
   withOrg,
@@ -242,6 +243,37 @@ describePg("a sandbox key's proposal (ADR-014, real Postgres)", () => {
         expect(await see(other, { agentId: ten[other].agent, sandbox: true }, id)).toBeUndefined();
         expect(await see(other, { userId: ten[other].user }, id)).toBeUndefined();
       }
+    }
+  });
+
+  it("a sandbox key opens no workflow: refused before the replay of a real one, no draft taken", async () => {
+    const T = new Date();
+    for (const k of ["A", "B"] as const) {
+      const open = (sandbox: boolean, idem: string) =>
+        withOrg(app, ten[k].org, (tx) =>
+          openWorkflow(
+            tx,
+            { orgId: ten[k].org, agentId: ten[k].agent, ...(sandbox ? { sandbox: true } : {}) },
+            { idempotencyKey: idem, siteId: ten[k].site },
+            T,
+          ),
+        );
+      const counts = async () =>
+        (
+          await queryRows<{ w: string; d: string }>(
+            pgx.admin,
+            sql`select (select count(*) from workflows)::text as w,
+                       (select count(*) from cms_drafts where assigned_workflow_id is not null)::text as d`,
+          )
+        )[0];
+      const real = await open(false, "wf");
+      expect(real.created).toBe(true);
+      const before = await counts();
+      // The key of the real workflow (a replay for a real key) and a new one: both refused.
+      expect(await code(open(true, "wf"))).toBe("sandbox_type_unsupported");
+      expect(await code(open(true, "wf-new"))).toBe("sandbox_type_unsupported");
+      expect(await counts()).toEqual(before);
+      expect(await open(false, "wf")).toEqual({ ...real, created: false });
     }
   });
 
