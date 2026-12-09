@@ -309,8 +309,10 @@ Status: **proposed, for C1's agreement** (hard rule 8). The founder decided D-c1
 
 1. **What a Shopify key may hold.** §5b point 2 requires `read_orders`. From this amendment a
    Shopify token is accepted when `access_scopes.json` lists **at least one** of `read_orders`,
-   `read_products` and `read_content`, and still **no** scope whose handle contains `write_`. A
-   token with none of the three is `422 credential_refused`, as today. §4's sentence "a Shopify
+   `read_products` and `read_content` and **no other handle** (F1c §5: "any subset … refused
+   otherwise"); a handle containing `write_` stays `can_write`. A token with none of the three, or
+   with any other handle (`read_customers`, `read_all_orders`, …), is `422 credential_refused`.
+   Accounts already connected keep working: the rule runs at connect only. §4's sentence "a Shopify
    custom-app token with only `read_orders`" reads "with only read scopes among `read_orders`,
    `read_products` and `read_content`".
 2. **What each scope serves.** `read_orders`: `shopify.refund_order` (F1). `read_products`:
@@ -337,7 +339,7 @@ Status: **proposed, for C1's agreement** (hard rule 8). The founder decided D-c1
    the owner of each code PR is named here when C1 agrees (rule 15).
 5. **Tests first.** `checkPastedKey`: each of the three scopes alone is `ok`; none of them is
    `refused`; any `write_` handle is `can_write` whatever else is listed; an unknown read scope
-   alone is `refused`. Port: a content type without its scope is `unknown` / `scope_missing` with
+   alone is `refused`, and so is one of the three plus another read handle (`read_customers`). Port: a content type without its scope is `unknown` / `scope_missing` with
    no request to the content endpoint; two tenants, each sees only its own account's scopes; an
    account connected before the migration gives `unknown` / `scope_missing` for
    `shopify.publish_product` while its refund still reads.
