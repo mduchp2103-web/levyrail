@@ -22,7 +22,8 @@ platform", "certified" or "official".
 
 ## The sample workflow
 
-Six calls, in this order, the same as the quickstart. **One file, `templates/sample-workflow.json`,
+Six steps of the agent, in this order, the same as the quickstart; the file also holds the person's
+approval (`POST /v1/approvals/{action_id}/decision`, a human key) as a step of its own, between 2 and 3. **One file, `templates/sample-workflow.json`,
 holds them as data** (method, path, headers, body with `{{name}}` placeholders, what to keep from
 the reply). The READMEs are written from it and a test fails if one of them names a path, header or
 field the file does not have.
@@ -51,7 +52,8 @@ field the file does not have.
 
 ## The n8n node
 
-Operations: propose action, get action, list actions, get budget, get receipt, issue execution
+Operations: propose action, get action, list actions (the route is `planned`: it answers `404` until
+it ships), get budget, get receipt, issue execution
 token, report result. It does not approve, deny or touch the kill switch. Credentials: base URL
 and agent key, in n8n's credential store. It uses the retry rule above (keyed calls resend with the
 same key, others never), and it treats a 2xx as a value and any other answer as an error that
