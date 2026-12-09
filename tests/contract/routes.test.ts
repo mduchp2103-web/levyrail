@@ -28,6 +28,12 @@ const app = createApp({
   },
   telegram: { webhookSecret: "w".repeat(32) },
   branding: {} as never,
+  connectOAuth: {
+    providers: { notion: { clientId: "n", clientSecret: "n" } },
+    flows: {} as never,
+    fetch: {} as never,
+    appOrigin: "https://app.example.test",
+  },
 });
 
 /** `GET /v1/actions/{id}`: the form of the document, for a route registered as `/v1/actions/:id`. */

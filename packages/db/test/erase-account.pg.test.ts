@@ -62,6 +62,8 @@ const HANDLED = [
   "connector_accounts",
   "connector_secrets",
   "idempotency_keys",
+  "slack_installation_secrets",
+  "slack_installations",
   "wallet_limits",
   "webhook_endpoints",
   // vault
