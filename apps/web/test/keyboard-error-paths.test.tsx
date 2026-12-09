@@ -265,4 +265,15 @@ describe.each(WORKSPACES)("notification settings (workspace %s)", (ws) => {
     await screen.findByText("Not saved (conflict). Nothing was changed.");
     expect(focused()).toBe(elsewhere);
   });
+
+  it("a person who moved on keeps the focus when no answer comes", async () => {
+    const answer = deferred<Settings>();
+    show(() => answer.promise);
+    await submit();
+    const elsewhere = button("Elsewhere");
+    elsewhere.focus();
+    answer.reject(new TypeError("network"));
+    await screen.findByText(/^No clear answer arrived/);
+    expect(focused()).toBe(elsewhere);
+  });
 });

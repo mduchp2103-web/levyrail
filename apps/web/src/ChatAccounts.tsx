@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, isDefiniteRefusal } from "./api.js";
 import type { ChatApi, ChatIdentity, ChatLink } from "./notifications.js";
+import { refocus } from "./focus.js";
 import { Loading, LoadFailed } from "./PageState.js";
 
 type Load = "loading" | "ready" | "failed" | "unavailable";
@@ -78,7 +79,7 @@ export function ChatAccounts({
   }, [toRevoke]);
   // The Link button is disabled while a code is shown: the focus goes to the code.
   useEffect(() => {
-    if (code !== null) codeTitle.current?.focus();
+    if (code !== null) refocus(codeTitle.current);
   }, [code]);
 
   /** One request; the list is reloaded after it, whatever the answer. */
@@ -100,7 +101,7 @@ export function ChatAccounts({
     }
     await reload();
     setBusy(false);
-    title.current?.focus(); // the button that was pressed may be gone
+    refocus(title.current); // the button that was pressed may be gone
   }
 
   async function newCode() {
@@ -212,7 +213,9 @@ export function ChatAccounts({
             type="button"
             onClick={() => {
               setCode(null);
-              void reload().then(() => title.current?.focus());
+              void reload().then(() => {
+                refocus(title.current);
+              });
             }}
           >
             I have sent it

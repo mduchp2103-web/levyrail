@@ -23,7 +23,7 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const noHumanCheck = () => Promise.reject(new Error("not used"));
 
-type Other = "pending" | "network" | "500" | "403";
+type Other = "pending" | "network" | "500" | "403" | "404";
 /** Answers the session; every other request is left pending, fails, or is refused. */
 function client(org: string, other: Other) {
   return createApiClient(
@@ -33,12 +33,14 @@ function client(org: string, other: Other) {
       if (other === "pending") return new Promise<Response>(() => {});
       if (other === "network") return Promise.reject(new TypeError("network"));
       if (other === "500") return Promise.resolve(json(500, { code: "internal" }));
+      if (other === "404") return Promise.resolve(json(404, { code: "not_found" }));
       return Promise.resolve(json(403, { code: "forbidden" }));
     },
     () => "__Host-levyrail_csrf=csrf",
   );
 }
 
+const ACTION = "00000000-0000-4000-8000-000000000a01";
 const PATHS = [
   "/",
   "/keys",
@@ -52,6 +54,8 @@ const PATHS = [
   "/settings/notifications/email",
   "/start",
   "/install",
+  `/actions/${ACTION}`,
+  `/actions/${ACTION}/receipt`,
 ];
 
 function expectOneMainOneH1() {
@@ -63,19 +67,18 @@ function expectOneMainOneH1() {
 }
 
 describe.each(["a", "b"])("one main and one h1 on every route (org %s)", (org) => {
-  it.each(PATHS.flatMap((p) => (["pending", "network", "500", "403"] as const).map((o) => [p, o])))(
-    "%s with its requests %s",
-    async (path, other) => {
-      window.history.replaceState(null, "", path);
-      render(<App client={client(org, other as Other)} humanCheck={noHumanCheck} />);
-      await screen.findAllByRole("main");
-      await waitFor(() => {
-        expect(screen.queryAllByRole("heading", { level: 1 }).length).toBeGreaterThan(0);
-      });
-      await act(() => new Promise((r) => setTimeout(r, 20)));
-      expectOneMainOneH1();
-    },
-  );
+  it.each(
+    PATHS.flatMap((p) => (["pending", "network", "500", "403", "404"] as const).map((o) => [p, o])),
+  )("%s with its requests %s", async (path, other) => {
+    window.history.replaceState(null, "", path);
+    render(<App client={client(org, other as Other)} humanCheck={noHumanCheck} />);
+    await screen.findAllByRole("main");
+    await waitFor(() => {
+      expect(screen.queryAllByRole("heading", { level: 1 }).length).toBeGreaterThan(0);
+    });
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expectOneMainOneH1();
+  });
 });
 
 describe.each(["a", "b"])("skip link after client-side moves (org %s)", (org) => {
