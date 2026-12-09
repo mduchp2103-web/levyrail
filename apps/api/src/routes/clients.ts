@@ -7,13 +7,19 @@
 // allows, and answers one `not_found` for a foreign, a not-allowed and an unknown id alike.
 // The store is a port: its database side is C1's (`packages/db/src/api/clients.ts`, migration 0089).
 import {
-  PROBLEM_BASE,
   PROBLEM_CONTENT_TYPE,
+  jcsSha256,
   normalizeText,
   parseIdempotencyKey,
   problem,
 } from "@levyrail/contracts";
-import { PutReportBrandingRequest, VerifyResponse } from "@levyrail/contracts/api";
+import {
+  ClientList,
+  CreateClientRequest,
+  CreatedClient,
+  SwitchClientRequest,
+  SwitchClientResponse,
+} from "@levyrail/contracts/api";
 import { resolveSession } from "@levyrail/db";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
@@ -78,20 +84,25 @@ export interface ClientsStore {
   /**
    * Provision a client org of the session's account as sign-up does, and append `client_added`,
    * in one transaction (auth pool), counting the account's clients under a lock on the account
-   * org. `idempotencyKey` is scoped to the account org and the route (ADR-005 §12 item 9): the
-   * same key with the same name is `replayed` (the first answer's id and name, nothing written),
-   * with another name `key_mismatch`. The budget comes from the store's own configuration.
+   * org. The idempotency lives in the function: `idempotencyKey` is scoped to the account org and
+   * the route (ADR-005 §12 item 9), so the same key after a switch is a replay. The same key and
+   * `fingerprint` is `replayed` (the first answer's id and name, nothing written), answered before
+   * the limit; another fingerprint is `idempotency_conflict`; a locked account is `locked`, a
+   * replay too. The budget is the server's configuration, never the body.
    */
   add(
     s: SessionCredential & {
       readonly name: string;
       readonly maxClients: number;
+      readonly budgetCurrency: string;
+      readonly budgetLimitMicros: bigint;
       readonly idempotencyKey: string;
+      readonly fingerprint: string;
     },
   ): Promise<
     | { kind: "added"; orgId: string }
     | { kind: "replayed"; orgId: string; name: string }
-    | { kind: "key_mismatch" }
+    | { kind: "idempotency_conflict" }
     | { kind: "limit_reached" }
     | { kind: "invalid_session" }
     | { kind: "locked" }
@@ -101,33 +112,23 @@ export interface ClientsStore {
 const HOUR = 3600;
 const MAX_BODY = 4 * 1024;
 const NO_STORE = { "Cache-Control": "no-store" };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** The currency of a client's budget: the one sign-up gives the sample workspace. */
+const BUDGET_CURRENCY = "USD";
 
-/** `name`: the checks of `display_name` (api-spec §4.12a: 1–80 characters, one line, NFC). */
-const AddClientRequest = z.object({ name: PutReportBrandingRequest.shape.display_name }).strict();
-/** A malformed id is `400` before the store: a uuid is not a secret (ADR-005 §12 item 6). */
-const SwitchClientRequest = z
-  .object({ client_id: z.string().regex(UUID, { message: "a lower-case uuid" }) })
-  .strict();
-
-const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), {
+/** An answer checked against its contract: a mismatch is an error, never a wrong body. */
+function json<T>(
+  schema: z.ZodType<T>,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
+  const out = schema.safeParse(body);
+  if (!out.success) throw new Error("a client answer does not match its contract");
+  return new Response(JSON.stringify(out.data), {
     status,
     headers: { "Content-Type": "application/json", ...NO_STORE, ...headers },
   });
-
-/** `409 client_limit_reached` (ADR-005 §12 item 10); not yet in the shared problem table (C3). */
-const clientLimitReached = () =>
-  new Response(
-    JSON.stringify({
-      type: `${PROBLEM_BASE}client_limit_reached`,
-      title: "The account has its maximum number of clients",
-      status: 409,
-      code: "client_limit_reached",
-      retryable: false,
-    }),
-    { status: 409, headers: { "Content-Type": PROBLEM_CONTENT_TYPE, ...NO_STORE } },
-  );
+}
 
 const credentialOf = (s: ActiveSession): SessionCredential => ({
   sessionId: s.sessionId,
@@ -158,6 +159,11 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
   if (limits === undefined)
     throw new RangeError("the client routes need the rate-limit settings (LEVYRAIL_IP_HASH_KEY)");
   const maxClients = positiveInt("maxClients", deps.maxClients ?? 3);
+  // A client gets the budget sign-up gives its sample workspace (ADR-005 §12 items 9, 10).
+  const verify = deps.auth === undefined || "disabled" in deps.auth ? undefined : deps.auth.verify;
+  if (verify === undefined)
+    throw new RangeError("the client routes need the sign-up budget (LEVYRAIL_FREE_BUDGET_MICROS)");
+  const budgetLimitMicros = verify.freeBudgetMicros;
   const clock = limits.clock ?? (() => new Date());
   const hops = positiveInt("trustedProxyHops", limits.trustedProxyHops ?? 0, 0);
   const socketAddress = limits.socketAddress ?? nodeSocketAddress;
@@ -191,7 +197,7 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
     const list = await store.list(credentialOf(state));
     if (list === "invalid_session") return unauthorized({ kind: "invalid" });
     if (list === "locked") return accountLocked();
-    return json(200, {
+    return json(ClientList, 200, {
       clients: list.map((k) => ({ id: k.orgId, name: k.name, current: k.current })),
     });
   });
@@ -201,7 +207,7 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
     if (state instanceof Response) return state;
     const limited = await credentialLimit(deps, `session:${state.sessionId}`);
     if (limited !== null) return limited;
-    const body = await readBody(c, AddClientRequest);
+    const body = await readBody(c, CreateClientRequest);
     if (body instanceof Response) return body;
     const idem = parseIdempotencyKey(c.req.header("Idempotency-Key"));
     if (!idem.ok)
@@ -216,18 +222,23 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
       ...credentialOf(state),
       name,
       maxClients,
+      budgetCurrency: BUDGET_CURRENCY,
+      budgetLimitMicros,
+      // No idempotency row here: the database function keeps it, in the add's own transaction.
       idempotencyKey: idem.key,
+      // The canonical body, as the other idempotent routes: the same key, another name → 409.
+      fingerprint: jcsSha256({ name }),
     });
     switch (r.kind) {
       case "added":
-        return json(201, { id: r.orgId, name }, bucket.headers);
+        return json(CreatedClient, 201, { id: r.orgId, name }, bucket.headers);
       // A retry of the same add, also after a switch: the first answer, nothing written (§1.6).
       case "replayed":
-        return json(200, { id: r.orgId, name: r.name }, bucket.headers);
-      case "key_mismatch":
+        return json(CreatedClient, 200, { id: r.orgId, name: r.name }, bucket.headers);
+      case "idempotency_conflict":
         return problemResponse(c, "idempotency_key_mismatch", {}, NO_STORE);
       case "limit_reached":
-        return clientLimitReached();
+        return problemResponse(c, "client_limit_reached", {}, NO_STORE);
       case "invalid_session":
         return unauthorized({ kind: "invalid" });
       case "locked":
@@ -290,12 +301,13 @@ export function registerClientRoutes(app: Hono<Env>, deps: ApiDeps, store: Clien
       headers.set("Content-Type", PROBLEM_CONTENT_TYPE);
       return new Response(JSON.stringify(p), { status: p.status, headers });
     }
-    // As at sign-in (ADR-005 §12 item 3): the new session's user and org, its CSRF token and the
-    // **old** session's expiry (item 4).
-    const out = VerifyResponse.safeParse({
+    // The body of `GET /v1/session` for the new session plus its CSRF token (ADR-005 §12 item 3),
+    // with the **old** session's expiry (item 4). A locked org never gets here (`locked` above).
+    const out = SwitchClientResponse.safeParse({
       ...view,
-      csrf_token: csrfToken(session.sessionSecret, r.sessionId),
       expires_at: r.expiresAt.toISOString(),
+      locked: false,
+      csrf_token: csrfToken(session.sessionSecret, r.sessionId),
     });
     if (!out.success) throw new Error("the switched session does not match its contract");
     return new Response(JSON.stringify(out.data), { status: 200, headers });

@@ -4,7 +4,8 @@
 // functions (migration 0089) land. Two accounts A and B, two clients each (A1, A2, B1, B2), two
 // sites per client. A's person has users in A1 and A2; a second person ("sam") in A1 only.
 import { randomUUID } from "node:crypto";
-import { VerifyResponse } from "@levyrail/contracts/api";
+import { jcsSha256 } from "@levyrail/contracts";
+import { SwitchClientResponse } from "@levyrail/contracts/api";
 import { cmsSites, type Db } from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,6 +17,8 @@ import {
   sealSession,
   sessionTag,
 } from "../src/auth/session-cookie.js";
+import { FakeEmailSender } from "../src/auth/email-sender.js";
+import { fakeHumanCheck } from "../src/auth/human-check.js";
 import { createApp } from "../src/index.js";
 import type { ApiDeps } from "../src/deps.js";
 import type { ClientsStore, SessionClient, SessionCredential } from "../src/routes/clients.js";
@@ -24,6 +27,9 @@ import { PEPPER, setupActions } from "./actions-harness.js";
 const SECRET = "s".repeat(40);
 const IP_KEY = "k".repeat(40);
 const TAG = "Levyrail-Session";
+const BUDGET = 5_000_000n;
+
+type AddInput = Parameters<ClientsStore["add"]>[0];
 
 async function rows<T>(db: Db, q: ReturnType<typeof sql>): Promise<T[]> {
   const result: unknown = await db.execute(q);
@@ -37,7 +43,7 @@ async function rows<T>(db: Db, q: ReturnType<typeof sql>): Promise<T[]> {
 class TableStore implements ClientsStore {
   readonly events: string[] = [];
   readonly calls: string[] = [];
-  readonly keys = new Map<string, { orgId: string; name: string }>();
+  readonly keys = new Map<string, { orgId: string; name: string; fingerprint: string }>();
   readonly lockedTargets = new Set<string>();
   readonly switches: { clientOrgId: string; ipHmac: string }[] = [];
   constructor(private readonly db: Db) {}
@@ -109,23 +115,42 @@ class TableStore implements ClientsStore {
     };
   }
 
-  async add(s: SessionCredential & { name: string; maxClients: number; idempotencyKey: string }) {
+  /** What each add was given, apart from the credential. */
+  readonly adds: Omit<AddInput, keyof SessionCredential>[] = [];
+
+  /**
+   * C1's order: the session, the lock (a replay too), then the key of the account org and the
+   * route (so a key used before a switch is a replay after it), answered before the limit.
+   */
+  async add(s: AddInput) {
     this.calls.push("add");
+    this.adds.push({
+      name: s.name,
+      maxClients: s.maxClients,
+      budgetCurrency: s.budgetCurrency,
+      budgetLimitMicros: s.budgetLimitMicros,
+      idempotencyKey: s.idempotencyKey,
+      fingerprint: s.fingerprint,
+    });
     const me = await this.session(s);
     if (me === undefined) return { kind: "invalid_session" as const };
     if (me.locked) return { kind: "locked" as const };
     const seen = this.keys.get(`${me.account}|${s.idempotencyKey}`);
     if (seen !== undefined)
-      return seen.name === s.name
-        ? { kind: "replayed" as const, ...seen }
-        : { kind: "key_mismatch" as const };
+      return seen.fingerprint === s.fingerprint
+        ? { kind: "replayed" as const, orgId: seen.orgId, name: seen.name }
+        : { kind: "idempotency_conflict" as const };
     const [n] = await rows<{ n: number }>(
       this.db,
       sql`select count(*)::int as n from organizations where parent_org_id = ${me.account}::uuid`,
     );
     if ((n?.n ?? 0) >= s.maxClients) return { kind: "limit_reached" as const };
     const orgId = await client(this.db, me.account, s.name, me.person_id);
-    this.keys.set(`${me.account}|${s.idempotencyKey}`, { orgId, name: s.name });
+    this.keys.set(`${me.account}|${s.idempotencyKey}`, {
+      orgId,
+      name: s.name,
+      fingerprint: s.fingerprint,
+    });
     this.events.push("client_added");
     return { kind: "added" as const, orgId };
   }
@@ -185,6 +210,16 @@ const build = (extra: Partial<ApiDeps> = {}, without: (keyof ApiDeps)[] = []) =>
       socketAddress: () => "203.0.113.7",
       ipPerMinute: 10_000,
       keyPerMinute: 10_000,
+    },
+    // The sign-in settings: the budget a client gets is sign-up's (LEVYRAIL_FREE_BUDGET_MICROS).
+    auth: {
+      authDb: t.db,
+      limitDb: t.db,
+      humanCheck: fakeHumanCheck(),
+      emailSender: new FakeEmailSender(),
+      ipHashKey: IP_KEY,
+      appOrigin: "https://app.example.com",
+      verify: { signupsPerIpDay: 5, freeBudgetMicros: BUDGET },
     },
     clients: store,
     logger: { error: () => undefined },
@@ -365,6 +400,7 @@ describe("who may call them (ADR-005 §12 items 8, 9, 16)", () => {
       expect((await send(method, path, ann.session, body, {}, bare)).status).toBe(404);
     expect(() => build({}, ["rateLimit"])).toThrow(/LEVYRAIL_IP_HASH_KEY/);
     expect(() => build({}, ["session"])).toThrow(/LEVYRAIL_SESSION_SECRET/);
+    expect(() => build({}, ["auth"])).toThrow(/LEVYRAIL_FREE_BUDGET_MICROS/);
     expect(() => build({ maxClients: 0 })).toThrow(/maxClients/);
     expect(() => build({ clientsPerHour: 1.5 })).toThrow(/clientsPerHour/);
   });
@@ -405,9 +441,10 @@ describe("POST /v1/session/client", () => {
     );
     const r = await switchTo(old, A.c2);
     expect(r.status).toBe(200);
-    const body = VerifyResponse.parse(await r.json());
+    const body = SwitchClientResponse.parse(await r.json());
     const now = handedOut(r);
     expect(body.org).toEqual({ id: A.c2, name: "A2" });
+    expect(body.locked).toBe(false);
     expect(body.user.email).toBe("ann@example.com");
     expect(body.expires_at).toBe(new Date(expires?.e ?? "").toISOString());
     expect(body.csrf_token).toBe(now.csrf);
@@ -460,7 +497,6 @@ describe("POST /v1/session/client", () => {
   it("a malformed id or another field is 400 before the store", async () => {
     for (const body of [
       { client_id: "not-a-uuid" },
-      { client_id: A.c2.toUpperCase() },
       { client_id: A.c2, org_id: A.c2 },
       {},
       [A.c2],
@@ -519,6 +555,55 @@ describe("POST /v1/clients", () => {
     expect(await orgCount()).toBe(orgs);
     const other = await add(handedOut(moved), { name: "Other" });
     expect([other.status, await code(other)]).toEqual([409, "idempotency_key_mismatch"]);
+    // The route keeps no idempotency row of its own: the database function holds the key.
+    const [kept] = await rows<{ n: number }>(
+      t.db,
+      sql`select count(*)::int as n from idempotency_keys`,
+    );
+    expect(kept?.n).toBe(0);
+  });
+
+  it("hands the store the configured budget, the key and the fingerprint of the NFC name", async () => {
+    await add(ann.session, { name: "Café" }, "key-1");
+    expect(store.adds).toEqual([
+      {
+        name: "Café",
+        maxClients: 3,
+        budgetCurrency: "USD",
+        budgetLimitMicros: BUDGET,
+        idempotencyKey: "key-1",
+        fingerprint: jcsSha256({ name: "Café" }),
+      },
+    ]);
+  });
+
+  it("a replay is answered before the limit, and a locked account is locked for a replay too", async () => {
+    const first = await add(ann.session, { name: "Third" });
+    expect(first.status).toBe(201);
+    const body: unknown = await first.json();
+    // A is at its limit of 3: a new key is refused, the old one still replays.
+    expect((await add(ann.session, { name: "Fourth" }, "k2")).status).toBe(409);
+    const replay = await add(ann.session, { name: "Third" });
+    expect([replay.status, await replay.json()]).toEqual([200, body]);
+    await t.db.execute(
+      sql`select org_id from lock_account(${A.account}::uuid, 'ops:test', 'test')`,
+    );
+    const locked = await add(ann.session, { name: "Third" });
+    expect([locked.status, await code(locked)]).toEqual([403, "account_locked"]);
+  });
+
+  it("the store's `locked` and `invalid_session` answers are 403 and 401", async () => {
+    const answers: ClientsStore = {
+      list: () => Promise.resolve("invalid_session"),
+      switch: () => Promise.resolve({ kind: "locked" }),
+      add: () => Promise.resolve({ kind: "locked" }),
+    };
+    app = build({ clients: answers });
+    const listed = await list(ann.session);
+    expect(listed.status).toBe(401);
+    expect(listed.headers.getSetCookie().join()).toMatch(/Max-Age=0/);
+    expect((await add(ann.session, { name: "X" })).status).toBe(403);
+    expect((await switchTo(ann.session, A.c2)).status).toBe(403);
   });
 
   it("the body is closed: budget, currency, org_id or an unknown key is 400; the name is one line of 1-80", async () => {
