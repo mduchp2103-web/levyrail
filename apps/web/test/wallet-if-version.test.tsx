@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ApiProblem, type ApiClient } from "../src/api.js";
 import { fakeScreenRoutes } from "../src/dev/fake-screens.js";
@@ -135,7 +135,7 @@ describe.each([
     expect(await as(other).listWalletLimits()).toEqual(theirsBefore);
   });
 
-  it("a save made from a stale version is refused: the message takes the focus, the draft stays, nothing is written", async () => {
+  it("a save made from a stale version is refused: the message takes the focus, the table reloads in a fresh form, nothing is written", async () => {
     const { as, puts } = server();
     const theirsBefore = await as(other).listWalletLimits();
     render(<WalletLimits api={as(mine)} />);
@@ -150,7 +150,7 @@ describe.each([
 
     fireEvent.change(within(scope).getByLabelText(/^Per day/), { target: { value: "42" } });
     save(scope);
-    const alert = await screen.findByText(CONFLICT);
+    const alert = await screen.findByText(`${CONFLICT} The table now shows the current limits.`);
     expect(alert.getAttribute("role")).toBe("alert");
     await waitFor(() => {
       expect(focused()).toBe(alert);
@@ -159,17 +159,18 @@ describe.each([
       org: mine,
       body: expect.objectContaining({ max_per_day: "42000000", if_version: version }) as unknown,
     });
-    // The draft is still in the form, not sent again and not silently dropped.
-    expect(scope.isConnected).toBe(true);
-    expect(field(scope, "Wallet address").value).toBe(WALLET[mine].wallet);
-    expect(field(scope, /^Per day/).value).toBe("42");
     expect(puts).toHaveLength(2);
+    // A fresh form, not the refused one: nothing typed is left ready to be sent again.
+    expect(scope.isConnected).toBe(false);
+    const fresh = await editor();
+    expect(within(fresh).getByLabelText<HTMLSelectElement>("Wallet").value).toBe("");
+    expect(within(fresh).queryByDisplayValue("42")).toBeNull();
     // Nothing written: the stored row is the other person's save, and the other workspace is as it was.
     expect(await as(mine).listWalletLimits()).toEqual(stored);
     expect(await as(other).listWalletLimits()).toEqual(theirsBefore);
   });
 
-  it("Reload shows the current limits in a new form, and a save from it is accepted", async () => {
+  it("after a conflict the fresh form is current: it starts from the stored row and its save is accepted", async () => {
     const { as, puts } = server();
     render(<WalletLimits api={as(mine)} />);
     const scope = await openSample(as(mine), mine);
@@ -179,19 +180,66 @@ describe.each([
     await as(mine).setWalletLimit({ ...requestOf(loaded), max_per_day: "0", if_version: version });
     fireEvent.change(within(scope).getByLabelText(/^Per day/), { target: { value: "42" } });
     save(scope);
-    const alert = await screen.findByText(CONFLICT);
-    fireEvent.click(within(alert).getByRole("button", { name: "Reload" }));
-    const done = await screen.findByText("Reloaded: the table shows the current limits.");
-    await waitFor(() => {
-      expect(focused()).toBe(done);
-    });
-    expect(screen.queryByText(CONFLICT)).toBeNull();
+    await screen.findByText(new RegExp(`^${CONFLICT}`));
     const again = await openSample(as(mine), mine);
     expect(field(again, /^Per day/).value).toBe("0");
     fireEvent.change(within(again).getByLabelText(/^Per day/), { target: { value: "1" } });
     save(again);
     await screen.findByText("Saved.");
     expect(puts.at(-1)?.body).toMatchObject({ max_per_day: "1000000", if_version: version + 1 });
+    const [row] = (await as(mine).listWalletLimits()).data;
+    expect(row).toMatchObject({ max_per_day: "1000000", version: version + 2 });
+  });
+
+  it("the answer to a save sent from a form a reload replaced does not overwrite the message", async () => {
+    const { as } = server();
+    let gets = 0;
+    let answer: (() => void) | undefined;
+    const late = as(mine);
+    // The first save hangs; its 409 arrives only after the page has loaded again.
+    const first: WalletsApi = {
+      listWalletLimits: () => {
+        gets += 1;
+        return late.listWalletLimits();
+      },
+      setWalletLimit: () =>
+        new Promise((_resolve, reject) => {
+          answer = () => {
+            reject(new ApiProblem({ status: 409, code: "version_conflict" }));
+          };
+        }),
+    };
+    const second = as(mine);
+    const counted: WalletsApi = {
+      listWalletLimits: () => {
+        gets += 1;
+        return second.listWalletLimits();
+      },
+      setWalletLimit: (b) => second.setWalletLimit(b),
+    };
+    const { rerender } = render(<WalletLimits api={first} />);
+    const scope = await openSample(first, mine);
+    fireEvent.change(within(scope).getByLabelText(/^Per day/), { target: { value: "42" } });
+    save(scope);
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    // The page loads again (another api, as after a new session): a new form replaces the one sent.
+    rerender(<WalletLimits api={counted} />);
+    const fresh = await openSample(counted, mine);
+    fireEvent.change(within(fresh).getByLabelText(/^Per day/), { target: { value: "1" } });
+    save(fresh);
+    const saved = await screen.findByText("Saved.");
+    const getsBefore = gets;
+    answer?.();
+    await new Promise((r) => setTimeout(r, 0));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(saved.isConnected).toBe(true);
+    expect(screen.queryByText(new RegExp(`^${CONFLICT}`))).toBeNull();
+    // The late answer did not load the table again either.
+    expect(gets).toBe(getsBefore);
   });
 });
 
@@ -238,8 +286,32 @@ describe("the dev fake's version check (ADR-009a §2.2)", () => {
     );
   });
 
+  it("the largest 32-bit version is a version: on a wallet with no row it is a 409, not a 400", async () => {
+    const { as } = server();
+    await expect(as(ORG).setWalletLimit(body({ if_version: 2147483647 }))).rejects.toMatchObject(
+      conflict,
+    );
+  });
+
+  it("a bad limit with a stale version is a 400, not a 409: the body is checked first (§5.5)", async () => {
+    const { as } = server();
+    const a = as(ORG);
+    const [sample] = (await a.listWalletLimits()).data;
+    if (sample === undefined) throw new Error("no sample wallet");
+    const before = await a.listWalletLimits();
+    await expect(
+      a.setWalletLimit({
+        ...requestOf(sample),
+        max_per_day: "1.5",
+        if_version: sample.version + 7,
+      }),
+    ).rejects.toMatchObject({ problem: { status: 400, code: "validation_failed" } });
+    expect(await a.listWalletLimits()).toEqual(before);
+  });
+
   it.each([
     ["missing", undefined],
+    ["negative", -1],
     ["zero", 0],
     ["a fraction", 1.5],
     ["a string", "1"],

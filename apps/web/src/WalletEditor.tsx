@@ -225,9 +225,14 @@ export function WalletEditor({
     e.preventDefault();
     if (sending.current) return;
     onEdit();
-    // The save names the version it was made from: null creates the row only (ADR-009a §2.2).
+    // The save names the version it was made from: null creates the row only (ADR-009a §2.2). A
+    // chosen wallet whose row is not loaded is never sent as a create.
     const loaded = editable.find((w) => keyOf(w) === choice);
-    const request = checkForm(form, assets, choice === NEW ? null : (loaded?.version ?? null));
+    if (choice !== NEW && loaded === undefined) {
+      refuse("Reload the page: this wallet's limits are not loaded.", "wallet");
+      return;
+    }
+    const request = checkForm(form, assets, loaded?.version ?? null);
     if ("error" in request) {
       refuse(request.error, request.field);
       return;

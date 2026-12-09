@@ -16,9 +16,8 @@ import { EmptyState } from "./EmptyState.js";
 
 export const WALLETS_PATH = "/wallets";
 
-/** `409 version_conflict` (ADR-009a §2.2), in plain words. */
-export const CONFLICT =
-  "These limits were changed elsewhere. Reload to see the current limits, then edit again.";
+/** `409 version_conflict` (ADR-009a §2.2, §5.7), in plain words: nothing of this save was written. */
+export const CONFLICT = "These limits were changed elsewhere and your save was not applied.";
 
 type State =
   | { readonly kind: "loading" | "failed" | "unavailable" }
@@ -53,14 +52,14 @@ type Load = "loaded" | "failed" | "superseded";
 
 export function WalletLimits({ api }: { api: WalletsApi }) {
   const [state, setState] = useState<State>({ kind: "loading" });
-  // `reload`: the message offers to load the table again (a save refused as made from an old copy).
-  const [message, setMessage] = useState<{
-    alert: boolean;
-    text: string;
-    reload?: boolean;
-  } | null>(null);
-  // A new form after each save that was sent: nothing typed is left ready to be sent again.
+  const [message, setMessage] = useState<{ alert: boolean; text: string } | null>(null);
+  // A new form after each load and each save that was sent: nothing typed is left ready to be sent
+  // again. `rounds` is the current one; the answer to a save sent from an earlier form is ignored.
   const [round, setRound] = useState(0);
+  const rounds = useRef(0);
+  const nextRound = useCallback(() => {
+    setRound(++rounds.current);
+  }, []);
   const latest = useRef(0);
   // Keyboard focus (WCAG 2.4.3): a save disables the form and, once sent, replaces it, so the Save
   // button loses the focus. The answer takes it, which also has it read out.
@@ -71,6 +70,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
+    nextRound();
     setState({ kind: "loading" });
     // Resolves to what became of this load: a newer one may have overtaken it.
     return api.listWalletLimits().then(
@@ -91,7 +91,7 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
         return "failed";
       },
     );
-  }, [api]);
+  }, [api, nextRound]);
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -126,22 +126,31 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
               setMessage((m) => (m?.alert === true ? m : null));
             }}
             onDone={(outcome: SaveOutcome) => {
+              // `round` is this form's (its key): a save sent from a form that a later load or save
+              // has replaced says nothing here.
+              if (round !== rounds.current) return;
               setMessage(null);
               if (outcome.kind === "refused") {
                 setMessage({ alert: true, text: outcome.text });
                 return;
               }
-              // ADR-009a §2.2: nothing was written. The draft stays in the form, so the person can
-              // see what they typed; a reload shows the current limits and a new form.
-              if (outcome.kind === "conflict") {
-                setMessage({ alert: true, text: CONFLICT, reload: true });
-                return;
-              }
-              setRound((r) => r + 1);
               const more = state.list.more;
-              // Saved or unknown: show what the server has now. An unknown save is not sent again
-              // (hard rule 5).
+              // Saved, unknown or a version conflict: show what the server has now, in a new form.
+              // An unknown save is not sent again (hard rule 5); a conflict wrote nothing (ADR-009a
+              // §2.2, §5.7).
               void reload().then((load) => {
+                if (outcome.kind === "conflict") {
+                  setMessage({
+                    alert: true,
+                    text:
+                      load === "loaded"
+                        ? `${CONFLICT} The table now shows the current limits.`
+                        : load === "failed"
+                          ? `${CONFLICT} The limits could not be reloaded: load them again before you edit.`
+                          : CONFLICT,
+                  });
+                  return;
+                }
                 const unknown = "No clear answer arrived, so the limits may or may not be saved.";
                 setMessage(
                   outcome.kind === "saved"
@@ -168,28 +177,6 @@ export function WalletLimits({ api }: { api: WalletsApi }) {
       {message !== null && (
         <p role={message.alert ? "alert" : "status"} ref={messageRef} tabIndex={-1}>
           {message.text}
-          {message.reload === true && (
-            <>
-              {" "}
-              <button
-                type="button"
-                onClick={() => {
-                  setMessage(null);
-                  setRound((r) => r + 1);
-                  void reload().then((load) => {
-                    if (load === "superseded") return;
-                    setMessage(
-                      load === "loaded"
-                        ? { alert: false, text: "Reloaded: the table shows the current limits." }
-                        : { alert: true, text: "The limits could not be reloaded." },
-                    );
-                  });
-                }}
-              >
-                Reload
-              </button>
-            </>
-          )}
         </p>
       )}
     </section>
