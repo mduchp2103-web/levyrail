@@ -102,9 +102,9 @@ describe("checkForm names the recipient list for each of its reasons", () => {
     recipients: "only" as const,
   };
   it("a recipient listed twice", () => {
-    expect(
-      checkForm({ ...base, recipientList: `${addr("b")}\n${addr("B")}` }, [TOKEN]),
-    ).toMatchObject({ field: "recipientList", error: expect.stringMatching(/listed twice/) });
+    const r = checkForm({ ...base, recipientList: `${addr("b")}\n${addr("B")}` }, [TOKEN]);
+    expect(r).toMatchObject({ field: "recipientList" });
+    expect("error" in r && r.error).toMatch(/listed twice/);
   });
   it("more than 100 recipients", () => {
     const many = Array.from({ length: 101 }, (_, i) => `0x${i.toString(16).padStart(40, "0")}`);
