@@ -133,6 +133,11 @@ export const CreateApiKeyRequest = z.discriminatedUnion("kind", [
       kind: z.literal("agent"),
       /** Found or created by name in the session's org. */
       agent_name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/),
+      /**
+       * A sandbox key (ADR-014 §2.1): agent keys only, set once, never changed. Only `true`;
+       * absent is a real key. Planned: served when C2's route takes it (spec §6.4).
+       */
+      sandbox: z.literal(true).optional(),
     })
     .strict(),
   z.object({ kind: z.literal("human") }).strict(),

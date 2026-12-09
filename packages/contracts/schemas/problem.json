@@ -89,6 +89,8 @@
         "wallet_not_registered",
         "wallet_recipient_not_allowed",
         "wallet_limit_exceeded",
+        "sandbox_type_unsupported",
+        "sandbox_receipt_not_public",
         "internal"
       ]
     },

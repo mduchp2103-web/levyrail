@@ -1157,6 +1157,8 @@ export interface components {
             /** @constant */
             kind: "agent";
             agent_name: string;
+            /** @constant */
+            sandbox?: true;
         } | {
             /** @constant */
             kind: "human";
@@ -2741,7 +2743,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description invalid_expiry, unknown_action_type, invalid_payload or budget_unavailable */
+            /** @description invalid_expiry, unknown_action_type, invalid_payload, budget_unavailable or sandbox_type_unsupported (a sandbox key proposes only http.request and custom.*, spec §4.16) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7178,7 +7180,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description not_publishable, or session_changed (Levyrail-Expected-Session is not the session's tag) */
+            /** @description not_publishable or sandbox_receipt_not_public (the action was proposed with a sandbox key, spec §4.16), or session_changed (Levyrail-Expected-Session is not the session's tag) */
             409: {
                 headers: {
                     /** @description An opaque tag of the session the cookie named (ADR-005 §9, spec §6.3): the same for the life of one session, different between two sessions, no tenant id in it. Present on every answer to a request whose cookie named a live session (also `403`, `404`, `409`, `429`); not on an answer to a request without a cookie, with an invalid cookie or with an API key. */

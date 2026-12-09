@@ -241,6 +241,17 @@ export const PROBLEMS = {
     title: "The payment does not fit this wallet's limit",
     retryable: false,
   },
+  // Sandbox keys (ADR-014 §2.4, §2.6; docs/api-spec-v1.md §4.16): nothing is written.
+  sandbox_type_unsupported: {
+    status: 422,
+    title: "A sandbox key may not propose this type of action",
+    retryable: false,
+  },
+  sandbox_receipt_not_public: {
+    status: 409,
+    title: "The receipt of a sandbox action cannot be made public",
+    retryable: false,
+  },
   internal: { status: 500, title: "Internal error", retryable: true },
 } as const satisfies Record<string, { status: number; title: string; retryable: boolean }>;
 
