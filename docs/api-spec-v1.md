@@ -856,7 +856,7 @@ exactly as a publish checks it (§4.5), before anything is read: a bad draft is 
 Each `Row` is `action_id`, `type`, `created_at`, `decision_then` (what the active policy decided at
 the time), `decision_draft` (`ALLOW`, `REQUIRE_APPROVAL`, `DENY`, or `unreadable` when the stored
 action cannot be evaluated) and `matched_rule_ids` (the draft's rule ids, never payload text). Sandbox
-actions are listed too, and each row will carry `sandbox` (`planned`, §4.16). Newest
+actions are listed too, and each row carries `sandbox` (§4.16). Newest
 first, at most 500; `more` says rows exist beyond them. `totals` holds only the pairs whose count is
 above 0. `require_approval_net` is the number of actions the draft would send to a person minus the
 number the active policy did, so it may be negative. The replay evaluates each action as of its own
@@ -985,7 +985,7 @@ first, ties by id; `next_cursor` is `null` on the last page. A filter value outs
 | `receipt_id`     | receipt              | `rcpt_<action_id>`; one receipt per action                                                                                                                                                                                                                                        |
 | `target.kind`    | receipt, `target`    | `cms_post` (`site_id`, `post_id`, `draft_version`) or `generic` (`host` and `url` when the adapter names a target); `target` is always an object                                                                                                                                  |
 | `vat`            | receipt              | VAT information of a settled action with facts (§4.13); `null`, `{ "status": "pending" }` or the block; additive, absent reads as `null`                                                                                                                                          |
-| `sandbox`        | receipt              | `planned` (§4.16, ADR-014 §2.6): `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present once served                                                                                                                      |
+| `sandbox`        | receipt              | `true` for an action proposed with a sandbox key, `false` for every other, old actions included; always present (§4.16, ADR-014 §2.6)                                                                                                                                             |
 
 `workflow_id`, `site_id` and `post_id` are **nullable** in the status answer (ADR-006 §2.7).
 `evidence_level` follows verification down as well as up and is independent of the execution
@@ -1481,9 +1481,8 @@ so `sandbox: true` never says that the customer's own call had no effect (ADR-01
 - **Reads of the real budget skip it.** `GET /v1/budget`, `GET /v1/report` and the anomaly alerts
   (§4.6a) count no sandbox action and no sandbox amount; a person's session sees both kinds, and
   every row and receipt says which.
-- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4); `planned` on the receipt
-  (§4.9) and on each row of the policy preview (§4.5a): each ships with the code that fills it, so
-  no answer before it carries the field.
+- **Fields.** `sandbox: boolean`, always present, on `ApiKey` (§6.4), on the receipt (§4.9) and on
+  each row of the policy preview (§4.5a).
 - **The public receipt** (`planned` until the publication route checks it). A sandbox receipt cannot be made public: `POST
 /v1/actions/{id}/publication` with `"public": true` is `409 sandbox_receipt_not_public` and
   writes nothing, and `GET /public/receipts/{public_id}` never returns a sandbox action (the same
