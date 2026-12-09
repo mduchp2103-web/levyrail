@@ -58,6 +58,9 @@ describe("main() wires the daily quota and the key limit to the app (#515)", () 
       LEVYRAIL_RL_CLIENTS_PER_HOUR: "9",
     });
     expect([set.maxClients, set.clientsPerHour]).toEqual([5, 9]);
+  });
+
+  it("unset: the client limits are the ADR's 3 and 30", async () => {
     const unset = await started({});
     expect([unset.maxClients, unset.clientsPerHour]).toEqual([3, 30]);
   });
