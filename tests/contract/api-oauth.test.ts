@@ -94,12 +94,13 @@ describe("the OpenAPI document", () => {
       | undefined;
 
   it("has the five routes for the dashboard, planned until they run", () => {
-    // `GET /v1/auth/providers` runs since ADR-011 slice 3 (planned → implemented, the one change
-    // the freeze allows); the other four stay planned until their slices.
+    // `GET /v1/auth/providers` runs since ADR-011 slice 3, and the sign-in start and callback run
+    // since their slices (planned → implemented, the one change the freeze allows: the route test of
+    // apps/api wires them); the two connector routes stay planned until slice 6.
     for (const [path, method, kind, status] of [
       ["/v1/auth/providers", "get", "none", "implemented"],
-      ["/v1/auth/oauth/{provider}/start", "post", "none", "planned"],
-      ["/v1/auth/oauth/{provider}/callback", "get", "none", "planned"],
+      ["/v1/auth/oauth/{provider}/start", "post", "none", "implemented"],
+      ["/v1/auth/oauth/{provider}/callback", "get", "none", "implemented"],
       ["/v1/connectors/oauth/{provider}/start", "post", "session", "planned"],
       ["/v1/connectors/oauth/{provider}/callback", "get", "none", "planned"],
     ] as const) {
