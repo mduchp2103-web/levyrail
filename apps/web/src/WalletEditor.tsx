@@ -1,4 +1,4 @@
-import { type SyntheticEvent, useId, useRef, useState } from "react";
+import { type SyntheticEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { isDefiniteRefusal } from "./api.js";
 import {
   ADDRESS,
@@ -195,8 +195,11 @@ export function WalletEditor({
   });
   const refuse = (text: string, field: WalletField) => {
     setError({ text, field });
-    fields.current[field]?.focus();
   };
+  // Focus once the field carries aria-invalid and its reason, so it is announced with them.
+  useLayoutEffect(() => {
+    if (error !== null) fields.current[error.field]?.focus();
+  }, [error]);
   const [busy, setBusy] = useState(false);
   const [replaceOk, setReplaceOk] = useState(false);
   // The PUT is sent at most once per press, whatever the DOM lets through (hard rule 5).
