@@ -30,6 +30,8 @@ body {
   color: var(--ink);
   font: 400 16px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
+  /* An id or a hash in running text breaks rather than widening the page on a phone. */
+  overflow-wrap: break-word;
 }
 a {
   color: inherit;
@@ -255,7 +257,8 @@ tbody tr:last-child > * {
 }
 dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  /* minmax(0, …): a long value (a hash, an id) wraps instead of widening the page. */
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 6px 20px;
 }
 dl > div {
@@ -266,6 +269,7 @@ dt {
 }
 dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* What the page says about the state of a request. */
@@ -311,7 +315,7 @@ dd {
     font-size: 24px;
   }
   dl {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
   }
   dd {
