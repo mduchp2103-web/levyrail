@@ -17,6 +17,7 @@ import { type Env, requireScope } from "../auth.js";
 import type { ApiDeps } from "../deps.js";
 import { problemResponse } from "../problems.js";
 import { notFound, parseBody } from "./actions.js";
+import { agentPrincipal } from "./agent-principal.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_TTL_SECONDS = 600;
@@ -56,7 +57,7 @@ export function registerExecutionTokenRoute(app: Hono<Env>, deps: ApiDeps): void
       // is safe (packages/db readExecutionTokenBinding).
       const read = await withOrg(deps.db, key.orgId, async (tx) => {
         // The agent's own action only (api-spec §1.4): the same 404 as an unknown id.
-        const owned = await findOwnedAction(tx, { orgId: key.orgId, agentId }, id);
+        const owned = await findOwnedAction(tx, agentPrincipal(key, agentId), id);
         if (owned === undefined) return null;
         const binding = await readExecutionTokenBinding(tx, id);
         if (binding === null) return null;

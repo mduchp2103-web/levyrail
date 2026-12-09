@@ -103,6 +103,10 @@ finding. Items grow from `docs/escapes.md`.
 - [ ] After any merge or `package.json` change, did `pnpm install --frozen-lockfile` pass, with
       its exit code read (not hidden), before the push?
 
+- [ ] Is a stored field that a route or job must fill tested through that route or job, with the
+      stored value read back (pattern 28)? A test that sets it through the db function does not
+      count, and every production caller of a new db-write parameter passes it.
+
 - [ ] In every trigger or check condition with a part that can be NULL, is the whole condition
       NULL-safe (`IS NOT TRUE` / `IS TRUE`), and is each tenant reference tested with a peer tenant
       that has no parent org?

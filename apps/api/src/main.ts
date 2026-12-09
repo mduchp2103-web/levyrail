@@ -390,6 +390,7 @@ export async function main(
     maxClients: auth.limits.maxClients,
     clientsPerHour: auth.limits.clientsPerHour,
     dailyActionLimit: auth.limits.freeDailyActions,
+    sandboxBudgetLimitMicros: auth.limits.sandboxBudgetMicros,
     auth:
       signIn === null || authDb === null || mailSender === null
         ? { disabled: true }
