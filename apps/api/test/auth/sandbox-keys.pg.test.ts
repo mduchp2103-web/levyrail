@@ -131,6 +131,34 @@ describePg("sandbox keys over POST /v1/api-keys (ADR-014 §2.1, real Postgres)",
     expect((await rowsOf(a.org)).length).toBe(before);
   });
 
+  it("the contract: an agent key with the flag parses, one without it is refused, a person's key never carries it", () => {
+    const common = {
+      id: randomUUID(),
+      prefix: "lr_test_ab12cd34",
+      scopes: ["actions:write", "actions:read", "receipts:read"],
+      created_at: "2026-12-09T00:00:00.000Z",
+      revoked_at: null,
+    };
+    const agent = { ...common, kind: "agent", agent_name: "trial" };
+    expect(ApiKeyV1.safeParse({ ...agent, sandbox: true }).success).toBe(true);
+    expect(ApiKeyV1.safeParse({ ...agent, sandbox: false }).success).toBe(true);
+    expect(ApiKeyV1.safeParse(agent).success).toBe(false); // never inferred: the flag is always said
+    const human = {
+      ...common,
+      kind: "human",
+      scopes: [
+        "actions:read",
+        "receipts:read",
+        "approvals:decide",
+        "policies:write",
+        "kill_switch:write",
+      ],
+      user: { id: randomUUID(), display_name: null },
+    };
+    expect(ApiKeyV1.safeParse(human).success).toBe(true);
+    for (const flag of [true, false]) expect(ApiKeyV1.safeParse({ ...human, sandbox: flag }).success).toBe(false); // prettier-ignore
+  });
+
   it("a sandbox key counts toward the same key limit", async () => {
     const c = await signIn(await createOrg(pg.admin, "C", "seller"), "cat");
     for (let i = 0; i < MAX - 1; i++)
