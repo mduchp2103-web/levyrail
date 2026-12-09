@@ -3,7 +3,12 @@
 // action. The rules are the database's (migration 0059); this file calls them and reads rows.
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db.js";
-import { type ConnectorProvider, connectorAccounts, connectorEvidenceKeys } from "../schema.js";
+import {
+  type ConnectorProvider,
+  type ShopifyReadScope,
+  connectorAccounts,
+  connectorEvidenceKeys,
+} from "../schema.js";
 import { withOrg } from "../tenancy.js";
 import { ActionError } from "./errors.js";
 
@@ -20,6 +25,9 @@ const codeOf = (e: unknown): string | undefined => {
 };
 const date = (v: string | Date): Date => (v instanceof Date ? v : new Date(v));
 const bytes = (v: Uint8Array): Buffer => Buffer.from(v.buffer, v.byteOffset, v.byteLength);
+/** A list of read handles as a `text[]` literal parameter; the database checks every handle. */
+export const scopesParam = (v: readonly string[] | null | undefined): string | null =>
+  v == null ? null : `{${v.map((x) => JSON.stringify(x)).join(",")}}`;
 
 /**
  * The org already has a live account of this provider (one per provider in the beta). Also
@@ -52,6 +60,11 @@ export interface ConnectorAccount {
   readonly createdByUserId: string;
   readonly createdAt: Date;
   readonly revokedAt: Date | null;
+  /**
+   * Shopify only (F1 §5c): the read handles granted at connect. Null or empty means no scope,
+   * never an implied grant. Null for every other provider.
+   */
+  readonly readScopes: readonly ShopifyReadScope[] | null;
 }
 
 type AccountRow = {
@@ -64,6 +77,7 @@ type AccountRow = {
   readonly created_by_user_id: string;
   readonly created_at: string | Date;
   readonly revoked_at: string | Date | null;
+  readonly read_scopes: string[] | null;
 };
 const accountOf = (r: AccountRow): ConnectorAccount => ({
   id: r.id,
@@ -75,6 +89,7 @@ const accountOf = (r: AccountRow): ConnectorAccount => ({
   createdByUserId: r.created_by_user_id,
   createdAt: date(r.created_at),
   revokedAt: r.revoked_at === null ? null : date(r.revoked_at),
+  readScopes: r.read_scopes as ShopifyReadScope[] | null,
 });
 
 const mapped = (e: unknown): unknown => {
@@ -108,6 +123,8 @@ export async function connectConnectorAccount(
     readonly label: string;
     readonly host: string | null;
     readonly sealed: SealedSecret;
+    /** Shopify only: the granted read handles. Omitted or null stores none. */
+    readonly readScopes?: readonly ShopifyReadScope[] | null;
   },
 ): Promise<ConnectorAccount> {
   try {
@@ -116,7 +133,8 @@ export async function connectConnectorAccount(
         tx,
         sql`select * from connect_connector_account(${input.id}::uuid, ${input.userId}::uuid,
               ${input.provider}, ${input.label}, ${input.host}, ${input.sealed.keyId},
-              ${bytes(input.sealed.nonce)}::bytea, ${bytes(input.sealed.ciphertext)}::bytea)`,
+              ${bytes(input.sealed.nonce)}::bytea, ${bytes(input.sealed.ciphertext)}::bytea,
+              ${scopesParam(input.readScopes)}::text[])`,
       );
       if (r === undefined) throw new Error("connect_connector_account returned no row");
       return accountOf(r);
@@ -159,6 +177,7 @@ const accountColumns = {
   created_by_user_id: connectorAccounts.createdByUserId,
   created_at: connectorAccounts.createdAt,
   revoked_at: connectorAccounts.revokedAt,
+  read_scopes: connectorAccounts.readScopes,
 };
 
 /** The live account of `orgId` at `provider`, or null. `tx` is inside `withOrg(orgId)`. */
@@ -197,6 +216,8 @@ export interface ConnectorSecretRead {
   /** Where the credential may be sent when the provider has a per-customer host; else null. */
   readonly host: string | null;
   readonly sealed: SealedSecret;
+  /** Shopify only: the read handles granted at connect; null or empty means no scope. */
+  readonly readScopes: readonly ShopifyReadScope[] | null;
 }
 
 /**
@@ -215,6 +236,7 @@ export async function connectorSecretFor(
     key_id: string;
     nonce: Uint8Array;
     ciphertext: Uint8Array;
+    read_scopes: string[] | null;
   }>(tx, sql`select * from connector_secret_for(${provider})`);
   if (r === undefined) return null;
   return {
@@ -223,6 +245,7 @@ export async function connectorSecretFor(
     provider: r.provider as ConnectorProvider,
     host: r.host,
     sealed: { keyId: r.key_id, nonce: r.nonce, ciphertext: r.ciphertext },
+    readScopes: r.read_scopes as ShopifyReadScope[] | null,
   };
 }
 
