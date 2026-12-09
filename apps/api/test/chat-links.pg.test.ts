@@ -4,7 +4,12 @@
 // stored only as its HMAC; a person sees and moves only their own identities.
 import { randomUUID } from "node:crypto";
 import { ChatIdentity, ChatIdentityList, ChatLink } from "@levyrail/contracts/api";
-import { type ApiKeyScope, createApiKey, redeemChatLinkCode } from "@levyrail/db";
+import {
+  type ApiKeyScope,
+  createApiKey,
+  installSlackWorkspace,
+  redeemChatLinkCode,
+} from "@levyrail/db";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -266,12 +271,28 @@ describePg("chat linking routes (§4.15, real Postgres)", () => {
   });
 
   it("a code works once, and only for its provider", async () => {
-    const { pa } = await tenants();
+    const { a, pa } = await tenants();
     const made = await link(pa, "slack");
     expect(await redeem(made.code, external(), "telegram")).toBe("invalid");
-    const ext = external();
-    expect(await redeem(made.code, ext, "slack")).toBe("pending");
-    expect(await redeem(made.code, external(), "slack")).toBe("invalid");
+    // Migration 0088 (f2 §6, #947): a Slack code links only inside its org's own installation,
+    // as `<team>:<user>` with a direct message as the destination.
+    const team = `T0CH${String(++n)}`;
+    await installSlackWorkspace(pgx.app, a.org, {
+      id: randomUUID(),
+      userId: pa.user,
+      teamId: team,
+      sealed: { keyId: "k1", nonce: new Uint8Array(12), ciphertext: new Uint8Array(40) },
+    });
+    const slack = (user: string) =>
+      redeemChatLinkCode(pgx.app, {
+        provider: "slack",
+        externalId: `${team}:${user}`,
+        destination: `D0CHAT${String(1000 + ++n)}`,
+        destinationLabel: `@${user}`,
+        codeHmac: chatCodeHmac(KEY, made.code),
+      });
+    expect(await slack("U0FIRST")).toBe("pending");
+    expect(await slack("U0OTHER")).toBe("invalid");
     expect((await list(pa)).map((i) => i.provider)).toEqual(["slack"]);
   });
 
