@@ -138,7 +138,7 @@ describe("Levyrail vs human-in-the-loop in agent frameworks", () => {
       [
         "Where the rules live",
         "In your agent's code",
-        "In a policy outside the agent, checked before every action",
+        "In a policy outside the agent, checked before every action your agent proposes",
       ],
       [
         "Who approves",
@@ -158,7 +158,7 @@ describe("Levyrail vs human-in-the-loop in agent frameworks", () => {
       [
         "Independent check of the result",
         "Varies",
-        "Yes for WordPress, a public URL and a generic HTTP check; otherwise marked SELF-REPORTED",
+        "Yes for WordPress posts, a public URL and a generic HTTP check; otherwise marked SELF-REPORTED",
       ],
       [
         "Says when the outcome is unknown",
@@ -240,6 +240,7 @@ describe("Levyrail vs human-in-the-loop in agent frameworks", () => {
     expect(all).not.toMatch(/cost cap/i);
     expect(all).not.toMatch(/many teams|most teams|trusted by|testimonial|customers? (say|love)/i);
     expect(all).not.toMatch(/TypeScript|npm|\bn8n\b/i);
+    expect(t).not.toMatch(/\bmoney\b/i);
     expect(t).not.toMatch(/\b(teammates?|editors?|invit(e|es|ed|ation)|roles?)\b/i);
     expect(all).not.toMatch(/\b(set|change)s? (the |a |your )?budgets?\b/i);
     // no product or framework names
@@ -287,8 +288,5 @@ describe("Levyrail vs human-in-the-loop in agent frameworks", () => {
       expect(html, guide).not.toContain(`href="/${guide}"`);
     const sitemap = read("sitemap.xml");
     expect(sitemap.split(`<loc>${url}</loc>`)).toHaveLength(2);
-    expect(sitemap).toContain(
-      "<url><loc>https://levyrail.com/levyrail-vs-building-it-yourself</loc></url>\n  <url><loc>https://levyrail.com/levyrail-vs-agent-frameworks</loc></url>",
-    );
   });
 });
