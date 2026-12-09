@@ -1,6 +1,6 @@
 # ADR-014 — The sandbox key and the sandbox action
 
-- Status: **Proposed** (C1, 9/12/2026)
+- Status: **Accepted** (C1, 9/12/2026; C4 "No blocking findings" at e511b3fe, #1120)
 - Date: 2026-12-09
 - Ticket: debut feature 5 (F5), sandbox half
 - Spec: `docs/debut/f5-sandbox-replay-spec.md` §1, §3, §8 (founder decisions, #278 7434341657);
