@@ -18,14 +18,12 @@ ALTER TABLE "connector_accounts" ENABLE TRIGGER connector_accounts_guard;
 -- The stored form of a list of handles: distinct and sorted; NULL stays NULL. It filters nothing:
 -- a handle outside the three is refused by the table's CHECK, never dropped in silence.
 CREATE FUNCTION connector_read_scopes(p text[]) RETURNS text[]
-LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT CASE WHEN p IS NULL THEN NULL
               ELSE ARRAY(SELECT DISTINCT x FROM unnest(p) AS x ORDER BY x) END
 $$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION connector_read_scopes(text[]) FROM PUBLIC;
---> statement-breakpoint
-DROP FUNCTION connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea);
 --> statement-breakpoint
 -- As in 0059, plus the granted read handles (NULL for every provider but Shopify).
 CREATE FUNCTION connect_connector_account(p_id uuid, p_actor_user uuid, p_provider text,
@@ -62,6 +60,15 @@ BEGIN
     VALUES (p_id, o, p_key_id, p_nonce, p_ciphertext, r.created_at);
   RETURN r;
 END
+$$;
+--> statement-breakpoint
+-- The 0059 signature stays, with its grant, as the same connect with no handle stored.
+CREATE OR REPLACE FUNCTION connect_connector_account(p_id uuid, p_actor_user uuid, p_provider text,
+  p_label text, p_host text, p_key_id text, p_nonce bytea, p_ciphertext bytea)
+RETURNS public.connector_accounts
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT * FROM public.connect_connector_account(p_id, p_actor_user, p_provider, p_label, p_host,
+                                                 p_key_id, p_nonce, p_ciphertext, NULL::text[]);
 $$;
 --> statement-breakpoint
 DROP FUNCTION oauth_complete_connect(text, text, uuid, uuid, text, text, text, bytea, bytea);

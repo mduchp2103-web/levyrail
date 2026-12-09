@@ -134,6 +134,7 @@ export const DEFINER_CALLABLE_REVIEWED: readonly string[] = [
   "claim_jobs(integer, timestamp with time zone, integer, text[])",
   "confirm_chat_identity(uuid, uuid)",
   "confirm_email_check(text)",
+  "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea)",
   "connect_connector_account(uuid, uuid, text, text, text, text, bytea, bytea, text[])",
   "connector_secret_for(text)",
   "expire_action(uuid)",

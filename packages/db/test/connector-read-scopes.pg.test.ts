@@ -137,6 +137,32 @@ describePg("Shopify read scopes on the connector account (0084, real Postgres)",
     await expectDbError(direct("{write_orders}"), /connector_accounts_read_scopes/);
   });
 
+  it("the 0059 signature of connect_connector_account still connects, with no handle stored", async () => {
+    const [a, b] = await pair();
+    const old = (t: DelegatedTenant, provider: string, host: string | null) =>
+      withOrg(app, t.org, (tx) =>
+        queryRows<{ id: string; read_scopes: string[] | null; org_id: string }>(
+          tx,
+          sql`select id, read_scopes, org_id from connect_connector_account(gen_random_uuid(), ${t.user}::uuid,
+                ${provider}, 'Old', ${host}, 'k1', decode(repeat('07', 12), 'hex'), decode(repeat('07', 40), 'hex'))`,
+        ),
+      );
+    expect(await old(a, "shopify", "old-a.myshopify.com")).toMatchObject([{ read_scopes: null, org_id: a.org }]); // prettier-ignore
+    expect(await old(b, "stripe", null)).toMatchObject([{ read_scopes: null, org_id: b.org }]);
+    expect((await secret(a, "shopify"))?.readScopes).toBeNull();
+    // The rules are the same function's: a second one is refused, and B's user is no user of A.
+    await expectDbError(old(a, "shopify", "old-a.myshopify.com"), /already connected/);
+    await expectDbError(
+      withOrg(app, a.org, (tx) =>
+        tx.execute(
+          sql`select connect_connector_account(gen_random_uuid(), ${b.user}::uuid, 'notion', 'Old', null,
+                'k1', decode(repeat('07', 12), 'hex'), decode(repeat('07', 40), 'hex'))`,
+        ),
+      ),
+      /not a user of the organization/,
+    );
+  });
+
   it("the handles never change after connect, also at revoke", async () => {
     const [a, b] = await pair();
     const acc = await connect(a, "shopify", ["read_orders"]);
@@ -245,7 +271,7 @@ describePg("Shopify read scopes on the connector account (0084, real Postgres)",
     );
   });
 
-  it("privileges: the tenant role executes the new signatures only; the helper is nobody's", async () => {
+  it("privileges: the tenant role executes the connect functions and the secret read; the helper is nobody's", async () => {
     const granted = await admin<{ f: string; r: string }>(
       sql`select p.oid::regprocedure::text as f, r.rolname as r from pg_proc p
             join pg_roles r on has_function_privilege(r.oid, p.oid, 'execute')
@@ -253,6 +279,7 @@ describePg("Shopify read scopes on the connector account (0084, real Postgres)",
              and r.rolname like 'levyrail%' order by 1, 2`,
     );
     expect(granted).toEqual([
+      { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea)", r: "levyrail_app" }, // prettier-ignore
       { f: "connect_connector_account(uuid,uuid,text,text,text,text,bytea,bytea,text[])", r: "levyrail_app" }, // prettier-ignore
       { f: "connector_secret_for(text)", r: "levyrail_app" },
       { f: "oauth_complete_connect(text,text,uuid,uuid,text,text,text,bytea,bytea,text[])", r: "levyrail_app" }, // prettier-ignore
