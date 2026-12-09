@@ -73,7 +73,7 @@
             </li>
           </ul>
           <h2 id="propose">Propose an action</h2>
-          <div class="code" tabindex="0">
+          <div class="code" tabindex="0" role="group" aria-labelledby="propose">
             <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
   -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot; \
@@ -97,7 +97,7 @@
             changes before it runs, the approval no longer applies.
           </p>
           <h2 id="calls">The main calls</h2>
-          <div class="table-wrap" tabindex="0">
+          <div class="table-wrap" tabindex="0" role="group" aria-labelledby="calls">
             <table>
               <caption>
                 Main calls of the API, version 1

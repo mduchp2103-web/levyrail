@@ -24,16 +24,23 @@ describe("the landing is usable with a keyboard and a screen reader", () => {
     }
   });
 
-  it("a table or code block that scrolls sideways can take keyboard focus", () => {
-    for (const page of ["index.html", "docs-api.html", "docs-mcp.html", "docs-receipts.html"]) {
-      expect(read(page), page).toContain('<div class="table-wrap" tabindex="0">');
-    }
-    for (const page of ["docs-api.html", "docs-mcp.html", "docs-python.html"]) {
-      expect(read(page), page).toMatch(/<div class="code" tabindex="0">\s*<pre><code>/);
-    }
+  it("a table or code block that scrolls sideways can take keyboard focus and has a name", () => {
+    let seen = 0;
     for (const page of pages) {
-      expect(read(page), page).not.toMatch(/(?<!<div class="code" tabindex="0">\s*)<pre>/);
+      const html = read(page);
+      // Every scrolling wrapper on every page (a .narrow table fits the screen and does not scroll).
+      for (const m of html.matchAll(/<div class="(?:table-wrap|code)\b[^"]*"[^>]*>/g)) {
+        if (m[0].includes("narrow")) continue;
+        seen++;
+        expect(m[0], page).toMatch(/\btabindex="0"/);
+        expect(m[0], page).toMatch(/\brole="group"/); // not "region": a landmark would repeat its section's name
+        const by = /\baria-labelledby="([^"]+)"/.exec(m[0])?.[1];
+        expect(by, `${page}: ${m[0]}`).toBeDefined();
+        expect(html, `${page}: no id="${by ?? ""}"`).toContain(`id="${by ?? ""}"`);
+      }
+      expect(html, page).not.toMatch(/(?<!<div class="code"[^>]*>\s*)<pre>/);
     }
+    expect(seen).toBeGreaterThanOrEqual(8);
     expect(rule(".code")).toMatch(/overflow-x:\s*auto/);
   });
 
