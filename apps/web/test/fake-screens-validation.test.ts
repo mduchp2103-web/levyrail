@@ -49,6 +49,7 @@ const requestOf = (w: WalletLimit) => ({
   max_per_day: w.max_per_day,
   max_per_month: w.max_per_month,
   allowed_recipients: w.allowed_recipients,
+  if_version: w.version,
 });
 const wallet = (more: object = {}) => ({
   network: "eip155:84532",
@@ -58,6 +59,7 @@ const wallet = (more: object = {}) => ({
   max_per_day: null,
   max_per_month: null,
   allowed_recipients: null,
+  if_version: null,
   ...more,
 });
 

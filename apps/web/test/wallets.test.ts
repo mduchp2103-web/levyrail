@@ -43,6 +43,7 @@ describe("wallet limits module (api-spec §4.14)", () => {
       max_per_day: null,
       max_per_month: "0",
       allowed_recipients: null,
+      if_version: null,
     };
     await api.setWalletLimit(body);
     expect(calls).toEqual([

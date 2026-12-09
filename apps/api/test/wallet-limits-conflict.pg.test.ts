@@ -32,7 +32,8 @@ const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const WALLET = "0xabcdef0123456789abcdef0123456789abcdef01";
 const PAYEE = "0x1111111111111111111111111111111111111111";
 
-const limits = (day: string) => ({
+// `ifVersion`: the version the save was made from, `null` a create (ADR-009a §2.2, #1075 part 2).
+const limits = (day: string, ifVersion: number | null) => ({
   network: BASE,
   asset: USDC,
   wallet: WALLET,
@@ -40,6 +41,7 @@ const limits = (day: string) => ({
   max_per_day: day,
   max_per_month: null,
   allowed_recipients: [PAYEE],
+  if_version: ifVersion,
 });
 
 interface Person {
@@ -129,18 +131,18 @@ describePg("a wallet-limit save that another save overtook (ADR-009a §2.2, real
 
   it("a replace overtaken by another change answers 409 and writes nothing; B's wallet of the same key is untouched", async () => {
     const { a, b, pa, pb } = await pair();
-    expect((await put(pa, limits("1000000"))).status).toBe(201);
-    expect((await put(pb, limits("999"))).status).toBe(201);
+    expect((await put(pa, limits("1000000", null))).status).toBe(201);
+    expect((await put(pb, limits("999", null))).status).toBe(201);
     const bBefore = await state(b);
 
     let racing: Promise<Response> | Response | undefined;
     await pgx.admin.transaction(async (tx) => {
       await tx.execute(sql`select 1 from wallet_limits where org_id = ${a.org}::uuid for update`);
       // A's save, made from the version it read (1), waits for the change in flight.
-      racing = put(pa, limits("7"));
+      racing = put(pa, limits("7", 1));
       await settle();
       // B's save of the same key is judged against B's own row: A's lock does not hold it.
-      const mine = await put(pb, limits("998"));
+      const mine = await put(pb, limits("998", 1));
       expect(mine.status).toBe(200);
       expect(WalletLimit.parse(await mine.json()).max_per_day).toBe("998");
       await tx.execute(
@@ -165,9 +167,9 @@ describePg("a wallet-limit save that another save overtook (ADR-009a §2.2, real
       await tx.execute(sql`
         insert into wallet_limits (org_id, network, asset, wallet, max_per_day, updated_by_user_id)
         values (${a.org}::uuid, ${BASE}, ${USDC}, ${WALLET}, 5, ${a.user}::uuid)`);
-      racing = put(pa, limits("7"));
+      racing = put(pa, limits("7", null));
       await settle();
-      const mine = await put(pb, limits("999"));
+      const mine = await put(pb, limits("999", null));
       expect(mine.status).toBe(201);
     });
     if (racing === undefined) throw new Error("the racing save was not sent");
