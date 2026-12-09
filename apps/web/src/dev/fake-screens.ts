@@ -36,18 +36,18 @@ type Answer = (id: string, body: unknown) => Promise<unknown>;
  * the fake's own.
  */
 const FAKE_TOKEN_PRECISION = 6;
-export const FAKE_ASSETS: readonly WalletAsset[] = [
+export const FAKE_ASSETS: readonly [mainnet: WalletAsset, testnet: WalletAsset] = [
   {
     network: "eip155:8453",
     asset: "0x00000000000000000000000000000000000a55e1",
-    symbol: "USDC",
+    symbol: "USDC (fake)",
     decimals: FAKE_TOKEN_PRECISION,
     testnet: false,
   },
   {
     network: "eip155:84532",
     asset: "0x00000000000000000000000000000000000a55e2",
-    symbol: "USDC",
+    symbol: "USDC (fake)",
     decimals: FAKE_TOKEN_PRECISION,
     testnet: true,
   },

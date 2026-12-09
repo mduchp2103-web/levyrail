@@ -6,7 +6,7 @@
 import type { AnomalyAlert } from "../anomaly.js";
 import type { ApiKey } from "../planned-account.js";
 import type { FakePolicyOrg } from "./fake-policy.js";
-import type { FakeScreensOrg } from "./fake-screens.js";
+import { FAKE_ASSETS, type FakeScreensOrg } from "./fake-screens.js";
 
 export const ORG = "00000000-0000-4000-8000-00000000000a";
 export const ORG_B = "00000000-0000-4000-8000-00000000000b";
@@ -114,7 +114,7 @@ export const SAMPLE_SCREENS: readonly FakeScreensOrg[] = [
     wallets: [
       {
         network: "eip155:84532",
-        asset: "0x00000000000000000000000000000000000a55e2",
+        asset: FAKE_ASSETS[1].asset,
         wallet: "0x00000000000000000000000000000000000a0001",
         max_per_payment: "1000000",
         max_per_day: "5000000",
@@ -169,7 +169,7 @@ export const SAMPLE_SCREENS: readonly FakeScreensOrg[] = [
     wallets: [
       {
         network: "eip155:8453",
-        asset: "0x00000000000000000000000000000000000a55e1",
+        asset: FAKE_ASSETS[0].asset,
         wallet: "0x00000000000000000000000000000000000b0001",
         max_per_payment: "200000",
         max_per_day: null,
