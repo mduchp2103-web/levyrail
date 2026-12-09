@@ -511,6 +511,9 @@ describe("the static sites: one origin for the dashboard, security headers, no t
     expect(directives["frame-src"]).toBe("https://challenges.cloudflare.com");
     expect(directives["connect-src"]).toBe("'self'");
     expect(directives["default-src"]).toBe("'self'");
+    // Styles come from our own file only: React sets `style` props through the CSSOM, which a CSP does
+    // not block, so no inline <style> or style="" attribute is needed (and none could be injected).
+    expect(directives["style-src"]).toBe("'self'");
     // The landing site has no logo to show: its images stay as they are (it sends no img-src).
     const [landing] = header("levyrail-landing", "Content-Security-Policy") ?? [];
     expect(landing).not.toContain("img-src");
