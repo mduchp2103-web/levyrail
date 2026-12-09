@@ -26,6 +26,7 @@ import { registerUsageRoute } from "./routes/usage.js";
 import { registerPolicyRoutes } from "./routes/policy.js";
 import { registerKillSwitchRoutes } from "./routes/kill-switch.js";
 import { registerAnomalyRoutes } from "./routes/anomaly.js";
+import { registerConnectOAuthRoutes } from "./routes/connect-oauth.js";
 import { registerConnectorRoutes } from "./routes/connectors.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import { registerChatRoutes } from "./routes/chat.js";
@@ -177,6 +178,8 @@ export function createApp(deps: ApiDeps): Hono<Env> {
   registerKillSwitchRoutes(app, deps);
   registerAnomalyRoutes(app, deps);
   registerConnectorRoutes(app, deps);
+  if (deps.connectOAuth !== undefined && deps.session !== undefined)
+    registerConnectOAuthRoutes(app, deps, deps.connectOAuth);
   registerWalletRoutes(app, deps);
   // Chat linking exists only with its code key (spec §4.15), as the session routes with theirs.
   if (deps.chat !== undefined) registerChatRoutes(app, deps, deps.chat);
