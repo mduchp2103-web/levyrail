@@ -27,7 +27,14 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { type BoundedGetOptions, boundedGet } from "@levyrail/bounded-http";
 
 export const CONNECTOR_READ_MAX_BYTES = 1024 * 1024;
-const FIXED_HOST = { stripe: "api.stripe.com", notion: "api.notion.com", slack: "slack.com" };
+const FIXED_HOST = {
+  stripe: "api.stripe.com",
+  notion: "api.notion.com",
+  slack: "slack.com",
+  webflow: "api.webflow.com",
+};
+/** A Webflow object id (F1b §2): 24 lower-case hex characters, never a path. */
+const WEBFLOW_ID = /^[0-9a-f]{24}$/;
 const SHOPIFY_API = "2025-01";
 const NOTION_VERSION = "2022-06-28";
 
@@ -266,7 +273,50 @@ async function read(
       });
       return ok(objects, body.has_more === true);
     }
+    case "webflow": {
+      const collection = req.params.collection.id;
+      const item = req.params.item.id;
+      if (!WEBFLOW_ID.test(collection) || !WEBFLOW_ID.test(item))
+        throw new Unavailable("read_failed");
+      // The LIVE item only (F1b §3.1): a staged edit that was never published is not read.
+      const r = await get(`/v2/collections/${collection}/items/${item}/live`, bearer);
+      if (r.status === "not_found") return ok([], false);
+      const body = bodyOf(r);
+      const id = str(body.id);
+      if (id === null || typeof body.isDraft !== "boolean" || typeof body.isArchived !== "boolean")
+        throw new Unavailable("read_failed");
+      const published = body.lastPublished ?? null;
+      // A time that is there must be a time; never published is null.
+      if (published !== null && iso(published) === null) throw new Unavailable("read_failed");
+      const all = isObj(body.fieldData) ? body.fieldData : {};
+      const fields: Record<string, NotionPropertyValue> = {};
+      // Only the fields the plan names: the rest of the item is never read into Levyrail.
+      for (const name of Object.keys(req.params.fields)) {
+        const v = Object.hasOwn(all, name) ? webflowValue(all[name]) : null;
+        if (v !== null) fields[name] = v;
+      }
+      return ok(
+        [
+          {
+            id,
+            last_published: str(published),
+            is_draft: body.isDraft,
+            is_archived: body.isArchived,
+            fields,
+          },
+        ],
+        false,
+      );
+    }
   }
+}
+
+/** A Webflow field as a plain kind (F1b §3.1): a string, a whole number or a boolean; else absent. */
+function webflowValue(v: Json | undefined): NotionPropertyValue | null {
+  if (typeof v === "string") return { kind: "string", value: v };
+  if (typeof v === "number" && Number.isSafeInteger(v)) return { kind: "number", value: String(v) };
+  if (typeof v === "boolean") return { kind: "boolean", value: String(v) };
+  return null;
 }
 
 function stripeRefund(v: Json) {
