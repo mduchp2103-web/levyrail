@@ -1,8 +1,10 @@
 // docs/debut/f1c-notion-shopify-content-spec.md (Draft) §1, §4, §8: `shopify.publish_product` and
 // `shopify.publish_article`. Pure, over a fake Shopify; in no registry until D-c1 to D-c3.
 import { AdapterPayloadError, actionSnapshot, canonicalPayload } from "@levyrail/actions-core";
+import type { ConnectorReadEvidence } from "@levyrail/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  CONNECTOR_READ_ERRORS,
   CONNECTOR_READ_PORT,
   judgeShopifyContent,
   shopifyPublishArticleAdapter as articles,
@@ -290,6 +292,27 @@ describe("verification", () => {
     ]) {
       const { j } = await judge(products, payload, [item]);
       expect(JSON.stringify(j.evidence)).not.toContain(canary);
+    }
+  });
+});
+
+describe("an account without the type's scope (F1c §5, D-c1)", () => {
+  it("is unknown / scope_missing, never a pass or a fail, and the receipt contract takes the code", () => {
+    // the port reads the account's granted scopes; a type it lacks is a read it cannot make
+    expect(CONNECTOR_READ_ERRORS).toContain("scope_missing");
+    const code: NonNullable<ConnectorReadEvidence["error"]> = "scope_missing";
+    for (const [a, payload] of [
+      [products, product],
+      [articles, article],
+    ] as const) {
+      const params = plan(a, payload) as never;
+      const j = judgeShopifyContent(params, { result: "unavailable", code });
+      expect(j.result).toBe("unknown");
+      expect(j.evidence).toMatchObject({
+        verdict: "unknown",
+        error: "scope_missing",
+        failed: null,
+      });
     }
   });
 });
