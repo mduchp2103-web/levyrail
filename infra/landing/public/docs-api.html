@@ -73,7 +73,8 @@
             </li>
           </ul>
           <h2 id="propose">Propose an action</h2>
-          <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions&quot; \
+          <div class="code" tabindex="0" role="group" aria-labelledby="propose">
+            <pre><code>curl -sS &quot;https://api.levyrail.com/v1/actions&quot; \
   -H &quot;Authorization: Bearer YOUR_AGENT_KEY&quot; \
   -H &quot;Idempotency-Key: \&quot;$(uuidgen)\&quot;&quot; \
   -H &quot;Content-Type: application/json&quot; \
@@ -87,6 +88,7 @@
     &quot;estimate&quot;: { &quot;amount_micros&quot;: &quot;250000&quot;, &quot;currency&quot;: &quot;EUR&quot; },
     &quot;expires_at&quot;: &quot;&#x27;&quot;$(python3 -c &#x27;import datetime as d; print((d.datetime.now(d.timezone.utc) + d.timedelta(days=1)).strftime(&quot;%Y-%m-%dT%H:%M:%SZ&quot;))&#x27;)&quot;&#x27;&quot;
   }&#x27;</code></pre>
+          </div>
           <p>
             <code>expires_at</code> ends the approval offer: after now, at most 7 days ahead. The
             sample sets it one day ahead with <code>python3</code>, so it runs the same on Linux and
@@ -95,7 +97,7 @@
             changes before it runs, the approval no longer applies.
           </p>
           <h2 id="calls">The main calls</h2>
-          <div class="table-wrap">
+          <div class="table-wrap" tabindex="0" role="group" aria-labelledby="calls">
             <table>
               <caption>
                 Main calls of the API, version 1
