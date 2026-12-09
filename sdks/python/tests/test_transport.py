@@ -181,6 +181,26 @@ def test_a_problem_is_a_levyrail_error_with_its_code_and_never_the_key(fake: Fak
     assert (err(t, GET).title, err(t, GET).errors) == (None, None)
 
 
+def test_a_problem_keeps_its_scope_limit_and_held(fake: Fake) -> None:
+    """The members a problem carries for its code (api-spec 4.6, 4.14); a wrong type is dropped."""
+    t = setup(
+        fake,
+        problem(409, "wallet_limit_exceeded", False, limit="per_day", held="100000000000000000001"),
+        problem(409, "wallet_limit_exceeded", False, limit="per_payment"),
+        problem(503, "kill_switch_active", False, scope="org"),
+        problem(409, "wallet_limit_exceeded", False, limit=1, held=100, scope=["org"]),
+        problem(409, "wallet_limit_exceeded", False, limit="per_day", held="1.5"),
+    )
+    rows = [(e.code, e.scope, e.limit, e.held) for e in [err(t, GET) for _ in range(5)]]
+    assert rows == [
+        ("wallet_limit_exceeded", None, "per_day", "100000000000000000001"),
+        ("wallet_limit_exceeded", None, "per_payment", None),
+        ("kill_switch_active", "org", None, None),
+        ("wallet_limit_exceeded", None, None, None),
+        ("wallet_limit_exceeded", None, "per_day", None),
+    ]
+
+
 def test_an_answer_that_is_not_the_apis_own_is_unknown(fake: Fake) -> None:
     t = setup(
         fake, reply(500, b"<html/>"), reply(200, b"<html/>"), reply(404, b""), reply(400, [1])

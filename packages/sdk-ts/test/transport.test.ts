@@ -263,6 +263,32 @@ describe("what comes back", () => {
     expect(JSON.stringify(e) + e.message + String(e.stack)).not.toContain("lr_test_");
   });
 
+  it("keeps the members a problem carries for its code: scope, limit and held (api-spec §4.6, §4.14)", async () => {
+    const { transport } = setup([
+      problem(409, "wallet_limit_exceeded", false, {
+        limit: "per_day",
+        held: "100000000000000000001",
+      }),
+      problem(409, "wallet_limit_exceeded", false, { limit: "per_payment" }),
+      problem(503, "kill_switch_active", false, { scope: "org" }),
+      // members of the wrong type are dropped, never coerced: held is never a JSON number
+      problem(409, "wallet_limit_exceeded", false, { limit: 1, held: 100, scope: ["org"] }),
+      problem(409, "wallet_limit_exceeded", false, { limit: "per_day", held: "1.5" }),
+    ]);
+    const rows = [];
+    for (let i = 0; i < 5; i++) {
+      const e = await err(transport.send(get));
+      rows.push([e.code, e.scope, e.limit, e.held]);
+    }
+    expect(rows).toEqual([
+      ["wallet_limit_exceeded", undefined, "per_day", "100000000000000000001"],
+      ["wallet_limit_exceeded", undefined, "per_payment", undefined],
+      ["kill_switch_active", "org", undefined, undefined],
+      ["wallet_limit_exceeded", undefined, undefined, undefined],
+      ["wallet_limit_exceeded", undefined, "per_day", undefined],
+    ]);
+  });
+
   it("keeps a code it has never heard of, and reads a problem with no extras", async () => {
     const bare = json(
       { type: "t", status: 400, code: "validation_failed", retryable: false },
