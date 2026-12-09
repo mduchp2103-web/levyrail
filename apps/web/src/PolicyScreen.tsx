@@ -75,7 +75,9 @@ export function PolicyScreen({
       {state.kind === "ready" && <Version policy={state.value} readAt={readAt} />}
       {publish !== undefined && (
         <p>
-          <Link to={PREVIEW_PATH}>Preview a draft on your past actions</Link>
+          <Link className="go" to={PREVIEW_PATH}>
+            Preview a draft on your past actions
+          </Link>
         </p>
       )}
       {publish !== undefined && (

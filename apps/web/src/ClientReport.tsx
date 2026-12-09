@@ -119,15 +119,19 @@ export function ClientReport({
 
   const back = (
     <p className="screen-only">
-      <Link to={REPORT_PATH}>Back to the report</Link>
+      <Link className="go" to={REPORT_PATH}>
+        Back to the report
+      </Link>
     </p>
   );
   // The month and the print hint only once there is a page under the agency's name to print.
   const controls = (
     <div className="screen-only">
       <p>
-        <Link to={REPORT_PATH}>Back to the report</Link> · Print this page, or save it as a PDF from
-        the browser&apos;s print dialog.
+        <Link className="go" to={REPORT_PATH}>
+          Back to the report
+        </Link>{" "}
+        · Print this page, or save it as a PDF from the browser&apos;s print dialog.
       </p>
       <label>
         Month (UTC){" "}

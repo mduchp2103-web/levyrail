@@ -129,8 +129,10 @@ export function Report({
       )}
       {branding !== undefined && (
         <p>
-          <Link to={CLIENT_REPORT_PATH}>Client version</Link>: this month under your name, to print
-          or save as a PDF.
+          <Link className="go" to={CLIENT_REPORT_PATH}>
+            Client version
+          </Link>
+          : this month under your name, to print or save as a PDF.
         </p>
       )}
       {branding !== undefined && <BrandingSettings api={branding} />}
@@ -286,7 +288,9 @@ function ReportBody({ report, current }: { report: MonthlyReport; current: boole
                 <tr key={r.action_id}>
                   <td>{r.created_at}</td>
                   <td>
-                    <Link to={`/actions/${encodeURIComponent(r.action_id)}`}>{r.type}</Link>
+                    <Link className="go" to={`/actions/${encodeURIComponent(r.action_id)}`}>
+                      {r.type}
+                    </Link>
                   </td>
                   <td>{r.target ?? "none"}</td>
                   <td>{r.agent_name}</td>

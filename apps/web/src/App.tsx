@@ -419,7 +419,10 @@ function route(
   }
   return (
     <p>
-      Page not found. <Link to="/">Back to approvals</Link>
+      Page not found.{" "}
+      <Link className="go" to="/">
+        Back to approvals
+      </Link>
     </p>
   );
 }

@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI agent kill switch: stop agents at once · Levyrail</title>
+    <meta
+      name="description"
+      content="Switch off one agent key or a whole organisation at once. New actions are refused and issued tokens revoked. Levyrail can also switch a misbehaving agent off itself."
+    />
+    <link rel="canonical" href="https://levyrail.com/ai-agent-kill-switch" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Levyrail" />
+    <meta property="og:title" content="AI agent kill switch: stop agents at once · Levyrail" />
+    <meta
+      property="og:description"
+      content="Switch off one agent key or a whole organisation at once. New actions are refused and issued tokens revoked. Levyrail can also switch a misbehaving agent off itself."
+    />
+    <meta property="og:url" content="https://levyrail.com/ai-agent-kill-switch" />
+    <meta property="og:image" content="https://levyrail.com/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f5f4f0" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://levyrail.com/ai-agent-kill-switch",
+            "url": "https://levyrail.com/ai-agent-kill-switch",
+            "name": "AI agent kill switch: stop agents at once · Levyrail",
+            "description": "Switch off one agent key or a whole organisation at once. New actions are refused and issued tokens revoked. Levyrail can also switch a misbehaving agent off itself.",
+            "inLanguage": "en",
+            "isPartOf": {
+              "@type": "WebSite",
+              "name": "Levyrail",
+              "url": "https://levyrail.com"
+            },
+            "publisher": {
+              "@id": "https://levyrail.com/#org"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does the kill switch undo actions already done?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. It stops new actions and revokes tokens already issued. Work an agent already did stays done, and its receipt shows what happened."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can an agent switch itself back on?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Only a person of your organisation can turn a switch on or off, or change the rules that flip it."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Does it stop an agent that acts outside Levyrail?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. The switch covers what goes through Levyrail. An agent that holds other credentials and acts without asking is outside it."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap">
+        <a class="brand" href="/" aria-label="Levyrail home"
+          ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+        >
+      </div>
+    </header>
+
+    <main id="main" class="page">
+      <div class="wrap">
+        <h1>A kill switch for your AI agents</h1>
+        <p class="lead">
+          When an agent goes wrong, it goes wrong fast. One switch stops it from starting anything
+          new, and Levyrail can flip it for you.
+        </p>
+        <h2 id="problem">The problem</h2>
+        <p>
+          An agent in a loop can spend a month's budget in an hour, or fire action after action that
+          fails. By the time someone notices, the damage is done.
+        </p>
+        <p>Revoking keys one by one, in several tools, is slow when every minute counts.</p>
+        <h2 id="what-levyrail-does">What Levyrail does</h2>
+        <ul>
+          <li>
+            <strong>Two sizes of switch.</strong> Switch off one agent key, or a whole organisation,
+            at once.
+          </li>
+          <li>
+            <strong>Nothing new starts.</strong> While a switch is on, new proposals and execution
+            tokens are refused. Tokens already issued are revoked, and their actions are marked
+            UNKNOWN for a person to review.
+          </li>
+          <li>
+            <strong>The record stays complete.</strong> Results are still accepted, and approvals,
+            cancels and reads keep working, so you can see what happened.
+          </li>
+          <li>
+            <strong>Only a person holds the switch.</strong> Agent keys cannot turn a switch on or
+            off, or change the guard. The MCP server has no tool for it.
+          </li>
+          <li>
+            <strong>Levyrail watches too.</strong> It counts simple rules over your own records:
+            spending in the last hour against a budget, failed or unknown executions from one key in
+            a short window, and cost above what was held. Each match is recorded as an alert.
+          </li>
+          <li>
+            <strong>Automatic, where you allow it.</strong> A burst of failures switches that agent
+            key off by default. Fast spending alerts you, and switches the organisation off only if
+            you turn that on. Levyrail never switches anything back on by itself.
+          </li>
+        </ul>
+        <h2 id="steps">Three steps</h2>
+        <ol>
+          <li>
+            <strong>Set the guard.</strong> In the dashboard, a person chooses which rules alert and
+            which may switch an agent off.
+          </li>
+          <li>
+            <strong>Levyrail counts.</strong> Your own records are counted against those rules:
+            spending, failed executions and cost over a hold.
+          </li>
+          <li>
+            <strong>Switch off, then decide.</strong> A person, or a rule you allowed, switches off
+            a key or the organisation. A person reviews the alerts and switches it back on.
+          </li>
+        </ol>
+        <h2 id="questions">Questions</h2>
+        <h3>Does the kill switch undo actions already done?</h3>
+        <p>
+          No. It stops new actions and revokes tokens already issued. Work an agent already did
+          stays done, and its receipt shows what happened.
+        </p>
+        <h3>Can an agent switch itself back on?</h3>
+        <p>
+          No. Only a person of your organisation can turn a switch on or off, or change the rules
+          that flip it.
+        </p>
+        <h3>Does it stop an agent that acts outside Levyrail?</h3>
+        <p>
+          No. The switch covers what goes through Levyrail. An agent that holds other credentials
+          and acts without asking is outside it.
+        </p>
+        <h2 id="more">Read more</h2>
+        <ul>
+          <li><a href="/approve-ai-agent-actions">Approve AI agent actions</a></li>
+          <li><a href="/verify-ai-agent-actions">Verify what your agent did</a></li>
+          <li><a href="/ai-agents-wordpress">AI agents publishing to WordPress</a></li>
+          <li><a href="/ai-agent-spending-limits">AI agent spending limits (x402)</a></li>
+          <li><a href="/mcp-agent-approval">Human approval for MCP agents</a></li>
+          <li><a href="/how-it-works">How Levyrail works</a></li>
+          <li><a href="/faq">Frequently asked questions</a></li>
+          <li><a href="/about">About Levyrail</a></li>
+        </ul>
+        <div class="actions">
+          <a class="btn btn-p" href="/early-access">Get early access</a>
+          <a class="btn btn-s" href="/faq">Read the FAQ</a>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="about">
+          <a class="brand" href="/"
+            ><img src="/logo.svg" alt="" width="30" height="30" />Levyrail</a
+          >
+          <p>Duc — Warsaw, Poland<br /><a href="mailto:dev@levyrail.com">dev@levyrail.com</a></p>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/">Levyrail</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/faq">FAQ</a></li>
+            <li><a href="/docs">Docs</a></li>
+            <li><a href="/integrations">Integrations</a></li>
+            <li><a href="/early-access">Get early access</a></li>
+          </ul>
+        </div>
+        <div>
+          <ul>
+            <li><a href="/security">Security</a></li>
+            <li><a href="/privacy">Privacy</a></li>
+            <li><a href="/terms">Terms</a></li>
+            <li><a href="/status">Status</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </div>
+        <p class="fine">
+          Levyrail does not hold customer funds and makes no tax, invoice or compliance claim.
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
