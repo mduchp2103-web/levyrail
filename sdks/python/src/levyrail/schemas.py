@@ -561,7 +561,7 @@ class ActionReceiptV1VerificationResultsOption2(TypedDict):
 
 class ActionReceiptV1VerificationResultsOption3Evidence(TypedDict):
     fetched_at: str
-    provider: Literal["stripe", "shopify", "notion", "slack"]
+    provider: Literal["stripe", "shopify", "notion", "slack", "webflow"]
     verdict: Literal["pass", "mismatch", "unknown"]
     object_id: str | None
     object_status: str | None
@@ -573,7 +573,7 @@ class ActionReceiptV1VerificationResultsOption3Evidence(TypedDict):
     properties_checked: str | None
     failed: Literal["wrong_parent", "status", "currency", "amount", "object_older_than_token", "object_reused", "text", "properties", "unrecognised"] | None
     matched_by: Literal["reported", "search"] | None
-    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "unrecognised"] | None
+    error: Literal["no_credential", "provider_unavailable", "read_failed", "account_mismatch", "invalid_plan", "list_truncated", "read_truncated", "page_not_found", "pending", "ambiguous", "no_match", "reported_not_in_payment", "reported_not_in_channel", "same_second_as_token", "item_not_found", "not_published", "unrecognised"] | None
 
 class ActionReceiptV1VerificationResultsOption3(TypedDict):
     result_id: str

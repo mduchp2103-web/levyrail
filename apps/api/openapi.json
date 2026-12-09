@@ -13524,7 +13524,7 @@
                             },
                             "provider": {
                               "type": "string",
-                              "enum": ["stripe", "shopify", "notion", "slack"]
+                              "enum": ["stripe", "shopify", "notion", "slack", "webflow"]
                             },
                             "verdict": {
                               "type": "string",
@@ -13672,6 +13672,8 @@
                                     "reported_not_in_payment",
                                     "reported_not_in_channel",
                                     "same_second_as_token",
+                                    "item_not_found",
+                                    "not_published",
                                     "unrecognised"
                                   ]
                                 },

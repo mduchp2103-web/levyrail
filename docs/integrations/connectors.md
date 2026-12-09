@@ -6,7 +6,7 @@ and the receipt says `verified` only when the provider confirms it. Levyrail nev
 actions and never holds a key that can write: your agent does the write with its own credential
 (`delegated` mode, see the quickstart).
 
-Design: `docs/debut/f1-connectors-spec.md`. This page is the public contract of the payloads.
+Design: `docs/debut/f1-connectors-spec.md` and `docs/debut/f1b-google-webflow-connectors-spec.md`. This page is the public contract of the payloads.
 
 ## Try it against the mock
 
@@ -225,6 +225,47 @@ One limit to know: Notion's edit time belongs to the whole page. If every proper
 held your values, and someone edits any other property after your token was issued, the action can
 show `verified` though your agent wrote nothing. A later version will record the values when the
 token is issued and verify only a change.
+
+## `webflow.publish_item`
+
+Status: the payload and its read-back are defined; connecting a Webflow account comes in a later
+release, and until then such an action ends `self_reported` / `no_credential`.
+
+```json
+{
+  "type": "webflow.publish_item",
+  "payload": {
+    "collection_id": "6512a3f4b5c6d7e8f9a0b1c2",
+    "item_id": "6512a3f4b5c6d7e8f9a0b1d3",
+    "fields": { "name": "Spring sale", "price-eur": 49, "featured": true }
+  },
+  "estimate": { "amount_micros": "0", "currency": "USD" },
+  "expires_at": "2026-12-10T00:00:00Z"
+}
+```
+
+| Field           | Rule                                                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `collection_id` | 24 lower-case hexadecimal characters (Webflow's id; not a URL, not a path).                                                      |
+| `item_id`       | 24 lower-case hexadecimal characters.                                                                                            |
+| `fields`        | 1 to 50 fields by their Webflow field slug, with the value rules of `notion.update_page` (text, a whole number, `true`/`false`). |
+| `account`       | Optional. Your connected Webflow account (UUID); the only one if absent.                                                         |
+
+A refused payload is `422 invalid_payload` with one of: `unknown_field`, `missing_field`,
+`invalid_collection_id`, `invalid_item_id`, `invalid_fields`, `invalid_account`. The estimate is
+`0`.
+
+Your agent updates the item and publishes it with its own Webflow token. Levyrail then reads the
+**live** item (`GET /v2/collections/{collection_id}/items/{item_id}/live`) with your read-only site
+token and shows `verified` only if the item is live (neither a draft nor archived), **every field you
+named holds the value you proposed**, and it was published at or after the moment your token was
+issued. A publish earlier in the token's own second is `unknown` (`same_second_as_token`), since the
+two clocks differ; an earlier publish is a `mismatch`. An item that is not live in that collection is
+`unknown` (`item_not_found`), and one that was never published is `unknown` (`not_published`):
+neither proves that nothing was written. The read is of the site's primary locale. The evidence
+holds the item id, the publish time, `live`, `draft` or `archived`, and how many fields were checked:
+never a field name or value. One publish verifies one action (`object_reused` for a second). As
+with Notion, if every field already held your values, any publish after your token shows `verified`.
 
 ## `gmail.send_message`
 

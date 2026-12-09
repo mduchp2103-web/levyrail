@@ -110,6 +110,28 @@ export interface SlackReadParams {
   readonly text_sha256: string;
 }
 
+/**
+ * A Webflow CMS item as the port normalises it from the **live** read of the payload's collection
+ * and item (F1b §3.1): only the fields the plan named, as plain kinds and strings, never another
+ * field of the item. `last_published` is null when the item was never published.
+ */
+export interface WebflowItemObject {
+  readonly id: string;
+  /** RFC 3339 with milliseconds, as Webflow stamps it (to check); null when never published. */
+  readonly last_published: string | null;
+  readonly is_draft: boolean;
+  readonly is_archived: boolean;
+  readonly fields: { readonly [name: string]: NotionPropertyValue };
+}
+
+export interface WebflowItemReadParams {
+  readonly provider: "webflow";
+  readonly collection: { readonly id: string };
+  readonly item: { readonly id: string };
+  /** What the proposal says each named field must hold; the port returns only these names. */
+  readonly fields: { readonly [name: string]: NotionPropertyValue };
+}
+
 export interface StripeReadRequest {
   readonly provider: "stripe";
   readonly operation: "refunds_for_payment";
@@ -136,6 +158,18 @@ export interface SlackReadRequest {
   readonly params: SlackReadParams;
   readonly action_id: string;
 }
+/**
+ * `GET /v2/collections/{collection}/items/{item}/live` of `api.webflow.com` (F1b §2): one item, or
+ * none when Webflow answers `404` (the item is not live in that collection).
+ */
+export interface WebflowReadRequest {
+  readonly provider: "webflow";
+  readonly operation: "live_item";
+  readonly params: WebflowItemReadParams;
+  readonly action_id: string;
+}
+// `WebflowReadRequest` joins this union and `ConnectorPort` in the PR where C1 wires the worker's
+// port for it (issue #953): until then the worker's exhaustive switch would not compile.
 export type ConnectorReadRequest =
   StripeReadRequest | ShopifyReadRequest | NotionReadRequest | SlackReadRequest;
 

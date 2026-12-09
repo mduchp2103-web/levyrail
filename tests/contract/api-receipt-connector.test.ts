@@ -8,6 +8,7 @@ import {
   shopifyRefundAdapter,
   slackPostMessageAdapter,
   stripeRefundAdapter,
+  webflowPublishItemAdapter,
 } from "../../packages/connectors-verified/src/index.js";
 import {
   ActionReceiptV1,
@@ -62,6 +63,7 @@ const TYPES = {
   "notion.update_page": ["notion", "api.notion.com", "https://api.notion.com/v1/pages"],
   "slack.post_message": ["slack", "slack.com", "https://slack.com/api/chat.postMessage"],
   "gmail.send_message": ["gmail", "gmail.googleapis.com", "https://gmail.googleapis.com/gmail/v1"],
+  "webflow.publish_item": ["webflow", "api.webflow.com", "https://api.webflow.com/v2/collections"],
 } as const;
 type ConnectorType = keyof typeof TYPES;
 
@@ -180,6 +182,7 @@ describe("the contract and the adapters name the same types", () => {
       [shopifyRefundAdapter, "shopify"],
       [notionUpdatePageAdapter, "notion"],
       [slackPostMessageAdapter, "slack"],
+      [webflowPublishItemAdapter, "webflow"],
     ] as const;
     const typesOf = (a: { types: readonly string[] | { domain: string } }): string[] =>
       "domain" in a.types ? [] : a.types.map(String);
@@ -234,6 +237,45 @@ describe("a verified connector receipt", () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it("a Webflow publish: verified with its publish time, or unknown item_not_found / not_published (F1b §3.1)", () => {
+    const live = {
+      provider: "webflow",
+      object_id: "6512a3f4b5c6d7e8f9a0b1d3@2026-12-10T10:00:00.123Z",
+      object_status: "live",
+      amount_minor: null,
+      currency: null,
+      created_at: null,
+      last_edited_time: T,
+      properties_checked: "3",
+      matched_by: null,
+    };
+    expect(ActionReceiptV1.safeParse(verified("webflow.publish_item", live)).error?.issues).toBe(
+      undefined,
+    );
+    for (const error of ["item_not_found", "not_published"])
+      expect(
+        parses(
+          receipt(
+            "webflow.publish_item",
+            {
+              status: "UNKNOWN",
+              planned_checks: ["connector_read"],
+              results: [
+                READ(
+                  { ...live, verdict: "unknown", object_id: null, last_edited_time: null, error },
+                  "unknown",
+                ),
+              ],
+            },
+            "self_reported",
+          ),
+        ),
+        error,
+      ).toBe(true);
+    // A Webflow read is evidence of a Webflow action only.
+    expect(parses(verified("notion.update_page", live))).toBe(false);
   });
 
   it("is a mismatch with the failing check named (FAILED), or unknown with the reason (UNKNOWN)", () => {
