@@ -378,12 +378,11 @@ also shows `verified`.
 
 ## Content writes: `notion.create_page`, `shopify.publish_product`, `shopify.publish_article`
 
-Status: the payloads and their read-backs are defined (spec
-[F1c](../debut/f1c-notion-shopify-content-spec.md)). Not yet done: the worker's reads, the check that
-a `shop` is your account's at propose, the receipt line below, and the Shopify scopes
-(`shopify.publish_product` will need `read_products` and `shopify.publish_article` `read_content`:
-decided in F1c §5, pending the F1 §5b amendment). Until then the API refuses the three types
-(`422 unknown_action_type`).
+Status: the three types can be proposed, in `delegated` mode only, and are verified by an
+independent read (spec [F1c](../debut/f1c-notion-shopify-content-spec.md)). A `shop` that is not your
+connected account's is refused at propose (`422 invalid_payload`, `account_mismatch`). The Shopify read needs
+the scope of its type (`shopify.publish_product`: `read_products`, `shopify.publish_article`:
+`read_content`); without it the action ends `unknown` (`scope_missing`).
 
 ```json
 {

@@ -31,6 +31,7 @@ import {
 } from "./routes/connect-providers.js";
 import { slackClientFromEnv } from "./routes/slack-install-provider.js";
 import { type RoleGate, RoleGuardError, startRoleGate } from "./role-guard.js";
+import { slackOtherSecretsOf, slackSigningSecretOf } from "./routes/slack-webhook.js";
 import { StartupError, checkApiStartup } from "./startup.js";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -277,6 +278,8 @@ export async function main(
   // All sign-in settings are checked before anything is opened (ADR-005 §2.13).
   const runtimeEnv = checkApiStartup(env).env;
   const auth = loadAuthConfig(env, runtimeEnv, config.databaseUrl);
+  // The Slack webhook (F2 spec §6): its signing secret, never equal to another key.
+  const slackSigningSecret = slackSigningSecretOf(env, slackOtherSecretsOf(env));
   // The connect buttons (ADR-011 §2.5, §2.7): checked before anything is opened, as sign-in's.
   const connectClients = connectClientsFromEnv(env);
   // The Slack app (api-spec §4.15), by the same rule: half a pair stops the start-up here.
@@ -385,6 +388,7 @@ export async function main(
     ...(auth.telegramWebhookSecret === null
       ? {}
       : { telegram: { webhookSecret: auth.telegramWebhookSecret } }),
+    ...(slackSigningSecret === null ? {} : { slack: { signingSecret: slackSigningSecret } }),
     // The address check of the notification settings (F2 spec §4.15) mails through the sender of
     // the sign-in message and opens the dashboard at its origin; without sign-in settings the
     // routes are not registered.

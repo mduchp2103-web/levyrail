@@ -17,7 +17,11 @@ import {
 } from "@levyrail/actions-core";
 import {
   gmailSendMessageAdapter,
+  notionCreatePageAdapter,
   notionUpdatePageAdapter,
+  searchConsoleSubmitSitemapAdapter,
+  shopifyPublishArticleAdapter,
+  shopifyPublishProductAdapter,
   webflowPublishItemAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
@@ -105,6 +109,10 @@ export const DEFAULT_REGISTRY: AdapterRegistry = createRegistry([
   shopifyRefundAdapter,
   notionUpdatePageAdapter,
   webflowPublishItemAdapter,
+  searchConsoleSubmitSitemapAdapter,
+  notionCreatePageAdapter,
+  shopifyPublishProductAdapter,
+  shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
   gmailSendMessageAdapter,
   customAdapter,

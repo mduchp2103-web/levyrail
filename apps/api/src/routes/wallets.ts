@@ -6,6 +6,7 @@
 import { SetWalletLimitRequest, WalletLimit, WalletLimitList } from "@levyrail/contracts/api";
 import {
   WalletLimitInvalid,
+  WalletVersionConflict,
   type WalletLimit as StoredWalletLimit,
   listWalletLimits,
   putWalletLimit,
@@ -109,6 +110,9 @@ export function registerWalletRoutes(app: Hono<Env>, deps: ApiDeps): void {
     } catch (e) {
       if (e instanceof WalletLimitInvalid)
         return problemResponse(c, "validation_failed", { detail: e.reason });
+      // Another save of this wallet came first (ADR-009a §2.2): nothing was written. The problem
+      // names no value of the stored row; the person reloads and decides again.
+      if (e instanceof WalletVersionConflict) return problemResponse(c, "version_conflict");
       throw e;
     }
   });

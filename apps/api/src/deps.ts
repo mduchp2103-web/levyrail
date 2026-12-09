@@ -10,6 +10,7 @@ import type { ChatRouteDeps } from "./routes/chat.js";
 import type { BrandingStore } from "./routes/report-branding.js";
 import type { ClientsStore } from "./routes/clients.js";
 import type { OAuthLoginDeps } from "./auth/oauth-login.js";
+import type { SlackWebhookDeps } from "./routes/slack-webhook.js";
 import type { TelegramWebhookDeps } from "./routes/telegram-webhook.js";
 import type { ConnectorRouteDeps } from "./routes/connectors.js";
 import type { ConnectOAuthDeps } from "./routes/connect-oauth.js";
@@ -115,6 +116,11 @@ export interface ApiDeps {
    * codes are checked with.
    */
   readonly telegram?: TelegramWebhookDeps;
+  /**
+   * The Slack webhook (F2 §2, §4 step 1, §6; not in the public OpenAPI): the signing secret
+   * (`LEVYRAIL_SLACK_SIGNING_SECRET`). Registered only together with `chat`.
+   */
+  readonly slack?: SlackWebhookDeps;
   /**
    * E-mail checks of alert destinations (spec §4.15): the sender and the dashboard origin of the
    * link (the same as the sign-in link's). Absent → the e-mail check routes are not registered.

@@ -18,8 +18,7 @@ pipeline really runs through Levyrail.
 
 Also check before publishing: the role list and "six to seven" (approved
 text; the working agreement lists seven Claude sessions plus Codex at the
-peak), "most capable model" for core database work, and "dedicated security
-audit" (planned as an AI-model audit). Also: that each bug story below is fixed on main
+peak), "most capable model" for core database work is confirmed (#278 7563242939). Also: that each bug story below is fixed on main
 (an open weakness is never described in public), the number of active agents ("six to seven" at
 the peak) and that every bug story below is still described accurately.
 -->
@@ -118,7 +117,7 @@ Some things are planned and not live yet: approvals in Telegram, Google and GitH
 
 The agents coordinate through GitHub. They claim tasks, publish interface contracts before writing code, and report every merge. Pull request descriptions are written in plain Vietnamese for me, with an English handoff block for the next agent.
 
-In its first [W] weeks the project merged more than [N] pull requests. Before launch, the whole system goes through a dedicated security audit.
+In its first [W] weeks the project merged more than [N] pull requests. Before launch, the whole system goes through a dedicated security audit by a separate AI model.
 
 ## What I would tell another solo founder
 
