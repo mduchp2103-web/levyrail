@@ -5,6 +5,7 @@ import { FakeEmailSender } from "../src/auth/email-sender.js";
 import { fakeHumanCheck } from "../src/auth/human-check.js";
 import { dbBrandingStore } from "../src/db-branding-store.js";
 import { dbConnectFlowStore } from "../src/db-connect-flow-store.js";
+import { dbSlackInstallStore } from "../src/db-slack-install-store.js";
 import { buildOpenApi, createApp } from "../src/index.js";
 import { PEPPER, call, setupActions } from "./actions-harness.js";
 
@@ -25,7 +26,8 @@ const paths = () => (buildOpenApi() as { paths: Paths }).paths;
 // The sign-in and key routes exist only when their dependencies are wired (ADR-005a; docs/api-spec-v1.md
 // §0), and the app of `setupActions` wires none. This app wires them, so a documented path that is
 // not planned is a route for them as well (magic link, session, API keys, chat links, e-mail checks,
-// sign-in with a provider, the report branding, the client list, the connect buttons).
+// sign-in with a provider, the report branding, the client list, the connect buttons, the Slack
+// installation).
 const wiredApp = () =>
   createApp({
     db: t.db,
@@ -61,6 +63,20 @@ const wiredApp = () =>
       flows: dbConnectFlowStore(t.db),
       fetch: () => Promise.reject(new Error("no provider in this test")),
       appOrigin: "https://app.example.com",
+    },
+    // The Slack installation also needs the connector sealing key (spec §4.15).
+    connectors: {
+      key: { id: "k1", key: Buffer.alloc(32) },
+      get: () => Promise.reject(new Error("no provider in this test")),
+    },
+    slackInstall: {
+      client: { clientId: "slack-id", clientSecret: "slack-secret" },
+      store: dbSlackInstallStore(t.db),
+      fetch: () => Promise.reject(new Error("no provider in this test")),
+      appOrigin: "https://app.example.com",
+      seal: () => {
+        throw new Error("nothing is sealed in this test");
+      },
     },
   });
 

@@ -1,5 +1,5 @@
 // F2 §6 (docs/api-spec-v1.md §4.15, "Slack installation"): an org installs Levyrail's Slack app
-// once, per workspace. The four routes are `planned` until they are served. Every negative case
+// once, per workspace. The four routes are `implemented` since they are served. Every negative case
 // changes one part of a valid example.
 import { PROBLEMS } from "../../packages/contracts/src/problem.js";
 import {
@@ -125,12 +125,12 @@ describe("the OpenAPI document", () => {
   const param = (path: string, method: string, name: string) =>
     op(path, method)?.parameters?.find((p) => p.name === name);
 
-  it("has the three session routes, for the dashboard, planned until they are served", () => {
+  it("has the three session routes, for the dashboard, implemented since they are served", () => {
     for (const [path, method, id] of SESSION_ROUTES) {
       const o = op(path, method);
       expect(o, `${method} ${path}`).toBeDefined();
       expect(o?.operationId).toBe(id);
-      expect(o?.["x-levyrail-status"]).toBe("planned");
+      expect(o?.["x-levyrail-status"]).toBe("implemented");
       expect(o?.["x-levyrail-kind"]).toBe("session");
       expect(o?.["x-levyrail-audience"]).toBe("dashboard");
       expect(o?.security).toEqual([{ sessionCookie: [] }]);
@@ -179,7 +179,7 @@ describe("the OpenAPI document", () => {
   it("has the callback, open (the redirect is cross-site), every case a 303 to settings", () => {
     const o = op(CALLBACK, "get");
     expect(o?.operationId).toBe("completeSlackInstall");
-    expect(o?.["x-levyrail-status"]).toBe("planned");
+    expect(o?.["x-levyrail-status"]).toBe("implemented");
     expect(o?.["x-levyrail-kind"]).toBe("none");
     expect(o?.["x-levyrail-audience"]).toBe("dashboard");
     expect(o?.security).toEqual([]);

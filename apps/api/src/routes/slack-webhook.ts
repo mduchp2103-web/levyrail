@@ -68,8 +68,10 @@ export function slackSigningSecretOf(
 }
 
 /**
- * The values `LEVYRAIL_SLACK_SIGNING_SECRET` must differ from: the API's own keys, Telegram's
- * secrets, the connector key and every OAuth client secret (`LEVYRAIL_…_CLIENT_SECRET`).
+ * The values `LEVYRAIL_SLACK_SIGNING_SECRET` must differ from: the server's secrets known at this
+ * time (the API's own keys, Telegram's secrets, the connector key, the Turnstile, end-to-end and
+ * Resend secrets, the execution-token keys and the two database role passwords) and every OAuth
+ * client secret (`LEVYRAIL_…_CLIENT_SECRET`). A secret added later belongs here too.
  */
 export function slackOtherSecretsOf(env: Readonly<Record<string, string | undefined>>): string[] {
   const named = [
@@ -80,6 +82,12 @@ export function slackOtherSecretsOf(env: Readonly<Record<string, string | undefi
     "LEVYRAIL_TELEGRAM_WEBHOOK_SECRET",
     "LEVYRAIL_TELEGRAM_BOT_TOKEN",
     "LEVYRAIL_CONNECTOR_SECRET_KEY",
+    "LEVYRAIL_TURNSTILE_SECRET",
+    "LEVYRAIL_E2E_SECRET",
+    "LEVYRAIL_RESEND_API_KEY",
+    "LEVYRAIL_TOKEN_KEYS",
+    "LEVYRAIL_RUNTIME_ROLE_PASSWORD",
+    "LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD",
   ];
   const clientSecrets = Object.keys(env).filter((k) => /^LEVYRAIL_\w+_CLIENT_SECRET$/.test(k));
   return [...named, ...clientSecrets]

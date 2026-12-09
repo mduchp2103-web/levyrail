@@ -54,6 +54,22 @@ describe("Slack webhook: the HMAC is over the body exactly as received", () => {
     const sig = `v0=${createHmac("sha256", SIGN).update(`v0:${ts}:`).update(bytes).digest("hex")}`;
     expect((await post(bytes, sig, ts)).status).toBe(401);
   });
+
+  it("the decoder itself refuses bytes that are not UTF-8: signed over their lossy decoding, still 401", async () => {
+    // 0xff inside the challenge. A lossy decoder would read it as U+FFFD and, with this signature
+    // over that reading, answer the challenge; only `fatal` stands between these bytes and a 200.
+    const ts = now();
+    const bytes = Buffer.concat([
+      Buffer.from('{"type":"url_verification","challenge":"abc'),
+      Buffer.from([0xff]),
+      Buffer.from('"}'),
+    ]);
+    const lossy = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+    expect(lossy).toContain("\ufffd");
+    const r = await post(bytes, signSlackBody(SIGN, ts, lossy), ts);
+    expect(r.status).toBe(401);
+    expect(await r.text()).not.toContain("abc");
+  });
 });
 
 describe("Slack webhook: the signing secret differs from every other secret", () => {
@@ -65,9 +81,15 @@ describe("Slack webhook: the signing secret differs from every other secret", ()
     LEVYRAIL_OAUTH_GOOGLE_CLIENT_SECRET: "google-client-secret",
     LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET: "notion-client-secret",
     LEVYRAIL_OAUTH_NOTION_CLIENT_ID: "notion-client-id-01",
+    LEVYRAIL_TURNSTILE_SECRET: "0x4AAAAAAturnstile-secret",
+    LEVYRAIL_E2E_SECRET: "e".repeat(32),
+    LEVYRAIL_RESEND_API_KEY: "re_resend_api_key_0123",
+    LEVYRAIL_RUNTIME_ROLE_PASSWORD: "r".repeat(24),
+    LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD: "a".repeat(24),
+    LEVYRAIL_TOKEN_KEYS: '{"k1":"token-signing-key"}',
   };
 
-  it("lists the Telegram bot token, the connector key and the OAuth client secrets", () => {
+  it("lists the Telegram bot token, the connector key, the OAuth client secrets and the server's other secrets", () => {
     const list = slackOtherSecretsOf(others);
     for (const name of [
       "LEVYRAIL_CHAT_CODE_KEY",
@@ -76,13 +98,28 @@ describe("Slack webhook: the signing secret differs from every other secret", ()
       "LEVYRAIL_SLACK_CLIENT_SECRET",
       "LEVYRAIL_OAUTH_GOOGLE_CLIENT_SECRET",
       "LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET",
+      "LEVYRAIL_TURNSTILE_SECRET",
+      "LEVYRAIL_E2E_SECRET",
+      "LEVYRAIL_RESEND_API_KEY",
+      "LEVYRAIL_RUNTIME_ROLE_PASSWORD",
+      "LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD",
+      "LEVYRAIL_TOKEN_KEYS",
     ] as const)
       expect(list).toContain(others[name]);
     expect(list).not.toContain(others.LEVYRAIL_OAUTH_NOTION_CLIENT_ID);
   });
 
-  it("refuses a signing secret equal to an OAuth client secret or the bot token", () => {
-    for (const name of ["LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET", "LEVYRAIL_TELEGRAM_BOT_TOKEN"]) {
+  it("refuses a signing secret equal to an OAuth client secret, the bot token or another server secret", () => {
+    for (const name of [
+      "LEVYRAIL_OAUTH_NOTION_CLIENT_SECRET",
+      "LEVYRAIL_TELEGRAM_BOT_TOKEN",
+      "LEVYRAIL_TURNSTILE_SECRET",
+      "LEVYRAIL_E2E_SECRET",
+      "LEVYRAIL_RESEND_API_KEY",
+      "LEVYRAIL_RUNTIME_ROLE_PASSWORD",
+      "LEVYRAIL_AUTH_RUNTIME_ROLE_PASSWORD",
+      "LEVYRAIL_TOKEN_KEYS",
+    ]) {
       const env = { ...others, [name]: SIGN, LEVYRAIL_SLACK_SIGNING_SECRET: SIGN };
       expect(() => slackSigningSecretOf(env, slackOtherSecretsOf(env))).toThrow(/differ/);
     }
