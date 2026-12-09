@@ -39,9 +39,17 @@ const fail = (code: SearchConsoleSubmitSitemapErrorCode, path: string): never =>
 const MAX_URL_BYTES = 2048;
 const DOMAIN_PREFIX = "sc-domain:";
 const IPV4 = /^[0-9]+(\.[0-9]+){3}$/;
-// The characters that may never appear in a URL this module accepts: a fragment, a query in a
-// site, whitespace and controls. Checked on the raw text, before `URL` drops or encodes them.
-const CONTROL_OR_SPACE = /[\u0000- \u007f]/;
+// Whitespace and control characters may never appear in a URL this module accepts. They are
+// checked on the raw text, before `URL` drops or encodes them.
+const CONTROL_OR_SPACE = {
+  test: (v: string): boolean => {
+    for (let i = 0; i < v.length; i++) {
+      const c = v.charCodeAt(i);
+      if (c <= 0x20 || c === 0x7f) return true;
+    }
+    return false;
+  },
+};
 
 const bytes = (s: string): number => Buffer.byteLength(s, "utf8");
 
