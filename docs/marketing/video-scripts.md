@@ -1,8 +1,6 @@
 # Video scripts: launch demo and ten shorts
 
-Owner: C6 (content). Status: draft for the founder. Recording window for the launch demo: 27–31 Dec.
-
-Draft for the founder (LEV-018: the founder delivers the final script).
+Owner: C6 (content). Status: draft for the founder (LEV-018: the founder delivers the final script). Recording window for the launch demo: 27–31 Dec.
 
 ## Tóm tắt cho anh Đức
 
@@ -50,7 +48,7 @@ Use: landing page hero, Product Hunt, LinkedIn. Master at 16:9, 1920×1080; cut 
 | 58–70 s | Dashboard: the receipt. Pan top to bottom: policy `REQUIRE_APPROVAL`, approved by Demo approver via `telegram` with time, execution `SUCCEEDED`, verification **VERIFIED**, check `connector_read` = pass, evidence: refund id, status, amount, currency.       | **Levyrail checks with Stripe itself. VERIFIED, with evidence.**    | "Levyrail reads the refund back from Stripe itself and keeps what it found." |
 | 70–74 s | Hold on the receipt header.                                                                                                                                                                                                                                     | **One action. One receipt.**                                        | "One receipt: the rule, the person, the result, the check."                  |
 | 74–81 s | Dashboard, Usage and switch: switch the **organisation** off, reason "demo".                                                                                                                                                                                    | **Kill switch: new actions refused. Issued tokens revoked.**        | "And if an agent goes wrong: one switch stops it."                           |
-| 81–86 s | Terminal: the agent's next `propose` → `403 kill_switch_active`. End card text and logo overlaid as a lower third on the brand background.                                                                                                                      | **Trust your agents. Verify their work.** levyrail.com/early-access | —                                                                            |
+| 81–86 s | Terminal: the agent's next `propose` → `403 kill_switch_active`. End card text and logo as a lower third over the terminal.                                                                                                                                     | **Trust your agents. Verify their work.** levyrail.com/early-access | —                                                                            |
 
 Notes:
 

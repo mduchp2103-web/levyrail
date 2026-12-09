@@ -502,7 +502,10 @@ describePg("x402 wallet limits and the spend ledger (0060, real Postgres)", () =
       max_per_day: null,
       max_per_month: null,
       allowed_recipients: null,
+      // ADR-009a §2.3 (0081): the event holds the old and the new version.
+      version: 2,
     });
+    expect(events[0]?.after).toMatchObject({ version: 1 });
 
     const bad = async (over: Partial<WalletLimitInput>, reason: string) => {
       try {
