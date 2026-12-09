@@ -14,7 +14,11 @@ import {
 } from "@levyrail/actions-core";
 import {
   gmailSendMessageAdapter,
+  notionCreatePageAdapter,
   notionUpdatePageAdapter,
+  searchConsoleSubmitSitemapAdapter,
+  shopifyPublishArticleAdapter,
+  shopifyPublishProductAdapter,
   webflowPublishItemAdapter,
   shopifyRefundAdapter,
   slackPostMessageAdapter,
@@ -47,6 +51,10 @@ const DEFAULT_REGISTRY = createRegistry([
   shopifyRefundAdapter,
   notionUpdatePageAdapter,
   webflowPublishItemAdapter,
+  searchConsoleSubmitSitemapAdapter,
+  notionCreatePageAdapter,
+  shopifyPublishProductAdapter,
+  shopifyPublishArticleAdapter,
   slackPostMessageAdapter,
   gmailSendMessageAdapter,
   // api-spec §4.14, ADR-009: the proposal takes the wallet hold in the database (`wallet_hold()`).
