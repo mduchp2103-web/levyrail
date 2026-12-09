@@ -174,6 +174,7 @@ describe("PolicyPreviewResponse", () => {
     action_id: ID,
     type: "http.request",
     created_at: T,
+    sandbox: false,
     decision_then: "ALLOW",
     decision_draft: "REQUIRE_APPROVAL",
     matched_rule_ids: ["big-spend"],
