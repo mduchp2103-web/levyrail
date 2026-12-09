@@ -27,6 +27,7 @@ export function ApiKeys({ api }: { api: Api }) {
   // Where the focus goes when the control that had it is gone (keyboard, WCAG 2.4.3).
   const title = useRef<HTMLHeadingElement>(null);
   const dialog = useRef<HTMLParagraphElement>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
 
   const reload = useCallback(() => {
     const mine = ++latest.current;
@@ -44,6 +45,14 @@ export function ApiKeys({ api }: { api: Api }) {
   useEffect(() => {
     void reload();
   }, [reload]);
+  // Where the focus goes once a create or revoke has settled and the page shows its answer: a
+  // refusal or an unclear answer takes it, else the title (the pressed control is gone or disabled).
+  const settled = useRef(false);
+  useEffect(() => {
+    if (busy || !settled.current) return;
+    settled.current = false;
+    refocus(notice.current ?? title.current);
+  }, [busy]);
 
   async function create(e: SyntheticEvent) {
     e.preventDefault();
@@ -68,8 +77,8 @@ export function ApiKeys({ api }: { api: Api }) {
       );
     }
     await reload();
+    settled.current = true;
     setBusy(false);
-    refocus(title.current); // the Create button stays disabled while a new key is shown
   }
 
   async function revoke(id: string) {
@@ -86,8 +95,8 @@ export function ApiKeys({ api }: { api: Api }) {
       );
     }
     await reload();
+    settled.current = true;
     setBusy(false);
-    refocus(title.current); // the confirmation that had the focus is gone
   }
 
   const toConfirm = keys.find((k) => k.id === confirming && k.revoked_at === null);
@@ -177,7 +186,11 @@ export function ApiKeys({ api }: { api: Api }) {
           </button>
         </p>
       )}
-      {message !== null && <p role="alert">{message}</p>}
+      {message !== null && (
+        <p role="alert" tabIndex={-1} ref={notice}>
+          {message}
+        </p>
+      )}
       {load === "loading" && <Loading />}
       {load === "failed" && (
         <LoadFailed
