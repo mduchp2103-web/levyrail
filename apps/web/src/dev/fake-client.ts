@@ -188,6 +188,36 @@ export function createFakeClient(): ApiClient {
         });
       },
     ],
+    [
+      "POST",
+      /^\/v1\/policy\/preview$/,
+      (_, body) => {
+        const document = (body as { document?: PolicyDocument } | undefined)?.document;
+        if (document === undefined || !Array.isArray(document.rules))
+          return Promise.reject(
+            new ApiProblem({ status: 422, code: "invalid_policy", detail: "rules must be a list" }),
+          );
+        // Two fixed sample actions: the fake does not decide anything, it only shows the shapes.
+        const denied = document.rules.some((r) => r.effect === "DENY");
+        return Promise.resolve({
+          data: [
+            {
+              action_id: "00000000-0000-4000-8000-0000000000a1",
+              type: "payment.send",
+              created_at: "2026-12-08T09:00:00.000Z",
+              decision_then: "REQUIRE_APPROVAL",
+              decision_draft: denied ? "DENY" : "REQUIRE_APPROVAL",
+              matched_rule_ids: denied ? ["fake-rule"] : [],
+            },
+          ],
+          totals: [
+            { then: "REQUIRE_APPROVAL", draft: denied ? "DENY" : "REQUIRE_APPROVAL", count: 1 },
+          ],
+          require_approval_net: denied ? -1 : 0,
+          more: false,
+        });
+      },
+    ],
     ["GET", /^\/v1\/kill-switch$/, () => account.getKillSwitch()],
     ["POST", /^\/v1\/kill-switch$/, (_, body) => account.setKillSwitch(body as KillSwitchRequest)],
   ];

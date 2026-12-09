@@ -1,0 +1,206 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiProblem } from "../src/api.js";
+import { FAKE_NOTICE, createFakeClient } from "../src/dev/fake-client.js";
+import { PolicyPreview } from "../src/PolicyPreview.js";
+import type { PolicyPreview as Preview, PolicyPreviewApi } from "../src/policy-preview.js";
+import { createPolicyPreviewApi } from "../src/policy-preview.js";
+import { Root } from "../src/Root.js";
+
+afterEach(cleanup);
+
+const ID_1 = "00000000-0000-4000-8000-000000000001";
+const ID_2 = "00000000-0000-4000-8000-000000000002";
+
+const answer = (over: Partial<Preview> = {}): Preview => ({
+  data: [
+    {
+      action_id: ID_1,
+      type: "http.request",
+      created_at: "2026-12-08T09:00:00.000Z",
+      decision_then: "ALLOW",
+      decision_draft: "REQUIRE_APPROVAL",
+      matched_rule_ids: ["ask-first"],
+    },
+    {
+      action_id: ID_2,
+      type: "payment.send",
+      created_at: "2026-12-07T09:00:00.000Z",
+      decision_then: "REQUIRE_APPROVAL",
+      decision_draft: "unreadable",
+      matched_rule_ids: [],
+    },
+  ],
+  totals: [
+    { then: "ALLOW", draft: "REQUIRE_APPROVAL", count: 1 },
+    { then: "REQUIRE_APPROVAL", draft: "unreadable", count: 1 },
+  ],
+  require_approval_net: 0,
+  more: false,
+  ...over,
+});
+
+const typeDoc = (text: string) => {
+  fireEvent.change(screen.getByLabelText(/^Draft policy document/), { target: { value: text } });
+};
+const run = () => fireEvent.click(screen.getByRole("button", { name: "Run preview" }));
+const DOC = '{"schema":"levyrail.policy.v1","default":"DENY","rules":[]}';
+
+describe("the policy preview screen", () => {
+  it("sends nothing for text that is not JSON", () => {
+    const previewPolicy = vi.fn();
+    render(<PolicyPreview api={{ previewPolicy }} />);
+    typeDoc("{not json");
+    run();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "That is not valid JSON, so nothing was sent.",
+    );
+    expect(previewPolicy).not.toHaveBeenCalled();
+  });
+
+  it("sends the parsed document with the chosen period, once per click", async () => {
+    const previewPolicy = vi.fn().mockResolvedValue(answer());
+    render(<PolicyPreview api={{ previewPolicy }} />);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run preview" }).disabled).toBe(
+      true,
+    );
+    typeDoc(DOC);
+    fireEvent.change(screen.getByLabelText(/^Look back/), { target: { value: "30" } });
+    run();
+    await screen.findByRole("region", { name: "Preview of the last 30 days" });
+    expect(previewPolicy).toHaveBeenCalledTimes(1);
+    expect(previewPolicy).toHaveBeenCalledWith(JSON.parse(DOC), 30);
+  });
+
+  it("keeps 'decided then' and 'under the draft' apart, in the totals and in each row", async () => {
+    render(<PolicyPreview api={{ previewPolicy: () => Promise.resolve(answer()) }} />);
+    typeDoc(DOC);
+    run();
+    const totals = await screen.findByRole("table", { name: "Changes by decision" });
+    const first = within(totals).getAllByRole("row")[1];
+    expect(first?.textContent).toBe("AllowNeeds approval1");
+    const rows = within(screen.getByRole("table", { name: "Actions" })).getAllByRole("row");
+    expect(rows[1]?.textContent).toBe(
+      "2026-12-08T09:00:00.000Zhttp.requestAllowNeeds approvalask-first",
+    );
+    // An action the draft cannot read is shown as unreadable, never dropped.
+    expect(rows[2]?.textContent).toBe(
+      "2026-12-07T09:00:00.000Zpayment.sendNeeds approvalUnreadablenone",
+    );
+  });
+
+  it("says the net change in words that cannot be read backwards", async () => {
+    const api = (change: number): PolicyPreviewApi => ({
+      previewPolicy: () => Promise.resolve(answer({ require_approval_net: change })),
+    });
+    const { rerender } = render(<PolicyPreview api={api(3)} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByText(/3 actions would need approval more under the draft/);
+    rerender(<PolicyPreview api={api(-1)} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByText(/1 action would need approval fewer under the draft/);
+    rerender(<PolicyPreview api={api(0)} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByText(/would not change/);
+  });
+
+  it("states that it is a preview, and that more actions exist beyond the rows shown", async () => {
+    render(
+      <PolicyPreview api={{ previewPolicy: () => Promise.resolve(answer({ more: true })) }} />,
+    );
+    expect(document.body.textContent).toContain(
+      "A preview. It changes nothing and does not predict what agents will propose next.",
+    );
+    typeDoc(DOC);
+    run();
+    await screen.findByText(/More actions exist in this period than the 500 shown/);
+  });
+
+  it("says so when there are no actions", async () => {
+    render(
+      <PolicyPreview
+        api={{
+          previewPolicy: () =>
+            Promise.resolve(answer({ data: [], totals: [], require_approval_net: 0 })),
+        }}
+      />,
+    );
+    typeDoc(DOC);
+    run();
+    await screen.findByText("No actions in the last 7 days, so there is nothing to compare.");
+  });
+
+  it("shows the server's words for a refused draft and keeps the text", async () => {
+    const previewPolicy = vi
+      .fn()
+      .mockRejectedValue(
+        new ApiProblem({ status: 422, code: "invalid_policy", detail: "bad rule" }),
+      );
+    render(<PolicyPreview api={{ previewPolicy }} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByText("The draft was refused: bad rule");
+    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Draft policy document/).value).toBe(DOC);
+    expect(screen.queryByRole("region", { name: /^Preview of the last/ })).toBeNull();
+  });
+
+  it("does not claim a result for an answer it cannot read", async () => {
+    const client = {
+      request: () => Promise.resolve({ data: "nope" } as never),
+      resetScope: () => undefined,
+    };
+    render(<PolicyPreview api={createPolicyPreviewApi(client)} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByText("The preview could not be run (invalid_response).");
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("drops a late answer that belongs to an earlier api (another session)", async () => {
+    let release: (p: Preview) => void = () => undefined;
+    const slow: PolicyPreviewApi = {
+      previewPolicy: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    };
+    const { rerender } = render(<PolicyPreview api={slow} />);
+    typeDoc(DOC);
+    run();
+    await screen.findByText("Running the preview…");
+    rerender(<PolicyPreview api={{ previewPolicy: () => Promise.reject(new Error("unused")) }} />);
+    release(answer());
+    await Promise.resolve();
+    expect(screen.queryByRole("region", { name: /^Preview of the last/ })).toBeNull();
+    expect(screen.queryByText("Running the preview…")).toBeNull();
+  });
+});
+
+describe("the preview through the whole app over the fake", () => {
+  it("is reached from the policy screen and runs a draft", async () => {
+    window.history.replaceState(null, "", "/policy");
+    render(
+      <Root
+        client={createFakeClient()}
+        notice={FAKE_NOTICE}
+        humanCheck={() => Promise.reject(new Error("unused"))}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("link", { name: "Preview a draft on your past actions" }),
+    );
+    typeDoc(
+      JSON.stringify({
+        schema: "levyrail.policy.v1",
+        default: "REQUIRE_APPROVAL",
+        rules: [{ id: "no-payments", effect: "DENY" }],
+      }),
+    );
+    run();
+    await screen.findByText(/1 action would need approval fewer under the draft/);
+    expect(window.location.pathname).toBe("/policy/preview");
+  });
+});
