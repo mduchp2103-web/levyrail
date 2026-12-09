@@ -5,7 +5,10 @@
 // og:description, og:type, the one og:image and a large Twitter card. Every other page (404,
 // thanks, try-again) says noindex and has no canonical. No two pages share a title or description.
 // The home's og:description is the founder's slogan, kept on purpose. What a page may say is
-// checked in landing.test.ts. Two-tenant data: N/A (static text).
+// checked in landing.test.ts, whose text checks skip attributes, so the words a page may not say are
+// checked here again on every meta value and structured data description. A new page needs the full
+// head (og:type, og:url included); a new page kept out of the sitemap must be added to the utility
+// list below. Two-tenant data: N/A (static text).
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -77,14 +80,14 @@ describe("landing meta tags", () => {
     expect(["website", "article"]).toContain(one(html, "property", "og:type"));
     expect(one(html, "property", "og:image")).toBe("https://levyrail.com/og.png");
     expect(one(html, "name", "twitter:card")).toBe("summary_large_image");
-    expect(all(html, "name", "robots")).toEqual([]);
+    expect(head(html)).not.toMatch(/<meta[^>]*name="robots"/);
   });
 
   it.each(utility)("%s: noindex, no canonical, still a title and a preview", (page) => {
     const html = read(page);
     expect(one(html, "name", "robots")).toBe("noindex");
-    expect(canonicals(html)).toEqual([]);
-    expect(all(html, "property", "og:url")).toEqual([]);
+    expect(head(html)).not.toMatch(/<link[^>]*rel="canonical"/);
+    expect(head(html)).not.toMatch(/<meta[^>]*property="og:url"/);
     expect(titleOf(html)).toMatch(/\S · Levyrail$/);
     expect(one(html, "name", "description").length).toBeGreaterThan(0);
     expect(one(html, "property", "og:image")).toBe("https://levyrail.com/og.png");
@@ -100,9 +103,16 @@ describe("landing meta tags", () => {
   it("titles and descriptions claim nothing the pages may not say", () => {
     for (const page of pages) {
       const html = read(page);
-      const said = [titleOf(html), ...all(html, "name", "description")].join(" ");
+      const said = [
+        titleOf(html),
+        ...[...head(html).matchAll(/<meta[^>]*content="([^"]*)"/g)].map((m) => decode(m[1] ?? "")),
+        ...[...head(html).matchAll(/"description": "([^"]*)"/g)].map((m) => m[1] ?? ""),
+      ].join(" ");
       expect(said, page).not.toMatch(
         /read-only|Slack|Telegram|white-label|\$\s?\d|USD|€\s?\d|\d\s?%|per month|\/month|customers? (love|trust)|\d+\+? (teams|companies|customers)/i,
+      );
+      expect(said, page).not.toMatch(
+        /LangSmith|Langfuse|Helicone|HumanLayer|Datadog|Arize|Claude|Codex|ChatGPT|\b(tax|invoices?|compliant|compliance|certified)\b|no code needed/i,
       );
     }
   });
